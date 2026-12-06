@@ -1,0 +1,135 @@
+# The data tier — who may connect, stated by the service rather than by the client.
+#
+# Ingress is owned here (the target states its callers); each caller's own egress is stated in its own policy.
+# That is deliberately redundant in *appearance* — "api → postgres" appears as api's egress and postgres's
+# ingress — but not in *authority*: a connection needs both, so a policy that forgets the ingress side fails
+# closed, and the duplicate is a cross-check rather than a second source of truth. `scripts/check-deploy.mjs`
+# asserts both sides for every required edge, so removing either one fails the gate.
+#
+# No egress is opened for any of these pods: they are servers. Their backup/export traffic is the backup Job's
+# egress (netpol-job-postgres-backup), not theirs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-postgres
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: postgres }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        # Identity and permissions store their own databases in this instance (`init-dbs.sh` creates zitadel,
+        # keto and nango), so they are clients of it, not just neighbours.
+        - podSelector: { matchLabels: { app: zitadel } }
+        - podSelector: { matchLabels: { app: keto } }
+        - podSelector: { matchLabels: { app: nango } }
+        # One-shot work, by Job name: schema migration, Keto's migration, the retention measurement, and the
+        # nightly dump. Each is listed explicitly so a new Job does not silently inherit database access.
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: migrate }
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: keto-migrate }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - from:
+        # CronJob pods carry their template labels, not a stable job-name (the Job name is generated per
+        # run), which is why these two selectors are by `app` and the Job templates declare that label.
+        - podSelector: { matchLabels: { app: retention-check } }
+        - podSelector: { matchLabels: { app: postgres-backup } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-dragonfly
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: dragonfly }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        # Nango keeps its queue state on the same instance (NANGO_REDIS_URL).
+        - podSelector: { matchLabels: { app: nango } }
+      ports:
+        - { protocol: TCP, port: 6379 }
+---
+# The cache instance is separate from the queue instance, so it gets its own policy: only the app reads it, and
+# nothing may confuse the two (see deploy/base/infra/dragonfly.yaml for why they are split).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-dragonfly-cache
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: dragonfly-cache }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+      ports:
+        - { protocol: TCP, port: 6379 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-clickhouse
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: clickhouse }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        # The DDL Job. ClickHouse has no transactional DDL, which is why schema changes are a Job and not a
+        # boot-time call (deploy/base/app/api.yaml) — the policy follows the same split.
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: clickhouse-migrate }
+      ports:
+        - { protocol: TCP, port: 9000 }
+        - { protocol: TCP, port: 8123 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-s3
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: s3 }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: s3-init }
+        # The dump uploader writes to the backups prefix of this endpoint.
+        - podSelector: { matchLabels: { app: postgres-backup } }
+      ports:
+        - { protocol: TCP, port: 9000 }

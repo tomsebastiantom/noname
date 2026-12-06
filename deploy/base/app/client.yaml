@@ -1,4 +1,10 @@
-# Client — static bundle on nginx, with /api proxied to the edge worker (same rule as the dev server).
+# Client — the static SPA bundle on nginx, and nothing else.
+#
+# There is no `/api` proxy here, deliberately: the edge Worker owns that path (browser → edge → ingress → api), and a
+# hard-coded upstream in this image is what crash-looped the container once (nginx resolves upstream names at config
+# load, so a Service that does not exist is an exit, not a fallback). See deploy/client/nginx.conf and the
+# `nginx-upstream` rule in scripts/check-deploy.mjs. Locally the rspack dev server does the proxying; in-cluster the
+# ingress does, which is where routing and TLS belong.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,7 +12,7 @@ metadata:
   namespace: noname
   labels: { app: client }
 spec:
-  replicas: 1
+  # Replica count is owned by HorizontalPodAutoscaler/client (deploy/base/autoscaling.yaml), not declared twice.
   selector:
     matchLabels: { app: client }
   template:
@@ -20,10 +26,19 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - { name: http, containerPort: 80 }
+          # Probes hit `/`, the surface nginx actually owns: `try_files $uri $uri/ /index.html` means an unknown
+          # path is a 200 from the SPA shell, so probing `/index.html` proved the file existed while saying nothing
+          # about the server being able to answer a routed request. Liveness is separate from readiness so a broken
+          # nginx (a config error after a rollout) is restarted instead of being kept out of the Service forever.
           readinessProbe:
-            httpGet: { path: /index.html, port: http }
+            httpGet: { path: /, port: http }
             initialDelaySeconds: 3
             periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 4
           resources:
             requests: { cpu: 25m, memory: 64Mi }
             limits: { memory: 256Mi }

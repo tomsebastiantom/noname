@@ -1,0 +1,156 @@
+# Local-only network policy additions.
+#
+# Why a separate file: the base tree states the *production* front door (an `ingress-nginx`-class controller in its
+# own namespace). This cluster's controller is Traefik, shipped by Rancher Desktop into `kube-system`
+# (`app.kubernetes.io/name: traefik`), so "who may reach the client" has a different answer here. Policies are
+# additive, so the overlay adds edges; it does not rewrite base rules. That keeps one source of truth per
+# environment and makes the local-vs-production difference visible in a diff.
+#
+# ⚠ These objects are accepted and NOT enforced today: Rancher Desktop's k3s runs flannel, which ignores
+# NetworkPolicy (RFC-DEPLOYMENT-TOPOLOGY §6). They are written now because they are the rules a developer needs the
+# day the CNI is replaced with Calico/Cilium — and because writing them is how we find out whether the topology is
+# expressible at all.
+#
+# ⚠ If you do enable an enforcing CNI locally, two more things break and neither is modelled here on purpose:
+#   1. host → NodePort traffic (`pnpm dev` against postgres:30432 etc.) arrives from the node, not a pod, so it needs
+#      an `ipBlock` for that machine's address — an environment value, not a platform one;
+#   2. `kubectl port-forward` and `kubectl exec` still work (they go through the API server / kubelet).
+# Add (1) in your own overlay if you enable enforcement; do not add it here, or the repo would carry one
+# developer's IP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-client
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: client }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # Both labels, for the same reason as the base policy: the namespace and the pod, not "anything in
+        # kube-system" (which is a namespace-wide allow).
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 80 }
+---
+# Two doors that only matter when an enforcing CNI is switched on locally, and that are cheap to state now:
+#   - api: an operator who adds an Ingress route for the API (or for the edge's origin) on this cluster needs it;
+#     without this, turning on Calico makes `/api` through Traefik time out with no policy error anywhere.
+#   - zitadel: the login UI is browser traffic. Locally it is reached by port-forward (the issuer name is baked into
+#     every token — LOCAL-RANCHER-ENV §3), but a port-forward is not a pod, so the rule is unreachable today and is
+#     exactly what a future ingress route needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-api
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: api }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 3000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-zitadel
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: zitadel }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-nango
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: nango }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 3003 }
+        - { protocol: TCP, port: 3009 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-jaeger
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: jaeger }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 16686 }
+---
+# The identity Job PATCHes the `noname-env` Secret through the API server. Base cannot state that address — the
+# service CIDR is a cluster property — so the local cluster's API service IP is named here. A production overlay
+# needs its own line with its own API endpoint (EKS: the cluster endpoint, which is usually reachable only via the
+# VPC endpoints for the private case).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-identity-kube-api
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: identity }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        # 10.43.0.1 is `kubernetes.default.svc` on k3s (service CIDR 10.43.0.0/16).
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - { protocol: TCP, port: 443 }

@@ -1,0 +1,62 @@
+# Schema Jobs — egress only, one policy per Job.
+#
+# A Job is a different security shape from a Deployment: it exists for one declared purpose, so its policy should
+# name exactly the dependency that purpose needs. A single "jobs may reach the data tier" policy would give the
+# seeder Postgres access and give the dump Postgres write access, which is how a one-shot convenience becomes a
+# standing permission.
+#
+# The selector is the Job controller's `batch.kubernetes.io/job-name` label (k8s >= 1.27), not a label in the pod
+# template: a Job's template is immutable after creation, so selecting the controller's own label is the only way
+# to scope policy to existing Jobs without deleting and recreating them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-migrate
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: migrate }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-clickhouse-migrate
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: clickhouse-migrate }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: clickhouse } }
+      ports:
+        - { protocol: TCP, port: 9000 }
+        - { protocol: TCP, port: 8123 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-keto-migrate
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: keto-migrate }
+  policyTypes: [Egress]
+  # Keto's migration writes its own database through the DSN — Postgres, nothing else.
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }

@@ -149,7 +149,11 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 3
           resources:
-            requests: { cpu: 100m }
+            # Memory request added with the limits in the same change: without a request the pod is `Burstable`
+            # with an unbounded memory share, so under node pressure the cache instance — the one workload whose
+            # data is *supposed* to be evictable — would still be competing for the node rather than for its own
+            # ceiling. 256Mi is Dragonfly's floor for one proactor thread, which is what this instance runs.
+            requests: { cpu: 100m, memory: 256Mi }
             limits: { memory: 512Mi }
 ---
 # ClusterIP only, and no overlay patch: unlike the queue (which the host reaches on NodePort 30379),

@@ -1,0 +1,138 @@
+# Horizontal autoscaling — only the workloads that can be replicated honestly.
+#
+#   - api      stateless, and this Deployment does not consume queue jobs (`RUN_WORKERS=false`), so extra
+#              replicas add request capacity without multiplying job consumers.
+#   - client   static nginx; replicas are independent connections and nothing is shared.
+#   - browser  one Chromium pool per replica; the eval worker connects to `browser:3000` and kube-proxy spreads
+#              connections across endpoints.
+#
+# Deliberately not scaled here:
+#   - postgres / clickhouse / dragonfly — a single writer with a ReadWriteOnce volume. Scaling them is a
+#     replication project (streaming replicas, failover, volume topology), not an HPA, and an HPA on a
+#     `Recreate`-strategy Deployment with one PVC would simply produce pods that cannot start.
+#   - worker — the RFC's target is queue-depth scaling (KEDA, `scaledobject.yaml`), because a queue consumer's
+#     bottleneck is backlog, not CPU. A CPU HPA on a mostly-idle-polling consumer is the classic "scales on busy,
+#     not on behind" mistake. Whoever adds the ScaledObject must delete the corresponding HPA first: two
+#     controllers writing `spec.replicas` of one Deployment fight.
+#
+# The replica count is owned *here*, not in the Deployments: an HPA and a Deployment both declaring `replicas` is
+# two owners for one field, and the losing owner's value reappears on the next `kubectl apply`.
+#
+# CPU-based, on `Utilization`, which requires the container to declare `requests.cpu` — without a request the
+# target is unmeasurable and the HPA reports `<unknown>` forever. `scripts/check-deploy.mjs` enforces the request,
+# this metric style and the min/max shape.
+#
+# Prerequisite: metrics-server. It is present on the local Rancher Desktop cluster (`v1beta1.metrics.k8s.io`) and
+# on every managed control plane; a bare k3s without it leaves every HPA at `<unknown>`, which is a cluster
+# prerequisite, not a manifest bug.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  # Two floors, one at each end of the range: production needs a second replica to survive a node or pod
+  # disruption at all (see deploy/base/disruption.yaml), and six is where Postgres's connection budget and the
+  # memory limit of the nodes stop being assumptions. Local overlays lower the floor to 1 — a laptop cluster
+  # should not pay for HA it cannot have.
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      # No stabilization on the way up: a saturated API is an outage in progress, so react immediately and then
+      # let the 100%/60s policy cap the blast radius instead of waiting out a window.
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 60 }
+        - { type: Pods, value: 2, periodSeconds: 60 }
+    scaleDown:
+      # Five minutes: a compile/render burst is not a load trend, and flapping a pod that has to warm a JIT and
+      # reconnect to Postgres costs more than the replica saves.
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Percent, value: 50, periodSeconds: 60 }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: client
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: client
+  # nginx serving static files is cheap; the floor exists for availability during a node drain, and four is
+  # enough to saturate any single ingress node's TLS and bandwidth long before CPU.
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 60 }
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - { type: Percent, value: 50, periodSeconds: 60 }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: browser
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: browser
+  # Floor 1 is the RFC's warm floor: a browser pod that has to cold-start Chromium turns an eval run into a
+  # timeout, so one always-on pool member is a latency decision, not a capacity guess. The ceiling is 6 × 2 GiB
+  # memory + 2 GiB /dev/shm, which is what a node pool can absorb; the browser's real scaling signal is the eval
+  # queue depth (KEDA), so this CPU HPA is the interim contract that keeps the pool responsive before KEDA lands.
+  minReplicas: 1
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    # Chromium boots slowly and needs a warm CDP endpoint more than it needs a fast scale-down, so scale up
+    # eagerly and scale down with a long window.
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Pods, value: 2, periodSeconds: 60 }
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 120 }

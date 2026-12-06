@@ -1,0 +1,789 @@
+#!/usr/bin/env node
+/**
+ * Tests for scripts/check-deploy.mjs (E4 deploy topology).
+ *
+ * The point of this file is *not* "the tree passes" — it is that every rule in the validator fails when the thing
+ * it protects is broken. A validator nobody has seen fail is a validator that may be checking nothing, so each test
+ * below starts from the committed tree, breaks exactly one thing, and asserts the named rule fires with a message
+ * that says what an operator has to fix.
+ *
+ * Run with: `node --test scripts/check-deploy.test.mjs`
+ */
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { loadTree, parseDocuments, validate } from "./check-deploy.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TREE = loadTree(ROOT);
+
+const rulesOf = (result) => result.errors.map((error) => error.rule);
+const textOf = (result) =>
+  result.errors.map((error) => `${error.rule}: ${error.message}`).join("\n");
+
+function mutate(edit) {
+  const files = new Map(TREE);
+  edit(files);
+  return validate(files);
+}
+
+/** Delete a whole manifest file (the "a required policy is absent" case). */
+function withoutFile(file) {
+  return mutate((files) => {
+    assert.ok(files.has(file), `${file} must exist in the tree`);
+    files.delete(file);
+  });
+}
+
+/** Remove one document from a multi-document file, by a predicate over its text. */
+function withoutDocument(file, predicate) {
+  return mutate((files) => {
+    const content = files.get(file);
+    assert.ok(content, `${file} must exist in the tree`);
+    const chunks = content.split("\n---\n");
+    const kept = chunks.filter((chunk) => !predicate(chunk));
+    assert.equal(
+      kept.length,
+      chunks.length - 1,
+      `expected exactly one document in ${file} to match`,
+    );
+    files.set(file, kept.join("\n---\n"));
+  });
+}
+
+/** Replace one literal string, asserting it was there exactly once (a silent no-op test is a passed test). */
+function replaceIn(file, from, to) {
+  return mutate((files) => {
+    const content = files.get(file);
+    assert.ok(content, `${file} must exist in the tree`);
+    const occurrences = content.split(from).length - 1;
+    assert.equal(
+      occurrences,
+      1,
+      `expected exactly one occurrence of ${JSON.stringify(from)} in ${file}`,
+    );
+    files.set(file, content.replace(from, to));
+  });
+}
+
+function mustFail(result, rule) {
+  assert.ok(
+    rulesOf(result).includes(rule),
+    `expected rule "${rule}"; got: ${[...new Set(rulesOf(result))].join(", ") || "(no errors)"}`,
+  );
+}
+
+test("the committed tree is valid", () => {
+  const result = validate(TREE);
+  assert.deepEqual(result.errors, [], textOf(result));
+  assert.ok(result.stats.networkPolicies >= 20, "the policy tree is present");
+  assert.equal(result.stats.requiredEdges, 54);
+  assert.ok(result.edges.includes("api -> postgres:5432"));
+  assert.ok(result.edges.includes("ingress-controller -> client:80"));
+});
+
+// ── absent objects ────────────────────────────────────────────────────────────────────────────────────────────
+
+test("fails when api's egress policy is absent (api cannot reach its data tier)", () => {
+  const result = withoutFile("deploy/base/network/31-api-egress.yaml");
+  mustFail(result, "edge-missing");
+  const text = textOf(result);
+  assert.match(text, /api -> postgres:5432 is not granted by api's egress/);
+  assert.match(text, /api -> browser:3000/);
+});
+
+test("fails when the data tier's ingress policy is absent (the target side of every edge)", () => {
+  const result = withoutFile("deploy/base/network/50-infra-data.yaml");
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /api -> postgres:5432 is not granted by postgres's ingress/);
+  mustFail(result, "policy-coverage");
+});
+
+test("fails when the api HPA is absent", () => {
+  const result = withoutDocument(
+    "deploy/base/autoscaling.yaml",
+    (chunk) => chunk.includes("kind: HorizontalPodAutoscaler") && chunk.includes("name: api"),
+  );
+  mustFail(result, "missing-hpa");
+  assert.match(textOf(result), /HorizontalPodAutoscaler\/api/);
+});
+
+test("fails when the browser PDB is absent", () => {
+  const result = withoutDocument(
+    "deploy/base/disruption.yaml",
+    (chunk) => chunk.includes("kind: PodDisruptionBudget") && chunk.includes("name: browser"),
+  );
+  mustFail(result, "missing-pdb");
+});
+
+test("fails when the Postgres backup CronJob is absent", () => {
+  const result = withoutFile("deploy/base/backup/postgres-backup.yaml");
+  mustFail(result, "missing-backup");
+  mustFail(result, "kustomization-resource");
+});
+
+test("fails when ClickHouse has no backup and no recorded decision", () => {
+  const result = mutate((files) => files.delete("deploy/base/backup/DECISION-CLICKHOUSE.md"));
+  mustFail(result, "clickhouse-backup-undecided");
+});
+
+test("a ClickHouse backup CronJob running a real tool and destination satisfies the gate", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/base/backup/DECISION-CLICKHOUSE.md");
+    files.set(
+      "deploy/base/backup/clickhouse-backup.yaml",
+      [
+        "apiVersion: batch/v1",
+        "kind: CronJob",
+        "metadata:",
+        "  name: clickhouse-backup",
+        "  namespace: noname",
+        "spec:",
+        '  schedule: "0 3 * * *"',
+        "  jobTemplate:",
+        "    spec:",
+        "      template:",
+        "        spec:",
+        "          containers:",
+        "            - name: backup",
+        "              image: altinity/clickhouse-backup:2.5.0",
+        '              command: ["/bin/sh", "-c"]',
+        '              args: ["clickhouse-backup create_remote --remote-path s3://noname-backups/clickhouse"]',
+        "              resources:",
+        "                requests: { cpu: 50m, memory: 128Mi }",
+        "                limits: { memory: 256Mi }",
+      ].join("\n"),
+    );
+  });
+  assert.ok(!rulesOf(result).includes("clickhouse-backup-undecided"), textOf(result));
+});
+
+// ── NetworkPolicy shape ──────────────────────────────────────────────────────────────────────────────────────
+
+test("fails when a NetworkPolicy has no podSelector (it would silently select the whole namespace)", () => {
+  const result = replaceIn(
+    "deploy/base/network/40-browser.yaml",
+    "spec:\n  podSelector:\n    matchLabels: { app: browser }\n  policyTypes: [Ingress, Egress]",
+    "spec:\n  policyTypes: [Ingress, Egress]",
+  );
+  mustFail(result, "netpol-podselector");
+  assert.match(textOf(result), /defaults to \{\} and applies the policy to every pod/);
+});
+
+test("fails on an empty peer (from: [{}] allows every pod in the namespace)", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/99-empty-peer.yaml",
+      [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata: { name: netpol-empty-peer, namespace: noname }",
+        "spec:",
+        "  podSelector: { matchLabels: { app: postgres } }",
+        "  policyTypes: [Ingress]",
+        "  ingress:",
+        "    - from:",
+        "        - {}",
+        "      ports:",
+        "        - { protocol: TCP, port: 5432 }",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "no-namespace-wide-allow");
+  assert.match(textOf(result), /empty peer \(\{\}\) allows every pod in the namespace/);
+});
+
+test("fails on a namespaceSelector without a podSelector", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/99-wide-namespace.yaml",
+      [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata: { name: netpol-wide-namespace, namespace: noname }",
+        "spec:",
+        "  podSelector: { matchLabels: { app: client } }",
+        "  policyTypes: [Ingress]",
+        "  ingress:",
+        "    - from:",
+        "        - namespaceSelector:",
+        "            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }",
+        "      ports:",
+        "        - { protocol: TCP, port: 80 }",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "no-namespace-wide-allow");
+});
+
+test("fails on an allow policy whose podSelector is empty (namespace-wide allow)", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/99-wide-pods.yaml",
+      [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata: { name: netpol-wide-pods, namespace: noname }",
+        "spec:",
+        "  podSelector: {}",
+        "  policyTypes: [Egress]",
+        "  egress:",
+        "    - to:",
+        "        - podSelector: { matchLabels: { app: postgres } }",
+        "      ports:",
+        "        - { protocol: TCP, port: 5432 }",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "no-namespace-wide-allow");
+  assert.match(textOf(result), /a policy with rules and an empty podSelector/);
+});
+
+test("fails on 0.0.0.0/0 without an except list", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/99-open-internet.yaml",
+      [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata: { name: netpol-open-internet, namespace: noname }",
+        "spec:",
+        "  podSelector: { matchLabels: { app: nango } }",
+        "  policyTypes: [Egress]",
+        "  egress:",
+        "    - to:",
+        "        - ipBlock:",
+        "            cidr: 0.0.0.0/0",
+        "      ports:",
+        "        - { protocol: TCP, port: 443 }",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "no-namespace-wide-allow");
+  assert.match(textOf(result), /without except allows every address/);
+});
+
+test("fails when the browser's internet egress stops excluding the metadata endpoint", () => {
+  const result = replaceIn(
+    "deploy/base/network/40-browser.yaml",
+    "              - 169.254.0.0/16\n",
+    "",
+  );
+  mustFail(result, "ipblock-except");
+  assert.match(textOf(result), /must exclude 169\.254\.0\.0\/16/);
+});
+
+test("fails when a rule names no ports", () => {
+  const result = replaceIn(
+    "deploy/base/network/20-client.yaml",
+    "      ports:\n        - { protocol: TCP, port: 80 }",
+    "      ports: []",
+  );
+  mustFail(result, "ports-required");
+});
+
+test("fails when a forbidden edge is granted (the browser reaching Postgres)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - to:\n        - podSelector: { matchLabels: { app: postgres } }\n      ports:\n        - { protocol: TCP, port: 5432 }\n`,
+    );
+  });
+  mustFail(result, "edge-forbidden");
+  assert.match(textOf(result), /browser's egress grants postgres/);
+});
+
+test("fails when two policies own the same pod set in the same direction", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/98-second-owner.yaml",
+      [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata: { name: netpol-postgres-again, namespace: noname }",
+        "spec:",
+        "  podSelector: { matchLabels: { app: postgres } }",
+        "  policyTypes: [Ingress]",
+        "  ingress:",
+        "    - from:",
+        "        - podSelector: { matchLabels: { app: api } }",
+        "      ports:",
+        "        - { protocol: TCP, port: 5432 }",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "policy-single-owner");
+});
+
+test("fails when a new workload has no policy at all", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/app/orphan-deploy.yaml",
+      [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata: { name: orphan, namespace: noname, labels: { app: orphan } }",
+        "spec:",
+        "  selector:",
+        "    matchLabels: { app: orphan }",
+        "  template:",
+        "    metadata:",
+        "      labels: { app: orphan }",
+        "    spec:",
+        "      containers:",
+        "        - name: orphan",
+        "          image: docker.io/library/busybox:1.36",
+        "          resources:",
+        "            requests: { cpu: 10m, memory: 16Mi }",
+        "            limits: { memory: 64Mi }",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "policy-coverage");
+  assert.match(textOf(result), /Deployment\/orphan is selected by no NetworkPolicy/);
+});
+
+// ── autoscaling, disruption, resources, probes, persistence ──────────────────────────────────────────────────
+
+test("fails when a Deployment and its HPA both own spec.replicas", () => {
+  const result = replaceIn(
+    "deploy/base/app/client.yaml",
+    "  selector:\n    matchLabels: { app: client }",
+    "  replicas: 1\n  selector:\n    matchLabels: { app: client }",
+  );
+  mustFail(result, "hpa-replicas-owned");
+});
+
+test("fails when an HPA has no cpu request to measure against", () => {
+  const result = replaceIn(
+    "deploy/base/app/client.yaml",
+    "            requests: { cpu: 25m, memory: 64Mi }",
+    "            requests: { memory: 64Mi }",
+  );
+  mustFail(result, "resources");
+});
+
+test("fails when a container has no memory limit", () => {
+  const result = replaceIn(
+    "deploy/base/jobs/retention-check.yaml",
+    "              resources:\n                requests: { cpu: 100m, memory: 128Mi }\n                limits: { memory: 256Mi }",
+    "              resources:\n                requests: { cpu: 100m, memory: 128Mi }",
+  );
+  mustFail(result, "resources");
+  assert.match(
+    textOf(result),
+    /retention-check container retention-check is missing limits\.memory/,
+  );
+});
+
+test("fails when the client's probes stop hitting `/`", () => {
+  const result = replaceIn(
+    "deploy/base/app/client.yaml",
+    "          readinessProbe:\n            httpGet: { path: /, port: http }",
+    "          readinessProbe:\n            httpGet: { path: /index.html, port: http }",
+  );
+  mustFail(result, "probe-client");
+});
+
+test("fails when the api loses its readiness probe path", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    "            httpGet: { path: /ready, port: http }",
+    "            httpGet: { path: /health, port: http }",
+  );
+  mustFail(result, "probe-api");
+});
+
+test("fails when s3rver's data directory is no longer on a PVC (replay data loss)", () => {
+  const result = replaceIn(
+    "deploy/base/infra/s3.yaml",
+    "          volumeMounts:\n            # The image's own data directory. Mounting anywhere else persists nothing.\n            - { name: data, mountPath: /tmp/s3rver }\n",
+    "",
+  );
+  mustFail(result, "s3-persistence");
+  assert.match(textOf(result), /every restart deletes recorded replays/);
+});
+
+test("fails when s3 is allowed to roll instead of recreating (two writers, one directory)", () => {
+  const result = replaceIn(
+    "deploy/base/infra/s3.yaml",
+    "    type: Recreate",
+    "    type: RollingUpdate",
+  );
+  mustFail(result, "s3-persistence");
+});
+
+// ── wiring and parse strictness ─────────────────────────────────────────────────────────────────────────────
+
+test("fails when a manifest exists but no kustomization applies it", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/97-orphan.yaml",
+      [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata: { name: netpol-orphan, namespace: noname }",
+        "spec:",
+        "  podSelector: { matchLabels: { app: client } }",
+        "  policyTypes: [Ingress]",
+      ].join("\n"),
+    ),
+  );
+  mustFail(result, "kustomization-coverage");
+  assert.match(textOf(result), /97-orphan\.yaml is not referenced/);
+});
+
+test("fails when a namespaced object forgets its namespace", () => {
+  const result = replaceIn("deploy/base/network/00-default-deny.yaml", "  namespace: noname\n", "");
+  mustFail(result, "namespace");
+});
+
+test("refuses to guess at YAML it does not implement (anchors)", () => {
+  const result = mutate((files) =>
+    files.set(
+      "deploy/base/network/96-anchor.yaml",
+      "apiVersion: v1\nkind: ConfigMap\nmetadata: &anchor\n  name: x\n",
+    ),
+  );
+  mustFail(result, "manifest-parse");
+  assert.match(textOf(result), /anchors, aliases, tags and complex keys are not supported/);
+});
+
+// ── round 2: egress, object store, client image, budget ────────────────────────────────────────────────────
+
+test("fails when the API loses its internet egress (R2, email, webhooks, AI providers)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/31-api-egress.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("    # ── the open internet");
+    assert.ok(start > 0, "the internet rule must exist to be removed");
+    files.set(file, content.slice(0, start));
+  });
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /api -> internet:443 is not granted/);
+  assert.match(textOf(result), /ipBlock 0\.0\.0\.0\/0 except 10\.0\.0\.0\/8/);
+});
+
+test("fails when the internet rule stops excluding the metadata endpoint (the confused-deputy guard)", () => {
+  const result = replaceIn(
+    "deploy/base/network/31-api-egress.yaml",
+    "              - 169.254.0.0/16\n",
+    "",
+  );
+  mustFail(result, "ipblock-except");
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /must exclude 169\.254\.0\.0\/16/);
+});
+
+test("fails when the object store has neither a mirror nor a decision", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/base/backup/s3-mirror.yaml");
+    files.set(
+      "deploy/base/kustomization.yaml",
+      files
+        .get("deploy/base/kustomization.yaml")
+        .replace("  - backup/s3-mirror.yaml\n", "")
+        .replace(
+          '  # Assets and replay chunks are not re-derivable either: the mirror is the difference between "a row points at a\n  # missing object" and a recoverable incident (DECISION-OBJECT-STORE.md states what it does not protect).\n',
+          "",
+        ),
+    );
+    files.delete("deploy/base/backup/DECISION-OBJECT-STORE.md");
+  });
+  mustFail(result, "object-store-undecided");
+});
+
+test("fails when the mirror's prune would silently no-op (the round-1 `s3 ls` bug)", () => {
+  // The exact shape of the bug: parsing the human table (`PRE <stamp>/`, two fields) with `read -r _ _ name` yields an
+  // empty name, the `*/` case never matches, and the prune looks like it ran. This fixture is the old script.
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/postgres-backup.yaml";
+    const content = files.get(file);
+    const start = content.indexOf(
+      '                  for prefix in $(aws --endpoint-url "$S3_ENDPOINT" s3api list-objects-v2',
+    );
+    assert.ok(start > 0, "the s3api prune must exist to be replaced");
+    const end = content.indexOf("                  done", start) + "                  done".length;
+    const broken = [
+      '                  aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$BACKUP_BUCKET/$BACKUP_PREFIX/" \\',
+      "                    | while read -r _ _ name; do",
+      '                        case "$name" in',
+      '                          */) echo "prune $name" ;;',
+      "                        esac",
+      "                      done",
+    ].join("\n");
+    files.set(file, content.slice(0, start) + broken + content.slice(end));
+  });
+  mustFail(result, "backup-prune-parsing");
+  assert.match(textOf(result), /use `s3api list-objects-v2 --query 'CommonPrefixes\[\]\.Prefix'`/);
+});
+
+test("fails when the restore runbook forgets to park the HPA", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    files.set(
+      file,
+      content.replace(/delete hpa api --ignore-not-found/g, "scale deploy/api --replicas=0"),
+    );
+  });
+  mustFail(result, "restore-runbook");
+  assert.match(textOf(result), /park the HPA/);
+});
+
+test("fails when the restore runbook skips the cold-cluster role password", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    files.set(file, content.replace(/ALTER ROLE/g, "ALTER SYSTEM"));
+  });
+  mustFail(result, "restore-runbook");
+  assert.match(textOf(result), /role password/);
+});
+
+test("fails when the client image proxies to a Service that does not exist", () => {
+  const result = mutate((files) => {
+    const file = "deploy/client/nginx.conf";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n\n    location /api/ {\n        proxy_pass http://edge:8787;\n    }\n`,
+    );
+  });
+  mustFail(result, "nginx-upstream");
+  assert.match(textOf(result), /http:\/\/edge, which is not a Service/);
+});
+
+test("fails when the browser regains a TCP liveness probe", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/browser/deployment.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      content.replace(
+        "          readinessProbe:\n            tcpSocket: { port: cdp }",
+        "          livenessProbe:\n            tcpSocket: { port: cdp }\n            periodSeconds: 15\n          readinessProbe:\n            tcpSocket: { port: cdp }",
+      ),
+    );
+  });
+  mustFail(result, "probe-browser-liveness");
+});
+
+test("fails when the api HPA ceiling exceeds the Postgres connection budget", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/autoscaling.yaml";
+    const chunks = files.get(file).split("\n---\n");
+    const apiIndex = chunks.findIndex(
+      (chunk) => chunk.includes("kind: HorizontalPodAutoscaler") && chunk.includes("name: api"),
+    );
+    assert.ok(apiIndex >= 0, "the api HPA must exist");
+    chunks[apiIndex] = chunks[apiIndex].replace(/maxReplicas:\s*\d+/, "maxReplicas: 40");
+    files.set(file, chunks.join("\n---\n"));
+  });
+  mustFail(result, "db-connection-budget");
+  assert.match(textOf(result), /raise max_connections/);
+});
+
+test("fails when the s3 image is a floating tag instead of a digest", () => {
+  const result = replaceIn(
+    "deploy/base/infra/s3.yaml",
+    "          image: ghcr.io/clockwisesoftware/s3rver@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96\n          securityContext:\n            runAsNonRoot: true",
+    "          image: ghcr.io/clockwisesoftware/s3rver:latest\n          securityContext:\n            runAsNonRoot: true",
+  );
+  mustFail(result, "s3-hardening");
+});
+
+test("fails when client has no disruption budget", () => {
+  const result = withoutDocument(
+    "deploy/base/disruption.yaml",
+    (chunk) => chunk.includes("kind: PodDisruptionBudget") && chunk.includes("name: client"),
+  );
+  mustFail(result, "missing-pdb");
+});
+
+test("fails when the production overlay stops pinning the R2 endpoint", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    files.set(
+      file,
+      files
+        .get(file)
+        .replace(/https:\/\/R2_ACCOUNT_ID\.r2\.cloudflarestorage\.com/g, "http://s3:9000"),
+    );
+  });
+  mustFail(result, "prod-overlay");
+  assert.match(textOf(result), /does not pin the object-store endpoint to an R2 host/);
+});
+
+// ── standards review round 2: blind spots ───────────────────────────────────────────────────────────────────
+
+test("every excluded range is required, not just the two obvious ones", () => {
+  for (const range of ["172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "100.64.0.0/10"]) {
+    const result = replaceIn(
+      "deploy/base/network/40-browser.yaml",
+      `              - ${range}\n`,
+      "",
+    );
+    mustFail(result, "ipblock-except");
+    assert.match(textOf(result), new RegExp(`must exclude ${range.replace(/[.:/]/g, "\\$&")}`));
+  }
+});
+
+test("fails when the browser is given an ipBlock to the cluster network", () => {
+  // The hole a podSelector-only check cannot see: `ipBlock: 10.43.0.0/16` reaches the service network without
+  // naming a single Service, so it grants Postgres (and everything else) to tenant-controlled content.
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - to:\n        - ipBlock:\n            cidr: 10.43.0.0/16\n      ports:\n        - { protocol: TCP, port: 5432 }\n`,
+    );
+  });
+  mustFail(result, "edge-forbidden");
+  assert.match(
+    textOf(result),
+    /ipBlock that admits private\/cluster addresses \(10\.43\.0\.0\/16\)/,
+  );
+  assert.match(textOf(result), /browser's egress has an ipBlock/);
+});
+
+test("fails when the browser is given a narrow public ipBlock instead of the internet", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - to:\n        - ipBlock:\n            cidr: 203.0.113.0/24\n      ports:\n        - { protocol: TCP, port: 443 }\n`,
+    );
+  });
+  mustFail(result, "browser-egress-ipblock");
+});
+
+test("fails when a ClickHouse backup CronJob does not back anything up", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/base/backup/DECISION-CLICKHOUSE.md");
+    files.set(
+      "deploy/base/backup/clickhouse-backup.yaml",
+      [
+        "apiVersion: batch/v1",
+        "kind: CronJob",
+        "metadata:",
+        "  name: clickhouse-backup",
+        "  namespace: noname",
+        "spec:",
+        '  schedule: "0 3 * * *"',
+        "  jobTemplate:",
+        "    spec:",
+        "      template:",
+        "        spec:",
+        "          containers:",
+        "            - name: backup",
+        "              image: docker.io/library/busybox:1.36",
+        '              command: ["true"]',
+        "              resources:",
+        "                requests: { cpu: 10m, memory: 16Mi }",
+        "                limits: { memory: 32Mi }",
+      ].join("\n"),
+    );
+  });
+  mustFail(result, "clickhouse-backup-method");
+});
+
+// ── round 3: the password step, browser internet, file hygiene ──────────────────────────────────────────────
+
+test("fails when the browser's internet egress disappears (it renders tenant pages)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("  egress:");
+    assert.ok(start > 0, "the browser must have an egress section to remove");
+    files.set(file, content.slice(0, start));
+  });
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /browser -> internet:443 is not granted/);
+  assert.match(textOf(result), /browser -> internet:80 is not granted/);
+});
+
+test("fails when the role-password step uses psql -c with a variable (it cannot interpolate)", () => {
+  // The mechanism, not the token: `psql -c` sends its argument verbatim, so `:'pw'` reaches the server as text.
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    files.set(
+      file,
+      content.replace(
+        "psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'",
+        'psql -d postgres -v pw="$PG_PW" -c "ALTER ROLE noname WITH PASSWORD \':\'pw\'"',
+      ),
+    );
+  });
+  mustFail(result, "restore-password-interpolation");
+  assert.match(textOf(result), /psql never interpolates variables in -c/);
+});
+
+test("fails when the role-password step has no stdin form (secret in argv or no interpolation)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    const next = content.replace(/\\getenv pw PG_PW/, "-- no client-side interpolation");
+    assert.notEqual(next, content, "the \\getenv line must exist for this test to mean anything");
+    files.set(file, next);
+  });
+  mustFail(result, "restore-password-stdin");
+  assert.match(textOf(result), /without a stdin form/);
+});
+
+test("fails on a UTF-8 BOM in a manifest or in a script this lane owns", () => {
+  // The cited failure was a script (`node --check` rejects a BOM before `#!`), so the scan must cover `scripts/*.mjs`,
+  // not just the manifests — that coverage is the reason this rule exists at all.
+  const scriptResult = mutate((files) => {
+    const file = "scripts/rancher.mjs";
+    assert.ok(files.has(file), "loadTree must scan the lane's scripts");
+    files.set(file, `\uFEFF${files.get(file)}`);
+  });
+  mustFail(scriptResult, "utf8-bom");
+  assert.match(textOf(scriptResult), /scripts\/rancher\.mjs starts with a UTF-8 BOM/);
+  const result = mutate((files) => {
+    const file = "deploy/base/network/00-default-deny.yaml";
+    files.set(file, `\uFEFF${files.get(file)}`);
+  });
+  mustFail(result, "utf8-bom");
+  assert.match(textOf(result), /starts with a UTF-8 BOM/);
+});
+
+// ── parser behaviour the rules depend on ────────────────────────────────────────────────────────────────────
+
+test("parses block scalars, flow collections and quoted scalars", () => {
+  const [document] = parseDocuments(
+    [
+      "metadata: { name: x, namespace: noname }",
+      "spec:",
+      "  command:",
+      '    - "sh"',
+      "    - -c",
+      "    - |",
+      "      set -e",
+      "      echo '# not a comment'",
+      "      aws --endpoint-url http://s3:9000 s3 ls",
+      "  labels: { app: api }",
+      "  list: [a, 1, true]",
+    ].join("\n"),
+    "fixture",
+  );
+  assert.deepEqual(document.data.metadata, { name: "x", namespace: "noname" });
+  assert.equal(document.data.spec.command[0], "sh");
+  assert.equal(document.data.spec.command[1], "-c");
+  assert.match(document.data.spec.command[2], /echo '# not a comment'/);
+  assert.match(document.data.spec.command[2], /http:\/\/s3:9000/);
+  assert.deepEqual(document.data.spec.labels, { app: "api" });
+  assert.deepEqual(document.data.spec.list, ["a", 1, true]);
+});
+
+test("parses every manifest in the tree without a parse error", () => {
+  const result = validate(TREE);
+  assert.ok(!rulesOf(result).includes("manifest-parse"), textOf(result));
+});

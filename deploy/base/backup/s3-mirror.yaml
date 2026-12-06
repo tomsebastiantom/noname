@@ -1,0 +1,126 @@
+# Object-store mirror — the replay/asset bucket is not re-derivable, so it gets a nightly copy.
+#
+# Why this exists separately from the Postgres dump: the data has a different shape and a different failure mode.
+# A Postgres row can be re-derived from nothing (it is the source of truth); an uploaded asset or a recorded replay
+# chunk cannot — the bytes exist once, in the object store. The replay finding
+# (docs/2026-12-05/SESSION-REPLAY-PLAYBACK-FINDINGS.md, P0.1) is exactly what a lost object store looks like: the
+# session row survives in ClickHouse, the chunk does not, and the admin lists a recording nobody can play.
+#
+# What this protects against, and what it does not (stated here because a mirror that over-claims is worse than no
+# mirror):
+#   - protects against object-level mistakes: a bucket deleted, a prefix wiped by a bad script, an asset purged by
+#     accident. The copy is under a different prefix with its own retention window.
+#   - does NOT protect against losing the volume the in-cluster store lives on: both buckets are served by the same
+#     `Deployment/s3`, so the mirror and the original share `PVC/s3-data`. Loss of that PVC loses both.
+#     Real durability for assets is a second location — R2 versioning + a replica bucket, which is an owner action
+#     (EXT-02) and is recorded in deploy/base/backup/DECISION-OBJECT-STORE.md with its review trigger.
+#
+# Same 14-day window as the Postgres dump: one number to reason about, one place to change it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: s3-mirror
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  # 02:45 UTC — thirty minutes after the Postgres dump starts, so the two do not compete for the same node's IO.
+  schedule: "45 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      # A mirror that has not finished in 90 minutes is a mirror that will not finish; fail it visibly.
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels:
+            app: s3-mirror
+            app.kubernetes.io/part-of: noname
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          containers:
+            - name: mirror
+              image: docker.io/amazon/aws-cli:2.15.0
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+                  dest="s3://${BACKUP_BUCKET}/${MIRROR_PREFIX}/${stamp}"
+
+                  # aws-cli switches to multipart above 8 MiB and s3rver does not implement multipart reliably;
+                  # raising the threshold to the single-PUT ceiling makes local and production behave identically.
+                  printf '[default]\ns3 =\n  multipart_threshold = 5GB\n  multipart_chunksize = 5GB\n' \
+                    > /tmp/aws-config
+                  export AWS_CONFIG_FILE=/tmp/aws-config
+
+                  # `aws s3 ls` is used here for *existence only* (its exit status), never parsed: the CLI's human
+                  # table is not an API and reading it by column index is how a prune silently becomes a no-op.
+                  mirrored=0
+                  for bucket in $MIRROR_BUCKETS; do
+                    if aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$bucket" >/dev/null 2>&1; then
+                      echo "mirroring ${bucket} -> ${dest}/${bucket}"
+                      aws --endpoint-url "$S3_ENDPOINT" s3 sync "s3://$bucket" "${dest}/${bucket}" \
+                        --only-show-errors
+                      mirrored=$((mirrored + 1))
+                    else
+                      echo "no bucket ${bucket} on this store; skipped" >&2
+                    fi
+                  done
+                  # A run that mirrored nothing is a broken run, not a successful one: the whole point is that the
+                  # data exists. Fail so the Job (and therefore the history) says so.
+                  if [ "$mirrored" -eq 0 ]; then
+                    echo "mirrored no bucket at all — the object store or its bucket names are wrong" >&2
+                    exit 1
+                  fi
+
+                  # Retention, by prefix, using the API's own field selection: `list-objects-v2 --query` returns
+                  # exactly the prefixes to consider, so there is no column scraping to get wrong.
+                  cutoff="$(date -u -d "-${RETENTION_DAYS} days" +%Y%m%d)"
+                  expired=0
+                  pruned=0
+                  for prefix in $(aws --endpoint-url "$S3_ENDPOINT" s3api list-objects-v2 \
+                      --bucket "$BACKUP_BUCKET" --prefix "${MIRROR_PREFIX}/" --delimiter / \
+                      --query "CommonPrefixes[].Prefix" --output text); do
+                    day="$(basename "$prefix")"
+                    day="${day%%T*}"
+                    [ "$day" -lt "$cutoff" ] || continue
+                    expired=$((expired + 1))
+                    aws --endpoint-url "$S3_ENDPOINT" s3 rm --recursive \
+                      "s3://${BACKUP_BUCKET}/${prefix}" --only-show-errors
+                    pruned=$((pruned + 1))
+                  done
+                  echo "mirror ${stamp}: ${mirrored} bucket(s); prune ${pruned}/${expired} expired prefixes"
+                  # Self-check: a prune that selected work and removed none of it is a silent failure, which is how
+                  # an unbounded backup prefix fills a disk. Make it loud.
+                  if [ "$pruned" -ne "$expired" ]; then
+                    echo "prune removed ${pruned} of ${expired} expired prefixes" >&2
+                    exit 1
+                  fi
+              env:
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: noname-infra-secrets
+                      key: S3_ACCESS_KEY
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: noname-infra-secrets
+                      key: S3_SECRET_KEY
+                - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+                # Environment overlays repoint these at the real object store; base states the local shape.
+                - { name: S3_ENDPOINT, value: "http://s3:9000" }
+                - { name: BACKUP_BUCKET, value: noname-backups }
+                - { name: MIRROR_PREFIX, value: objects }
+                - { name: MIRROR_BUCKETS, value: "noname-assets noname-assets-public" }
+                - { name: RETENTION_DAYS, value: "14" }
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 512Mi }

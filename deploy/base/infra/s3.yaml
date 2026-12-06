@@ -3,6 +3,43 @@
 # Ported from `docker-compose.yml#s3` + `#s3-init`. In compose the bucket is created by a shell `depends_on`
 # chain; in Kubernetes that becomes a Job ordered by an explicit probe loop, because `depends_on` has no
 # equivalent and a Job that races the service is a classic flake.
+#
+# ── Durability: the objects live on a PVC, not in the container layer ─────────────────────────────────
+# This is the fix for the replay findings (docs/2026-12-05/SESSION-REPLAY-PLAYBACK-FINDINGS.md, P0.1 R1):
+# s3rver keeps its objects in `directory: '/tmp/s3rver'` (hard-coded in the image's `server.js`, read from the
+# running pod — not guessed). Without a volume that path is the container's writable layer, so *every pod
+# restart deleted every stored object* — recorded session replays vanished while ClickHouse kept the session
+# rows, and the admin listed recordings whose chunks could never be fetched again. A `Recreate` strategy is part
+# of the same fix: two s3rver processes on one directory is corruption, so the old pod must be gone before the
+# new one mounts the volume (same reasoning as postgres/dragonfly/clickhouse).
+#
+# ⚠ FIRST ROLLOUT OF THIS CHANGE DESTROYS THE CURRENT OBJECTS — the old pod's writable layer is thrown away when
+# it is replaced by a pod that mounts the (empty) PVC. There is no migration inside the image and no server-side
+# copy out of a container layer. Export first, once:
+#
+#   POD=$(kubectl -n noname get pod -l app=s3 -o jsonpath='{.items[0].metadata.name}')
+#   kubectl -n noname exec "$POD" -- tar -cf - -C /tmp/s3rver . | tar -xf - -C ./s3-export-before-pvc/
+#   ls -R ./s3-export-before-pvc | head            # confirm the buckets are there before applying
+#
+# and if the export is impossible, accept the loss explicitly: the objects are re-uploadable assets and replay
+# chunks that were already being destroyed on every restart. What is *not* acceptable is discovering it later.
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: s3-data
+  namespace: noname
+  labels: { app: s3 }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  # storageClassName intentionally omitted, as in the other data PVCs: a provisioner is an environment concern.
+  # The local overlay patches it to `local-path`; staging/production set their own (or use R2/S3 instead of this
+  # Deployment entirely — see docs/2026-10-31/EDGE.md).
+  resources:
+    requests:
+      storage: 10Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,15 +48,54 @@ metadata:
   labels: { app: s3 }
 spec:
   replicas: 1
+  # The data directory is ReadWriteOnce and only one process may own it: replace, do not roll.
+  strategy:
+    type: Recreate
   selector:
     matchLabels: { app: s3 }
   template:
     metadata:
       labels: { app: s3 }
     spec:
+      initContainers:
+        # s3rver runs as uid 1000 (the image's `node` user) and a freshly provisioned volume is `root:root`, so
+        # the process cannot create its directories. `fsGroup` is the tidier answer, but it is applied by the
+        # kubelet per volume plugin and local-path volumes are hostPath bind mounts, where fsGroup is not applied
+        # — so the portable form is one chown, run as root for the few milliseconds it takes.
+        #
+        # Same image as the server on purpose: it is already pulled for this pod, so the init container adds no
+        # new image to the supply chain and no new pull to fail.
+        - name: fix-permissions
+          image: ghcr.io/clockwisesoftware/s3rver@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96
+          # The one documented root container in the tree: chown needs CAP_CHOWN, which cannot be granted to a
+          # non-root uid, and the alternative (fsGroup) is not applied by local-path. See the header for why this
+          # exists at all. Every other container in this file runs non-root with all capabilities dropped.
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+          # Non-recursive on purpose: only the volume's root directory is root-owned. Everything below it was created
+          # by uid 1000 (the server runs as that user), so `chown -R` would walk a 10 GiB object tree on every pod
+          # start for no reason — and on a large store that is a startup cost that looks like a slow disk.
+          command: ["chown", "1000:1000", "/data"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
       containers:
         - name: s3
-          image: ghcr.io/clockwisesoftware/s3rver:latest
+          # Pinned by digest, not latest: the store's image is not something that should change under a restart, and
+          # a digest is the only pin that cannot be re-tagged. Bump it deliberately, with the digest in the commit.
+          image: ghcr.io/clockwisesoftware/s3rver@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              # s3rver serves files from a directory; it needs no capability at all.
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - { name: http, containerPort: 9000 }
           env:
@@ -27,6 +103,9 @@ spec:
             - { name: HOST, value: "0.0.0.0" }
             - { name: PORT, value: "9000" }
             - { name: VHOST_BUCKETS, value: "0" }
+          volumeMounts:
+            # The image's own data directory. Mounting anywhere else persists nothing.
+            - { name: data, mountPath: /tmp/s3rver }
           readinessProbe:
             httpGet: { path: /, port: http }
             initialDelaySeconds: 3
@@ -34,6 +113,9 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 512Mi }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: s3-data }
 ---
 apiVersion: v1
 kind: Service
@@ -58,7 +140,9 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: aws-cli
-          image: docker.io/amazon/aws-cli:latest
+          # Pinned like the backup/mirror Jobs: a bucket-creation step that changes version without a commit is a
+          # surprise on the next apply, and latest is not a version.
+          image: docker.io/amazon/aws-cli:2.15.0
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
@@ -76,15 +160,19 @@ spec:
             - -c
             - |
               set -e
-              # Wait once for the API to answer, then ensure each bucket exists. Two buckets, because EXT-02 needs the public mirror to have a different
+              # Wait once for the API to answer, then ensure each bucket exists. Two buckets for assets, because EXT-02 needs the public mirror to have a different
               # read policy from the private store: a draft asset used to be reachable by anyone holding its key.
+              # `noname-backups` is the third, and it exists here because a local cluster must be able to rehearse a
+              # restore (deploy/base/backup/RESTORE.md). It is created with the same default (private) policy as the
+              # private asset bucket; in a real environment the bucket and its policy are an owner action (EXT-02),
+              # which is why the backup CronJob takes the bucket name from its env instead of creating it.
               for i in $(seq 1 30); do
                 if aws --endpoint-url http://s3:9000 s3 ls >/dev/null 2>&1; then
                   break
                 fi
                 echo "waiting for s3 ($i)..."; sleep 2
               done
-              for bucket in noname-assets noname-assets-public; do
+              for bucket in noname-assets noname-assets-public noname-backups; do
                 if aws --endpoint-url http://s3:9000 s3 ls "s3://$bucket" >/dev/null 2>&1; then
                   echo "bucket $bucket already present"
                 else
@@ -93,3 +181,6 @@ spec:
                 fi
               done
               aws --endpoint-url http://s3:9000 s3 ls
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }

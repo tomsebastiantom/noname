@@ -4,8 +4,9 @@
 # magnitude below the trigger of 1,000,000 rows or 5 GB per table. What the decision also says is that "revisit when a table crosses a stated size" cannot rot
 # silently, so this Job measures both tables weekly and FAILS when a limit is crossed. A failed Job is the visible warning; it does not drop or archive anything.
 #
-# Apply after the app env Secret exists (see deploy/base/app/api.yaml):
-#   kubectl apply -f deploy/base/jobs/retention-check.yaml
+# Apply together with the rest of base (`kubectl apply -k deploy/base`): a weekly check that nobody applies is
+# not a guard. The CronJob object may be created before `noname-env` exists — the first run then fails visibly,
+# which is exactly the signal this Job is for.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -22,6 +23,10 @@ spec:
       backoffLimit: 1
       ttlSecondsAfterFinished: 604800
       template:
+        metadata:
+          # The policy selects this label (deploy/base/network/90-jobs-ops.yaml): a CronJob's pods get a generated
+          # `job-name` per run, so `app` is the only stable selector available to them.
+          labels: { app: retention-check }
         spec:
           restartPolicy: Never
           enableServiceLinks: false
@@ -33,3 +38,6 @@ spec:
               workingDir: /app
               envFrom:
                 - secretRef: { name: noname-env }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { memory: 256Mi }

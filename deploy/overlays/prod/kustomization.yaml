@@ -1,0 +1,131 @@
+# Production overlay — the differences between the base shape and a real environment.
+#
+# This is the `prod/` listed in docs/2026-10-31/ENVIRONMENTS-AND-PROMOTION.md §5 (`staging/`, `prod/`). `base/` is
+# already production-shaped (two-replica floors, PDBs, budgets, backups); what is left is exactly the set of things
+# that are *environment* facts rather than platform facts:
+#
+#   1. the local-only loopback sidecars have no business in a real environment (they exist because identity's issuer
+#      is `http://localhost:8080` on a laptop);
+#   2. object storage is Cloudflare R2, and its endpoint host is pinned here rather than read from whatever the
+#      environment happens to export;
+#   3. a managed storage class applies `fsGroup`, so the root `chown` init container that local-path forces is
+#      removed — the namespace can then be `restricted` (PSA) without an exception.
+#
+# ⚠ This overlay is a contract, not a deployment: it has never been applied (no cluster of the production class is
+# available to this lane). What it does NOT contain, because these are owner/environment actions, not manifests:
+#   - the `noname-env` and `noname-infra-secrets` Secrets (external secret manager; see env contract)
+#   - the `noname-backups` bucket and its private policy, versioning and replication (EXT-02)
+#   - the storage class name, the ingress controller's class/TLS, DNS, and the edge Worker's origin
+#   - ZITADEL's `EXTERNALDOMAIN`/issuer values (they are per-environment identity, and changing them invalidates
+#     every issued token)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: noname
+
+resources:
+  - ../../base
+
+patches:
+  # ── 1. remove the laptop's loopback identity proxy ──────────────────────────────────────────────────────
+  # `localhost-proxy` exists so `ZITADEL_ISSUER=http://localhost:8080` resolves inside the pod. In a real
+  # environment the issuer is a DNS name reachable from both sides, so the sidecar is dead weight — and a sidecar
+  # that opens a listener inside the API pod is a surface nobody reviews.
+  - target: { kind: Deployment, name: api }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: localhost-proxy
+                $patch: delete
+  - target: { kind: Deployment, name: worker }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+      spec:
+        template:
+          spec:
+            containers:
+              - name: localhost-proxy
+                $patch: delete
+
+  # ── 2. pin the object-storage endpoint host ────────────────────────────────────────────────────────────
+  # The *host suffix* is the pin: R2's S3-compatible API is always `*.r2.cloudflarestorage.com`. Pinning the
+  # suffix (and the account id) means a typo or a copy-pasted S3 URL from another provider fails at the first
+  # run instead of silently writing backups to a bucket that has no policy, no versioning and no owner.
+  #
+  # Replace `R2_ACCOUNT_ID` with the account's id before applying. It is deliberately not a working default: the
+  # Job fails loudly ("could not connect to the endpoint") on the first night rather than pretending to be a
+  # backup. The bucket name is the same one `deploy/README.md` §6 step 0 lists as an owner action.
+  - target: { kind: CronJob, name: postgres-backup }
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: postgres-backup
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: upload
+                    env:
+                      - name: S3_ENDPOINT
+                        value: https://R2_ACCOUNT_ID.r2.cloudflarestorage.com
+                      - name: BACKUP_BUCKET
+                        value: noname-backups
+  - target: { kind: CronJob, name: s3-mirror }
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: s3-mirror
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: mirror
+                    env:
+                      - name: S3_ENDPOINT
+                        value: https://R2_ACCOUNT_ID.r2.cloudflarestorage.com
+                      - name: BACKUP_BUCKET
+                        value: noname-backups
+
+  # ── 3. the in-cluster store: drop the root chown ──────────────────────────────────────────────────────
+  # On a managed class (EBS/EFS/Azure Disk/…) the kubelet applies `fsGroup` to the volume, so the volume arrives
+  # writable by uid 1000 and the root `chown` init container base carries for local-path is unnecessary.
+  #
+  # Narrow claim: this removes the **one** blocker that `restricted` PSA would otherwise reject in this Deployment
+  # (a container with `runAsUser: 0`). It does not by itself make the object `restricted`-compliant — the other
+  # fields (`readOnlyRootFilesystem`, `runAsNonRoot` on every container, a full seccomp profile on the pod, dropped
+  # capabilities on every container) are not modelled in base and would be a per-workload hardening change, not a
+  # one-line patch. Base sets what is portable across provisioners; this overlay sets what the environment can rely on.
+  #
+  # If the environment uses R2 for assets (the expected shape), delete `Deployment/s3`, `Service/s3`,
+  # `PersistentVolumeClaim/s3-data`, `Job/s3-init` and the `noname-assets*` mirror sources as well — the backup and
+  # mirror Jobs already point at R2 above, and `netpol-*` rules that select a pod that no longer exists are inert.
+  - target: { kind: Deployment, name: s3 }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: s3
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: fix-permissions
+                $patch: delete
+            securityContext:
+              fsGroup: 1000
+              fsGroupChangePolicy: OnRootMismatch

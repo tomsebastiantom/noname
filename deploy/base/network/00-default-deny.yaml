@@ -1,0 +1,24 @@
+# The default posture: every pod in this namespace is isolated in both directions.
+#
+# Why start from deny instead of "allow the known ports": a NetworkPolicy is *additive* — there are no deny
+# rules, only allows — so an allowlist written on top of an open namespace records exactly the flows someone
+# remembered to close, and every new workload inherits reachability nobody chose. Deny-all first, then name
+# each flow in the workload that owns it (the same shape Calico's default-deny profile, Cilium's
+# `policy-enforcement: default` and Istio's REGISTRY_ONLY mode use).
+#
+# ⚠ An object is not enforcement. A CNI that ignores policy (k3s/kind/minikube defaults, Rancher Desktop's
+# flannel) accepts this and blocks nothing — see deploy/README.md §"What a laptop cannot prove".
+#
+# The empty `podSelector` means "every pod in the namespace", and this policy opens nothing: it carries no
+# ingress/egress rules, so it is purely a deny. A policy that kept rules under an empty podSelector would be a
+# namespace-wide *allow*, which `scripts/check-deploy.mjs` rejects (`no-namespace-wide-allow`).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

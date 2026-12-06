@@ -16,8 +16,33 @@ resources:
   - secrets.yaml
   # Browser-facing HTTP services on Traefik (host ports 80/443) instead of one port-forward each.
   - ingress.yaml
+  # Local network edges: this cluster's ingress controller is Traefik in `kube-system`, not an `ingress-nginx`
+  # namespace, and the identity Job's API-server address is a k3s property. Additive policies, not rewrites.
+  - network.yaml
 
 patches:
+  # ── autoscaling floors ───────────────────────────────────────────────────────────────────────────
+  # base/ sizes for production availability (api min 2, client min 2, browser max 6). A laptop cluster should not
+  # pay for replicas it cannot spread across nodes, and a 6 GiB VM running two API + two client replicas is how the
+  # quiet stack turns into an OOM story. The *object* stays (so the local run exercises the HPA path and a metrics
+  # gap is visible here, not in production); only the numbers change.
+  #
+  # Consequence worth knowing: `spec.replicas` belongs to the HPA, so `kubectl scale deploy/api --replicas=0` is
+  # reverted within seconds. To park an app workload, delete its HPA first, then scale — the manifests deliberately
+  # refuse to have two owners for that field (see deploy/README.md §3).
+
+  - target: { kind: HorizontalPodAutoscaler, name: api }
+    patch: |-
+      - { op: replace, path: /spec/minReplicas, value: 1 }
+      - { op: replace, path: /spec/maxReplicas, value: 2 }
+  - target: { kind: HorizontalPodAutoscaler, name: client }
+    patch: |-
+      - { op: replace, path: /spec/minReplicas, value: 1 }
+      - { op: replace, path: /spec/maxReplicas, value: 2 }
+  - target: { kind: HorizontalPodAutoscaler, name: browser }
+    patch: |-
+      - { op: replace, path: /spec/maxReplicas, value: 2 }
+
   # ── storage class ────────────────────────────────────────────────────────────────────────────────
   # base/ deliberately omits storageClassName (a provisioner is an environment concern), but a *bound* PVC
   # cannot have the field removed - "spec is immutable after creation". So the overlay sets it explicitly

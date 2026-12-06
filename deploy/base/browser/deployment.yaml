@@ -18,7 +18,7 @@ metadata:
   namespace: noname
   labels: { app: browser, component: eval }
 spec:
-  replicas: 1
+  # Replica count is owned by HorizontalPodAutoscaler/browser (deploy/base/autoscaling.yaml).
   selector:
     matchLabels: { app: browser }
   template:
@@ -41,15 +41,27 @@ spec:
             - { name: NODE_OPTIONS, value: "--max-old-space-size=1024" }
           volumeMounts:
             - { name: shm, mountPath: /dev/shm }
+          # Probes are TCP on the CDP port, not HTTP, and there is **no liveness probe**. Both choices are about what
+          # a probe can actually detect here:
+          #   - The pool speaks the Playwright driver protocol over a WebSocket on 3000 (deploy/browser/Containerfile)
+          #     and ships no HTTP health endpoint; the RFC's `/pressure` endpoint (RFC-DEPLOYMENT-TOPOLOGY §5, item 5)
+          #     is not implemented in the image, and a probe against a route that does not exist restarts healthy pods
+          #     forever. TCP readiness is the honest signal: the WS listener accepts connections, which is what the
+          #     eval worker needs.
+          #   - A TCP liveness probe is *not* a liveness signal. A Chromium that has deadlocked still holds the
+          #     listening socket, so the probe passes while the pod is useless; and a restart is the worst response to
+          #     a busy browser (it kills in-flight evals). Restarting is left to the startup probe (cannot boot) and to
+          #     the operator; the eval worker's own per-run timeout is what recovers a wedged page.
+          # The startup probe is generous because Chromium boots slowly under a 250m CPU request: without it a cold
+          # start reads as a crash.
+          startupProbe:
+            tcpSocket: { port: cdp }
+            periodSeconds: 2
+            failureThreshold: 30 # up to 60s to start listening; after that it is not a slow boot.
           readinessProbe:
             tcpSocket: { port: cdp }
-            initialDelaySeconds: 5
             periodSeconds: 5
             failureThreshold: 6
-          livenessProbe:
-            tcpSocket: { port: cdp }
-            initialDelaySeconds: 30
-            periodSeconds: 15
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: "2", memory: 2Gi }

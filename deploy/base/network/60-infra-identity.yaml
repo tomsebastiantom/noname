@@ -1,0 +1,71 @@
+# Identity tier — Zitadel and Keto.
+#
+# Both are browser-facing as well as API-facing: the login UI and the OAuth callback are served by Zitadel, and
+# Keto's read API answers permission checks for the app. So both need the ingress controller *and* the app, and
+# both need Postgres (they keep their own databases there).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-zitadel
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: zitadel }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        # The login page and the OIDC redirects are browser traffic: they terminate at the ingress controller,
+        # exactly like the client. Zitadel is not a client-only concern.
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: ingress-nginx }
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        # The identity bootstrap Job provisions org/project/accounts through the admin and management APIs, and
+        # the seeder logs in like a user does.
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: identity }
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: seed }
+      ports:
+        - { protocol: TCP, port: 8080 }
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-keto
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: keto }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        - podSelector:
+            matchLabels: { batch.kubernetes.io/job-name: keto-migrate }
+      ports:
+        - { protocol: TCP, port: 4466 }
+        - { protocol: TCP, port: 4467 }
+    # NOT the ingress controller: Keto's read/write APIs are internal. The app is the only caller.
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }

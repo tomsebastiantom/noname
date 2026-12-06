@@ -25,8 +25,16 @@ resources:
 
   # app — API + worker + client. The edge is deliberately absent: it is a Cloudflare Worker, see
   # docs/2026-10-31/EDGE.md.
+  #
+  # serviceaccount.yaml is listed *before* the Deployments that use it: api and worker run as `noname-eval`
+  # (ADR-EVAL-WORKLOAD-IDENTITY), and a pod whose ServiceAccount does not exist is refused by the API server —
+  # the Deployment applies, the ReplicaSet applies, and then nothing runs with the error hidden in the ReplicaSet
+  # events. It had never been applied from this kustomization, which is how "the manifests work" survived a
+  # manifest that could not boot a fresh cluster.
+  - app/serviceaccount.yaml
   - app/api.yaml
   - app/client.yaml
+  - jobs/retention-check.yaml # a recurring check is convergent state, not a deliberate act
 
   # NOT included: jobs/identity.yaml and jobs/seed.yaml.
   #
@@ -40,3 +48,32 @@ resources:
 
   # the browser fleet: the reason a local cluster exists at all
   - browser/deployment.yaml
+
+  # ── production controls ─────────────────────────────────────────────────────────────────────────────
+  # The NetworkPolicy tree is deny-first: `default-deny-all` drops everything, `allow-dns-egress` restores the one
+  # flow every pod needs, and then each workload states its own doors — one policy per pod set per direction, so a
+  # flow is written once and reviewed once. What the browser may reach is the security property of the whole
+  # cluster (RFC-DEPLOYMENT-TOPOLOGY §4). Order in this list does not matter to the API server; it is grouped so a
+  # reviewer reads it in the order the isolation is built.
+  - network/00-default-deny.yaml
+  - network/10-dns-egress.yaml
+  - network/20-client.yaml
+  - network/30-api-ingress.yaml
+  - network/31-api-egress.yaml
+  - network/40-browser.yaml
+  - network/50-infra-data.yaml
+  - network/60-infra-identity.yaml
+  - network/70-infra-support.yaml
+  - network/80-jobs-schema.yaml
+  - network/90-jobs-ops.yaml
+
+  # Replicas for api/client/browser are owned by these HPAs, not by the Deployments (see the file header for what is
+  # deliberately not autoscaled and why).
+  - autoscaling.yaml
+  - disruption.yaml
+
+  # The only data that cannot be rebuilt from code. See backup/RESTORE.md and backup/DECISION-CLICKHOUSE.md.
+  - backup/postgres-backup.yaml
+  # Assets and replay chunks are not re-derivable either: the mirror is the difference between "a row points at a
+  # missing object" and a recoverable incident (DECISION-OBJECT-STORE.md states what it does not protect).
+  - backup/s3-mirror.yaml

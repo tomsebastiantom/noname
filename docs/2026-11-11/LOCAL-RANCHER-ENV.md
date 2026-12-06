@@ -31,10 +31,15 @@ with `pnpm rancher forwards`.
 | the same four as Deployments | scaled to **0** in the cluster (parity manifests only) |
 
 ```powershell
-kubectl -n noname scale deploy api worker client browser --replicas=0
+kubectl -n noname delete hpa api client browser --ignore-not-found   # 1. park the autoscalers
+kubectl -n noname scale deploy api worker client browser --replicas=0 # 2. then scale
 ```
 
-`pnpm rancher up` does this automatically after applying the overlay.
+**Order matters.** `spec.replicas` belongs to the HPA (deploy/base/autoscaling.yaml), so a bare `kubectl scale`
+is undone on the next reconcile — the api comes back, and on this VM so does a browser pod with a 2 GiB tmpfs
+Chromium. Deleting the HPA objects is the documented way to park a workload (deploy/README.md §3).
+`pnpm rancher up` does both automatically; `pnpm rancher autoscale` re-applies the autoscalers when you want the
+in-cluster shape back (api/client return to their local floor of 1, browser to 1).
 
 ## 3. Ports — owned by Rancher Desktop, not by a script
 
@@ -42,7 +47,7 @@ Port forwards live in **Rancher Desktop → Port Forwarding**, using the fixed l
 persists them and re-creates them on every start.
 
 ```powershell
-pnpm rancher up        # apply infra overlay, scale app deployments to 0, migrate
+pnpm rancher up        # apply infra overlay, park autoscalers, scale app deployments to 0, migrate
 pnpm rancher env       # rewrite .env to the fixed local ports
 pnpm rancher status    # cluster + reachability; exits 1 if a forward is missing
 ```
