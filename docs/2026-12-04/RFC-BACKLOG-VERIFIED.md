@@ -135,6 +135,9 @@ Size is the RFC's own estimate, not a fresh one.
 | G2 | Boot-call consolidation | **not started** | client still makes three boot requests (tenant resolve, bootstrap, edge schema); `use-app-page-loader.ts` consumes bootstrap separately | absorb resolve + edge schema into `GET /bootstrap` | 2–3 d |
 | G3 | Self-serve signup | **not started** | no signup route; provisioning is operator-driven | signup → provisioning flow → first tenant | 1–2 wk |
 | G4 | Marketplace | **SUSPENDED (owner decision 2026-12-05)** — depends on E7's signing/trust model and a marketplace business; not in the active plan | removed 2026-11-28 because nothing wrote it | install record + artifact pin in a release `config` artifact | ~1 wk |
+| I1 | Session replay P0 — playback | **BUILT (unmerged, L21 review)** | recorder seals on a chunk-start timer with a full snapshot per chunk and a retried outbox; player states `loading/ready/empty/missing/unavailable/error` with counts and destroy; one S3 port; oldest-first keys. Findings: [SESSION-REPLAY-PLAYBACK-FINDINGS](../2026-12-05/SESSION-REPLAY-PLAYBACK-FINDINGS.md) | W13: record ≥70 s → ≥2 playable chunks; restart s3 → still 200; empty/missing chunk shows a reason | 2–3 d |
+| I2 | Session replay P1 — usability | **BUILT (unmerged, L21 review)** | ZITADEL identity with cache-aside and client identity dropped at ingest; visitor grouping with session expansion; date/hasChunks filters; HEAD-on-demand missing badge | W14: one visitor row with `Name <email>` expands to sessions; filters and timeline correct | 3–4 d |
+| I3 | Session replay — retention budget | **BUILT (unmerged, L21 review)** | default **30 days / 5 GiB**, admin-settable 1–3650 d / 50 MiB–1 TiB, "indefinite" refused, enforced on blobs **then** ClickHouse replay rows with whole-session cap eviction; synthetic fixture not needed | admin raises the limit and it is honoured; expiry removes rows+blobs; over-cap evicts oldest; over-max refused | 1–2 d |
 
 **Suspended (parked) — not in the active plan, documents retained:** E5 (eval container layer), E6 (release-record verifier), E7 (pack trust model), G4 (marketplace). Each resumes only on the owner's business decision named in its row; nothing else depends on them.
 
@@ -144,7 +147,6 @@ Size is the RFC's own estimate, not a fresh one.
 |---|---|---|
 | H1 | `EXT-02` production bucket policy + `pnpm --filter @noname/server check:private-bucket` | the dev stack (s3rver) cannot validate signatures or policy |
 | H2 | R2 live export verification (C3) | needs bucket credentials |
-| H3 | Session replay — retention budget | **NOT STARTED** | owner decision: a **default replay budget (30 days + a storage cap)**, admin-settable/increasable, enforced on both ClickHouse replay rows and S3 chunks (expiry deletes both; over-cap evicts oldest sessions); synthetic fixture **not needed** | admin raises the limit → it is honoured; expiry removes rows+blobs together; over-cap evicts oldest; over-max refused | 1–2 d |
 | H4 | `WRK-01` credential rotation | owner must rotate before literals are rewritten |
 
 **Counts:** 34 numbered rows — **28 code workstreams** (A1–A5, B1–B4, C1–C2, D1–D6, E1–E5, F1–F3,
