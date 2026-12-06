@@ -90,39 +90,76 @@ export function defaultRetentionPolicy(): ReplayRetentionPolicy {
     retentionDays: DEFAULT_RETENTION_DAYS,
     maxBytes: DEFAULT_MAX_BYTES,
     source: "default",
+    state: "ok",
     updatedAt: null,
   };
 }
 
+/** `ok` includes "nothing stored"; the other two are reported, never flattened into the default for a destructive path. */
+export type ReplayPolicyState = "ok" | "invalid" | "unreadable";
+
+export interface ResolvedRetentionPolicy {
+  policy: ReplayRetentionPolicy;
+  state: ReplayPolicyState;
+}
+
 /**
- * Turn whatever is stored into an effective policy.
+ * Turn whatever is stored into the displayed policy **and** the health of that object.
  *
- * A corrupt or out-of-date stored object is not an error the console can fix — it is replaced by the default, once, and the
- * parse failure is recorded. Refusing to list sessions because a settings blob is malformed would make one bad write hide the
- * whole surface.
+ * The distinction is the P0: a missing object is normal and the default applies; an unreadable or out-of-bounds object is not,
+ * because a purge running with the 30-day default would silently delete recordings a tenant asked to keep. Display may fall
+ * back to the default; destructive paths may not.
  */
-export function effectiveRetentionPolicy(stored: unknown): ReplayRetentionPolicy {
-  if (!stored) return defaultRetentionPolicy();
+export function resolveRetentionPolicy(stored: unknown): ResolvedRetentionPolicy {
+  if (stored === null || stored === undefined) {
+    return { policy: defaultRetentionPolicy(), state: "ok" };
+  }
   const parsed = storedPolicySchema.safeParse(stored);
   if (!parsed.success) {
     noteSwallowed("analytics.replay-retention-policy", parsed.error);
-    return defaultRetentionPolicy();
+    return { policy: { ...defaultRetentionPolicy(), state: "invalid" }, state: "invalid" };
   }
   return {
-    retentionDays: parsed.data.retentionDays,
-    maxBytes: parsed.data.maxBytes,
-    source: "tenant",
-    updatedAt: parsed.data.updatedAt ?? null,
+    policy: {
+      retentionDays: parsed.data.retentionDays,
+      maxBytes: parsed.data.maxBytes,
+      source: "tenant",
+      state: "ok",
+      updatedAt: parsed.data.updatedAt ?? null,
+    },
+    state: "ok",
   };
+}
+
+/** A stored policy the purge cannot trust. Thrown by every destructive path, mapped to 503 by the routes and exit 2 by the CLI. */
+export function unreadablePolicyError(
+  state: ReplayPolicyState,
+  orgId?: string,
+): ReplayRetentionError {
+  return new ReplayRetentionError(
+    "REPLAY_RETENTION_STORAGE_UNAVAILABLE",
+    `Replay retention cannot run: the stored policy for ${orgId ?? "this org"} is ${state}. Refusing to purge with the default window, because that would delete recordings the tenant asked to keep. Fix or re-save the policy first.`,
+    { policyState: state, orgId: orgId ?? null },
+  );
+}
+
+/** The displayed policy for an unreadable object: the default numbers, marked so the console can say the purge is blocked. */
+export function displayRetentionPolicy(stored: unknown): ReplayRetentionPolicy {
+  return resolveRetentionPolicy(stored).policy;
 }
 
 /** Validate a write against the current policy, refusing an unbounded window with a name of its own. */
 export function resolveRetentionUpdate(
   current: ReplayRetentionPolicy,
   update: unknown,
+  currentState: ReplayPolicyState = "ok",
 ): ReplayRetentionPolicy {
   if (update && typeof update === "object") {
-    const candidate = update as { retentionDays?: unknown; keepIndefinitely?: unknown };
+    const candidate = update as {
+      retentionDays?: unknown;
+      maxBytes?: unknown;
+      keepIndefinitely?: unknown;
+    };
     const days = candidate.retentionDays;
     if (
       candidate.keepIndefinitely === true ||
@@ -135,6 +172,13 @@ export function resolveRetentionUpdate(
         "Replay retention cannot be indefinite: recordings must have an expiry and a storage cap so the purge can enforce both. Set a number of days (1–3,650) instead.",
         { field: "retentionDays", bounds: REPLAY_RETENTION_DAYS_BOUNDS },
       );
+    }
+
+    // An unreadable/invalid stored object cannot be the base of a partial update: merging with the default numbers would write
+    // a shorter window than the tenant may have chosen. A full replacement (both fields) is the explicit repair.
+    const partial = candidate.retentionDays === undefined || candidate.maxBytes === undefined;
+    if (currentState !== "ok" && partial) {
+      throw unreadablePolicyError(currentState);
     }
   }
 
@@ -156,6 +200,7 @@ export function resolveRetentionUpdate(
     retentionDays: parsed.data.retentionDays ?? current.retentionDays,
     maxBytes: parsed.data.maxBytes ?? current.maxBytes,
     source: "tenant",
+    state: "ok",
     updatedAt: new Date().toISOString(),
   };
 }
@@ -171,6 +216,8 @@ export interface ReplayRetentionPlan {
   evictedSessions: number;
   eventIds: string[];
   storageKeys: string[];
+  /** The rows behind `eventIds`, so the apply step can decide per row whether its blob was actually removed. */
+  rows: ReplayChunkRow[];
   bytesToRemove: number;
   /** `true` when the surviving bytes exceeded the cap before eviction. */
   overCap: boolean;
@@ -236,6 +283,7 @@ export function planReplayRetention(
     evictedSessions: evicted.size,
     eventIds: deletedRows.map((row) => row.eventId),
     storageKeys,
+    rows: deletedRows,
     bytesToRemove: deletedRows.reduce((sum, row) => sum + (row.bytes ?? 0), 0),
     overCap,
   };
@@ -298,7 +346,7 @@ export interface ReplayRetentionDeps {
   listRows(): Promise<ReplayChunkRow[]>;
   /** Resolve a blob's stored size for a row that has none. Never guessed: a guessed size evicts the wrong session. */
   sizeOf?(storageKey: string): Promise<number | null>;
-  deleteBlobs(keys: string[]): Promise<number>;
+  deleteBlobs(keys: string[]): Promise<{ removedKeys: string[]; failedKeys: string[] }>;
   deleteRows(eventIds: string[]): Promise<number>;
 }
 
@@ -307,6 +355,8 @@ export interface ReplayRetentionResult {
   expiredSessions: number;
   evictedSessions: number;
   removedBlobs: number;
+  /** Blobs the store refused; their rows are kept so the next run can retry them. */
+  failedBlobs: number;
   removedRows: number;
   removedBytes: number;
   overCap: boolean;
@@ -341,6 +391,30 @@ async function resolveSizes(
   return resolved;
 }
 
+/** A dry run's answer: the same plan the purge would execute, with sizes resolved (a dry run that skipped them lied). */
+export interface ReplayRetentionPreview extends ReplayRetentionPlan {
+  sessions: number;
+  chunks: number;
+  unknownSizeChunks: number;
+}
+
+/**
+ * Resolve sizes and plan, without deleting. Used by `--dry-run` and by the apply route's preview so an operator can see
+ * evictions that only appear once blob sizes are measured.
+ */
+export async function previewReplayRetention(
+  deps: Omit<ReplayRetentionDeps, "deleteBlobs" | "deleteRows">,
+): Promise<ReplayRetentionPreview> {
+  const rows = await resolveSizes(await deps.listRows(), deps.sizeOf);
+  const plan = planReplayRetention(rows, deps.policy, deps.now);
+  return {
+    ...plan,
+    sessions: new Set(rows.map((row) => row.sessionId)).size,
+    chunks: rows.length,
+    unknownSizeChunks: rows.filter((row) => row.bytes === null).length,
+  };
+}
+
 /**
  * Enforce the policy for one org: delete blobs first, then their rows.
  *
@@ -354,16 +428,28 @@ export async function applyReplayRetention(
   const rows = await resolveSizes(await deps.listRows(), deps.sizeOf);
   const plan = planReplayRetention(rows, deps.policy, deps.now);
 
-  const removedBlobs = plan.storageKeys.length > 0 ? await deps.deleteBlobs(plan.storageKeys) : 0;
-  const removedRows = plan.eventIds.length > 0 ? await deps.deleteRows(plan.eventIds) : 0;
+  const deletion =
+    plan.storageKeys.length > 0
+      ? await deps.deleteBlobs(plan.storageKeys)
+      : { removedKeys: [] as string[], failedKeys: [] as string[] };
+  const removed = new Set(deletion.removedKeys);
+
+  // Rows are deleted only for blobs the store confirmed. A per-key `DeleteObjects` error leaves the blob in place; deleting its
+  // row anyway would orphan the blob — invisible, unbilled, and impossible to find again without a bucket listing. A row with
+  // no key has no blob, so it is always deletable.
+  const deletable = plan.rows.filter((row) => !row.storageKey || removed.has(row.storageKey));
+  const removedRows =
+    deletable.length > 0 ? await deps.deleteRows(deletable.map((row) => row.eventId)) : 0;
+  const removedBytes = deletable.reduce((sum, row) => sum + (row.bytes ?? 0), 0);
 
   return {
     expiredChunks: plan.expiredChunks,
     expiredSessions: plan.expiredSessions,
     evictedSessions: plan.evictedSessions,
-    removedBlobs,
+    removedBlobs: deletion.removedKeys.length,
+    failedBlobs: deletion.failedKeys.length,
     removedRows,
-    removedBytes: plan.bytesToRemove,
+    removedBytes,
     overCap: plan.overCap,
   };
 }

@@ -11,7 +11,6 @@ import {
   type ReplayRetentionApply,
   type ReplayRetentionUsage,
   type ReplaySessionListFilter,
-  type ReplayVisitorSummary,
   saveReplayRetention,
 } from "../../data/session-replay";
 import { ADMIN_STATE } from "../admin-state";
@@ -23,6 +22,14 @@ import type { CatalogActionHandler } from "./types";
  * Every action writes an explicit outcome to state (`loading`, `missing`, `unavailable`, `empty`, `ready`) instead of "an empty
  * array means nothing happened": the parent rendered a blank card for a 404, a 403 and an empty recording alike.
  */
+
+/**
+ * The probe results, owned here rather than re-read from the state snapshot.
+ *
+ * Two probes started from the same render receive the same snapshot, so a read-modify-write in the handler dropped whichever
+ * finished first. The action is the only writer, so it keeps the map and publishes a copy.
+ */
+const blobProbes = new Map<string, ReplayBlobProbe>();
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -40,6 +47,7 @@ async function loadSessions(
     setState(ADMIN_STATE.replay.sessions, page.visitors);
     setState(ADMIN_STATE.replay.storage, page.storage);
     // A reload invalidates every on-demand probe: a blob that was present a moment ago may have been purged since.
+    blobProbes.clear();
     setState(ADMIN_STATE.replay.blobProbes, {});
   } catch (error) {
     setState(ADMIN_STATE.replay.error, messageOf(error));
@@ -79,38 +87,30 @@ export const replayActions = {
 
   playReplaySession: (async (params, setState) => {
     const { sessionId, storageKeys } = params as { sessionId: string; storageKeys: string[] };
-    setState(ADMIN_STATE.replay.playerLoading, true);
     setState(ADMIN_STATE.replay.error, null);
     setState(ADMIN_STATE.replay.selectedSessionId, sessionId);
-    setState(ADMIN_STATE.replay.playerEvents, null);
+    // A chunk preview from another session would sit under the player and read as this session's: clear it.
+    setState(ADMIN_STATE.replay.chunkPreview, null);
     setState(ADMIN_STATE.replay.playback, { status: "loading" } satisfies ReplayPlaybackState);
     try {
       const playback = await fetchReplaySessionPlayback(storageKeys ?? []);
       setState(ADMIN_STATE.replay.playback, playback);
-      setState(
-        ADMIN_STATE.replay.playerEvents,
-        playback.status === "ready" ? playback.events : null,
-      );
     } catch (error) {
       setState(ADMIN_STATE.replay.playback, {
         status: "error",
         message: messageOf(error),
       } satisfies ReplayPlaybackState);
-      setState(ADMIN_STATE.replay.playerEvents, null);
-    } finally {
-      setState(ADMIN_STATE.replay.playerLoading, false);
     }
   }) satisfies CatalogActionHandler,
 
   /** Check one row's first chunk on demand — never a HEAD per row on load. */
-  probeReplayBlob: (async (params, setState, state) => {
+  probeReplayBlob: (async (params, setState) => {
     const { storageKey } = params as { storageKey: string };
-    const existing =
-      (state[ADMIN_STATE.replay.blobProbes] as Record<string, ReplayBlobProbe>) ?? {};
-    setState(ADMIN_STATE.replay.blobProbes, { ...existing, [storageKey]: "checking" });
+    blobProbes.set(storageKey, "checking");
+    setState(ADMIN_STATE.replay.blobProbes, Object.fromEntries(blobProbes));
     const result = await probeReplayChunk(storageKey);
-    const current = (state[ADMIN_STATE.replay.blobProbes] as Record<string, ReplayBlobProbe>) ?? {};
-    setState(ADMIN_STATE.replay.blobProbes, { ...current, [storageKey]: result });
+    blobProbes.set(storageKey, result);
+    setState(ADMIN_STATE.replay.blobProbes, Object.fromEntries(blobProbes));
   }) satisfies CatalogActionHandler,
 
   loadReplayRetention: (async (_params, setState) => {
@@ -164,5 +164,3 @@ export const replayActions = {
     }
   }) satisfies CatalogActionHandler,
 };
-
-export type { ReplayVisitorSummary };

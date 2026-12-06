@@ -192,6 +192,7 @@ describe("listReplaySessions", () => {
     return {
       query: vi.fn(async () => events),
       listReplaySessionIdsForUser: vi.fn(async () => ["s1"]),
+      listReplaySessionIds: vi.fn(async () => ["s1"]),
       loadReplaySessionIdentities: vi.fn(async () => ({
         s1: { userId: "u1", identifiedMidSession: false },
       })),
@@ -244,6 +245,7 @@ describe("listReplaySessions", () => {
         chunk("s2", "2026-12-04T11:00:00Z", null),
       ]),
       listReplaySessionIdsForUser: vi.fn(),
+      listReplaySessionIds: vi.fn(async () => ["s1", "s2"]),
       loadReplaySessionIdentities: vi.fn(async () => ({})),
     };
 

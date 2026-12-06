@@ -9,6 +9,7 @@ export interface ReplayPlayerLabels {
   unavailable: string;
   error: string;
   importFailed: string;
+  playerFailed: string;
   retry: string;
   partial: string;
   eventCount: string;
@@ -21,6 +22,7 @@ export const DEFAULT_REPLAY_PLAYER_LABELS: ReplayPlayerLabels = {
   unavailable: "Replay storage is unavailable.",
   error: "The replay could not be loaded.",
   importFailed: "The replay player bundle failed to load.",
+  playerFailed: "The replay player could not start.",
   retry: "Try again",
   partial: "Some chunks are missing from this recording.",
   eventCount: "rrweb events",
@@ -62,6 +64,10 @@ function StateNote({
  * The parent had no state at all: it dynamic-imported `rrweb-player` inside a `void (async () => …)()` with no `catch`, mounted
  * only when the merged list was non-empty, and never destroyed the player. So a 404, a 403, an empty recording and a failed
  * import all rendered as the same blank card, and a replayed session leaked its Svelte instance on every re-render.
+ *
+ * The container is rendered in **every** state (hidden when there is nothing to mount) because the retry path needs it: a
+ * container that only exists for a successful import leaves "Try again" with nowhere to mount, and the retry became a no-op
+ * that just cleared the message.
  */
 export function ReplayPlayer({
   state,
@@ -73,6 +79,7 @@ export function ReplayPlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<Player | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [playerError, setPlayerError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const disposePlayer = useCallback(() => {
@@ -91,6 +98,7 @@ export function ReplayPlayer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is the retry trigger, read only to force a re-run.
   useEffect(() => {
     setImportError(null);
+    setPlayerError(null);
     disposePlayer();
     if (!readyEvents) return;
 
@@ -99,15 +107,25 @@ export function ReplayPlayer({
     if (!target) return;
 
     void (async () => {
+      let PlayerConstructor: typeof Player;
       try {
-        const [{ default: rrwebPlayer }, _css] = await Promise.all([
+        const [{ default: rrwebPlayer }] = await Promise.all([
           import("rrweb-player"),
           import("rrweb-player/dist/style.css"),
         ]);
-        if (cancelled || !containerRef.current) return;
+        PlayerConstructor = rrwebPlayer;
+      } catch (error) {
+        // A lazy chunk fetch (stale build, blocked CDN) — distinct from a player that loaded but could not start.
+        if (!cancelled) {
+          setImportError(error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
+      if (cancelled || !containerRef.current) return;
 
+      try {
         containerRef.current.replaceChildren();
-        playerRef.current = new rrwebPlayer({
+        playerRef.current = new PlayerConstructor({
           target: containerRef.current,
           props: {
             events: readyEvents as never,
@@ -118,10 +136,9 @@ export function ReplayPlayer({
           },
         });
       } catch (error) {
-        // The import is a network request for a lazy chunk: a stale build or a blocked CDN used to leave a blank card with no
-        // message and no way to notice. It is a stated failure now, with a retry that re-runs the import.
-        if (cancelled) return;
-        setImportError(error instanceof Error ? error.message : String(error));
+        if (!cancelled) {
+          setPlayerError(error instanceof Error ? error.message : String(error));
+        }
       }
     })();
 
@@ -130,6 +147,8 @@ export function ReplayPlayer({
       disposePlayer();
     };
   }, [readyEvents, attempt, disposePlayer]);
+
+  const retryAction = { label: labels.retry, onClick: () => setAttempt((value) => value + 1) };
 
   if (state.status === "loading") {
     return <StateNote tone="muted" title={labels.loading} />;
@@ -156,28 +175,44 @@ export function ReplayPlayer({
   }
 
   if (state.status === "unavailable") {
-    return <StateNote tone="destructive" title={labels.unavailable} detail={state.message} />;
-  }
-
-  if (state.status === "error") {
-    return <StateNote tone="destructive" title={labels.error} detail={state.message} />;
-  }
-
-  const eventCount = state.events.length;
-
-  if (importError) {
     return (
       <StateNote
         tone="destructive"
-        title={labels.importFailed}
-        detail={importError}
-        action={{ label: labels.retry, onClick: () => setAttempt((value) => value + 1) }}
+        title={labels.unavailable}
+        detail={state.message}
+        action={retryAction}
       />
     );
   }
 
+  if (state.status === "error") {
+    return (
+      <StateNote
+        tone="destructive"
+        title={labels.error}
+        detail={state.message}
+        action={retryAction}
+      />
+    );
+  }
+
+  const eventCount = state.events.length;
+  const failure = importError
+    ? { title: labels.importFailed, detail: importError }
+    : playerError
+      ? { title: labels.playerFailed, detail: playerError }
+      : null;
+
   return (
     <div className="space-y-2">
+      {failure ? (
+        <StateNote
+          tone="destructive"
+          title={failure.title}
+          detail={failure.detail}
+          action={retryAction}
+        />
+      ) : null}
       {state.missingChunks > 0 ? (
         <p className="text-xs text-muted-foreground">
           {labels.partial} {state.missingChunks} of {state.totalChunks} chunk(s) missing.
@@ -187,9 +222,12 @@ export function ReplayPlayer({
         <span className="font-medium">{eventCount}</span> {labels.eventCount} across{" "}
         {state.totalChunks - state.missingChunks} chunk(s).
       </p>
+      {/* Always mounted: the retry path needs a target, and a hidden container costs nothing. */}
       <div
         ref={containerRef}
-        className="overflow-hidden rounded-md border bg-muted/20 [&_.rr-player]:mx-auto"
+        className={`overflow-hidden rounded-md border bg-muted/20 [&_.rr-player]:mx-auto ${
+          failure ? "hidden" : ""
+        }`}
       />
     </div>
   );

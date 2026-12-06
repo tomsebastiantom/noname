@@ -1,6 +1,6 @@
+import { gzipSync } from "fflate";
 import { onUnload } from "../core/lifecycle";
 import { gzipReplayPayload } from "../core/replay-compress";
-import { sendBeacon } from "../core/transport";
 import type { ReplayModule } from "../types";
 
 /**
@@ -11,8 +11,16 @@ import type { ReplayModule } from "../types";
  * full snapshot at the start of every part. This recorder therefore seals on a timer measured **from the chunk's start** (the
  * previous code reset the clock on every event, so a busy session never flushed), opens the next chunk with a checkout
  * (`rrweb.record.takeFullSnapshot(true)` emits Meta + FullSnapshot — verified in rrweb 2.x's `takeFullSnapshot`), and keeps a
- * sealed chunk in an outbox until the send is acknowledged. That is the same shape Sentry's replay segmenter and PostHog's
- * chunker use: bounded segments, an explicit snapshot per segment, and a client-side queue with retry.
+ * sealed chunk until the send is acknowledged. That is the same shape Sentry's replay segmenter and PostHog's chunker use:
+ * bounded segments, an explicit snapshot per segment, and a client-side queue with retry.
+ *
+ * Delivery has two transports and only one of them may use `keepalive`:
+ *
+ * - **Acknowledged send** (normal): `fetch` without `keepalive`, because the Fetch spec caps a keepalive body at 64 KiB and a
+ *   gzipped full snapshot routinely exceeds that — a keepalive'd chunk would fail with a network error and be dropped after the
+ *   retries, which is the *normal* case failing, not the edge.
+ * - **Unload**: `navigator.sendBeacon` with the gzipped bytes (a beacon is designed for the unload path). If it refuses
+ *   (`false`) the chunk is written to `sessionStorage` and retried by the next page load, never silently discarded.
  */
 
 /** Events with no timestamp are impossible from rrweb; the guard only keeps the sort stable if a plugin emits one. */
@@ -26,17 +34,24 @@ const FULL_SNAPSHOT_MS = 4 * 60 * 1000;
 /** A hard boundary, not a drop: a busy page seals early instead of building one enormous blob. */
 const MAX_CHUNK_EVENTS = 5_000;
 
-/** Bounded memory when the endpoint is down: at most this many sealed chunks wait for the send, oldest dropped first. */
+/** Bounded memory when the endpoint is down: at most this many sealed chunks wait in memory for the send. */
 const MAX_OUTBOX_CHUNKS = 20;
 const MAX_SEND_ATTEMPTS = 4;
 const SEND_TIMEOUT_MS = 10_000;
 const RETRY_BASE_MS = 1_000;
+
+/** Unsent chunks survive a reload in the tab's own session storage; the cap keeps the write small and synchronous. */
+const OUTBOX_STORAGE_KEY = "noname.replay.outbox.v1";
+const OUTBOX_STORAGE_MAX_BYTES = 2_000_000;
 
 type RrwebEvent = { type?: number; timestamp?: number; [key: string]: unknown };
 
 interface SealedChunk {
   events: RrwebEvent[];
   attempts: number;
+  /** The session that recorded it — a chunk drained from storage may belong to an earlier page. */
+  sessionId: string;
+  timestamp: number;
 }
 
 function isPlayableStart(events: RrwebEvent[]): boolean {
@@ -52,6 +67,12 @@ export interface ReplayRecorderDiagnostics {
   droppedEvents: number;
   pendingChunks: number;
   bufferedEvents: number;
+  /** Chunks written to sessionStorage for the next page load (a beacon that refused, or an overflowing outbox). */
+  persistedChunks: number;
+  /** Snapshot-only chunks discarded by rule — no user activity, so nothing is lost. */
+  discardedFragments: number;
+  /** `takeFullSnapshot` threw (called while teardown raced); the next boundary retries. */
+  snapshotFailures: number;
 }
 
 export async function createReplayModule(
@@ -86,8 +107,11 @@ export async function createReplayModule(
   const outbox: SealedChunk[] = [];
   let sending = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Diagnostics only: chunks/events the bounded outbox or the attempt ceiling had to abandon. */
+
   let droppedEvents = 0;
+  let persistedChunks = 0;
+  let discardedFragments = 0;
+  let snapshotFailures = 0;
 
   function clearChunkTimer() {
     if (chunkTimer) {
@@ -112,30 +136,94 @@ export async function createReplayModule(
       rrweb.record.takeFullSnapshot?.(isCheckout);
     } catch {
       // rrweb throws if a checkout races teardown; the next chunk boundary tries again.
+      snapshotFailures += 1;
+    }
+  }
+
+  function storage(): Storage | null {
+    try {
+      return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    } catch {
+      // A blocked storage (private mode, sandboxed frame) is not an error: the chunk just is not persisted.
+      return null;
+    }
+  }
+
+  /** Write one chunk for the next page load. Bounded by size, keeping the newest — and the head of the recording matters. */
+  function persistChunk(chunk: SealedChunk): boolean {
+    const store = storage();
+    if (!store) return false;
+    try {
+      const raw = store.getItem(OUTBOX_STORAGE_KEY);
+      const existing = raw ? (JSON.parse(raw) as SealedChunk[]) : [];
+      const next = [...existing, { ...chunk, attempts: 0 }].filter(
+        (entry) => Array.isArray(entry.events) && entry.events.length > 0,
+      );
+
+      while (next.length > 0 && JSON.stringify(next).length > OUTBOX_STORAGE_MAX_BYTES) {
+        const abandoned = next.shift();
+        droppedEvents += abandoned?.events.length ?? 0;
+      }
+      store.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(next));
+      persistedChunks += 1;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Adopt chunks a previous page could not send. They go first: the timeline must start where it started. */
+  function hydratePersisted(): void {
+    const store = storage();
+    if (!store) return;
+    try {
+      const raw = store.getItem(OUTBOX_STORAGE_KEY);
+      if (!raw) return;
+      store.removeItem(OUTBOX_STORAGE_KEY);
+      const persisted = JSON.parse(raw) as SealedChunk[];
+      const adopted = persisted
+        .filter((chunk) => Array.isArray(chunk.events) && isPlayableStart(chunk.events))
+        .map((chunk) => ({
+          events: chunk.events,
+          attempts: 0,
+          sessionId: typeof chunk.sessionId === "string" ? chunk.sessionId : getSessionId(),
+          timestamp: typeof chunk.timestamp === "number" ? chunk.timestamp : Date.now(),
+        }));
+      outbox.unshift(...adopted);
+    } catch {
+      // A corrupt entry is discarded; it cannot be played anyway.
+      try {
+        store.removeItem(OUTBOX_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
     }
   }
 
   function enforceOutboxCap() {
+    // Never drop the recording's head silently: the oldest sealed chunk is persisted for the next page load when the outbox is
+    // full, and only dropped (with a counter) when there is nowhere to put it.
     while (outbox.length > MAX_OUTBOX_CHUNKS) {
-      const abandoned = outbox.shift();
-      droppedEvents += abandoned?.events.length ?? 0;
+      const oldest = outbox.shift();
+      if (!oldest) break;
+      if (!persistChunk(oldest)) droppedEvents += oldest.events.length;
     }
   }
 
-  async function sendChunk(events: RrwebEvent[]): Promise<boolean> {
-    const payload = { sessionId: getSessionId(), timestamp: Date.now(), events };
+  async function sendChunk(chunk: SealedChunk): Promise<boolean> {
+    const payload = {
+      sessionId: chunk.sessionId,
+      timestamp: chunk.timestamp,
+      events: chunk.events,
+    };
     try {
       const bytes = await gzipReplayPayload(payload);
-      if (typeof fetch !== "function") {
-        sendBeacon(endpoint, JSON.stringify(payload));
-        return true;
-      }
+      if (typeof fetch !== "function") return false;
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/gzip" },
-        // A `Uint8Array` is a valid `BodyInit` at runtime; the DOM lib's narrowed union does not say so.
+        // No `keepalive`: the Fetch spec caps a keepalive body at 64 KiB and a gzipped full snapshot usually exceeds it.
         body: bytes as unknown as BodyInit,
-        keepalive: true,
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       // Anything but a 2xx means the events are still ours: keep them and retry rather than pretend they were stored.
@@ -163,7 +251,7 @@ export async function createReplayModule(
     try {
       while (outbox.length > 0) {
         const head = outbox[0]!;
-        const accepted = await sendChunk(head.events);
+        const accepted = await sendChunk(head);
         if (accepted) {
           outbox.shift();
           continue;
@@ -171,7 +259,9 @@ export async function createReplayModule(
         head.attempts += 1;
         if (head.attempts >= MAX_SEND_ATTEMPTS) {
           const abandoned = outbox.shift();
-          droppedEvents += abandoned?.events.length ?? 0;
+          if (abandoned && !persistChunk(abandoned)) {
+            droppedEvents += abandoned.events.length;
+          }
           continue;
         }
         scheduleRetry(head.attempts);
@@ -200,11 +290,18 @@ export async function createReplayModule(
         if (tail && tail.attempts === 0) tail.events.push(...sealed);
         else droppedEvents += sealed.length;
       } else if (sealed.length > 2) {
-        outbox.push({ events: sealed, attempts: 0 });
+        outbox.push({
+          events: sealed,
+          attempts: 0,
+          sessionId: getSessionId(),
+          timestamp: Date.now(),
+        });
         enforceOutboxCap();
+      } else {
+        // A snapshot-only chunk: nothing happened in it. Sending it would recreate exactly the 2-event fragments the playback
+        // findings measured (128 of 582 chunks had ≤ 2 events), so it is discarded by rule, not by accident.
+        discardedFragments += 1;
       }
-      // else: a snapshot-only chunk — nothing happened in it. Sending it would recreate exactly the 2-event fragments the
-      // playback findings measured (128 of 582 chunks had ≤ 2 events), so it is discarded by rule, not by accident.
     }
 
     if (recording) {
@@ -229,6 +326,7 @@ export async function createReplayModule(
     bytesSinceFullSnapshot = 0;
     timeSinceFullSnapshot = chunkStartedAt;
     recording = true;
+    hydratePersisted();
 
     let handler: (() => void) | undefined;
     try {
@@ -277,29 +375,61 @@ export async function createReplayModule(
 
     stopFn = handler ?? null;
     scheduleChunkTimer();
+    void pump();
   }
 
   function flushForUnload(): void {
-    const hadBuffer = buffer.length > 0;
-    if (hadBuffer) {
+    if (buffer.length > 0) {
       // No new chunk is opened here: the page is going away, and a fresh Meta + FullSnapshot would never be filled.
       const sealed = buffer;
       buffer = [];
-      if (isPlayableStart(sealed) && sealed.length > 2)
-        outbox.push({ events: sealed, attempts: 0 });
+      if (isPlayableStart(sealed) && sealed.length > 2) {
+        outbox.push({
+          events: sealed,
+          attempts: 0,
+          sessionId: getSessionId(),
+          timestamp: Date.now(),
+        });
+      } else if (sealed.length > 2) {
+        // Unplayable head: nothing can be added after it now, so count it rather than lose it silently.
+        droppedEvents += sealed.length;
+      }
     }
-    // A beacon is the only transport an unloading page is allowed to rely on. Its boolean answer means "queued", so the
-    // outbox is cleared here rather than retried: a retry would race the document teardown.
+
+    // A beacon is the transport an unloading page has; it carries the **gzipped** bytes (a JSON body over ~64 KiB is refused)
+    // and its boolean answer is honoured: only a queued chunk leaves the outbox.
     for (const chunk of outbox) {
-      sendBeacon(
-        endpoint,
-        JSON.stringify({ sessionId: getSessionId(), timestamp: Date.now(), events: chunk.events }),
-      );
+      let queued = false;
+      try {
+        const json = JSON.stringify({
+          sessionId: chunk.sessionId,
+          timestamp: chunk.timestamp,
+          events: chunk.events,
+        });
+        const blob = new Blob([gzipSync(new TextEncoder().encode(json))], {
+          type: "application/gzip",
+        });
+        queued =
+          typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function"
+            ? navigator.sendBeacon(endpoint, blob)
+            : false;
+      } catch {
+        queued = false;
+      }
+      if (!queued && !persistChunk(chunk)) droppedEvents += chunk.events.length;
     }
     outbox.length = 0;
   }
 
   const unregisterUnload = onUnload(() => flushForUnload());
+
+  const onVisibilityChange = () => {
+    if (document.hidden) {
+      mod.stop();
+    } else if (sampleRate === 1 || Math.random() < sampleRate) {
+      mod.start();
+    }
+  };
 
   const mod: ReplayModule = {
     start() {
@@ -334,13 +464,7 @@ export async function createReplayModule(
   };
 
   if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        mod.stop();
-      } else if (sampleRate === 1 || Math.random() < sampleRate) {
-        mod.start();
-      }
-    });
+    document.addEventListener("visibilitychange", onVisibilityChange);
   }
 
   startRecording();
@@ -348,6 +472,10 @@ export async function createReplayModule(
     ...mod,
     dispose() {
       unregisterUnload();
+      if (typeof document !== "undefined") {
+        // A disposed recorder must not restart itself when the tab becomes visible again.
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
       mod.stop();
       clearChunkTimer();
       if (retryTimer) {
@@ -356,7 +484,14 @@ export async function createReplayModule(
       }
     },
     diagnostics() {
-      return { droppedEvents, pendingChunks: outbox.length, bufferedEvents: buffer.length };
+      return {
+        droppedEvents,
+        pendingChunks: outbox.length,
+        bufferedEvents: buffer.length,
+        persistedChunks,
+        discardedFragments,
+        snapshotFailures,
+      };
     },
   };
 }
@@ -368,7 +503,14 @@ function noopModule(): ReplayModule & {
   return {
     dispose() {},
     diagnostics() {
-      return { droppedEvents: 0, pendingChunks: 0, bufferedEvents: 0 };
+      return {
+        droppedEvents: 0,
+        pendingChunks: 0,
+        bufferedEvents: 0,
+        persistedChunks: 0,
+        discardedFragments: 0,
+        snapshotFailures: 0,
+      };
     },
     start() {},
     stop() {},

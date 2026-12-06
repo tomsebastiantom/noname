@@ -2,9 +2,10 @@ import { analyticsReplayRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
-import { ORG_ID_KEY } from "../../../../platform/org";
+import { ORG_ID_KEY, USER_ID_KEY } from "../../../../platform/org";
 import {
   createReplayRetentionStore,
+  type ReplayPolicyStorage,
   resetReplayRetentionCacheForTests,
 } from "../../replay-retention-store";
 import type { ReplayBlobStorage } from "../../replay-storage";
@@ -66,23 +67,33 @@ interface Harness {
   service: Record<string, ReturnType<typeof vi.fn>>;
 }
 
-function harness(overrides: { storage?: Partial<ReplayBlobStorage> | null } = {}): Harness {
-  const policyStorage = memoryPolicyStorage();
+function harness(
+  overrides: {
+    storage?: Partial<ReplayBlobStorage> | null;
+    policyStorage?: ReplayPolicyStorage;
+    query?: ReturnType<typeof vi.fn>;
+  } = {},
+): Harness {
+  const policyStorage = overrides.policyStorage ?? memoryPolicyStorage();
   const retention = createReplayRetentionStore(policyStorage);
   const storage = {
     describe: vi.fn(() => ({ configured: true, endpoint: "http://127.0.0.1:30900" })),
-    headChunk: vi.fn(async () => true),
-    getChunk: vi.fn(async () => JSON.stringify([{ type: 4 }, { type: 2 }, { type: 3 }])),
+    headChunk: vi.fn(async () => "present" as const),
+    getChunk: vi.fn(async () => ({
+      state: "found" as const,
+      body: JSON.stringify([{ type: 4 }, { type: 2 }, { type: 3 }]),
+    })),
     sizeOf: vi.fn(async () => 512),
-    deleteChunks: vi.fn(async (keys: string[]) => keys.length),
+    deleteChunks: vi.fn(async (keys: string[]) => ({ removedKeys: keys, failedKeys: [] })),
     readPolicy: policyStorage.readPolicy,
     writePolicy: policyStorage.writePolicy,
     ...overrides.storage,
   } as unknown as Partial<ReplayBlobStorage> & { deleteChunks: ReturnType<typeof vi.fn> };
 
   const service = {
-    query: vi.fn(async () => [CHUNK_EVENT]),
+    query: overrides.query ?? vi.fn(async () => [CHUNK_EVENT]),
     listReplaySessionIdsForUser: vi.fn(async () => [CHUNK_EVENT.sessionId]),
+    listReplaySessionIds: vi.fn(async () => [CHUNK_EVENT.sessionId]),
     loadReplaySessionIdentities: vi.fn(async () => ({
       [CHUNK_EVENT.sessionId]: { userId: "user-1", identifiedMidSession: true },
     })),
@@ -96,11 +107,13 @@ function harness(overrides: { storage?: Partial<ReplayBlobStorage> | null } = {}
       },
     ]),
     deleteReplayChunkEvents: vi.fn(async (_orgId: string, ids: string[]) => ids.length),
+    ingestServerEvent: vi.fn(async () => undefined),
   };
 
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
+    c.set(USER_ID_KEY, "actor-1");
     await next();
   });
   registerAnalyticsReplayRoutes(routes, {
@@ -185,11 +198,32 @@ describe("replay chunk reads", () => {
   });
 
   it("answers 404 when the blob is gone — the state the UI must explain instead of a blank card", async () => {
-    const { routes } = harness({ storage: { getChunk: vi.fn(async () => null) } });
+    const { routes } = harness({
+      storage: { getChunk: vi.fn(async () => ({ state: "missing" as const })) },
+    });
     const response = await routes.request(`/replay/chunks/${CHUNK_EVENT.meta.storageKey}`);
 
     expect(response.status).toBe(404);
     expect(((await response.json()) as { code?: string }).code).toBe("NOT_FOUND");
+  });
+
+  it("answers 503, not 404, when the store is configured but down", async () => {
+    // An outage used to be swallowed into `null` -> 404 -> "these chunks expired", which is the opposite of the truth.
+    const { routes } = harness({
+      storage: {
+        getChunk: vi.fn(async () => ({
+          state: "unavailable" as const,
+          message: "Replay storage is unavailable at http://127.0.0.1:30900",
+        })),
+      },
+    });
+
+    const response = await routes.request(`/replay/chunks/${CHUNK_EVENT.meta.storageKey}`);
+
+    expect(response.status).toBe(503);
+    expect((await response.json()) as Record<string, unknown>).toMatchObject({
+      code: "REPLAY_STORAGE_DOWN",
+    });
   });
 
   it("answers 403 for another org's key", async () => {
@@ -209,7 +243,7 @@ describe("replay chunk reads", () => {
     );
     expect(headPresent.status).toBe(200);
 
-    const missing = harness({ storage: { headChunk: vi.fn(async () => false) } });
+    const missing = harness({ storage: { headChunk: vi.fn(async () => "missing" as const) } });
     const headMissing = await missing.routes.request(
       `/replay/chunks/${CHUNK_EVENT.meta.storageKey}`,
       { method: "HEAD" },
@@ -310,5 +344,96 @@ describe("replay retention routes", () => {
 
     expect(response.status).toBe(200);
     expect(payload.skipped).toBe("storage_unavailable");
+  });
+
+  it("refuses to purge when the stored policy cannot be read, and deletes nothing (P0)", async () => {
+    // The failure this pins: a transient bucket error used to read as "no policy" -> 30-day default -> purge. A 365-day tenant
+    // would lose a year of recordings to one 500. Destructive paths fail closed.
+    const { routes, storage, service } = harness({
+      policyStorage: {
+        readPolicy: async () => {
+          throw new Error("S3 500");
+        },
+        writePolicy: async () => undefined,
+      },
+    });
+
+    const response = await routes.request("/replay/retention/apply", { method: "POST" });
+
+    expect(response.status).toBe(503);
+    expect((await response.json()) as Record<string, unknown>).toMatchObject({
+      code: "REPLAY_RETENTION_STORAGE_UNAVAILABLE",
+      details: { policyState: "unreadable" },
+    });
+    expect(storage.deleteChunks).not.toHaveBeenCalled();
+    expect(service.deleteReplayChunkEvents).not.toHaveBeenCalled();
+    expect(service.ingestServerEvent).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 for a malformed retention body instead of a 500", async () => {
+    const { routes } = harness();
+    const response = await routes.request("/replay/retention", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "{not json",
+    });
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code?: string }).code).toBe("VALIDATION_ERROR");
+  });
+
+  it("never serves the retention policy object through the chunk route", async () => {
+    const { routes, storage } = harness();
+    const response = await routes.request("/replay/chunks/replays/org-1/retention.json");
+
+    expect(response.status).toBe(404);
+    expect(storage.getChunk).not.toHaveBeenCalled();
+  });
+
+  it("keeps a row whose blob the store refused, so the blob is never orphaned", async () => {
+    const { routes, service } = harness({
+      storage: {
+        deleteChunks: vi.fn(async (keys: string[]) => ({ removedKeys: [], failedKeys: keys })),
+      },
+    });
+
+    const response = await routes.request("/replay/retention/apply", { method: "POST" });
+    const payload = await data<{
+      removedBlobs: number;
+      failedBlobs: number;
+      removedRows: number;
+    }>(response);
+
+    // Blobs-first only protects the data if a refused blob also keeps its row: deleting the row would leave an orphan nobody
+    // can find again.
+    expect(payload).toMatchObject({ removedBlobs: 0, failedBlobs: 1, removedRows: 0 });
+    expect(service.deleteReplayChunkEvents).not.toHaveBeenCalled();
+  });
+
+  it("audits a policy change and a purge with the actor and the numbers", async () => {
+    const { routes, service } = harness();
+
+    await routes.request("/replay/retention", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retentionDays: 90 }),
+    });
+    await routes.request("/replay/retention/apply", { method: "POST" });
+
+    const calls = service.ingestServerEvent.mock.calls as Array<[string, Record<string, unknown>]>;
+    const updated = calls.find(([type]) => type === "session_replay.retention.updated");
+    const applied = calls.find(([type]) => type === "session_replay.retention.applied");
+
+    expect(updated?.[1]).toMatchObject({
+      orgId: "org-1",
+      actorId: "actor-1",
+      after: { retentionDays: 90 },
+    });
+    expect(applied?.[1]).toMatchObject({
+      orgId: "org-1",
+      actorId: "actor-1",
+      removedRows: 1,
+      removedBlobs: 1,
+    });
   });
 });

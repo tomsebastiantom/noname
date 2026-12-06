@@ -71,6 +71,14 @@ export const replayRetentionPolicySchema = z.object({
   maxBytes: z.number().int().min(52_428_800).max(1_099_511_627_776),
   /** `default` until the tenant saves one; `tenant` afterwards. */
   source: z.enum(["default", "tenant"]),
+  /**
+   * Health of the **stored** object. `ok` includes "nothing stored yet".
+   *
+   * `invalid` (an out-of-bounds/corrupt object) and `unreadable` (the bucket refused the read) are reported instead of being
+   * flattened into the default, because a purge that silently ran with the 30-day default would delete recordings a tenant
+   * asked to keep. Destructive paths refuse on either state.
+   */
+  state: z.enum(["ok", "invalid", "unreadable"]),
   updatedAt: z.string().nullable(),
 });
 
@@ -102,6 +110,8 @@ export const replayRetentionApplySchema = z.object({
   expiredSessions: z.number().int().nonnegative(),
   evictedSessions: z.number().int().nonnegative(),
   removedBlobs: z.number().int().nonnegative(),
+  /** Blobs the store refused on this run; their rows are kept so the next run retries them. */
+  failedBlobs: z.number().int().nonnegative(),
   removedRows: z.number().int().nonnegative(),
   removedBytes: z.number().int().nonnegative(),
   overCap: z.boolean(),

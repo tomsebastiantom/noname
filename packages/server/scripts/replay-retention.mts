@@ -10,18 +10,28 @@
  *
  * What it does, per org, in this order:
  *
- *   1. reads the org's policy from the bucket (default 30 days / 5 GiB when none is stored);
- *   2. plans the purge: rows past the window, then whole oldest sessions until the stored bytes fit the cap;
- *   3. deletes the blobs **first**, then their ClickHouse rows (`ALTER TABLE … DELETE`, synchronous).
+ *   1. reads the org's policy and **refuses to continue unless it is known** (exit 2). A missing object means the default
+ *      applies; an unreadable or invalid one means the tenant's window cannot be trusted, and purging with the 30-day default
+ *      would delete recordings it asked to keep;
+ *   2. plans the purge: rows past the window, then whole oldest sessions until the stored bytes fit the cap. `--dry-run`
+ *      resolves blob sizes too, so it reports the evictions the real run would make;
+ *   3. deletes the blobs **first**, then their ClickHouse rows (`ALTER TABLE … DELETE`, synchronous), and prints ClickHouse's
+ *      own removal counts.
  *
  * The order is the recovery story: a crash between the two leaves a row whose blob is gone — visible, and exactly what the
  * "missing blob" badge reports. Row-first would leave blobs nobody references: invisible, unbilled, unfindable.
  *
  * Ordinary analytics events are never touched: every predicate is `event_type = 'session_replay.chunk'`.
+ *
+ * Exit codes: 0 = every org applied (or nothing to do), 1 = a purge failed, 2 = the policy or the storage could not be read.
  */
 import "dotenv/config";
 import { createClickHouseAnalyticsStorage } from "../src/domains/analytics/adapters/clickhouse";
-import { applyReplayRetention, ReplayRetentionError } from "../src/domains/analytics/replay-retention";
+import {
+  applyReplayRetention,
+  previewReplayRetention,
+  ReplayRetentionError,
+} from "../src/domains/analytics/replay-retention";
 import { createReplayRetentionStore } from "../src/domains/analytics/replay-retention-store";
 import { createReplayBlobStorage } from "../src/domains/analytics/replay-storage";
 
@@ -59,9 +69,10 @@ if (orgs.length === 0) {
 }
 
 let failed = 0;
+let unreadable = 0;
 for (const orgId of orgs) {
   try {
-    const policy = await retention.get(orgId);
+    const policy = await retention.resolveForPurge(orgId);
     const rows = await analytics.listReplayChunkRows(orgId);
     if (rows.length === 0) {
       console.log(`${orgId}: no replay rows`);
@@ -69,12 +80,17 @@ for (const orgId of orgs) {
     }
 
     if (dryRun) {
-      const { planReplayRetention } = await import("../src/domains/analytics/replay-retention");
-      const plan = planReplayRetention(rows, policy, new Date());
+      const plan = await previewReplayRetention({
+        policy,
+        now: new Date(),
+        listRows: async () => rows,
+        sizeOf: (key) => storage.sizeOf(key),
+      });
       console.log(
         `${orgId}: would expire ${plan.expiredChunks} chunk(s) / ${plan.expiredSessions} session(s), ` +
           `evict ${plan.evictedSessions} session(s) over the ${policy.maxBytes}-byte cap, ` +
-          `remove ${plan.bytesToRemove} bytes and ${plan.storageKeys.length} blob(s)`,
+          `remove ${plan.bytesToRemove} bytes and ${plan.storageKeys.length} blob(s) ` +
+          `(${plan.sessions} sessions / ${plan.chunks} chunks scanned, ${plan.unknownSizeChunks} of unknown size)`,
       );
       continue;
     }
@@ -95,11 +111,16 @@ for (const orgId of orgs) {
         `removed=${result.removedRows} rows/${result.removedBlobs} blobs/${result.removedBytes} bytes`,
     );
   } catch (error) {
+    if (error instanceof ReplayRetentionError) {
+      // The policy itself is unknown: refuse to purge (exit 2), never fall back to the default here.
+      unreadable += 1;
+      console.error(`${orgId}: refusing to purge — ${error.code}: ${error.message}`);
+      continue;
+    }
     failed += 1;
-    const code = error instanceof ReplayRetentionError ? ` ${error.code}` : "";
-    console.error(`${orgId}: purge failed${code}: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`${orgId}: purge failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
-process.exitCode = failed > 0 ? 1 : 0;
-
+if (unreadable > 0) process.exitCode = 2;
+else if (failed > 0) process.exitCode = 1;

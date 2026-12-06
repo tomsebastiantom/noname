@@ -124,6 +124,11 @@ export interface AnalyticsStorage {
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   /** Sessions where any event (or user_identified) carries the user — O1 stitch at read time. */
   listReplaySessionIdsForUser(orgId: string, filter: ReplayUserFilter): Promise<string[]>;
+  /** The org's replay sessions, most recently active first — the list's page selection, before any chunk rows are read. */
+  listReplaySessionIds(
+    orgId: string,
+    options: { limit: number; from?: Date; to?: Date },
+  ): Promise<string[]>;
   loadReplaySessionIdentities(
     orgId: string,
     sessionIds: string[],
@@ -156,6 +161,10 @@ export interface AnalyticsService {
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   listReplaySessionIdsForUser(orgId: string, filter: ReplayUserFilter): Promise<string[]>;
+  listReplaySessionIds(
+    orgId: string,
+    options: { limit: number; from?: Date; to?: Date },
+  ): Promise<string[]>;
   loadReplaySessionIdentities(
     orgId: string,
     sessionIds: string[],

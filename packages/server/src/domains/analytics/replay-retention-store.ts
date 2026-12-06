@@ -1,14 +1,18 @@
+import { noteSwallowed } from "../../platform/swallowed";
 import type {
   ReplayRetentionPolicy,
   ReplayRetentionUpdate,
   ReplayStoredPolicy,
 } from "./replay-retention";
 import {
-  effectiveRetentionPolicy,
+  defaultRetentionPolicy,
   REPLAY_RETENTION_BYTES_BOUNDS,
   REPLAY_RETENTION_DAYS_BOUNDS,
   ReplayRetentionError,
+  type ResolvedRetentionPolicy,
+  resolveRetentionPolicy,
   resolveRetentionUpdate,
+  unreadablePolicyError,
 } from "./replay-retention";
 
 /**
@@ -16,6 +20,9 @@ import {
  *
  * It is the same object store the chunks use (`replays/{orgId}/retention.json`) — see the decision record. Nothing else in the
  * repo owns per-org replay configuration, and adding a Postgres column would need a migration this lane does not own.
+ *
+ * `readPolicy` must answer **null only when the object does not exist** and throw for anything else: that difference is what
+ * lets a destructive path tell "no policy yet, the default applies" from "the policy could not be read, do not delete".
  */
 export interface ReplayPolicyStorage {
   readPolicy(orgId: string): Promise<unknown | null>;
@@ -26,18 +33,23 @@ export interface ReplayPolicyStorage {
  * Cache-aside with a short TTL, the same shape `tenant-settings.service.ts` uses:
  *
  * - the list route reads the policy on every request, and a session read is already the expensive part;
- * - a **write** evicts, and the fence generation stops an in-flight fill from re-storing the pre-write value — the bug
- *   `tenant-settings.service.ts` documents at length, and the reason this is not a plain `Map` read/write.
+ * - a **write** evicts, and the fence generation stops an in-flight fill from re-storing the pre-write value;
  * - the TTL is short because a purge run on another replica uses the same policy, and a stale window would let it delete
- *   recordings the tenant has just extended.
+ *   recordings the tenant has just extended;
+ * - an unhealthy resolution is cached for **5 s**, not 30: it must be retried soon (the bucket may be back), and it must never
+ *   masquerade as a healthy read;
+ * - the map is bounded and cleared wholesale when it grows past a tenant-count ceiling, so a pathological org-id stream cannot
+ *   grow it without limit.
  */
 const POLICY_CACHE_TTL_MS = 30_000;
+const UNHEALTHY_CACHE_TTL_MS = 5_000;
+const CACHE_MAX_ENTRIES = 5_000;
 
-type CacheEntry = { policy: ReplayRetentionPolicy; expiresAt: number };
+type CacheEntry = { resolution: ResolvedRetentionPolicy; expiresAt: number };
 
 const cache = new Map<string, CacheEntry>();
 const generation = new Map<string, number>();
-const inFlight = new Map<string, Promise<ReplayRetentionPolicy>>();
+const inFlight = new Map<string, Promise<ResolvedRetentionPolicy>>();
 
 function currentGeneration(orgId: string): number {
   return generation.get(orgId) ?? 0;
@@ -55,51 +67,78 @@ export function resetReplayRetentionCacheForTests(): void {
 }
 
 export interface ReplayRetentionStore {
+  /** The displayed policy. Falls back to the default for display, but carries `state` so a caller can say the purge is blocked. */
   get(orgId: string): Promise<ReplayRetentionPolicy>;
+  /** The policy a **destructive** path may use: throws `REPLAY_RETENTION_STORAGE_UNAVAILABLE` unless the stored object is usable. */
+  resolveForPurge(orgId: string): Promise<ReplayRetentionPolicy>;
   put(orgId: string, update: ReplayRetentionUpdate | unknown): Promise<ReplayRetentionPolicy>;
 }
 
 export function createReplayRetentionStore(
   storage: ReplayPolicyStorage | null,
 ): ReplayRetentionStore {
-  async function get(orgId: string): Promise<ReplayRetentionPolicy> {
+  async function load(orgId: string): Promise<ResolvedRetentionPolicy> {
+    if (!storage) {
+      // No store: nothing is persisted, so "missing" is the honest answer for display. `resolveForPurge` refuses separately —
+      // a purge without a bucket cannot delete blobs, and the apply route answers `storage_unavailable` before it gets here.
+      return { policy: { ...defaultRetentionPolicy(), state: "unreadable" }, state: "unreadable" };
+    }
+    try {
+      const stored = await storage.readPolicy(orgId);
+      return resolveRetentionPolicy(stored);
+    } catch (cause) {
+      noteSwallowed("analytics.replay-retention-read", cause);
+      return { policy: { ...defaultRetentionPolicy(), state: "unreadable" }, state: "unreadable" };
+    }
+  }
+
+  async function resolution(orgId: string): Promise<ResolvedRetentionPolicy> {
     const now = Date.now();
     const cached = cache.get(orgId);
-    if (cached && cached.expiresAt > now) return cached.policy;
+    if (cached && cached.expiresAt > now) return cached.resolution;
     if (cached) cache.delete(orgId);
 
     const pending = inFlight.get(orgId);
     if (pending) return pending;
 
     const fillGeneration = currentGeneration(orgId);
-    const load = (async () => {
-      let stored: unknown = null;
-      if (storage) {
-        try {
-          stored = await storage.readPolicy(orgId);
-        } catch {
-          // An unreadable policy object is not a reason to hide the surface: the default window applies and the purge
-          // still runs with a bounded policy. The failure is visible on the next save (a 503 naming the store).
-          stored = null;
-        }
-      }
-      const policy = effectiveRetentionPolicy(stored);
+    const task = load(orgId).then((resolved) => {
       if (currentGeneration(orgId) === fillGeneration) {
-        cache.set(orgId, { policy, expiresAt: Date.now() + POLICY_CACHE_TTL_MS });
+        if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
+        cache.set(orgId, {
+          resolution: resolved,
+          expiresAt:
+            Date.now() + (resolved.state === "ok" ? POLICY_CACHE_TTL_MS : UNHEALTHY_CACHE_TTL_MS),
+        });
       }
-      return policy;
-    })();
+      return resolved;
+    });
 
-    inFlight.set(orgId, load);
+    inFlight.set(orgId, task);
     try {
-      return await load;
+      return await task;
     } finally {
       inFlight.delete(orgId);
     }
   }
 
   return {
-    get,
+    async get(orgId) {
+      return (await resolution(orgId)).policy;
+    },
+
+    async resolveForPurge(orgId) {
+      if (!storage) {
+        throw new ReplayRetentionError(
+          "REPLAY_RETENTION_STORAGE_UNAVAILABLE",
+          "Replay retention cannot run: the object store is not configured (R2_BUCKET/R2_ENDPOINT), so neither the policy nor the recordings it governs can be read or deleted.",
+          {},
+        );
+      }
+      const resolved = await resolution(orgId);
+      if (resolved.state !== "ok") throw unreadablePolicyError(resolved.state, orgId);
+      return resolved.policy;
+    },
 
     async put(orgId, update) {
       if (!storage) {
@@ -110,8 +149,8 @@ export function createReplayRetentionStore(
         );
       }
 
-      const current = await get(orgId);
-      const next = resolveRetentionUpdate(current, update);
+      const current = await resolution(orgId);
+      const next = resolveRetentionUpdate(current.policy, update, current.state);
       await storage.writePolicy(orgId, {
         retentionDays: next.retentionDays,
         maxBytes: next.maxBytes,

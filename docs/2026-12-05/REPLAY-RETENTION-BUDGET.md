@@ -3,6 +3,8 @@
 **Date:** 2026-12-05 · **Lane:** L21 `session-replay` · **Base:** `cbdb791a` · **Branch:** `lane/L21`
 **Drives:** [SESSION-REPLAY-PLAYBACK-FINDINGS](./SESSION-REPLAY-PLAYBACK-FINDINGS.md) (R2–R5), `docs/progress/L21.md`
 **Scope:** recorder chunking, player truth, S3 port contract, visitor grouping/identity, replay retention budget.
+**Row labels:** the backlog names these **I1** (replay playback) / **I2** (replay usability) / **I3** (retention budget). The
+old `H1–H4` identifiers belong to the owner-only infrastructure rows and are not this lane.
 
 This document records the decisions whose blast radius crosses a module or an operational procedure. Each one names the
 mechanism, the OSS precedent, the alternatives that lost, and the rollback.
@@ -129,12 +131,24 @@ bound.
 
 Enforcement is real for both stores: `planReplayRetention` (pure) computes expired rows and cap eviction; `applyReplayRetention`
 deletes the blobs, then `ALTER TABLE analytics_events DELETE … AND event_type = 'session_replay.chunk' AND event_id IN (…)`
-with `mutations_sync = 2`. Ordinary analytics events are never in a predicate. Paths: `POST /api/analytics/replay/retention/apply`
-(admin, audited) and `pnpm --filter @noname/server replay:retention` (scheduled; `--dry-run` and `--org` supported).
+with `mutations_sync = 2`, in bounded slices of 5,000 ids. Ordinary analytics events are never in a predicate. Paths:
+`POST /api/analytics/replay/retention/apply` and `pnpm --filter @noname/server replay:retention` (`--dry-run`, `--org`).
 
-Known cost, stated rather than discovered later: the usage figure on the retention panel comes from one org-scoped scan of
-that org's replay rows (bounded at 200k). It is cheap at current volume (582 chunks); if a tenant reaches millions, the next
-step is a ClickHouse aggregate (`count/sum` by session) rather than shipping every row to the API.
+**Audit.** Both writes are recorded, with the actor, as server analytics events ingested synchronously:
+`session_replay.retention.updated` (`before`/`after` policy) and `session_replay.retention.applied` (policy + what was removed).
+There is no general admin audit table in this tree, so the analytics sink is the record — say so rather than claiming a table
+that does not exist. A failed audit write fails the request (the run is idempotent, so a retry records it and deletes nothing new).
+
+**Removal counts are the store's, not the request's.** `removedRows` is ClickHouse's `written_rows` for the mutation (falling
+back to the requested count only when ClickHouse does not report one); `removedBlobs` counts only keys S3 listed as `Deleted`.
+A per-key `DeleteObjects` error puts the key in `failedKeys`, its row is **kept**, and `failedBlobs` is reported — deleting the
+row of a blob that survived is exactly the orphan the blobs-first order exists to prevent.
+
+Known cost, stated rather than discovered later: the usage figure on the retention panel, and the purge's scan, come from one
+org-scoped read of that org's replay rows (bounded at 200k, **oldest first** so expiry is never missed). Above the bound the
+newest rows are invisible to that pass, which under-reports usage and the cap until the expired rows are gone — repeated runs
+converge on a 30-day window because the oldest rows are the ones each pass removes. At that volume the next step is a ClickHouse
+aggregate (`count/sum` by session) rather than shipping every row to the API.
 
 **Where the policy is stored.** As `replays/{orgId}/retention.json` in the replay bucket, cached 30 s with a generation fence
 (the `tenant-settings.service.ts` pattern) and invalidated on write. Rationale: no repository owner exists for per-org replay
@@ -149,12 +163,54 @@ ordinary analytics events on the same schedule. **Why not `DROP PARTITION`?** Pa
 other event type.
 
 **Tests.** `replay-retention.test.ts` (default applies, raised limit honoured, expiry removes rows and blobs together, cap
-evicts oldest first, over-max refused by name, indefinite refused by name, size resolution before the cap) and
-`replay-routes.test.ts` (contract-parsed responses, PUT/POST behaviour, storage-unavailable skip).
+evicts oldest first, over-max refused by name, indefinite refused by name, size resolution before the cap, **a read failure
+refuses the purge**, an invalid stored policy refuses a partial update but accepts a full repair, a dry run resolves sizes) and
+`replay-routes.test.ts` (contract-parsed responses, PUT/POST behaviour, storage-unavailable skip, **a read failure deletes
+nothing**, a refused blob keeps its row, malformed JSON → 400, the policy object is not served as a chunk, audit events).
 
 ---
 
-## 7. Synthetic fixture — dropped by the owner
+## 7. Round 2 — the fail-closed rule, delivery transports, and what is honestly still owed
+
+**P0: a policy read failure must never become the default window.** The first cut mapped "no stored object" and "could not read
+it" (and "stored object is invalid") onto the same default. A transient bucket error would then shorten a 365-day tenant to 30
+days and purge. The policy read now returns a state — `ok` (including genuinely missing), `invalid`, `unreadable` — and
+**destructive paths refuse unless it is `ok`** (`REPLAY_RETENTION_STORAGE_UNAVAILABLE`, 503 on the route, exit 2 from the CLI).
+Display still falls back to the default numbers, carrying the state so the console says the purge is blocked. A partial update
+against an unusable stored policy is refused too (merging with the default would write a shorter window); a **full replacement**
+is the explicit repair. Test: `readPolicy` throws → the apply route answers 503 and calls neither `deleteChunks` nor
+`deleteReplayChunkEvents`.
+
+**Chunk delivery.** The acknowledged send must not use `keepalive`: the Fetch spec caps a keepalive body at 64 KiB, and a
+gzipped full snapshot routinely exceeds it, so the *normal* path would have failed with a network error and been dropped after
+the retries. Only the unload path uses `navigator.sendBeacon`, it now carries **gzipped** bytes, honours the boolean answer, and
+writes a refused chunk to `sessionStorage` for the next page load (the outbox overflow does the same instead of dropping the
+recording's head). Tests: a >64 KiB chunk sent once with no `keepalive`; `sendBeacon → false` persisted and delivered by the
+next module.
+
+**Identity.** `meta.userId` / `meta.user` are now dropped at ingest as well as email/name: the replay console stitches identity
+from `meta.userId`, so leaving the browser's value would let an anonymous tab adopt a real ZITADEL user and render that person's
+name and email. Only the edge-asserted actor stamps an event. The kernel by-id read re-throws non-404 failures (the 5 s failure
+suppression is therefore reachable; an outage is no longer cached as a 30 s "no such user"), and the unused auth-adapter by-id
+shim is deleted.
+
+**Storage errors are not "missing".** `getChunk`/`headChunk` return `found | missing | unavailable`; a configured-but-down
+bucket answers 503 `REPLAY_STORAGE_DOWN` (so the console's "storage is unavailable" state is reachable) instead of 404 "expired".
+
+**Known limits and owed work (not silently skipped):**
+- The purge has **no scheduler** in this repository (no CronJob, and `deploy/**` is L18's): the path exists as an admin action
+  and `pnpm --filter @noname/server replay:retention`, which a cron/Kubernetes Job can call. Wiring the Job is owed.
+- The purge is **synchronous** (one request, batched 5,000-id deletes, per-row size HEADs). For a 200k-row org it would outlive
+  a proxy timeout; an async job with an id is the shape to move to, not a bigger timeout.
+- The console's new copy is **English literals with optional-prop defaults**, not catalog/layout-defaults entries
+  (`packages/catalog/src/admin-components.ts`, `layout-defaults/src/labels.ts` were left untouched to avoid a cross-package
+  props-migration in this lane). The action names and filter params *are* declared in
+  `packages/catalog/src/admin-actions.ts`.
+- The retention policy lives in the bucket (see §6); a Postgres row/column is the durable alternative and needs a migration.
+
+---
+
+## 8. Synthetic fixture — dropped by the owner
 
 The findings' P2.10 (a synthetic rrweb fixture to open the player without browsing the storefront) is **not built**: the owner
 ruled that walk **W13 records a real session** instead. `W14` then reopens it from the console and checks the states. No test
@@ -169,6 +225,6 @@ for the fixture exists.
 - Contract: `analyticsReplayRouteTable.sessions` returns `visitors` instead of `sessions`; the client and the route change in
   the same commit, so a revert must take both. No data migration.
 - Retention: deleting the `retention.json` object restores the 30-day/5 GiB default; no rows were rewritten and no column was
-  added.
-- Purge: `--dry-run` prints the plan without deleting; the mutation predicate is event-type-scoped, so it cannot touch
-  analytics.
+  added. An unreadable object blocks the purge rather than reverting it.
+- Purge: `--dry-run` prints the plan without deleting (sizes resolved, so the numbers are the ones the real run would act on);
+  the mutation predicate is event-type-scoped, so it cannot touch analytics.

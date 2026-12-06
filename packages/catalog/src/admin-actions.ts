@@ -276,9 +276,14 @@ export const adminActionSchemas = {
         q: z.string().optional(),
         userId: z.string().optional(),
         userEmail: z.string().optional(),
+        /** Inclusive ISO instants bounding the chunk timestamps (the table's date filter). */
+        from: z.string().optional(),
+        to: z.string().optional(),
+        /** Keep only sessions the server can play (at least one stored blob key). */
+        hasChunks: z.boolean().optional(),
       })
       .optional(),
-    description: "List session replay summaries for this org (admin only)",
+    description: "List session replay visitors for this org (admin only)",
   },
   loadAnalyticsAdmin: {
     description: "Load recent analytics events and event-type aggregations",
@@ -305,6 +310,28 @@ export const adminActionSchemas = {
       storageKeys: z.array(z.string().min(1)).min(1),
     }),
     description: "Load and merge all replay chunks for playback",
+  },
+  probeReplayBlob: {
+    params: z.object({ storageKey: z.string().min(1) }),
+    description:
+      "HEAD one replay chunk to fill the missing-blob badge (on demand, never per row on load)",
+  },
+  loadReplayRetention: {
+    description: "Read the tenant's replay retention policy and its storage usage",
+  },
+  saveReplayRetention: {
+    params: z
+      .object({
+        retentionDays: z.number().int().min(1).max(3650).optional(),
+        maxBytes: z.number().int().min(52_428_800).max(1_099_511_627_776).optional(),
+      })
+      .refine((value) => value.retentionDays !== undefined || value.maxBytes !== undefined, {
+        message: "set retentionDays, maxBytes, or both",
+      }),
+    description: "Save the tenant's replay retention window and storage cap (tenant:manage)",
+  },
+  applyReplayRetention: {
+    description: "Run the replay retention purge now (tenant:manage)",
   },
   listFlags: {
     description: "List feature flags for this org",

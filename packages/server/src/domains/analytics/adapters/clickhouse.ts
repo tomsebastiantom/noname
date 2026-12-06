@@ -169,6 +169,9 @@ const NIL_SESSION_ID = "00000000-0000-0000-0000-000000000000";
 /** A sweep reads one org's replay rows in one pass; the cap keeps a pathological org from OOM-ing the API. */
 const REPLAY_ROW_SCAN_LIMIT = 200_000;
 
+/** Bounded `IN (...)` per mutation: a proxy will not carry 200k uuids, and neither will the ClickHouse URL. */
+const REPLAY_DELETE_BATCH = 5_000;
+
 function userMatchConditions(filter: ReplayUserFilter): {
   sql: string;
   params: Record<string, string>;
@@ -497,6 +500,44 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       return rows.map((r) => String(r.sessionId));
     },
 
+    /**
+     * The list's page selection: sessions ordered by **last activity**, not chunk rows.
+     *
+     * The previous shape applied `LIMIT` to chunk rows (`ORDER BY timestamp DESC`), so one busy session's chunks could fill the
+     * whole page and every other visitor disappeared from the table. Selecting sessions first — then reading those sessions'
+     * rows — makes the page count people, and the row ceiling only bounds how heavy one page can be.
+     */
+    async listReplaySessionIds(orgId, options) {
+      const conditions = [
+        `org_id = {orgId:String}`,
+        `event_type = 'session_replay.chunk'`,
+        `session_id != {nilSessionId:String}`,
+      ];
+      if (options.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
+      if (options.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
+
+      const rs = await state.client!.query({
+        query: `
+          SELECT toString(session_id) AS sessionId
+          FROM analytics_events
+          WHERE ${conditions.join(" AND ")}
+          GROUP BY session_id
+          ORDER BY max(timestamp) DESC
+          LIMIT {limit:UInt32}
+        `,
+        format: "JSONEachRow",
+        query_params: {
+          orgId,
+          nilSessionId: NIL_SESSION_ID,
+          from: options.from?.toISOString().replace("T", " ").replace("Z", ""),
+          to: options.to?.toISOString().replace("T", " ").replace("Z", ""),
+          limit: options.limit,
+        },
+      });
+      const rows = await rs.json<{ sessionId: string }>();
+      return rows.map((row) => String(row.sessionId));
+    },
+
     async loadReplaySessionIdentities(orgId, sessionIds) {
       if (sessionIds.length === 0) return {};
 
@@ -534,8 +575,10 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
      * The retention sweep's read. `bytes` is `null` when the row predates size recording — the sweep resolves those sizes from
      * the blob store instead of guessing, because a guessed size evicts the wrong sessions.
      *
-     * `LIMIT` is a safety valve, not pagination: one org's replay rows are bounded by its retention window, and a sweep that
-     * silently truncated at a page boundary would never converge.
+     * **Bound, stated rather than hidden:** the scan is oldest-first (expiry is what must never be missed) and capped at
+     * {@link REPLAY_ROW_SCAN_LIMIT}. Above that bound the *newest* rows are invisible to this pass, so the reported usage and
+     * the cap check under-count until the expired rows are gone; with a 30-day window the oldest rows are exactly the ones the
+     * next pass removes, so repeated runs converge. A tenant at that volume wants the aggregate query, not this scan.
      */
     async listReplayChunkRows(orgId) {
       const rs = await state.client!.query({
@@ -581,20 +624,33 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
      * The predicate names the event type as well as the ids: retention must never be able to delete an ordinary analytics event
      * even if an id were somehow duplicated across types. `mutations_sync = 2` waits for completion, so a sweep that reports
      * "removed" has actually removed — an async mutation's row count is written before the data is gone.
+     *
+     * The return value is ClickHouse's own `written_rows` when it reports one (rows actually deleted) and the requested count
+     * only when it does not: a mutation can match fewer rows than asked (a concurrent sweep, a missing row), and reporting the
+     * request as the result would inflate an audit trail.
      */
     async deleteReplayChunkEvents(orgId, eventIds) {
       if (eventIds.length === 0) return 0;
-      await state.client!.command({
-        query: `
-          ALTER TABLE analytics_events
-          DELETE WHERE org_id = {orgId:String}
-            AND event_type = 'session_replay.chunk'
-            AND event_id IN {eventIds:Array(UUID)}
-        `,
-        query_params: { orgId, eventIds },
-        clickhouse_settings: { mutations_sync: "2" },
-      });
-      return eventIds.length;
+      let removed = 0;
+      // Batched: one `IN (...)` with 200k ids exceeds the request-size limits of the proxies in front of the API (and the
+      // ClickHouse client's own URL length), so the mutation is issued in bounded slices.
+      for (let start = 0; start < eventIds.length; start += REPLAY_DELETE_BATCH) {
+        const batch = eventIds.slice(start, start + REPLAY_DELETE_BATCH);
+        const result = (await state.client!.command({
+          query: `
+            ALTER TABLE analytics_events
+            DELETE WHERE org_id = {orgId:String}
+              AND event_type = 'session_replay.chunk'
+              AND event_id IN {eventIds:Array(UUID)}
+          `,
+          query_params: { orgId, eventIds: batch },
+          clickhouse_settings: { mutations_sync: "2" },
+        })) as { summary?: { written_rows?: string | number } } | undefined;
+        const written = result?.summary?.written_rows;
+        const parsed = written === undefined ? Number.NaN : Number(written);
+        removed += Number.isFinite(parsed) && parsed >= 0 ? parsed : batch.length;
+      }
+      return removed;
     },
 
     async listReplayOrgIds() {

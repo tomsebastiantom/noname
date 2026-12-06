@@ -46,12 +46,21 @@ function testApp(
           retentionDays: 30,
           maxBytes: 5 * 1024 ** 3,
           source: "default",
+          state: "ok",
+          updatedAt: null,
+        }),
+        resolveForPurge: async () => ({
+          retentionDays: 30,
+          maxBytes: 5 * 1024 ** 3,
+          source: "default",
+          state: "ok",
           updatedAt: null,
         }),
         put: async (_orgId, update) => ({
           retentionDays: (update as { retentionDays?: number }).retentionDays ?? 30,
           maxBytes: 5 * 1024 ** 3,
           source: "tenant",
+          state: "ok",
           updatedAt: new Date().toISOString(),
         }),
       },
@@ -64,6 +73,7 @@ function replayService(overrides: Partial<AnalyticsService>): AnalyticsService {
   return {
     query: vi.fn(async () => []),
     listReplaySessionIdsForUser: vi.fn(async () => []),
+    listReplaySessionIds: vi.fn(async () => ["sess-1"]),
     loadReplaySessionIdentities: vi.fn(async () => ({})),
     ...overrides,
   } as unknown as AnalyticsService;
@@ -302,7 +312,7 @@ describe("analytics read auth", () => {
   });
 
   it("GET /replay/chunks streams chunk for admin", async () => {
-    const getChunk = vi.fn(async () => '[{"type":2}]');
+    const getChunk = vi.fn(async () => ({ state: "found" as const, body: '[{"type":2}]' }));
     const replayStorage: ReplayBlobStorage = {
       putChunk: vi.fn(async () => "replays/org-1/s1/c.json"),
       getChunk,

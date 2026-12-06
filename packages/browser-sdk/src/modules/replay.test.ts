@@ -2,7 +2,7 @@ import { gunzipSync, strFromU8 } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The recorder's chunking contract, with fake timers.
+ * The recorder's chunking and delivery contract, with fake timers.
  *
  * Parent (`cbdb791a`) behaviour this test pins against: `lastFlushTime` was reset on **every** emitted event, so the
  * `> maxDurationMs` check never became true during an active session; the buffer was pruned to the last 60 s on every event;
@@ -58,11 +58,15 @@ import { createReplayModule } from "./replay";
 type Payload = { sessionId: string; timestamp: number; events: Array<{ type: number }> };
 
 let fetchMock: ReturnType<typeof vi.fn>;
+const storage = new Map<string, string>();
+const windowListeners = new Map<string, () => void>();
 
 function stubBrowser() {
   vi.stubGlobal("window", {
     location: { href: "http://yoga.localhost/", hostname: "yoga.localhost" },
-    addEventListener: vi.fn(),
+    addEventListener: vi.fn((type: string, handler: () => void) => {
+      if (type === "beforeunload") windowListeners.set("beforeunload", handler);
+    }),
     removeEventListener: vi.fn(),
   });
   vi.stubGlobal("document", {
@@ -73,6 +77,15 @@ function stubBrowser() {
     querySelectorAll: () => [],
   });
   vi.stubGlobal("navigator", { sendBeacon: vi.fn(() => true) });
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storage.set(key, value);
+    },
+    removeItem: (key: string) => {
+      storage.delete(key);
+    },
+  });
 }
 
 function postedPayloads(): Payload[] {
@@ -83,8 +96,13 @@ function postedPayloads(): Payload[] {
   });
 }
 
+function unload() {
+  windowListeners.get("beforeunload")?.();
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
+  storage.clear();
   stubBrowser();
   rrwebMock.reset();
   fetchMock = vi.fn(async () => ({ ok: true }));
@@ -141,6 +159,7 @@ describe("replay recorder chunking", () => {
     );
     expect(metas).toBe(payloads.length);
     expect(replay.diagnostics().droppedEvents).toBe(0);
+    replay.dispose();
   });
 
   it("keeps a chunk buffered until the send is acknowledged, then retries it in order", async () => {
@@ -180,5 +199,117 @@ describe("replay recorder chunking", () => {
       expect(payload.events.filter((event) => event.type === 3).length).toBe(29);
     }
     expect(replay.diagnostics().droppedEvents).toBe(0);
+    replay.dispose();
+  });
+
+  it("sends a >64 KiB chunk with a single acknowledged request and no keepalive", async () => {
+    // The Fetch spec caps a keepalive body at 64 KiB; a gzipped full snapshot routinely exceeds that. A keepalive'd send would
+    // fail with a network error and the chunk would be dropped after the retries — the *normal* case failing.
+    const replay = await createReplayModule(
+      "/api/analytics/replay",
+      () => "session-big",
+      1,
+      true,
+      30_000,
+    );
+
+    // Incompressible-ish payload: random hex, so gzip stays well above 64 KiB.
+    const noisy = Array.from({ length: 200_000 }, () =>
+      Math.floor(Math.random() * 16).toString(16),
+    ).join("");
+    rrwebMock.emit({ type: 3, timestamp: Date.now(), data: { source: 0, noisy } });
+
+    await vi.advanceTimersByTimeAsync(31_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.keepalive).toBeUndefined();
+    const rawBody = init.body as Uint8Array;
+    expect(rawBody.byteLength).toBeGreaterThan(64 * 1024);
+    expect(postedPayloads()[0]?.events.some((event) => event.type === 3)).toBe(true);
+    expect(replay.diagnostics().droppedEvents).toBe(0);
+    replay.dispose();
+  });
+});
+
+describe("replay recorder unload delivery", () => {
+  it("beacons gzipped bytes on unload and keeps a chunk the beacon refused for the next page load", async () => {
+    const beacon = vi.fn((_url: string, _blob: Blob) => false);
+    vi.stubGlobal("navigator", { sendBeacon: beacon });
+
+    // The endpoint never answers the live send, so the chunk is still in the outbox at unload and no retry races the assertions.
+    fetchMock = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await createReplayModule(
+      "/api/analytics/replay",
+      () => "session-unload",
+      1,
+      true,
+      30_000,
+    );
+    for (let second = 0; second < 31; second += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      rrwebMock.emit({ type: 3, timestamp: Date.now(), data: { source: 0 } });
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    unload();
+
+    // The beacon carried gzipped bytes (a JSON body over 64 KiB is refused), and its `false` answer was honoured.
+    expect(beacon).toHaveBeenCalled();
+    const beaconBody = beacon.mock.calls[0]?.[1] as Blob;
+    expect(beaconBody.type).toBe("application/gzip");
+    expect(first.diagnostics().persistedChunks).toBeGreaterThanOrEqual(1);
+    first.dispose();
+
+    // The next page load adopts the refused chunk(s) — the sealed one plus whatever was buffered at unload — and delivers them
+    // with the acknowledged transport, in order, without duplicating anything.
+    rrwebMock.reset();
+    fetchMock = vi.fn(async () => ({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const second = await createReplayModule(
+      "/api/analytics/replay",
+      () => "session-unload",
+      1,
+      true,
+      30_000,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const delivered = postedPayloads();
+    expect(delivered.length).toBeGreaterThanOrEqual(1);
+    for (const payload of delivered) {
+      expect(payload.sessionId).toBe("session-unload");
+      expect(payload.events[0]?.type).toBe(4);
+      expect(payload.events[1]?.type).toBe(2);
+    }
+    // The recording's incremental events survived the page: 31 of them were emitted, none vanished.
+    const incremental = delivered.reduce(
+      (sum, payload) => sum + payload.events.filter((event) => event.type === 3).length,
+      0,
+    );
+    expect(incremental).toBe(31);
+    expect(second.diagnostics().persistedChunks).toBe(0);
+    expect(storage.size).toBe(0);
+  });
+});
+
+describe("replay recorder teardown", () => {
+  it("removes its visibility listener on dispose so a destroyed recorder cannot restart", async () => {
+    const replay = await createReplayModule(
+      "/api/analytics/replay",
+      () => "session-3",
+      1,
+      true,
+      30_000,
+    );
+    replay.dispose();
+
+    expect(document.removeEventListener).toHaveBeenCalledWith(
+      "visibilitychange",
+      expect.any(Function),
+    );
   });
 });

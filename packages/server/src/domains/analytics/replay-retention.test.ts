@@ -5,11 +5,12 @@ import {
   DEFAULT_MAX_BYTES,
   DEFAULT_RETENTION_DAYS,
   defaultRetentionPolicy,
-  effectiveRetentionPolicy,
   planReplayRetention,
+  previewReplayRetention,
   REPLAY_RETENTION_BYTES_BOUNDS,
   REPLAY_RETENTION_DAYS_BOUNDS,
   ReplayRetentionError,
+  resolveRetentionPolicy,
   resolveRetentionUpdate,
   summarizeReplayUsage,
 } from "./replay-retention";
@@ -74,6 +75,7 @@ describe("replay retention policy", () => {
       retentionDays: DEFAULT_RETENTION_DAYS,
       maxBytes: DEFAULT_MAX_BYTES,
       source: "default",
+      state: "ok",
       updatedAt: null,
     });
   });
@@ -130,9 +132,61 @@ describe("replay retention policy", () => {
     });
   });
 
-  it("falls back to the default when the stored object is corrupt, instead of hiding the surface", () => {
-    expect(effectiveRetentionPolicy({ retentionDays: "soon" })).toEqual(defaultRetentionPolicy());
-    expect(effectiveRetentionPolicy(null)).toEqual(defaultRetentionPolicy());
+  it("refuses to purge when the stored policy cannot be read, instead of using the 30-day default", async () => {
+    // The P0: a transient bucket 500 used to become `stored = null` -> default -> purge, deleting a 365-day tenant's recordings.
+    const store = createReplayRetentionStore({
+      readPolicy: async () => {
+        throw new Error("S3 500");
+      },
+      writePolicy: async () => undefined,
+    });
+
+    await expect(store.resolveForPurge(ORG)).rejects.toMatchObject({
+      code: "REPLAY_RETENTION_STORAGE_UNAVAILABLE",
+      httpStatus: 503,
+      details: { policyState: "unreadable" },
+    });
+
+    // Display still answers — it must, so the console can say why the purge is blocked — but it is marked unreadable.
+    const shown = await store.get(ORG);
+    expect(shown.state).toBe("unreadable");
+    expect(shown.retentionDays).toBe(DEFAULT_RETENTION_DAYS);
+  });
+
+  it("refuses to purge an out-of-bounds stored policy, and refuses a partial update against it", async () => {
+    const storage = memoryPolicyStorage({
+      [ORG]: {
+        retentionDays: 999_999,
+        maxBytes: 5 * 1024 ** 3,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    const store = createReplayRetentionStore(storage);
+
+    await expect(store.resolveForPurge(ORG)).rejects.toMatchObject({
+      code: "REPLAY_RETENTION_STORAGE_UNAVAILABLE",
+      details: { policyState: "invalid" },
+    });
+
+    // A partial update cannot merge against the default without silently shortening the window; an explicit full replacement
+    // is the repair.
+    await expect(store.put(ORG, { retentionDays: 90 })).rejects.toMatchObject({
+      code: "REPLAY_RETENTION_STORAGE_UNAVAILABLE",
+    });
+    const repaired = await store.put(ORG, { retentionDays: 90, maxBytes: 5 * 1024 ** 3 });
+    expect(repaired).toMatchObject({ retentionDays: 90, source: "tenant", state: "ok" });
+    await expect(store.resolveForPurge(ORG)).resolves.toMatchObject({ retentionDays: 90 });
+  });
+
+  it("reports a corrupt stored object as invalid instead of silently becoming the default", () => {
+    const resolved = resolveRetentionPolicy({ retentionDays: "soon" });
+    // Display may show the default numbers, but the state says the object is unusable — destructive paths refuse it.
+    expect(resolved.state).toBe("invalid");
+    expect(resolved.policy.retentionDays).toBe(DEFAULT_RETENTION_DAYS);
+    expect(resolved.policy.state).toBe("invalid");
+
+    expect(resolveRetentionPolicy(null).state).toBe("ok");
+    expect(resolveRetentionPolicy(null).policy.source).toBe("default");
   });
 });
 
@@ -194,7 +248,7 @@ describe("applyReplayRetention", () => {
       deleteBlobs: async (keys) => {
         order.push("blobs");
         deletedKeys.push(...keys);
-        return keys.length;
+        return { removedKeys: keys, failedKeys: [] };
       },
       deleteRows: async (ids) => {
         order.push("rows");
@@ -227,13 +281,35 @@ describe("applyReplayRetention", () => {
       sizeOf: async (key) => (key.includes("/s1/") ? 60 : 60),
       deleteBlobs: async (keys) => {
         evicted.push(...keys);
-        return keys.length;
+        return { removedKeys: keys, failedKeys: [] };
       },
       deleteRows: async (ids) => ids.length,
     });
 
     // 180 bytes against 100: the two oldest sessions go, which is only possible because the sizes were measured.
     expect(evicted).toHaveLength(2);
+  });
+
+  it("a dry run resolves sizes too, so it does not predict 'no eviction' for a run that evicts", async () => {
+    // The reported bug: without size resolution the unknown bytes count as 0, the cap looks satisfied, and the dry run said
+    // "nothing to do" while the real run evicted two sessions.
+    const rows = [row("a", "s1", 3, null), row("b", "s2", 2, null), row("c", "s3", 1, null)];
+    const policy = { retentionDays: 30, maxBytes: 100 };
+
+    const naive = planReplayRetention(rows, policy, NOW);
+    expect(naive.evictedSessions).toBe(0);
+
+    const preview = await previewReplayRetention({
+      policy,
+      now: NOW,
+      listRows: async () => rows,
+      sizeOf: async () => 60,
+    });
+
+    expect(preview.evictedSessions).toBe(2);
+    expect(preview.storageKeys).toHaveLength(2);
+    // All three sizes were resolved, so nothing is left counted as "unknown" in the preview.
+    expect(preview).toMatchObject({ sessions: 3, chunks: 3, unknownSizeChunks: 0 });
   });
 });
 

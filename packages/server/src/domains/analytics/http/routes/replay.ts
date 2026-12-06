@@ -4,10 +4,11 @@ import type { Context, Hono } from "hono";
 import { parseLimitOffset } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
+import { getUserId } from "../../../../platform/org";
 import { requirePermission } from "../../../auth/http/middleware";
 import { createZitadelReplayUserDirectory } from "../../adapters/zitadel-user-directory";
 import { createReplayIdentityResolver } from "../../replay-identity";
-import { assertReplayStorageKey } from "../../replay-ingest";
+import { assertReplayStorageKey, isReplayPolicyKey } from "../../replay-ingest";
 import {
   applyReplayRetention,
   ReplayRetentionError,
@@ -101,13 +102,10 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
   });
 
   /**
-   * One registration for GET and HEAD.
-   *
-   * Hono routes a HEAD request to the GET handler, so a separate `routes.on(["HEAD"], …)` never ran and the "missing blob" probe
-   * downloaded the whole chunk (or answered 200 with a body). HEAD is the whole point: the badge must cost one HEAD, not one
-   * chunk read per row.
+   * One registration for GET and HEAD (`routes.get`, so the contract census counts it; Hono routes HEAD to the GET handler).
+   * HEAD is the "missing blob" badge: one HEAD, never one chunk read per row.
    */
-  routes.on(["GET", "HEAD"], "/replay/chunks/*", async (c) => {
+  routes.get("/replay/chunks/*", async (c) => {
     const denied = await denyUnlessSessionReplay(c);
     if (denied) return denied;
     const orgId = requireTrustedOrgId(c);
@@ -125,17 +123,27 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       if (c.req.method === "HEAD") return c.body(null, 403);
       return c.json({ error: "Forbidden" }, 403);
     }
-
-    if (c.req.method === "HEAD") {
-      const exists = await replayStorage.headChunk(storageKey);
-      return c.body(null, exists ? 200 : 404);
-    }
-
-    const json = await replayStorage.getChunk(storageKey);
-    if (json === null) {
+    // The retention policy shares the org prefix but is not a recording; serving it through the playback path would publish
+    // configuration as if it were a chunk.
+    if (isReplayPolicyKey(storageKey)) {
+      if (c.req.method === "HEAD") return c.body(null, 404);
       return notFound(c, "Replay chunk not found");
     }
-    return c.body(json, 200, { "Content-Type": "application/json" });
+
+    if (c.req.method === "HEAD") {
+      const existence = await replayStorage.headChunk(storageKey);
+      if (existence === "unavailable") return c.body(null, 503);
+      return c.body(null, existence === "present" ? 200 : 404);
+    }
+
+    const read = await replayStorage.getChunk(storageKey);
+    if (read.state === "unavailable") {
+      return c.json({ error: read.message, code: "REPLAY_STORAGE_DOWN" }, 503);
+    }
+    if (read.state === "missing") {
+      return notFound(c, "Replay chunk not found");
+    }
+    return c.body(read.body, 200, { "Content-Type": "application/json" });
   });
 
   async function retentionView(orgId: string) {
@@ -169,11 +177,33 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     if (denied) return denied;
     const orgId = requireTrustedOrgId(c);
     if (orgId instanceof Response) return orgId;
+    const actorId = getUserId(c);
 
-    const body = await c.req.json();
+    // A malformed body is the caller's mistake, and this route must answer 400 for it rather than letting JSON.parse reach the
+    // global handler (which is not installed in every composition/test).
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "malformed JSON body", code: "VALIDATION_ERROR" }, 400);
+    }
+    const before = await retentionStore.get(orgId);
     try {
       // The store validates against the tenant's current policy before it writes, so a refusal costs no request to the bucket.
-      await retentionStore.put(orgId, body);
+      const after = await retentionStore.put(orgId, body);
+      // The audit is part of the write, not a side effect of it: a settings change that deletes recordings later must name who
+      // made it and what it changed. There is no admin audit table in this tree, so it is recorded as a server analytics event.
+      await service.ingestServerEvent("session_replay.retention.updated", {
+        orgId,
+        actorId,
+        before: {
+          retentionDays: before.retentionDays,
+          maxBytes: before.maxBytes,
+          source: before.source,
+          state: before.state,
+        },
+        after: { retentionDays: after.retentionDays, maxBytes: after.maxBytes },
+      });
     } catch (error) {
       if (error instanceof ReplayRetentionError) {
         return c.json(
@@ -199,8 +229,22 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     if (denied) return denied;
     const orgId = requireTrustedOrgId(c);
     if (orgId instanceof Response) return orgId;
+    const actorId = getUserId(c);
 
-    const policy = await retentionStore.get(orgId);
+    // Fail closed: the policy must be *known*, not merely displayable. A read failure or an invalid stored object answers 503
+    // and performs zero deletes — running with the 30-day default would delete recordings a tenant asked to keep.
+    let policy: Awaited<ReturnType<typeof retentionStore.resolveForPurge>>;
+    try {
+      policy = await retentionStore.resolveForPurge(orgId);
+    } catch (error) {
+      if (error instanceof ReplayRetentionError) {
+        return c.json(
+          { error: error.message, code: error.code, details: error.details },
+          error.httpStatus,
+        );
+      }
+      throw error;
+    }
     const base = {
       retentionDays: policy.retentionDays,
       maxBytes: policy.maxBytes,
@@ -217,6 +261,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
             expiredSessions: 0,
             evictedSessions: 0,
             removedBlobs: 0,
+            failedBlobs: 0,
             removedRows: 0,
             removedBytes: 0,
             overCap: false,
@@ -239,6 +284,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
             expiredSessions: 0,
             evictedSessions: 0,
             removedBlobs: 0,
+            failedBlobs: 0,
             removedRows: 0,
             removedBytes: 0,
             overCap: false,
@@ -256,6 +302,15 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       sizeOf: (key) => replayStorage.sizeOf(key),
       deleteBlobs: (keys) => replayStorage.deleteChunks(keys),
       deleteRows: (eventIds) => service.deleteReplayChunkEvents(orgId, eventIds),
+    });
+
+    // Audited after the run with what it actually removed — the numbers a reviewer would ask for. A failure here surfaces as a
+    // 500; the run is idempotent, so a retry records the audit and deletes nothing new.
+    await service.ingestServerEvent("session_replay.retention.applied", {
+      orgId,
+      actorId,
+      policy: { retentionDays: policy.retentionDays, maxBytes: policy.maxBytes },
+      ...result,
     });
 
     return ok(

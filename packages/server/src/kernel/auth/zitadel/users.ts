@@ -1,4 +1,5 @@
-import { v2Request } from "./management";
+import { noteSwallowed } from "../../../platform/swallowed";
+import { v2RequestAllowingNotFound } from "./management";
 
 /**
  * Read one ZITADEL user by id.
@@ -63,14 +64,19 @@ export async function findZitadelUserById(
   if (!id) return null;
 
   try {
-    const body = await v2Request<ZitadelUserBody>(orgId, "GET", `/users/${encodeURIComponent(id)}`);
+    const body = await v2RequestAllowingNotFound<ZitadelUserBody>(
+      orgId,
+      "GET",
+      `/users/${encodeURIComponent(id)}`,
+    );
+    // 404: the user was deleted in ZITADEL — a real answer, so the console falls back to the numeric id.
+    if (!body) return null;
     return identityFromUserRow(body.user);
   } catch (cause) {
-    // A 404 is "this user is gone", which is a valid answer; the caller shows the id. Anything else (ZITADEL down, no
-    // machine key) is also non-fatal for a replay list — the numeric id is the documented fallback — so it must not throw
-    // out of a list read either. The caller distinguishes nothing here on purpose: both outcomes render the id.
-    void cause;
-    return null;
+    // Anything else (ZITADEL down, no machine key) must not be cached as "this user has no name": the caller's short failure
+    // suppression handles it, and the next list read tries again.
+    noteSwallowed("analytics.replay-identity-zitadel", cause);
+    throw cause;
   }
 }
 
@@ -82,10 +88,15 @@ export async function findZitadelUserIdByEmail(
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
 
-  const body = await v2Request<{ result?: Array<{ userId?: string }> }>(orgId, "POST", "/users", {
-    queries: [{ emailQuery: { emailAddress: normalized, method: "TEXT_QUERY_METHOD_EQUALS" } }],
-    limit: 1,
-  });
-  const userId = body.result?.[0]?.userId?.trim();
+  const body = await v2RequestAllowingNotFound<{ result?: Array<{ userId?: string }> }>(
+    orgId,
+    "POST",
+    "/users",
+    {
+      queries: [{ emailQuery: { emailAddress: normalized, method: "TEXT_QUERY_METHOD_EQUALS" } }],
+      limit: 1,
+    },
+  );
+  const userId = body?.result?.[0]?.userId?.trim();
   return userId || null;
 }

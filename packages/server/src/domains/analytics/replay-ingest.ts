@@ -43,6 +43,16 @@ export function replayStorageKeyPrefix(orgId: string): string {
   return `replays/${orgId}/`;
 }
 
+/**
+ * The tenant's retention policy shares the org prefix but is not a recording.
+ *
+ * The chunk route must not serve it: that would publish configuration through the playback path, and the player would try to
+ * play a policy object.
+ */
+export function isReplayPolicyKey(storageKey: string): boolean {
+  return /(^|\/)retention\.json(\.gz)?$/.test(storageKey);
+}
+
 /** Reject traversal, cross-org access and non-replay extensions. A domain invariant, not an HTTP rule. */
 export function assertReplayStorageKey(orgId: string, storageKey: string): boolean {
   if (!storageKey.startsWith(replayStorageKeyPrefix(orgId))) return false;

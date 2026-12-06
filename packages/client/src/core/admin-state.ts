@@ -90,8 +90,6 @@ export const ADMIN_STATE = {
     selectedSessionId: "/admin/replay/selectedSessionId",
     chunkPreview: "/admin/replay/chunkPreview",
     chunkLoading: "/admin/replay/chunkLoading",
-    playerEvents: "/admin/replay/playerEvents",
-    playerLoading: "/admin/replay/playerLoading",
     /** The player's explicit outcome — loading/ready/empty/missing/unavailable/error — never "no events, so nothing". */
     playback: "/admin/replay/playback",
     /** The tenant's retention policy as last read or saved, plus its usage. */
@@ -106,8 +104,7 @@ export const ADMIN_STATE = {
     blobProbes: "/admin/replay/blobProbes",
     /** The filters the table was last loaded with, so a save can reload the same view. */
     filters: "/admin/replay/filters",
-    /** Which visitor row is expanded, and the storage backend descriptor the server reported. */
-    expandedVisitor: "/admin/replay/expandedVisitor",
+    /** The storage backend descriptor the server reported. */
     storage: "/admin/replay/storage",
   },
   flags: {

@@ -17,11 +17,14 @@ const RESERVED_ATTRIBUTION_KEYS = new Set([
 ]);
 
 /**
- * Human identity is resolved server-side from the verified `userId` (ZITADEL), so a browser-supplied email/name is dropped at
- * ingest rather than stored: it is unverified, it is PII with no reader, and displaying it would let a session label itself.
- * The record of who a user is lives in the directory (`replay-identity.ts`), not in an event.
+ * Human identity is resolved server-side from the verified request actor (the edge sets `x-user-id` from the valid JWT), so a
+ * browser-supplied identity is dropped at ingest rather than stored.
+ *
+ * This covers `userId`/`user` as well as email/name: the replay console stitches a session's actor from `meta.userId`, so leaving
+ * the client's value in place would let any anonymous tab label its sessions as a real ZITADEL user and have the console render
+ * that person's name and email. The verified actor is the only identity the events may carry (see `enrichEventMeta`).
  */
-const CLIENT_SUPPLIED_IDENTITY_KEYS = new Set(["useremail", "username"]);
+const CLIENT_SUPPLIED_IDENTITY_KEYS = new Set(["useremail", "username", "userid", "user"]);
 
 function isReservedAttributionKey(key: string): boolean {
   const normalized = key.replaceAll("_", "").toLowerCase();
@@ -67,26 +70,20 @@ export function sanitizeFrontendEvent(event: TrackEventInput): TrackEventInput {
   return sanitized;
 }
 
-/** Prefer edge-signed x-user-id; fall back to SDK meta or error report user. */
+/**
+ * Stamp the **verified** actor onto the event's metadata.
+ *
+ * The edge asserts `x-user-id` from a validated JWT; that is the only identity an event may carry. The client's `meta.userId`
+ * / `meta.user` were the previous fallback and are now stripped by `stripClientAttribution` (an unauthenticated tab could name
+ * any user, and the replay console renders that person's name/email). An event with no asserted actor is anonymous, which is
+ * the truthful answer.
+ */
 export function enrichEventMeta(
   headerUserId: string,
   meta: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
   const base = stripClientAttribution(meta ?? {});
-  if (headerUserId) {
-    return { ...base, userId: headerUserId };
-  }
-  if (typeof base.userId === "string" && base.userId) {
-    return base;
-  }
-  const user = base.user;
-  if (user && typeof user === "object" && user !== null) {
-    const id = (user as { id?: string }).id;
-    if (typeof id === "string" && id) {
-      return { ...base, userId: id };
-    }
-  }
-  return base;
+  return headerUserId ? { ...base, userId: headerUserId } : base;
 }
 
 /** Normalize browser-sdk payloads: batch array, `{ events }`, or single event. */

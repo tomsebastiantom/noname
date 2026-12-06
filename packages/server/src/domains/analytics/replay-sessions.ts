@@ -229,7 +229,7 @@ export function groupReplayVisitors(
 export async function listReplaySessions(
   service: Pick<
     AnalyticsService,
-    "query" | "listReplaySessionIdsForUser" | "loadReplaySessionIdentities"
+    "query" | "listReplaySessionIds" | "listReplaySessionIdsForUser" | "loadReplaySessionIdentities"
   >,
   identity: Pick<ReplayIdentityResolver, "resolveMany" | "findIdByEmail">,
   retention: ReplayRetentionPolicy,
@@ -247,13 +247,16 @@ export async function listReplaySessions(
     effectiveFilter = { userId: resolved };
   }
 
-  let sessionIds: string[] | undefined;
-  if (effectiveFilter?.userId) {
-    sessionIds = await service.listReplaySessionIdsForUser(orgId, {
-      userId: effectiveFilter.userId,
-    });
-    if (sessionIds.length === 0) return { visitors: [], retention };
-  }
+  // The page is selected **by session**, ordered by last activity: applying the limit to chunk rows let one busy session fill
+  // the whole page and hide every other visitor. A user filter keeps its own (stitched) id source.
+  const sessionIds = effectiveFilter?.userId
+    ? await service.listReplaySessionIdsForUser(orgId, { userId: effectiveFilter.userId })
+    : await service.listReplaySessionIds(orgId, {
+        limit,
+        from: options.from ?? undefined,
+        to: options.to ?? undefined,
+      });
+  if (sessionIds.length === 0) return { visitors: [], retention };
 
   const events = await service.query({
     orgId,
@@ -261,7 +264,8 @@ export async function listReplaySessions(
     sessionIds,
     from: options.from ?? undefined,
     to: options.to ?? undefined,
-    limit,
+    // Bounded by rows, so a session with thousands of chunks cannot make one page unbounded.
+    limit: Math.max(limit * 50, 2_000),
   });
 
   let sessions = groupReplayChunkEvents(events, { retentionDays: retention.retentionDays, now });

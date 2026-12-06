@@ -18,6 +18,20 @@ import type { ReplayStoredPolicy } from "./replay-retention";
  * would need a migration this lane does not own. The trade-off (a dev bucket with no PVC forgets the policy on restart) is
  * recorded in `docs/2026-12-05/REPLAY-RETENTION-BUDGET.md`; production R2 is durable.
  */
+/** A chunk read has three outcomes; collapsing "unavailable" into "missing" reported an outage as an expired recording. */
+export type ReplayChunkRead =
+  | { state: "found"; body: string }
+  | { state: "missing" }
+  | { state: "unavailable"; message: string };
+
+export type ReplayChunkExistence = "present" | "missing" | "unavailable";
+
+/** A partial `DeleteObjects` answer: only the confirmed keys may have their rows deleted, the rest stay retryable. */
+export interface ReplayChunkDeletion {
+  removedKeys: string[];
+  failedKeys: string[];
+}
+
 export interface ReplayBlobStorage {
   putChunk(
     orgId: string,
@@ -26,13 +40,13 @@ export interface ReplayBlobStorage {
     body: Buffer,
     gzip: boolean,
   ): Promise<string>;
-  getChunk(storageKey: string): Promise<string | null>;
+  getChunk(storageKey: string): Promise<ReplayChunkRead>;
   /** Cheap existence probe for the "missing blob" badge — no body is transferred. */
-  headChunk(storageKey: string): Promise<boolean>;
+  headChunk(storageKey: string): Promise<ReplayChunkExistence>;
   /** Stored bytes, for the retention cap on rows that predate size recording. */
   sizeOf(storageKey: string): Promise<number | null>;
-  /** Delete blobs by key; returns how many were reported deleted. */
-  deleteChunks(storageKeys: string[]): Promise<number>;
+  /** Delete blobs by key; a key S3 refused is reported as failed, never counted as removed. */
+  deleteChunks(storageKeys: string[]): Promise<ReplayChunkDeletion>;
   readPolicy(orgId: string): Promise<unknown | null>;
   writePolicy(orgId: string, policy: ReplayStoredPolicy): Promise<void>;
   /**
@@ -105,25 +119,33 @@ export function createReplayBlobStorage(config?: R2Config | null): ReplayBlobSto
             Key: storageKey,
           }),
         );
-        if (!res.Body) return null;
+        if (!res.Body) return { state: "missing" as const };
         const raw = Buffer.from(await res.Body.transformToByteArray());
-        if (storageKey.endsWith(".json.gz") || isGzipBuffer(raw)) {
-          return gunzipSync(raw).toString("utf8");
-        }
-        return raw.toString("utf8");
+        const body =
+          storageKey.endsWith(".json.gz") || isGzipBuffer(raw)
+            ? gunzipSync(raw).toString("utf8")
+            : raw.toString("utf8");
+        return { state: "found" as const, body };
       } catch (cause) {
+        if (isNotFound(cause)) return { state: "missing" as const };
+        // A configured-but-down bucket is an outage, not an expired recording: the route answers 503 and the console shows
+        // "storage is unavailable" instead of "these chunks expired".
         noteSwallowed("analytics.replay-storage", cause);
-        return null;
+        return {
+          state: "unavailable" as const,
+          message: replayStorageUnavailableMessage(cfg.endpoint),
+        };
       }
     },
 
     async headChunk(storageKey) {
       try {
         await client.send(new HeadObjectCommand({ Bucket: cfg.bucket, Key: storageKey }));
-        return true;
+        return "present" as const;
       } catch (cause) {
-        if (!isNotFound(cause)) noteSwallowed("analytics.replay-storage-head", cause);
-        return false;
+        if (isNotFound(cause)) return "missing" as const;
+        noteSwallowed("analytics.replay-storage-head", cause);
+        return "unavailable" as const;
       }
     },
 
@@ -141,18 +163,34 @@ export function createReplayBlobStorage(config?: R2Config | null): ReplayBlobSto
     },
 
     async deleteChunks(storageKeys) {
-      let deleted = 0;
+      const removedKeys: string[] = [];
+      const failedKeys: string[] = [];
       for (let start = 0; start < storageKeys.length; start += DELETE_BATCH) {
         const batch = storageKeys.slice(start, start + DELETE_BATCH);
-        const res = await client.send(
-          new DeleteObjectsCommand({
-            Bucket: cfg.bucket,
-            Delete: { Objects: batch.map((Key) => ({ Key })) },
-          }),
-        );
-        deleted += res.Deleted?.length ?? 0;
+        try {
+          const res = await client.send(
+            new DeleteObjectsCommand({
+              Bucket: cfg.bucket,
+              Delete: { Objects: batch.map((Key) => ({ Key })) },
+            }),
+          );
+          const deleted = new Set((res.Deleted ?? []).map((entry) => entry.Key ?? ""));
+          for (const key of batch) {
+            if (deleted.has(key)) removedKeys.push(key);
+            else failedKeys.push(key);
+          }
+          // `Errors` is per-key and does not make the request fail: ignoring it would delete the rows of blobs that were never
+          // removed — orphaned blobs, the exact outcome the blobs-first order exists to prevent.
+          for (const error of res.Errors ?? []) {
+            const key = error.Key ?? "";
+            if (key && !removedKeys.includes(key)) failedKeys.push(key);
+          }
+        } catch (cause) {
+          noteSwallowed("analytics.replay-storage-delete", cause);
+          failedKeys.push(...batch);
+        }
       }
-      return deleted;
+      return { removedKeys, failedKeys: [...new Set(failedKeys)] };
     },
 
     async readPolicy(orgId) {
