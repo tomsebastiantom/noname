@@ -19,7 +19,7 @@ import type {
   SubmissionStatus,
 } from "../ports";
 import { formSubmissions } from "../schema";
-import { likePattern, searchTerms } from "../search";
+import { likePattern, SEARCH_TERMS_MAX, searchTerms } from "../search";
 
 type Row = typeof formSubmissions.$inferSelect;
 
@@ -244,6 +244,17 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       return row ? toDTO(row) : null;
     },
 
+    async findByIds(orgId, ids) {
+      if (ids.length === 0) return [];
+      // One probe for the whole selection: a 100-id batch must not be a hundred round trips. The org clause is the
+      // tenant boundary and the caller checks the form on each row; an id of another tenant simply is not returned.
+      const rows = await db
+        .select()
+        .from(formSubmissions)
+        .where(and(eq(formSubmissions.orgId, orgId), inArray(formSubmissions.id, ids)));
+      return rows.map(toDTO);
+    },
+
     async findByCheckoutId(orgId, checkoutId) {
       const [row] = await db
         .select()
@@ -270,7 +281,9 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       // This is a sequential probe per row of the form's window (no GIN/trigram index exists yet — an index is a
       // migration, and this lane owns none). It is bounded by the form, the status/date clauses and the limit, which
       // is enough for the 10k-row operator the RFC names; the index is the recorded handoff.
-      for (const term of searchTerms(filters.q)) {
+      // The service refuses a query with more than `SEARCH_TERMS_MAX` terms (a named 400, because a silently dropped
+      // term would return *more* rows under AND); the slice here is the adapter's own bound, not a second rule.
+      for (const term of searchTerms(filters.q).slice(0, SEARCH_TERMS_MAX)) {
         clauses.push(
           sql`exists (select 1 from jsonb_each_text(${formSubmissions.data}) as kv(k, v) where kv.v ilike ${likePattern(term)} escape '\\')`,
         );

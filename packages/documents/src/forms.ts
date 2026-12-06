@@ -220,6 +220,12 @@ export interface FormSettings extends FormLogicSettings {
   closeAfter?: number | null;
   closedMessage?: string | null;
   /**
+   * The date/time close condition (RFC-FORM-003 §5.3): an ISO instant after which the public page shows the closed
+   * page and a submit is refused, exactly like reaching the response cap. Frozen with the revision, so a republish
+   * is what changes it for a visitor.
+   */
+  closeAt?: string | null;
+  /**
    * How long a completed submission is kept, in days (RFC-FORM-003 §5.2 rule 4, §6). Absent means the deployment
    * default (365). The window is frozen with the revision and stamped onto each row's `retentionUntil` at submit
    * time, so changing it never shortens a promise already made to a respondent.
@@ -774,6 +780,22 @@ export function validateFormDefinition(input: unknown): FormValidation {
         "successRedirect must be a same-origin path (/thanks), not an absolute or protocol-relative URL",
       ),
     );
+  }
+
+  // The date/time close is an instant, not a local wall-clock string: a tenant in another timezone and a server in
+  // UTC must close the form at the same moment. A malformed value is refused where it is authored, because the
+  // alternative is a form that silently never closes (or closes immediately — `Date.parse` of garbage is NaN).
+  const closeAt = isRecord(input.settings) ? input.settings.closeAt : undefined;
+  if (closeAt !== undefined && closeAt !== null) {
+    if (typeof closeAt !== "string" || Number.isNaN(Date.parse(closeAt))) {
+      errors.push(
+        err(
+          "settings.closeAt",
+          "invalid_close_at",
+          "closeAt must be an ISO date-time (e.g. 2026-12-24T18:00:00.000Z)",
+        ),
+      );
+    }
   }
 
   // The retention window is a data-protection promise, so it is bounded where it is authored rather than trusted

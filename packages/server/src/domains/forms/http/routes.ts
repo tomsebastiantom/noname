@@ -1,11 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
-  BULK_SUBMISSION_MAX,
   formDistributionSchema,
   formExportPresetListSchema,
   formExportPresetSchema,
   formExportStatusSchema,
-  formSubmissionBulkActionSchema,
+  formSubmissionBulkInputSchema,
   formSubmissionBulkResultSchema,
   formSubmissionPageSchema,
   formSubmissionStatusSchema,
@@ -30,9 +29,15 @@ import { getOrgId } from "../../../platform/org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
 import { requireHumanPermission } from "../../auth/http/middleware";
 import { formDistribution } from "../distribution";
-import type { CreateFormInput, FormsService, SubmissionStatus, UpdateFormInput } from "../ports";
+import type {
+  CreateFormInput,
+  FormsService,
+  SubmissionDTO,
+  SubmissionStatus,
+  UpdateFormInput,
+} from "../ports";
 import { qrSvg } from "../qr";
-import type { FormSubmissionsService } from "../submissions.service";
+import type { FormSubmissionsService, SubmissionPage } from "../submissions.service";
 import { embedScriptSnippet, iframeSnippet, popupSnippet } from "./snippets";
 
 const formFieldSchema = z.object({
@@ -130,6 +135,8 @@ const formWriteSchema = z.object({
       successRedirect: z.string().max(1000).nullable().optional(),
       closeAfter: z.number().int().min(1).nullable().optional(),
       closedMessage: z.string().max(1000).nullable().optional(),
+      /** The date/time close condition (§5.3), an ISO instant. Omitted/null means "no date close". */
+      closeAt: z.string().datetime().nullable().optional(),
       /** Completed-submission retention (§5.2 rule 4, §6). Bounded by the same ceiling the authoring gate enforces. */
       retentionDays: z.number().int().min(1).max(MAX_RETENTION_DAYS).optional(),
       marketing: z.boolean().optional(),
@@ -173,11 +180,11 @@ const submissionQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
-/** The bulk body (RFC-FORM-003 §6): a named action over a bounded selection. */
-const bulkSchema = z.object({
-  action: formSubmissionBulkActionSchema,
-  ids: z.array(z.string().uuid()).min(1).max(BULK_SUBMISSION_MAX),
-});
+/**
+ * The bulk body is the **contract's** schema, not a copy: the route used to re-declare the same object, which is two
+ * definitions of one wire shape (the bound, the action names, the uuid rule) waiting to disagree.
+ */
+const bulkSchema = formSubmissionBulkInputSchema;
 
 /**
  * The export query (RFC-FORM-003 §6). `preset` names a saved definition; the rest are inline overrides so an operator
@@ -250,6 +257,48 @@ function fieldConditions(fields: FormWriteBody["fields"]): FormField[] {
 }
 
 /**
+ * A submission DTO projected onto the wire shape (CON-01).
+ *
+ * The domain's row holds `Date` objects — the values it reasons about — while the contract carries ISO strings.
+ * Parsing the DTO directly made **every list response with at least one row a 500** (zod refuses a `Date` where the
+ * schema says string), and the empty-page fixture hid it: the headline surface answered 500 on the demo data. The
+ * projection is explicit, not a cast, so the response and the contract describe the same shape; and the payment
+ * reference is included only when the row actually holds one (`state` and the amount are part of the contract's
+ * shape, and a `null` state belongs to no client).
+ */
+function submissionRowWire(row: SubmissionDTO): Record<string, unknown> {
+  const payment =
+    row.payment && row.payment.state !== null && row.payment.amountMinor !== null
+      ? {
+          checkoutId: row.payment.checkoutId,
+          provider: row.payment.provider,
+          amountMinor: row.payment.amountMinor,
+          currency: row.payment.currency ?? "",
+          state: row.payment.state,
+        }
+      : null;
+  return {
+    id: row.id,
+    formId: row.formId,
+    formVersion: row.formVersion,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    submittedAt: row.submittedAt?.toISOString() ?? null,
+    confirmedAt: row.confirmedAt?.toISOString() ?? null,
+    data: row.data,
+    consentVersion: row.consentVersion,
+    clientKey: row.clientKey,
+    logic: row.logic,
+    payment,
+  };
+}
+
+/** The page as the wire carries it: the same rows through `submissionRowWire`, the summary fields already wire-shaped. */
+function submissionPageWire(page: SubmissionPage): Record<string, unknown> {
+  return { ...page, items: page.items.map(submissionRowWire) };
+}
+
+/**
  * Admin routes for forms and their submissions.
  *
  * Form CRUD goes through the forms service (not the generic content API) because publishing has a gate and freezes a
@@ -289,8 +338,10 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    const deleted = await submissions.softDelete(orgId, c.req.param("submissionId"));
-    return deleted ? ok(c, deleted) : notFound(c);
+    // `DELETE` means delete: the row and its objects, gone now. It is the same operation as the bulk `delete`
+    // action, so the two cannot drift into "one tombstones and one purges" under the same word.
+    const removed = await submissions.remove(orgId, c.req.param("submissionId"));
+    return removed ? ok(c, submissionRowWire(removed)) : notFound(c);
   });
 
   routes.get("/:formId", async (c) => {
@@ -350,7 +401,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
       before: query.before ? new Date(query.before) : undefined,
       limit: query.limit,
     });
-    return ok(c, formSubmissionPageSchema.parse(page));
+    return ok(c, formSubmissionPageSchema.parse(submissionPageWire(page)));
   });
 
   /**

@@ -1,5 +1,5 @@
 /**
- * Noname form embed â€” the RFC's one-line entry point (RFC-FORM-003 Â§5.1):
+ * Noname form embed — the RFC's one-line entry point (RFC-FORM-003 §5.1):
  *
  *   <script src="https://<tenant-origin>/embed.js" data-form="spring-intake" async></script>
  *
@@ -10,13 +10,13 @@
  *   fight the host's, and the host's scripts cannot read the visitor's answers.
  * - **Receives `noname.form.redirect`.** A framed form does not navigate itself (that would replace the host's page
  *   region with our thank-you page); it posts the absolute URL to the host and this listener follows it. The message
- *   is accepted only from *this* frame's window and *this* form's origin, and only for an absolute http(s) URL â€” a
+ *   is accepted only from *this* frame's window and *this* form's origin, and only for an absolute http(s) URL — a
  *   page's own origin cannot be redirected by a message it did not come from.
  * - **Carries the popup trigger.** A popup is the same embed with `?mode=popup`, opened on a click or on a trigger
  *   (`data-trigger="popup|auto|exit"`), with dismissal stored per session so a visitor is not asked twice.
  *
  * The file is deliberately dependency-free, framework-free, and served from the origin root. Its own logic is pinned
- * by `embed-script.test.ts`, which runs this exact file inside a fake DOM â€” so what ships is what is tested.
+ * by `embed-script.test.ts`, which runs this exact file inside a fake DOM — so what ships is what is tested.
  */
 
 const REDIRECT_MESSAGE = "noname.form.redirect";
@@ -26,7 +26,7 @@ const POPUP_FEATURES = "width=520,height=720,noopener";
 const DEFAULT_HEIGHT = 640;
 /**
  * The slug shape the platform mints (`slugify`): lowercase letters, digits and hyphens. Validating it here is not
- * decoration â€” the slug reaches a CSS selector and a URL, and a value with a quote in it would break both.
+ * decoration — the slug reaches a CSS selector and a URL, and a value with a quote in it would break both.
  */
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
@@ -100,7 +100,7 @@ function dismiss(origin, slug) {
  * The redirect receiver for one frame.
  *
  * Checks, in order: the message is ours; it came from this exact frame; it came from the form's origin; the target
- * is an absolute http(s) URL. Any of them missing and the host page is left alone â€” a listener that navigates on
+ * is an absolute http(s) URL. Any of them missing and the host page is left alone — a listener that navigates on
  * any message is an open redirect with extra steps.
  */
 function listenForRedirect(frame, origin) {
@@ -117,7 +117,13 @@ function listenForRedirect(frame, origin) {
 function placeFrame(frame) {
   const target = attribute("data-target");
   if (target) {
-    const host = document.querySelector(target);
+    let host = null;
+    try {
+      host = document.querySelector(target);
+    } catch {
+      // An invalid selector (`#a b:`) throws; a host page must not lose its form to a typo in an attribute.
+      host = null;
+    }
     if (host) {
       host.appendChild(frame);
       return;
@@ -162,7 +168,7 @@ function embed(slug, options = {}) {
   return frame;
 }
 
-/** Opens the popup entry â€” the same form, top-level, so it navigates itself and offers Close on success. */
+/** Opens the popup entry — the same form, top-level, so it navigates itself and offers Close on success. */
 function openPopup(slug, options = {}) {
   const origin = options.origin || scriptOrigin();
   if (!origin) throw new Error("noname: the embed script's origin could not be read");
@@ -201,7 +207,7 @@ function triggerExitPopup(slug, origin) {
   if (isDismissed(origin, slug)) return;
   document.addEventListener("mouseout", (event) => {
     // Exit intent, roughly: the pointer leaving through the top of the viewport. The heuristic is deliberately
-    // crude â€” it is the RFC's "exit-intent trigger", not a behavioural model.
+    // crude — it is the RFC's "exit-intent trigger", not a behavioural model.
     if (!event || event.clientY > 0) return;
     if (isDismissed(origin, slug)) return;
     openPopup(slug);
@@ -212,7 +218,7 @@ function bootstrap() {
   const slug = attribute("data-form");
   const origin = scriptOrigin();
   if (!slug || !origin || !SLUG.test(slug)) {
-    // A bad tag is a paste error on the host page: warn and leave the page alone, never throw during parse â€” a
+    // A bad tag is a paste error on the host page: warn and leave the page alone, never throw during parse — a
     // script that breaks the operator's site is worse than a form that did not appear.
     window.console?.warn(
       "[noname] embed.js needs data-form (a form slug) and an http(s) script origin",
@@ -252,4 +258,24 @@ window.NonameForms = {
   },
 };
 
-bootstrap();
+/**
+ * Run the tag-driven bootstrap once the DOM is there.
+ *
+ * A tag in `<head>` used to bind nothing: `[data-noname-popup]` buttons have not been parsed yet, and the frame's
+ * placement falls back to a `document.body` that does not exist. The API above is registered immediately (a page may
+ * call `NonameForms.open` from its own code), and only the tag's own work waits for the document.
+ */
+function start() {
+  try {
+    bootstrap();
+  } catch (error) {
+    // A throw during bootstrap is a paste error on someone else's site: report it and leave their page alone.
+    window.console?.warn("[noname] embed.js could not start:", error);
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", start, { once: true });
+} else {
+  start();
+}

@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `packages/client/public/embed.js` â€” the RFC's one-line embed (RFC-FORM-003 Â§5.1).
+ * `packages/client/public/embed.js` — the RFC's one-line embed (RFC-FORM-003 §5.1).
  *
  * The test runs **the file that ships**, not a copy of its logic: the script is a classic IIFE with no exports, so it
  * is evaluated with a minimal fake DOM. That is the only way to keep "what the site owner pastes" and "what the tests
- * cover" the same artefact â€” a re-implemented model would pass while the shipped file did nothing.
+ * cover" the same artefact — a re-implemented model would pass while the shipped file did nothing.
  *
  * What is pinned: the iframe's URL/title/referrerpolicy, the `noname.form.redirect` receiver (source, origin and
  * absolute-URL checks), the popup entry and its session dismissal, and the injection placement (after the tag, or
@@ -92,6 +92,8 @@ interface Harness {
   document: {
     currentScript: FakeElement | null;
     body: FakeElement;
+    /** `"loading"` while the parser is still reading the document: the script defers its tag work until DOM ready. */
+    readyState: string;
     createElement: (tag: string) => FakeElement;
     querySelector: (selector: string) => FakeElement | null;
     querySelectorAll: (selector: string) => FakeElement[];
@@ -103,6 +105,10 @@ interface Harness {
   created: FakeElement[];
   run: (attributes?: Record<string, string>) => void;
   dispatchMessage: (data: unknown, origin: string, source: unknown) => void;
+  /** Fire the document's `DOMContentLoaded` (for a script that ran while `readyState === "loading"`). */
+  domReady: () => void;
+  /** Dispatch a document-level event the script listens for (e.g. `mouseout` for the exit trigger). */
+  dispatchDocument: (type: string, event: unknown) => void;
 }
 
 /** A fresh page per test: the script installs one listener and injects one frame, so state must not leak. */
@@ -144,6 +150,7 @@ function harness(attributes: Record<string, string> = {}): Harness {
   const fakeDocument = {
     currentScript: script as FakeElement | null,
     body,
+    readyState: "complete",
     listeners: documentListeners,
     createElement: (tag: string) => {
       const node = element(tag);
@@ -153,6 +160,8 @@ function harness(attributes: Record<string, string> = {}): Harness {
       return node;
     },
     querySelector: (selector: string) => {
+      // A selector the DOM would reject (`#a b:`) throws here too — the script must survive a paste error.
+      if (selector.includes(":")) throw new Error(`invalid selector: ${selector}`);
       // Only the selectors the script actually uses: the frame it injected and `[data-noname-popup]` targets.
       const frameMatch = /^iframe\[data-noname-form="([^"]+)"\]$/.exec(selector);
       if (frameMatch) {
@@ -205,10 +214,16 @@ function harness(attributes: Record<string, string> = {}): Harness {
         handler({ data, origin, source });
       }
     },
+    domReady: () => {
+      for (const handler of documentListeners.DOMContentLoaded ?? []) handler({});
+    },
+    dispatchDocument: (type, event) => {
+      for (const handler of documentListeners[type] ?? []) handler(event);
+    },
   };
 }
 
-describe("embed.js â€” the RFC's one-line embed", () => {
+describe("embed.js — the RFC's one-line embed", () => {
   let page: Harness;
 
   beforeEach(() => {
@@ -310,5 +325,80 @@ describe("embed.js â€” the RFC's one-line embed", () => {
   it("refuses a slug that is not a slug (it reaches a selector and a URL)", () => {
     page.run({ "data-form": 'x" onload="alert(1)' });
     expect(page.created.filter((node) => node.tagName === "iframe")).toHaveLength(0);
+  });
+
+  it("waits for DOMContentLoaded when it is parsed in the head, then injects", () => {
+    // A `<head>` tag used to bind nothing: the buttons it targets are not parsed yet and `document.body` is absent.
+    page.document.readyState = "loading";
+    page.run();
+    expect(page.created.filter((node) => node.tagName === "iframe")).toHaveLength(0);
+
+    page.domReady();
+    const frame = page.created.find((node) => node.tagName === "iframe");
+    expect(frame?.attributes.src).toBe(`${FORM_ORIGIN}/f/spring-intake?mode=embed`);
+  });
+
+  it("binds data-noname-popup buttons that are parsed after a head tag", () => {
+    page.document.readyState = "loading";
+    page.run({ "data-trigger": "popup" });
+    // The button does not exist yet when the script runs; the binding happens at DOM ready.
+    const button = element("button");
+    button.setAttribute("data-noname-popup", "");
+    page.document.body.appendChild(button);
+    expect(button.listeners.click).toBeUndefined();
+    page.domReady();
+    expect(button.listeners.click?.length).toBe(1);
+  });
+
+  it("falls back to the tag's position when data-target is not a valid selector", () => {
+    page.document.readyState = "complete";
+    page.run({ "data-target": "#bad:selector" });
+    const frame = page.created.find((node) => node.tagName === "iframe");
+    // The form still renders — a typo in an attribute must not leave the host page with nothing.
+    expect(frame).toBeDefined();
+    const head = page.document.currentScript?.parentNode;
+    expect(head?.children[1]?.children[0]).toBe(frame);
+    expect(page.window.console.warn).toHaveBeenCalled();
+  });
+
+  it("opens the auto popup after its delay, once per session", async () => {
+    vi.useFakeTimers();
+    try {
+      page.run({ "data-trigger": "auto", "data-delay": "3000" });
+      expect(page.window.open).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2999);
+      expect(page.window.open).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(page.window.open).toHaveBeenCalledTimes(1);
+      // The open recorded the dismissal, so a second page load in the same session does not ask again.
+      expect(page.window.NonameForms?.isDismissed("spring-intake")).toBe(true);
+      vi.advanceTimersByTime(10_000);
+      expect(page.window.open).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not auto-open when the visitor dismissed it earlier in the session", () => {
+    vi.useFakeTimers();
+    try {
+      page.run({ "data-trigger": "auto", "data-delay": "1000" });
+      page.window.NonameForms?.dismiss("spring-intake");
+      vi.advanceTimersByTime(5000);
+      expect(page.window.open).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens the exit popup only when the pointer leaves through the top of the viewport", () => {
+    page.run({ "data-trigger": "exit" });
+    page.dispatchDocument("mouseout", { clientY: 12 });
+    expect(page.window.open).not.toHaveBeenCalled();
+    page.dispatchDocument("mouseout", { clientY: 0 });
+    expect(page.window.open).toHaveBeenCalledTimes(1);
+    // Opened once: the dismissal guards the next exit.
+    page.dispatchDocument("mouseout", { clientY: 0 });
+    expect(page.window.open).toHaveBeenCalledTimes(1);
   });
 });

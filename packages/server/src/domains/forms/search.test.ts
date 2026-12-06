@@ -27,9 +27,11 @@ describe("search terms", () => {
     expect(searchTerms("  Jane   Doe ")).toEqual(["Jane", "Doe"]);
   });
 
-  it("bounds the query to the maximum number of terms", () => {
+  it("reports every term, so the caller can refuse rather than silently search fewer", () => {
+    // The cap is the service's named refusal: a sliced list would answer a *different* question under AND semantics
+    // (a dropped term returns more rows), which is the bug this pins.
     const many = Array.from({ length: SEARCH_TERMS_MAX + 3 }, (_, index) => `t${index}`).join(" ");
-    expect(searchTerms(many)).toHaveLength(SEARCH_TERMS_MAX);
+    expect(searchTerms(many)).toHaveLength(SEARCH_TERMS_MAX + 3);
   });
 
   it("escapes the LIKE wildcards, so an operator's literal is literal", () => {

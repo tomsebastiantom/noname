@@ -112,7 +112,13 @@ describe("retention — the form's window, stamped once", () => {
   it("counts an archived row separately and schedules its tombstone purge", async () => {
     const harness = await setup();
     const id = (await submitOne(harness, "archived")).submissionId;
-    await harness.submissions.softDelete(ORG, id);
+    // Archive is the tombstone (bytes kept); `remove` would be the permanent delete.
+    await harness.submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "archive", ids: [id] },
+      { actorType: "user" },
+    );
 
     const page = await harness.submissions.list(ORG, { formId: harness.formId });
     expect(page.retention.rows).toBe(0);
@@ -176,6 +182,26 @@ describe("submissions search + date window", () => {
     const harness = await setup();
     await expect(
       harness.submissions.list(ORG, { formId: harness.formId, q: "x".repeat(200) }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("refuses more than five words instead of silently searching fewer", async () => {
+    const harness = await setup();
+    // AND semantics: a dropped term returns *more* rows, so a silent truncation answers a different question.
+    await expect(
+      harness.submissions.list(ORG, { formId: harness.formId, q: "a b c d e f" }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("refuses a long term that only appears after the fifth word", async () => {
+    const harness = await setup();
+    // The old order sliced first, then checked: five short words hid a 200-character sixth and the query ran without
+    // it. Every split term is now validated before anything is dropped.
+    await expect(
+      harness.submissions.list(ORG, {
+        formId: harness.formId,
+        q: `a b c d e ${"z".repeat(200)}`,
+      }),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 });

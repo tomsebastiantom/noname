@@ -1,4 +1,5 @@
 import type { FormSubmissionRetentionDto, UploadUsageDto } from "@noname/contracts";
+import { MAX_RETENTION_DAYS } from "@noname/documents";
 import { useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -95,7 +96,8 @@ export function FormRetentionPanel({
   const usedPercent =
     usage && usage.capBytes > 0 ? Math.min(100, (usage.usedBytes / usage.capBytes) * 100) : null;
   const parsed = draft.trim() === "" ? null : Number(draft);
-  const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650);
+  const valid =
+    parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_RETENTION_DAYS);
   const changed = (parsed ?? null) !== retentionDays;
 
   return (
@@ -208,7 +210,7 @@ export function FormRetentionPanel({
         ) : null}
         {!valid ? (
           <p className="text-[11px] text-destructive" role="alert">
-            Enter a whole number of days between 1 and 3650.
+            Enter a whole number of days between 1 and {MAX_RETENTION_DAYS}.
           </p>
         ) : null}
       </div>

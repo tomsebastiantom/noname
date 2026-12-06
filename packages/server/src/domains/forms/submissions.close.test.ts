@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DomainError, NotFoundError } from "../../kernel/errors/domain-error";
+import { DomainError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { createFormsService } from "./service";
 import { createFormSubmissionsService, MIN_FILL_MS } from "./submissions.service";
 import { memoryStorage } from "./test-storage";
@@ -147,5 +147,68 @@ describe("close conditions — archived, draft and unknown are three answers", (
         control: { clientKey: "archived-partial" },
       }),
     ).rejects.toMatchObject({ code: "FORM_ARCHIVED", httpStatus: 410 });
+  });
+});
+
+describe("the date/time close condition (§5.3)", () => {
+  const NOW = new Date("2026-12-05T12:00:00.000Z");
+
+  async function dateClosed(closeAt: string, closedMessage = "Doors are closed.") {
+    const docs = memoryStorage();
+    const forms = createFormsService({ storage: docs });
+    const created = await forms.create(ORG, {
+      title: "Timed",
+      fields,
+      settings: { closeAt, closedMessage },
+    });
+    const published = await forms.publish(ORG, created.id);
+    const submissions = createFormSubmissionsService({
+      forms,
+      submissions: memorySubmissions(),
+      now: () => NOW,
+    });
+    return { forms, submissions, formId: created.id, version: published.revision };
+  }
+
+  it("renders the operator's closed page once the instant has passed", async () => {
+    const harness = await dateClosed("2026-12-05T11:00:00.000Z");
+    expect(await harness.submissions.render(ORG, "timed")).toEqual({
+      closed: true,
+      reason: "closeAfter",
+      message: "Doors are closed.",
+    });
+  });
+
+  it("stays open before the instant", async () => {
+    const harness = await dateClosed("2026-12-05T13:00:00.000Z");
+    const page = await harness.submissions.render(ORG, "timed");
+    expect(page.closed).toBe(false);
+  });
+
+  it("refuses a submit after the date, with the operator's message", async () => {
+    const harness = await dateClosed("2026-12-05T11:00:00.000Z");
+    await expect(
+      harness.submissions.submit(
+        ORG,
+        {
+          formId: harness.formId,
+          formVersion: harness.version,
+          answers: { email: "ada@example.com", name: "Ada" },
+          control: control("too-late"),
+        },
+        { idempotencyKey: "too-late" },
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("reads the window from the revision the respondent saw, not a later draft edit", async () => {
+    const harness = await dateClosed("2026-12-05T13:00:00.000Z");
+    // Settings are frozen with the published revision: a draft edit that would close the form now does not affect
+    // revision 1, which is what the visitor's page resolves.
+    await harness.forms.update(ORG, harness.formId, {
+      settings: { closeAt: "2026-12-05T11:00:00.000Z", closedMessage: "A message nobody saw." },
+    });
+    const page = await harness.submissions.render(ORG, "timed");
+    expect(page.closed).toBe(false);
   });
 });

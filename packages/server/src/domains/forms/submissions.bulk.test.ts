@@ -226,6 +226,84 @@ describe("bulk submissions", () => {
     );
   });
 
+  it("refuses to delete a paid submission from a checkbox, and says to archive it", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "paid-delete");
+    const row = harness.repo.rows.find((entry) => entry.id === id);
+    if (!row) throw new Error("row missing");
+    row.status = "paid";
+
+    const result = await harness.submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id] },
+      { actorType: "user" },
+    );
+
+    // The same money rule as "mark spam": a paid row carries a settlement reference a refund or an audit may need.
+    expect(result.changed).toEqual([]);
+    expect(result.skipped).toEqual([
+      { id, reason: "a paid submission is money — archive it instead" },
+    ]);
+    expect(harness.repo.rows.map((entry) => entry.id)).toContain(id);
+  });
+
+  it("keeps the accumulated outcome when one id fails mid-batch", async () => {
+    const harness = await setup();
+    const first = await submitOne(harness, "ok-first");
+    const second = await submitOne(harness, "boom");
+    let purges = 0;
+    const uploads = {
+      purgeForSubmission: vi.fn(async () => {
+        purges += 1;
+        if (purges === 2) throw new Error("bucket refused the delete");
+        return 1;
+      }),
+    };
+    const submissions = createFormSubmissionsService({
+      forms: harness.forms,
+      submissions: harness.repo,
+      uploads: uploads as never,
+    });
+
+    const result = await submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [first, second] },
+      { actorType: "user" },
+    );
+
+    // The batch is per-id: the id that changed is reported, the failure is named against its own id, and the whole
+    // call is not a bare 500 that hides both.
+    expect(result.changed).toEqual([first]);
+    expect(result.skipped).toEqual([{ id: second, reason: "failed: bucket refused the delete" }]);
+    // The failed row is a tombstone the sweep finishes, not a live row whose files are gone.
+    expect(harness.repo.rows.find((entry) => entry.id === second)?.status).toBe("deleted");
+  });
+
+  it("reads the whole selection in one query, not one per id", async () => {
+    const harness = await setup();
+    const first = await submitOne(harness, "read-1");
+    const second = await submitOne(harness, "read-2");
+    const findByIds = vi.fn(harness.repo.findByIds);
+    const findById = vi.fn(harness.repo.findById);
+    const submissions = createFormSubmissionsService({
+      forms: harness.forms,
+      submissions: { ...harness.repo, findByIds, findById },
+    });
+
+    await submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "spam", ids: [first, second] },
+      { actorType: "user" },
+    );
+
+    expect(findByIds).toHaveBeenCalledWith(ORG, [first, second]);
+    expect(findByIds).toHaveBeenCalledTimes(1);
+    expect(findById).not.toHaveBeenCalled();
+  });
+
   it("is idempotent over a duplicated selection: one row, one audit row", async () => {
     const harness = await setup();
     const id = await submitOne(harness, "dup");

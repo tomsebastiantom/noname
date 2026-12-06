@@ -293,6 +293,17 @@ export const formCaptchaSchema = z.object({
   siteKey: z.string().optional(),
 });
 
+/**
+ * The retention window's wire bound: 1…3650 days.
+ *
+ * The number is the *domain* bound (`@noname/documents`' `MAX_RETENTION_DAYS`), which `documents` exports and the
+ * server route and the admin panel import. It is repeated as a literal here only because this package cannot import
+ * `documents` (the dependency runs documents → contracts, and `contracts`'s manifest declares `zod` alone), so the
+ * two are kept in step by a test rather than by a comment: `routes.test.ts` asserts the contract refuses
+ * `MAX_RETENTION_DAYS + 1` and accepts `MAX_RETENTION_DAYS`.
+ */
+const RETENTION_DAYS_MAX = 3650;
+
 export const formSettingsSchema = z.object({
   notifyEmails: z.array(z.string()).optional(),
   confirmationTrigger: z.string().nullable().optional(),
@@ -301,11 +312,17 @@ export const formSettingsSchema = z.object({
   closeAfter: z.number().int().nonnegative().nullable().optional(),
   closedMessage: z.string().nullable().optional(),
   /**
+   * The date/time close condition (RFC-FORM-003 §5.3's "date/time window"). An ISO instant: once it passes, the
+   * public render shows the closed page and a submit is refused, exactly as if the response cap had been reached.
+   * Frozen with the revision, like every other setting.
+   */
+  closeAt: z.string().datetime().nullable().optional(),
+  /**
    * How long a completed submission is kept, in days (RFC-FORM-003 §5.2 rule 4, §6). Absent means the deployment
    * default (365). Frozen with the revision like every other setting, so a change applies to submissions received
    * after the next publish — the row's `retentionUntil` is stamped at submit time and never rewritten.
    */
-  retentionDays: z.number().int().min(1).max(3650).optional(),
+  retentionDays: z.number().int().min(1).max(RETENTION_DAYS_MAX).optional(),
   marketing: z.boolean().optional(),
   hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
   partialCapture: formPartialCaptureSchema.optional(),

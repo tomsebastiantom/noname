@@ -116,6 +116,11 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       return rows.find((row) => row.orgId === orgId && row.id === id) ?? null;
     },
 
+    async findByIds(orgId, ids) {
+      const wanted = new Set(ids);
+      return rows.filter((row) => row.orgId === orgId && wanted.has(row.id));
+    },
+
     async findByCheckoutId(orgId, checkoutId) {
       return (
         rows.find((row) => row.orgId === orgId && row.payment?.checkoutId === checkoutId) ?? null

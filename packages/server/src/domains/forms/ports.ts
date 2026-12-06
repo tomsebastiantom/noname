@@ -337,6 +337,12 @@ export interface FormSubmissionsRepository {
   complete(input: NewSubmissionInput): Promise<SubmissionDTO>;
   findByClientKey(orgId: string, formId: string, clientKey: string): Promise<SubmissionDTO | null>;
   findById(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  /**
+   * The rows a bulk selection names, in **one** read (`id = ANY(…)` scoped by org). The per-id authorization still
+   * happens on each returned row (tenant already applied by the query, form checked in the service); this exists so a
+   * 100-id batch is one read rather than a hundred.
+   */
+  findByIds(orgId: string, ids: string[]): Promise<SubmissionDTO[]>;
   /** The settlement subscriber's lookup: a provider reference is unique per tenant. */
   findByCheckoutId(orgId: string, checkoutId: string): Promise<SubmissionDTO | null>;
   list(orgId: string, filters?: SubmissionListFilters): Promise<SubmissionDTO[]>;

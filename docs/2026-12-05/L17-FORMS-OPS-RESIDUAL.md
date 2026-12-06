@@ -3,7 +3,8 @@
 **Date:** 2026-12-05 · **Lane:** L17 `forms-ops-residual` · **Base:** `b943fae9` · **Branch:** `lane/L17` ·
 **Workstream:** B3 (RFC-FORM-003b distribution & ops) — the residual register in
 [L13-FORMS-DISTRIBUTION §8](L13-FORMS-DISTRIBUTION.md) minus the items that belong to the edge or to settings.
-**Status:** **DELIVERED** — all five items shipped, scoped gates green, parent-failing tests named in §4.
+**Status:** **DELIVERED** — all five items shipped, scoped gates green, parent-failing tests named in §4, review
+responses in §9, residuals with owners in §8.
 **Contract:** [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) · **Plan:** [LANE-PLAN](../2026-12-04/LANE-PLAN.md) ·
 **RFC:** [RFC-FORM-003](../2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) §5.1, §5.3, §6 · **Backlog:** B3
 
@@ -79,10 +80,12 @@ public render never learned about — two surfaces disagreeing about what an arc
 
 **Why this shape fixes it.** The row's status decides the answer, in one resolver: archived → the closed page with
 the operator's message and `reason: "archived"` (410 semantics, not a 404); draft → 409 `FORM_NOT_PUBLISHED`; unknown
-→ 404; published + capped → the closed page with `reason: "closeAfter"`. The message comes from the **frozen
-revision** the respondent would have seen, never from a later draft edit — the same rule every other setting follows.
-`submit` and `savePartial` answer 410 for an archived form for the same reason: the form exists and its rows are
-kept.
+→ 404; published → the frozen revision, then closed if either §5.3 condition holds (`closeAt` passed, or `closeAfter`
+reached), with `reason: "closeAfter"`. The message comes from the **frozen revision** the respondent would have seen,
+never from a later draft edit — the same rule every other setting follows. `submit` and `savePartial` answer 410 for an
+archived form and the closed message for a cap/date close, for the same reason: the form exists and its rows are
+kept. The operator-facing half — the message, the cap and the date — is authored in the form editor, because
+"operator-facing settings" was the missing half of §5.3 (round 2; the password gate is residual §8).
 
 ### 1.5 The embed was a snippet, not a script
 
@@ -117,6 +120,12 @@ and absolute-URL checks), and adds the popup triggers (`popup|auto|exit`) with s
 | D8 | Whether archived/capped/draft are three answers | (a) one 404 for all "not renderable"; (b) closed page for both archived and capped, 409 for a draft; (c) 410 HTTP for archived on the capability. OSS: HTTP 410 Gone exists for "existed, no longer available" (RFC 9110 §15.5.11); GitHub serves a 410 page for a deleted gist; Rails' `head :gone`. | **(b)** | The capability answers JSON that the SPA turns into a page: a 410 status would make the client throw and lose the operator's message, so the 410 lives in the payload (`closed.reason: "archived"`) and the page. The draft case is a conflict (the resource exists, it is not live), which is the distinction an operator who shared too early needs. | Return `closed` for drafts too; the tests pin the 409. |
 | D9 | Where the retention/next-purge figures are computed | (a) the service, over the page's rows; (b) one aggregate in the adapter, returned with the page; (c) a separate request. OSS: admin dashboards compute "next cleanup" from a scheduled query, not from the visible page. | **(b)** | The page's rows are filtered; "how many rows does this form hold" and "when does the sweep start" are whole-form facts, and a second request is a second chance for the panel and the list to disagree. The tombstone grace stays in the adapter, where the sweep's constant already lives. | Drop the field from the page; the panel renders dashes. |
 | D10 | How `embed.js` is tested | (a) a TS twin of its logic; (b) a headless browser; (c) evaluating the shipped file in a fake DOM. OSS: Stripe's `stripe.js` is a built artefact tested by its own harness; most embed scripts are smoke-tested with jsdom. | **(c)** | (a) tests a copy that can pass while the shipped file does nothing — the exact drift this repo's tests exist to prevent. (b) is the coordinator's live walk, not a lane gate. (c) needs ~120 lines of fake DOM and runs the real file; the repo has no jsdom dependency. | Install jsdom and swap the harness; the assertions stay. |
+| D11 | What "delete" and "archive" mean, per surface | (a) one tombstone under two names (the pre-review state: bulk archive kept bytes, the per-row delete purged them for the same status); (b) archive = tombstone that keeps bytes, delete = row + bytes gone now, on **both** surfaces. OSS: Jotform's Trash vs Delete Permanently; Gmail's archive vs delete. | **(b)** | Two surfaces disagreeing about one word is how an operator loses files they meant to keep. The single-row `DELETE` is now a hard delete + purge (the verb's meaning), the row action in the admin is **Archive** (the bulk action), and the service's ambiguous `softDelete` is gone: one implementation of "delete" (`removeSubmission`) and one of "archive" (the tombstone). | Point the row action back at `DELETE`; the label and the bytes then disagree again. |
+| D12 | Can a paid row be deleted from a checkbox? | (a) yes, same as any row; (b) no — archive it, and record the decision; (c) yes but behind an explicit force flag. OSS: Stripe refuses partial refunds/deletes per object with a reason; accounting systems keep settled rows. | **(b)** | The bulk surface has no context for a settlement reference (an amount and a currency a refund or an audit may need). "Mark spam" already refused a paid row for the same reason; delete refusing it is the consistent rule, and the refusal names the alternative. A force flag is a settlement-domain decision, not a checkbox (residual §8). | Delete the guard in `bulkRefusal`; the audit row keeps `from`/`permanent`. |
+| D13 | How the retention save avoids reverting a concurrent change | (a) send the cached settings map; (b) re-read the form immediately before the write and merge the one key; (c) a settings PATCH on the API. OSS: Kubernetes' read-modify-write with resourceVersion; REST `PATCH` for exactly this. | **(b)** | The settings map replaces wholesale, and the panel's copy can be minutes old: writing it back would revert a setting another tab saved. A re-read is one request and needs no new API shape; (c) is the better long-term shape and is recorded as a residual, because it changes a shared route this lane should not redesign mid-wave. | Skip the re-read; the stale-map bug returns. |
+| D14 | What an over-long search does | (a) silently slice to five terms (the pre-review state); (b) refuse the whole query with a named 400. OSS: GitHub's search rejects rather than truncating; Elasticsearch's `max_terms_count` refuses. | **(b)** | Terms are ANDed, so a dropped term returns **more** rows: a silent slice answers a question the operator did not ask. The refusal names the limit and what the terms mean. | Restore the slice; the adapter's own bound keeps the query finite. |
+| D15 | When `embed.js` binds its triggers | (a) at script execution (the pre-review state: a `<head>` tag bound nothing, silently); (b) on `DOMContentLoaded` when the document is still loading, immediately otherwise. OSS: every embed loader (Stripe, Typeform, Intercom) defers its DOM work the same way. | **(b)** | The API is registered at once (a page may call `NonameForms.open`), and only the tag's own work waits: buttons exist and `document.body` exists by then. A bootstrap throw is caught and warned — the host page is never broken by a paste error. | Bind immediately; a head tag is inert again. |
+| D16 | One read or two for the public render | (a) two list calls (`getBySlugOrId`, then `resolvePublished`); (b) one row read plus one snapshot read of the revision we already have. OSS: Rails' `find_by` + association load, not two `where(slug:)` scans. | **(b)** | `resolvePublished` re-lists the tenant's forms; the row we just resolved already carries `revision`, so the snapshot is one direct read. Same pair of values, half the scans, on every public page view. | Call `resolvePublished` again; correctness unchanged, cost doubled. |
 
 ---
 
@@ -129,32 +138,37 @@ and absolute-URL checks), and adds the popup triggers (`popup|auto|exit`) with s
 - `BULK_SUBMISSION_MAX` (100), `formSubmissionBulkActionSchema` (`spam|archive|delete`),
   `formSubmissionBulkInputSchema`, `formSubmissionBulkResultSchema` (per-id `changed`/`skipped` with reasons,
   `audited`), and the `bulkSubmissions` route descriptor.
-- `settings.retentionDays` (1–3650) in `formSettingsSchema`.
+- `settings.retentionDays` (1–3650) and `settings.closeAt` (an ISO instant) in `formSettingsSchema`.
 - `renderFormResultSchema`'s closed branch now carries a required `reason` (`closeAfter|archived`).
 - `formDistributionSchema.embedScript` — the RFC's one-line embed.
 
 ### 3.2 documents (`packages/documents/src/forms.ts`)
 
-- `FormSettings.retentionDays`, `MAX_RETENTION_DAYS = 3650`, and the authoring rule in `validateFormDefinition`
-  (`settings.retentionDays` must be a whole number in 1…3650 — a form that purges its own responses is refused where
-  it is authored, not discovered by a respondent).
+- `FormSettings.retentionDays` and `FormSettings.closeAt`; `MAX_RETENTION_DAYS = 3650` (the one exported bound — the
+  server route and the admin panel import it; the contract's literal is pinned to it by a route test, because
+  `contracts` cannot import `documents`); the authoring rules in `validateFormDefinition` (`retentionDays` a whole
+  number in 1…`MAX_RETENTION_DAYS`; `closeAt` a parseable ISO instant — a form that purges its own responses or
+  silently never closes is refused where it is authored).
 
 ### 3.3 Server (`packages/server/src/domains/forms/**`)
 
-- `search.ts` — `searchTerms` (split, cap at 5), `escapeLikeTerm`/`likePattern` (so `%`, `_` and `\` are literal),
-  `SEARCH_TERM_MAX`.
+- `search.ts` — `searchTerms` (split, **no silent cap**), `escapeLikeTerm`/`likePattern` (so `%`, `_` and `\` are
+  literal), `SEARCH_TERM_MAX`/`SEARCH_TERMS_MAX`.
 - `ports.ts` — `SubmissionListFilters.q/after`, `SubmissionRetentionRows`, `SubmissionBulkAction`,
-  `SubmissionBulkOutcome`, `FormSubmissionAuditSink`, `markSpam`/`deleteById`/`retention` on the repository,
-  `getBySlugOrId` on the forms service, `bulk` on the submissions service.
-- `submissions.service.ts` — the list's search/date pass-through and retention summary; `bulk` (per-id
-  authorization, bounded batch, one audit row per changed submission, files purged before a permanent delete); the
-  three-answer render (`resolveEntry`, `closeAfterPage`, `archivedPage`); 410 for submit/partial on an archived form;
-  `settings.retentionDays` stamped at submit.
+  `SubmissionBulkOutcome`, `FormSubmissionAuditSink`, `markSpam`/`deleteById`/`findByIds`/`retention` on the
+  repository, `getBySlugOrId` on the forms service, `bulk` and `remove` on the submissions service.
+- `submissions.service.ts` — the list's search/date pass-through (a named 400 above five words or a long term) and
+  retention summary; `bulk` (**one** read for the selection, per-id authorization, bounded batch, per-id error
+  isolation, one audit row per changed submission, paid rows refused for spam *and* delete); `removeSubmission` as
+  the single "delete" used by the route and the bulk action; the three-answer render (`resolveEntry` — one form read,
+  the snapshot from the row's revision — `closedPage` with both §5.3 conditions, `archivedPage`); 410 for
+  submit/partial on an archived form; `settings.retentionDays` stamped at submit.
 - `adapters/postgres.ts` — the `LIKE`-per-term search clause over `jsonb_each_text`, the half-open date bounds, the
-  retention aggregate (one grouped read), conditional `markSpam`, `deleteById`.
+  retention aggregate (one grouped read), conditional `markSpam`, `deleteById`, `findByIds` (one `id = ANY(...)` read).
 - `service.ts` — `getBySlugOrId` (draft, published and archived rows).
-- `http/routes.ts` — `q`/`after`/`before` on the submissions query, `POST /:formId/submissions/bulk` (parsed against
-  `formSubmissionBulkInputSchema`, response parsed against the contract), `settings.retentionDays` at the wire,
+- `http/routes.ts` — `submissionRowWire`/`submissionPageWire` (the DTO's `Date`s → ISO before the contract parse),
+  `q`/`after`/`before` on the submissions query, `POST /:formId/submissions/bulk` (the **contract's** input schema,
+  response parsed against the contract), `settings.retentionDays` and `settings.closeAt` at the wire,
   `embedScript` in the distribution response.
 - `http/snippets.ts` — `embedScriptSnippet` (absolute public origin, escaped slug).
 - `distribution.ts` — `FORM_EMBED_SCRIPT_PATH` (one constant for the snippet and the route).
@@ -165,45 +179,61 @@ and absolute-URL checks), and adds the popup triggers (`popup|auto|exit`) with s
 - `core/components/forms/submission-filter.ts` — the list query, built in one place: `q`, the half-open date window
   (`to` becomes the next day's start), one `before` (the tighter of the window bound and the keyset cursor), and the
   selection helpers.
+- `core/components/forms/close-settings.ts` — the closed page's `datetime-local` ↔ ISO conversion and the `closeAfter`
+  input parse (the timezone rule lives in one module).
 - `core/components/forms/FormRetentionPanel.tsx` — storage against the cap (with percentage), rows/archived, oldest
-  row, next purge and its countdown, the declared window with the save action, and "publish to apply".
+  row, next purge and its countdown, the declared window with the save action, and "publish to apply". Its bound is
+  `@noname/documents`' `MAX_RETENTION_DAYS`, not a literal.
 - `core/components/forms/SubmissionBulkBar.tsx` — the three named actions, a confirm on the irreversible one, and
   the server's per-id outcome verbatim.
 - `core/actions/forms-admin.ts` — `loadSubmissions` takes the filter; `bulkFormSubmissionsAdmin` (one call, then a
-  reload of the same filtered page), `loadFormStorageUsageAdmin`, `saveFormRetentionAdmin` (whole settings map,
-  because the API replaces it).
-- `core/admin-state.ts` — usage/bulk/retention state paths.
+  reload of the same filtered page), `loadFormStorageUsageAdmin`, `saveFormRetentionAdmin` (re-reads the form's
+  settings immediately before the write and sets the one key, so a concurrent settings change is not reverted;
+  `retentionLoading` gates the button).
+- `core/admin-state.ts` — usage/bulk/retention state paths, including `retentionLoading`.
 - `admin/components/forms/FormsAdmin.tsx` — the search box + date range applied on submit, the row checkboxes with
-  select-all-on-page, the bulk bar, the retention panel, and the selection reset on every filter change.
+  select-all-on-page, the bulk bar, the retention panel, the §5.3 close controls (closed message, response cap,
+  close-at picker) in the editor, the row action labelled **Archive** (routed through the bulk action so one word
+  means one operation), and the selection cleared only after the call resolves.
 - `core/components/FormBlock.tsx` + `core/forms-state.ts` + `core/actions/forms.ts` — the closed page carries its
-  reason (`data-close-reason`) and renders the server's message.
+  reason (`data-close-reason`, present only when the server named one) and renders the server's message.
 - `core/forms-api.ts` — `fetchUploadUsage()` through the existing capability transport.
 - `core/components/forms/FormSharePanel.tsx` — the embed-script row, with the `data-target`/`data-trigger` hint.
-- `packages/client/public/embed.js` — the RFC's one-line embed + popup triggers.
+- `packages/client/public/embed.js` — the RFC's one-line embed + popup triggers; binds its triggers on
+  `DOMContentLoaded` when parsed in the head, and survives an invalid `data-target` selector.
 
 ---
 
 ## 4. Tests that fail on `b943fae9` (named)
 
 Verified by checking the base commit out into a scratch worktree, copying **only** the lane's test files into it and
-running them there: **45 failed / 130 passed** across 16 files (15 files fail; `embed-script.test.ts` passes because
-the shipped script is a new file it carries with it).
+running them there: **56 failed / 153 passed** across 18 files (17 files fail; `embed-script.test.ts` and
+`close-settings.test.ts` pass because they exercise files that ship with the test, not a change to the parent).
 
 | Test | Why it fails on the parent |
 |---|---|
-| `submissions.bulk.test.ts` — all 10 cases (`marks a selection spam…`, `writes one audit row per changed submission…`, `refuses to relabel a paid submission as spam…`, `skips another form's row…`, `skips another tenant's row…`, `archives without deleting the files…`, `deletes permanently…`, `is idempotent over a duplicated selection…`, `refuses a batch above the ceiling…`, `still performs the writes when no audit sink is wired…`) | there is no `bulk` method |
-| `submissions.close.test.ts` — all 6 cases (`renders the configured closed page for an archived form, never a 404`, `falls back to a closed-page message…`, `serves the message the respondent's revision froze…`, `answers 409 for a form that exists but was never published`, `refuses a submit to an archived form with 410…`, `refuses a partial save to an archived form with the same 410`) | archived resolves to `null` → 404; the closed branch has no `reason` |
-| `submissions.retention.test.ts` — 7 of 9 (`stamps the form's own retention window…`, `reports the retention posture with the page…`, `counts an archived row separately…`, `filters by answer text, matching every term`, `matches an answer value, never a field key`, `applies the date window to the query, before the page is cut`, `refuses a search term longer than the bounded pattern…`) | no `q`/`after`, no `retention` on the page, no per-form window |
+| `submissions.bulk.test.ts` — all 13 cases (`marks a selection spam…`, `writes one audit row per changed submission…`, `refuses to relabel a paid submission as spam…`, `skips another form's row…`, `skips another tenant's row…`, `archives without deleting the files…`, `deletes permanently: the files go first…`, `refuses to delete a paid submission from a checkbox…`, `keeps the accumulated outcome when one id fails mid-batch`, `reads the whole selection in one query…`, `is idempotent over a duplicated selection…`, `refuses a batch above the ceiling…`, `still performs the writes when no audit sink is wired…`) | there is no `bulk` method |
+| `submissions.close.test.ts` — 8 of 10 (`renders the configured closed page for an archived form, never a 404`, `falls back to a closed-page message…`, `serves the message the respondent's revision froze…`, `answers 409 for a form that exists but was never published`, `refuses a submit to an archived form with 410…`, `refuses a partial save to an archived form with the same 410`, `renders the operator's closed page once the instant has passed`, `refuses a submit after the date, with the operator's message`) | archived resolves to `null` → 404; the closed branch has no `reason`; no `closeAt` |
+| `submissions.retention.test.ts` — 9 of 11 (`stamps the form's own retention window…`, `reports the retention posture with the page…`, `counts an archived row separately…`, `filters by answer text, matching every term`, `matches an answer value, never a field key`, `applies the date window to the query…`, `refuses a search term longer than the bounded pattern…`, `refuses more than five words…`, `refuses a long term that only appears after the fifth word`) | no `q`/`after`, no `retention` on the page, no per-form window |
 | `search.test.ts` — the whole file | `search.ts` does not exist |
 | `adapters/postgres.test.ts` — 4 SQL cases (`searches the answer values, one bounded LIKE per term`, `escapes LIKE wildcards…`, `bounds the number of terms…`, `puts the date window in the WHERE clause…`) | the list builds no search or date clause |
-| `http/routes.test.ts` — 7 (`passes the search term and the date window through…`, `answers 400 for a malformed date…`, `returns the page's retention posture…`, `runs a bulk operation through one route…`, `refuses an unknown bulk action…`, `composes share links from the public origin…`, `takes the first value of a multi-hop forwarded header`) | no bulk route, no `embedScript` in the distribution response |
+| `http/routes.test.ts` — 10 (`accepts the §5.3 close conditions…`, `keeps the wire retention bound in step…`, `passes the search term and the date window through…`, `answers 400 for a malformed date…`, `returns the page's retention posture…`, `runs a bulk operation through one route…`, `refuses an unknown bulk action…`, `deletes a submission permanently…`, `composes share links from the public origin…`, `takes the first value of a multi-hop forwarded header`) | no bulk route, no `remove`, no `embedScript`, no `closeAt`/`retentionDays` at the wire |
 | `http/snippets.test.ts` — 2 (`names the tenant's own origin and the form slug…`, `strips a trailing slash and escapes the slug…`) | `embedScriptSnippet` does not exist |
 | `partial.test.ts` — `renders closed once the response cap is reached…` | the closed result has no `reason` |
 | `service.test.ts` — `finds a form by slug or id whatever its status…` | `getBySlugOrId` does not exist |
+| `submissions.service.test.ts` — `deletes permanently and hides from the list` | there is no `remove` (the parent's `softDelete` tombstones) |
 | `contracts/src/forms.test.ts` — 6 (`accepts a closed form, with the reason §5.3 distinguishes`, and the five `submissions ops surface` cases) | the contract shapes do not exist / the closed branch has no `reason` |
 | `documents/src/forms.test.ts` — `refuses zero days…` | `settings.retentionDays` is not validated (it is not a setting) |
 | `submission-filter.test.ts`, `FormRetentionPanel.test.tsx`, `SubmissionBulkBar.test.tsx` (whole files) | the modules do not exist |
 | `FormSharePanel.test.tsx` — `renders the server's snippets verbatim…` | the DTO has no `embedScript` |
+
+**The P1-1 projection test is deliberately not in that list.** The parent answered the list with `ok(c, page)` —
+unparsed — so a row with `Date`s was serialised to ISO by `JSON.stringify` and the response was fine. The lane's round
+1 added the contract parse the contracted-domain rule asks for (`formSubmissionPageSchema.parse(page)`), and *that*
+is what turned the mismatch into a 500. The regression was introduced here and fixed here: `submissionRowWire`
+projects the row first, the route test renders a page with a real row, and the parent run cannot fail a test for a
+parse the parent did not perform. Recorded so the fix's provenance is not misread as "the parent was broken".
+
 
 Tests that pass on both (they pin behaviour that already worked or is additive): the search term-splitting of a
 single term, the default retention fallback, "keeps the stamped date after the setting changes" (vacuously, because
@@ -236,12 +266,17 @@ returns `audited: 0` — visible, not silent.
 `packages/client/public/embed.js` is served by the **client dev server** (`rspack` `devServer.static.directory`), but
 not by the deployed origin: the production client build emits `/_assets/*` into R2 and `packages/workers` serves
 `/_assets/*` from there (`routes/static.ts`) while everything else falls through to the SPA shell. The RFC's snippet
-points at `/embed.js`, so the edge needs one route. Exact diff (no lane owns `packages/workers` in waves 5–6):
+points at `/embed.js`, so the edge needs one route.
+
+**Insertion point, by name:** inside the catch-all `routes.get("*", …)` in `packages/workers/src/routes/storefront.ts`,
+immediately **after** the guard that returns `c.notFound()` for `/_assets/`, `/api/` and `/health`, and before the
+`favicon`/`robots` branch. The handler is in the route, so the binding is `c.env` — the `env` parameter only exists in
+file-local helpers such as `serveIndexHtml(env, pathname)`, and a snippet using `env` there would not compile:
 
 ```ts
-// packages/workers/src/routes/storefront.ts — before the SPA-shell fallthrough (after the /_assets/ guard)
+// packages/workers/src/routes/storefront.ts, inside routes.get("*", async (c) => { … })
 if (pathname === "/embed.js") {
-  const object = await env.R2.get("_assets/embed.js");
+  const object = await c.env.R2.get("_assets/embed.js");
   if (!object) return c.notFound();
   const headers = new Headers();
   object.writeHttpMetadata(headers);
@@ -252,25 +287,52 @@ if (pathname === "/embed.js") {
 }
 ```
 
-and the build must copy the file into the R2 prefix (`apps/…/deploy` or `scripts/deploy/client-r2.ts`, integrator's
-call): `packages/client/public/embed.js` → `_assets/embed.js`. Until both land, the share panel's "Embed script"
-snippet is correct but 404s, and the pasteable iframe snippet (unchanged) is the working embed. The CSP from L13
-already allows the form page to be framed by the tenant's own origin, so the frame itself renders once the script is
-served.
+**The copy step is part of the handoff, and it does not exist today.** The client build has no `public/` copy plugin
+(`rspack.config.mjs` has no `CopyRspackPlugin`/`copy` rule), so `packages/client/public/embed.js` never reaches `dist/`
+and `_assets/embed.js` would 404 even with the route above. One of:
+
+- extend the R2 deploy (`scripts/deploy/client-r2.ts`, which uploads the client `dist/` to `_assets/`) to also upload
+  `packages/client/public/embed.js` as `_assets/embed.js`; or
+- add a copy rule to `packages/client/rspack.config.mjs` (`{ from: "public/embed.js", to: "embed.js" }` via
+  `CopyRspackPlugin`) so it lands in `dist/` beside the hashed assets.
+
+Until both land, the share panel's "Embed script" snippet is correct but 404s, and the pasteable iframe snippet
+(unchanged) is the working embed. The CSP from L13 already allows the form page to be framed by the tenant's own
+origin, so the frame itself renders once the script is served.
 
 ### 5.3 Search index (owner: integrator — migration lane)
 
-The search is a sequential probe per row of the form's window: `jsonb_each_text(data) ILIKE '%term%'` cannot use a
-B-tree, and no GIN/trigram index exists. For the 10k-row operator the RFC names it is acceptable (bounded by form,
-status/date clauses and the page's limit). The index that makes it scale is a migration:
+The search is a sequential probe per row of the form's window: the predicate is
+`EXISTS (SELECT 1 FROM jsonb_each_text(data) kv(k,v) WHERE v ILIKE '%term%')`, which no B-tree, GIN-on-`data` or
+`data::text` trigram index can serve — an index on `(data::text)` would be **unused**, because the predicate reads the
+extracted values, not the JSON text. So the index and the predicate have to change **together**, and the change is
+therefore a migration plus a one-line adapter edit, in one ordered handoff:
 
-```sql
-CREATE INDEX form_submissions_data_trgm ON form_submissions USING gin ((data::text) gin_trgm_ops);
--- or, for the three most-filtered fields the RFC names, an expression index per field:
--- CREATE INDEX form_submissions_data_email ON form_submissions ((lower(data->>'email')));
-```
+1. **Migration:** a `STORED` generated column over the same values the predicate reads, plus a trigram index on it
+   (`pg_trgm`):
 
-This lane owns no migration and did not invent one: recorded here so the next schema round picks it up.
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS pg_trgm;
+   CREATE FUNCTION form_submissions_search_text(data jsonb) RETURNS text
+     LANGUAGE sql IMMUTABLE PARALLEL SAFE
+     AS $$ SELECT coalesce(string_agg(value, ' '), '') FROM jsonb_each_text(data) $$;
+   ALTER TABLE form_submissions
+     ADD COLUMN search_text text GENERATED ALWAYS AS (form_submissions_search_text(data)) STORED;
+   CREATE INDEX form_submissions_search_text_trgm ON form_submissions USING gin (search_text gin_trgm_ops);
+   ```
+
+2. **Adapter:** the clause becomes `search_text ILIKE <pattern> ESCAPE '\'` (same terms, same escaping, same
+   `SEARCH_TERMS_MAX`), which the GIN trigram index serves.
+
+Rejected alternatives, stated so they are not re-proposed as free wins:
+- **Index `data::text`, keep the predicate**: the index is never read (the planner cannot use a trigram index on an
+  expression the predicate does not reference). It would cost a write per row and buy nothing.
+- **`to_tsvector` + `@@` full-text**: changes the semantics from substring ("ada" finds "adagio") to word/stem
+  matching, so the operator's search would stop matching the way it does today. That is a product change, not an
+  index; it would also need a second column and language configuration per tenant.
+
+This lane owns no migration and did not invent one: the ordered pair above is recorded so the next schema round can
+land it without a stale index.
 
 ### 5.4 Ownership note (paths outside the literal lane list)
 
@@ -302,24 +364,31 @@ Run against the merged stack, from the tenant origin (the form page's origin for
    reads `2 marked spam`, the spam badge grows by 2 and the page reloads with the same filter. Select a **paid**
    response → **Mark spam** → it is skipped with "a paid submission is not spam" in the bar and stays `paid`.
 4. **Archive vs delete.** Select one row → **Archive**: it disappears from the list and the panel's "rows (+N
-   archived)" increments. Select another → **Delete permanently**: the confirm appears, accept, the row is gone and
-   the "archived" count did not change (it was never a tombstone).
+   archived)" increments, and its files are **kept** (archive is a tombstone). Select another → **Delete
+   permanently**: the confirm appears, accept, the row is gone (hard delete), the "archived" count did not change, and
+   a file attached to it is gone too. Select a **paid** response → **Delete permanently** → it is skipped with "a paid
+   submission is money — archive it instead" and stays `paid`. The per-row button in the table is **Archive**, not
+   Delete: the same action, the same bytes kept.
 5. **Retention panel.** The panel shows stored bytes / cap / files and a percentage, rows and archived, the oldest
    response, the next purge with a countdown, and the declared window (or "deployment default"). Set 30 → **Save
    retention** → the copy says "publish the form to apply it"; publish → the panel shows `30 days`. Submit a new
    response → its `retentionUntil` is 30 days out (check the row's next-purge countdown or `GET
-   .../submissions` → `retention.nextPurgeAt`).
-6. **Close page.** Publish and open `/f/<slug>`. Archive the form (admin → Archive) → open `/f/<slug>` again: the
-   page shows the configured `closedMessage` ("The workshop is full — join the waitlist."), `data-close-reason="archived"`,
-   and **not** a 404. A submit from the previously-open tab answers 410 `FORM_ARCHIVED`. A never-published draft's
-   slug answers 409 `FORM_NOT_PUBLISHED`; a made-up slug answers 404. Set `closeAfter` on a live form and reach it →
-   the same page with `data-close-reason="closeAfter"`.
+   .../submissions` → `retention.nextPurgeAt`). A double click on Save issues **one** write (the button disables while
+   the save is in flight), and a setting saved in another tab is not reverted (the action re-reads the form first).
+6. **Close page.** Admin → the demo form → *Edit*: set **Closed message**, **Close after N responses** and/or **Close
+   at** (the picker is the operator's local time), then **Publish**. Reach the close condition (submit until the cap is
+   hit, or wait past the date) → open `/f/<slug>`: the configured message appears with
+   `data-close-reason="closeAfter"`, and a submit is refused with the same sentence. Archive the form instead → the
+   page shows the message with `data-close-reason="archived"` and **not** a 404; a submit from the previously-open tab
+   answers 410 `FORM_ARCHIVED`. A never-published draft's slug answers 409 `FORM_NOT_PUBLISHED`; a made-up slug
+   answers 404. A response received before the publish keeps its old window (the setting is frozen with the revision).
 7. **Embed script.** Share → copy the **Embed script** line (`<script src="…/embed.js" data-form="…">`). After §5.2
    is served, paste it into a page on the tenant's own origin: the iframe appears where the tag sits; submit with a
    success redirect → the **host** page navigates (the script's receiver), not the frame. `data-target="#slot"` places
-   it in the element. `data-trigger="popup"` + a `[data-noname-popup]` button opens `?mode=popup`; a second click in
-   the same session still opens (the dismissal is for the auto/exit triggers), and `data-trigger="auto"
-   data-delay="3000"` opens once and not again after a reload in the same session.
+   it in the element; `data-target="#bad:selector"` still renders the form (a warning, then the tag's position).
+   `data-trigger="popup"` + a `[data-noname-popup]` button opens `?mode=popup`, including when the tag is in `<head>`
+   (the binding waits for DOM ready); `data-trigger="auto" data-delay="3000"` opens once, and not again after a reload
+   in the same session; `data-trigger="exit"` opens when the pointer leaves through the top of the viewport.
 
 ---
 
@@ -335,14 +404,68 @@ Run against the merged stack, from the tenant origin (the form page's origin for
   therefore moves the bound forward, which is correct for "newest first" but means the original window's upper bound
   is not re-sent — and the keyset tie-break is still `created_at` only, so two rows created in the same microsecond at
   a page boundary can be skipped. Pre-existing; the admin does not page yet. Recorded for the next list round.
+- **A renamed slug 404s for an archived form's old URL.** `getBySlugOrId` matches the row's *current* `slug`
+  (or id), so a link printed before a rename resolves to nothing — for a live form and an archived one alike. The
+  closed page therefore renders for the current slug only. Pre-existing (the slug is the address, not a stable id);
+  a slug-history table would be the fix, and it is out of this lane's scope.
 - **Archive has no restore action.** It is the tombstone the retention sweep removes after 30 days (the observable
   behaviour on the parent too); "undo archive" would need a status transition this lane does not add.
-- **The retention save sends the whole settings map**, so a settings value the wire schema refuses (e.g. a localized
-  `partialCapture.notice`, which the route types as a string) makes the save 400 — the same constraint the editor's
-  Save already has. Not introduced here; named so the next settings round fixes one shape.
+- **The retention save still sends the whole settings map** (re-read first, but a true `PATCH` on the form route is
+  the better shape and changes a shared route — residual §8). A settings value the wire schema refuses (e.g. a
+  localized `partialCapture.notice`, which the route types as a string) makes the save 400 — the same constraint the
+  editor's Save already has.
 - **The client's typecheck needs `packages/browser-sdk/dist/index.d.ts`** in this worktree: the package's own build
   cannot write its `dist` here (the OS denies `tsc`'s writes; `pwsh` can write, so a one-line re-export stub was
   placed at `dist/index.d.ts`). The directory is gitignored and `pnpm -r build` regenerates it at merge.
 - **The `FormBlock` closed-page effect is markup only.** The component renders the server's message and the reason
   attribute; the navigation behaviour of a closed page is the server's (`closed` result), covered by the service
   tests.
+- **The connection between PowerShell and this worktree is encoding-sensitive.** Two files were double-encoded by a
+  `Get-Content | Set-Content` round-trip during formatting and repaired before commit; the repair is not part of the
+  product, and the lesson (use the harness writers, not shell round-trips, for UTF-8 source) is recorded here.
+
+---
+
+## 8. Residual register (after this round)
+
+Everything below is **not** delivered, with an owner and a target, so the B3 row can stay honest.
+
+| Residual | Why it is not here | Owner | Target |
+|---|---|---|---|
+| **Password gate** (§5.3) | A password is a tenant secret plus a challenge UI on the public page: a credential surface (storage, rotation, throttling) that belongs with the tenant/settings domain, not with a form's field settings. The other three conditions (date, cap, pause) are operator settings and are delivered. | settings/tenant + forms | next settings wave |
+| **Bulk tag** (RFC §6 "add tag", §12 Q4) | Tags are not a submissions feature: the row has no tag column and the RFC's open question is whether a tag is a submissions label or an audience/contact attribute. Building it here would invent storage the RFC has not decided. | audiences/contacts + forms ops | after §12 Q4 is decided |
+| **Force-delete a paid row** | The bulk delete refuses a paid row with a reason (D12); removing a settled reference is a settlement decision (refund, then delete) rather than a checkbox. A `force` flag plus `amountMinor`/`currency` in the audit metadata is the shape when the settlement owner agrees. | commerce + forms ops | with the settlement round |
+| **Search index** | Ordered pair (generated column + GIN trigram, then the predicate) in §5.3; needs a migration this lane may not write. | integrator (migration lane) | next schema wave |
+| **Settings `PATCH`** | The retention save re-reads before writing (D13), which fixes the revert; a partial-update route is the better API shape and touches a shared form route. | forms + contracts | next contracts round |
+| **Keyset tie-break / slug history** | Pre-existing list behaviour, named in §7; neither is touched by this round's surface. | forms ops | next forms wave |
+
+---
+
+## 9. Review responses
+
+### Round 2 — spec/DDD and standards
+
+| Finding | Response |
+|---|---|
+| **P1 — the list 500s on any form with a submission** (`formSubmissionPageSchema.parse(page)` on a DTO with `Date`s) | The parse is this lane's own addition in round 1 (the contracted-domain rule asks the route to validate its response), and it exposed the Date/ISO mismatch the empty-page fixture could not see: a **regression introduced here**, not a parent defect. Fixed at the boundary: `submissionRowWire`/`submissionPageWire` project `createdAt`/`submittedAt`/`confirmedAt` to ISO and include the payment reference only when the row holds one; the single-row `DELETE` response goes through the same projection. New route test renders a page **with one row** and asserts 200 + ISO `createdAt`. §4 records why that test cannot appear in the parent-failing list. |
+| **P1 — §5.3's operator half missing** | Added the editor controls (**Closed message**, **Close after N responses**, **Close at** with an ISO instant + local-time conversion), and the `closeAt` condition enforced by the same rule as the cap (`closedPage`) at render, submit and partial save; tests cover past/future/date-refusal/frozen-revision. The **password gate** is named as a residual with owner and target (§8) — it is a credential surface, not a form setting. |
+| **P2 — the search-index handoff indexes `data::text`, which the predicate never reads** | Rewritten (§5.3) as an ordered pair: a `STORED` generated column over the same `jsonb_each_text` values plus a GIN trigram index, **then** the predicate reads that column; `data::text` and `to_tsvector` are stated as rejected with their reasons (unused index / semantics change). |
+| **P2 — "Delete" means two different things** | One vocabulary now: **archive** = tombstone, bytes kept (bulk action and the per-row button, which is labelled *Archive* and routed through the bulk action); **delete** = row + bytes gone, used by both `DELETE /submissions/:id` and the bulk action through one implementation (`removeSubmission`). The ambiguous service `softDelete` was removed (D11). |
+| **P2 — `bindPopupTriggers` runs before the DOM is there** | The tag-driven bootstrap now runs on `DOMContentLoaded` when `readyState === "loading"` (the API is still registered immediately), wrapped so a paste error cannot break the host page. Tests: a `readyState: "loading"` harness (frame injected only after `DOMContentLoaded`), head-tag popup binding, auto-delay with fake timers, dismissal across a reload, and exit-intent (`clientY === 0` vs `> 0`). |
+| **P2 — the route re-declares the bulk schema** | The route imports `formSubmissionBulkInputSchema`; the local copy is gone. |
+| **P2 — `MAX_RETENTION_DAYS` hardcoded in contract and panel** | One exported bound (`@noname/documents`), imported by the route and the panel; the contract's literal is pinned to it by a route test (`MAX` accepted, `MAX + 1` refused), because `contracts` cannot import `documents`. |
+| **P2 — the retention save reverts a concurrent settings change** | The action re-reads the form immediately before the write and merges only `retentionDays` (D13); the panel's Save disables while the call is in flight (`retentionLoading`), so a double click is one write. A settings `PATCH` is the recorded residual. |
+| **P2 — record what is dropped** | Bulk `tag` → residual §8 (RFC §12 Q4 undecided). Terms past the fifth → **refused with a named 400** (D14), and every split term is validated *before* any is dropped (the "five words + one long term" hole has its own test). The N+1 bulk loop → **fixed**, one `findByIds` read for the whole selection (asserted: one call, no `findById`). The selection → cleared **after** the call resolves. |
+| **Standards 1 — the `/embed.js` handoff is not compilable and omits the copy** | §5.2 rewritten: the insertion point is inside `routes.get("*")` after the `/_assets`/`/api`/`/health` guard, the binding is `c.env.R2`, and the missing piece is stated — no `public/` copy exists in `rspack.config.mjs`, so the handoff includes the copy (client-r2 upload or a copy plugin), without which `_assets/embed.js` would 404. |
+| **Standards 2 — the term cap sliced before the length check** | Fixed as D14 above; the long-term-after-five case is a test. |
+| **Standards 3 — two tenant form scans per public render** | `resolveEntry` reads the row once and fetches the frozen revision from the row's own `revision` (D16); no second `resolvePublished` scan. |
+| **Standards 4 — an invalid `data-target` throws out of `embed()`** | `querySelector` is wrapped, warns, and falls back to the tag's position; the invalid-selector case is a test. |
+| **Standards 5 — auto/exit triggers untested** | Covered (fake timers, dismissal, exit-intent threshold, head-tag deferral). |
+| **Standards 6 — the panel's `saving` prop was never supplied** | `retentionLoading` in admin state, threaded through the view; the button disables during the save (one click, one write). |
+| **Standards 7 — archive vs per-row delete disagree on files** | D11: archive keeps bytes on both surfaces; delete purges and removes the row on both; the per-row button is Archive. |
+| **Standards 8 — a mid-batch purge failure becomes a bare 500** | Each id is isolated: a failure becomes a `skipped` entry with its reason and the batch continues with the accumulated outcome; test with a purge that throws on the second id. |
+| **Standards 9 — "Delete permanently" had no money guard** | Paid and awaiting-payment rows are refused for delete with a reason (D12); a force path is a settlement decision and is residual §8. |
+| **Standards 10 — the ratchet row was wrong** | Corrected in §4/gates: base `319/195/112` → now `320/197/111` (one new route, two more validated), not "unchanged". |
+| **Standards 11 — the close-reason fallback invented `closeAfter`** | The attribute is omitted when the server did not name a reason; the renamed-slug 404 for archived forms is named in §7. |
+
+

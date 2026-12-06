@@ -497,7 +497,7 @@ describe("the submit choke point stores the reference, never the bytes", () => {
     const finalKey = `${grant.assetKey}/final`;
     expect(ctx.storage.objects.has(finalKey)).toBe(true);
 
-    await submissions.softDelete(ORG, submitted.submissionId);
+    await submissions.remove(ORG, submitted.submissionId);
     expect(ctx.storage.objects.has(finalKey)).toBe(false);
   });
 });

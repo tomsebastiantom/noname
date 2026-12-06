@@ -1,3 +1,4 @@
+import { MAX_RETENTION_DAYS } from "@noname/documents";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
@@ -52,7 +53,10 @@ const form: FormRow = {
   updatedAt: new Date(),
 };
 
-function createApp(overrides: Record<string, unknown> = {}) {
+function createApp(
+  overrides: Record<string, unknown> = {},
+  submissionOverrides: Record<string, unknown> = {},
+) {
   const forms = {
     list: vi.fn(async () => [form]),
     get: vi.fn(async () => form),
@@ -99,7 +103,27 @@ function createApp(overrides: Record<string, unknown> = {}) {
       definitions: {},
     })),
     get: vi.fn(async () => null),
-    softDelete: vi.fn(async () => ({ id: SUBMISSION_ID, status: "deleted" })),
+    // A row the route can project: the projection reads `createdAt`/`submittedAt` the way the domain returns them.
+    remove: vi.fn(async () => ({
+      id: SUBMISSION_ID,
+      orgId: "org-1",
+      formId: FORM_ID,
+      formVersion: 2,
+      status: "deleted",
+      data: {},
+      meta: {},
+      logic: null,
+      consentAt: null,
+      consentVersion: null,
+      clientKey: null,
+      retentionUntil: null,
+      createdAt: new Date("2026-11-02T10:00:00.000Z"),
+      submittedAt: null,
+      confirmedAt: null,
+      confirmationSentAt: null,
+      payment: null,
+      deletedAt: new Date("2026-11-02T11:00:00.000Z"),
+    })),
     bulk: vi.fn(
       async (_orgId: string, _formId: string, input: { action: string; ids: string[] }) => ({
         action: input.action,
@@ -117,6 +141,7 @@ function createApp(overrides: Record<string, unknown> = {}) {
       preset: null,
       columns: "all",
     })),
+    ...submissionOverrides,
   };
   const app = new Hono();
   // The production mapping: a DomainError keeps its status; anything else (a raw ZodError, a bug) is a 500.
@@ -131,6 +156,13 @@ function createApp(overrides: Record<string, unknown> = {}) {
 
 const json = (body: unknown) => ({
   method: "POST" as const,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** A `PUT` body — the form update route takes one, and `json()` above is a POST. */
+const put = (body: unknown) => ({
+  method: "PUT" as const,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -224,6 +256,41 @@ describe("forms admin routes", () => {
     expect(archived.status).toBe(200);
   });
 
+  it("accepts the §5.3 close conditions (message, cap and date) and refuses a malformed date", async () => {
+    const accepted = await harness.app.request(
+      `/${FORM_ID}`,
+      put({
+        settings: {
+          closedMessage: "The workshop is full.",
+          closeAfter: 40,
+          closeAt: "2026-12-24T18:00:00.000Z",
+        },
+      }),
+    );
+    expect(accepted.status).toBe(200);
+    const refused = await harness.app.request(
+      `/${FORM_ID}`,
+      put({ settings: { closeAt: "next tuesday" } }),
+    );
+    expect(refused.status).toBe(400);
+  });
+
+  it("keeps the wire retention bound in step with the authoring rule", async () => {
+    // The contract cannot import `@noname/documents` (the dependency runs the other way), so the number is repeated
+    // there as a literal and this test is what keeps the two from drifting: the panel offers exactly what the API
+    // accepts, and nothing the API would refuse.
+    const atBound = await harness.app.request(
+      `/${FORM_ID}`,
+      put({ settings: { retentionDays: MAX_RETENTION_DAYS } }),
+    );
+    expect(atBound.status).toBe(200);
+    const overBound = await harness.app.request(
+      `/${FORM_ID}`,
+      put({ settings: { retentionDays: MAX_RETENTION_DAYS + 1 } }),
+    );
+    expect(overBound.status).toBe(400);
+  });
+
   it("lists submissions with filters", async () => {
     const res = await harness.app.request(`/${FORM_ID}/submissions?status=spam&limit=10`);
     expect(res.status).toBe(200);
@@ -231,6 +298,70 @@ describe("forms admin routes", () => {
       "org-1",
       expect.objectContaining({ formId: FORM_ID, status: "spam", limit: 10 }),
     );
+  });
+
+  it("serialises a page with a real row instead of 500ing on the first Date field", async () => {
+    // The domain row carries `Date`s; the contract carries ISO strings. Parsing the DTO directly made every page with
+    // at least one row a 500 — the empty-page fixture could not see it, and this is the lane's headline surface.
+    const createdAt = new Date("2026-11-02T10:00:00.000Z");
+    const submittedAt = new Date("2026-11-02T10:00:05.000Z");
+    const withRow = createApp(
+      {},
+      {
+        list: vi.fn(async () => ({
+          items: [
+            {
+              id: SUBMISSION_ID,
+              orgId: "org-1",
+              formId: FORM_ID,
+              formVersion: 2,
+              status: "submitted",
+              data: { email: "ada@example.com" },
+              meta: {},
+              logic: null,
+              consentAt: null,
+              consentVersion: null,
+              clientKey: "k-1",
+              retentionUntil: new Date("2027-11-02T10:00:00.000Z"),
+              createdAt,
+              submittedAt,
+              confirmedAt: null,
+              confirmationSentAt: null,
+              payment: null,
+              deletedAt: null,
+            },
+          ],
+          nextBefore: null,
+          counts: {
+            total: 1,
+            submitted: 1,
+            partial: 0,
+            spam: 0,
+            awaiting_payment: 0,
+            paid: 0,
+          },
+          retention: {
+            rows: 1,
+            archived: 0,
+            oldestAt: createdAt.toISOString(),
+            nextPurgeAt: null,
+            retentionDays: 90,
+          },
+          definitions: {},
+        })),
+      },
+    );
+
+    const res = await withRow.app.request(`/${FORM_ID}/submissions`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        items: { createdAt: string; submittedAt: string | null; confirmedAt: string | null }[];
+      };
+    };
+    expect(body.data.items[0]?.createdAt).toBe("2026-11-02T10:00:00.000Z");
+    expect(body.data.items[0]?.submittedAt).toBe("2026-11-02T10:00:05.000Z");
+    expect(body.data.items[0]?.confirmedAt).toBeNull();
   });
 
   it("passes the search term and the date window through to the list query", async () => {
@@ -316,10 +447,11 @@ describe("forms admin routes", () => {
     expect(harness.submissions.bulk).not.toHaveBeenCalled();
   });
 
-  it("soft deletes a submission", async () => {
+  it("deletes a submission permanently (the same operation as the bulk delete action)", async () => {
     const res = await harness.app.request(`/submissions/${SUBMISSION_ID}`, { method: "DELETE" });
     expect(res.status).toBe(200);
-    expect(harness.submissions.softDelete).toHaveBeenCalledWith("org-1", SUBMISSION_ID);
+    expect(harness.submissions.remove).toHaveBeenCalledWith("org-1", SUBMISSION_ID);
+    expect(harness.submissions.bulk).not.toHaveBeenCalled();
   });
 
   it("exports CSV with a download content type", async () => {

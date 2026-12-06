@@ -25,7 +25,7 @@ import {
   tenantSettingsRouteTable,
   type UploadUsageDto,
 } from "@noname/contracts";
-import { apiFetchDataParsed, apiFetchText, apiFetchVoid } from "../../lib/api";
+import { apiFetchDataParsed, apiFetchText } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { presetKeyFromName } from "../components/forms/export-preset-model";
 import {
@@ -301,22 +301,28 @@ export const formsAdminActions = {
    * Saves the form's completed-retention window (RFC-FORM-003 §5.2 rule 4, §6).
    *
    * The whole `settings` object is sent, not just the one key: the API replaces the settings map, so a patch would
-   * drop every other setting the form declared (the same read-modify-write the editor performs — there is no second
-   * merge rule). An empty `days` **removes** the key, which means "inherit the deployment default".
+   * drop every other setting the form declared. The map is therefore **re-read immediately before the write**, not
+   * taken from the panel's cached copy: another tab (or another operator) may have saved a different setting since
+   * the submissions page was opened, and writing the stale map back would revert it. An empty `days` **removes** the
+   * key, which means "inherit the deployment default".
    */
   saveFormRetentionAdmin: (async (params, setState) => {
-    const { formId, settings, days, filter } = params as {
+    const { formId, days, filter } = params as {
       formId?: string;
-      settings?: Record<string, unknown>;
       days?: number | null;
       filter?: { status?: string; q?: string; from?: string; to?: string };
     };
     const id = String(formId ?? "");
     if (!id) return;
+    setState(STATE.retentionLoading, true);
     setState(STATE.retentionSaved, false);
     setState(STATE.retentionError, null);
     try {
-      const next = { ...(settings ?? {}) };
+      const current = await apiFetchDataParsed(
+        formsPath(formsRouteTable.get, { formId: id }),
+        formAdminRowSchema,
+      );
+      const next: Record<string, unknown> = { ...(current.definition.settings ?? {}) };
       if (days === null || days === undefined) delete next.retentionDays;
       else next.retentionDays = days;
       await apiFetchDataParsed(
@@ -338,20 +344,8 @@ export const formsAdminActions = {
         STATE.retentionError,
         cause instanceof Error ? cause.message : "Could not save the retention window",
       );
-    }
-  }) satisfies CatalogActionHandler,
-
-  deleteFormSubmissionAdmin: (async (params, setState) => {
-    const { formId, submissionId } = params as { formId?: string; submissionId?: string };
-    if (!formId || !submissionId) return;
-    try {
-      await apiFetchVoid(formsPath(formsRouteTable.deleteSubmission, { submissionId }), {
-        method: "DELETE",
-      });
-      setState(STATE.notice, "deleted");
-      await loadSubmissions(setState, formId);
-    } catch (cause) {
-      setState(STATE.submissionsError, cause instanceof Error ? cause.message : "Delete failed");
+    } finally {
+      setState(STATE.retentionLoading, false);
     }
   }) satisfies CatalogActionHandler,
 

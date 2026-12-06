@@ -30,6 +30,8 @@ export const ADMIN_STATE = {
     /** Whether the last retention save succeeded (the panel says "publish to apply"). */
     retentionSaved: "/admin/forms/retentionSaved",
     retentionError: "/admin/forms/retentionError",
+    /** True while the retention save is in flight, so the panel cannot issue two whole-settings writes. */
+    retentionLoading: "/admin/forms/retentionLoading",
   },
   schedules: {
     list: "/admin/schedules/list",

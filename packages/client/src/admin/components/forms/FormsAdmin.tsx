@@ -16,6 +16,11 @@ import type {
   UploadUsage,
 } from "../../../core/actions/forms-admin";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import {
+  closeAfterFromInput,
+  closeAtFromLocal,
+  localFromCloseAt,
+} from "../../../core/components/forms/close-settings";
 import { presetSummary } from "../../../core/components/forms/export-preset-model";
 import { FormRetentionPanel } from "../../../core/components/forms/FormRetentionPanel";
 import { FormSharePanel } from "../../../core/components/forms/FormSharePanel";
@@ -113,6 +118,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const bulkError = useStateValue<string | null>(ADMIN_STATE.forms.bulkError);
   const retentionSaved = useStateValue<boolean>(ADMIN_STATE.forms.retentionSaved) ?? false;
   const retentionError = useStateValue<string | null>(ADMIN_STATE.forms.retentionError);
+  const retentionLoading = useStateValue<boolean>(ADMIN_STATE.forms.retentionLoading) ?? false;
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -414,6 +420,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           bulkError={bulkError ?? null}
           retentionSaved={retentionSaved}
           retentionError={retentionError ?? null}
+          retentionLoading={retentionLoading}
           status={statusFilter}
           search={search}
           fromDate={fromDate}
@@ -441,27 +448,38 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           }
           onSelectAll={(ids) => setSelected(selectAllOnPage(ids))}
           onClearSelection={() => setSelected([])}
-          onBulk={(action) => {
+          onBulk={async (action) => {
             if (!activeForm || selected.length === 0) return;
-            run("bulkFormSubmissionsAdmin", {
-              formId: activeForm.id,
-              action,
-              ids: selected,
-              filter: currentFilter(),
+            // The selection is cleared *after* the call resolves, not when it is issued: clearing first threw the
+            // ids away on a network failure, leaving the operator to re-select rows that had not changed.
+            await execute({
+              action: "bulkFormSubmissionsAdmin",
+              params: {
+                formId: activeForm.id,
+                action,
+                ids: selected,
+                filter: currentFilter(),
+              },
             });
             setSelected([]);
           }}
           onSaveRetention={(days) =>
             run("saveFormRetentionAdmin", {
               formId: activeForm.id,
-              settings: activeForm.definition.settings ?? {},
               days,
               filter: currentFilter(),
             })
           }
           onExpand={(id) => setExpanded((current) => (current === id ? null : id))}
-          onDelete={(id) =>
-            run("deleteFormSubmissionAdmin", { formId: activeForm.id, submissionId: id })
+          onArchive={(id) =>
+            // One row is a batch of one: the same guarded action, the same per-id outcome, the same audit row — and
+            // the same meaning as the bulk button ("Archive", not "Delete": the bytes stay).
+            run("bulkFormSubmissionsAdmin", {
+              formId: activeForm.id,
+              action: "archive",
+              ids: [id],
+              filter: currentFilter(),
+            })
           }
           onExport={(preset) =>
             run("exportFormSubmissionsAdmin", {
@@ -646,6 +664,12 @@ function EditorView({
       : "";
   const successMessage =
     typeof draft.settings.successMessage === "string" ? draft.settings.successMessage : "";
+  /** §5.3's close controls. `closedMessage` is a plain string, `closeAfter` a whole number, `closeAt` local time. */
+  const closedMessage =
+    typeof draft.settings.closedMessage === "string" ? draft.settings.closedMessage : "";
+  const closeAfter =
+    typeof draft.settings.closeAfter === "number" ? String(draft.settings.closeAfter) : "";
+  const closeAt = typeof draft.settings.closeAt === "string" ? draft.settings.closeAt : "";
 
   return (
     <div className="space-y-5">
@@ -713,6 +737,62 @@ function EditorView({
               })
             }
           />
+        </div>
+
+        {/* §5.3's close conditions, where they are authored. The three controls are what make "the configured
+            closed message" configurable: the page they produce is the same for the cap and the date. */}
+        <div className="space-y-2 md:col-span-2">
+          <Label htmlFor="form-closed-message">Closed message</Label>
+          <Input
+            id="form-closed-message"
+            value={closedMessage}
+            placeholder="Leave empty for the default closed page"
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: { ...draft.settings, closedMessage: event.target.value || null },
+              })
+            }
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Shown instead of the form once it is closed by the date or the response cap.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-close-after">Close after N responses</Label>
+          <Input
+            id="form-close-after"
+            className="w-32"
+            inputMode="numeric"
+            placeholder="no cap"
+            value={closeAfter}
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: {
+                  ...draft.settings,
+                  closeAfter: closeAfterFromInput(event.target.value.replace(/[^0-9]/g, "")),
+                },
+              })
+            }
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-close-at">Close at</Label>
+          <Input
+            id="form-close-at"
+            type="datetime-local"
+            value={localFromCloseAt(closeAt)}
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: { ...draft.settings, closeAt: closeAtFromLocal(event.target.value) },
+              })
+            }
+          />
+          <p className="text-[11px] text-muted-foreground">
+            The operator&apos;s local time. Publishing freezes it with the revision.
+          </p>
         </div>
       </div>
 
@@ -909,6 +989,7 @@ function SubmissionsView({
   bulkError,
   retentionSaved,
   retentionError,
+  retentionLoading,
   status,
   search,
   fromDate,
@@ -927,7 +1008,7 @@ function SubmissionsView({
   onBulk,
   onSaveRetention,
   onExpand,
-  onDelete,
+  onArchive,
   onExport,
   onSavePreset,
   onDeletePreset,
@@ -947,6 +1028,8 @@ function SubmissionsView({
   bulkError: string | null;
   retentionSaved: boolean;
   retentionError: string | null;
+  /** True while a retention save is in flight: the panel disables its button so one click is one write. */
+  retentionLoading: boolean;
   status: string;
   search: string;
   fromDate: string;
@@ -967,7 +1050,7 @@ function SubmissionsView({
   onBulk: (action: FormSubmissionBulkAction) => void;
   onSaveRetention: (days: number | null) => void;
   onExpand: (id: string) => void;
-  onDelete: (id: string) => void;
+  onArchive: (id: string) => void;
   onExport: (preset?: string) => void;
   onSavePreset: (preset: {
     name: string;
@@ -1175,6 +1258,7 @@ function SubmissionsView({
             ? form.definition.settings.partialCapture.retentionDays
             : null
         }
+        saving={retentionLoading}
         saved={retentionSaved}
         error={retentionError}
         onSave={onSaveRetention}
@@ -1373,8 +1457,8 @@ function SubmissionsView({
                     <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.status}</span>
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => onDelete(row.id)}>
-                      {props.deleteLabel}
+                    <Button size="sm" variant="ghost" onClick={() => onArchive(row.id)}>
+                      Archive
                     </Button>
                   </td>
                 </tr>

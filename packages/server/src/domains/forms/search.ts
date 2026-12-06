@@ -20,7 +20,11 @@ export const SEARCH_TERM_MAX = 120;
 export const SEARCH_TERMS_MAX = 5;
 
 /**
- * Split a query into the terms the SQL matches.
+ * Split a query into the terms the SQL matches — **without** dropping any.
+ *
+ * The cap is enforced by the service, which refuses an over-long query with a named 400 rather than silently
+ * searching fewer words: AND semantics mean a dropped term returns *more* rows, so a silent truncation would answer
+ * a question the operator did not ask. This function reports every term it found so the caller can decide.
  *
  * Whitespace-only and empty input is no search (the list is unfiltered), never a `LIKE '%%'` that scans every row to
  * return the same page it would have returned anyway.
@@ -30,8 +34,7 @@ export function searchTerms(query: string | undefined | null): string[] {
   return query
     .trim()
     .split(/\s+/)
-    .filter((term) => term.length > 0)
-    .slice(0, SEARCH_TERMS_MAX);
+    .filter((term) => term.length > 0);
 }
 
 /**
