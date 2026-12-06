@@ -174,6 +174,12 @@
 - ZITADEL's port-forward dies/binds stale (restart before blaming login); duplicate `tsx` watchers fight for 3100 (one
   instance only); dev DB needs `db:migrate` after a migration lane; Dragonfly resets can block queue walks.
 
+## Live walks
+
+**Tracker:** `docs/progress/WALKS.md` (W1–W12). A row flips from "BUILT (walk owed)" to **VERIFIED** only when its
+walk is recorded there from the merged SHA; a failed walk reopens the row as a fix task. Nothing is retired as
+"partial forever": each row either passes its walk or becomes a named fix.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
