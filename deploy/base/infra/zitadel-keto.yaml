@@ -173,6 +173,9 @@ spec:
                   key: KETO_DSN
           volumeMounts:
             - { name: config, mountPath: /etc/keto }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
       volumes:
         - name: config
           configMap: { name: keto-config }

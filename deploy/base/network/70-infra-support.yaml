@@ -1,0 +1,104 @@
+# Support tier — Vault (secrets), Jaeger (traces), Nango (OAuth integrations).
+#
+# These are three different security shapes and are worth keeping apart:
+#   - Vault: app-only. It holds client secrets; nothing outside the app and no browser may reach it.
+#   - Jaeger: app (OTLP ingest) *and* the ingress controller (its UI, and the UI is only exposed where it is
+#     exposed deliberately — locally via `deploy/overlays/local/ingress.yaml`). Traces are not secrets, but the
+#     UI is an internal tool, so it is the environment that decides whether the door exists.
+#   - Nango: app, the ingress controller (its connect UI) *and* the public internet — it calls third-party OAuth
+#     providers, which is the one support-service egress that is genuinely to the outside world.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-vault
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: vault }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+      ports:
+        - { protocol: TCP, port: 8200 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-jaeger
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: jaeger }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: ingress-nginx }
+      ports:
+        - { protocol: TCP, port: 16686 }
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+      ports:
+        - { protocol: TCP, port: 4318 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-nango
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: nango }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: ingress-nginx }
+      ports:
+        # The connect UI is browser-facing (the user completes an OAuth consent screen there).
+        - { protocol: TCP, port: 3003 }
+        - { protocol: TCP, port: 3009 }
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+      ports:
+        - { protocol: TCP, port: 3003 }
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector: { matchLabels: { app: dragonfly } }
+      ports:
+        - { protocol: TCP, port: 6379 }
+    # Third-party OAuth providers. 443 only, private ranges excluded: an integration must not be configurable
+    # into an internal endpoint, or Nango becomes a confused deputy for everything in this namespace.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - { protocol: TCP, port: 443 }

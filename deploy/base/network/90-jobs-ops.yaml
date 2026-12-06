@@ -1,0 +1,106 @@
+# Operational Jobs — bucket setup, retention measurement, seeding, identity bootstrap, backups.
+#
+# Same rule as the schema Jobs: one policy per Job, naming only what that Job does. Two of these are CronJobs, and
+# a CronJob's pods do not get a stable `job-name` (the controller generates one per run), so their templates
+# declare an `app` label and the policies select that.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-s3-init
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: s3-init }
+  policyTypes: [Egress]
+  egress:
+    # The bucket-creation loop talks to the S3 endpoint only. It is the one Job allowed to create buckets, and it
+    # does so against the in-cluster store — a production bucket policy is an owner action (EXT-02), not this Job.
+    - to:
+        - podSelector: { matchLabels: { app: s3 } }
+      ports:
+        - { protocol: TCP, port: 9000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-retention-check
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: retention-check }
+  policyTypes: [Egress]
+  egress:
+    # `packages/server/scripts/check-retention-triggers.mts` takes DATABASE_URL and nothing else: it measures
+    # Postgres tables, so it gets Postgres and not ClickHouse (a permission nobody needs is a permission that
+    # gets used by accident).
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-seed
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: seed }
+  policyTypes: [Egress]
+  egress:
+    # The seeder is an HTTP client of the API and logs in through Zitadel; it never touches a database.
+    - to:
+        - podSelector: { matchLabels: { app: api } }
+      ports:
+        - { protocol: TCP, port: 3000 }
+    - to:
+        - podSelector: { matchLabels: { app: zitadel } }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-identity
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { batch.kubernetes.io/job-name: identity }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: zitadel } }
+      ports:
+        - { protocol: TCP, port: 8080 }
+    # The Job also PATCHes the `noname-env` Secret through the Kubernetes API (scripts/init/patch-secret.mjs
+    # uses https://kubernetes.default.svc). The API server address is a cluster property, not a platform one, so
+    # the rule lives in the environment overlay — see deploy/overlays/local/network.yaml.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-postgres-backup
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: postgres-backup }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector: { matchLabels: { app: s3 } }
+      ports:
+        - { protocol: TCP, port: 9000 }

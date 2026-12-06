@@ -41,7 +41,10 @@ metadata:
   namespace: noname
   labels: { app: api }
 spec:
-  replicas: 1
+  # No `replicas` here on purpose: HorizontalPodAutoscaler/api owns the replica count (deploy/base/autoscaling.yaml).
+  # A Deployment and an HPA both declaring it is two owners for one field — the loser's value reappears on the next
+  # `kubectl apply`, and the pod count flickers between them. The worker below keeps an explicit replica count
+  # because it is not autoscaled: its target is queue-depth scaling (KEDA), not a CPU HPA.
   selector:
     matchLabels: { app: api }
   template:
@@ -164,6 +167,12 @@ spec:
           workingDir: /app/packages/server
           envFrom:
             - secretRef: { name: noname-env }
+          # Requests/limits on one-shot work too: a Job with no request is `BestEffort`, which means the kubelet
+          # evicts it first under node memory pressure — and a migration that dies mid-way is the worst possible
+          # victim of an unrelated noisy neighbour.
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
 
 ---
 # ClickHouse DDL, applied by a Job for the same reason as the Postgres one: ClickHouse has no transactional DDL, so boot-time DDL races between replicas
@@ -193,3 +202,6 @@ spec:
           workingDir: /app
           envFrom:
             - secretRef: { name: noname-env }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }

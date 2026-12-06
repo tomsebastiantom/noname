@@ -1,0 +1,33 @@
+# client (nginx) — the public SPA.
+#
+# Ingress: the ingress controller, and nothing else. The client is the only workload whose job is to be
+# reachable from outside the cluster, so it gets exactly one door.
+#
+# Egress: none beyond DNS. It serves files from its own root; its `/api` proxy points at the edge Worker, which
+# is *not* in this cluster (docs/2026-10-31/EDGE.md) — so there is no in-cluster hop to allow, and pretending
+# otherwise would grant reach to a Service that does not exist.
+#
+# policyTypes is Ingress only: egress stays denied by `default-deny-all`, and an empty `egress: []` here would
+# be a second, redundant statement of the same thing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-client
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: client }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # The ingress controller lives in its own namespace; select it by both the namespace's well-known
+        # `kubernetes.io/metadata.name` label and its own pod label, so "there is an ingress controller
+        # somewhere" is not enough to reach the SPA.
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: ingress-nginx }
+      ports:
+        - { protocol: TCP, port: 80 }

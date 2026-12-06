@@ -1,0 +1,34 @@
+# DNS for every pod, and only DNS.
+#
+# Without this rule default-deny breaks name resolution for the whole namespace, and the symptom ("nothing can
+# reach anything, every dependency times out") reads as a cluster outage rather than a policy mistake.
+#
+# Scope is one port to the cluster DNS pods, not "the kube-system namespace": a `namespaceSelector` without a
+# `podSelector` is a namespace-wide allow (`no-namespace-wide-allow` in the validator), and DNS is the only
+# thing any workload needs from kube-system.
+#
+# This is the single documented exception to "no policy selects the whole namespace": the selector has to be
+# every pod (there is no other way to say "all pods" in NetworkPolicy), and the rule it opens is UDP/TCP 53 to
+# kube-dns — not a peer that can be widened without editing this line.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          # `k8s-app: kube-dns` is the label CoreDNS carries under k3s and the managed distributions alike.
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }

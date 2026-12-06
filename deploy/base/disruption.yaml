@@ -1,0 +1,39 @@
+# PodDisruptionBudgets — what a *voluntary* disruption (node drain, cluster upgrade) may take.
+#
+# The shape is `maxUnavailable: 1` rather than `minAvailable: 1`, and that is a deliberate choice with a failure
+# mode behind it:
+#   - with the production floors in deploy/base/autoscaling.yaml (api min 2, browser min 1) it keeps at least one
+#     pod serving;
+#   - `minAvailable: 1` on a single-replica workload makes `kubectl drain` wait forever — the "my node will not
+#     drain" incident — and this namespace is also deployed on one-node clusters where the floor is 1.
+# Upstream Kubernetes treats both forms as valid; this one degrades with the replica count instead of asserting a
+# floor the cluster may not have.
+#
+# A PDB is not a health check and does not affect *involuntary* disruption (a node dying takes the pod regardless).
+# It only tells the eviction API how many pods may be gone at once, which is exactly the question a drain asks.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: api }
+---
+# Browser: the pool is memory-heavy and its pods take ~30s to become useful again (Chromium boot + warm page), so
+# one at a time is the only drain cadence that does not silently fail an in-flight eval tier-2 run for a whole
+# batch.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: browser
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: browser }

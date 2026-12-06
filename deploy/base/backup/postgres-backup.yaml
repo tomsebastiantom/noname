@@ -1,0 +1,183 @@
+# Postgres backup — the platform's only source of truth gets a nightly logical dump into object storage.
+#
+# Why a logical dump (pg_dump) and not a volume snapshot: the storage class is an environment concern (base must
+# not pin a provisioner, so the PVC has no class), and `VolumeSnapshot` support is exactly the kind of thing a
+# provisioner may not implement. A dump needs nothing from the storage layer, restores into a different Postgres
+# major version, and can be restored *selectively* — one database, not the whole instance. The cost is that it is
+# not point-in-time; that is the gap `docs/2026-12-05/DEPLOY-HARDENING.md` records against WAL archiving.
+#
+# Shape, and why it is two containers rather than one script:
+#   initContainer `pg-dump`  — postgres:16-alpine, the same major as the server, so pg_dump reads its own version.
+#                              Writes globals + one custom-format dump per database into an emptyDir.
+#   container     `upload`   — amazon/aws-cli, which has no psql and no pg_dump.
+# They are sequential by construction (init containers complete before containers start), so there is no shared
+# volume race and no "did the dump finish before the copy started?" question. One image with both clients would be
+# a third image to build and pin for the sake of saving an emptyDir.
+#
+# Retention is enforced by the Job, not by a bucket lifecycle policy: a lifecycle rule is an owner action
+# (EXT-02 — no bucket-policy or credential change from a lane), and retention that lives in a console setting is
+# retention nobody can review in a pull request. This prunes its own prefix and the rule is in git.
+#
+# Restore procedure: deploy/base/backup/RESTORE.md. What is NOT covered: the `zitadel-keys` PVC (the machine key
+# that identifies the backend to Zitadel) and the asset bucket contents — both recorded in
+# docs/2026-12-05/DEPLOY-HARDENING.md §"Known limits of this backup".
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  # 02:15 UTC — after the retention measurement's weekly run, before a working day, and off the hour so it does not
+  # collide with anything else scheduled on the quarter.
+  schedule: "15 2 * * *"
+  timeZone: Etc/UTC
+  # A second dump while the first is still uploading would double the IO and race the retention prune.
+  concurrencyPolicy: Forbid
+  # A missed run is caught up only if it is less than an hour late; a backup that starts eight hours late and
+  # competes with the working day is worse than a recorded miss.
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      # A hung dump must fail visibly (a failed Job is the alert) instead of running until the next schedule.
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          # CronJob pods have no stable job-name (the controller generates one per run), so policies select this
+          # label — see deploy/base/network/90-jobs-ops.yaml.
+          labels:
+            app: postgres-backup
+            app.kubernetes.io/part-of: noname
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          initContainers:
+            - name: pg-dump
+              # Same major version as the server (deploy/base/infra/postgres.yaml): pg_dump must not be older than
+              # the server it reads, and it cannot be newer than the client library can represent either.
+              image: docker.io/library/postgres:16-alpine
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+                  export PGPASSWORD="$POSTGRES_PASSWORD"
+
+                  # Roles and role attributes first. A database dump restored into a fresh cluster has no owners
+                  # without them, and role passwords are NOT in the dump (`--no-role-passwords`): credentials are
+                  # owned by the secret manager, and a dump is copied to more places than a credential should be.
+                  pg_dumpall --globals-only --no-role-passwords --username "$POSTGRES_USER" \
+                    > "/backup/globals.sql"
+
+                  # Enumerated, not listed: a new domain database is covered the day it is created, not the day
+                  # someone remembers to add it to a backup script. `zitadel`, `keto` and `nango` are created by
+                  # the init ConfigMap and are included by the same query.
+                  databases="$(psql --tuples-only --no-align --username "$POSTGRES_USER" --dbname postgres \
+                    --command "select datname from pg_database where not datistemplate and datname <> 'postgres' order by 1")"
+                  for db in $databases; do
+                    echo "dumping $db"
+                    pg_dump --format=custom --compress=6 --username "$POSTGRES_USER" --dbname "$db" \
+                      > "/backup/$db.dump"
+                  done
+
+                  printf '%s\n' "$stamp" > /backup/STAMP
+                  printf '%s\n' "$databases" > /backup/DATABASES
+                  ls -l /backup
+              env:
+                - { name: PGHOST, value: postgres }
+                - { name: PGPORT, value: "5432" }
+                - { name: POSTGRES_USER, value: noname }
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: noname-infra-secrets
+                      key: POSTGRES_PASSWORD
+              volumeMounts:
+                - { name: dump, mountPath: /backup }
+              resources:
+                requests: { cpu: 100m, memory: 256Mi }
+                # A dump of a growing database is memory-bounded by the client buffers, not the data size; 1Gi is
+                # enough headroom for pg_dump's custom-format compression buffers.
+                limits: { memory: 1Gi }
+          containers:
+            - name: upload
+              # Pinned, not `latest`: a backup tool that changes version without a commit is a restore that fails
+              # on a day nobody changed anything.
+              image: docker.io/amazon/aws-cli:2.15.0
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  stamp="$(cat /backup/STAMP)"
+                  prefix="s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/${stamp}"
+
+                  # aws-cli switches to multipart above 8 MiB, and s3rver (the local S3 emulator) does not
+                  # implement multipart reliably. Raising the threshold to the single-PUT ceiling is five
+                  # commands and makes local and production behave identically; a dump bigger than 5 GiB would
+                  # need the threshold lowered again, which is a deliberate change with a reason, not a surprise.
+                  printf '[default]\ns3 =\n  multipart_threshold = 5GB\n  multipart_chunksize = 5GB\n' \
+                    > /tmp/aws-config
+                  export AWS_CONFIG_FILE=/tmp/aws-config
+
+                  for file in /backup/globals.sql /backup/*.dump; do
+                    aws --endpoint-url "$S3_ENDPOINT" s3 cp "$file" "${prefix}/$(basename "$file")" \
+                      --only-show-errors
+                  done
+                  # The database list rides along with the dump: a restore needs to know what the archive should
+                  # contain, and the list is what the Job enumerated at dump time.
+                  aws --endpoint-url "$S3_ENDPOINT" s3 cp /backup/DATABASES "${prefix}/DATABASES" \
+                    --only-show-errors
+
+                  # Retention: prune whole timestamp prefixes older than RETENTION_DAYS. Prefix names are
+                  # YYYYMMDDT...Z, so a lexical comparison of the date part is a date comparison.
+                  cutoff="$(date -u -d "-${RETENTION_DAYS} days" +%Y%m%d)"
+                  aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/" \
+                    | while read -r _ _ name; do
+                        case "$name" in
+                          */)
+                            day="${name%%T*}"
+                            if [ "$day" -lt "$cutoff" ]; then
+                              echo "pruning ${name} (older than ${RETENTION_DAYS} days)"
+                              aws --endpoint-url "$S3_ENDPOINT" s3 rm --recursive \
+                                "s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/${name}" --only-show-errors
+                            fi
+                            ;;
+                        esac
+                      done
+
+                  echo "backup complete: ${prefix}"
+              env:
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: noname-infra-secrets
+                      key: S3_ACCESS_KEY
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: noname-infra-secrets
+                      key: S3_SECRET_KEY
+                # Required by the CLI even for a custom endpoint; s3rver ignores it.
+                - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+                # Environment overlays repoint these at the real object store; base states the local shape.
+                - { name: S3_ENDPOINT, value: "http://s3:9000" }
+                - { name: BACKUP_BUCKET, value: noname-backups }
+                - { name: BACKUP_PREFIX, value: postgres }
+                # 14 nightly copies: two weeks of undo for an incident whose discovery latency is measured in days.
+                # A longer window is a compliance decision with a storage bill, not a default.
+                - { name: RETENTION_DAYS, value: "14" }
+              volumeMounts:
+                - { name: dump, mountPath: /backup, readOnly: true }
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+          volumes:
+            # Holds the whole dump set until it is uploaded: sized for the platform database at its current order
+            # of magnitude, and `sizeLimit` is deliberately absent so a large dump fails the upload rather than
+            # being truncated mid-file by the kubelet.
+            - name: dump
+              emptyDir: {}

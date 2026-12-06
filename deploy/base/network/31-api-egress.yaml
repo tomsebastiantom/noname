@@ -1,0 +1,83 @@
+# api + worker egress — the dependency list, by construction.
+#
+# The two Deployments run the same image with different entrypoints (`index.ts` / `worker.ts`) and therefore
+# have the same dependency set: one rule set, one place to review. Splitting them would duplicate thirteen rules
+# and guarantee they drift.
+#
+# Every hop the processes actually make at runtime is here and nothing else is reachable. If a new dependency
+# appears, the policy has to be edited in the same change — which is the point: "what can this pod reach?" is a
+# question the manifest answers, not a question that needs a packet capture.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-api-worker-egress
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [api, worker] }
+  policyTypes: [Egress]
+  egress:
+    # ── data plane ────────────────────────────────────────────────────────────────────────────────
+    # Postgres is the source of truth; the queue instance holds BullMQ payloads (REDIS_URL) and the cache
+    # instance is evictable (CACHE_REDIS_URL). Both Redis instances are named because they are two pods with
+    # opposite memory policies (deploy/base/infra/dragonfly.yaml) and one rule for "redis" would be a guess.
+    - to:
+        - podSelector: { matchLabels: { app: postgres } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector: { matchLabels: { app: dragonfly } }
+        - podSelector: { matchLabels: { app: dragonfly-cache } }
+      ports:
+        - { protocol: TCP, port: 6379 }
+    # Analytics is written over the native protocol and read over HTTP; both ports, because the adapter
+    # chooses per call site.
+    - to:
+        - podSelector: { matchLabels: { app: clickhouse } }
+      ports:
+        - { protocol: TCP, port: 9000 }
+        - { protocol: TCP, port: 8123 }
+    # Assets, replays and the tenant bundle source: the S3 endpoint (s3rver locally, R2/S3 in production).
+    - to:
+        - podSelector: { matchLabels: { app: s3 } }
+      ports:
+        - { protocol: TCP, port: 9000 }
+
+    # ── identity ──────────────────────────────────────────────────────────────────────────────────
+    # Zitadel for JWKS/discovery and admin calls; Keto for permission checks (read 4466, write 4467).
+    - to:
+        - podSelector: { matchLabels: { app: zitadel } }
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - to:
+        - podSelector: { matchLabels: { app: keto } }
+      ports:
+        - { protocol: TCP, port: 4466 }
+        - { protocol: TCP, port: 4467 }
+
+    # ── support ───────────────────────────────────────────────────────────────────────────────────
+    # Vault for client secrets, Nango for OAuth integrations, Jaeger for OTLP/HTTP traces.
+    - to:
+        - podSelector: { matchLabels: { app: vault } }
+      ports:
+        - { protocol: TCP, port: 8200 }
+    - to:
+        - podSelector: { matchLabels: { app: nango } }
+      ports:
+        - { protocol: TCP, port: 3003 }
+    - to:
+        - podSelector: { matchLabels: { app: jaeger } }
+      ports:
+        - { protocol: TCP, port: 4318 }
+
+    # ── the browser fleet ─────────────────────────────────────────────────────────────────────────
+    # The eval worker drives Chromium over the CDP port. This is the one workload-to-workload edge that points
+    # *at* untrusted content, so it is worth stating plainly: the API may reach the pool; the pool may not
+    # reach the API.
+    - to:
+        - podSelector: { matchLabels: { app: browser } }
+      ports:
+        - { protocol: TCP, port: 3000 }
