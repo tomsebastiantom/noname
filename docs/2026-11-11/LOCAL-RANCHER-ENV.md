@@ -1,4 +1,4 @@
-﻿# Local environment — Rancher Desktop + host app (2026-11-11)
+# Local environment — Rancher Desktop + host app (2026-11-11)
 
 > **Status:** **current local setup.** Replaces the WSL-k3s cluster described in
 > [`../2026-10-31/LOCAL-K3S-CLUSTER.md`](../2026-10-31/LOCAL-K3S-CLUSTER.md) and

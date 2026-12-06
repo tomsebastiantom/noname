@@ -1,4 +1,4 @@
-﻿# Deployment hardening — default-deny network, autoscaling, disruption budgets, backups
+# Deployment hardening — default-deny network, autoscaling, disruption budgets, backups
 
 > **Status:** **Accepted** (lane L18 / E4)
 > **Date:** 2026-12-05 (America/New_York)
@@ -165,7 +165,7 @@ context, non-recursive chown, Recreate, backups bucket, export-before-rollout no
 `deploy/overlays/local/{kustomization,network}.yaml` (Traefik edges incl. api/zitadel, HPA floors, k3s API egress) ·
 `deploy/overlays/prod/kustomization.yaml` (R2 endpoint pin, no loopback sidecars, fsGroup) · `deploy/client/nginx.conf`
 and `Containerfile` (static-only: the `edge:8787` upstream that crash-looped the client) · `deploy/README.md` (the
-operator document) · `scripts/check-deploy.mjs` + `.test.mjs` (the validator and its 46 cases) · `scripts/rancher.mjs`
+operator document) · `scripts/check-deploy.mjs` + `.test.mjs` (the validator and its 50 cases) · `scripts/rancher.mjs`
 and `LOCAL-RANCHER-ENV.md` (park the autoscalers before scaling to 0).
 
 ## 4. Rollback
@@ -207,7 +207,7 @@ The first revision of this document and of `deploy/README.md` overstated things,
 |---|---|---|
 | "The client serves static assets only; `/api` goes through the edge" | The image proxied `/api` to `http://edge:8787`, a Service that does not exist, so nginx exited at config load and the container crash-looped — the probes and the HPA were moot | `nginx.conf` is static-only; the validator fails a `proxy_pass` to a non-Service |
 | "A Deployment that also declares `spec.replicas` is rejected" | `worker` declares `replicas: 1` and is correct — it has no HPA | The rule is about HPA-owned Deployments, and the wording says so |
-| "Every rule is shown failing" (30 tests) | The suite shows the *main* rules failing; cluster-behaviour claims are not unit-testable | 46 cases, and the doc says which claims live in §7 instead |
+| "Every rule is shown failing" (30 tests) | The suite shows the *main* rules failing; cluster-behaviour claims are not unit-testable | 50 cases, and the doc says which claims live in §7 instead |
 | "Restore runbook, verified paths and commands" | The runbook was derived from the Job's shape; no restore has been executed | RESTORE.md says so at the top, and its helper pods are labelled (they were unreachable under default-deny), it uses `kubectl port-forward` rather than a NodePort, it parks the HPA before scaling, and it resets the role password after a cold-cluster restore |
 | An `s3` PVC "fixes" durability | The first rollout deletes the objects in the old pod's writable layer | The export step is in `s3.yaml`'s header and README §6 step 2b, with "accept the loss" as the stated alternative |
 
@@ -216,3 +216,13 @@ Two validator blind spots were also closed: the `except` list is now required in
 address counts as a grant of *every* cluster workload — `ipBlock: 10.43.0.0/16` on the browser previously passed a
 podSelector-only forbidden-edge check. Both have tests. The ClickHouse decision check no longer accepts a CronJob by
 name alone: it must invoke a real tool and name a destination.
+
+### 5c. Corrections after review (round 3)
+
+The same class of defect one level down — inside the mechanism rather than the manifest:
+
+| Claim then | Reality | Now |
+|---|---|---|
+| The cold-cluster password reset is "in the runbook" | `psql -c "ALTER ROLE … PASSWORD :'pw'"` cannot interpolate: `-c` sends its argument to the server verbatim, so the one step that exists for the worst case could never have worked — and `-v pw=…` would have put the secret in argv | The Secret goes into the environment and psql interpolates from **stdin** (`\getenv` + `:'pw'`, psql >= 15); the validator rejects `psql -c` combined with `:'` inside a fenced command block, and a test mutates the mechanism rather than the token |
+| Browser internet egress was "checked" | Only its *shape* was checked — deleting the whole `ipBlock` left 0 errors | `browser → internet:443` and `:80` are required edges (api/worker likewise on both ports) |
+| "The validator passes" was read as "the tree is clean" | Both new files carried a UTF-8 BOM before `#!`, so `node --check` failed on scripts the suite was executing | BOMs stripped, and `utf8-bom` is now a rule (a YAML comment after a BOM stops being a comment, which is how the BOM survived review) |

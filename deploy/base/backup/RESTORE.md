@@ -1,4 +1,4 @@
-﻿# Restoring Postgres from a backup
+# Restoring Postgres from a backup
 
 Written for the person doing it at 03:00, not for the person who wrote the Job. Every command is copy-pasteable;
 none contains a credential (the cluster already holds them, and a credential in a runbook is a credential in git).
@@ -134,13 +134,28 @@ kubectl -n noname scale deploy/api deploy/worker --replicas=1
 
 **4.4 Cold-cluster only — reset the role password from the Secret.** The dump has roles, not credentials, so a
 restored cluster has a role that the API cannot authenticate as. Read the value from the Secret, never from chat or
-shell history, and do not echo it:
+shell history, and do not echo it.
+
+**`psql -c` cannot do this.** `-c` sends its argument to the server verbatim: ``:'pw'`` and every other psql variable
+is a *client-side* feature, so `psql -c "ALTER ROLE … PASSWORD :'pw'"` reaches Postgres as the literal text `:'pw'`
+and fails with a syntax error — precisely in the one step that only runs when everything is already broken. The
+value also must not go in argv (`psql -v pw="$PW"` is visible in the process list), so it is passed in the
+environment and interpolated by psql while reading **stdin**:
 
 ```bash
-PW="$(kubectl -n noname get secret noname-infra-secrets -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
-psql -d postgres -v pw="$PW" -c "ALTER ROLE noname WITH PASSWORD :'pw'"
-unset PW
+# The Secret's value into the environment (not argv), then interpolate it client-side from stdin.
+# `\getenv` needs psql >= 15 — the runbook assumes 16, matching the server major (`SELECT version()`).
+export PG_PW="$(kubectl -n noname get secret noname-infra-secrets -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+\getenv pw PG_PW
+ALTER ROLE noname WITH PASSWORD :'pw';
+SQL
+unset PG_PW
 ```
+
+`:'pw'` is quoted by psql itself, so a password containing a quote or a backslash is still valid SQL. If your client
+is older than 15 (no `\getenv`), write the statement to a file with `printf` and single-quote-escape it, then
+`psql -f` that file — never `-c`.
 
 **4.5 Cold-cluster only — ownership and grants.** The dump was taken with `--no-owner` on restore, so every object is
 owned by the restoring role. That is correct when that role is `noname`; it is wrong if you restored as `postgres`,

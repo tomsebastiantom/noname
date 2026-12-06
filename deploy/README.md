@@ -1,4 +1,4 @@
-﻿# `deploy/` — the production contract
+# `deploy/` — the production contract
 
 The manifests are the source of truth for production; `docker-compose.yml` is the developer and OSS path
 ([RFC-DEPLOYMENT-TOPOLOGY](../docs/2026-10-24/RFC-DEPLOYMENT-TOPOLOGY.md) §2). Read this file to answer: *what runs,
@@ -151,7 +151,7 @@ evidence). Wiring an alert is part of the observability work, not of this contra
 ```bash
 node scripts/check-deploy.mjs               # exit 1 on any violation, prints rule: file: message
 node scripts/check-deploy.mjs --report      # print the derived edges + counts
-node --test scripts/check-deploy.test.mjs   # 46 cases; the main rules are each shown failing
+node --test scripts/check-deploy.test.mjs   # 50 cases; the main rules are each shown failing
 ```
 
 The validator parses the manifests with a strict YAML-subset reader (it refuses constructs it does not implement
@@ -162,7 +162,10 @@ rather than guessing), derives the topology, and fails on: a missing/empty `podS
 one that would block every drain; a container without requests/limits; a missing or dishonest probe; a
 missing/undocumented backup; a prune that scrapes `aws s3 ls` or has no self-check; an nginx `proxy_pass` to a Service
 that does not exist; a Postgres connection budget that does not add up; `s3` without its PVC, its digest or its
-security context; a production overlay that lost the R2 pin; and a manifest that no kustomization applies.
+security context; a production overlay that lost the R2 pin; a restore runbook whose role-password step uses
+`psql -c` with a psql variable (it cannot interpolate — the step that only runs when everything is already broken);
+a UTF-8 BOM on any manifest or script (`node --check` rejects one before `#!`, and a YAML comment after one stops
+being a comment); and a manifest that no kustomization applies.
 
 The test cases that are *not* shown failing are the ones whose failure mode is a cluster behaviour (whether a CNI
 enforces, whether a drain proceeds); those are in §7 instead of pretending to be unit-tested.

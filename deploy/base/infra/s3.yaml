@@ -140,7 +140,9 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: aws-cli
-          image: docker.io/amazon/aws-cli:latest
+          # Pinned like the backup/mirror Jobs: a bucket-creation step that changes version without a commit is a
+          # surprise on the next apply, and latest is not a version.
+          image: docker.io/amazon/aws-cli:2.15.0
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:

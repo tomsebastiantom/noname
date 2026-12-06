@@ -1,4 +1,10 @@
-# Client — static bundle on nginx, with /api proxied to the edge worker (same rule as the dev server).
+# Client — the static SPA bundle on nginx, and nothing else.
+#
+# There is no `/api` proxy here, deliberately: the edge Worker owns that path (browser → edge → ingress → api), and a
+# hard-coded upstream in this image is what crash-looped the container once (nginx resolves upstream names at config
+# load, so a Service that does not exist is an exit, not a fallback). See deploy/client/nginx.conf and the
+# `nginx-upstream` rule in scripts/check-deploy.mjs. Locally the rspack dev server does the proxying; in-cluster the
+# ingress does, which is where routing and TLS belong.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

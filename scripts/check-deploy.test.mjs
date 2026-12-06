@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Tests for scripts/check-deploy.mjs (E4 deploy topology).
  *
@@ -78,7 +78,7 @@ test("the committed tree is valid", () => {
   const result = validate(TREE);
   assert.deepEqual(result.errors, [], textOf(result));
   assert.ok(result.stats.networkPolicies >= 20, "the policy tree is present");
-  assert.equal(result.stats.requiredEdges, 50);
+  assert.equal(result.stats.requiredEdges, 54);
   assert.ok(result.edges.includes("api -> postgres:5432"));
   assert.ok(result.edges.includes("ingress-controller -> client:80"));
 });
@@ -691,6 +691,59 @@ test("fails when a ClickHouse backup CronJob does not back anything up", () => {
     );
   });
   mustFail(result, "clickhouse-backup-method");
+});
+
+// ── round 3: the password step, browser internet, file hygiene ──────────────────────────────────────────────
+
+test("fails when the browser's internet egress disappears (it renders tenant pages)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("  egress:");
+    assert.ok(start > 0, "the browser must have an egress section to remove");
+    files.set(file, content.slice(0, start));
+  });
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /browser -> internet:443 is not granted/);
+  assert.match(textOf(result), /browser -> internet:80 is not granted/);
+});
+
+test("fails when the role-password step uses psql -c with a variable (it cannot interpolate)", () => {
+  // The mechanism, not the token: `psql -c` sends its argument verbatim, so `:'pw'` reaches the server as text.
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    files.set(
+      file,
+      content.replace(
+        "psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'",
+        'psql -d postgres -v pw="$PG_PW" -c "ALTER ROLE noname WITH PASSWORD \':\'pw\'"',
+      ),
+    );
+  });
+  mustFail(result, "restore-password-interpolation");
+  assert.match(textOf(result), /psql never interpolates variables in -c/);
+});
+
+test("fails when the role-password step has no stdin form (secret in argv or no interpolation)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    const next = content.replace(/\\getenv pw PG_PW/, "-- no client-side interpolation");
+    assert.notEqual(next, content, "the \\getenv line must exist for this test to mean anything");
+    files.set(file, next);
+  });
+  mustFail(result, "restore-password-stdin");
+  assert.match(textOf(result), /without a stdin form/);
+});
+
+test("fails on a UTF-8 BOM (node --check rejects it and YAML stops treating `#` as a comment)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/00-default-deny.yaml";
+    files.set(file, `\uFEFF${files.get(file)}`);
+  });
+  mustFail(result, "utf8-bom");
+  assert.match(textOf(result), /starts with a UTF-8 BOM/);
 });
 
 // ── parser behaviour the rules depend on ────────────────────────────────────────────────────────────────────

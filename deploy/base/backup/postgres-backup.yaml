@@ -1,4 +1,4 @@
-﻿# Postgres backup — the platform's only source of truth gets a nightly logical dump into object storage.
+# Postgres backup — the platform's only source of truth gets a nightly logical dump into object storage.
 #
 # Why a logical dump (pg_dump) and not a volume snapshot: the storage class is an environment concern (base must
 # not pin a provisioner, so the PVC has no class), and `VolumeSnapshot` support is exactly the kind of thing a

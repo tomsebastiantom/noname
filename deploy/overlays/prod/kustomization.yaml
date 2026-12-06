@@ -101,11 +101,15 @@ patches:
                       - name: BACKUP_BUCKET
                         value: noname-backups
 
-  # ── 3. the in-cluster store, restricted-clean ─────────────────────────────────────────────────────────
+  # ── 3. the in-cluster store: drop the root chown ──────────────────────────────────────────────────────
   # On a managed class (EBS/EFS/Azure Disk/…) the kubelet applies `fsGroup` to the volume, so the volume arrives
-  # writable by uid 1000 and the root `chown` init container base carries for local-path is unnecessary — and
-  # `restricted` Pod Security Admission forbids it. Removing it is what makes this namespace eligible for
-  # `pod-security.kubernetes.io/enforce: restricted`.
+  # writable by uid 1000 and the root `chown` init container base carries for local-path is unnecessary.
+  #
+  # Narrow claim: this removes the **one** blocker that `restricted` PSA would otherwise reject in this Deployment
+  # (a container with `runAsUser: 0`). It does not by itself make the object `restricted`-compliant — the other
+  # fields (`readOnlyRootFilesystem`, `runAsNonRoot` on every container, a full seccomp profile on the pod, dropped
+  # capabilities on every container) are not modelled in base and would be a per-workload hardening change, not a
+  # one-line patch. Base sets what is portable across provisioners; this overlay sets what the environment can rely on.
   #
   # If the environment uses R2 for assets (the expected shape), delete `Deployment/s3`, `Service/s3`,
   # `PersistentVolumeClaim/s3-data`, `Job/s3-init` and the `noname-assets*` mirror sources as well — the backup and

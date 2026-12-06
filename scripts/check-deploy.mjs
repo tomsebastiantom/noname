@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Deploy-manifest validation (E4: deploy topology). No dependencies, no network, no cluster.
  *
@@ -464,7 +464,11 @@ export const REQUIRED_EDGES = [
   // Treating "internet" as a first-class edge means removing one of these rules is a failing gate, not a silent
   // outage discovered when the first email fails to send.
   ["api", "internet", 443],
+  ["api", "internet", 80],
   ["worker", "internet", 443],
+  ["worker", "internet", 80],
+  ["browser", "internet", 443],
+  ["browser", "internet", 80],
   ["nango", "internet", 443],
   ["job:postgres-backup", "internet", 443],
   ["job:s3-mirror", "internet", 443],
@@ -647,6 +651,32 @@ function ipBlockAdmitsPrivate(peer) {
 }
 
 /**
+ * Fenced code blocks, paired line by line.
+ *
+ * A character-level /```([\s\S]*?)```/ scan mis-pairs as soon as a document quotes a short inline span such as
+ * "``:'pw'``" in prose: the two-backtick run is consumed as a fence and every later block is offset, so a rule that
+ * reads commands silently inspects prose instead. CommonMark's rule is simpler and exact: a fenced block opens and
+ * closes on a line that is nothing but three or more backticks (plus an info string on the opening line).
+ */
+function fencedBlocks(text) {
+  const blocks = [];
+  let open = null;
+  for (const line of String(text).split(/\r?\n/)) {
+    const fence = line.match(/^\s{0,3}(`{3,})[A-Za-z0-9_-]*\s*$/);
+    if (fence) {
+      if (open === null) open = [];
+      else {
+        blocks.push(open.join("\n"));
+        open = null;
+      }
+      continue;
+    }
+    if (open !== null) open.push(line);
+  }
+  return blocks;
+}
+
+/**
  * Does `rule` admit `target` as a peer, regardless of ports? Used by the forbidden-edge check: "the browser must not
  * reach Postgres on any port" is a property of the peer, not of one port number.
  */
@@ -706,6 +736,20 @@ export function validate(files) {
   const byKind = (kind, scope = docs) => scope.filter((doc) => doc.kind === kind);
   const find = (kind, name, scope = base) =>
     scope.find((doc) => doc.kind === kind && doc.name === name);
+
+  // ── file hygiene ───────────────────────────────────────────────────────────────────────────────────────────
+  // A UTF-8 BOM is invisible in every diff and editor, and it breaks the two things that read these files outside a
+  // browser: `node --check` rejects a BOM before `#!` ("Invalid or unexpected token"), and a YAML comment stops being
+  // a comment because `#` is no longer the first character — the line quietly becomes a mapping key with a long name.
+  // Both happened in this lane, which is why it is a rule and not a convention.
+  for (const [file, content] of files) {
+    if (content.startsWith("\uFEFF")) {
+      err(
+        "utf8-bom",
+        `${file} starts with a UTF-8 BOM — strip it (node --check rejects a BOM before #!, and a YAML comment after a BOM is parsed as a mapping key)`,
+      );
+    }
+  }
 
   // ── namespace hygiene and duplicate objects ────────────────────────────────────────────────────────────────
   for (const doc of base) {
@@ -1626,6 +1670,28 @@ export function validate(files) {
             `deploy/base/backup/RESTORE.md does not cover ${why} (no "${required}")`,
           );
         }
+      }
+      // The step that only runs when everything is already broken must be mechanically right, not merely present.
+      // `psql -c` sends its argument to the server verbatim: psql variables (`:'pw'`) are client-side and are never
+      // interpolated, so that form fails with a syntax error — in the one place where a retry costs an outage.
+      // Only fenced code blocks are commands; the prose deliberately quotes the broken form to explain it.
+      const restoreCommands = fencedBlocks(restore).join("\n");
+      if (/psql[^\n]*-c[^\n]*:'/.test(restoreCommands)) {
+        err(
+          "restore-password-interpolation",
+          "deploy/base/backup/RESTORE.md resets the password with `psql -c` and a psql variable (`:'pw'`) — psql never interpolates variables in -c, so the step fails; feed the statement on stdin (`psql … <<'SQL'` with `\\getenv` and `:var`) and keep the secret out of argv",
+        );
+      }
+      // Comments inside a fence mention `\getenv` to explain it; only executed lines count.
+      const restoreCode = restoreCommands
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("#"))
+        .join("\n");
+      if (restoreCode.includes("ALTER ROLE") && !/\\getenv|-f -/.test(restoreCode)) {
+        err(
+          "restore-password-stdin",
+          "deploy/base/backup/RESTORE.md resets a role password without a stdin form (`psql … <<'SQL'` using `\\getenv`, or `-f -`) — `-c` cannot interpolate, and `-v pw=…` puts the secret in argv",
+        );
       }
     }
   }
