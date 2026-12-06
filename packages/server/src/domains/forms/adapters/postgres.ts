@@ -28,6 +28,30 @@ const MAX_LIMIT = 200;
 /** Soft-deleted rows are kept this long before the sweep removes them, so a mistaken delete is recoverable. */
 const DELETED_GRACE_MS = 30 * 86_400_000;
 
+/**
+ * `min(timestamp)` arrives from postgres-js as a string when the aggregate loses the type OID, so date
+ * arithmetic must coerce first — the fake storage always returns `Date`, which is why only the live DB
+ * exposed this (`value.getTime is not a function` on the submissions list).
+ */
+function asDate(value: Date | string | null | undefined): Date | null {
+  if (value === null || value === undefined) return null;
+  return value instanceof Date ? value : new Date(value);
+}
+
+/** The single instant the retention sweep will act on, or null when nothing is scheduled. */
+export function earliestPurgeInstant(
+  nextRetention: Date | string | null | undefined,
+  nextDeleted: Date | string | null | undefined,
+  graceMs: number,
+): Date | null {
+  const retention = asDate(nextRetention);
+  const deleted = asDate(nextDeleted);
+  const tombstone = deleted ? new Date(deleted.getTime() + graceMs) : null;
+  const candidates = [retention, tombstone].filter((value): value is Date => value !== null);
+  if (candidates.length === 0) return null;
+  return new Date(Math.min(...candidates.map((value) => value.getTime())));
+}
+
 function toPayment(row: Row): SubmissionPayment | null {
   if (
     row.paymentState === null &&
@@ -416,22 +440,16 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
         })
         .from(formSubmissions)
         .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.formId, formId)));
-      // The tombstone grace is the storage rule `purgeExpired`/`listExpired` apply; computing the same instant here
-      // is how the panel's "next purge" agrees with the sweep that will actually run.
-      const tombstonePurge = row?.nextDeleted
-        ? new Date(row.nextDeleted.getTime() + DELETED_GRACE_MS)
-        : null;
-      const candidates = [row?.nextRetention ?? null, tombstonePurge].filter(
-        (value): value is Date => value !== null,
+      const nextPurgeAt = earliestPurgeInstant(
+        row?.nextRetention,
+        row?.nextDeleted,
+        DELETED_GRACE_MS,
       );
       return {
         rows: row?.rows ?? 0,
         archived: row?.archived ?? 0,
-        oldestAt: row?.oldestAt ?? null,
-        nextPurgeAt:
-          candidates.length === 0
-            ? null
-            : new Date(Math.min(...candidates.map((value) => value.getTime()))),
+        oldestAt: asDate(row?.oldestAt),
+        nextPurgeAt,
       };
     },
 
