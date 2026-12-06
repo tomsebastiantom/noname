@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-6-building (B3/B4 residual lanes)
-**Branch / SHA:** `main` @ `b943fae9`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 38
-**Updated:** 2026-12-05T18:05:00-05:00
+**State:** wave-6-merging (L16 merged; L17 reviewing)
+**Branch / SHA:** `main` @ `3a9abe5e`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
+**Coordinator:** generation 1, round 39
+**Updated:** 2026-12-05T19:10:00-05:00
 
 ## Done
 
@@ -46,6 +46,7 @@
 
 ## In flight
 
+- **L16 merged** (`5fcca34d` + Handoff A `3a9abe5e`, tag `l16-merged`): the Forms-admin AI surface (prompt → diff → Apply via POST/PUT), mock labelled with no Apply, 9 seeds as the 503 fallback, concurrent-save guard, catalogue ratchet closing D-011. **Handoff A landed:** `baseHash` on `PUT /api/forms/:id` (409 `FORM_PATCH_STALE`, digest in the kernel), which the AI apply now sends. **B4 BUILT** (live provider walk owed); D-014 (ordinary saves still last-write-wins) remains open and is recorded.
 - **L16 returned** (`c3872c05`, 65 tests): the AI authoring view inside FormsAdmin — prompt + context, proposal
   diff, Apply (definition via `POST /api/forms`, patch via `PUT`), canonical digest parity with the server's
   `formPatchBaseHash`, stale hidden/re-checked, mock banner with no Apply, 503 degrades to 3 templates, named codes
