@@ -12,7 +12,7 @@ result, and the date. A failed walk reopens the row as a fix task, not a new pos
 |---|---|---|---|---|
 | W1 | D6 / L15 | two editor tabs: reorder in A appears in B; cross-column move appears once, no duplicate, no console error | client + API + edge | **owed** |
 | W2 | B3 (L17) | search an answer word filters; date range; bulk spam/archive/delete with paid refused; retention save → publish → new submission stamped; archived form shows the closed page (not 404); `/embed.js` injected on a host page and success redirect reaches the host | client + API + edge | **partial (2026-12-07 browser)** — list renders 12 rows with counts `submitted 10 / spam 2`; search `browser` **filters 12 → 9** (request `q=browser`, answers-not-keys); bulk bar appears on 2 selected rows (Mark spam, Archive, Tag selection); Export CSV 200; Share panel shows canonical/embed/popup URLs, iframe snippet **with its redirect listener**, popup snippet and a QR SVG data-URL; retention panel fields present, Save disabled while unchanged. **Owed:** date-range request, bulk mutation from the UI (API path already proven), archived closed page, iframe on a host page / production `_embed.js`. API-side evidence from earlier: bulk archive `{changed:1, audited:1}`, counts 13→12, spam 3→2, retention fields, list 200 with ISO dates |
-| W3 | B4 (L16) | describe → sample (mock) with no Apply → template apply opens the editor → publish → submit; injection 422; stale digest refuses | client + API (provider optional; mock path is enough for the surface) | injection + 503 degrade + stale **proven via API**; UI apply **owed** |
+| W3 | B4 (L16) | describe → sample (mock) with no Apply → template apply opens the editor → publish → submit; injection 422; stale digest refuses | client + API (provider optional; mock path is enough for the surface) | **partial (2026-12-07 browser)** — Describe it opens with "nothing is published, the normal editor takes over", **9 starter templates** each with an identifying field + consent, and **Use this template creates a draft and opens the editor** (fields, Save draft, Publish, Logic, Regenerate). The configured provider is unreachable, so the **503 → templates degrade** is what rendered. **Owed:** mock-sample banner with no Apply, stale-digest refusal, publish/submit of an applied draft. API-side injection 422 / 503 / stale 409 already proven |
 | W4 | D3 comments | create a section comment → republish (carry-forward) → delete the section (orphan) → resolve | client + API + DB | **owed** |
 | W5 | D4 trace / promote | promote → stale approval → acknowledge → attributed promotion; closed/truncated always 409 | client + API + evidence | **owed** |
 | W6 | E2 differential | platform two-release differential: changed gates only, four shapes, fail-closed promotion | platform releases + API | **owed** |
@@ -22,9 +22,8 @@ result, and the date. A failed walk reopens the row as a fix task, not a new pos
 | W10 | D2 share | create share → open reviewer page → approve → stale → revoke | API + edge | **owed** |
 | W11 | D5 S4/S5 | run `preview-staging-checks.mjs` against the live stack; observe the S5 trigger | stack | **owed** |
 | W12 | L9 domain purge | host-level purge observed uncached (W8 overlap) | edge | **owed** |
-
-| W13 | I1 replay playback | restart s3, then play a session recorded before the restart (200 + playable); an empty and a missing chunk each show a stated reason, never a blank card; recorder produces ≥3 full-snapshot chunks over 90 s | client + API + s3 + ClickHouse | **owed** |
-| W14 | I2 usability + I3 budget | one visitor row expands to its sessions, name/email shown from Zitadel, date filter + missing badge, timeline order; raise the replay budget and see it honoured, then expiry removes rows and blobs | client + API + ClickHouse + ZITADEL | **owed** |
+| W13 | I1 replay playback | restart s3, then play a session recorded before the restart (200 + playable); an empty and a missing chunk each show a stated reason, never a blank card; recorder produces ≥3 full-snapshot chunks over 90 s | client + API + s3 + ClickHouse | **owed** (needs a ≥70 s recording; s3 PVC lives in deploy) |
+| W14 | I2 usability + I3 budget | one visitor row expands to its sessions, name/email shown from ZITADEL, date filter + missing badge, timeline order; raise the replay budget and see it honoured, then expiry removes rows and blobs | client + API + ClickHouse + ZITADEL | **blocked by a client defect (2026-12-07):** `/admin/settings/replay` stays on "Loading replay sessions…" although `/api/analytics/replay/sessions` answers **200 three times**; the shell, filters, detail panel and retention copy render, but no rows appear. Candidate causes: the response parse/contract (visitors shape) throwing and the loading flag not being cleared, or the action's error path not updating state. See Observation 4 |
 
 Already closed: MCP allowed `tools/call` (200 with a bearer), MCP denial (401 `-32001`), distribution
 API/QR/CSP, AI injection/503 degrade.
@@ -40,6 +39,11 @@ API/QR/CSP, AI injection/503 degrade.
    itself is a normal submit handler.
 3. The browser session was redirected to `/login?redirect=/admin/pages` mid-pass (token no longer in sessionStorage),
    so the remaining W2 UI steps (date range, archived page, iframe host) are still owed.
+4. **Replay admin never leaves "Loading replay sessions…"** while `/api/analytics/replay/sessions` answers **200 three
+   times**; the page shell, filters, detail panel and retention copy render, but no rows or error appear. This is the
+   one likely product defect from the pass — candidates: the response fails the client contract parse and the action
+   does not clear `loading`/surface the error, or the new `visitors` shape is not what the client reads. Needs a code
+   look at `core/actions/replay.ts` + `data/session-replay.ts`; W14 is blocked on it.
 
 ## Order
 
