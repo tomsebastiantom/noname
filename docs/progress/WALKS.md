@@ -11,7 +11,7 @@ result, and the date. A failed walk reopens the row as a fix task, not a new pos
 | # | Row | What the walk proves | Environment need | Status / evidence |
 |---|---|---|---|---|
 | W1 | D6 / L15 | two editor tabs: reorder in A appears in B; cross-column move appears once, no duplicate, no console error | client + API + edge | **owed** |
-| W2 | B3 (L17) | search an answer word filters; date range; bulk spam/archive/delete with paid refused; retention save → publish → new submission stamped; archived form shows the closed page (not 404); `/embed.js` injected on a host page and success redirect reaches the host | client + API + edge | **partial** — list 200 with counts+retention (13 rows), search "browser" → 5, "email" (key) → 0, **bulk archive 200 `{changed:1, audited:1}`, counts 13→12 and spam 3→2, archived 1**, retention fields present, client-dev `/embed.js` 200; **owed:** date-range request, closed page/410, production `/embed.js` (local R2 lacks `_assets/embed.js`) |
+| W2 | B3 (L17) | search an answer word filters; date range; bulk spam/archive/delete with paid refused; retention save → publish → new submission stamped; archived form shows the closed page (not 404); `/embed.js` injected on a host page and success redirect reaches the host | client + API + edge | **partial (2026-12-07 browser)** — list renders 12 rows with counts `submitted 10 / spam 2`; search `browser` **filters 12 → 9** (request `q=browser`, answers-not-keys); bulk bar appears on 2 selected rows (Mark spam, Archive, Tag selection); Export CSV 200; Share panel shows canonical/embed/popup URLs, iframe snippet **with its redirect listener**, popup snippet and a QR SVG data-URL; retention panel fields present, Save disabled while unchanged. **Owed:** date-range request, bulk mutation from the UI (API path already proven), archived closed page, iframe on a host page / production `_embed.js`. API-side evidence from earlier: bulk archive `{changed:1, audited:1}`, counts 13→12, spam 3→2, retention fields, list 200 with ISO dates |
 | W3 | B4 (L16) | describe → sample (mock) with no Apply → template apply opens the editor → publish → submit; injection 422; stale digest refuses | client + API (provider optional; mock path is enough for the surface) | injection + 503 degrade + stale **proven via API**; UI apply **owed** |
 | W4 | D3 comments | create a section comment → republish (carry-forward) → delete the section (orphan) → resolve | client + API + DB | **owed** |
 | W5 | D4 trace / promote | promote → stale approval → acknowledge → attributed promotion; closed/truncated always 409 | client + API + evidence | **owed** |
@@ -28,6 +28,18 @@ result, and the date. A failed walk reopens the row as a fix task, not a new pos
 
 Already closed: MCP allowed `tools/call` (200 with a bearer), MCP denial (401 `-32001`), distribution
 API/QR/CSP, AI injection/503 degrade.
+
+## Observations from the 2026-12-07 browser pass (not confirmed defects)
+
+1. **UI login form did not submit in this browser session** — clicking Sign in cleared the fields and made **no**
+   `/api/auth` request, while the same API returns 200 and the `verify-ui` gate signs in with Playwright. Likely an
+   interaction/session artifact of the automation path, not a product defect; re-check with a human click before
+   filing.
+2. **The search form's first Apply click issued no request**; the same button fired a correct `q=browser` request when
+   clicked through the form element afterwards. Worth one look if it reproduces with a plain click — the filter code
+   itself is a normal submit handler.
+3. The browser session was redirected to `/login?redirect=/admin/pages` mid-pass (token no longer in sessionStorage),
+   so the remaining W2 UI steps (date range, archived page, iframe host) are still owed.
 
 ## Order
 
