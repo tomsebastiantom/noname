@@ -1,0 +1,236 @@
+import { fingerprintOf } from "./canonical";
+import type {
+  MachineInstancePinnedCounts,
+  MachineRetirementBlastRadius,
+  MachineRetirementBlastRadiusPort,
+  WorkflowDefinitionRow,
+} from "./ports";
+import type { GuardTranslation } from "./translate";
+import { type BackfillSource, planMachineBackfill } from "./translate-backfill";
+
+/**
+ * The **machine-version → workflow-version map**, derived rather than persisted (RFC-WORKFLOW-006 §7 step 2 / §12.5; round
+ * 2, P1-4).
+ *
+ * The dry run's plan already answers "which workflow document serves `cart` v1, event `PAYMENT_SUCCEEDED`", but a plan is a
+ * document an operator reads, not a lookup the cutover can call per transition. So this module turns the same computation
+ * into the two things the cutover actually needs:
+ *
+ * 1. **the map**: `machine + machineVersion + event → {documentName, workflowVersion, definitionId | null}`, indexed in
+ *    both directions ({@link indexMachineVersionMap});
+ * 2. **the retirement blast radius** ({@link createMachineRetirementBlastRadius}): for a workflow version, the machine
+ *    versions it serves and how many live instances are pinned to each — the forward-looking cost of retiring it *after*
+ *    the cutover, when an instance's transitions run through that document (P1-3).
+ *
+ * **Why this is derived, not a stored row.** A mapping table (or a label on the definition) is a second source of truth
+ * beside the documents and needs a migration; the documents are `strictObject`s, so the machine version cannot be a field.
+ * Deriving it from the two facts that already exist — `machine_definition_versions` and `workflow_definitions` — means the
+ * cutover can rebuild it deterministically at boot, and a re-run converges (the plan's `reuse`/`publish` actions).
+ *
+ * **What survives the deletion (P1-4).** `machine_definition_versions` and its reader
+ * (`createMachineDefinitionVersionReader`) are inputs of the map, so they **survive RFC-006 §7 step 6** even though the
+ * XState path does not: the reader is *not* part of the transition computer. The deletion order in the RFC says so
+ * explicitly, and the map is the reason.
+ *
+ * **What the map yields.** `documentName` + `workflowVersion`, not a `definitionId`: the plan decides versions, and the id is
+ * whatever row currently holds `(name, version)`. This module fills `definitionId` in when that row exists, and leaves it
+ * `null` when the document has not been authored/published yet — so a caller that needs an id (an engine-started run is
+ * pinned by id) resolves it from the map and refuses when it is `null`, rather than passing a name the service would
+ * re-resolve (which is the bug this seam exists to prevent).
+ */
+
+/** One source construct's resolution: a machine version + event, and the workflow document that serves it. */
+export interface MachineVersionMapping {
+  /** `<machine>/v<machineVersion>/<event>` — the plan's stable identity. */
+  identity: string;
+  machine: string;
+  machineVersion: number;
+  event: string;
+  documentName: string;
+  /** The workflow version this identity resolves to (stored, or the one the plan would author). */
+  workflowVersion: number;
+  /** `workflow_definitions.id` for that (name, version), or `null` while it has not been authored/published. */
+  definitionId: string | null;
+  /** What the plan would do — `reuse` once the cutover is complete. */
+  action: "create" | "new-version" | "publish" | "reuse";
+}
+
+export interface MachineVersionMapDeps {
+  /** Every definition version of the tenant: `createMachineDefinitionVersionReader` satisfies it. */
+  sources: {
+    listDefinitionVersions(
+      orgId: string,
+    ): Promise<{ rows: readonly BackfillSource[]; truncated: boolean }>;
+  };
+  /** The workflow definitions that already exist: `createWorkflowPostgresStore` satisfies it. */
+  workflowDefinitions: {
+    listDefinitions(orgId: string): Promise<readonly WorkflowDefinitionRow[]>;
+  };
+  guards?: readonly GuardTranslation[];
+}
+
+export interface MachineVersionMapResult {
+  entries: MachineVersionMapping[];
+  /** True when the version read hit its bound: the map then covers part of the estate, and a caller must say so. */
+  truncated: boolean;
+  /** Definitions the target model cannot express; they have no entries and a cutover cannot be planned around them. */
+  refused: number;
+}
+
+/** Build one tenant's map. Deterministic: same rows, same entries. */
+export async function buildMachineVersionMap(
+  orgId: string,
+  deps: MachineVersionMapDeps,
+): Promise<MachineVersionMapResult> {
+  const { rows, truncated } = await deps.sources.listDefinitionVersions(orgId);
+  const definitions = await deps.workflowDefinitions.listDefinitions(orgId);
+
+  const plan = planMachineBackfill(
+    rows,
+    definitions.map((definition) => ({
+      orgId: definition.orgId,
+      name: definition.name,
+      version: definition.version,
+      fingerprint: fingerprintOf(definition.document),
+      published: definition.status === "published",
+    })),
+    deps.guards ? { guards: deps.guards } : {},
+  );
+
+  // The id for (name, version), when that row exists. The plan says which version the identity resolves to; the store
+  // says whether it is there yet.
+  const idByVersion = new Map<string, string>();
+  for (const definition of definitions) {
+    idByVersion.set(`${definition.name}\u0000${definition.version}`, definition.id);
+  }
+
+  return {
+    entries: plan.documents.map((document) => ({
+      identity: document.identity,
+      machine: document.machine,
+      machineVersion: document.machineVersion,
+      event: document.event,
+      documentName: document.documentName,
+      workflowVersion: document.version,
+      definitionId: idByVersion.get(`${document.documentName}\u0000${document.version}`) ?? null,
+      action: document.action,
+    })),
+    truncated,
+    refused: plan.refused.length,
+  };
+}
+
+/** The map, indexed for the two questions a caller asks: "what serves this machine version?" and "what does retiring this serve?" */
+export interface MachineVersionMap {
+  entries: readonly MachineVersionMapping[];
+  /** Every event of one machine version. Empty when the version is not planned (refused, or not read). */
+  forMachineVersion(machine: string, version: number): MachineVersionMapping[];
+  /** The machine identities a workflow version serves. Empty when the document is not a translated machine. */
+  forWorkflowVersion(documentName: string, version: number): MachineVersionMapping[];
+}
+
+export function indexMachineVersionMap(
+  entries: readonly MachineVersionMapping[],
+): MachineVersionMap {
+  const byMachine = new Map<string, MachineVersionMapping[]>();
+  const byDocument = new Map<string, MachineVersionMapping[]>();
+  for (const entry of entries) {
+    const machineKey = `${entry.machine}\u0000${entry.machineVersion}`;
+    const documentKey = `${entry.documentName}\u0000${entry.workflowVersion}`;
+    byMachine.set(machineKey, [...(byMachine.get(machineKey) ?? []), entry]);
+    byDocument.set(documentKey, [...(byDocument.get(documentKey) ?? []), entry]);
+  }
+  return {
+    entries,
+    forMachineVersion(machine, version) {
+      return byMachine.get(`${machine}\u0000${version}`) ?? [];
+    },
+    forWorkflowVersion(documentName, version) {
+      return byDocument.get(`${documentName}\u0000${version}`) ?? [];
+    },
+  };
+}
+
+/**
+ * The retirement blast radius, as the service sees it (P1-3, RFC-005 §D3b).
+ *
+ * Under one-run-per-transition, archiving a version means every future transition of an instance pinned to the machine
+ * version that document serves is refused — and `publishedCallersOf` counts only *workflow* callers, so the operator saw
+ * nothing. This port answers the missing half: which machine versions a workflow version serves, and how many live
+ * instances are pinned to each.
+ *
+ * The count excludes instances sitting in a **final** state (the definition says which), so "live" means "will still try to
+ * transition". The number is a snapshot: an instance created after the read is not counted, exactly like `callers`.
+ *
+ * The port is a **function of the composition root** (it needs the machines tables), which is why the service takes it as an
+ * optional dependency: absent, the answer says `null` — "not measured" — rather than an empty list that would read as
+ * "nothing affected".
+ */
+export function createMachineRetirementBlastRadius(
+  deps: MachineVersionMapDeps & { instances: MachineInstancePinnedCounts },
+): MachineRetirementBlastRadiusPort {
+  /**
+   * One read per tenant per process: the map **and** the definitions' final states come from the same version rows, so a
+   * blast radius does not re-read a tenant's history once per entry.
+   */
+  const cache = new Map<string, Promise<BlastRadiusIndex>>();
+
+  function indexFor(orgId: string): Promise<BlastRadiusIndex> {
+    const cached = cache.get(orgId);
+    if (cached) return cached;
+    const built = buildIndex(orgId, deps);
+    cache.set(orgId, built);
+    // A failed build must not be cached: a transient read failure would otherwise disable the blast radius for the whole
+    // process lifetime, which is the "silently unaudited" failure this seam exists to avoid.
+    built.catch(() => cache.delete(orgId));
+    return built;
+  }
+
+  return {
+    async forWorkflowVersion(orgId, documentName, version) {
+      const index = await indexFor(orgId);
+      const entries = index.map.forWorkflowVersion(documentName, version);
+      return Promise.all(
+        entries.map(
+          async (entry): Promise<MachineRetirementBlastRadius> => ({
+            machine: entry.machine,
+            machineVersion: entry.machineVersion,
+            documentName: entry.documentName,
+            workflowVersion: entry.workflowVersion,
+            instances: await deps.instances.countPinnedTo(
+              orgId,
+              entry.machine,
+              entry.machineVersion,
+              index.terminalStates.get(`${entry.machine}\u0000${entry.machineVersion}`) ?? [],
+            ),
+          }),
+        ),
+      );
+    },
+  };
+}
+
+interface BlastRadiusIndex {
+  map: MachineVersionMap;
+  /** The definition's `final` states per `machine\0version` — an instance there will never transition again. */
+  terminalStates: Map<string, string[]>;
+}
+
+async function buildIndex(orgId: string, deps: MachineVersionMapDeps): Promise<BlastRadiusIndex> {
+  const rows = await deps.sources.listDefinitionVersions(orgId);
+  const built = await buildMachineVersionMap(orgId, {
+    ...deps,
+    // Reuse the rows already read: one version read per build, not one per entry.
+    sources: { listDefinitionVersions: async () => rows },
+  });
+  const terminalStates = new Map<string, string[]>();
+  for (const row of rows.rows) {
+    terminalStates.set(
+      `${row.name}\u0000${row.version}`,
+      Object.entries(row.definition.states)
+        .filter(([, state]) => state.final === true)
+        .map(([name]) => name),
+    );
+  }
+  return { map: indexMachineVersionMap(built.entries), terminalStates };
+}

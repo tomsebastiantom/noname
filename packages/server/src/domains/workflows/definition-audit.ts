@@ -34,6 +34,22 @@ export type WorkflowDefinitionAuditEvent = {
   version: number;
   /** The request, so the audit row joins the trace that made it. */
   requestId?: string;
+  /**
+   * A retirement's machine-instance blast radius (RFC-005 §D3b amendment, round 2 P1-3): the machine versions this document
+   * serves and how many live instances are pinned to each. Recorded here because the evidence chain is where the operator
+   * reads a blast radius, and because the HTTP retire projection is a wire contract this lane does not change.
+   *
+   * `null` = not measured (the machines port is not wired); absent = not a retirement / nothing to report.
+   */
+  machineInstances?:
+    | readonly {
+        machine: string;
+        machineVersion: number;
+        documentName: string;
+        workflowVersion: number;
+        instances: number;
+      }[]
+    | null;
 };
 
 export type WorkflowDefinitionAudit = (event: WorkflowDefinitionAuditEvent) => Promise<void> | void;
@@ -97,6 +113,11 @@ export function createEvidenceWorkflowDefinitionAudit(
         workflow: event.workflow,
         version: event.version,
         actorKind: event.actorKind,
+        // `null` and absent mean different things (not measured vs not applicable), so the key is written whenever the
+        // service answered the question at all.
+        ...(event.machineInstances !== undefined
+          ? { machineInstances: event.machineInstances ?? "not-measured" }
+          : {}),
       },
       ...(event.requestId ? { correlationId: event.requestId } : {}),
     });

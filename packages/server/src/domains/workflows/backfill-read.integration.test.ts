@@ -13,13 +13,16 @@
  *     pnpm vitest run packages/server/src/domains/workflows/backfill-read.integration.test.ts
  */
 import { randomUUID } from "node:crypto";
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import type { MachineDefinition } from "@noname/contracts";
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
-import { createMachineDefinitionVersionReader } from "../machines/adapters/postgres";
-import { machineDefinitionVersions } from "../machines/schema";
+import {
+  createMachineDefinitionVersionReader,
+  createMachineInstancePinnedCounter,
+} from "../machines/adapters/postgres";
+import { machineDefinitionVersions, machineInstances } from "../machines/schema";
 import { machineVersionMapping, planBackfillOverStores } from "./backfill-plan";
 import { createMemoryWorkflowStore } from "./memory-store";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
@@ -137,6 +140,7 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
       refusedEmpty: true,
       collisionsEmpty: true,
       parityGreen: true,
+      estateComplete: true,
       ok: true,
     });
     // The parity harness judged both versions, not just the head.
@@ -148,9 +152,9 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
 
     const mapping = machineVersionMapping(result.plan);
     expect(
-      mapping.filter((entry) => entry.machineVersion === 1).every(
-        (entry) => entry.action === "create" && entry.workflowVersion === 1,
-      ),
+      mapping
+        .filter((entry) => entry.machineVersion === 1)
+        .every((entry) => entry.action === "create" && entry.workflowVersion === 1),
     ).toBe(true);
     expect(
       mapping.filter((entry) => entry.machineVersion === 2 && entry.event !== "ARCHIVE_ORDER"),
@@ -176,5 +180,56 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
     expect(result.plan.refused[0]).toMatchObject({ machine: "has-actions", machineVersion: 1 });
     expect(result.gates.refusedEmpty).toBe(false);
     expect(result.gates.ok).toBe(false);
+  });
+
+  it("counts live instances pinned to a version, excluding the states that will never transition (P1-3)", async () => {
+    // The retirement blast radius depends on this count being "will still try to transition", not "rows exist": a
+    // completed order sitting in a final state must not inflate it.
+    const ORG_INSTANCES = `e2e-backfill-instances-${randomUUID()}`;
+    try {
+      await db.insert(machineInstances).values([
+        {
+          orgId: ORG_INSTANCES,
+          machineName: "cart",
+          currentState: "awaiting_payment",
+          context: {},
+          revision: 1,
+          definitionVersion: 1,
+        },
+        {
+          orgId: ORG_INSTANCES,
+          machineName: "cart",
+          currentState: "active",
+          context: {},
+          revision: 1,
+          definitionVersion: 1,
+        },
+        {
+          orgId: ORG_INSTANCES,
+          machineName: "cart",
+          currentState: "cancelled",
+          context: {},
+          revision: 2,
+          definitionVersion: 1,
+        },
+        // A different version must not be counted: the pin is the whole point.
+        {
+          orgId: ORG_INSTANCES,
+          machineName: "cart",
+          currentState: "active",
+          context: {},
+          revision: 1,
+          definitionVersion: 2,
+        },
+      ]);
+
+      const counter = createMachineInstancePinnedCounter(db);
+      await expect(counter.countPinnedTo(ORG_INSTANCES, "cart", 1, ["cancelled"])).resolves.toBe(2);
+      // With no terminal states excluded, the count is every row pinned to that version.
+      await expect(counter.countPinnedTo(ORG_INSTANCES, "cart", 1, [])).resolves.toBe(3);
+      await expect(counter.countPinnedTo(ORG_INSTANCES, "cart", 2, [])).resolves.toBe(1);
+    } finally {
+      await db.delete(machineInstances).where(eq(machineInstances.orgId, ORG_INSTANCES));
+    }
   });
 });

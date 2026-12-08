@@ -41,6 +41,18 @@ export const CART_PAYMENT_GUARD_NAME = "commerce.payment.matches-checkout";
  *   the shadow would wave through, and the RFC calls these "known false negatives".
  * - `stricter` — the declaration **refuses** where the predicate passes. Not a security hole, but a valid payment would
  *   be blocked by the document; the shadow reports it as a mismatch the declaration does not explain away.
+ *
+ * **Round 2 (P1-7) closed two holes rather than naming them**, because a class is only for what cannot be fixed in the
+ * declaration:
+ *
+ * - a **string amount** (`checkoutAmount: "1000"` with `params.amount: "1000"`) used to pass the declaration and be refused
+ *   by the predicate — an unnamed *false negative* in the dangerous direction, reachable because the engine merges
+ *   transition params into context without validating them. The amount clause is now type-checked (`$type(…) = "number"`),
+ *   so both sides refuse; the shapes are corpus cases (agreement), not a class;
+ * - a **non-string currency/amount** used to make the shipped expression *throw* (`$uppercase` of a non-string, then `and`
+ *   on a non-boolean) — which in the runner fails the run closed, a different operational signature from a refusal. The
+ *   expression is now total: it answers a boolean for every shape the engine can hand it, and `non-string-stored-currency`
+ *   is what remains (the predicate ignores a non-string stored currency, the declaration refuses it).
  */
 export const CART_GUARD_DIVERGENCE_CLASSES = {
   "malformed-checkout-snapshot": {
@@ -63,7 +75,11 @@ export const CART_GUARD_DIVERGENCE_CLASSES = {
     direction: "stricter",
     why: "`normalizeCurrency` trims and validates ISO-4217; `$uppercase` does neither, so a padded stored code refuses here",
   },
-} as const;
+  "non-string-stored-currency": {
+    direction: "stricter",
+    why: 'a stored currency that is not a string is ignored by the predicate (`typeof === "string"`) and refused by the declaration\'s type check — the expression no longer throws on it',
+  },
+} as const satisfies Record<string, { direction: "false-negative" | "stricter"; why: string }>;
 
 export type CartGuardDivergenceClass = keyof typeof CART_GUARD_DIVERGENCE_CLASSES;
 
@@ -92,9 +108,11 @@ export const CART_GUARD_EQUIVALENCE = {
     "($p := facts.guard_awaiting_payment;",
     " $c := input.context;",
     " $boolean(",
-    "   ($not($exists($c.checkoutAmount)) or $c.checkoutAmount = $p.amount) and",
+    "   ($not($exists($c.checkoutAmount)) or",
+    '     ($type($c.checkoutAmount) = "number" and $c.checkoutAmount = $p.amount)) and',
     "   ($not($exists($c.checkoutCurrency)) or",
-    "     $uppercase($c.checkoutCurrency) = $uppercase($p.currency))",
+    '     ($type($c.checkoutCurrency) = "string" and $type($p.currency) = "string" and',
+    "       $uppercase($c.checkoutCurrency) = $uppercase($p.currency)))",
     " ))",
   ].join(" "),
 } as const;
@@ -102,21 +120,26 @@ export const CART_GUARD_EQUIVALENCE = {
 /**
  * The verdict the declaration reaches, in TypeScript — the same rules `expr` states, for a caller with no JSONata.
  *
- * Kept deliberately literal (two `$exists` defaults and two `$uppercase` comparisons, in the expression's order) so that
- * reading it beside `expr` is a line-by-line comparison; `packages/server` proves the two agree by evaluating `expr` over
- * the corpus. Do not "improve" this to match the predicate — that would be the silent rewrite RFC-006 §D2 forbids.
+ * Kept deliberately literal (two `$exists` defaults, two `$type` checks, two `$uppercase` comparisons, in the expression's
+ * order) so that reading it beside `expr` is a line-by-line comparison; `packages/server` proves the two agree by
+ * evaluating `expr` over the corpus. Do not "improve" this to match the predicate — that would be the silent rewrite
+ * RFC-006 §D2 forbids.
+ *
+ * The type checks are part of the declaration, not a defensive extra (round 2, P1-7): without them a string amount was a
+ * false negative and a non-string currency made the expression throw.
  */
 export function declaredCartGuardVerdict(
   context: Record<string, unknown>,
   params: Record<string, unknown>,
 ): boolean {
   const amountAgrees =
-    context.checkoutAmount === undefined || context.checkoutAmount === params.amount;
+    context.checkoutAmount === undefined ||
+    (typeof context.checkoutAmount === "number" && context.checkoutAmount === params.amount);
   const currencyAgrees =
     context.checkoutCurrency === undefined ||
-    (typeof context.checkoutCurrency === "string" && typeof params.currency === "string"
-      ? context.checkoutCurrency.toUpperCase() === params.currency.toUpperCase()
-      : context.checkoutCurrency === params.currency);
+    (typeof context.checkoutCurrency === "string" &&
+      typeof params.currency === "string" &&
+      context.checkoutCurrency.toUpperCase() === params.currency.toUpperCase());
   return amountAgrees && currencyAgrees;
 }
 
@@ -248,6 +271,25 @@ export const CART_GUARD_CORPUS: readonly CartGuardCase[] = [
     params: { amount: 1000, currency: "ZZZ" },
     knownDivergence: "invalid-stored-currency",
   },
+  {
+    name: "stored currency is not a string: the predicate ignores it, the declaration refuses the transition",
+    context: { checkoutAmount: 1000, checkoutCurrency: 124 },
+    params: { amount: 1000, currency: "CAD" },
+    knownDivergence: "non-string-stored-currency",
+  },
+  {
+    // P1-7's closed hole, kept as a regression lock: a **string** amount used to pass the declaration and be refused by the
+    // predicate (an unnamed false negative — the dangerous direction). The type check makes both refuse; a change that
+    // drops `$type(…) = "number"` fails this case.
+    name: "amount arrives as a string on both sides: both refuse (the typed check closed the false negative)",
+    context: { checkoutAmount: "1000", checkoutCurrency: "CAD" },
+    params: { amount: "1000", currency: "CAD" },
+  },
+  {
+    name: "provider currency is not a string: both refuse",
+    context: { checkoutAmount: 1000, checkoutCurrency: "CAD" },
+    params: { amount: 1000, currency: 5 },
+  },
 ];
 
 /**
@@ -259,7 +301,11 @@ export const CART_GUARD_CORPUS: readonly CartGuardCase[] = [
  */
 export type CartGuardDivergence =
   | { kind: "agree"; verdict: boolean }
-  | { kind: "known-divergence"; class: CartGuardDivergenceClass; direction: "false-negative" | "stricter" }
+  | {
+      kind: "known-divergence";
+      class: CartGuardDivergenceClass;
+      direction: "false-negative" | "stricter";
+    }
   | { kind: "unexpected"; declared: boolean; predicate: boolean };
 
 export function classifyCartGuardCase(

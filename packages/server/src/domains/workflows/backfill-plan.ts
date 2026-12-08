@@ -1,17 +1,17 @@
 import type { MachineDefinition } from "@noname/contracts";
 import { fingerprintOf } from "./canonical";
 import type { WorkflowDefinitionRow } from "./ports";
+import type { GuardTranslation } from "./translate";
+import { translateMachineDefinition } from "./translate";
 import {
+  type BackfillAction,
   type BackfillPlan,
   type BackfillSource,
   type BackfillTarget,
-  type BackfillAction,
   formatBackfillPlan,
   planMachineBackfill,
 } from "./translate-backfill";
-import type { GuardTranslation } from "./translate";
 import { compareTranslation, formatParityReport, type ParityReport } from "./translate-parity";
-import { translateMachineDefinition } from "./translate";
 
 /**
  * RFC-WORKFLOW-006 §7 step 2 over a **real read**: the dry-run backfill plan and its gates.
@@ -75,13 +75,19 @@ export interface BackfillParityResult {
 /**
  * The gates RFC-006 §7 step 2 states, as values rather than a sentence an operator has to trust.
  *
- * `ok` is the conjunction: the cutover may proceed only when the plan refuses nothing, collides with nothing, and the
- * parity harness is green for every source version it did translate.
+ * `ok` is the conjunction: the cutover may proceed only when the plan refuses nothing, collides with nothing, the parity
+ * harness is green for every source version it did translate, **and the read covered the whole estate**.
+ *
+ * `estateComplete` is a gate and not a warning (round 2, P1-2): the version read is bounded, so a tenant with more versions
+ * than the bound produced a plan over *part* of its machines. A warning beside `GATES OK` is a green light over a partial
+ * estate — the exact failure mode the gates exist to prevent — so truncation fails `ok` and the exit code.
  */
 export interface BackfillGates {
   refusedEmpty: boolean;
   collisionsEmpty: boolean;
   parityGreen: boolean;
+  /** False when any tenant's version read hit its bound: the plan covers part of the estate, so it cannot gate a cutover. */
+  estateComplete: boolean;
   ok: boolean;
 }
 
@@ -89,14 +95,12 @@ export interface BackfillReadResult {
   plan: BackfillPlan;
   parity: BackfillParityResult[];
   gates: BackfillGates;
-  /** Per org: whether the version read hit its bound, so a truncated estate is visible instead of implied. */
+  /** Per org: whether the version read hit its bound. A gate (`estateComplete`), not a note. */
   truncatedOrgs: string[];
 }
 
 /** Map the workflow rows a store returns onto the plan's target shape: the fingerprint is how a re-run recognises content. */
-export function backfillTargets(
-  definitions: readonly WorkflowDefinitionRow[],
-): BackfillTarget[] {
+export function backfillTargets(definitions: readonly WorkflowDefinitionRow[]): BackfillTarget[] {
   return definitions.map((definition) => ({
     orgId: definition.orgId,
     name: definition.name,
@@ -136,9 +140,11 @@ export async function planBackfillOverStores(
     // `parityGreen` must not be vacuously true over the versions that did translate.
     parityGreen:
       parity.length === sources.length && parity.every((result) => result.translated && result.ok),
+    estateComplete: truncatedOrgs.length === 0,
     ok: false,
   };
-  gates.ok = gates.refusedEmpty && gates.collisionsEmpty && gates.parityGreen;
+  gates.ok =
+    gates.refusedEmpty && gates.collisionsEmpty && gates.parityGreen && gates.estateComplete;
 
   return { plan, parity, gates, truncatedOrgs };
 }
@@ -171,9 +177,7 @@ export async function parityForMachineVersion(
     translated: true,
     ok: report.ok,
     assertions: report.assertions,
-    differences: report.differences.map(
-      (difference) => `${difference.code}: ${difference.detail}`,
-    ),
+    differences: report.differences.map((difference) => `${difference.code}: ${difference.detail}`),
     report,
   };
 }
@@ -190,14 +194,21 @@ async function parityForSources(
 }
 
 /**
- * The mapping of record: one entry per planned source construct, keyed by the machine identity the plan uses
- * (`<machine>/v<machineVersion>/<event>`) and carrying the workflow document name, the version the plan would leave in
- * place, and the action that gets it there.
+ * The mapping of record: one entry per planned source construct, keyed by **tenant and** the machine identity the plan uses
+ * (`<machine>/v<machineVersion>/<event>`), carrying the workflow document name, the version the plan would leave in place,
+ * and the action that gets it there.
+ *
+ * `orgId` is part of the entry (round 2, P1-6): the CLI accepts several tenants, and two tenants' carts produce identical
+ * `identity` strings — without the org, the mapping is ambiguous exactly where L30 is told to resolve a `definitionId` from
+ * it. Rows are keyed by `(orgId, identity)`.
  *
  * This is what L30 reads to answer "which workflow version serves cart v1" — by re-running the plan rather than trusting a
- * stored copy (see the module comment for why no mapping row exists in this lane).
+ * stored copy (see the module comment for why no mapping row exists in this lane). It yields **name + version**, not a
+ * `definitionId`: resolving an id needs the definition rows (`machine-version-map.ts` does it, which is why that module
+ * exists).
  */
 export interface MachineVersionMappingEntry {
+  orgId: string;
   identity: string;
   machine: string;
   machineVersion: number;
@@ -209,6 +220,7 @@ export interface MachineVersionMappingEntry {
 
 export function machineVersionMapping(plan: BackfillPlan): MachineVersionMappingEntry[] {
   return plan.documents.map((document) => ({
+    orgId: document.orgId,
     identity: document.identity,
     machine: document.machine,
     machineVersion: document.machineVersion,
@@ -231,11 +243,13 @@ export function formatBackfillReadResult(result: BackfillReadResult): string {
     `Backfill dry run — gates: ${gates.ok ? "OK" : "NOT OK"} ` +
       `(refused ${gates.refusedEmpty ? "none" : "PRESENT"}, ` +
       `collisions ${gates.collisionsEmpty ? "none" : "PRESENT"}, ` +
-      `parity ${gates.parityGreen ? "green" : "RED"})`,
+      `parity ${gates.parityGreen ? "green" : "RED"}, ` +
+      `estate ${gates.estateComplete ? "complete" : "TRUNCATED"})`,
   ];
   if (result.truncatedOrgs.length > 0) {
+    // The gate is `estateComplete`; this line says which tenants made it fail and how to fix it.
     lines.push(
-      `WARNING: the definition-version read hit its bound for org(s) ${result.truncatedOrgs.join(", ")}; this plan covers only part of the estate.`,
+      `ESTATE INCOMPLETE: the definition-version read hit its bound for org(s) ${result.truncatedOrgs.join(", ")}; this plan covers part of the estate and cannot gate a cutover. Raise MACHINE_VERSION_READ_LIMIT (or run the plan per range) and re-run.`,
     );
   }
   lines.push("", formatBackfillPlan(result.plan), "", "Parity:", "");
@@ -249,12 +263,18 @@ export function formatBackfillReadResult(result: BackfillReadResult): string {
   }
   lines.push("", "Machine version → workflow version (the mapping of record):", "");
   for (const entry of machineVersionMapping(result.plan)) {
+    // The tenant is printed with the identity: two tenants' carts share an identity, never a row.
     lines.push(
-      `- ${entry.identity} → ${entry.documentName} v${entry.workflowVersion} (${entry.action})`,
+      `- [${entry.orgId}] ${entry.identity} → ${entry.documentName} v${entry.workflowVersion} (${entry.action})`,
     );
   }
   if (result.parity.some((row) => !row.ok && row.report)) {
-    lines.push("", "Parity reports:", "", formatParityReport(result.parity.flatMap((row) => (row.report ? [row.report] : []))));
+    lines.push(
+      "",
+      "Parity reports:",
+      "",
+      formatParityReport(result.parity.flatMap((row) => (row.report ? [row.report] : []))),
+    );
   }
   return lines.join("\n");
 }

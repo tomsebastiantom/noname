@@ -1,4 +1,10 @@
-import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  ContractError,
+  DomainError,
+  NotFoundError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
 import { MachineEvents } from "./events";
@@ -14,6 +20,7 @@ import type {
 import {
   registerGuard,
   type TransitionComputer,
+  transitionOccurrenceKey,
   xstateTransitionComputer,
 } from "./transition-computer";
 
@@ -34,6 +41,13 @@ import {
  *
  * What it does *not* do is compute a transition. That is `transition-computer.ts`, injected here as a port, so
  * the cutover swaps the computer (the workflow document) and keeps this file plus its tests.
+ *
+ * **What it does around the port (round 2).** It awaits the computer (the cutover's is async), passes it the instance
+ * identity and the derived `occurrenceKey` (P1-5), distinguishes the computer's three outcomes — a **rejection** is logged
+ * and published as `machine.transition.rejected`, a **failure** is logged and surfaced as a computation error but never
+ * published as a rejection, a transition is committed — and **contract-checks the shape** of the answer (`fromState` is the
+ * persisted state, `toState` is a state the definition declares) so a computer cannot commit a state nothing can leave.
+ * Parsing meaning out of a document (`machine-state:` and the rejection sentence) is the computer's job, never this file's.
  */
 export interface MachineEngineHooks {
   onTransitionComplete?: (ctx: {
@@ -135,7 +149,7 @@ export function createMachineEngine(
 
     async start(orgId, machineName, context) {
       const definition = await ensureDefinition(orgId, machineName);
-      const snapshot = computer.start(definition, context);
+      const snapshot = await computer.start({ orgId, machineName, definition, context });
       const instance = await storage.createInstance(
         orgId,
         machineName,
@@ -162,21 +176,36 @@ export function createMachineEngine(
         instance.machineName,
         instance.definitionVersion,
       );
-      const computed = computer.compute({
+      const expectedVersion = instance.revision ?? 1;
+      const computed = await computer.compute({
+        orgId,
+        instanceId: instance.id,
+        expectedRevision: expectedVersion,
         definition,
         currentState: instance.currentState,
         context: instance.context,
         event,
         params,
+        // P1-5: the occurrence the computer must claim before it runs any effect step.
+        occurrenceKey: transitionOccurrenceKey(instance.id, expectedVersion),
       });
       const fromState = computed.fromState;
 
-      if (!computed.changed) {
+      // The computer may be the XState engine or a document executor, so the orchestrator checks the **shape** of what it
+      // is handed — never the meaning. A computer that claims a different starting state, or a target the definition does
+      // not declare, is a contract violation (CON-03): committing it would write an instance state nothing can leave.
+      if (fromState !== instance.currentState) {
+        throw new ContractError("machine transition (fromState)", [
+          `computer reported fromState "${fromState}" but instance ${instance.id} is in "${instance.currentState}"`,
+        ]);
+      }
+
+      if (computed.status === "rejected") {
         const result: TransitionResult = {
           success: false,
           fromState,
           toState: fromState,
-          error: `Event ${event} was rejected in state ${fromState}`,
+          error: computed.reason,
         };
         await storage.logTransition(instanceId, event, result, params);
         eventBus.publish(MachineEvents.TRANSITION_REJECTED, {
@@ -189,8 +218,37 @@ export function createMachineEngine(
         throw new ValidationError("transition", result.error ?? "rejected");
       }
 
+      if (computed.status === "failed") {
+        // A failure is **not** a rejection: the event may well be legal, the computer just could not decide (a run failed,
+        // a step errored). So the attempt is recorded, nothing is published as `machine.transition.rejected` — a consumer
+        // must never read a computation failure as "this transition is not allowed" — and the caller gets a 500 they can
+        // retry, with the computer's own sentence.
+        await storage.logTransition(
+          instanceId,
+          event,
+          { success: false, fromState, toState: fromState, error: computed.error },
+          params,
+        );
+        throw new DomainError(
+          `Machine transition could not be computed for "${event}" on instance ${instanceId}: ${computed.error}`,
+          "TRANSITION_COMPUTATION_FAILED",
+          500,
+          {
+            instanceId,
+            event,
+            fromState,
+            occurrenceKey: transitionOccurrenceKey(instance.id, expectedVersion),
+          },
+        );
+      }
+
+      if (!(computed.toState in definition.states)) {
+        throw new ContractError("machine transition target", [
+          `computer moved "${event}" in "${fromState}" to "${computed.toState}", which "${definition.name}" does not declare`,
+        ]);
+      }
+
       const result: TransitionResult = { success: true, fromState, toState: computed.toState };
-      const expectedVersion = instance.revision ?? 1;
       const updated: MachineInstanceDTO = {
         ...instance,
         currentState: computed.toState,
@@ -199,13 +257,7 @@ export function createMachineEngine(
         updatedAt: new Date(),
       };
       const committedRevision = expectedVersion + 1;
-      const saved = await storage.commitTransition(
-        updated,
-        expectedVersion,
-        event,
-        result,
-        params,
-      );
+      const saved = await storage.commitTransition(updated, expectedVersion, event, result, params);
       // Not awaited: the request must not pay for a Redis round-trip (the fan-out is bounded and
       // already non-fatal). The marker is chained onto the publish instead of run unconditionally, so
       // a publish that *does* reject leaves the row unpublished for the relay to retry — marking on a

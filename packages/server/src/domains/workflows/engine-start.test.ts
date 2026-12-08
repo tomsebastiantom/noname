@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { createWorkflowExportHandler } from "./export-handler";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDefinitionRow, WorkflowRunnerPorts } from "./ports";
 import { createWorkflowService, ENGINE_ACTOR } from "./service";
@@ -50,7 +51,10 @@ function setup() {
 
 type Service = ReturnType<typeof setup>["service"];
 
-async function authorAndPublish(service: Service, document: unknown): Promise<WorkflowDefinitionRow> {
+async function authorAndPublish(
+  service: Service,
+  document: unknown,
+): Promise<WorkflowDefinitionRow> {
   const draft = await service.createDraft("org-1", HUMAN, document);
   if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
   const published = await service.publish("org-1", HUMAN, draft.value.id);
@@ -63,7 +67,10 @@ describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
     const { service } = setup();
     const published = await authorAndPublish(service, v1Document);
 
-    const result = await service.startEngineRun("org-1", { definitionId: published.id, input: RECIPIENT });
+    const result = await service.startEngineRun("org-1", {
+      definitionId: published.id,
+      input: RECIPIENT,
+    });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -78,10 +85,54 @@ describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
     const { service } = setup();
     const published = await authorAndPublish(service, v1Document);
 
-    const result = await service.startEngineRun("org-1", { definitionId: published.id, input: RECIPIENT });
+    const result = await service.startEngineRun("org-1", {
+      definitionId: published.id,
+      input: RECIPIENT,
+    });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.run.actorPermissions).toEqual([]);
+  });
+
+  it("an engine-started run cannot export: the empty permission list makes the real export gate refuse (403)", async () => {
+    // The recorded permissions are not decoration: `createWorkflowExportHandler` is the production gate, and with `[]` it
+    // refuses before a file is created. What the platform may *do* is start a run; what it may not do is read tenant data.
+    const store = createMemoryWorkflowStore();
+    const rejection = vi.fn(async () => {
+      throw new Error("the export gate must refuse before creating a file");
+    });
+    const service = createWorkflowService({
+      store,
+      ports: {
+        notify: vi.fn(async () => ({ deliveryId: "d" })),
+        audienceMemberships: vi.fn(async () => []),
+      },
+      now: () => T0,
+      export: createWorkflowExportHandler({
+        createExport: rejection,
+        downloadLink: rejection,
+      }),
+    });
+    const published = await authorAndPublish(service, {
+      name: "cart-paid",
+      trigger: { event: "cart.paid" },
+      steps: [
+        { id: "report", kind: "export", params: { dataset: "commerce.orders" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+
+    const result = await service.startEngineRun("org-1", {
+      definitionId: published.id,
+      input: RECIPIENT,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.run.status).toBe("failed");
+    expect(result.value.run.error).toContain("requires the workflow:export permission");
+    // The gate refused before the reports seam was asked for anything.
+    expect(rejection).not.toHaveBeenCalled();
   });
 
   it("the engine actor may start but may not author, publish or retire", async () => {
@@ -107,8 +158,20 @@ describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
       expect(outcome.error).toContain("engine identity may not");
     }
     // And the version the engine could not retire is still startable.
-    const started = await service.startEngineRun("org-1", { definitionId: published.value.id, input: RECIPIENT });
+    const started = await service.startEngineRun("org-1", {
+      definitionId: published.value.id,
+      input: RECIPIENT,
+    });
     expect(started.ok).toBe(true);
+  });
+
+  it("the engine actor descriptor is frozen — it is an input to the authorization decision (Standards P2-5)", () => {
+    expect(Object.isFrozen(ENGINE_ACTOR)).toBe(true);
+    expect(ENGINE_ACTOR).toEqual({ kind: "engine", id: "engine" });
+    expect(() => {
+      (ENGINE_ACTOR as { kind: string }).kind = "human";
+    }).toThrow();
+    expect(ENGINE_ACTOR.kind).toBe("engine");
   });
 
   it("cannot be reached from the HTTP edge — no route or caller constructs the engine actor", () => {
@@ -131,7 +194,12 @@ describe("version-pinned internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
     expect(v2.version).toBe(2);
 
     // A name start resolves the newest published version...
-    const byName = await service.startRun("org-1", HUMAN, { name: "cart-paid", input: RECIPIENT }, []);
+    const byName = await service.startRun(
+      "org-1",
+      HUMAN,
+      { name: "cart-paid", input: RECIPIENT },
+      [],
+    );
     expect(byName.ok).toBe(true);
     if (!byName.ok) return;
     expect(byName.value.run.version).toBe(2);
@@ -186,6 +254,19 @@ describe("version-pinned internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("answers 404 — not a 500 from a uuid cast — for a malformed definition id (Standards P2-6)", async () => {
+    const { service } = setup();
+
+    // The SQL adapter compares a `uuid` column, so a non-uuid id reached Postgres and surfaced as a 500. "That is not a
+    // definition version" is the same 404 an unknown id gets, and both stores now agree because the check is in the service.
+    for (const definitionId of ["not-a-uuid", "", "11111111-1111-1111-1111-111111111111"]) {
+      const result = await service.startEngineRun("org-1", { definitionId });
+      expect(result.ok, definitionId).toBe(false);
+      if (result.ok) continue;
+      expect(result.status).toBe(404);
+    }
+  });
+
   it("validates the driver before a run exists, exactly like a name start", async () => {
     const { service } = setup();
     const parked = {
@@ -209,4 +290,3 @@ describe("version-pinned internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
     expect(result.issues?.[0]?.code).toBe("inline_driver_cannot_block");
   });
 });
-

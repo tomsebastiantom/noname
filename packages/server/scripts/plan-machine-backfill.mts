@@ -6,70 +6,56 @@
  * `createMachineDefinitionVersionReader`). This script is the operator's half: it reads, plans, runs the parity harness, and
  * prints the plan, the gates and the **machine-version → workflow-version mapping** — writing nothing.
  *
- * Gates (all must hold before the cutover): `refused === []`, `collisions === []`, parity green for every version. The exit
- * code is the gate: 0 when ok, 1 when any gate fails, 2 on a usage/environment error.
+ * **Exit contract** (owned and tested in `domains/workflows/backfill-cli.ts`, not here):
  *
- * It deliberately writes nothing and applies no migration: `plan.dryRun` is `true` by type and this module never imports a
- * writer. Re-running is safe and converges (a partial author/publish becomes a `publish`, never a second version).
+ * | code | meaning |
+ * |---|---|
+ * | `0` | a plan was produced and every gate passed (`refused === []`, `collisions === []`, parity green) |
+ * | `1` | a plan was produced and a gate failed — the cutover must not proceed |
+ * | `2` | no verdict was reached: missing `DATABASE_URL`, no org argument, or a read/plan failure |
+ *
+ * **This script always returns, and here is the mechanism.** `createDatabase` opens a `postgres` pool (`max: 10`); an open
+ * pool keeps Node's event loop alive, so a script that only calls `process.exit()` on its failure paths hangs on success.
+ * The first version of this file did exactly that (found by the coordinator's DB run: it printed `GATES OK` and never
+ * returned). `runBackfillCli` now awaits the pool close in a `finally` on every path, and this file exits once, explicitly,
+ * with the returned code — so neither a leaked handle nor a lazily-set `process.exitCode` decides when the command ends.
  *
  * Usage:
  *   DATABASE_URL=postgres://… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…]
  */
 import { createDatabase } from "../src/drizzle";
 import { createMachineDefinitionVersionReader } from "../src/domains/machines/adapters/postgres";
-import {
-  formatBackfillReadResult,
-  machineVersionMapping,
-  planBackfillOverStores,
-} from "../src/domains/workflows/backfill-plan";
+import { parseBackfillCliArgs, runBackfillCli } from "../src/domains/workflows/backfill-cli";
+import { planBackfillOverStores } from "../src/domains/workflows/backfill-plan";
 import { createWorkflowPostgresStore } from "../src/domains/workflows/store";
 import { COMMERCE_GUARD_TRANSLATIONS } from "../src/machine-migration";
 
-const url = process.env.DATABASE_URL;
-if (!url) {
-  console.error("DATABASE_URL is required");
-  process.exit(2);
+const parsed = parseBackfillCliArgs(process.argv.slice(2), {
+  DATABASE_URL: process.env.DATABASE_URL,
+});
+if (!parsed.ok) {
+  console.error(parsed.message);
+  process.exit(parsed.exitCode);
 }
 
-const orgIds = process.argv.slice(2).filter((argument) => !argument.startsWith("-"));
-if (orgIds.length === 0) {
-  console.error(
-    "Usage: DATABASE_URL=… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…]",
-  );
-  process.exit(2);
-}
+const db = createDatabase(process.env.DATABASE_URL as string);
+const exitCode = await runBackfillCli({
+  request: parsed.request,
+  plan: (orgIds) =>
+    planBackfillOverStores(
+      {
+        sources: createMachineDefinitionVersionReader(db),
+        targets: createWorkflowPostgresStore(db),
+        guards: COMMERCE_GUARD_TRANSLATIONS,
+      },
+      orgIds,
+    ),
+  // The close that used to be missing. `$client` is the drizzle handle on the postgres pool; the timeout is the sibling
+  // scripts' idiom (`prove-document-history.mts`), so an unresponsive server cannot make the command hang either.
+  close: () => db.$client.end({ timeout: 5 }),
+  log: (line) => console.log(line),
+  logError: (line) => console.error(line),
+});
 
-const rollback = process.argv.includes("--rollback");
-const db = createDatabase(url);
-
-try {
-  const result = await planBackfillOverStores(
-    {
-      sources: createMachineDefinitionVersionReader(db),
-      targets: createWorkflowPostgresStore(db),
-      guards: COMMERCE_GUARD_TRANSLATIONS,
-    },
-    orgIds,
-  );
-
-  console.log(formatBackfillReadResult(result));
-
-  // The mapping on its own, machine-readable, so L30 can resolve "which workflow version serves cart v1" from this run
-  // rather than from a query against a table that does not exist yet (RFC-006 §8: a persisted mapping is the alternative).
-  console.log("\n--- mapping (json) ---");
-  console.log(JSON.stringify(machineVersionMapping(result.plan), null, 2));
-
-  if (rollback) {
-    // The rollback of a dry run is "do nothing" — said explicitly, so nobody runs it expecting an undo.
-    console.log("\n--rollback: a dry run writes nothing, so there is nothing to undo.");
-  }
-
-  if (!result.gates.ok) {
-    console.error("\nGATES FAILED: the cutover must not proceed (see the gate line above).");
-    process.exit(1);
-  }
-  console.log("\nGATES OK: refused none, collisions none, parity green for every version.");
-} catch (error) {
-  console.error(error);
-  process.exit(1);
-}
+// Explicit, once, after the pool is closed: the code is the gate, and the process does not wait for an empty event loop.
+process.exit(exitCode);

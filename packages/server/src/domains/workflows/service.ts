@@ -19,6 +19,8 @@ import {
 import type {
   ExportExpiryHandler,
   ExportHandler,
+  MachineRetirementBlastRadius,
+  MachineRetirementBlastRadiusPort,
   SubWorkflowRequest,
   SubWorkflowResult,
   WorkflowDefinitionRow,
@@ -93,13 +95,35 @@ export interface EngineStartRunInput {
   driver?: WorkflowDriver;
 }
 
-/** The actor a run started by the engine records. One value, so two call sites cannot spell it differently. */
-export const ENGINE_ACTOR: WorkflowActor = { kind: "engine", id: "engine" };
+/**
+ * The actor a run started by the engine records. One value, so two call sites cannot spell it differently — and **frozen**
+ * (round 2, Standards P2-5): it is an input to an authorization decision (`mayPerform("start", ENGINE_ACTOR)`), so a caller
+ * that mutated it would widen or break the engine's grant for the whole process.
+ */
+export const ENGINE_ACTOR: WorkflowActor = Object.freeze({ kind: "engine", id: "engine" });
 
-/** What a retirement answers: the retired version, and who calls it (so the operator sees the blast radius, not the logs). */
+/**
+ * The shape of `workflow_definitions.id` (`uuid` in Postgres).
+ *
+ * Checked before the read (round 2, Standards P2-6): a malformed id reached the SQL comparison and surfaced as a 500 from the
+ * uuid cast. "That id is not a definition" is a 404, the same answer an unknown id gets — and the memory store, which has no
+ * cast, must agree with the SQL one, so the check is in the service rather than in one adapter.
+ */
+const DEFINITION_ID_SHAPE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** What a retirement answers: the retired version, who calls it, and what it strands (so the operator sees the blast radius, not the logs). */
 export interface RetireResult {
   definition: WorkflowDefinitionRow;
   callers: PublishedCallers;
+  /**
+   * The machine instances this retirement will strand **after the cutover** (RFC-005 §D3b amendment, round 2 P1-3): under
+   * one-run-per-transition, every future transition of an instance pinned to a listed machine version is refused.
+   *
+   * `null` means **not measured** — the composition did not wire the machines port — never "nothing affected". An empty
+   * array is the measured "nothing affected".
+   */
+  machineInstances: MachineRetirementBlastRadius[] | null;
 }
 
 /**
@@ -214,6 +238,12 @@ export interface WorkflowServiceDeps {
   export?: ExportHandler;
   /** Injected by composition: the reports withdrawal seam a gate skip calls (REPORTS-001 §8 rule 3). */
   exportExpiry?: ExportExpiryHandler;
+  /**
+   * Injected by composition: how many live machine instances a retirement would strand after the cutover (RFC-005 §D3b
+   * amendment, round 2 P1-3). It reads the machines tables, so it is a composition dependency — absent, the retire answer
+   * says `null` ("not measured") rather than an empty list.
+   */
+  machineInstances?: MachineRetirementBlastRadiusPort;
 }
 
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
@@ -538,7 +568,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       signal?: AbortSignal;
       visited?: Set<string>;
       /** First tick only: the run pinned an older version because a newer one was retired. */
-      start?: { fallbackFrom?: number; actor?: { kind: string; id: string } };
+      start?: { fallbackFrom?: number; actor?: WorkflowActor };
     } = {},
   ): Promise<WorkflowRunView> {
     const { resume, signal, start } = options;
@@ -615,7 +645,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     definition: WorkflowDefinitionRow,
     input: { input?: Record<string, unknown>; driver?: WorkflowDriver },
     actorPermissions: readonly PermissionName[],
-    start: { fallbackFrom?: number; actor?: { kind: string; id: string } },
+    start: { fallbackFrom?: number; actor?: WorkflowActor },
   ): Promise<WorkflowOperation<WorkflowRunView>> {
     const driver = input.driver ?? "durable";
     // The inline driver cannot park; reject it before a run exists rather than parking silently.
@@ -759,6 +789,13 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // retryable. The self-name exclusion makes the pre-image count the post-image count: the version being retired
       // is never its own caller.
       const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), definition.name);
+      // The other half of the blast radius (round 2, P1-3): which machine versions this document serves and how many live
+      // instances are pinned to each. Computed before the CAS for the same reason as `callers` — a read failure must not
+      // leave a retired version that was never answered and whose audit row was never written. A missing port is `null`,
+      // not `[]`: "not measured" and "nothing affected" are different answers and an operator acts differently on each.
+      const machineInstances = deps.machineInstances
+        ? await deps.machineInstances.forWorkflowVersion(orgId, definition.name, definition.version)
+        : null;
       // No second state check here: `retire.from` is exactly the non-terminal states, so "terminal" above is the whole
       // rule. The store's CAS (`RETIRABLE_DEFINITION_STATUSES`, derived from the same table) is what makes a race safe.
       const retired = await deps.store.markRetired(orgId, definitionId);
@@ -770,7 +807,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
-      return { ok: true, value: { definition: retired, callers } };
+      return { ok: true, value: { definition: retired, callers, machineInstances } };
     },
 
     listDefinitions(orgId) {
@@ -828,6 +865,14 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async startEngineRun(orgId, input) {
       const refused = transitionRefusal("start", ENGINE_ACTOR, "start a workflow run");
       if (refused) return refused;
+      // A malformed id is "no such definition version", not a database error: the SQL adapter's uuid cast would 500.
+      if (!DEFINITION_ID_SHAPE.test(input.definitionId)) {
+        return {
+          ok: false,
+          status: 404,
+          error: `Workflow definition version ${input.definitionId} not found`,
+        };
+      }
       const definition = await deps.store.getDefinition(orgId, input.definitionId);
       if (!definition) {
         return {

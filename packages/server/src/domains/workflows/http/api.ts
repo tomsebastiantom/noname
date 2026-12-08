@@ -364,6 +364,9 @@ export function createWorkflowsRoutes(
       definitionId: result.value.definition.id,
       workflow: result.value.definition.name,
       version: result.value.definition.version,
+      // The machines half of the blast radius (round 2, P1-3): recorded in the evidence chain, where an operator reads a
+      // retirement. The wire projection is unchanged — adding a field to the retire response is a contract/SDK change.
+      machineInstances: result.value.machineInstances,
       ...(requestId ? { requestId } : {}),
     });
     return answer(c, "retireDefinition", projectRetireResult(result.value));

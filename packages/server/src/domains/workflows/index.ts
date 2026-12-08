@@ -14,6 +14,19 @@ import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps }
 import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
+export {
+  type BackfillGates,
+  type BackfillParityResult,
+  type BackfillReadDeps,
+  type BackfillReadResult,
+  formatBackfillReadResult,
+  type MachineVersionMappingEntry,
+  type MachineVersionSource,
+  machineVersionMapping,
+  parityForMachineVersion,
+  planBackfillOverStores,
+  type WorkflowDefinitionTargetSource,
+} from "./backfill-plan";
 export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
   WorkflowCapabilities,
@@ -96,7 +109,6 @@ export {
   WORKFLOW_READ_CAPABILITY,
   WORKFLOW_TRANSITIONS,
 } from "./lifecycle";
-
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
@@ -205,19 +217,6 @@ export {
   planMachineBackfill,
   type RefusedDefinition,
 } from "./translate-backfill";
-export {
-  type BackfillGates,
-  type BackfillParityResult,
-  type BackfillReadDeps,
-  type BackfillReadResult,
-  formatBackfillReadResult,
-  machineVersionMapping,
-  type MachineVersionMappingEntry,
-  type MachineVersionSource,
-  parityForMachineVersion,
-  planBackfillOverStores,
-  type WorkflowDefinitionTargetSource,
-} from "./backfill-plan";
 export {
   type CompareOptions,
   compareTranslation,

@@ -12,6 +12,7 @@ import {
   type WorkflowStepType,
 } from "./document";
 import { compileTransformExpression } from "./expressions";
+import type { WorkflowActor } from "./lifecycle";
 import type {
   AwaitedEvent,
   ExportExpiryHandler,
@@ -72,9 +73,10 @@ export interface AdvanceDeps {
    *
    * `actor` is the other half of that note (RFC-WORKFLOW-006 §7 step 5): a run started by the **engine seam** records the
    * platform as its actor, so "the machine called this, not a person" is readable from the timeline rather than inferred.
-   * Absent for every start reached through a credential — those already have a person or a token behind them.
+   * Absent for every start reached through a credential — those already have a person or a token behind them. Typed as the
+   * domain's `WorkflowActor` (Standards P2-8), so the timeline cannot record a kind the lifecycle table does not define.
    */
-  start?: { fallbackFrom?: number; actor?: { kind: string; id: string } };
+  start?: { fallbackFrom?: number; actor?: WorkflowActor };
 }
 
 /** Drop a step's retry counter, so a later entry through a back-edge starts at attempt 1. */

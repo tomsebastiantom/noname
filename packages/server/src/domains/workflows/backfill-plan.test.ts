@@ -1,11 +1,11 @@
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import type { MachineDefinition } from "@noname/contracts";
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
 import {
+  type BackfillReadDeps,
   formatBackfillReadResult,
   machineVersionMapping,
   planBackfillOverStores,
-  type BackfillReadDeps,
 } from "./backfill-plan";
 import type { WorkflowDefinitionRow } from "./ports";
 import type { BackfillSource } from "./translate-backfill";
@@ -34,9 +34,7 @@ function sourceOf(rows: readonly BackfillSource[]): BackfillReadDeps["sources"] 
   };
 }
 
-function targetsOf(
-  definitions: readonly WorkflowDefinitionRow[],
-): BackfillReadDeps["targets"] {
+function targetsOf(definitions: readonly WorkflowDefinitionRow[]): BackfillReadDeps["targets"] {
   return {
     async listDefinitions() {
       return [...definitions];
@@ -120,6 +118,7 @@ describe("backfill dry run over stores", () => {
       refusedEmpty: true,
       collisionsEmpty: true,
       parityGreen: true,
+      estateComplete: true,
       ok: true,
     });
     expect(result.parity).toHaveLength(2);
@@ -151,9 +150,9 @@ describe("backfill dry run over stores", () => {
     // v1's documents are authored as v1; v2's shared documents are new versions of the same documents (v2), and the one
     // event v2 adds is a new document name of its own (v1).
     expect(
-      mapping.filter((entry) => entry.machineVersion === 1).every(
-        (entry) => entry.action === "create" && entry.workflowVersion === 1,
-      ),
+      mapping
+        .filter((entry) => entry.machineVersion === 1)
+        .every((entry) => entry.action === "create" && entry.workflowVersion === 1),
     ).toBe(true);
     const v2 = mapping.filter((entry) => entry.machineVersion === 2);
     expect(v2.filter((entry) => entry.action === "new-version")).toHaveLength(13);
@@ -165,6 +164,37 @@ describe("backfill dry run over stores", () => {
     expect(v2.filter((entry) => entry.action === "create")).toEqual([
       expect.objectContaining({ event: "ARCHIVE_ORDER", workflowVersion: 1 }),
     ]);
+  });
+
+  it("names its tenant on every mapping row, so two orgs cannot produce one ambiguous identity (P1-6)", async () => {
+    const result = await planBackfillOverStores(
+      {
+        sources: {
+          async listDefinitionVersions(orgId) {
+            return { rows: [{ ...cartV1, orgId }], truncated: false };
+          },
+        },
+        targets: targetsOf([]),
+        guards: COMMERCE_GUARD_TRANSLATIONS,
+      },
+      ["org-1", "org-2"],
+    );
+
+    const mapping = machineVersionMapping(result.plan);
+    const paid = mapping.filter((entry) => entry.event === "PAYMENT_SUCCEEDED");
+    // Two tenants, two carts: the identity is identical, so the row must carry the org or the mapping is ambiguous — which
+    // is exactly where L30 is told to resolve a definitionId from it.
+    expect(paid.map((entry) => entry.identity)).toEqual([
+      "cart/v1/PAYMENT_SUCCEEDED",
+      "cart/v1/PAYMENT_SUCCEEDED",
+    ]);
+    expect(paid.map((entry) => entry.orgId)).toEqual(["org-1", "org-2"]);
+    expect(new Set(mapping.map((entry) => `${entry.orgId}\u0000${entry.identity}`)).size).toBe(
+      mapping.length,
+    );
+    // ...and the rendered dry run shows it, so an operator reading two orgs can tell the rows apart.
+    expect(formatBackfillReadResult(result)).toContain("[org-1] cart/v1/PAYMENT_SUCCEEDED");
+    expect(formatBackfillReadResult(result)).toContain("[org-2] cart/v1/PAYMENT_SUCCEEDED");
   });
 
   it("re-running against the documents it planned returns the same mapping — the plan is the mapping of record", async () => {
@@ -217,7 +247,10 @@ describe("backfill dry run over stores", () => {
     };
     const result = await planBackfillOverStores(
       {
-        sources: sourceOf([cartV1, { orgId: "org-1", name: "has-actions", version: 1, definition: unexpressible }]),
+        sources: sourceOf([
+          cartV1,
+          { orgId: "org-1", name: "has-actions", version: 1, definition: unexpressible },
+        ]),
         targets: targetsOf([]),
         guards: COMMERCE_GUARD_TRANSLATIONS,
       },
@@ -264,7 +297,12 @@ describe("backfill dry run over stores", () => {
     );
 
     expect(result.truncatedOrgs).toEqual(["org-1"]);
-    expect(formatBackfillReadResult(result)).toContain("WARNING: the definition-version read hit its bound");
+    // **A gate, not a warning** (round 2, P1-2): a bounded read must not print GATES OK over a partial estate.
+    expect(result.gates.estateComplete).toBe(false);
+    expect(result.gates.ok).toBe(false);
+    const text = formatBackfillReadResult(result);
+    expect(text).toContain("gates: NOT OK");
+    expect(text).toContain("estate TRUNCATED");
+    expect(text).toContain("ESTATE INCOMPLETE");
   });
 });
-

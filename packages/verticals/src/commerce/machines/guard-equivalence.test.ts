@@ -23,7 +23,10 @@ import {
 
 const guard = createCommerceMachineGuards()[CART_PAYMENT_GUARD_NAME];
 
-function predicateVerdict(context: Record<string, unknown>, params: Record<string, unknown>): boolean {
+function predicateVerdict(
+  context: Record<string, unknown>,
+  params: Record<string, unknown>,
+): boolean {
   return guard({ instance: { context }, params }).passed;
 }
 
@@ -88,9 +91,9 @@ describe("cart payment guard: declared equivalence vs the predicate (differentia
   });
 
   it("runs over a corpus, not one happy path — the counts are part of the evidence", () => {
-    expect(CART_GUARD_CORPUS.length).toBe(16);
-    expect(CART_GUARD_CORPUS.filter((testCase) => testCase.knownDivergence).length).toBe(7);
-    expect(CART_GUARD_CORPUS.filter((testCase) => !testCase.knownDivergence).length).toBe(9);
+    expect(CART_GUARD_CORPUS.length).toBe(19);
+    expect(CART_GUARD_CORPUS.filter((testCase) => testCase.knownDivergence).length).toBe(8);
+    expect(CART_GUARD_CORPUS.filter((testCase) => !testCase.knownDivergence).length).toBe(11);
   });
 
   it("the declaration is executable in the translator's scope: params under `facts`, context under `input`", () => {

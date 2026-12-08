@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError, ValidationError } from "../../../kernel/errors/domain-error";
 import type {
@@ -338,6 +338,42 @@ export function createPostgresMachineStorage(db: Database): MachineStorage {
         .where(eq(machineTransitions.instanceId, instanceId))
         .limit(200);
       return rows.map(mapTransition);
+    },
+  };
+}
+
+/**
+ * Count live machine instances pinned to one definition version (round 2, P1-3).
+ *
+ * The workflows domain's retirement answer needs this number and must not learn this table's name, so it satisfies the
+ * structural `MachineInstancePinnedCounts` port and is injected by composition.
+ *
+ * `terminalStates` are the definition's `final` states: an instance sitting in one of them will never transition again, so
+ * counting it as "stranded by a retirement" would be a false alarm on every completed order. The caller reads them from the
+ * definition version it already loaded (`machine-version-map.ts`), which is why this function does not parse definitions
+ * itself.
+ */
+export function createMachineInstancePinnedCounter(db: Database) {
+  return {
+    async countPinnedTo(
+      orgId: string,
+      machineName: string,
+      version: number,
+      terminalStates: readonly string[],
+    ): Promise<number> {
+      const predicates = [
+        eq(machineInstances.orgId, orgId),
+        eq(machineInstances.machineName, machineName),
+        eq(machineInstances.definitionVersion, version),
+      ];
+      if (terminalStates.length > 0) {
+        predicates.push(notInArray(machineInstances.currentState, [...terminalStates]));
+      }
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(machineInstances)
+        .where(and(...predicates));
+      return row?.count ?? 0;
     },
   };
 }

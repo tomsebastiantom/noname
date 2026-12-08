@@ -204,6 +204,39 @@ workflow that calls it**, at its next call step. That is a second decision, and 
 both at the moment they act. The fallback record is what makes D3's own choice honest: a rollback the timeline does not
 show is indistinguishable from a bug.
 
+**D3b amendment — machine instances are the second half of the blast radius (L29 round 2, P1-3).** D3b counted *workflow*
+callers. It missed the caller that RFC-006's cutover creates: under one-run-per-transition, a **machine instance** pinned to
+`cart` v1 executes the workflow document that serves `cart` v1, so retiring that document's version makes every future
+transition of that instance a refusal — a live cart that cannot pay, with nothing in the retire answer naming it.
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. Answer the count (machine versions served + live instances pinned), record it in the evidence chain** (chosen) | one version read per tenant (cached per process) + one `count(*)` per served machine version; a port on the service | the workflows service + the machines adapter + the audit metadata; **no wire change** (the HTTP retire projection is untouched) | drop the port: the answer becomes `null` ("not measured") and retirement behaves exactly as before |
+| B. Refuse retirement while a live instance references the served machine version | an enforcement branch + an escape hatch for incidents | the operator cannot stop a bad document while carts are in flight — the same objection as D3b's option A, one layer down | remove the branch |
+| C. Leave it to the shadow/L30 to notice | 0 | an instance's next transition is a 409 nobody predicted; the operator's act said nothing about it | — |
+
+**Decision: A, with the distinction made explicit.** "How many live carts will this strand" is answered at the moment of the
+act, in the same spirit as D3b — retirement is never vetoed, but it is never silent either. Three properties are part of the
+answer, not implementation detail:
+
+- **`null` is not `[]`.** No port wired means *not measured*; a measured zero means *nothing affected*. Collapsing them is how
+  a blast radius becomes a lie, so the service returns `null` and the evidence chain records `"not-measured"`.
+- **"Live" excludes terminal states.** The count uses the served definition version's `final` states, so a completed order
+  sitting in `fulfilled` does not inflate the number an operator is asked to weigh.
+- **Answered before the CAS.** Like the callers read, a failed read must not leave a retired version whose retirement was
+  never answered: the read fails, the retirement does not happen, a retry can answer.
+
+**Where the mapping comes from.** The report needs "which machine versions does this workflow version serve", which is the
+RFC-006 §7 step 2 plan's identity→document mapping, derived from `machine_definition_versions` + `workflow_definitions` and
+cached per tenant (`domains/workflows/machine-version-map.ts`). It is derived rather than stored for the reasons RFC-006 §12
+records: a mapping row is a second source of truth beside the documents and needs a migration.
+
+**Recorded, not silently deferred:** the HTTP retire response still projects only `definition` + `callers`. Adding
+`machineInstances` to the wire is an additive **contract/SDK/client** change (the route's response is parsed against the
+route table and the SDK is generated from it), which does not belong in a seams lane; until the client round takes it, the
+count is visible in the evidence chain (`workflow.definition.retired` metadata) and to in-process callers of
+`WorkflowService.retire`.
+
 
 ### D4 — Retirement semantics for in-flight and parked runs (and the compatibility rule)
 
@@ -367,7 +400,7 @@ rule, not a narrower meaning smuggled into this one.
 | D1 | lifecycle storage | reuse `workflow_definitions.status` (`archived` = retired) | a version table: a second source of truth for "published" |
 | D2 | immutability | no update path exists; save = `N+1`; publish/retire are status CAS | DB trigger: cost + a 500 for writers, for a guarantee the surface already gives |
 | D3 | resolution | newest published, non-retired; head retire falls back | per-name retire: no rollback, one click stops a workflow |
-| D3b | a retirement's callers | retire anyway, answer `callers`, record `fallbackFrom` on affected runs | refuse-while-called: an incident cannot stop a bad callee; silent retire: the operator learns from a customer |
+| D3b | a retirement's callers | retire anyway, answer `callers`, record `fallbackFrom` on affected runs; **and (L29) answer the machine versions it serves + live instances pinned, in the audit metadata; `null` when not measured** | refuse-while-called: an incident cannot stop a bad callee; silent retire: the operator learns from a customer |
 | D4 | in-flight runs | settle on the pinned version | cancel-on-retire: governance as data loss |
 | D5 | capabilities | `machines:define` (human) / `machines:read`, one table, enforced **at the edge and in the service** | new `workflows:*` keys: live-session and client migration |
 | D6 | attribution | status only; **publish/retire recorded in the evidence chain** (`definition-audit.ts`) | `retired_at/by` columns: a wire change for a field nothing reads |

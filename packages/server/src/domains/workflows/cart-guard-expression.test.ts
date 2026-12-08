@@ -1,8 +1,8 @@
 import { createCommerceMachineGuards } from "@noname/verticals/commerce";
 import {
   CART_GUARD_CORPUS,
-  CART_GUARD_EQUIVALENCE,
   CART_GUARD_DROPPED_CLASSES,
+  CART_GUARD_EQUIVALENCE,
   CART_PAYMENT_GUARD_NAME,
   classifyCartGuardCase,
   declaredCartGuardVerdict,
@@ -45,19 +45,67 @@ async function shippedVerdict(
   return value === true;
 }
 
+/** Does the shipped expression return a boolean for this case (rather than throwing)? P1-7: it must, always. */
+async function shippedIsBoolean(
+  context: Record<string, unknown>,
+  params: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const value = await shippedVerdict(context, params);
+    return typeof value === "boolean";
+  } catch {
+    return false;
+  }
+}
+
 const predicateGuard = createCommerceMachineGuards()[CART_PAYMENT_GUARD_NAME];
 
-function predicateVerdict(context: Record<string, unknown>, params: Record<string, unknown>): boolean {
+function predicateVerdict(
+  context: Record<string, unknown>,
+  params: Record<string, unknown>,
+): boolean {
   return predicateGuard({ instance: { context }, params }).passed;
 }
 
 describe("the shipped cart guard expression: JSONata vs the declaration and the predicate", () => {
+  it("is **total**: a boolean for every recorded shape, never a throw (round 2, P1-7)", async () => {
+    // An expression that throws inside the runner fails the *run*, which has a different operational signature from a
+    // rejection step — and `$uppercase`/`and` did throw on the non-string currency the engine can store.
+    const threw: string[] = [];
+    for (const testCase of CART_GUARD_CORPUS) {
+      if (!(await shippedIsBoolean(testCase.context, testCase.params))) threw.push(testCase.name);
+    }
+    const probes: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+      [
+        "no guard params materialised at all",
+        { checkoutAmount: 1000, checkoutCurrency: "CAD" },
+        {},
+      ],
+      ["non-string amount on both sides", { checkoutAmount: true }, { amount: true }],
+      [
+        "null stored currency",
+        { checkoutAmount: 1000, checkoutCurrency: null },
+        { amount: 1000, currency: "CAD" },
+      ],
+      [
+        "non-string provider amount",
+        { checkoutAmount: 1000, checkoutCurrency: "CAD" },
+        { amount: {}, currency: "CAD" },
+      ],
+    ];
+    for (const [name, context, params] of probes) {
+      if (!(await shippedIsBoolean(context, params))) threw.push(name);
+    }
+    expect(threw).toEqual([]);
+  });
+
   it("evaluates to the declaration's verdict on every corpus case — one source of truth, no transcription drift", async () => {
     const drift: string[] = [];
     for (const testCase of CART_GUARD_CORPUS) {
       const shipped = await shippedVerdict(testCase.context, testCase.params);
       const declared = declaredCartGuardVerdict(testCase.context, testCase.params);
-      if (shipped !== declared) drift.push(`${testCase.name}: shipped ${shipped} vs declared ${declared}`);
+      if (shipped !== declared)
+        drift.push(`${testCase.name}: shipped ${shipped} vs declared ${declared}`);
     }
     expect(drift).toEqual([]);
   });
@@ -87,6 +135,7 @@ describe("the shipped cart guard expression: JSONata vs the declaration and the 
         "snapshot-totals-precedence",
         "invalid-stored-currency",
         "currency-normalisation",
+        "non-string-stored-currency",
       ]),
     );
   });

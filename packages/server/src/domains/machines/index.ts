@@ -3,10 +3,7 @@ import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { createMachineEngine, type MachineEngineHooks, registerGuard } from "./engine";
 import { createMachineRoutes } from "./http/api";
 import type { Guard, MachineStorage } from "./ports";
-import {
-  type TransitionComputer,
-  xstateTransitionComputer,
-} from "./transition-computer";
+import { type TransitionComputer, xstateTransitionComputer } from "./transition-computer";
 import { createTransitionRelay } from "./transition-relay";
 
 export interface MachineDomainDeps {
