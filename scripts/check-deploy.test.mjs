@@ -755,6 +755,239 @@ test("fails on a UTF-8 BOM in a manifest or in a script this lane owns", () => {
   assert.match(textOf(result), /starts with a UTF-8 BOM/);
 });
 
+// ── the warm pool: KEDA ScaledObject, warm floor, queue trigger, PDB, reach ─────────────────────────────────
+
+test("the warm pool is one KEDA ScaledObject and the laptop overlay stays KEDA-free", () => {
+  const result = validate(TREE);
+  assert.deepEqual(result.errors, [], textOf(result));
+  assert.equal(result.stats.scaledObjects, 1, "one scaler, in the production overlay");
+  assert.ok(
+    result.edges.includes("keda-operator -> dragonfly:6379"),
+    "the scaler's queue edge is derived and reported",
+  );
+  const local = TREE.get("deploy/overlays/local/kustomization.yaml");
+  assert.ok(local, "the laptop overlay must exist");
+  assert.ok(
+    !local.includes("warm-pool.yaml"),
+    "the laptop overlay must not require the ScaledObject CRD — KEDA is not installed there",
+  );
+  const prod = TREE.get("deploy/overlays/prod/kustomization.yaml");
+  assert.ok(prod.includes("warm-pool.yaml"), "the production overlay applies the ScaledObject");
+  assert.match(
+    TREE.get("deploy/base/autoscaling.yaml"),
+    /name: browser[\s\S]*?minReplicas: 1/,
+    "base keeps the no-KEDA browser HPA fallback, or the laptop pool has no scaler at all",
+  );
+});
+
+test("accepts a ScaledObject without any KEDA CRD in the tree (validation is offline)", () => {
+  // The point: the validator never asks a cluster whether the CRD exists. `kubectl kustomize` parses the object and
+  // `--dry-run=client --validate=false` needs no CRD either; only a real `kubectl apply` does, which is the operator's
+  // step (deploy/README.md §6 step 0b). A tree that vendored the CRD would be a second, stale copy of KEDA's schema.
+  const crds = [...TREE.entries()].filter(
+    ([file, content]) =>
+      file.startsWith("deploy/") && content.includes("kind: CustomResourceDefinition"),
+  );
+  assert.equal(crds.length, 0, "the deploy tree must not vendor the KEDA CRD");
+  assert.ok(!rulesOf(validate(TREE)).includes("manifest-parse"));
+});
+
+test("fails when the warm pool has no ScaledObject at all", () => {
+  const result = mutate((files) => files.delete("deploy/overlays/prod/warm-pool.yaml"));
+  mustFail(result, "missing-scaledobject");
+  assert.match(textOf(result), /warm pool's production scaler/);
+});
+
+test("fails when the production overlay keeps the browser HPA next to the ScaledObject", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("  - patch: |-\n      apiVersion: autoscaling/v2");
+    const marker = "$patch: delete";
+    const end = content.indexOf(marker, start) + marker.length;
+    assert.ok(start > 0 && end > marker.length, "the HPA deletion patch must exist to be removed");
+    files.set(file, content.slice(0, start) + content.slice(end));
+  });
+  mustFail(result, "autoscaler-double-owner");
+  assert.match(textOf(result), /two controllers/);
+});
+
+test("fails when the warm pool is allowed to scale to zero", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  minReplicaCount: 1\n",
+    "  minReplicaCount: 0\n",
+  );
+  mustFail(result, "scaledobject-warm-floor");
+  assert.match(textOf(result), /scale-to-zero/);
+});
+
+test("fails when an idleReplicaCount empties the pool below its warm floor", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  maxReplicaCount: 6\n",
+    "  maxReplicaCount: 6\n  idleReplicaCount: 0\n",
+  );
+  mustFail(result, "scaledobject-warm-floor");
+  assert.match(textOf(result), /idleReplicaCount/);
+});
+
+test("fails when the pool has no idle scale-down window (it would flap on every quiet poll)", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "          stabilizationWindowSeconds: 600\n",
+    "          stabilizationWindowSeconds: 0\n",
+  );
+  mustFail(result, "scaledobject-idle-behaviour");
+});
+
+test("fails when the scaler watches the wrong BullMQ list", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    'listName: "bull:{eval-runs}:wait"',
+    'listName: "bull:{eval-runs}:active"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /listName must be/);
+});
+
+test("fails when the eval queue is renamed in code (the scaler would watch a list nothing writes)", () => {
+  const result = replaceIn(
+    "packages/server/src/kernel/runtime/bullmq-queues.ts",
+    'EVAL: "{eval-runs}"',
+    'EVAL: "{eval-runs-v2}"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /eval-runs-v2/);
+});
+
+test("fails when the scaler points at the cache instance instead of the queue", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "address: dragonfly.noname.svc.cluster.local:6379",
+    "address: dragonfly-cache.noname.svc.cluster.local:6379",
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /not the evictable cache/);
+});
+
+test("fails when the trigger embeds a literal Redis password", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    '        listLength: "1"\n',
+    '        listLength: "1"\n        password: hunter2\n',
+  );
+  mustFail(result, "scaledobject-credentials");
+});
+
+test("fails when the scaler targets a Deployment that does not exist", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "    kind: Deployment\n    name: browser\n",
+    "    kind: Deployment\n    name: chromium-pool\n",
+  );
+  mustFail(result, "scaledobject-target");
+});
+
+test("fails when the scaler's ceiling is not above its floor", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  maxReplicaCount: 6\n",
+    "  maxReplicaCount: 1\n",
+  );
+  mustFail(result, "scaledobject-bounds");
+});
+
+test("fails when the pool loses its disruption budget (a drain can take the whole pool)", () => {
+  const result = withoutDocument(
+    "deploy/base/disruption.yaml",
+    (chunk) => chunk.includes("kind: PodDisruptionBudget") && chunk.includes("name: browser"),
+  );
+  mustFail(result, "missing-pdb");
+  mustFail(result, "scaledobject-pdb");
+});
+
+test("fails when the pool's container has no memory limit (a BestEffort browser is evicted first)", () => {
+  const result = replaceIn(
+    "deploy/base/browser/deployment.yaml",
+    '            limits: { cpu: "2", memory: 2Gi }\n',
+    '            limits: { cpu: "2" }\n',
+  );
+  mustFail(result, "resources");
+  mustFail(result, "scaledobject-resources");
+});
+
+test("fails when the browser Deployment declares spec.replicas while the scaler owns it", () => {
+  const result = replaceIn(
+    "deploy/base/browser/deployment.yaml",
+    "  selector:\n    matchLabels: { app: browser }",
+    "  replicas: 2\n  selector:\n    matchLabels: { app: browser }",
+  );
+  mustFail(result, "scaledobject-replicas-owned");
+});
+
+test("fails when the scaler cannot reach the queue (the pool freezes at its floor)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/50-infra-data.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("        # The warm pool's scaler: KEDA's operator");
+    assert.ok(start > 0, "the KEDA peer must exist to be removed");
+    const end = content.indexOf("      ports:", start);
+    files.set(file, content.slice(0, start) + content.slice(end));
+  });
+  mustFail(result, "scaler-network");
+  assert.match(textOf(result), /never grows past its floor/);
+});
+
+test("fails when the scaler is given a path to the API", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/30-api-ingress.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - from:\n        - namespaceSelector:\n            matchLabels: { kubernetes.io/metadata.name: keda }\n          podSelector:\n            matchLabels: { app.kubernetes.io/name: keda-operator }\n      ports:\n        - { protocol: TCP, port: 3000 }\n`,
+    );
+  });
+  mustFail(result, "scaler-network-forbidden");
+  assert.match(textOf(result), /grants the `keda` namespace/);
+});
+
+test("fails when the keda namespace is granted without the operator's pod selector", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/50-infra-data.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - from:\n        - namespaceSelector:\n            matchLabels: { kubernetes.io/metadata.name: keda }\n      ports:\n        - { protocol: TCP, port: 6379 }\n`,
+    );
+  });
+  mustFail(result, "scaler-network-forbidden");
+});
+
+test("fails when the ScaledObject exists but the production overlay does not apply it", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    assert.ok(
+      content.includes("  - warm-pool.yaml\n"),
+      "the resource entry must exist to be removed",
+    );
+    files.set(file, content.replace("  - warm-pool.yaml\n", ""));
+  });
+  mustFail(result, "kustomization-coverage");
+  assert.match(textOf(result), /ScaledObject nothing applies is a claim/);
+});
+
+test("fails when the queue allows the keda namespace but no ScaledObject exists", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/overlays/prod/warm-pool.yaml");
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    files.set(file, files.get(file).replace("  - warm-pool.yaml\n", ""));
+  });
+  mustFail(result, "missing-scaledobject");
+  mustFail(result, "scaler-network-orphan");
+});
+
 // ── parser behaviour the rules depend on ────────────────────────────────────────────────────────────────────
 
 test("parses block scalars, flow collections and quoted scalars", () => {

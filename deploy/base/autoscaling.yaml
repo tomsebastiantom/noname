@@ -4,7 +4,11 @@
 #              replicas add request capacity without multiplying job consumers.
 #   - client   static nginx; replicas are independent connections and nothing is shared.
 #   - browser  one Chromium pool per replica; the eval worker connects to `browser:3000` and kube-proxy spreads
-#              connections across endpoints.
+#              connections across endpoints. This CPU HPA is the **no-KEDA fallback** (the laptop overlay, and any
+#              cluster without the KEDA CRDs). Production scales the pool on the eval queue with the KEDA
+#              ScaledObject in deploy/overlays/prod/warm-pool.yaml, which deletes this object from its render; the
+#              two must never run together, and the validator rejects the pair (autoscaler-double-owner). The warm
+#              floor is 1 in both mechanisms; see docs/2026-12-08/DECISION-WARM-POOL.md.
 #
 # Deliberately not scaled here:
 #   - postgres / clickhouse / dragonfly — a single writer with a ReadWriteOnce volume. Scaling them is a
@@ -13,7 +17,9 @@
 #   - worker — the RFC's target is queue-depth scaling (KEDA, `scaledobject.yaml`), because a queue consumer's
 #     bottleneck is backlog, not CPU. A CPU HPA on a mostly-idle-polling consumer is the classic "scales on busy,
 #     not on behind" mistake. Whoever adds the ScaledObject must delete the corresponding HPA first: two
-#     controllers writing `spec.replicas` of one Deployment fight.
+#     controllers writing `spec.replicas` of one Deployment fight. The browser pool is the worked example of that
+#     rule — its ScaledObject lives in deploy/overlays/prod/warm-pool.yaml and the same overlay deletes the HPA
+#     below from its render; the validator enforces the pairing (autoscaler-double-owner).
 #
 # The replica count is owned *here*, not in the Deployments: an HPA and a Deployment both declaring `replicas` is
 # two owners for one field, and the losing owner's value reappears on the next `kubectl apply`.
@@ -113,8 +119,11 @@ spec:
     name: browser
   # Floor 1 is the RFC's warm floor: a browser pod that has to cold-start Chromium turns an eval run into a
   # timeout, so one always-on pool member is a latency decision, not a capacity guess. The ceiling is 6 × 2 GiB
-  # memory + 2 GiB /dev/shm, which is what a node pool can absorb; the browser's real scaling signal is the eval
-  # queue depth (KEDA), so this CPU HPA is the interim contract that keeps the pool responsive before KEDA lands.
+  # memory + 2 GiB /dev/shm, which is what a node pool can absorb. This CPU HPA is the fallback for a cluster without
+  # KEDA (the laptop overlay, and any environment that has not installed the operator); where KEDA exists, the
+  # production overlay replaces this object with the ScaledObject that scales on the eval queue — the signal that
+  # actually predicts this pool's load. Both mechanisms carry the same floor (1) and ceiling (6) and the same
+  # scale-down window (600 s, one pod per 120 s), so the fallback is not a different policy, only a different metric.
   minReplicas: 1
   maxReplicas: 6
   metrics:

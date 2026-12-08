@@ -24,7 +24,8 @@ deploy/
     backup/                 Postgres dump + object-store mirror CronJobs, the restore runbook,
                             and the two recorded decisions (ClickHouse, object store)
   overlays/local/           this laptop: local-path storage, NodePorts, Traefik ingress, dev credentials
-  overlays/prod/            the production contract: R2 endpoint pin, no loopback sidecars, fsGroup
+  overlays/prod/            the production contract: R2 endpoint pin, no loopback sidecars, fsGroup, the warm pool
+                            (warm-pool.yaml — the KEDA ScaledObject, and the HPA it replaces in the render)
   app/ client/ browser/     Containerfiles (one image per service); client/nginx.conf is static-file only
 ```
 
@@ -33,8 +34,9 @@ deploy/
 | `NetworkPolicy/allow-dns-egress` | DNS for every pod — the one namespace-wide *selector*, opening one port to kube-dns | `network/10-dns-egress.yaml` |
 | `NetworkPolicy/default-deny-all` | Drops every packet in both directions; every allow below is a named exception | `network/00-default-deny.yaml` |
 | `NetworkPolicy/netpol-*` | One per workload/pod set, per direction: who may reach it, what it may reach | `network/20…90` |
-| `HorizontalPodAutoscaler/{api,client,browser}` | CPU-based replica count (see §3) | `autoscaling.yaml` |
-| `PodDisruptionBudget/{api,client,browser}` | How many pods a *voluntary* disruption may take | `disruption.yaml` |
+| `HorizontalPodAutoscaler/{api,client,browser}` | CPU-based replica count (see §3). `browser` is the no-KEDA fallback | `autoscaling.yaml` |
+| `ScaledObject/browser` | The warm pool: KEDA on eval-queue depth, floor 1, ceiling 6 (see §3) | `overlays/prod/warm-pool.yaml` |
+| `PodDisruptionBudget/{api,client,browser}` | How many pods a *voluntary* disruption may take; the browser's is the warm pool's second half | `disruption.yaml` |
 | `CronJob/postgres-backup` | Nightly `pg_dump` of every database + the roles, into object storage, 14-day retention | `backup/postgres-backup.yaml` |
 | `CronJob/s3-mirror` | Nightly copy of the asset/replay buckets into the backup bucket, same 14-day window | `backup/s3-mirror.yaml` |
 | `CronJob/retention-check` | Weekly measurement that fails when a table crosses the retention trigger | `jobs/retention-check.yaml` |
@@ -61,6 +63,7 @@ closed, and `scripts/check-deploy.mjs` asserts both sides for every required edg
 | api, worker | vault, nango, jaeger | 8200, 3003, 4318 | client secrets, integrations, traces |
 | api, worker | browser | 3000 | CDP: the API drives the pool |
 | zitadel, keto, nango | postgres | 5432 | their own databases |
+| KEDA operator (`keda` namespace) | dragonfly | 6379 | the warm pool's scaler polls the eval queue's waiting list — the one foreign principal allowed to reach a data service, and only that port (see §3) |
 | nango | dragonfly, internet:443 | 6379, 443 | queue state; third-party OAuth providers (private ranges excluded) |
 | each Job | only its dependency | — | migrate→postgres, clickhouse-migrate→clickhouse, keto-migrate→postgres, s3-init→s3, retention-check→postgres, seed→api+zitadel, identity→zitadel, postgres-backup→postgres+s3 |
 | api, worker | **internet on 443/80, minus** 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10 | 443, 80 | R2 assets, email (Brevo/Postmark/Resend), customer webhooks, AI providers, the edge's slug cache |
@@ -77,8 +80,10 @@ all six exclusions on every `0.0.0.0/0` rule and treats a *private* `ipBlock` on
 because `ipBlock: 10.43.0.0/16` would re-open everything without naming a Service.
 
 Explicitly **not** granted, and asserted as such: browser → postgres/api/s3/vault/keto/zitadel/clickhouse/redis,
-client → api, and the ingress controller → postgres/s3/vault. Removing one of those assertions is how a
-"temporary debugging rule" becomes permanent reachability.
+client → api, the ingress controller → postgres/s3/vault, and the KEDA operator → anything other than
+`dragonfly:6379` (the API first — a scaler that can reach the app is a reachability path for a controller with
+cluster-wide RBAC). Removing one of those assertions is how a "temporary debugging rule" becomes permanent
+reachability.
 
 Jobs are selected by the controller-assigned `batch.kubernetes.io/job-name` label (k8s ≥ 1.27), because a Job's pod
 template is immutable after creation; CronJob pods have no stable job name, so their templates declare an `app` label
@@ -86,29 +91,51 @@ instead.
 
 ## 3. Scaling and disruption
 
-| Workload | HPA | Why |
+| Workload | Scaler | Why |
 |---|---|---|
-| api | 2–6, CPU 70% | stateless, and this Deployment does not consume queue jobs (`RUN_WORKERS=false`) |
-| client | 2–4, CPU 70% | static nginx; replicas are independent connections |
-| browser | 1–6, CPU 70% | one Chromium pool per replica; floor 1 is the warm CDP endpoint the RFC asks for |
+| api | HPA 2–6, CPU 70% | stateless, and this Deployment does not consume queue jobs (`RUN_WORKERS=false`) |
+| client | HPA 2–4, CPU 70% | static nginx; replicas are independent connections |
+| browser | **KEDA `ScaledObject` 1–6 on the eval queue** (production); HPA 1–6, CPU 70% (no-KEDA fallback) | one Chromium pool per replica; floor 1 is the warm CDP endpoint the RFC asks for. The pool's signal is the eval backlog, not CPU: a warm idle Chromium is ~0 % CPU and queued eval runs are invisible until a render saturates a core. Production therefore scales a `ScaledObject` on `bull:{eval-runs}:wait`; a cluster without KEDA keeps the CPU HPA. The two never run together — see below. |
+
+The warm pool (E3/V4) is `Deployment/browser` + `ScaledObject/browser` + `PodDisruptionBudget/browser`, decided and
+documented in [`docs/2026-12-08/DECISION-WARM-POOL.md`](../docs/2026-12-08/DECISION-WARM-POOL.md):
+
+- **Warm floor 1, ceiling 6.** `minReplicaCount: 1` is the latency decision: a cold Chromium pod takes ~30 s to be
+  useful (the Deployment's own startup probe allows up to 60 s), so the first eval after a bundle pointer move must find
+  a warm endpoint. **Scale-to-zero is deliberately not configured** (`minReplicaCount: 0`/`idleReplicaCount` would buy
+  the cold start V4 exists to remove); the idle pool is the floor.
+- **Idle behaviour** is the HPA scale-down window KEDA applies (`stabilizationWindowSeconds: 600`, one pod per 120 s) —
+  not `cooldownPeriod`, which only governs the last-active→0 transition this pool never takes. The fallback HPA uses the
+  same window.
+- **Trigger:** the queue instance (`dragonfly:6379`, `REDIS_URL`), not the evictable cache, reading
+  `bull:{eval-runs}:wait` (`BULLMQ_QUEUES.EVAL`). If the queue is renamed in code the validator fails, so the scaler
+  cannot silently watch a list nothing writes.
+- **One autoscaler per Deployment, per rendered environment.** Base carries the CPU HPA; `overlays/prod` adds the
+  `ScaledObject` *and* deletes `HPA/browser` with `$patch: delete`. The validator rejects the pair
+  (`autoscaler-double-owner`), and `kubectl apply -k` does **not** prune a live HPA — see §6 step 3b.
+- **PDB:** `maxUnavailable: 1`, not `minAvailable: 1`. With a floor of 2 it keeps one pod serving; on a single-replica
+  laptop cluster `minAvailable: 1` allows *zero* disruptions, which is the "my node will not drain" incident. What a PDB
+  cannot do is promise a serving pod at a floor of 1 — so the browser's budget stops a drain from taking the whole pool
+  at once and nothing more (its floor is 1 by design, the warm CDP endpoint). api, client and browser have budgets;
+  `worker` and the single-writer data services do not, because a budget there would be prose.
+- **Prerequisites:** KEDA for the production path (§6 step 0b), `metrics-server` for the HPA fallback. Without KEDA the
+  prod overlay fails loudly at the API server (`no matches for kind ScaledObject`); the local overlay does not reference
+  the object at all, so a laptop needs neither.
 
 Not scaled by an HPA, on purpose: postgres/clickhouse/dragonfly (single writer on a ReadWriteOnce volume — that is a
 replication project, not autoscaling) and worker (its signal is queue depth; a CPU HPA on a polling consumer is the
 classic "scales on busy, not on behind"). The worker's target is a KEDA `ScaledObject`, and **whoever adds it must
-delete the corresponding HPA first** — two controllers writing one Deployment's `spec.replicas` fight.
+delete the corresponding HPA first** — two controllers writing one Deployment's `spec.replicas` fight. The browser pool
+is the worked example: the ScaledObject and the delete patch are the same overlay.
 
-PDBs use `maxUnavailable: 1`, not `minAvailable: 1`: with a floor of 2 it keeps one pod serving, and it does not make
-`kubectl drain` hang on a single-replica laptop cluster (`minAvailable: 1` there allows zero disruptions). What a PDB
-cannot do is promise a serving pod at a floor of 1 — so the browser's budget stops a drain from taking the whole pool
-at once and nothing more (its floor is 1 by design, the warm CDP endpoint). api, client and browser have budgets;
-`worker` and the single-writer data services do not, because a budget there would be prose.
+Replica counts live in the autoscaler for every workload one owns. A Deployment **whose replicas an autoscaler owns**
+must not also declare `spec.replicas` — two owners for one field means the value flickers on every apply, and the
+validator rejects it (`hpa-replicas-owned` / `scaledobject-replicas-owned`). `worker` declares `replicas: 1`
+legitimately: it has no autoscaler.
 
-Replica counts live in the HPA for every workload an HPA owns. A Deployment **whose replicas an HPA owns** must not
-also declare `spec.replicas` — two owners for one field means the value flickers on every apply, and the validator
-rejects it. `worker` declares `replicas: 1` legitimately: it has no HPA (its target is KEDA, see above).
-
-Prerequisite: `metrics-server`. Without it every HPA reports `<unknown>` and nothing scales — a cluster fact, not a
-manifest bug.
+Prerequisite for the fallback: `metrics-server`. Without it every HPA reports `<unknown>` and nothing scales — a cluster
+fact, not a manifest bug. KEDA installs its own metrics adapter, so the ScaledObject path does not need
+`metrics-server` to scale.
 
 ## 4. Backups
 
@@ -151,8 +178,12 @@ evidence). Wiring an alert is part of the observability work, not of this contra
 ```bash
 node scripts/check-deploy.mjs               # exit 1 on any violation, prints rule: file: message
 node scripts/check-deploy.mjs --report      # print the derived edges + counts
-node --test scripts/check-deploy.test.mjs   # 50 cases; the main rules are each shown failing
+node --test scripts/check-deploy.test.mjs   # 71 cases; the main rules are each shown failing
 ```
+
+The validator is **offline**: it parses the manifests and never contacts a cluster. That is deliberate for the warm
+pool — a `ScaledObject` is checked for its floor, trigger, PDB, reach and ownership without requiring the KEDA CRD to
+exist in any cluster, so the gate runs on a laptop with no KEDA and in CI with no API server.
 
 The validator parses the manifests with a strict YAML-subset reader (it refuses constructs it does not implement
 rather than guessing), derives the topology, and fails on: a missing/empty `podSelector`; a namespace-wide allow
@@ -164,9 +195,13 @@ missing/undocumented backup; a prune that scrapes `aws s3 ls` or has no self-che
 that does not exist; a Postgres connection budget that does not add up; `s3` without its PVC, its digest or its
 security context; a production overlay that lost the R2 pin; a restore runbook whose role-password step uses
 `psql -c` with a psql variable (it cannot interpolate — the step that only runs when everything is already broken);
-a UTF-8 BOM on any `deploy/` manifest or on a script this lane owns (`scripts/*.mjs`, which the scan includes because
-the rule exists for `node --check` rejecting a BOM before `#!`, and because a YAML comment after a BOM stops being a
-comment); and a manifest that no kustomization applies.
+**the warm pool** — no `ScaledObject`, a warm floor of 0 or an `idleReplicaCount`, no idle scale-down window, a trigger
+on the wrong list/queue instance or a renamed eval queue, a literal Redis credential, a target without requests/limits
+or a `spec.replicas`, a missing PDB, a `ScaledObject` and an HPA on the same Deployment, no operator→queue ingress peer,
+any *other* `keda` peer (the API first), or a queue door that outlives the scaler; a UTF-8 BOM on any `deploy/` manifest
+or on a script this lane owns (`scripts/*.mjs`, which the scan includes because the rule exists for `node --check`
+rejecting a BOM before `#!`, and because a YAML comment after a BOM stops being a comment); and a manifest that no
+kustomization applies.
 
 The test cases that are *not* shown failing are the ones whose failure mode is a cluster behaviour (whether a CNI
 enforces, whether a drain proceeds); those are in §7 instead of pretending to be unit-tested.
@@ -182,10 +217,28 @@ infrastructure authority.
 #    owner: metrics-server, or the HPAs stay at <unknown>
 #    owner: a private bucket named in BACKUP_BUCKET (base: noname-backups), no public read, no lifecycle rule needed
 
+# 0b. Production only — the warm pool's scaler. `ScaledObject/browser` is a custom resource: without KEDA the prod
+#     overlay fails at the API server with "no matches for kind ScaledObject" (loud, on purpose). Installing the
+#     operator is an owner action; this lane did not install it and did not touch a cluster.
+#     Alternative without KEDA: keep the base CPU HPA — i.e. do NOT apply deploy/overlays/prod. The laptop overlay is
+#     already that path and needs nothing.
+#     owner:
+helm repo add kedacore https://kedacore.github.io/charts
+helm repo update
+helm install keda kedacore/keda --namespace keda --create-namespace --version 2.17.2
+#      2.17.2 is the release whose ScaledObject fields these manifests were written against (minReplicaCount,
+#      advanced.horizontalPodAutoscalerConfig.behavior, the redis list scaler) — bump it deliberately, the way an
+#      image digest is bumped. The chart creates the CRDs (scaledobjects.keda.sh, triggerauthentications.keda.sh),
+#      the operator Deployment and metrics adapter in `keda`, and the operator's ClusterRole/ClusterRoleBindings.
+#      Nothing in this repo grants KEDA RBAC: the chart's operator is the only principal. `netpol-dragonfly` selects
+#      the namespace `keda` and the pod label app.kubernetes.io/name=keda-operator — install it elsewhere and you
+#      must update that peer and the validator together.
+
 # 1. Validate without touching a cluster
 node scripts/check-deploy.mjs
 node --test scripts/check-deploy.test.mjs
-kubectl kustomize deploy/overlays/local > /dev/null          # renders
+kubectl kustomize deploy/overlays/local > /dev/null          # renders (no KEDA needed)
+kubectl kustomize deploy/overlays/prod > /dev/null           # renders the ScaledObject without a cluster or CRD
 kubectl apply --dry-run=client --validate=false -k deploy/base   # parses as API objects
 
 # 2. One-time on an existing cluster: Job pod templates changed (resources were added), and a Job template is
@@ -209,8 +262,16 @@ ls -R ./s3-export-before-pvc | head
 kubectl apply -f deploy/base/autoscaling.yaml
 kubectl apply -k deploy/overlays/local
 
+# 3b. An environment that runs the production overlay (KEDA installed at step 0b): the render deletes HPA/browser
+#     because the ScaledObject replaces it — but `kubectl apply -k` does not prune an object that left the render,
+#     so a cluster that ever applied base/ or the local overlay still has it. Two controllers on one Deployment's
+#     replica count fight; delete the HPA once, then apply. (Replace R2_ACCOUNT_ID in the overlay first.)
+kubectl -n noname delete hpa browser --ignore-not-found
+kubectl apply -k deploy/overlays/prod
+
 # 4. Confirm the objects exist and the autoscalers can measure
 kubectl -n noname get netpol,hpa,pdb,cronjob
+kubectl -n noname get scaledobject                    # KEDA environments: READY must be True
 kubectl -n noname get pvc s3-data                    # Bound
 kubectl -n noname get hpa                            # TARGETS must not be <unknown>
 
@@ -240,6 +301,7 @@ the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply whe
 | **Policy enforcement** | Rancher Desktop's k3s runs flannel, which accepts NetworkPolicy and enforces nothing. `kubectl get netpol` showing the objects means the API accepted them, not that any packet was dropped. Calico/Cilium (or a staging cluster of the production class) is the only place §6 step 5 means something. |
 | PDB behaviour | A PDB has no effect on a one-node cluster: there is nowhere to evict to. |
 | HPA scaling | A single node cannot grow, so the HPA can only move pods, not capacity; and without metrics-server it cannot even measure. |
+| KEDA scaling decisions | The ScaledObject needs the operator, a cluster and a real eval backlog. Nothing on a laptop reproduces the queue-depth decision, so the manifests are validated offline (`kubectl kustomize`, the validator) and the scaling itself is a production-class observation. |
 | IAM / pod identity | Vault's Kubernetes role binding, IRSA and instance profiles have no local equivalent. |
 | Volume snapshots, multi-AZ failover, TLS termination at the ingress | Cluster/storage-class properties. |
 | The nightly backup running *on schedule* | The CronJob only proves the schedule object exists; step 6 proves the dump works. |
@@ -260,3 +322,10 @@ the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply whe
 - Blue/green (RFC §5b) is not expressed in these manifests; it needs two stacks and a selector Service.
 - No `ResourceQuota`/`LimitRange`: a quota is a capacity number per environment, and a fake one in base would block the
   first environment that needs more. Per-container requests/limits are enforced by the validator instead.
+- **The warm pool's scaler is a production-only object, and it does not scale to zero.** Base keeps the CPU HPA (the
+  no-KEDA fallback), so a laptop exercises the fallback path, not the `ScaledObject`; and `minReplicaCount: 1` means the
+  pool never reaches 0 — that is the V4 decision (a cold Chromium start is the latency being removed), not an
+  oversight. Revisiting scale-to-zero needs a measured warm-up budget, not a config change.
+- **KEDA is a cluster prerequisite this repo does not ship.** The CRDs, operator and its RBAC are installed by the
+  operator (§6 step 0b); the manifests bound the operator's *network reach*, not its cluster-wide RBAC. A future
+  staging/prod split must carry the same prerequisite in its own runbook.

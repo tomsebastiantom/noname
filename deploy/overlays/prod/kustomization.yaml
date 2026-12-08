@@ -9,7 +9,12 @@
 #   2. object storage is Cloudflare R2, and its endpoint host is pinned here rather than read from whatever the
 #      environment happens to export;
 #   3. a managed storage class applies `fsGroup`, so the root `chown` init container that local-path forces is
-#      removed — the namespace can then be `restricted` (PSA) without an exception.
+#      removed — the namespace can then be `restricted` (PSA) without an exception;
+#   4. the warm pool is scaled on the eval queue by a KEDA ScaledObject instead of the CPU HPA, which this overlay
+#      therefore deletes from the render (warm-pool.yaml + the patch below). That is a **cluster prerequisite**: the
+#      `keda` namespace, the `ScaledObject` CRD and the operator have to exist first (README §6 step 0b). Applying
+#      this overlay without KEDA fails at the API server with "no matches for kind ScaledObject" — a loud failure,
+#      on purpose: the alternative is a silently fixed-size browser pool.
 #
 # ⚠ This overlay is a contract, not a deployment: it has never been applied (no cluster of the production class is
 # available to this lane). What it does NOT contain, because these are owner/environment actions, not manifests:
@@ -25,8 +30,27 @@ namespace: noname
 
 resources:
   - ../../base
+  # The warm pool (E3/V4): production scales the browser fleet on the eval queue. See this file's header, the object's
+  # header, and docs/2026-12-08/DECISION-WARM-POOL.md.
+  - warm-pool.yaml
 
 patches:
+  # ── 0. one autoscaler per Deployment: the ScaledObject replaces the browser CPU HPA ─────────────────────
+  # base/ carries the HPA as the no-KEDA fallback (it is what the laptop overlay runs). A production render that
+  # kept both would give one Deployment's `spec.replicas` two owners — the failure is a replica count that flickers
+  # on every sync, so the validator rejects the pair (autoscaler-double-owner) rather than leaving it to review.
+  #
+  # ⚠ Deleting an object from the *render* does not delete it from the *cluster*: `kubectl apply -k` does not prune
+  # what is no longer rendered. On a cluster that previously applied base/, run this once, before the first prod
+  # apply:  kubectl -n noname delete hpa browser
+  - patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: browser
+        namespace: noname
+      $patch: delete
+
   # ── 1. remove the laptop's loopback identity proxy ──────────────────────────────────────────────────────
   # `localhost-proxy` exists so `ZITADEL_ISSUER=http://localhost:8080` resolves inside the pod. In a real
   # environment the issuer is a DNS name reachable from both sides, so the sidecar is dead weight — and a sidecar
