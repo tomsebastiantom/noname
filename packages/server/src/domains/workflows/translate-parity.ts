@@ -1,4 +1,5 @@
 import type { MachineDefinition } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 import { canonicalJson } from "./canonical";
 import type { WorkflowDocument, WorkflowStep } from "./document";
 import { compileTransformExpression } from "./expressions";
@@ -466,7 +467,9 @@ async function expressionProducesMerge(
       input: { context: probe.context, params: probe.params },
     });
     return canonicalJson(value) === canonicalJson({ ...probe.context, ...probe.params });
-  } catch {
+  } catch (cause) {
+    // A probe that cannot be evaluated is "not verified", and it is counted rather than silently read as a mismatch.
+    noteSwallowed("workflows.translate-parity-probe", cause);
     return false;
   }
 }
@@ -483,7 +486,8 @@ async function expressionProducesGuardParams(
       input: { params: probeParams },
     });
     return canonicalJson(value) === canonicalJson({ ...(guardParams ?? {}), ...probeParams });
-  } catch {
+  } catch (cause) {
+    noteSwallowed("workflows.translate-parity-guard-probe", cause);
     return false;
   }
 }
