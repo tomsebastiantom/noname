@@ -138,6 +138,9 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
     // `structuredClone` keeps the assertion honest even if an adapter later hands back a live object — comparing the same
     // object to itself would prove nothing (RFC-WORKFLOW-005 §D2).
     const before = structuredClone(await store.getDefinition(ORG, created.id));
+    // The whole set, not one row: a refusal that quietly added/removed/altered a *different* version would pass a
+    // single-row check.
+    const beforeSet = (await store.listDefinitions(ORG)).map((row) => `${row.id}@${row.status}`);
 
     // Author: the transition table says human (D7's draft-only widening is not delivered — no agent can hold the
     // capability, so a rule that admitted one would be unreachable policy).
@@ -156,8 +159,27 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
     const startRefused = await service.startRun(ORG, AGENT, { name: "actors" }, []);
     expect(startRefused).toMatchObject({ ok: false, status: 403 });
 
-    // Nothing moved: the refusals are gates, not attempts.
+    // Nothing moved: the refusals are gates, not attempts. The whole set is compared, not just the targeted row — the
+    // memory adapter answers copies, so this cannot pass by sharing a reference.
     expect(await store.getDefinition(ORG, created.id)).toEqual(before);
+    expect((await store.listDefinitions(ORG)).map((row) => `${row.id}@${row.status}`)).toEqual(
+      beforeSet,
+    );
+  });
+
+  it("says what the agent actually tried to do (cancel is not start)", async () => {
+    const { service } = setup();
+    await publish(service, parking("cancel-message", "v1"));
+    const started = await service.startRun(ORG, ACTOR, { name: "cancel-message" }, []);
+    if (!started.ok) throw new Error(started.error);
+
+    const refused = await service.cancelRun(ORG, AGENT, started.value.run.id);
+    expect(refused).toMatchObject({ ok: false, status: 403 });
+    if (refused.ok) return;
+    // The *rule* is the start rule ("whoever may start may stop"), but the *sentence* is about cancelling: telling an
+    // agent it "may not start a workflow definition" when it tried to cancel a run is a misleading refusal.
+    expect(refused.error).toContain("cancel a workflow run");
+    expect(refused.error).toContain("An agent identity");
   });
 
   it("admits a scoped workflow token to start but not to publish", async () => {
@@ -415,6 +437,39 @@ describe("retirement", () => {
     expect(child.run.definitionId).toBe(calleeV1.id);
     const startedEvent = child.events.find((event) => event.type === "run_started");
     expect(startedEvent?.payload.fallbackFrom).toBe(2);
+  });
+
+  it('says "withdrawn" when a callee never published, and "retired" when it did', async () => {
+    const { service } = setup();
+    // A callee that was only ever a draft, then withdrawn: the parent must be told it was withdrawn, not retired.
+    const withdrawn = await draft(service, finishing("callee-withdrawn", "mark"));
+    const retired = await publish(service, finishing("callee-retired", "mark"));
+    for (const name of ["callee-withdrawn", "callee-retired"]) {
+      await publish(service, {
+        name: `caller-${name}`,
+        trigger: { event: "order.paid" },
+        steps: [
+          { id: "call", kind: "workflow", params: { name } },
+          { id: "done", kind: "end", params: {} },
+        ],
+      });
+    }
+    await service.retire(ORG, ACTOR, withdrawn.id);
+    await service.retire(ORG, ACTOR, retired.id);
+
+    const withdrawnRun = await service.startRun(
+      ORG,
+      ACTOR,
+      { name: "caller-callee-withdrawn" },
+      [],
+    );
+    if (!withdrawnRun.ok) throw new Error(withdrawnRun.error);
+    expect(withdrawnRun.value.run.status).toBe("failed");
+    expect(withdrawnRun.value.run.error).toContain("was withdrawn at version 1");
+
+    const retiredRun = await service.startRun(ORG, ACTOR, { name: "caller-callee-retired" }, []);
+    if (!retiredRun.ok) throw new Error(retiredRun.error);
+    expect(retiredRun.value.run.error).toContain("was retired at version 1");
   });
 
   it("refuses a `workflow` step that would pin a retired callee", async () => {

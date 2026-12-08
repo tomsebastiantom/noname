@@ -1,13 +1,14 @@
 /**
  * The definition **lifecycle** against a real Postgres (RFC-WORKFLOW-005).
  *
- * The governance unit tests run on the memory store, whose `markRetired`/`listDefinitionsByName` are a re-statement of the
- * SQL queries; this file is what keeps the two honest about the two things only the database can prove:
+ * The governance unit tests run on the memory store, whose `markRetired`/`listDefinitionVersions` mirror the SQL queries;
+ * this file is what keeps the two honest about the two things only the database can prove:
  *
- * - `markRetired` is a **status-only CAS** (`status <> 'archived'`): it never reads or writes `document`, so a published
- *   version's bytes survive retirement, and a second retire returns null rather than re-archiving;
- * - `listDefinitionsByName` answers every version **newest first**, which is what `decideStartTarget` needs to fall back
- *   to an older published version after the head is retired.
+ * - `markRetired` is a **status-only CAS**: it never reads or writes `document`, so a published version's bytes survive
+ *   retirement, and a second retire returns null rather than re-archiving. The status predicate is derived from
+ *   `WORKFLOW_TRANSITIONS.retire.from` (`draft`, `published`), not spelled in the statement.
+ * - `listDefinitionVersions` answers every version **newest first, without the document** (the port's contract), which is
+ *   what `decideStartTarget` needs to fall back to an older published version after the head is retired.
  *
  * Skipped unless `DATABASE_URL` points at a live database with `db:migrate` applied — the repo's unit tests never touch a
  * database. Run:
@@ -19,6 +20,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
 import type { WorkflowDocument } from "./document";
+import {
+  PUBLISHABLE_DEFINITION_STATUSES,
+  RETIRABLE_DEFINITION_STATUSES,
+  WORKFLOW_TRANSITIONS,
+} from "./lifecycle";
 import { createWorkflowPostgresStore } from "./store";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -70,6 +76,54 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
     expect(await store.markPublished(ORG, created.id, new Date())).toBeNull();
   });
 
+  it("moves exactly the states the transition table declares", async () => {
+    // The CAS predicates are derived from `WORKFLOW_TRANSITIONS.publish/retire.from`; this is the only place the SQL
+    // built from them runs. One row per source state (`draft`, `published`, `archived`), with the expected arms taken
+    // from the table itself rather than from literals — so a change to `retire.from` moves this test with it.
+    const expected: Array<{
+      source: "draft" | "published" | "archived";
+      publish: boolean;
+      retire: boolean;
+    }> = [
+      { source: "draft", publish: true, retire: true },
+      { source: "published", publish: false, retire: true },
+      { source: "archived", publish: false, retire: false },
+    ];
+    for (const entry of expected) {
+      expect(PUBLISHABLE_DEFINITION_STATUSES.includes(entry.source)).toBe(
+        WORKFLOW_TRANSITIONS.publish.from.includes(entry.source),
+      );
+      expect(RETIRABLE_DEFINITION_STATUSES.includes(entry.source)).toBe(
+        WORKFLOW_TRANSITIONS.retire.from.includes(entry.source),
+      );
+
+      const row = await store.createDefinition({
+        orgId: ORG,
+        name: `cas-${entry.source}`,
+        version: 1,
+        document: document("one"),
+        createdBy: "admin-1",
+      });
+      if (entry.source === "published") await store.markPublished(ORG, row.id, new Date());
+      if (entry.source === "archived") {
+        await store.markPublished(ORG, row.id, new Date());
+        await store.markRetired(ORG, row.id);
+      }
+
+      const republished = await store.markPublished(ORG, row.id, new Date());
+      expect(Boolean(republished), `publish from ${entry.source}`).toBe(entry.publish);
+      // A failed publish must not have changed the state the retire check then sees.
+      const current = await store.getDefinition(ORG, row.id);
+      if (current?.status === "archived") {
+        expect(entry.retire, `retire ${entry.source} (already archived)`).toBe(false);
+        continue;
+      }
+      expect(Boolean(await store.markRetired(ORG, row.id)), `retire ${entry.source}`).toBe(
+        entry.retire,
+      );
+    }
+  });
+
   it("answers every version newest first, so a retired head falls back", async () => {
     const v1 = await store.createDefinition({
       orgId: ORG,
@@ -89,10 +143,16 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
     await store.markPublished(ORG, v2.id, new Date());
     await store.markRetired(ORG, v2.id);
 
-    const versions = await store.listDefinitionsByName(ORG, "versions");
+    const versions = await store.listDefinitionVersions(ORG, "versions");
     expect(versions.map((version) => version.version)).toEqual([2, 1]);
     expect(versions.map((version) => version.status)).toEqual(["archived", "published"]);
+    // The port answers **without documents** (a start must not transfer every historical document to pick one), so the
+    // resolution can decide on these rows and fetch only the winner's body.
+    expect(versions.map((version) => Object.keys(version).sort())).toEqual([
+      ["id", "name", "orgId", "publishedAt", "status", "version"],
+      ["id", "name", "orgId", "publishedAt", "status", "version"],
+    ]);
     // A name that does not exist answers no rows, which is what `decideStartTarget` reads as "missing".
-    expect(await store.listDefinitionsByName(ORG, "absent")).toEqual([]);
+    expect(await store.listDefinitionVersions(ORG, "absent")).toEqual([]);
   });
 });

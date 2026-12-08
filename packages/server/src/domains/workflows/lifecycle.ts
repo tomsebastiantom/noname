@@ -1,6 +1,6 @@
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import { WORKFLOW_DEFINITION_ERROR_CODES } from "@noname/contracts/workflows";
-import type { WorkflowDocument, WorkflowStep } from "./document";
+import type { WorkflowDocument } from "./document";
 import type {
   WorkflowDefinitionRow,
   WorkflowDefinitionStatus,
@@ -304,6 +304,9 @@ export type StartTarget =
 export function decideStartTarget(versions: readonly WorkflowDefinitionVersion[]): StartTarget {
   if (versions.length === 0) return { kind: "missing" };
   let startable: WorkflowDefinitionVersion | null = null;
+  /** The newest archived version that was **published and then retired** — a version a run could have executed. */
+  let retiredPublished: WorkflowDefinitionVersion | null = null;
+  /** The newest archived version of any kind: where the archive ends, and the reason a name has nothing startable. */
   let archived: WorkflowDefinitionVersion | null = null;
   for (const version of versions) {
     if (isStartableStatus(version.status)) {
@@ -311,15 +314,26 @@ export function decideStartTarget(versions: readonly WorkflowDefinitionVersion[]
       if (!startable || version.version > startable.version) startable = version;
     } else if (version.status === "archived") {
       if (!archived || version.version > archived.version) archived = version;
+      // A **withdrawn draft** is archived too, but no run ever executed it, so it cannot be a fallback source.
+      if (version.publishedAt !== null) {
+        if (!retiredPublished || version.version > retiredPublished.version) {
+          retiredPublished = version;
+        }
+      }
     }
   }
   if (startable) {
-    return archived && archived.version > startable.version
-      ? { kind: "startable", definition: startable, fallbackFrom: archived.version }
+    // Only a version that was published can be the version a start "fell back from": reporting a fallback from a
+    // withdrawn draft would invent a rollback that never happened.
+    return retiredPublished && retiredPublished.version > startable.version
+      ? { kind: "startable", definition: startable, fallbackFrom: retiredPublished.version }
       : { kind: "startable", definition: startable };
   }
   if (archived) {
-    return { kind: "retired", version: archived.version, withdrawn: archived.publishedAt === null };
+    // The reason the name is unstartable: a version that actually ran (published, then retired) beats a withdrawn draft,
+    // which is only where the archive *ends* — e.g. v1 published then retired, v2 a discarded draft.
+    const reason = retiredPublished ?? archived;
+    return { kind: "retired", version: reason.version, withdrawn: reason.publishedAt === null };
   }
   return { kind: "unpublished" };
 }
@@ -339,8 +353,9 @@ export interface PublishedCallers {
  * Count the published callers of a workflow, from the tenant's definitions.
  *
  * Why it is a return value and not a refusal: retirement is legitimate even with callers — it is how a bad callee is
- * stopped — but the operator must see the blast radius **before** the run that discovers it. The count is computed from
- * the same documents the caller resolution reads (`decideStartTarget` on each name), over
+ * stopped — but the operator must see the blast radius **before** the run that discovers it. One name counts once, and
+ * only if the version a run would *execute* (its newest startable one, per `decideStartTarget`) calls the callee — a
+ * dropped call in a newer published version is not a blast radius. The count is computed over
  * `store.listDefinitions(orgId)`; it is O(definitions) on a rare operator action and needs no new index or column.
  *
  * A retired callee does not fail its callers at retire time: their next `workflow` step either pins an **older** callee
@@ -351,26 +366,36 @@ export function publishedCallersOf(
   definitions: readonly WorkflowDefinitionRow[],
   callee: string,
 ): PublishedCallers {
-  const names = new Set<string>();
+  // Grouped by name because a caller runs its **newest startable** version, not "any published version": counting a
+  // name because an older published version called the callee would over-report (v1 called it, v2 dropped the call —
+  // the runs execute v2). The winner is resolved by the same function a start uses, so the answer cannot disagree.
+  const byName = new Map<string, WorkflowDefinitionRow[]>();
   for (const definition of definitions) {
-    if (!isStartableStatus(definition.status)) continue;
     // A workflow that calls itself is refused by the grammar, so self-edges are not a blast radius.
     if (definition.name === callee) continue;
-    if (documentCalls(definition.document, callee)) names.add(definition.name);
+    const rows = byName.get(definition.name);
+    if (rows) rows.push(definition);
+    else byName.set(definition.name, [definition]);
+  }
+  const names = new Set<string>();
+  for (const [name, rows] of byName) {
+    const target = decideStartTarget(rows);
+    if (target.kind !== "startable") continue;
+    // `decideStartTarget` answers a light row; the document comes from the matching full row.
+    const winner = rows.find((row) => row.id === target.definition.id);
+    if (winner && documentCalls(winner.document, callee)) names.add(name);
   }
   return { published: names.size, names: [...names].sort() };
 }
 
-/** Does this document contain a `workflow` step naming `callee`, including inside a `foreach` body? */
+/**
+ * Does this document contain a `workflow` step naming `callee`?
+ *
+ * Top-level steps only, and that is the grammar rather than a shortcut: a `foreach` body runs the **nestable tier**
+ * (`send`, `resolve`, `transform`, `wait` — `FOREACH_STEP_VARIANTS` in `document.ts`), which has no `workflow` kind, so a
+ * call cannot be nested today. The day the tier gains one, this scan must grow with it — which is why the tier is the
+ * thing to change, not this function's reach.
+ */
 function documentCalls(document: WorkflowDocument, callee: string): boolean {
-  return stepsCall(document.steps, callee);
-}
-
-function stepsCall(steps: readonly WorkflowStep[], callee: string): boolean {
-  for (const step of steps) {
-    if (step.kind === "workflow" && step.params.name === callee) return true;
-    // `foreach` carries a nested step list; a call inside a loop is still a call.
-    if (step.kind === "foreach" && stepsCall(step.params.steps, callee)) return true;
-  }
-  return false;
+  return document.steps.some((step) => step.kind === "workflow" && step.params.name === callee);
 }

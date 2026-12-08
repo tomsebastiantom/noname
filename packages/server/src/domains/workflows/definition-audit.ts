@@ -84,6 +84,11 @@ export function createEvidenceWorkflowDefinitionAudit(
       action: event.action,
       // The evidence service's actor vocabulary has no "agent" arm; a non-human kind is recorded as a service and the
       // exact kind rides in metadata, so the row cannot claim an agent was a person.
+      //
+      // A **service account** arrives as `actorKind: "human"` (the kernel's human arm, `guards.ts:221-227`) and is
+      // therefore recorded as `actorType: "user"` — the kernel does not distinguish it at this layer, and its
+      // `actorId` (the service id) is what identifies it. Recorded rather than silently mapped to `service`: inventing
+      // a distinction the guard does not make would be a second authorization model hiding in an audit field.
       actorType: event.actorKind === "human" ? "user" : "service",
       actorId: event.actorId,
       subjectType: "workflow_definition",

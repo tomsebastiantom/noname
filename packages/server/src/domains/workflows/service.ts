@@ -352,7 +352,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (calleeTarget.kind === "retired") {
       throw new ValidationError(
         "workflow",
-        retiredCalleeMessage(request.name, calleeTarget.version),
+        retiredCalleeMessage(request.name, calleeTarget.version, calleeTarget.withdrawn),
       );
     }
     if (calleeTarget.kind !== "startable") {
@@ -553,19 +553,27 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    * RFC-006 translator or an agent tool holds the service, not the route. Enforcing the transition's declared actors here
    * is what makes "human only" a rule the domain states rather than a property of one transport.
    */
-  function transitionRefusal(transition: WorkflowTransition, actor: WorkflowActor) {
+  function transitionRefusal(
+    transition: WorkflowTransition,
+    actor: WorkflowActor,
+    /** What the actor tried to do, in the caller's words — the cancel path is not the start path. */
+    action: string,
+  ) {
     if (mayPerform(transition, actor)) return null;
+    // The actor rule is the transition's; the sentence is the *request's*, because "may not start a definition" is a
+    // confusing answer to someone who tried to cancel a run.
+    const article = actor.kind === "agent" ? "An" : "A";
     return {
       ok: false as const,
       status: 403,
       code: WORKFLOW_LIFECYCLE_CODES.forbidden,
-      error: `A ${actor.kind} identity may not perform "${transition}" on a workflow definition (actor ${actor.id})`,
+      error: `${article} ${actor.kind} identity may not ${action} (actor ${actor.id})`,
     };
   }
 
   return {
     async createDraft(orgId, actor, document) {
-      const refused = transitionRefusal("author", actor);
+      const refused = transitionRefusal("author", actor, "author a workflow draft");
       if (refused) return refused;
       const validated = validateWorkflowDocument(document, { driver: "durable" });
       if (!validated.valid) {
@@ -594,7 +602,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
 
     async publish(orgId, actor, definitionId) {
       // The gate runs **before** the read: an actor that may not publish learns nothing about which version it targeted.
-      const refused = transitionRefusal("publish", actor);
+      const refused = transitionRefusal("publish", actor, "publish a workflow version");
       if (refused) return refused;
       const definition = await deps.store.getDefinition(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
@@ -653,7 +661,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async retire(orgId, actor, definitionId) {
       // The actor is not stored on the row (the version row is not a log, RFC-WORKFLOW-005 §D6) — but it **is** enforced
       // here, and the route records the act in the evidence chain with the actor's id.
-      const refused = transitionRefusal("retire", actor);
+      const refused = transitionRefusal("retire", actor, "retire a workflow version");
       if (refused) return refused;
       const definition = await deps.store.getDefinition(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
@@ -666,6 +674,16 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Version ${definition.version} of "${definition.name}" is already retired`,
         };
       }
+      // The blast radius is answered **by this call**, not discovered by the next parent run: every published workflow
+      // whose document calls this name re-resolves it at call time, to an older version (the D3 fallback, recorded as
+      // `fallbackFrom`) or to a failed step.
+      //
+      // Computed **before** the CAS on purpose: the count reads the definitions, so a read failure must not be able to
+      // leave a retired version whose retirement was never answered (and whose audit row was never written) while a
+      // retry says "already retired". Nothing has changed yet when this read fails, so failing here is safe and
+      // retryable. The self-name exclusion makes the pre-image count the post-image count: the version being retired
+      // is never its own caller.
+      const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), definition.name);
       // No second state check here: `retire.from` is exactly the non-terminal states, so "terminal" above is the whole
       // rule. The store's CAS (`RETIRABLE_DEFINITION_STATUSES`, derived from the same table) is what makes a race safe.
       const retired = await deps.store.markRetired(orgId, definitionId);
@@ -677,10 +695,6 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
-      // The blast radius is answered **by this call**, not discovered by the next parent run: every published workflow
-      // whose document calls this name re-resolves it at call time, to an older version (the D3 fallback, recorded as
-      // `fallbackFrom`) or to a failed step. One listDefinitions read on a rare operator action.
-      const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), retired.name);
       return { ok: true, value: { definition: retired, callers } };
     },
 
@@ -697,7 +711,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     },
 
     async startRun(orgId, actor, input, actorPermissions) {
-      const refused = transitionRefusal("start", actor);
+      const refused = transitionRefusal("start", actor, "start a workflow run");
       if (refused) return refused;
       const target = decideStartTarget(await deps.store.listDefinitionVersions(orgId, input.name));
       // The refusal that matters: a retired workflow is **not** a 404. "It existed and you retired it" sends an operator
@@ -952,7 +966,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async cancelRun(orgId, actor, runId) {
       // "Whoever may start a run may stop one" is the route's documented rule; enforcing `start` here makes it the
       // service's rule too, so an in-process caller cannot cancel what it could not have started.
-      const refused = transitionRefusal("start", actor);
+      const refused = transitionRefusal("start", actor, "cancel a workflow run");
       if (refused) return refused;
       // The step is read **before** the CAS: cancelling clears `current_step`, so reading it afterwards always records
       // `null` and loses the audit answer to "which step was it on". The CAS below is still the authority on the outcome;

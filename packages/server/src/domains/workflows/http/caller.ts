@@ -179,7 +179,8 @@ async function resolveTokenCaller(
  * Refuse a token caller on a route that is session-only (publishing a definition, minting or revoking a token).
  *
  * Called after {@link resolveWorkflowCaller} returned a caller, so the route keeps the session checks it already
- * had and only *adds* the token refusal. Returns a Response to return, or null when the caller is a human.
+ * had and only *adds* the token refusal. Returns a Response to return, or null when the caller is a session (a human
+ * or a service account).
  */
 export function denyTokenCaller(c: Context, caller: WorkflowCaller): Response | null {
   return caller.kind === "token"

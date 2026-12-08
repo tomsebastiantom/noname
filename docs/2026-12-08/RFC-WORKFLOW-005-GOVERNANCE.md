@@ -23,6 +23,16 @@ prose, because "the RFC said X and the code did Y" is the failure this document 
 | **Retirement's blast radius was invisible** — retiring a callee silently re-resolves or fails its published callers, and D3's fallback was unobservable | **Built**: the retire response carries `callers: {published, names}`; the start resolver reports `fallbackFrom`, which the runner records on the run's first-tick event. §2 and §D3 say so. |
 | **D7 ("an agent may author a draft") is unreachable in the real authorization stack** — no non-human actor can hold `machines:define` | **Reverted and declared not delivered**: the route is `writer`, the transition table says `human`, and §D7 records the prerequisite (a security-reviewed draft-only capability) and the revisit trigger. The ledger's D-019 records the grant gap. |
 
+**Round 3** (delta review of round 2) closed five precision defects in the same shape — the code said something the storage or the grammar could not make true:
+
+| Finding | What changed |
+|---|---|
+| `fallbackFrom` could name a **withdrawn draft** (publish v1, draft v2, withdraw v2 → "fell back from 2" although no run ever executed v2) | only a version with `publishedAt` set can be a fallback source; the unstartable *reason* also prefers a version that actually ran over a withdrawn draft (which is merely where the archive ends) |
+| the blast radius **over-reported**: a name counted if *any* published version called the callee, but a run executes the newest startable one | grouped by name; the winner resolved by `decideStartTarget`, and only its document is inspected |
+| a callee with only **withdrawn** drafts was reported "retired" | the callee message carries `withdrawn`, as the start path already did |
+| `retire` read the definitions **after** the CAS, so a read failure left a retired version unanswered (and unaudited) while a retry said "already retired" | the blast radius is computed before the CAS; the self-name exclusion makes the pre-image count the post-image count |
+| the refusal sentence said "may not perform \"start\" on a workflow definition" — for a **cancel**, and with "A agent" | the actor rule is still the transition's; the sentence is the request's (`cancel a workflow run`), with the right article |
+
 Also folded: publish/retire refusals now carry the **contract's** codes (`@noname/contracts/workflows`), a concurrent
 retire is no longer mislabelled as "already published", a by-id definition read was added (a lifecycle change had no
 direct read), the store CAS predicates are derived from the transition table, the start resolution no longer transfers
@@ -101,13 +111,18 @@ the resolution; the service, the routes and the store call it.
 published caller re-resolves at call time. If the callee's head was retired, the caller's next step:
 
 1. pins the newest **older** published callee version, and the child run records `fallbackFrom: <retired version>` on its
-   `run_started` event — an invisible rollback would be a governance lie; or
+   `run_started` event — an invisible rollback would be a governance lie. Only a version that was **published** can be
+   a fallback source: a withdrawn draft is archived too, but no run ever executed it, so naming one would invent a
+   rollback; or
 2. fails the step when no callee version is startable (the §2 compatibility rule still holds for runs that already
    pinned a callee version: nothing retargets a child that exists).
 
 Because that consequence is paid by *another* workflow, the retire response answers `callers: { published, names }` — the
-published workflows whose document calls this one (computed from the same documents the resolver reads, on a rare operator
-action; no new index, no column). The operator sees the blast radius *before* the next parent run does.
+published workflows whose **newest startable** version calls this one (named once; the winner is resolved by the same
+`decideStartTarget` a start uses, so a dropped call in a newer published version is correctly *not* counted). The count
+is computed **before** the retirement CAS — a read failure must not leave a retired version unanswered while a retry says
+"already retired" — from the documents the resolver already reads, on a rare operator action; no new index, no column.
+The operator sees the blast radius *before* the next parent run does.
 
 **Refusals a caller branches on** (CON-04 — a code, not a message):
 
@@ -330,7 +345,7 @@ status in (…)` from the same arrays, which is the one place the round-1 wordin
 is now exact.
 
 `service.ts` — every mutating method takes a `WorkflowActor` and calls `mayPerform` first (`transitionRefusal`);
-`retire()` is a status-only CAS answered with the version **and its published callers**; `publish()` refuses with a code,
+`retire()` computes its **published callers before** the status-only CAS (so a failed read cannot strand an unanswered retirement) and answers the version plus that blast radius; `publish()` refuses with a code,
 consults the transition table, and re-reads the row when the CAS loses (a concurrent **retire** is no longer reported as
 "already published"); `getDefinition()` serves the by-id read; `startRun()` and `runSubWorkflow()` both resolve through
 `decideStartTarget`, fetch the winner's document by id (the resolution itself transfers no documents), and thread
@@ -423,9 +438,13 @@ All in `packages/server/src/domains/workflows/` unless stated. The **operation**
 | **compatibility**: a run keeps the version it pinned after a newer publish (§D4) | `governance.test.ts` → "keeps a run on the version it pinned after a newer version is published" |
 | retire refuses a new start with a coded 409, not a 404 (§D3) | `governance.test.ts` → "refuses a new start with a coded conflict, not a 404" |
 | **a parked run settles after retirement** (§D4) | `governance.test.ts` → "lets a parked run settle after its version is retired" |
+| the fallback cannot name a version that never ran; the unstartable reason names the version that did (§D3) | `lifecycle.test.ts` → "never claims a fallback from a version that was never published", "names the reason that actually stopped the name" |
+| the settlement rule covers every state (§2) | `lifecycle.test.ts` → "settles from every lifecycle state — the rule is unconditional" |
 | the head-retire fallback **and its signal** (`fallbackFrom`) (§D3) | `governance.test.ts` → "falls back to the previous published version when the head is retired — and records it"; `lifecycle.test.ts` → "falls back … — and says so" |
-| a retirement answers its **published callers** (§D3b) | `governance.test.ts` → "answers a retirement with the published callers it affects"; `lifecycle.test.ts` → "counts published callers…", "finds a call nested in a `foreach` body" |
-| **a `workflow` step cannot pin a retired callee** (§D4) | `governance.test.ts` → "refuses a `workflow` step that would pin a retired callee" |
+| a retirement answers its **published callers** (§D3b) | `governance.test.ts` → "answers a retirement with the published callers it affects"; `lifecycle.test.ts` → "counts published callers by name, and ignores drafts and the callee itself", and "counts a caller only when the version a run would execute calls the callee" (top-level steps only: the `foreach` body runs the nestable tier, which has no `workflow` kind — `FOREACH_STEP_VARIANTS`) |
+| **a `workflow` step cannot pin a retired callee**, and says withdrawn vs retired (§D4) | `governance.test.ts` → "refuses a `workflow` step that would pin a retired callee", `says "withdrawn" when a callee never published, and "retired" when it did` |
+| the service's refusals name the **request**, not just the transition (§D5) | `governance.test.ts` → "says what the agent actually tried to do (cancel is not start)" |
+| the agent refusals leave the **whole** definition set untouched (§D5) | `governance.test.ts` → "refuses an agent identity every lifecycle mutation, without touching the store" (compares the full `listDefinitions` set, not one row) |
 | the state machine, the capability table, `mayPerform` and the resolution union (§2, §D5) | `lifecycle.test.ts` (15 cases) |
 | **the service enforces the transition actors itself** — no in-process bypass (§D5) | `governance.test.ts` → "refuses an agent identity every lifecycle mutation, without touching the store", "admits a scoped workflow token to start but not to publish" |
 | **capability refusal** on the wire; an agent is refused on the authoring routes (§D5, §D7) | `http/governance.test.ts` → "refuses a caller without the capability…", "refuses an agent identity on the authoring routes even when it holds the capability" |
@@ -433,7 +452,7 @@ All in `packages/server/src/domains/workflows/` unless stated. The **operation**
 | refusals keep their code through the shared responder (§2) | `http/governance.test.ts` → "keeps a retire refusal's code…", "keeps a publish refusal's code…", "answers a retired-workflow start with 409 and its code" |
 | the read API exposes the lifecycle state, the by-id read, and nothing beyond the DTOs (§5) | `http/governance.test.ts` → "reads one version by id…", "publishes the lifecycle state on the definition read, and nothing beyond the DTO" |
 | a token can still be minted for a retired name, and its start is refused by the service (§7) | `http/api-token.test.ts` → "mints for a fully retired name, and says what that credential can still do" |
-| the SQL adapter's CAS and ordering (needs `DATABASE_URL`) | `store-lifecycle.integration.test.ts` (2 cases; **run by the coordinator on live Postgres — 2/2 passed**) |
+| the SQL adapter's CAS predicate, ordering and document-free listing (needs `DATABASE_URL`) | `store-lifecycle.integration.test.ts` (3 cases, including "moves exactly the states the transition table declares"; **run by the coordinator on live Postgres** — the round-2 result was 2/2 on a suite whose call sites a later rename had broken; this commit fixes them and adds the derived-predicate case, re-run there) |
 
 ## 11. Revisit triggers (one list, so this RFC can be re-opened honestly)
 

@@ -321,6 +321,7 @@ export function createWorkflowsRoutes(
     if (caller instanceof Response) return caller;
     const result = await service.publish(caller.orgId, caller.actor, c.req.param("id"));
     if (!result.ok) return respondFailure(c, result);
+    const requestId = currentRequestId();
     // The act that changes what every new run executes is recorded with its actor (RFC-WORKFLOW-005 §D6). Isolated:
     // a successful publish must not be reported as failed because its audit row could not be written.
     await recordWorkflowDefinitionAudit(lifecycleAudit, {
@@ -331,7 +332,7 @@ export function createWorkflowsRoutes(
       definitionId: result.value.id,
       workflow: result.value.name,
       version: result.value.version,
-      ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
+      ...(requestId ? { requestId } : {}),
     });
     return answer(c, "publishDefinition", projectDefinition(result.value));
   });
@@ -354,6 +355,7 @@ export function createWorkflowsRoutes(
     if (caller instanceof Response) return caller;
     const result = await service.retire(caller.orgId, caller.actor, c.req.param("id"));
     if (!result.ok) return respondFailure(c, result);
+    const requestId = currentRequestId();
     await recordWorkflowDefinitionAudit(lifecycleAudit, {
       orgId: caller.orgId,
       action: "workflow.definition.retired",
@@ -362,7 +364,7 @@ export function createWorkflowsRoutes(
       definitionId: result.value.definition.id,
       workflow: result.value.definition.name,
       version: result.value.definition.version,
-      ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
+      ...(requestId ? { requestId } : {}),
     });
     return answer(c, "retireDefinition", projectRetireResult(result.value));
   });

@@ -66,6 +66,13 @@ describe("the definition lifecycle (draft → published → retired)", () => {
     expect(isStartableStatus("archived")).toBe(false);
   });
 
+  it("settles from every lifecycle state — the rule is unconditional", () => {
+    // A run can only pin a published version, so the draft arm is unreachable today; it is listed so "a run keeps the
+    // version it pinned" reads as a rule rather than as a list of the states that happen to exist.
+    expect(WORKFLOW_TRANSITIONS.settle.from).toEqual(["draft", "published", "archived"]);
+    for (const status of STATUSES) expect(WORKFLOW_TRANSITIONS.settle.from).toContain(status);
+  });
+
   it("declares one capability for every lifecycle mutation, so a route cannot enforce a different one", () => {
     // `http/caller.ts` imports these two constants for its guards. If a future transition needs a *different* key, this
     // assertion fails and points at the guard, instead of the transition silently riding on `machines:define`.
@@ -161,6 +168,30 @@ describe("which version a start pins", () => {
     expect(decideStartTarget([v1retired, v2])).toEqual({ kind: "startable", definition: v2 });
   });
 
+  it("never claims a fallback from a version that was never published", () => {
+    // The reported bug: publish v1, save a draft v2, withdraw v2. v2 is archived but no run ever executed it, so the
+    // start did **not** fall back from v2 — it ran the newest version that was ever published.
+    const withdrawnAbove = definitionRow({
+      id: "def-2",
+      version: 2,
+      status: "archived",
+      publishedAt: null,
+    });
+    expect(decideStartTarget([withdrawnAbove, v1])).toEqual({ kind: "startable", definition: v1 });
+    // A real retirement above the head is still a fallback, even when a withdrawn draft sits higher than both.
+    const withdrawnHighest = definitionRow({
+      id: "def-3",
+      version: 3,
+      status: "archived",
+      publishedAt: null,
+    });
+    expect(decideStartTarget([withdrawnHighest, v2retired, v1])).toEqual({
+      kind: "startable",
+      definition: v1,
+      fallbackFrom: 2,
+    });
+  });
+
   it("reports a retired name as retired, never as missing", () => {
     expect(decideStartTarget([v1retired, v2retired])).toEqual({
       kind: "retired",
@@ -173,6 +204,28 @@ describe("which version a start pins", () => {
       kind: "retired",
       version: 2,
       withdrawn: true,
+    });
+  });
+
+  it("names the reason that actually stopped the name", () => {
+    // v1 was published and retired; v2 is a discarded draft. The archive ends at v2, but "withdrawn at v2" would be
+    // the wrong story: v1's retirement is why nothing can start.
+    const v1retiredPublished = definitionRow({
+      id: "def-1",
+      version: 1,
+      status: "archived",
+      publishedAt,
+    });
+    const v2withdrawn = definitionRow({
+      id: "def-2",
+      version: 2,
+      status: "archived",
+      publishedAt: null,
+    });
+    expect(decideStartTarget([v2withdrawn, v1retiredPublished])).toEqual({
+      kind: "retired",
+      version: 1,
+      withdrawn: false,
     });
   });
 
@@ -227,6 +280,53 @@ describe("a retirement's blast radius", () => {
       },
     });
 
+  it("counts a caller only when the version a run would execute calls the callee", () => {
+    // A name counts once, and only through the version a start would run (the newest startable one). Counting a name
+    // because an *older* published version called the callee would over-report: the runs execute the newer document.
+    const calling = (id: string, name: string, version: number) =>
+      definitionRow({
+        id,
+        name,
+        version,
+        status: "published",
+        document: {
+          name,
+          trigger: { event: "order.paid" },
+          steps: [
+            { id: "call", kind: "workflow", params: { name: "callee" } },
+            { id: "done", kind: "end", params: {} },
+          ],
+        },
+      });
+    const plain = (id: string, name: string, version: number) =>
+      definitionRow({
+        id,
+        name,
+        version,
+        status: "published",
+        document: {
+          name,
+          trigger: { event: "order.paid" },
+          steps: [{ id: "done", kind: "end", params: {} }],
+        },
+      });
+
+    // v1 calls the callee, v2 dropped the call: the runs execute v2, so nothing re-resolves.
+    expect(
+      publishedCallersOf([calling("d1", "dropped", 1), plain("d2", "dropped", 2)], "callee"),
+    ).toEqual({
+      published: 0,
+      names: [],
+    });
+    // v1 was plain, v2 calls it: the runs execute v2, so this name is affected.
+    expect(
+      publishedCallersOf([plain("a1", "added", 1), calling("a2", "added", 2)], "callee"),
+    ).toEqual({
+      published: 1,
+      names: ["added"],
+    });
+  });
+
   it("counts published callers by name, and ignores drafts and the callee itself", () => {
     const rows = [
       caller("parent-a", "callee"),
@@ -240,32 +340,5 @@ describe("a retirement's blast radius", () => {
       names: ["parent-a", "parent-b"],
     });
     expect(publishedCallersOf(rows, "nobody")).toEqual({ published: 0, names: [] });
-  });
-
-  it("finds a call nested in a `foreach` body", () => {
-    const nested = definitionRow({
-      id: "def-loop",
-      name: "loop-parent",
-      status: "published",
-      document: {
-        name: "loop-parent",
-        trigger: { event: "order.paid" },
-        steps: [
-          {
-            id: "each",
-            kind: "foreach",
-            params: {
-              over: "input.people",
-              steps: [{ id: "call", kind: "workflow", params: { name: "callee" } }],
-            },
-          },
-          { id: "done", kind: "end", params: {} },
-        ],
-      },
-    });
-    expect(publishedCallersOf([nested], "callee")).toEqual({
-      published: 1,
-      names: ["loop-parent"],
-    });
   });
 });
