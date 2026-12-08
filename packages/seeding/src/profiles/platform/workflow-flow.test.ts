@@ -170,7 +170,11 @@ describe("the seeded flow runs: send → wait → switch on a live audience", ()
       ports: { notify, audienceMemberships: vi.fn(async () => memberships) },
       now: () => now,
     });
-    const draft = await service.createDraft("org-1", { kind: "human", id: "admin" }, WELCOME_SERIES_DOCUMENT);
+    const draft = await service.createDraft(
+      "org-1",
+      { kind: "human", id: "admin" },
+      WELCOME_SERIES_DOCUMENT,
+    );
     if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
     await service.publish("org-1", { kind: "human", id: "admin" }, draft.value.id);
 
