@@ -370,11 +370,7 @@ export const adminAudiencesSpec = adminPanelSpec(["loadAudiences", "audiencesAdm
   },
 });
 
-export const adminReplaySpec = adminPanelSpec(["loadReplay", "replayAdmin"], {
-  loadReplay: {
-    type: "MountAction",
-    props: specProps({ action: "listReplaySessions" }, {}),
-  },
+export const adminReplaySpec = adminPanelSpec(["replayAdmin"], {
   replayAdmin: {
     type: "SessionReplayAdmin",
     props: panelProps(

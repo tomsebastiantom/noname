@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAdminRouteAccess } from "../../../auth/admin-access";
 import {
   type AuthSessionStatus,
@@ -190,6 +190,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   // Retention writes need tenant:manage (the route enforces it); the panel is read-only for a replay viewer.
   const canManageRetention = sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE);
   const { execute } = useActions();
+  /** The mount effect must dispatch once: a changed `execute` identity is not a new screen. */
+  const loadedRef = useRef(false);
 
   const visitors =
     (useStateValue(ADMIN_STATE.replay.sessions) as ReplayVisitorSummary[] | undefined) ?? [];
@@ -282,6 +284,11 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const retentionStorageLabel = labels.retentionStorageLabel ?? "Object storage";
 
   useEffect(() => {
+    // One load per mount. The panel is the owner: the spec used to mount a second `listReplaySessions`, and a
+    // re-created `execute` identity made this effect re-dispatch on every state update — the page stayed on
+    // "Loading replay sessions…" and the renderer eventually died.
+    if (loadedRef.current) return;
+    loadedRef.current = true;
     void execute({ action: "listReplaySessions", params: {} });
     void execute({ action: "loadReplayRetention", params: {} });
     let cancelled = false;

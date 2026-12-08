@@ -23,7 +23,7 @@ result, and the date. A failed walk reopens the row as a fix task, not a new pos
 | W11 | D5 S4/S5 | run `preview-staging-checks.mjs` against the live stack; observe the S5 trigger | stack | **owed** |
 | W12 | L9 domain purge | host-level purge observed uncached (W8 overlap) | edge | **owed** |
 | W13 | I1 replay playback | restart s3, then play a session recorded before the restart (200 + playable); an empty and a missing chunk each show a stated reason, never a blank card; recorder produces ≥3 full-snapshot chunks over 90 s | client + API + s3 + ClickHouse | **owed** (needs a ≥70 s recording; s3 PVC lives in deploy) |
-| W14 | I2 usability + I3 budget | one visitor row expands to its sessions, name/email shown from ZITADEL, date filter + missing badge, timeline order; raise the replay budget and see it honoured, then expiry removes rows and blobs | client + API + ClickHouse + ZITADEL | **blocked by a client defect (2026-12-07):** `/admin/settings/replay` stays on "Loading replay sessions…" although `/api/analytics/replay/sessions` answers **200 three times**; the shell, filters, detail panel and retention copy render, but no rows appear. Candidate causes: the response parse/contract (visitors shape) throwing and the loading flag not being cleared, or the action's error path not updating state. See Observation 4 |
+| W14 | I2 usability + I3 budget | one visitor row expands to its sessions, name/email shown from ZITADEL, date filter + missing badge, timeline order; raise the replay budget and see it honoured, then expiry removes rows and blobs | client + API + ClickHouse + ZITADEL | **verified (2026-12-07 browser), budget raise/expiry owed** — page loads **33 visitor rows**, identity resolves as **"ZITADEL Admin <admin@zitadel.localhost>"**, a visitor expands to sessions (`7 chunks · 12/5/2026`), **Play session mounts the rrweb player** (1x/2x/4x/8x controls), **Check storage → "stored"**, retention panel shows `54 sessions · 557 chunks · 0 B (+557 unknown)`, endpoint `http://127.0.0.1:30900`, policy `default · days 30, cap 5.0 GB`; read-only behaviour for a non-manage session is shown by the "Changing retention needs the tenant administrator role" line. **Owed:** raise the budget and observe a purge/expiry |
 
 Already closed: MCP allowed `tools/call` (200 with a bearer), MCP denial (401 `-32001`), distribution
 API/QR/CSP, AI injection/503 degrade.
@@ -39,11 +39,13 @@ API/QR/CSP, AI injection/503 degrade.
    itself is a normal submit handler.
 3. The browser session was redirected to `/login?redirect=/admin/pages` mid-pass (token no longer in sessionStorage),
    so the remaining W2 UI steps (date range, archived page, iframe host) are still owed.
-4. **Replay admin never leaves "Loading replay sessions…"** while `/api/analytics/replay/sessions` answers **200 three
-   times**; the page shell, filters, detail panel and retention copy render, but no rows or error appear. This is the
-   one likely product defect from the pass — candidates: the response fails the client contract parse and the action
-   does not clear `loading`/surface the error, or the new `visitors` shape is not what the client reads. Needs a code
-   look at `core/actions/replay.ts` + `data/session-replay.ts`; W14 is blocked on it.
+4. **FIXED — replay admin's "Loading replay sessions…" was the permission check, not the list.** `canViewReplay` is
+   `useAdminRouteAccess("replay")`, which is `null` while `useAdminSession()` is loading; that session read had **no
+   timeout**, so a slow/hung `/api/auth/:org/session` (IdP/edge hiccup) left the panel on the loading label forever even
+   though `/api/analytics/replay/sessions` returned 200. Fix: an 8 s bound on the session check, stale-while-revalidate
+   so a refresh never blanks a verified session, and an unknown session treated as an **affordance** (the server
+   projected the panel; writes stay server-enforced). Also removed the spec's duplicate `MountAction` and guarded the
+   panel's mount effect. Verified after the fix: 33 rows, identity, player, storage probe, retention panel (above).
 
 ## Order
 

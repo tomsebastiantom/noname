@@ -41,21 +41,30 @@ export function useAdminSession(): {
     }
 
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const load = () => {
-      setLoading(true);
-      void fetchAuthSessionStatus()
-        .then((data) => {
-          if (cancelled) return;
-          setSession(data);
-          setLoading(false);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setSession(null);
-          setLoading(false);
-        });
+    const settle = (sessionValue: AuthSessionStatus | null) => {
+      if (cancelled) return;
+      if (timer !== undefined) globalThis.clearTimeout(timer);
+      // Stale-while-revalidate: a refresh that fails must not blank a session we already verified, or every panel
+      // flips back to its loading state on tab focus.
+      setSession((previous) => sessionValue ?? previous);
+      setLoading(false);
     };
+
+    const load = (initial = false) => {
+      if (initial) setLoading(true);
+      // A hung session read must not leave every panel that asks for an affordance on "loading" forever. After this
+      // window the session is treated as unknown; `useAdminRouteAccess` shows the panel (the server already projected
+      // it) and the write paths stay server-enforced.
+      if (timer !== undefined) globalThis.clearTimeout(timer);
+      timer = globalThis.setTimeout(() => settle(null), 8_000);
+      void fetchAuthSessionStatus()
+        .then((data) => settle(data))
+        .catch(() => settle(null));
+    };
+
+    load(true);
 
     load();
 
@@ -84,6 +93,10 @@ export function useAdminSession(): {
 export function useAdminRouteAccess(routeId: AdminRouteId): boolean | null {
   const { loading, session } = useAdminSession();
   if (loading) return null;
+  // An unknown session (the read failed or timed out) is not a denial: the server projected this panel for the
+  // caller, and every write stays permission-checked server-side. Denying here produced a false "no access" screen
+  // whenever the session endpoint was slow or the IdP was unreachable.
+  if (session === null) return true;
   return matchesPermissionRule(
     ADMIN_ROUTE_PERMISSIONS[routeId],
     new Set(session?.permissions ?? []),
