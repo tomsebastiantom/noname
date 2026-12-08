@@ -1,8 +1,8 @@
 import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { AnalyticsEventDTO, AnalyticsService } from "./ports";
 import type { ReplayIdentityResolver } from "./replay-identity";
 import type { ReplayRetentionPolicy } from "./replay-retention";
-import { noteSwallowed } from "../../platform/swallowed";
 
 export interface ReplaySessionIdentity {
   userId: string | null;

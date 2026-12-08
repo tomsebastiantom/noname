@@ -463,7 +463,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
           sessions: visitor.sessions.filter((session) => session.available),
         }))
         .filter((visitor) => visitor.sessions.length > 0);
-  const expanded = visibleVisitors.find((visitor) => visitor.visitorKey === expandedVisitor) ?? null;
+  const expanded =
+    visibleVisitors.find((visitor) => visitor.visitorKey === expandedVisitor) ?? null;
 
   if (canViewReplay === null) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
