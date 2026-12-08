@@ -8,6 +8,7 @@ import { canonicalJson } from "./canonical";
 import { validateWorkflowDocument } from "./document";
 import { compileTransformExpression } from "./expressions";
 import {
+  compareCodepoints,
   MachineTranslationError,
   TRANSLATED_EFFECT_EXPR,
   TRANSLATED_REASON_PREFIX,
@@ -84,10 +85,7 @@ describe("translating a machine definition", () => {
         {
           id: "dispatch",
           kind: "switch",
-          params: [
-            { when: { "input.state": "start" }, goto: "effect_start" },
-            { goto: "rejected" },
-          ],
+          params: [{ when: { state: "start" }, goto: "effect_start" }, { goto: "rejected" }],
         },
         {
           id: "effect_start",
@@ -104,6 +102,23 @@ describe("translating a machine definition", () => {
         },
       ],
     });
+  });
+
+  /**
+   * Round 3's P0, pinned as a shape: the switch executor's scope is `{ ...input, ...facts }`, so the selector is the
+   * **top-level** key `state`. `input.state` resolves to `input.input.state` and matches nothing; every document then
+   * falls through to its rejection step, which validation and parity cannot see. `translate-execution.test.ts` is the
+   * read that can.
+   */
+  it("selects the state by its top-level path, which is the runner's switch scope", () => {
+    const dispatch = translateMachineDefinition(simple).documents[0]?.document.steps[0];
+    if (dispatch?.kind !== "switch")
+      throw new Error("a translated document starts with its dispatch");
+
+    expect(dispatch.params[0]?.when).toEqual({ state: "start" });
+    expect(Object.keys(dispatch.params[0]?.when ?? {})).toEqual(["state"]);
+    // The paths the two scopes use, stated once: a switch is top-level; a transform is `{ facts, input }`.
+    expect(TRANSLATED_EFFECT_EXPR).toContain("input.context");
   });
 
   it("is deterministic and canonical: key order in the definition cannot change the documents", () => {
@@ -463,6 +478,116 @@ describe("constructs the translation cannot express are refused by name", () => 
 
     expect(error.code).toBe("limit_exceeded");
     expect(error.constructs).toContain("sweep");
+  });
+
+  it("refuses a state flagged final that declares outgoing transitions", () => {
+    // XState reaches a `type: "final"` state with `status: "done"` and then ignores every event on it (verified against
+    // xstate v5), so the declared transition is dead config the engine can never take. A document would take it.
+    const error = errorFrom(() =>
+      translateMachineDefinition(
+        definition({
+          states: {
+            a: { on: { go: { target: "done" } } },
+            done: { final: true, on: { back: { target: "a" } } },
+          },
+        }),
+      ),
+    );
+
+    expect(error.code).toBe("final_state_with_outgoing_transitions");
+    expect(error.constructs).toContain("done (final)");
+  });
+
+  it("refuses two events that slug to one document name", () => {
+    // `a-b` and `a_b` both become `probe-a-b`: the name is the document's identity in the definitions table, so one
+    // would overwrite the other.
+    const error = errorFrom(() =>
+      translateMachineDefinition(
+        definition({
+          states: {
+            a: { on: { "a-b": { target: "c" }, a_b: { target: "c" } } },
+            c: { final: true },
+          },
+        }),
+      ),
+    );
+
+    expect(error.code).toBe("document_name_collision");
+    expect(error.constructs.join("; ")).toContain("probe-a-b");
+    expect(error.constructs.join("; ")).toContain("a-b");
+  });
+
+  it("refuses a guard equivalence the grammar or the expression parser rejects, naming the guard", () => {
+    const guardedMachine = definition({
+      states: {
+        a: { on: { go: { target: "b", guard: { type: "probe.guard" } } } },
+        b: { final: true },
+      },
+    });
+
+    const badExpression = errorFrom(() =>
+      translateMachineDefinition(guardedMachine, {
+        guards: [{ guard: "probe.guard", kind: "expression", expr: "($broken := " }],
+      }),
+    );
+    expect(badExpression.code).toBe("invalid_guard_equivalence");
+    expect(badExpression.constructs).toContain("probe.guard");
+    expect(badExpression.message).toContain("does not parse");
+
+    const nonDeterministic = errorFrom(() =>
+      translateMachineDefinition(guardedMachine, {
+        guards: [{ guard: "probe.guard", kind: "expression", expr: "$now() > 0" }],
+      }),
+    );
+    expect(nonDeterministic.code).toBe("invalid_guard_equivalence");
+
+    // A condition is judged by the published grammar (not by a mirror of it): an unknown operator and a non-path key
+    // are both refusals of the guard, before any document exists.
+    const badCondition = errorFrom(() =>
+      translateMachineDefinition(guardedMachine, {
+        guards: [
+          {
+            guard: "probe.guard",
+            kind: "condition",
+            condition: { "guard_a.limit": { roughly: 10 } } as never,
+          },
+        ],
+      }),
+    );
+    expect(badCondition.code).toBe("invalid_guard_equivalence");
+    expect(badCondition.constructs).toContain("probe.guard");
+    // The message names the offending path inside the declared condition, not a later step in a built document.
+    expect(badCondition.message).toContain("when.guard_a.limit");
+
+    const badPath = errorFrom(() =>
+      translateMachineDefinition(guardedMachine, {
+        guards: [
+          { guard: "probe.guard", kind: "condition", condition: { "Not A Path": 1 } as never },
+        ],
+      }),
+    );
+    expect(badPath.code).toBe("invalid_guard_equivalence");
+  });
+
+  it("orders by codepoint, not by the host's collation", () => {
+    // `localeCompare` orders "a" before "Z" under some collations and after it under others; the documents' order and
+    // therefore their fingerprints must not depend on the machine that ran the translation.
+    expect(compareCodepoints("Z", "a")).toBeLessThan(0);
+    expect(compareCodepoints("a", "Z")).toBeGreaterThan(0);
+    expect(compareCodepoints("same", "same")).toBe(0);
+
+    const translated = translateMachineDefinition({
+      name: "collate",
+      initial: "start",
+      states: {
+        start: { on: { Zulu: { target: "done" }, alpha: { target: "done" } } },
+        done: { final: true },
+      },
+    });
+
+    // Codepoint order of the machine events: "Zulu" (Z = 0x5A) before "alpha" (a = 0x61).
+    expect(translated.report.events.map((entry) => entry.machine)).toEqual(["Zulu", "alpha"]);
+    expect(translated.documents.map((entry) => entry.event)).toEqual(["Zulu", "alpha"]);
   });
 
   it("never returns a partial result: one unexpressible construct fails the whole definition", () => {

@@ -1,25 +1,31 @@
 import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
-import { type GuardTranslation, translateMachineDefinition } from "./translate";
+import { translateMachineDefinition } from "./translate";
 import {
   type BackfillSource,
   type BackfillTarget,
   formatBackfillPlan,
   planMachineBackfill,
 } from "./translate-backfill";
+import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
 /**
  * A5b (L28) — the backfill plan is a **dry run by construction**: pure data in, data out, `dryRun: true` in the type.
  *
  * The L29 handoff is "read the definition versions, call this, print it, then execute the plan through the governance
- * lifecycle". These cases pin the three answers a migration needs (create / new-version / reuse) and the one it must
- * never take quietly (refuse).
+ * lifecycle". These cases pin the four answers a migration needs (create / new-version / publish / reuse), the one it
+ * must never take quietly (refuse), and the two round-3 review findings a per-source query got wrong: **two pinned
+ * versions of one machine are two versions of one document**, not two creates, and a version authored but never
+ * published must be **published**, not re-authored.
  */
 
-const COMMERCE_GUARDS: GuardTranslation[] = [
-  // The real equivalence lives with the guard's owner (L29); the plan only needs *a* declaration to translate.
-  { guard: "commerce.payment.matches-checkout", kind: "expression", expr: "true", unproven: true },
-];
+const COMMERCE_GUARDS = COMMERCE_GUARD_TRANSLATIONS;
+
+function cartDefinition(): NonNullable<ReturnType<typeof commerceMachineDefinitions.find>> {
+  const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+  if (!cart) throw new Error("the cart definition must be seeded");
+  return cart;
+}
 
 function sources(version = 1): BackfillSource[] {
   return commerceMachineDefinitions.map((definition) => ({
@@ -35,11 +41,21 @@ describe("planning the machine → workflow backfill", () => {
     const plan = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
 
     expect(plan.dryRun).toBe(true);
+    expect(plan.planVersion).toBe(2);
     expect(plan.sources).toBe(2);
     expect(plan.refused).toEqual([]);
+    expect(plan.collisions).toEqual([]);
     expect(plan.documents).toHaveLength(17);
-    expect(plan.counts).toEqual({ create: 17, reuse: 0, "new-version": 0, refused: 0 });
+    expect(plan.counts).toEqual({
+      create: 17,
+      "new-version": 0,
+      publish: 0,
+      reuse: 0,
+      refused: 0,
+      collision: 0,
+    });
     expect(plan.documents.every((document) => document.action === "create")).toBe(true);
+    expect(plan.documents.every((document) => document.version === 1)).toBe(true);
     expect(plan.documents.filter((document) => document.machine === "cart")).toHaveLength(13);
   });
 
@@ -48,33 +64,103 @@ describe("planning the machine → workflow backfill", () => {
     const published: BackfillTarget[] = first.documents.map((document) => ({
       orgId: document.orgId,
       name: document.documentName,
-      version: 1,
+      version: document.version,
       fingerprint: document.fingerprint,
       published: true,
     }));
     const second = planMachineBackfill(sources(), published, { guards: COMMERCE_GUARDS });
 
-    expect(second.counts).toEqual({ create: 0, reuse: 17, "new-version": 0, refused: 0 });
+    expect(second.counts).toEqual({
+      create: 0,
+      "new-version": 0,
+      publish: 0,
+      reuse: 17,
+      refused: 0,
+      collision: 0,
+    });
     expect(second.documents.every((document) => document.action === "reuse")).toBe(true);
     // A reused document carries no payload: there is nothing to author.
     expect(second.documents.every((document) => document.document === undefined)).toBe(true);
-    expect(published).toHaveLength(17);
+  });
+
+  it("plans two pinned versions of one machine as two versions of the same documents, not two creates", () => {
+    const cart = cartDefinition();
+    const plan = planMachineBackfill(
+      [
+        { orgId: "org-1", name: "cart", version: 1, definition: { ...cart, version: 1 } },
+        { orgId: "org-1", name: "cart", version: 2, definition: { ...cart, version: 2 } },
+      ],
+      [],
+      { guards: COMMERCE_GUARDS },
+    );
+
+    // 13 names, each planned twice: v1 authored, v2 a new version of the same document.
+    expect(plan.documents).toHaveLength(26);
+    expect(plan.counts["new-version"]).toBe(13);
+    expect(plan.counts.create).toBe(13);
+    expect(plan.counts.reuse).toBe(0);
+
+    const addToCart = plan.documents.filter(
+      (document) => document.documentName === "cart-addtocart",
+    );
+    expect(
+      addToCart.map((document) => [document.machineVersion, document.action, document.version]),
+    ).toEqual([
+      [1, "create", 1],
+      [2, "new-version", 2],
+    ]);
+    // Both rows name the version they would leave behind, not a constant "v1".
+    expect(addToCart[1]?.reason).toContain("v2");
+
+    // Versions are unique per (orgId, documentName) and strictly ascending in plan order: one name is one history.
+    const seen = new Set<string>();
+    for (const document of plan.documents) {
+      const key = `${document.orgId}\u0000${document.documentName}\u0000${document.version}`;
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
+    // The last row per name is the resolution a caller would act on.
+    const lastBy = new Map<string, string>();
+    for (const document of plan.documents) lastBy.set(document.documentName, document.action);
+    expect([...lastBy.values()].every((action) => action === "new-version")).toBe(true);
+  });
+
+  it("publishes a version that was authored but never published (a crash between author and publish)", () => {
+    // The crash window is two writes: author succeeds, publish does not. The next run must not mint a v2 for content
+    // that already exists at v1 — that is the convergence RFC-006 §4 D6 relies on.
+    const first = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
+    const authoredOnly: BackfillTarget[] = first.documents.map((document) => ({
+      orgId: document.orgId,
+      name: document.documentName,
+      version: document.version,
+      fingerprint: document.fingerprint,
+      published: false,
+    }));
+    const recovery = planMachineBackfill(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
+
+    expect(recovery.counts.publish).toBe(17);
+    expect(recovery.counts["new-version"]).toBe(0);
+    expect(recovery.documents.every((document) => document.action === "publish")).toBe(true);
+    expect(recovery.documents.every((document) => document.version === 1)).toBe(true);
+    expect(recovery.documents[0]?.reason).toContain("never published");
+
+    // Planning the same recovery twice converges: still publish, never a new version.
+    const twice = planMachineBackfill(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
+    expect(twice.counts.publish).toBe(17);
+    expect(twice.documents.map((document) => document.version)).toEqual(
+      recovery.documents.map((document) => document.version),
+    );
   });
 
   it("authors a new version when the stored document's content differs", () => {
     const published: BackfillTarget[] = [
-      {
-        orgId: "org-1",
-        name: "cart-addtocart",
-        version: 2,
-        fingerprint: "stale",
-        published: true,
-      },
+      { orgId: "org-1", name: "cart-addtocart", version: 2, fingerprint: "stale", published: true },
     ];
     const plan = planMachineBackfill(sources(), published, { guards: COMMERCE_GUARDS });
     const entry = plan.documents.find((document) => document.documentName === "cart-addtocart");
 
     expect(entry?.action).toBe("new-version");
+    expect(entry?.version).toBe(3);
     expect(entry?.reason).toContain("v3");
     expect(entry?.document).toBeDefined();
     expect(plan.counts["new-version"]).toBe(1);
@@ -97,12 +183,52 @@ describe("planning the machine → workflow backfill", () => {
     expect(formatBackfillPlan(plan)).toContain("never skipped");
   });
 
-  it("carries the declared model differences once, so the operator sees what changes", () => {
-    const plan = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
-    const codes = plan.declaredDifferences.map((difference) => difference.code);
+  it("reports two source constructs that would claim one document name, and plans only the first", () => {
+    // `a` + event `b-cc` and `a-b` + event `cc` both slug to the document name `a-b-cc`.
+    const first: BackfillSource = {
+      orgId: "org-1",
+      name: "a",
+      version: 1,
+      definition: {
+        name: "a",
+        initial: "start",
+        states: { start: { on: { "b-cc": { target: "done" } } }, done: { final: true } },
+      },
+    };
+    const second: BackfillSource = {
+      orgId: "org-1",
+      name: "a-b",
+      version: 1,
+      definition: {
+        name: "a-b",
+        initial: "start",
+        states: { start: { on: { cc: { target: "done" } } }, done: { final: true } },
+      },
+    };
 
-    expect(codes).toContain("run_per_transition");
-    expect(new Set(codes).size).toBe(codes.length);
+    const plan = planMachineBackfill([second, first], []);
+
+    expect(plan.collisions).toHaveLength(1);
+    expect(plan.collisions[0]).toMatchObject({ orgId: "org-1", documentName: "a-b-cc" });
+    expect(plan.collisions[0]?.identities).toEqual(["a-b/cc", "a/b-cc"]);
+    expect(plan.counts.collision).toBe(1);
+    // Deterministic order means the same source wins on every run.
+    const planned = plan.documents.filter((document) => document.documentName === "a-b-cc");
+    expect(planned).toHaveLength(1);
+    expect(planned[0]?.machine).toBe("a");
+    expect(formatBackfillPlan(plan)).toContain("Collisions");
+  });
+
+  it("carries the declared model differences once, by code and detail", () => {
+    const plan = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
+    const keys = plan.declaredDifferences.map(
+      (difference) => `${difference.code}\u0000${difference.detail}`,
+    );
+
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(plan.declaredDifferences.map((difference) => difference.code)).toContain(
+      "run_per_transition",
+    );
   });
 
   it("prints a plan an operator can read before anything is written", () => {
@@ -111,44 +237,16 @@ describe("planning the machine → workflow backfill", () => {
     );
 
     expect(text).toContain(
-      "Backfill plan (dry run): 2 definition versions → 17 workflow documents",
+      "Backfill plan v2 (dry run): 2 definition versions → 17 workflow documents",
     );
-    expect(text).toContain("| create | cart-addtocart | cart/v1/addToCart |");
+    expect(text).toContain("| create | cart-addtocart | v1 | cart/v1/addToCart |");
   });
 
-  it("plans an older pinned version, not only the head", () => {
-    const definition = commerceMachineDefinitions.find((entry) => entry.name === "cart");
-    if (!definition) throw new Error("the cart definition must be seeded");
-    const plan = planMachineBackfill(
-      [
-        { orgId: "org-1", name: "cart", version: 1, definition: { ...definition, version: 1 } },
-        { orgId: "org-1", name: "cart", version: 2, definition: { ...definition, version: 2 } },
-      ],
-      [],
-      { guards: COMMERCE_GUARDS },
-    );
-
-    expect(plan.documents).toHaveLength(26);
-    expect(plan.documents.map((document) => document.identity)).toContain("cart/v1/addToCart");
-    expect(plan.documents.map((document) => document.identity)).toContain("cart/v2/addToCart");
-    // Two versions of the same event are two documents with different content, because the description pins the
-    // version — which is what keeps a machine version ≙ one workflow version.
-    const fingerprints = new Set(
-      plan.documents
-        .filter((document) => document.event === "addToCart")
-        .map((document) => document.fingerprint),
-    );
-    expect(fingerprints.size).toBe(2);
-  });
-});
-
-describe("the plan depends on the translator, not on its own copy of the rules", () => {
   it("agrees with a direct translation, event for event", () => {
-    const definition = commerceMachineDefinitions.find((entry) => entry.name === "cart");
-    if (!definition) throw new Error("the cart definition must be seeded");
-    const translated = translateMachineDefinition(definition, { guards: COMMERCE_GUARDS });
+    const cart = cartDefinition();
+    const translated = translateMachineDefinition(cart, { guards: COMMERCE_GUARDS });
     const plan = planMachineBackfill(
-      [{ orgId: "org-1", name: "cart", version: 1, definition }],
+      [{ orgId: "org-1", name: "cart", version: 1, definition: cart }],
       [],
       { guards: COMMERCE_GUARDS },
     );

@@ -103,7 +103,27 @@ const conditionValueSchema = z.union([
   operatorSchema,
 ]);
 
-const conditionSchema = z.record(z.string().regex(FACT_PATH_RE), conditionValueSchema);
+/**
+ * The declarative condition, published as a schema because two callers outside the grammar need the same shape: the
+ * builder/agent (to construct one) and the RFC-006 translator (whose declared guard equivalence **is** a condition, and
+ * which must be validated by the grammar rather than by a hand-written mirror of it).
+ *
+ * The scope is `{ ...input, ...facts }` — the runner's switch scope (`runner.ts` `executeSwitch`) — so a path is
+ * top-level: `state`, `context.amount`, `params.amount`, or a fact key such as `guard_x.limit`. It is **not** prefixed
+ * with `input.`: `input.state` resolves to `input.input.state` and can never match.
+ */
+export const workflowConditionSchema = z.record(
+  z.string().regex(FACT_PATH_RE),
+  conditionValueSchema,
+);
+
+/** One condition value (a scalar, a membership list, or an operator object). */
+export type WorkflowConditionValue = z.infer<typeof conditionValueSchema>;
+
+/** A declarative condition: every entry must hold. `TranslatedCondition` in the translator is this type. */
+export type WorkflowCondition = z.infer<typeof workflowConditionSchema>;
+
+const conditionSchema = workflowConditionSchema;
 
 const sendParameters = z.strictObject({
   /** The comms trigger key (`cart.recovery`) — the template and channel policy resolve from it. */

@@ -1,11 +1,11 @@
 import type { MachineDefinition } from "@noname/contracts";
 import { canonicalJson } from "./canonical";
-import { END_TARGET, type WorkflowDocument, type WorkflowStep } from "./document";
+import type { WorkflowDocument, WorkflowStep } from "./document";
+import { compileTransformExpression } from "./expressions";
 import {
+  compareCodepoints,
   type GuardTranslation,
-  type MachineTransitionInput,
   TRANSLATED_DISPATCH_STEP,
-  TRANSLATED_EFFECT_EXPR,
   TRANSLATED_REASON_PREFIX,
   TRANSLATED_REJECTED_STEP,
   type TranslatedCondition,
@@ -13,34 +13,40 @@ import {
   translatedGateStep,
   translatedGuardCheckStep,
   translatedGuardStep,
-  workflowEventName,
 } from "./translate";
 
 /**
  * RFC-WORKFLOW-006 — the **parity harness** (A5b, lane L28).
  *
  * A translator without this file is a rewrite wearing a translator's name. The harness answers one question — *does
- * the translated document set mean what the machine definition means?* — from two **independent** reads:
+ * the translated document set mean what the machine definition means?* — and it answers it from **three** reads, because
+ * round 3 showed two were not enough:
  *
- * 1. `machineTable(definition)` reads the source: the transition table, the guards, the terminal flags, reachability.
+ * 1. `machineTable(definition)` reads the source: the transition table, the guards (with their params), the terminal
+ *    flags, reachability.
  * 2. `extractTranslatedTable(documents)` reads only the produced documents: it follows `dispatch → gate → effect →
  *    settle` and recovers (state, event) → target, which transitions are guarded, the effect expression and the
  *    terminal classification **from the JSON alone**. It never asks the translator what it meant.
+ * 3. **The runner** (`translate-execution.test.ts`) executes the documents. This file cannot see a selector that
+ *    matches nothing — the extractor reads the same literal the translator emitted — and rounds 1–2 shipped exactly
+ *    that, with every structural check green. Execution is the read that judges *meaning*.
  *
- * `compareTranslation` diffs the two, row by row, and reports:
+ * `compareTranslation` diffs reads 1 and 2, row by row, and reports:
  *
  * - `rows` — the table: one row per check, each with the number of individual cases it compared;
  * - `assertions` — the number of individual comparisons (the *count*, so a harness that silently stopped comparing
  *   fails instead of passing);
  * - `differences` — every mismatch, named, with the row it belongs to. `ok` is true only when there are none.
  *
- * The harness also carries the translator's own `declaredDifferences` (the model gaps it reports) so the two
- * accounts of a machine sit in one artifact: the parity table proves what survived, the declared list says what the
- * embedding cannot carry. A harness that repeated the translator's claims instead of checking them would be the
- * failure mode this file exists to prevent.
+ * **The harness executes what it compares.** The effect expression and the guard-params expression are evaluated with
+ * the runner's own JSONata compiler against probe inputs, and the results are compared with a merge computed in
+ * JavaScript here; the expected event vocabulary is restated locally rather than imported. Comparing two string
+ * constants would move both sides at once if the translator's constant changed — a tautology, not a check. The
+ * declaration *is* the translator's input, so a condition is compared against the caller's declaration (that is the
+ * property being verified: the document carries the declaration, not a rewrite of it).
  *
- * It is pure, and it is exported, because the same checks are the acceptance gate for the L29 backfill: a document
- * the harness rejects must not be published.
+ * It is pure apart from JSONata evaluation (so it is `async`), and it is exported, because the same checks are the
+ * acceptance gate for the L29 backfill/cutover: a document the harness rejects must not be published.
  */
 
 /* -------------------------------------------------------------------------------------------------
@@ -52,21 +58,21 @@ export interface MachineTransitionRow {
   state: string;
   event: string;
   target: string;
-  /** The registered guard's `type`, or null when the row is unguarded. */
-  guard: string | null;
+  /** The guard the definition declares, with its params, or null when the row is unguarded. */
+  guard: { type: string; params?: Record<string, unknown> } | null;
 }
 
 export interface MachineTable {
   machine: string;
   version: number;
   initial: string;
-  /** Every declared state, sorted. */
+  /** Every declared state, sorted by codepoint. */
   states: string[];
-  /** Every state flagged `final: true`, sorted. */
+  /** Every state flagged `final: true`, sorted by codepoint. */
   finalStates: string[];
-  /** States reachable from `initial`, sorted. */
+  /** States reachable from `initial`, sorted by codepoint. */
   reachable: string[];
-  /** `(state, event) → target`, sorted by event then state. */
+  /** `(state, event) → target`, sorted by event then state (codepoint order). */
   transitions: MachineTransitionRow[];
 }
 
@@ -88,14 +94,19 @@ export function machineTable(definition: MachineDefinition): MachineTable {
         state,
         event,
         target: transition.target,
-        guard: transition.guard?.type ?? null,
+        guard: transition.guard
+          ? {
+              type: transition.guard.type,
+              ...(transition.guard.params ? { params: transition.guard.params } : {}),
+            }
+          : null,
       });
     }
   }
   transitions.sort((left, right) =>
     left.event === right.event
-      ? left.state.localeCompare(right.state)
-      : left.event.localeCompare(right.event),
+      ? compareCodepoints(left.state, right.state)
+      : compareCodepoints(left.event, right.event),
   );
 
   const reachable = new Set([definition.initial]);
@@ -116,7 +127,7 @@ export function machineTable(definition: MachineDefinition): MachineTable {
     initial: definition.initial,
     states,
     finalStates: states.filter((state) => definition.states[state]?.final === true),
-    reachable: [...reachable].sort(),
+    reachable: [...reachable].sort(compareCodepoints),
     transitions,
   };
 }
@@ -153,15 +164,15 @@ export interface ExtractedTransitionRow {
 }
 
 export interface ExtractedTable {
-  /** The trigger events the documents declare, sorted (the target-side event vocabulary). */
+  /** The trigger events the documents declare, sorted by codepoint (the target-side event vocabulary). */
   events: string[];
-  /** States seen in dispatch conditions or settle reasons, sorted. */
+  /** States seen in dispatch conditions or settle reasons, sorted by codepoint. */
   states: string[];
-  /** States settled as final (a `machine-final:` reason), sorted. */
+  /** States settled as final (a `machine-final:` reason), sorted by codepoint. */
   finalStates: string[];
   transitions: ExtractedTransitionRow[];
-  /** The step ids of every document, sorted; compared as a multiset so an unexpected step is visible. */
-  stepIds: string[];
+  /** Step ids a document declares that no dispatch → gate → effect → settle chain reaches (an added step). */
+  unexpectedStepIds: string[];
   /** How many documents carried a rejection step with the expected expression. */
   rejectionSteps: number;
   /** How many documents' dispatch default points at the rejection step. */
@@ -196,21 +207,28 @@ function switchCases(step: WorkflowStep | undefined, context: string) {
   return step.params;
 }
 
-/** The state a dispatch case selects, or null when the case is the default. */
+/**
+ * The state a dispatch case selects, or null when the case is the default.
+ *
+ * The path is `state`, not `input.state`: the runner's switch executor builds its scope as `{ ...input, ...facts }`
+ * (`runner.ts` `executeSwitch`), so a condition path is top-level. This literal is the one place the extractor assumes
+ * the emitted selector, and the execution tests (`translate-execution.test.ts`) are what prove the assumption holds —
+ * a harness that only re-read its own literal is how round 2 shipped documents that matched nothing.
+ */
 function dispatchedState(when: unknown): string | null {
   if (when === undefined) return null;
   if (typeof when !== "object" || when === null || Array.isArray(when)) {
     throw new ParityExtractionError("a dispatch case's `when` is not an object");
   }
   const entries = Object.entries(when as Record<string, unknown>);
-  const stateEntry = entries.find(([path]) => path === "input.state");
+  const stateEntry = entries.find(([path]) => path === "state");
   if (entries.length !== 1 || !stateEntry) {
     throw new ParityExtractionError(
-      `a dispatch case must select exactly input.state, saw ${entries.map(([path]) => path).join(", ")}`,
+      `a dispatch case must select exactly "state", saw ${entries.map(([path]) => path).join(", ")}`,
     );
   }
   if (typeof stateEntry[1] !== "string") {
-    throw new ParityExtractionError("a dispatch case's input.state is not a string");
+    throw new ParityExtractionError('a dispatch case\'s "state" is not a string');
   }
   return stateEntry[1];
 }
@@ -222,18 +240,20 @@ function dispatchedState(when: unknown): string | null {
  * *semantic* surprises are recorded as values (a missing `next`, an unexpected effect expression) so that
  * `compareTranslation` can report them as mismatches instead of the harness crashing on the first one. That
  * distinction is what lets the harness judge a *wrong* translation rather than only a well-formed one.
+ *
+ * Every step id a document declares is tracked: an id no chain reaches (a `send` someone added, a leftover `effect_`
+ * of a state that no longer has the event) is reported as unexpected — a valid extra step was invisible before.
  */
 export function extractTranslatedTable(documents: readonly WorkflowDocument[]): ExtractedTable {
   const events: string[] = [];
   const transitions: ExtractedTransitionRow[] = [];
   const states = new Set<string>();
   const finalStates = new Set<string>();
-  const stepIds: string[] = [];
+  const unexpectedStepIds: string[] = [];
   let rejectionSteps = 0;
   let rejectionDefaults = 0;
 
   for (const document of documents) {
-    for (const step of document.steps) stepIds.push(step.id);
     if (events.includes(document.trigger.event)) {
       throw new ParityExtractionError(
         `two documents declare the trigger "${document.trigger.event}"`,
@@ -241,6 +261,8 @@ export function extractTranslatedTable(documents: readonly WorkflowDocument[]): 
     }
     events.push(document.trigger.event);
     const byId = stepById(document);
+    // Ids a chain reaches, plus the two entry points the shape documents (the dispatch and the rejection step).
+    const reached = new Set<string>([TRANSLATED_DISPATCH_STEP, TRANSLATED_REJECTED_STEP]);
 
     const dispatch = byId.get(TRANSLATED_DISPATCH_STEP);
     const cases = switchCases(dispatch, `"${document.name}" dispatch`);
@@ -254,6 +276,7 @@ export function extractTranslatedTable(documents: readonly WorkflowDocument[]): 
       const state = dispatchedState(entry.when);
       if (state === null) continue;
       states.add(state);
+      reached.add(entry.goto);
       const row: ExtractedTransitionRow = {
         workflowEvent: document.trigger.event,
         state,
@@ -274,6 +297,7 @@ export function extractTranslatedTable(documents: readonly WorkflowDocument[]): 
             `"${document.name}" ${translatedGuardStep(state)} is not the guard-params transform`,
           );
         }
+        reached.add(guardStep.id);
         const checkId = translatedGuardCheckStep(state);
         const checkStep = guardStep.next === checkId ? byId.get(checkId) : undefined;
         if (checkStep && checkStep.kind !== "transform") {
@@ -281,7 +305,9 @@ export function extractTranslatedTable(documents: readonly WorkflowDocument[]): 
             `"${document.name}" ${checkId} is not the guard-evaluation transform`,
           );
         }
+        if (checkStep) reached.add(checkStep.id);
         const gateId = translatedGateStep(state);
+        reached.add(gateId);
         const gateCases = switchCases(byId.get(gateId), `"${document.name}" ${gateId}`);
         const gateDefault = gateCases.filter((candidate) => candidate.when === undefined);
         const gateWhen = gateCases.find((candidate) => candidate.when !== undefined);
@@ -304,12 +330,14 @@ export function extractTranslatedTable(documents: readonly WorkflowDocument[]): 
       }
 
       // 2. The effect: `effect_<state>` merge, whose `next` names the settle step.
+      reached.add(effectId);
       const effectStep = byId.get(effectId);
       if (effectStep?.kind === "transform") {
         row.effectExpr = effectStep.params.expr;
         const settleId = effectStep.next;
         const settleStep = settleId ? byId.get(settleId) : undefined;
         if (settleStep?.kind === "end") {
+          reached.add(settleStep.id);
           const reason = settleStep.params.reason ?? "";
           for (const [prefix, final] of [
             [TRANSLATED_REASON_PREFIX.final, true],
@@ -332,20 +360,23 @@ export function extractTranslatedTable(documents: readonly WorkflowDocument[]): 
       if (step.id !== TRANSLATED_REJECTED_STEP) continue;
       if (step.kind === "transform" && REJECTION_EXPR.test(step.params.expr)) rejectionSteps += 1;
     }
+    for (const step of document.steps) {
+      if (!reached.has(step.id)) unexpectedStepIds.push(`${document.name}/${step.id}`);
+    }
   }
 
   transitions.sort((left, right) =>
     left.workflowEvent === right.workflowEvent
-      ? left.state.localeCompare(right.state)
-      : left.workflowEvent.localeCompare(right.workflowEvent),
+      ? compareCodepoints(left.state, right.state)
+      : compareCodepoints(left.workflowEvent, right.workflowEvent),
   );
 
   return {
-    events: events.sort(),
-    states: [...states].sort(),
-    finalStates: [...finalStates].sort(),
+    events: events.sort(compareCodepoints),
+    states: [...states].sort(compareCodepoints),
+    finalStates: [...finalStates].sort(compareCodepoints),
     transitions,
-    stepIds: stepIds.sort(),
+    unexpectedStepIds: unexpectedStepIds.sort(compareCodepoints),
     rejectionSteps,
     rejectionDefaults,
   };
@@ -360,6 +391,7 @@ export type ParityCheck =
   | "transitions"
   | "guards"
   | "effects"
+  | "step_shape"
   | "reachable_states"
   | "terminal_classification"
   | "rejection";
@@ -385,7 +417,9 @@ export interface ParityDifference {
     | "guard_missing"
     | "guard_unexpected"
     | "guard_equivalence"
+    | "guard_params"
     | "effect_expression"
+    | "step_unexpected"
     | "reachable_state_missing"
     | "reachable_state_unexpected"
     | "final_state_missing"
@@ -412,21 +446,74 @@ export interface CompareOptions {
   guards?: readonly GuardTranslation[];
 }
 
-/** Compare a translation against its definition. Pure; never throws for a mismatch, only for an unreadable input. */
-export function compareTranslation(
+/** Probe inputs for the executed checks: a merge that adds, one that overrides, and the empty case. */
+const EFFECT_PROBES: { context: Record<string, unknown>; params: Record<string, unknown> }[] = [
+  { context: { total: 1, keep: true }, params: { total: 2, added: 3 } },
+  { context: {}, params: {} },
+];
+
+/** Probe params for a guarded transition: one that only adds, one that overrides a guard param. */
+const GUARD_PARAM_PROBES: Record<string, unknown>[] = [{ note: "x" }, { limit: 3 }];
+
+/** Does `expr`, evaluated over `{ facts: {}, input: { context, params } }`, produce `{ ...context, ...params }`? */
+async function expressionProducesMerge(
+  expr: string,
+  probe: { context: Record<string, unknown>; params: Record<string, unknown> },
+): Promise<boolean> {
+  try {
+    const value = await compileTransformExpression(expr).evaluate({
+      facts: {},
+      input: { context: probe.context, params: probe.params },
+    });
+    return canonicalJson(value) === canonicalJson({ ...probe.context, ...probe.params });
+  } catch {
+    return false;
+  }
+}
+
+/** Does `expr` evaluate to the engine's `{ ...guard.params, ...event.params }` for this guard? */
+async function expressionProducesGuardParams(
+  expr: string,
+  guardParams: Record<string, unknown> | undefined,
+  probeParams: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const value = await compileTransformExpression(expr).evaluate({
+      facts: {},
+      input: { params: probeParams },
+    });
+    return canonicalJson(value) === canonicalJson({ ...(guardParams ?? {}), ...probeParams });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The documented event rule, **restated** here rather than imported.
+ *
+ * `workflowEventName` lives in `translate.ts`; importing it would mean a wrong rename moves the expectation and the
+ * document together, which is a tautology. This is a second statement of RFC-006 §2.2 #6, and the two disagreeing is
+ * exactly the bug the row exists to catch.
+ */
+function expectedWorkflowEvent(machineEvent: string): string {
+  return machineEvent.trim().toLowerCase();
+}
+
+/** Compare a translation against its definition. Async because the executed checks compile JSONata. */
+export async function compareTranslation(
   definition: MachineDefinition,
   translated: TranslatedMachine,
   options: CompareOptions = {},
-): ParityReport {
+): Promise<ParityReport> {
   const machine = machineTable(definition);
   const extracted = extractTranslatedTable(translated.documents.map((entry) => entry.document));
   const rows: ParityRow[] = [];
   const differences: ParityDifference[] = [];
 
-  // 1. The event vocabulary: one document per event, named by the lower-case rule.
+  // 1. The event vocabulary: one document per event, named by the documented lower-case rule.
   const expectedEvents = [...new Set(machine.transitions.map((row) => row.event))]
-    .map((event) => workflowEventName(event))
-    .sort();
+    .map((event) => expectedWorkflowEvent(event))
+    .sort(compareCodepoints);
   const eventProblems: string[] = [];
   for (const event of expectedEvents) {
     if (!extracted.events.includes(event)) eventProblems.push(`missing document for "${event}"`);
@@ -450,7 +537,10 @@ export function compareTranslation(
 
   // 2. The transition table: `(event, state) → target`.
   const declared = new Map(
-    machine.transitions.map((row) => [`${workflowEventName(row.event)}\u0000${row.state}`, row]),
+    machine.transitions.map((row) => [
+      `${expectedWorkflowEvent(row.event)}\u0000${row.state}`,
+      row,
+    ]),
   );
   const actual = new Map(
     extracted.transitions.map((row) => [`${row.workflowEvent}\u0000${row.state}`, row]),
@@ -488,7 +578,8 @@ export function compareTranslation(
     ok: transitionProblems.length === 0,
   });
 
-  // 3. Guards: the same rows are guarded, and the gate carries the declared equivalence.
+  // 3. Guards: the same rows are guarded, the gate carries the declared equivalence, and the guard-params
+  //    transform **executes** the engine's `{...guard.params, ...event.params}` precedence.
   const guardProblems: string[] = [];
   let guardCases = 0;
   for (const [key, row] of declared) {
@@ -504,16 +595,20 @@ export function compareTranslation(
       continue;
     }
     if (translatedRow.guard === null) {
-      guardProblems.push(`${label}: the machine is guarded by ${row.guard}, the document is not`);
-      differences.push({ code: "guard_missing", detail: `${label} (${row.guard})` });
+      guardProblems.push(
+        `${label}: the machine is guarded by ${row.guard.type}, the document is not`,
+      );
+      differences.push({ code: "guard_missing", detail: `${label} (${row.guard.type})` });
       continue;
     }
-    const declaration = options.guards?.find((entry) => entry.guard === row.guard);
+    const declaration = options.guards?.find((entry) => entry.guard === row.guard!.type);
     if (!declaration) {
-      guardProblems.push(`${label}: guarded by ${row.guard}, no declared equivalence to compare`);
+      guardProblems.push(
+        `${label}: guarded by ${row.guard.type}, no declared equivalence to compare`,
+      );
       differences.push({
         code: "guard_equivalence",
-        detail: `${label}: ${row.guard} not declared`,
+        detail: `${label}: ${row.guard.type} not declared`,
       });
       continue;
     }
@@ -557,17 +652,24 @@ export function compareTranslation(
         });
       }
     }
-    if (translatedRow.guard.paramsExpr === null) {
+    // The params transform is executable, so a document that drops the guard's own params fails here, not silently.
+    const paramsExpr = translatedRow.guard.paramsExpr;
+    if (paramsExpr === null) {
       guardProblems.push(`${label}: the effective guard params are not materialised`);
-      differences.push({
-        code: "guard_equivalence",
-        detail: `${label}: no guard params transform`,
-      });
+      differences.push({ code: "guard_params", detail: `${label}: no guard params transform` });
+    } else {
+      for (const probe of GUARD_PARAM_PROBES) {
+        guardCases += 1;
+        const ok = await expressionProducesGuardParams(paramsExpr, row.guard.params, probe);
+        if (ok) continue;
+        const detail = `${label}: the guard params transform does not produce { ...guard.params, ...input.params } for ${canonicalJson(probe)}`;
+        guardProblems.push(detail);
+        differences.push({ code: "guard_params", detail });
+      }
     }
   }
   for (const [key, row] of actual) {
     const machineRow = declared.get(key);
-    if (machineRow && machineRow.guard === null && row.guard !== null) continue;
     if (machineRow) continue;
     guardCases += 1;
     if (row.guard !== null) {
@@ -588,23 +690,52 @@ export function compareTranslation(
     ok: guardProblems.length === 0,
   });
 
-  // 4. Effects: every row merges the params into the context, in the one canonical expression.
+  // 4. Effects: every row's expression is **evaluated** and must produce `{ ...context, ...params }`.
   const effectProblems: string[] = [];
+  let effectCases = 0;
   for (const row of actual.values()) {
-    if (row.effectExpr === TRANSLATED_EFFECT_EXPR) continue;
-    const detail = `${row.workflowEvent} at ${row.state}: effect is ${row.effectExpr ?? "absent"}, expected ${TRANSLATED_EFFECT_EXPR}`;
-    effectProblems.push(detail);
-    differences.push({ code: "effect_expression", detail });
+    const label = `${row.workflowEvent} at ${row.state}`;
+    if (row.effectExpr === null) {
+      effectCases += 1;
+      const detail = `${label}: no effect step`;
+      effectProblems.push(detail);
+      differences.push({ code: "effect_expression", detail });
+      continue;
+    }
+    for (const probe of EFFECT_PROBES) {
+      effectCases += 1;
+      const ok = await expressionProducesMerge(row.effectExpr, probe);
+      if (ok) continue;
+      const detail = `${label}: the effect expression does not produce { ...context, ...params } for ${canonicalJson(probe)}`;
+      effectProblems.push(detail);
+      differences.push({ code: "effect_expression", detail });
+    }
   }
   rows.push({
     check: "effects",
-    expected: `${declared.size} rows with ${TRANSLATED_EFFECT_EXPR}`,
-    actual: `${actual.size - effectProblems.length} rows with it`,
-    cases: actual.size,
+    expected: `${declared.size} rows, each { ...context, ...params }`,
+    actual: `${actual.size - effectProblems.length}/${actual.size} rows merge correctly`,
+    cases: effectCases,
     ok: effectProblems.length === 0,
   });
 
-  // 5. Reachable states: computed on each side from its own table, starting at the definition's initial state.
+  // 5. Step shape: every declared step is reached by a chain, so a valid extra step cannot hide.
+  for (const stepId of extracted.unexpectedStepIds) {
+    differences.push({ code: "step_unexpected", detail: `${stepId}: no chain reaches this step` });
+  }
+  const declaredStepCount = extracted.unexpectedStepIds.length + extracted.transitions.length;
+  rows.push({
+    check: "step_shape",
+    expected: "every declared step belongs to a dispatch → gate → effect → settle chain",
+    actual:
+      extracted.unexpectedStepIds.length === 0
+        ? "all steps accounted for"
+        : `${extracted.unexpectedStepIds.length} unexpected: ${extracted.unexpectedStepIds.join(", ")}`,
+    cases: declaredStepCount,
+    ok: extracted.unexpectedStepIds.length === 0,
+  });
+
+  // 6. Reachable states: computed on each side from its own table, starting at the definition's initial state.
   const expectedReachable = machine.reachable;
   const actualReachable = reachableFrom(extracted.transitions, machine.initial);
   const reachProblems: string[] = [];
@@ -628,19 +759,29 @@ export function compareTranslation(
     ok: reachProblems.length === 0,
   });
 
-  // 6. Terminal classification: the final states that are reachable, on each side.
-  const expectedFinal = machine.finalStates.filter((state) => expectedReachable.includes(state));
-  const actualFinal = extracted.finalStates;
+  // 7. Terminal classification, over **transition targets** on each side.
+  //
+  //    Filtering by reachability-from-initial was wrong: a final state reachable only from an *unreachable* state is
+  //    still a transition target, and its document legitimately settles it as final. Reachability is row 6's job; a
+  //    final flag can only be compared where a transition can land.
+  const machineTargets = new Set(machine.transitions.map((row) => row.target));
+  const documentTargets = new Set(
+    extracted.transitions
+      .map((row) => row.target)
+      .filter((target): target is string => target !== null),
+  );
+  const expectedFinal = machine.finalStates.filter((state) => machineTargets.has(state));
+  const actualFinal = extracted.finalStates.filter((state) => documentTargets.has(state));
   const finalProblems: string[] = [];
   for (const state of expectedFinal) {
     if (actualFinal.includes(state)) continue;
-    const detail = `"${state}" is final in the machine and not marked final by any document`;
+    const detail = `"${state}" is a final transition target and no document settles it as final`;
     finalProblems.push(detail);
     differences.push({ code: "final_state_missing", detail });
   }
   for (const state of actualFinal) {
     if (expectedFinal.includes(state)) continue;
-    const detail = `"${state}" is marked final by a document and is not final in the machine`;
+    const detail = `"${state}" is settled as final by a document and is not a final transition target in the machine`;
     finalProblems.push(detail);
     differences.push({ code: "final_state_unexpected", detail });
   }
@@ -652,7 +793,7 @@ export function compareTranslation(
     ok: finalProblems.length === 0,
   });
 
-  // 7. Rejection: every document can fail the run when its event does not apply.
+  // 8. Rejection: every document can fail the run when its event does not apply.
   const guardedRows = [...declared.values()].filter((row) => row.guard !== null).length;
   const rejectionProblems: string[] = [];
   if (extracted.rejectionSteps !== extracted.events.length) {
@@ -698,7 +839,7 @@ function reachableFrom(rows: readonly ExtractedTransitionRow[], initial: string)
       }
     }
   }
-  return [...seen].sort();
+  return [...seen].sort(compareCodepoints);
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -736,7 +877,3 @@ export function formatParityReport(reports: readonly ParityReport[]): string {
   }
   return lines.join("\n");
 }
-
-/** The input a caller passes to a translated document for one transition. */
-export type { MachineTransitionInput };
-export { END_TARGET };

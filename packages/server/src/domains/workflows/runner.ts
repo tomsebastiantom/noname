@@ -1407,6 +1407,20 @@ function toStringVariables(
   return Object.fromEntries(Object.entries(variables).map(([key, value]) => [key, String(value)]));
 }
 
+/**
+ * The message a failed step reports.
+ *
+ * `JSONata`'s `$error(message)` throws a **plain object** carrying `{ message, code }` — not an `Error` — so
+ * `String(cause)` rendered every rejection as `[object Object]`. A run's `error` is the operator's only explanation of
+ * a failed step (and the RFC-006 translator's rejection step produces exactly this shape), so a thrown value's own
+ * `message` is read before falling back to its string form. `cause` chains are not consulted: `transform` wraps the
+ * value it caught, and a nested message would name the wrong step.
+ */
 function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
+  if (cause instanceof Error) return cause.message;
+  if (typeof cause === "object" && cause !== null) {
+    const message = (cause as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim().length > 0) return message;
+  }
+  return String(cause);
 }

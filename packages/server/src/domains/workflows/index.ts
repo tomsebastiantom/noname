@@ -39,6 +39,8 @@ export {
 } from "./delivery-callback";
 export type {
   ValidateWorkflowOptions,
+  WorkflowCondition,
+  WorkflowConditionValue,
   WorkflowDocument,
   WorkflowDriver,
   WorkflowIssue,
@@ -57,6 +59,7 @@ export {
   WORKFLOW_LIMITS,
   WORKFLOW_STEP_TYPES,
   WORKFLOW_STEP_VARIANTS,
+  workflowConditionSchema,
   workflowDocumentSchema,
   workflowStepSchema,
   workflowStepVariant,
@@ -160,6 +163,7 @@ export {
   workflowTokenRecordSchema,
 } from "./token-store";
 export {
+  compareCodepoints,
   type GuardEquivalence,
   type GuardTranslation,
   type MachineTransitionInput,
@@ -185,13 +189,13 @@ export {
 } from "./translate";
 export {
   type BackfillAction,
+  type BackfillCollision,
   type BackfillPlan,
   type BackfillSource,
   type BackfillTarget,
   formatBackfillPlan,
   type PlannedDocument,
   type PlanOptions,
-  planFingerprintOf,
   planMachineBackfill,
   type RefusedDefinition,
 } from "./translate-backfill";

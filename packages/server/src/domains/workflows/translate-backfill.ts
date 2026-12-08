@@ -1,9 +1,8 @@
 import type { MachineDefinition } from "@noname/contracts";
-import { fingerprintOf } from "./canonical";
 import type { WorkflowDocument } from "./document";
 import {
+  compareCodepoints,
   type GuardTranslation,
-  MachineTranslationError,
   type TranslatedMachine,
   type TranslationDifference,
   translateMachineDefinition,
@@ -17,14 +16,21 @@ import {
  * data out: `planMachineBackfill` takes the definition versions a store would return plus the workflow documents that
  * already exist, and answers, per document, one of:
  *
- * - `create` — no definition of this name exists; author version 1 as a draft;
+ * - `create` — no definition of this name exists; author version 1;
  * - `reuse` — a **published** version already carries this exact fingerprint; publish nothing;
- * - `new-version` — the name exists with a different content (`fingerprintOf` differs); author the next version.
+ * - `publish` — a version with this exact fingerprint is stored but was never published (a crash between author and
+ *   publish); publish it rather than authoring a duplicate;
+ * - `new-version` — the name exists with different content (or is only planned); author the next version.
  *
  * The planner never writes, never reads a database and never touches a clock: `dryRun` is `true` by type, not by
- * convention, so "the script only prints" is a property of the value rather than a promise in a comment. A definition
- * the translator refuses is carried in `refused` with its code and constructs — a backfill that silently skipped a
- * machine it could not translate would leave production half-migrated with no record of why.
+ * convention, so "the script only prints" is a property of the value rather than a promise in a comment.
+ *
+ * **The plan is a running ledger, not a per-source query.** Sources are processed by machine name and then version
+ * ascending, and every decision is taken against what the store holds **plus what the plan has already decided**: two
+ * pinned versions of one machine are two versions of the same documents (v1 then v2), not two `create`s racing for one
+ * name. A definition the translator refuses, and a document name two different source constructs claim, are both
+ * carried explicitly — a backfill that silently skipped either would leave production half-migrated with no record of
+ * why.
  */
 
 /** The minimum a definition row must expose; the store adapter (L29) maps its own shape onto this. */
@@ -45,7 +51,7 @@ export interface BackfillTarget {
   published: boolean;
 }
 
-export type BackfillAction = "create" | "reuse" | "new-version";
+export type BackfillAction = "create" | "new-version" | "publish" | "reuse";
 
 export interface PlannedDocument {
   orgId: string;
@@ -54,13 +60,15 @@ export interface PlannedDocument {
   event: string;
   workflowEvent: string;
   documentName: string;
+  /** The workflow version this plan would leave in place: authored (`create`/`new-version`) or published. */
+  version: number;
   /** `<machine>/v<version>/<event>` — the stable identity a re-run matches on. */
   identity: string;
   fingerprint: string;
   action: BackfillAction;
   /** Why this action, in one sentence an operator can check. */
   reason: string;
-  /** The document that would be authored (absent for `reuse`: the stored one is identical). */
+  /** The document that would be authored (absent for `reuse`/`publish`: the stored one is identical). */
   document?: WorkflowDocument;
 }
 
@@ -68,20 +76,30 @@ export interface RefusedDefinition {
   orgId: string;
   machine: string;
   machineVersion: number;
-  code: MachineTranslationError["code"];
+  code: string;
   constructs: readonly string[];
   message: string;
+}
+
+/** Two different source constructs claiming one document name: one would overwrite the other. */
+export interface BackfillCollision {
+  orgId: string;
+  documentName: string;
+  /** The `<machine>/<event>` spellings that collide, sorted. */
+  identities: string[];
 }
 
 export interface BackfillPlan {
   /** Always true: the planner is a read-only projection. Nothing in this module writes. */
   dryRun: true;
-  planVersion: 1;
+  /** 2: adds `version`, the `publish` action and `collisions` (round 2 of the lane). */
+  planVersion: 2;
   sources: number;
   documents: PlannedDocument[];
   refused: RefusedDefinition[];
-  counts: Record<BackfillAction, number> & { refused: number };
-  /** Every model difference the translations declared, deduplicated by code — the operator's "what changes" list. */
+  collisions: BackfillCollision[];
+  counts: Record<BackfillAction, number> & { refused: number; collision: number };
+  /** Every model difference the translations declared, deduplicated by code **and** detail. */
   declaredDifferences: TranslationDifference[];
 }
 
@@ -89,127 +107,223 @@ export interface PlanOptions {
   guards?: readonly GuardTranslation[];
 }
 
+function planKey(orgId: string, documentName: string): string {
+  return `${orgId}\u0000${documentName}`;
+}
+
+function identityBase(machine: string, event: string): string {
+  return `${machine}\u0000${event}`;
+}
+
 /**
- * Plan the backfill. Pure and side-effect free: same inputs, same plan.
+ * Plan the backfill. Pure: same inputs, same plan.
  *
  * `sources` is every definition **version** the migration must cover (not just the head): an instance pins the version
- * it started on, so a migration that translates only the newest version would strand every older instance.
+ * it started on, so a migration that translated only the newest version would strand every older instance.
  */
 export function planMachineBackfill(
   sources: readonly BackfillSource[],
   targets: readonly BackfillTarget[],
   options: PlanOptions = {},
 ): BackfillPlan {
+  // Deterministic order, and *version ascending within a name*: v1 must be decided before v2 so v2 sees v1 in the plan.
+  const ordered = [...sources].sort(
+    (left, right) =>
+      compareCodepoints(left.name, right.name) ||
+      left.version - right.version ||
+      compareCodepoints(left.orgId, right.orgId),
+  );
+
   const documents: PlannedDocument[] = [];
   const refused: RefusedDefinition[] = [];
+  const collisions: BackfillCollision[] = [];
   const declared: TranslationDifference[] = [];
+  /** What the plan has already decided, per (orgId, documentName) — the ledger that makes a re-run converge. */
+  const planned = new Map<string, PlannedDocument[]>();
+  const collided = new Set<string>();
 
-  for (const source of sources) {
+  for (const source of ordered) {
     let translated: TranslatedMachine;
     try {
       translated = translateMachineDefinition(source.definition, options);
     } catch (error) {
-      if (!(error instanceof MachineTranslationError)) throw error;
+      // A refusal is per definition, not a whole-plan abort, and it is never silent.
       refused.push({
         orgId: source.orgId,
         machine: source.name,
         machineVersion: source.version,
-        code: error.code,
-        constructs: error.constructs,
-        message: error.message,
+        code: error instanceof Error && "code" in error ? String(error.code) : "invalid_definition",
+        constructs:
+          error instanceof Error && "constructs" in error
+            ? (error.constructs as readonly string[])
+            : [],
+        message: error instanceof Error ? error.message : String(error),
       });
       continue;
     }
     for (const difference of translated.report.differences) {
-      if (!declared.some((existing) => existing.code === difference.code))
+      if (
+        !declared.some(
+          (existing) => existing.code === difference.code && existing.detail === difference.detail,
+        )
+      ) {
         declared.push(difference);
+      }
     }
-    for (const entry of translated.documents) {
-      const existing = targets
-        .filter((target) => target.orgId === source.orgId && target.name === entry.document.name)
-        .sort((left, right) => right.version - left.version);
-      const published = existing.filter((target) => target.published);
-      const identical = published.find((target) => target.fingerprint === entry.fingerprint);
-      const nextVersion = (existing[0]?.version ?? 0) + 1;
 
-      if (identical) {
-        documents.push({
-          orgId: source.orgId,
-          machine: source.name,
-          machineVersion: source.version,
-          event: entry.event,
-          workflowEvent: entry.workflowEvent,
-          documentName: entry.document.name,
-          identity: entry.identity,
-          fingerprint: entry.fingerprint,
-          action: "reuse",
-          reason: `published v${identical.version} already carries this exact document (${entry.fingerprint})`,
-        });
+    for (const entry of translated.documents) {
+      const key = planKey(source.orgId, entry.document.name);
+      const plannedSame = planned.get(key) ?? [];
+      const stored = targets
+        .filter((target) => target.orgId === source.orgId && target.name === entry.document.name)
+        .sort((left, right) => left.version - right.version);
+
+      // A different construct (machine or event) claiming this document name would overwrite the other. Refuse both
+      // sides of the collision rather than planning one over the other.
+      const base = identityBase(source.name, entry.event);
+      const otherBase = plannedSame.find(
+        (existing) => identityBase(existing.machine, existing.event) !== base,
+      );
+      if (otherBase) {
+        if (!collided.has(key)) {
+          collided.add(key);
+          collisions.push({
+            orgId: source.orgId,
+            documentName: entry.document.name,
+            identities: [...new Set([base, identityBase(otherBase.machine, otherBase.event)])]
+              .map((identity) => identity.replace("\u0000", "/"))
+              .sort(compareCodepoints),
+          });
+        }
         continue;
       }
-      if (existing.length === 0) {
-        documents.push({
-          orgId: source.orgId,
-          machine: source.name,
-          machineVersion: source.version,
-          event: entry.event,
-          workflowEvent: entry.workflowEvent,
-          documentName: entry.document.name,
-          identity: entry.identity,
-          fingerprint: entry.fingerprint,
-          action: "create",
-          reason: "no definition of this name exists; it would be authored as v1 and published",
-          document: entry.document,
-        });
-        continue;
-      }
-      documents.push({
+
+      const knownVersions = [
+        ...stored.map((target) => target.version),
+        ...plannedSame.map((document) => document.version),
+      ];
+      const nextVersion = (knownVersions.length > 0 ? Math.max(...knownVersions) : 0) + 1;
+      const sameFingerprint = stored
+        .filter((target) => target.fingerprint === entry.fingerprint)
+        .sort((left, right) => right.version - left.version);
+
+      const decision = decide({
+        publishedMatch: sameFingerprint.find((target) => target.published),
+        unpublishedMatch: sameFingerprint[0],
+        storedVersions: stored.length,
+        plannedVersions: plannedSame.length,
+        nextVersion,
+      });
+
+      const plan: PlannedDocument = {
         orgId: source.orgId,
         machine: source.name,
         machineVersion: source.version,
         event: entry.event,
         workflowEvent: entry.workflowEvent,
         documentName: entry.document.name,
+        version: decision.version,
         identity: entry.identity,
         fingerprint: entry.fingerprint,
-        action: "new-version",
-        reason: `the newest stored version is v${existing[0]?.version}; this content would be authored as v${nextVersion}`,
-        document: entry.document,
-      });
+        action: decision.action,
+        reason: decision.reason,
+        ...(decision.authored ? { document: entry.document } : {}),
+      };
+      documents.push(plan);
+      planned.set(key, [...plannedSame, plan]);
     }
   }
 
   const counts: BackfillPlan["counts"] = {
     create: 0,
-    reuse: 0,
     "new-version": 0,
+    publish: 0,
+    reuse: 0,
     refused: refused.length,
+    collision: collisions.length,
   };
   for (const document of documents) counts[document.action] += 1;
 
   return {
     dryRun: true,
-    planVersion: 1,
+    planVersion: 2,
     sources: sources.length,
     documents,
     refused,
+    collisions,
     counts,
     declaredDifferences: declared,
   };
 }
 
-/** The plan as the text a dry run prints: one line per document, then what was refused. */
+interface DecisionInput {
+  publishedMatch: BackfillTarget | undefined;
+  unpublishedMatch: BackfillTarget | undefined;
+  storedVersions: number;
+  plannedVersions: number;
+  nextVersion: number;
+}
+
+interface Decision {
+  action: BackfillAction;
+  version: number;
+  reason: string;
+  authored: boolean;
+}
+
+/**
+ * The one place the four answers are decided.
+ *
+ * The `publish` arm exists because author → publish is **two** writes: a crash between them leaves a stored version
+ * whose content is already right and whose lifecycle is not. Calling that `new-version` would mint a v2 for content
+ * that is already at v1, and every re-run of the backfill would mint another — the plan would not converge after a
+ * partial failure, which is the property RFC-006 §4 D6 relies on.
+ */
+function decide(input: DecisionInput): Decision {
+  if (input.publishedMatch) {
+    return {
+      action: "reuse",
+      version: input.publishedMatch.version,
+      reason: `published v${input.publishedMatch.version} already carries this exact document`,
+      authored: false,
+    };
+  }
+  if (input.unpublishedMatch) {
+    return {
+      action: "publish",
+      version: input.unpublishedMatch.version,
+      reason: `v${input.unpublishedMatch.version} is stored with this exact document but was never published (a crash between author and publish)`,
+      authored: false,
+    };
+  }
+  if (input.storedVersions === 0 && input.plannedVersions === 0) {
+    return {
+      action: "create",
+      version: 1,
+      reason: "no definition of this name exists; it would be authored as v1 and published",
+      authored: true,
+    };
+  }
+  return {
+    action: "new-version",
+    version: input.nextVersion,
+    reason: `the newest known version is v${input.nextVersion - 1}; this content would be authored as v${input.nextVersion}`,
+    authored: true,
+  };
+}
+
+/** The plan as the text a dry run prints: one line per document, then what was refused or collided. */
 export function formatBackfillPlan(plan: BackfillPlan): string {
   const lines = [
-    `Backfill plan (dry run): ${plan.sources} definition versions → ${plan.documents.length} workflow documents`,
-    `  create ${plan.counts.create} · new-version ${plan.counts["new-version"]} · reuse ${plan.counts.reuse} · refused ${plan.counts.refused}`,
+    `Backfill plan v${plan.planVersion} (dry run): ${plan.sources} definition versions → ${plan.documents.length} workflow documents`,
+    `  create ${plan.counts.create} · new-version ${plan.counts["new-version"]} · publish ${plan.counts.publish} · reuse ${plan.counts.reuse} · refused ${plan.counts.refused} · collision ${plan.counts.collision}`,
     "",
-    "| Action | Document | From | Fingerprint |",
-    "|---|---|---|---|",
+    "| Action | Document | Version | From | Fingerprint |",
+    "|---|---|---|---|---|",
   ];
   for (const document of plan.documents) {
     lines.push(
-      `| ${document.action} | ${document.documentName} | ${document.identity} | ${document.fingerprint} |`,
+      `| ${document.action} | ${document.documentName} | v${document.version} | ${document.identity} | ${document.fingerprint} |`,
     );
   }
   if (plan.refused.length > 0) {
@@ -220,10 +334,13 @@ export function formatBackfillPlan(plan: BackfillPlan): string {
       );
     }
   }
+  if (plan.collisions.length > 0) {
+    lines.push("", "Collisions (two constructs claim one document name — neither is planned):", "");
+    for (const collision of plan.collisions) {
+      lines.push(
+        `- ${collision.documentName} (${collision.orgId}) ← ${collision.identities.join(", ")}`,
+      );
+    }
+  }
   return lines.join("\n");
-}
-
-/** A quick content check a caller can use without re-translating: is this the document the plan expects? */
-export function planFingerprintOf(document: WorkflowDocument): string {
-  return fingerprintOf(document);
 }

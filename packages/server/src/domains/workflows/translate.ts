@@ -5,9 +5,12 @@ import {
   EVENT_NAME_PATTERN,
   validateWorkflowDocument,
   WORKFLOW_LIMITS,
+  type WorkflowCondition,
+  type WorkflowConditionValue,
   type WorkflowDocument,
   type WorkflowStep,
 } from "./document";
+import { validateTransformExpression } from "./expressions";
 
 /**
  * RFC-WORKFLOW-006 — the `machine definition → workflow document` translator (A5b, lane L28).
@@ -33,7 +36,7 @@ import {
  * ## The document's shape (so a reader — and the parity harness — can follow it without trusting the translator)
  *
  * ```
- *   dispatch (switch)      one case per state that handles this event: { "input.state": S } → edge_S
+ *   dispatch (switch)      one case per state that handles this event: { state: S } → edge_S
  *                          default                                        → rejected
  *   guard_S  (transform)   only when (S, event) is guarded: $merge([<guard params>, input.params]) — the effective
  *                          guard parameters, exactly the object the engine hands the predicate
@@ -50,6 +53,19 @@ import {
  * `rejected` fails the run because the vocabulary has no `fail` step, and an `end`-with-reason would report a
  * **rejected** transition as a successful run — the silent-no-op class the grammar exists to prevent. A failed run
  * and a thrown `ValidationError` are the same answer to a caller: *this event does not apply here*.
+ *
+ * **Two scopes, and they are not the same object** (this is the one place a translation can be silently dead):
+ *
+ * - a `switch` evaluates its `when` over `{ ...input, ...facts }` (`runner.ts` `executeSwitch`), so a condition path is
+ *   top-level: `state` is `input.state`, `effect_x.field` is a fact, `context.field` is `input.context.field`. The
+ *   dispatch selector and a condition-shaped guard equivalence both live here;
+ * - a `transform` evaluates `expr` over `{ facts, input }`, so its paths are `input.context` / `input.params` /
+ *   `facts.<stepId>`.
+ *
+ * Round 3 of this lane found the first scope the hard way: the dispatch selector was emitted as `input.state`, which
+ * resolves to `input.input.state` and can never match, so every document fell through to its rejection step while all
+ * 49 tests and 130/44 parity assertions passed. The translation is only "delivered" when
+ * `translate-execution.test.ts` advances a real document through `advance()`; a validator-only suite cannot see it.
  *
  * Every difference between the two models that this embedding cannot erase is **reported** in
  * `TranslationReport.differences`; nothing is dropped silently, and every construct the translator cannot express is
@@ -89,6 +105,19 @@ export interface MachineTransitionInput {
 /** The workflow event name a machine event translates to: the grammar's event names are lower-case only. */
 export function workflowEventName(event: string): string {
   return event.trim().toLowerCase();
+}
+
+/**
+ * A codepoint comparator, not `localeCompare`.
+ *
+ * The documents' order (and therefore their fingerprints) must not depend on the host's locale or ICU build: `String#localeCompare`
+ * orders `"Z"` after `"a"` under some collations and before it under others, which would make the same definition
+ * translate differently on two machines. Byte/codepoint order is total, cheap and stable.
+ */
+export function compareCodepoints(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
 }
 
 /** The reserved helper step ids. A state is never used unprefixed, so these cannot collide with one. */
@@ -173,24 +202,17 @@ function jsonataStringBody(value: string): string {
  * Guard equivalences (the one thing the translator cannot derive, so the caller declares it)
  * ---------------------------------------------------------------------------------------------- */
 
-/** A declarative condition, in the grammar's own shape (evaluated over `{ ...input, ...facts }`). */
-export type TranslatedConditionValue =
-  | string
-  | number
-  | boolean
-  | (string | number | boolean)[]
-  | {
-      equals?: string | number | boolean;
-      notEquals?: string | number | boolean;
-      in?: (string | number | boolean)[];
-      exists?: boolean;
-      gt?: number;
-      gte?: number;
-      lt?: number;
-      lte?: number;
-    };
+/**
+ * A declarative condition, **derived from the published grammar** rather than mirrored.
+ *
+ * The translator's declared guard equivalence is a `switch.when`, so its type is the grammar's own
+ * (`workflowConditionSchema`, `document.ts`): a hand-written union here would be a second source of truth that could
+ * accept a condition the publish gate refuses. Scope: `{ ...input, ...facts }` (**top-level** paths — `state`,
+ * `context.amount`, `params.amount`, or a fact key such as `guard_x.limit`; not `input.state`).
+ */
+export type TranslatedConditionValue = WorkflowConditionValue;
 
-export type TranslatedCondition = Record<string, TranslatedConditionValue>;
+export type TranslatedCondition = WorkflowCondition;
 
 /**
  * How a named registered guard is expressed in the target model.
@@ -288,12 +310,14 @@ export type MachineTranslationErrorCode =
   | "invalid_machine_definition"
   | "invalid_state_id"
   | "unsupported_state_actions"
+  | "final_state_with_outgoing_transitions"
   | "unknown_initial_state"
   | "unknown_transition_target"
   | "unsupported_guard"
   | "invalid_guard_equivalence"
   | "unsupported_event_name"
   | "event_name_collision"
+  | "document_name_collision"
   | "invalid_document_name"
   | "no_transitions"
   | "limit_exceeded"
@@ -411,6 +435,7 @@ function readMachine(definition: MachineDefinition): ReadMachine {
   const states: ReadState[] = [];
   const actionProblems: string[] = [];
   const targetProblems: string[] = [];
+  const finalWithTransitions: string[] = [];
 
   for (const stateName of stateNames) {
     const raw = rawStates[stateName] as unknown;
@@ -452,6 +477,9 @@ function readMachine(definition: MachineDefinition): ReadMachine {
         guard: readGuard(transition.guard, `${stateName}.${event}`),
       });
     }
+    if (raw.final === true && transitions.length > 0) {
+      finalWithTransitions.push(stateName);
+    }
     states.push({ name: stateName, final: raw.final === true, transitions });
   }
 
@@ -462,6 +490,17 @@ function readMachine(definition: MachineDefinition): ReadMachine {
       "unsupported_state_actions",
       "entry/exit/transition actions have no execution path in either engine; dropping them would change the definition's intent",
       actionProblems,
+    );
+  }
+  if (finalWithTransitions.length > 0) {
+    // XState reaches a `type: "final"` state with `status: "done"` and then **ignores every event** on it (verified
+    // against xstate v5: the machine builds, the transition is dead config). A document would happily take the edge, so
+    // translating it would invent behaviour the running system does not have. Neither engine's answer is "the truth"
+    // here — the definition contradicts itself — so it is refused rather than silently picked.
+    throw new MachineTranslationError(
+      "final_state_with_outgoing_transitions",
+      "a state flagged `final: true` declares outgoing transitions; the engine ignores them once the actor is done, so a document would invent a transition the system cannot take",
+      finalWithTransitions.map((state) => `${state} (final)`),
     );
   }
   if (targetProblems.length > 0) {
@@ -555,6 +594,23 @@ export function translateMachineDefinition(
 
   for (const entry of eventNames)
     checkDocumentName(translatedDocumentName(machine.name, entry.machine));
+  // Two events can slug to one document name (`a-b` and `a_b` both become `probe-a-b`). A name is the document's
+  // identity in the definitions table, so a collision would silently overwrite one event with another.
+  const byDocumentName = new Map<string, string[]>();
+  for (const entry of eventNames) {
+    const name = translatedDocumentName(machine.name, entry.machine);
+    byDocumentName.set(name, [...(byDocumentName.get(name) ?? []), entry.machine]);
+  }
+  const nameCollisions = [...byDocumentName.entries()]
+    .filter(([, events]) => events.length > 1)
+    .map(([name, events]) => `${name} ← ${events.join(", ")}`);
+  if (nameCollisions.length > 0) {
+    throw new MachineTranslationError(
+      "document_name_collision",
+      "two events of this definition produce the same document name, so one would overwrite the other",
+      nameCollisions,
+    );
+  }
 
   const differences: TranslationDifference[] = [
     {
@@ -750,9 +806,22 @@ function checkDocumentName(name: string): void {
   }
 }
 
+/**
+ * Validate the declared guard equivalences **where they are declared**, so a typo is a named refusal of the guard
+ * rather than a late `invalid_document` whose issues mention step paths ("the bug is here") and serialize the construct
+ * as `[object Object]`.
+ *
+ * A condition is validated by the real grammar: it is put in a one-step probe document and the publish gate judges it. An
+ * expression is validated by the same parser the runner compiles with (which also applies the determinism denylist).
+ */
 function readGuardTable(translations: readonly GuardTranslation[]): Map<string, GuardTranslation> {
   const table = new Map<string, GuardTranslation>();
   for (const translation of translations) {
+    if (table.has(translation.guard)) {
+      throw new MachineTranslationError("invalid_guard_equivalence", "a guard is declared twice", [
+        translation.guard,
+      ]);
+    }
     if (translation.kind === "expression") {
       if (typeof translation.expr !== "string" || translation.expr.trim().length === 0) {
         throw new MachineTranslationError(
@@ -761,20 +830,43 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
           [translation.guard],
         );
       }
-    } else if (
-      !isPlainObject(translation.condition) ||
-      Object.keys(translation.condition).length === 0
-    ) {
-      throw new MachineTranslationError(
-        "invalid_guard_equivalence",
-        "a condition equivalence needs a condition",
-        [translation.guard],
-      );
-    }
-    if (table.has(translation.guard)) {
-      throw new MachineTranslationError("invalid_guard_equivalence", "a guard is declared twice", [
-        translation.guard,
-      ]);
+      const problem = validateTransformExpression(translation.expr);
+      if (problem) {
+        throw new MachineTranslationError("invalid_guard_equivalence", problem, [
+          translation.guard,
+        ]);
+      }
+    } else {
+      if (
+        !isPlainObject(translation.condition) ||
+        Object.keys(translation.condition).length === 0
+      ) {
+        throw new MachineTranslationError(
+          "invalid_guard_equivalence",
+          "a condition equivalence needs a condition",
+          [translation.guard],
+        );
+      }
+      const probe = validateWorkflowDocument({
+        name: "guard-probe",
+        trigger: { event: "guard.probe" },
+        steps: [
+          {
+            id: "gate",
+            kind: "switch",
+            params: [{ when: translation.condition, goto: END_TARGET }, { goto: END_TARGET }],
+          },
+        ],
+      });
+      if (!probe.valid) {
+        throw new MachineTranslationError(
+          "invalid_guard_equivalence",
+          `the declared condition is not a valid workflow condition: ${probe.issues
+            .map((issue) => `${issue.path}: ${issue.message}`)
+            .join("; ")}`,
+          [translation.guard],
+        );
+      }
     }
     table.set(translation.guard, translation);
   }
@@ -804,7 +896,7 @@ function translateEvent(
 ): { document: WorkflowDocument; transitionCount: number; guardCount: number } {
   const sources = machine.states
     .filter((state) => state.transitions.some((transition) => transition.event === name.machine))
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .sort((left, right) => compareCodepoints(left.name, right.name));
   if (sources.length === 0) {
     // Unreachable by construction (events are collected from transitions), kept as a named failure rather than an
     // empty document: an empty `steps` array is not a valid workflow.
@@ -876,7 +968,10 @@ function translateEvent(
       params: { expr: TRANSLATED_EFFECT_EXPR },
       next: settleId,
     });
-    dispatchCases.push({ when: { "input.state": state.name }, goto: entry });
+    // The switch executor builds its scope as `{ ...input, ...facts }` (runner.ts `executeSwitch`), so a condition
+    // path is **top-level**: `state` reads `input.state`, not `input.state` under an `input.` field (round 3: the
+    // emitted `"input.state"` selector never matched and every document fell through to its rejection step).
+    dispatchCases.push({ when: { state: state.name }, goto: entry });
   }
 
   if (dispatchCases.length > WORKFLOW_LIMITS.maxSwitchCases - 1) {
