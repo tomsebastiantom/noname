@@ -239,7 +239,7 @@ describe("backfill dry run over stores", () => {
       name: "has-actions",
       initial: "a",
       states: {
-        // The engine rejects entry actions (`machine-config.ts`) and the translator refuses them by name; a backfill that
+        // The engine rejects entry actions (`machines/machine-definition.ts`) and the translator refuses them by name; a backfill that
         // skipped this definition would leave the machine unmigrated with no record but this list.
         a: { entry: ["notify"], on: { GO: { target: "b" } } },
         b: { final: true },

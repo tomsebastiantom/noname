@@ -1,279 +1,196 @@
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
-import { createMachineEngine, registerGuard } from "./engine";
-import type {
-  MachineDefinition,
-  MachineInstanceDTO,
-  MachineStorage,
-  TransitionRecord,
-  TransitionResult,
-} from "./ports";
+import { NoTranslatedDocumentError } from "../workflows/document-computer";
+import { createCutoverTestStack } from "./cutover-test-stack";
 
-function createStorage(definition: MachineDefinition): MachineStorage {
-  const instances = new Map<string, MachineInstanceDTO>();
-  const transitions: TransitionRecord[] = [];
-  let nextId = 0;
-  return {
-    async findDefinition(_orgId, name) {
-      return name === definition.name ? definition : null;
-    },
-    async saveDefinition() {
-      return definition;
-    },
-    async listDefinitions() {
-      return [definition];
-    },
-    async createInstance(orgId, machineName, initialState, context) {
-      const instance: MachineInstanceDTO = {
-        id: `instance-${++nextId}`,
-        orgId,
-        machineName,
-        currentState: initialState,
-        context,
-        revision: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      instances.set(instance.id, instance);
-      return instance;
-    },
-    async findInstance(_orgId, id) {
-      return instances.get(id) ?? null;
-    },
-    async commitTransition(instance, expectedRevision, event, result, params) {
-      const current = instances.get(instance.id);
-      if ((current?.revision ?? 1) !== expectedRevision) {
-        throw new ConflictError("Machine instance revision is stale");
-      }
-      const saved = { ...instance, revision: expectedRevision + 1 };
-      instances.set(instance.id, saved);
-      transitions.push({
-        id: `transition-${transitions.length + 1}`,
-        instanceId: instance.id,
-        event,
-        fromState: result.fromState,
-        toState: result.toState,
-        params,
-        guardResult: {},
-        success: true,
-        createdAt: new Date(),
-      });
-      return saved;
-    },
-    async listInstances() {
-      return [...instances.values()];
-    },
-    async logTransition(instanceId, event, result: TransitionResult, params) {
-      transitions.push({
-        id: `transition-${transitions.length + 1}`,
-        instanceId,
-        event,
-        fromState: result.fromState,
-        toState: result.toState,
-        params,
-        guardResult: {},
-        success: result.success,
-        error: result.error,
-        createdAt: new Date(),
-      });
-    },
-    async listTransitions() {
-      return transitions;
-    },
-  };
+/**
+ * **The orchestrator over the production computer** — the behaviour lock for the machine path after the cutover
+ * (RFC-WORKFLOW-006 §7 step 5, L31).
+ *
+ * It used to be `engine.test.ts`, "XState execution": start, transition, reload from persisted state, reject an unhandled
+ * event, one winner under a concurrent write, the S11 post-commit rule with its replay repair, and the generic search
+ * fallback. All of that is orchestration and survives; what computed the transition no longer exists. So the file is now
+ * driven by the **real** composition — `createCutoverTestStack` builds the domain exactly as `bootstrap.ts` does, with the
+ * document computer over published translated documents — and the cases that used to rely on XState's own semantics
+ * (a guard registry, a target read from `on[event].target`) are gone with it: guards are data in the document now, and the
+ * money path over the real HTTP routes is `cutover-money-path.test.ts`'s job.
+ *
+ * The last case is the cutover's teeth: with no published document the transition **fails**, loudly. There is no fallback
+ * to the old engine to fall back to.
+ */
+
+const ORG = "org-engine-cutover";
+
+function startStack() {
+  return createCutoverTestStack({ orgId: ORG, definitions: [cartMachineDefinition] });
 }
 
-const definition: MachineDefinition = {
-  name: "machine-engine-test",
-  initial: "active",
-  states: {
-    active: {
-      on: {
-        advance: { target: "ready", guard: { type: "machine-engine-test-guard" } },
-      },
-    },
-    ready: {
-      on: { finish: { target: "done" } },
-    },
-    done: { final: true },
-  },
-};
+describe("the orchestrator over the production (document) computer", () => {
+  it("starts from the definition's initial state and commits a document-computed transition", async () => {
+    const { engine } = await startStack();
 
-describe("machine engine XState execution", () => {
-  it("starts, transitions once, reloads from persisted state, and invokes guards once", async () => {
-    let guardCalls = 0;
-    registerGuard("machine-engine-test-guard", () => {
-      guardCalls += 1;
-      return { passed: true, name: "machine-engine-test-guard" };
-    });
-
-    const engine = createMachineEngine(createStorage(definition));
-    const started = await engine.start("org-1", definition.name, { cartId: "cart-1" });
+    const started = await engine.start(ORG, "cart", { cartId: "cart-1" });
     expect(started.currentState).toBe("active");
+    expect(started.definitionVersion).toBe(1);
 
-    const ready = await engine.transition("org-1", started.id, "advance", {
-      checkoutId: "checkout-1",
+    const updated = await engine.transition(ORG, started.id, "addToCart", {
+      items: [{ productId: "p1", quantity: 1 }],
     });
-    expect(ready.currentState).toBe("ready");
-    expect(ready.context).toEqual({ cartId: "cart-1", checkoutId: "checkout-1" });
-    expect(guardCalls).toBe(1);
+    // `active --addToCart--> active`: the document took the edge and the engine's context rule ("event params are context
+    // updates") still holds.
+    expect(updated.currentState).toBe("active");
+    expect(updated.context).toEqual({
+      cartId: "cart-1",
+      items: [{ productId: "p1", quantity: 1 }],
+    });
+    expect(updated.revision).toBe(2);
 
-    const reloaded = await engine.getInstance("org-1", started.id);
-    expect(reloaded?.currentState).toBe("ready");
-    const done = await engine.transition("org-1", started.id, "finish");
-    expect(done.currentState).toBe("done");
-    expect(done.context).toEqual(ready.context);
+    const reloaded = await engine.getInstance(ORG, started.id);
+    expect(reloaded?.currentState).toBe("active");
+    expect(reloaded?.context).toEqual(updated.context);
   });
 
-  it("rejects an unhandled event without changing the instance", async () => {
-    const engine = createMachineEngine(createStorage(definition));
-    const started = await engine.start("org-1", definition.name, {});
+  it("rejects an unhandled event with the machine's sentence, and changes nothing", async () => {
+    const { engine, storage } = await startStack();
+    // A live instance in `paid` (the end-state decision: instances are data and are not migrated).
+    const paid = await storage.createInstance(ORG, "cart", "paid", { paymentRef: "pi_1" }, 1);
 
-    await expect(engine.transition("org-1", started.id, "finish")).rejects.toBeInstanceOf(
+    await expect(engine.transition(ORG, paid.id, "addToCart")).rejects.toBeInstanceOf(
       ValidationError,
     );
-    const unchanged = await engine.getInstance("org-1", started.id);
-    expect(unchanged?.currentState).toBe("active");
+    await expect(engine.transition(ORG, paid.id, "addToCart")).rejects.toThrow(
+      "Event addToCart was rejected in state paid",
+    );
+    const unchanged = await engine.getInstance(ORG, paid.id);
+    expect(unchanged?.currentState).toBe("paid");
+    expect(unchanged?.revision).toBe(1);
   });
 
   it("allows only one concurrent transition against the same revision", async () => {
-    const simpleDefinition: MachineDefinition = {
-      name: "machine-cas-test",
-      initial: "paid",
-      states: { paid: { on: { CANCEL: { target: "cancelled" } } }, cancelled: { final: true } },
-    };
-    const engine = createMachineEngine(createStorage(simpleDefinition));
-    const started = await engine.start("org-1", simpleDefinition.name, {});
+    const { engine, storage } = await startStack();
+    const paid = await storage.createInstance(ORG, "cart", "paid", {}, 1);
+
     const attempts = await Promise.allSettled([
-      engine.transition("org-1", started.id, "CANCEL", { reason: "operator" }, 1),
-      engine.transition("org-1", started.id, "CANCEL", { reason: "operator" }, 1),
+      engine.transition(ORG, paid.id, "REFUND_ORDER", { refundRevision: 1 }, 1),
+      engine.transition(ORG, paid.id, "REFUND_ORDER", { refundRevision: 1 }, 1),
     ]);
     expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
     const rejected = attempts.find((attempt) => attempt.status === "rejected");
     expect(rejected?.status === "rejected" ? rejected.reason : null).toBeInstanceOf(ConflictError);
-    expect(await engine.getInstance("org-1", started.id)).toMatchObject({
-      currentState: "cancelled",
+    expect(await engine.getInstance(ORG, paid.id)).toMatchObject({
+      currentState: "refund_pending",
       revision: 2,
     });
   });
 
   it("does not fail a committed transition when the hook throws, and can still repair by replay", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const paidCart: MachineDefinition = {
-      name: "cart",
-      initial: "awaiting_payment",
-      states: {
-        awaiting_payment: { on: { PAYMENT_SUCCEEDED: { target: "paid" } } },
-        paid: { final: true },
-      },
-    };
-    let hookCalls = 0;
-    const engine = createMachineEngine(createStorage(paidCart), {
-      async onTransitionComplete() {
-        hookCalls += 1;
-        if (hookCalls === 1) throw new Error("projection unavailable");
-      },
-    });
-    const started = await engine.start("org-1", "cart", { ownerUserId: "user-1" });
+    try {
+      let hookCalls = 0;
+      const { engine } = await createCutoverTestStack({
+        orgId: ORG,
+        definitions: [cartMachineDefinition],
+        hooks: {
+          async onTransitionComplete() {
+            hookCalls += 1;
+            if (hookCalls === 1) throw new Error("projection unavailable");
+          },
+        },
+      });
+      const started = await engine.start(ORG, "cart", { ownerUserId: "user-1" });
 
-    // S11: `commitTransition` persists the new state *before* the hook runs, so a hook failure must
-    // not be reported as a failed transition — that told the caller the opposite of what happened,
-    // and the natural retry then fails on a revision conflict. The failure is logged instead.
-    await expect(
-      engine.transition("org-1", started.id, "PAYMENT_SUCCEEDED", { paymentRef: "pi_1" }),
-    ).resolves.toMatchObject({ currentState: "paid" });
-    expect((await engine.getInstance("org-1", started.id))?.currentState).toBe("paid");
-    expect(errorSpy).toHaveBeenCalled();
-    expect(String(errorSpy.mock.calls[0]?.[0])).toContain("post-commit hook failed");
+      // S11: `commitTransition` persists the new state *before* the hook runs, so a hook failure must not be reported as a
+      // failed transition — that told the caller the opposite of what happened, and the natural retry then fails on a
+      // revision conflict. The failure is logged instead.
+      await expect(
+        engine.transition(ORG, started.id, "checkout", { email: "a@b.test" }),
+      ).resolves.toMatchObject({ currentState: "awaiting_payment" });
+      expect((await engine.getInstance(ORG, started.id))?.currentState).toBe("awaiting_payment");
+      expect(errorSpy).toHaveBeenCalled();
+      expect(String(errorSpy.mock.calls[0]?.[0])).toContain("post-commit hook failed");
 
-    // The projection is still missing, which is what replay exists to repair.
-    await expect(
-      engine.replayPersistedTransition(
-        "org-1",
-        started.id,
-        "PAYMENT_SUCCEEDED",
-        { paymentRef: "other-payment" },
-        "paid",
-        "awaiting_payment",
-      ),
-    ).resolves.toBe(false);
-    await expect(
-      engine.replayPersistedTransition(
-        "org-1",
-        started.id,
-        "PAYMENT_SUCCEEDED",
-        { paymentRef: "pi_1" },
-        "awaiting_payment",
-        "awaiting_payment",
-      ),
-    ).resolves.toBe(false);
-    await expect(
-      engine.replayPersistedTransition(
-        "org-1",
-        started.id,
-        "PAYMENT_SUCCEEDED",
-        { paymentRef: "pi_1" },
-        "paid",
-        "awaiting_payment",
-      ),
-    ).resolves.toBe(true);
-    expect(hookCalls).toBe(2);
-    errorSpy.mockRestore();
+      const replay = engine.replayPersistedTransition;
+      if (!replay) throw new Error("the engine must expose the repair path");
+      // The projection is still missing, which is what replay exists to repair; a mismatched expectation is not repaired.
+      await expect(
+        replay.call(
+          engine,
+          ORG,
+          started.id,
+          "checkout",
+          { email: "other" },
+          "awaiting_payment",
+          "active",
+        ),
+      ).resolves.toBe(false);
+      await expect(
+        replay.call(
+          engine,
+          ORG,
+          started.id,
+          "checkout",
+          { email: "a@b.test" },
+          "awaiting_payment",
+          "active",
+        ),
+      ).resolves.toBe(true);
+      expect(hookCalls).toBe(2);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("reports a failed replay rather than a successful one", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const paidCart: MachineDefinition = {
-      name: "cart",
-      initial: "awaiting_payment",
-      states: {
-        awaiting_payment: { on: { PAYMENT_SUCCEEDED: { target: "paid" } } },
-        paid: { final: true },
-      },
-    };
-    const engine = createMachineEngine(
-      createStorage(paidCart),
-      // Never succeeds: this is the "repair failed" case.
-      {
-        async onTransitionComplete() {
-          throw new Error("still unavailable");
+    try {
+      const { engine } = await createCutoverTestStack({
+        orgId: ORG,
+        definitions: [cartMachineDefinition],
+        hooks: {
+          // Never succeeds: this is the "repair failed" case.
+          async onTransitionComplete() {
+            throw new Error("still unavailable");
+          },
         },
-      },
-    );
-    const started = await engine.start("org-1", "cart", {});
-    await engine.transition("org-1", started.id, "PAYMENT_SUCCEEDED", { paymentRef: "pi_1" });
+      });
+      const started = await engine.start(ORG, "cart", {});
+      await engine.transition(ORG, started.id, "checkout", { email: "a@b.test" });
 
-    // Here the hook *is* the operation, so returning true would claim a projection was rebuilt that
-    // was not. The caller falls through to a normal transition attempt instead of a false success.
-    await expect(
-      engine.replayPersistedTransition(
-        "org-1",
-        started.id,
-        "PAYMENT_SUCCEEDED",
-        { paymentRef: "pi_1" },
-        "paid",
-        "awaiting_payment",
-      ),
-    ).resolves.toBe(false);
-    errorSpy.mockRestore();
+      // Here the hook *is* the operation, so returning true would claim a projection was rebuilt that was not. The caller
+      // falls through to a normal transition attempt instead of a false success.
+      const replay = engine.replayPersistedTransition;
+      if (!replay) throw new Error("the engine must expose the repair path");
+      await expect(
+        replay.call(
+          engine,
+          ORG,
+          started.id,
+          "checkout",
+          { email: "a@b.test" },
+          "awaiting_payment",
+          "active",
+        ),
+      ).resolves.toBe(false);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("filters and orders by a generic context date with legacy createdAt fallback", async () => {
-    const engine = createMachineEngine(createStorage(definition));
-    const laterPaid = await engine.start("org-1", definition.name, {
+    const { engine } = await startStack();
+    const laterPaid = await engine.start(ORG, "cart", {
       paidAt: "2099-01-03T12:00:00.000Z",
       orderRef: "order-later-paid",
     });
-    await engine.start("org-1", definition.name, {
+    await engine.start(ORG, "cart", {
       paidAt: "2099-01-01T12:00:00.000Z",
       orderRef: "order-earlier-paid",
     });
-    const legacy = await engine.start("org-1", definition.name, {
-      orderRef: "order-legacy",
-    });
+    const legacy = await engine.start(ORG, "cart", { orderRef: "order-legacy" });
 
-    const page = await engine.searchInstances("org-1", {
-      machineName: definition.name,
+    const page = await engine.searchInstances(ORG, {
+      machineName: "cart",
       contextDateField: "paidAt",
       contextDateAfter: new Date("2099-01-02T00:00:00.000Z"),
       limit: 10,
@@ -287,20 +204,39 @@ describe("machine engine XState execution", () => {
   });
 
   it("applies generic context-presence filters in the search fallback", async () => {
-    const engine = createMachineEngine(createStorage(definition));
-    const withOrder = await engine.start("org-1", definition.name, {
+    const { engine } = await startStack();
+    const withOrder = await engine.start(ORG, "cart", {
       checkoutSnapshot: { totalMinor: 100 },
       checkoutCurrency: "usd",
     });
-    await engine.start("org-1", definition.name, { guest: true });
+    await engine.start(ORG, "cart", { guest: true });
 
-    const page = await engine.searchInstances("org-1", {
-      machineName: definition.name,
+    const page = await engine.searchInstances(ORG, {
+      machineName: "cart",
       contextExists: ["checkoutSnapshot"],
       contextAnyOf: { checkoutCurrency: ["USD", "usd"] },
       limit: 10,
     });
 
     expect(page.items.map((instance) => instance.id)).toEqual([withOrder.id]);
+  });
+
+  it("has no fallback: a pin with no published document fails the transition and leaves the instance", async () => {
+    // The stack's documents exist as **drafts** (the harness's `publish: false`), which is the one state production must
+    // refuse: `createDocumentTransitionComputer` throws instead of answering, and nothing in the engine rescues it — the
+    // XState computer that used to be the default is deleted.
+    const { engine, storage } = await createCutoverTestStack({
+      orgId: ORG,
+      definitions: [cartMachineDefinition],
+      publish: false,
+    });
+    const instance = await storage.createInstance(ORG, "cart", "active", {}, 1);
+
+    await expect(engine.transition(ORG, instance.id, "addToCart")).rejects.toBeInstanceOf(
+      NoTranslatedDocumentError,
+    );
+    const unchanged = await engine.getInstance(ORG, instance.id);
+    expect(unchanged?.currentState).toBe("active");
+    expect(unchanged?.revision).toBe(1);
   });
 });

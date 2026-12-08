@@ -13,8 +13,7 @@ import { ENGINE_ACTOR } from "./service";
 import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate";
 
 /**
- * The **document computer** — the `TransitionComputer` the cutover installs, and the one the shadow runs beside it
- * (RFC-WORKFLOW-006 §7 step 4 now, step 5 later).
+ * The **document computer** — the production `TransitionComputer` since the cutover (RFC-WORKFLOW-006 §7 step 5, L31).
  *
  * It answers the port's one question by **executing the translated workflow document** for `(machine version, event)`:
  * the state, the context and the event's params are the run's input, the document's `dispatch` selects the state, and the
@@ -26,8 +25,7 @@ import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate"
  * - **No effects.** The run is advanced with an **empty port set** (`ports: {}`), so a `send`/`export` step inside a
  *   translated document cannot fire: it fails the step, which this module reports as a computation failure. Translated
  *   documents contain `switch`/`transform`/`end` only (the translator refuses `actions`), so this is a boundary that holds
- *   by construction — and the empty port set is what makes it hold *for the shadow too*, where the price of a leak would be
- *   a real notification sent from a read-only comparison.
+ *   by construction — and the empty port set is what keeps a replayed or re-driven run from an effect too.
  * - **No lifecycle decision.** The run records the platform as its actor (`engine`, RFC-005 §D9), which may start, call and
  *   settle — never author, publish or retire.
  * - **No name resolution.** The document arrives from {@link MachineDocumentResolver}, which is pinned by `definitionId`
@@ -48,7 +46,7 @@ import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate"
  * the runner's own `<kind>: ` label removed so it is the machine's sentence word for word (§D3).
  */
 
-/** The document for this transition is not **published** for this pin — the shadow's named `no_document` case. */
+/** The document for this transition is not **published** for this pin — a named wiring/publishing problem. */
 export class NoTranslatedDocumentError extends Error {
   readonly code = "translated_document_missing";
   constructor(message: string) {
@@ -60,8 +58,8 @@ export class NoTranslatedDocumentError extends Error {
 /**
  * The map and the store disagree about which row a `(name, version)` is — a stale mapping, **not** a transition.
  *
- * Named rather than a bare `Error` so the shadow classifies it and an operator can search for it (round 2, P2: the computer's
- * wiring failures were `throw new Error`).
+ * Named rather than a bare `Error` so an operator can search for it (round 2, P2: the computer's wiring failures were
+ * `throw new Error`).
  */
 export class StaleMachineDocumentMappingError extends Error {
   readonly code = "translated_document_mapping_stale";
@@ -84,15 +82,6 @@ export interface DocumentComputerDeps {
   store: WorkflowRunStore;
   /** The pinned `(machine, version, event)` → document lookup (`createMachineDocumentResolver`). */
   resolver: MachineDocumentResolver;
-  /**
-   * Extra run-input fields every run this computer creates carries — the **shadow stamp** in the shadow wiring
-   * (`{[SHADOW_RUN_MARKER]: "machine-shadow"}`), nothing at the cutover.
-   *
-   * The marker is what makes the shadow's ~14.8 rows+events per transition a *measurable, purgeable, sweep-excluded* cost
-   * instead of an unbounded ledger mixed into production history (round 2, P1-12). It must not be added here by default:
-   * the cutover's runs **are** production history.
-   */
-  stamp?: Record<string, unknown>;
   now?: () => Date;
 }
 
@@ -123,7 +112,7 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
       });
       if (!resolved) {
         // A throw, not a `failed`: the computer could not even find the program, which is a wiring/publishing problem an
-        // operator must see as such (the shadow counts it as `no_document`).
+        // operator must see as such.
         throw new NoTranslatedDocumentError(
           `no published translated document serves ${input.definition.name} v${machineVersion} event "${input.event}"`,
         );
@@ -137,8 +126,7 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
       }
       // **A pin resolves to a published version or to nothing** (round 2, P1-4). The resolver already filters by status, and
       // this check is the second door: a draft executed by a transition would bypass the service's published-only rule
-      // (RFC-005 §D3) while looking exactly like a cut-over run, and the shadow would "prove" documents that production can
-      // never start.
+      // (RFC-005 §D3) while looking exactly like a production run.
       if (definition.status !== "published") {
         throw new NoTranslatedDocumentError(
           `translated document ${definition.name} v${definition.version} is ${definition.status}, not published; a transition may only execute a published version`,
@@ -171,20 +159,20 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           state: fromState,
           context: input.context,
           params: input.params,
-          // The occurrence identity (RFC-006 §6): "which occurrence is this run" must be answerable from the run itself,
-          // both for the shadow's counting and for the effect idempotency a future effect step would need.
+          // The occurrence identity (RFC-006 §6): "which occurrence is this run" must be answerable from the run itself —
+          // the receipt an operator reads when a transition is questioned, and the key a future effect step would need for
+          // idempotency.
           occurrenceKey: input.occurrenceKey,
           machine: input.definition.name,
           machineVersion,
-          ...(deps.stamp ?? {}),
         },
       });
       const claimed =
         (await deps.store.claimRun(input.orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
       const run = await advance(claimed, definition, {
         store: deps.store,
-        // **Empty on purpose**: nothing in a translated document may reach a port, and the shadow must be unable to fire an
-        // effect even if a document someday contains one.
+        // **Empty on purpose**: nothing in a translated document may reach a port, so a transition can never fire an effect
+        // even if a document someday contains one.
         ports: {},
         now,
         start: { actor: ENGINE_ACTOR },
@@ -232,8 +220,8 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
             status: "rejected",
             fromState,
             reason: stripStepLabel(error, rejectedStep?.kind),
-            // Same three causes as the XState computer, read from the **definition** (`rejectionCauseFor`): a comparison of
-            // two refusals must compare like with like, and the shadow's known-difference gate keys on this field.
+            // Same three causes as the definition declares (read by `rejectionCauseFor`), so a refusal is comparable across
+            // computers and the engine's sentence stays the same.
             cause: rejectionCauseFor(input.definition, fromState, input.event),
           };
         }

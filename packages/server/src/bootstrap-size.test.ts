@@ -42,6 +42,9 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 987 -> 1006 on 2026-12-08: A5b's shadow composition — the flag, its two store factories and the definition
  * reader have to be built before the workflows domain exists, so they cannot live in `src/machine-shadow.ts` alone.
  * Extraction owed: a `composition/machines.ts` that returns shadow + machine deps; that commit returns this to <=987.
+ * **Lowered 1006 -> 987 on 2026-12-08 (L31): the shadow is deleted; its flag block is now the cutover's three explicit
+ * factories (one shared store, the pinned resolver, the document computer), and the `composition/machines.ts` extraction
+ * that the raise owed still has ~19 lines of headroom to land in.**
  */
 const MAX_LINES = 1006;
 

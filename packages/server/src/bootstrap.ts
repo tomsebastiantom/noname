@@ -98,7 +98,9 @@ import {
   createWorkflowTokenService,
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
+import { createDocumentTransitionComputer } from "./domains/workflows/document-computer";
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
+import { createMachineDocumentResolver } from "./domains/workflows/machine-version-map";
 import { createWorkflowNotifyPort } from "./domains/workflows/notify-port";
 import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
@@ -115,7 +117,6 @@ import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelAdminPat } from "./kernel/runtime/zitadel-credentials";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./machine-migration";
-import { machineShadowFromEnv } from "./machine-shadow";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { orgMiddleware } from "./platform/org";
@@ -439,23 +440,21 @@ export async function createApp(): Promise<Hono> {
   });
   evidenceAudit = evidence.service;
   promoteAudit = (input) => evidence.service.audit(input);
-  const machineShadow = machineShadowFromEnv(
-    { MACHINE_TRANSITION_SHADOW: process.env.MACHINE_TRANSITION_SHADOW },
-    {
-      // A second store instance on purpose: `createWorkflowPostgresStore` is a stateless factory over the same pool, and the
-      // workflows domain is constructed later in this function. Sharing the row set is what lets the shadow see the documents
-      // the apply path published.
-      store: createWorkflowPostgresStore(db),
-      sources: createMachineDefinitionVersionReader(db),
-      workflowDefinitions: createWorkflowPostgresStore(db),
-      guards: COMMERCE_GUARD_TRANSLATIONS,
-    },
-  );
+  // **The cutover** (RFC-WORKFLOW-006 §7 step 5, L31): a transition is computed by the instance's pinned
+  // `(machine, version, event)` document. One shared store (a stateless factory over one pool), the pinned lookup over
+  // `machine_definition_versions` (the mapping of record; published versions only), and the document computer over both.
+  // `createMachineDomain` has no default computer now: forgetting it is a compile error, not a silent return to XState.
+  const workflowStore = createWorkflowPostgresStore(db);
+  const machineMap = createMachineDocumentResolver({
+    sources: createMachineDefinitionVersionReader(db),
+    workflowDefinitions: workflowStore,
+    guards: COMMERCE_GUARD_TRANSLATIONS,
+  });
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
     commerce: commerceStatic,
-    ...(machineShadow ? { shadow: machineShadow } : {}),
+    computer: createDocumentTransitionComputer({ store: workflowStore, resolver: machineMap }),
     hooks: {
       onTransitionComplete: createTransitionHook({
         commerceOrderProjector,
@@ -881,7 +880,8 @@ export async function createApp(): Promise<Hono> {
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
   // effects a step may have are injected here — the runner never imports comms or audiences.
   const workflows = createWorkflowsDomain({
-    store: createWorkflowPostgresStore(db),
+    // The same store the document computer writes through: one row set, one pool, two readers.
+    store: workflowStore,
     ports: {
       notify: createWorkflowNotifyPort(notifications.service.notify),
       audienceMemberships: async (orgId, userId) => {

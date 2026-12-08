@@ -381,7 +381,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /**
  * Read and validate a definition, collecting **every** problem of one kind before throwing.
  *
- * The read is deliberately a second implementation of the engine's contract (`machine-config.ts`) rather than an
+ * The read is deliberately a second implementation of the engine's contract (`machines/machine-definition.ts`) rather than an
  * import of it: `domains/machines` is deleted by the next lane, and a translator that depends on the thing it
  * replaces cannot outlive it. Where the two differ, the difference is stated: this reader must also prove that the
  * *target* model can carry the construct (a state name that is not a step id is fine for XState and not for us).

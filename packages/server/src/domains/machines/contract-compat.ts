@@ -21,7 +21,7 @@ export const contractSearchMatches = (query: ConsumerSearch): MachineInstanceSea
  * SRV-EX-01: the vertical's machine definition must satisfy the engine's.
  *
  * One direction only, deliberately: the server type allows `entry`/`exit`/`actions`/`version` that the vertical does not
- * declare (and that `machine-config.ts` rejects), so a definition built from the vertical always fits, while the reverse
+ * declare (and that `machines/machine-definition.ts` rejects), so a definition built from the vertical always fits, while the reverse
  * would be a claim the JSON cannot make. Being a plain function in a typechecked file is the point — a `*.test.ts` is
  * excluded from `pnpm typecheck`, so a guard there would never run in a gate.
  */

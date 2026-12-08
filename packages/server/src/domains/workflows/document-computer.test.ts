@@ -1,7 +1,7 @@
 import type { MachineDefinition } from "@noname/contracts";
 import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
-import type { TransitionInput } from "../machines/transition-computer";
+import type { TransitionInput } from "../machines/transition-port";
 import type { WorkflowDocument } from "./document";
 import {
   createDocumentTransitionComputer,
@@ -129,7 +129,7 @@ describe("the document computer executes the translated document", () => {
 
     for (const row of rows) {
       // Params that change the context, so the engine's "a self-transition that changed nothing is a rejection" rule cannot
-      // hide a real target behind a rejection (that quirk has its own case in `transition-shadow.test.ts`).
+      // hide a real target behind a rejection (that quirk has its own case in `transition-port.test.ts`).
       const params =
         row.state === "awaiting_payment" && row.event === "PAYMENT_SUCCEEDED"
           ? { amount: 10, currency: "CAD" }

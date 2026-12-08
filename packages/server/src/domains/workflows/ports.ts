@@ -5,22 +5,6 @@ import type { WorkflowDocument, WorkflowDriver } from "./document";
 /** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
 export type WorkflowRunStatus = "pending" | "running" | "waiting" | "done" | "failed" | "cancelled";
 
-/**
- * The reserved run-input key that marks a run as the **machine→workflow shadow's** (RFC-WORKFLOW-006 §7 step 4, L30 round 2,
- * P1-12).
- *
- * A shadowed transition writes a real workflow run (~14.8 rows+events all in), which is the cost being measured — but those
- * runs are not production history: they carry no user's work, nobody reads them, and they should not live in `workflow_runs`
- * forever, be reclaimed by the due-run sweep, or be resumed through production effects. One marker does all three jobs:
- *
- * - `listDueRuns`/`claimDueRuns`/`reclaimExpiredLeases` exclude stamped runs (a crashed shadow run is dead weight, not work);
- * - {@link WorkflowRunStore.purgeShadowRuns} deletes terminal stamped runs by age, which is what keeps the shadow's cost a
- *   *measured write* instead of an *unbounded ledger*.
- *
- * Double-underscore prefix matches the runner's other reserved keys (`__foreach`, `__subWorkflow`).
- */
-export const SHADOW_RUN_MARKER = "__shadow";
-
 export type WorkflowDefinitionStatus = "draft" | "published" | "archived";
 
 /**
@@ -256,15 +240,6 @@ export interface WorkflowRunStore {
   }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
-  /**
-   * Delete terminal **shadow** runs (and their events) finished before `cutoff` — the ones stamped with
-   * {@link SHADOW_RUN_MARKER}.
-   *
-   * Separate from `purgeFinishedBefore` on purpose: the shadow's runs are the migration's measurement cost, so they are purged
-   * on their own schedule and their own retention, and a production retention sweep cannot be mistaken for one that removes
-   * a user's run history. Bounded per call, like its sibling.
-   */
-  purgeShadowRuns(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
   /** Runs parked on this event (optionally one correlation key and/or one workflow name — see `deliverEvent`). */
   listWaitingForEvent(
     orgId: string,

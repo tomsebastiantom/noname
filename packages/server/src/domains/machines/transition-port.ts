@@ -1,20 +1,18 @@
 import type { MachineDefinition } from "./ports";
 
 /**
- * The **transition port** — the boundary the cutover swaps, extracted so deleting the XState implementation does not delete
- * the port (RFC-WORKFLOW-006 §7 step 6.0, L30 round 2's P1-8).
+ * The **transition port** — the boundary the cutover swapped (RFC-WORKFLOW-006 §7 step 5/6.1, L31).
  *
- * The split below is the whole point of this file:
- *
- * | Module | What it is | Survives the deletion (§7 step 6)? |
+ * | Module | What it is | After the cutover |
  * |---|---|---|
- * | `transition-port.ts` (this file) | the port, its three-way answer and the occurrence identity | **yes** — the orchestrator and the document computer both speak it |
- * | `transition-computer.ts` | the XState **implementation** of the port (+ the `xstate` dependency) | **no** — step 6.1 deletes it |
- * | `guard-registry.ts` | the named-predicate registry the computers evaluate | **yes** — the guard predicates are the vertical's rules, not the XState path |
- * | `machine-config.ts` | the definition normaliser the orchestrator uses | **yes** |
+ * | `transition-port.ts` (this file) | the port, its three-way answer and the occurrence identity | **stays** — the orchestrator and the document computer both speak it |
+ * | `domains/workflows/document-computer.ts` | the implementation production runs: it executes the published document | **the only implementation** |
+ * | `transition-computer.ts` | the XState implementation of the port (+ the `xstate` dependency) | **deleted** (step 6.1) |
+ * | `guard-registry.ts` | the named-predicate registry the old computer evaluated | **deleted** — the guard is data in the published document |
+ * | `machine-definition.ts` | the shape validation the orchestrator needs | **stays** (replaces `machine-config.ts`'s normaliser) |
  *
- * Before this extraction the port lived inside `transition-computer.ts`, so "delete the transition computer" would have
- * deleted the orchestrator's own type — the deletion order's step 1 was not executable as written.
+ * The port is a module of its own (step 0, L30 round 2) precisely so the deletion could remove the computer without removing
+ * the orchestrator's own type.
  */
 
 /** What starting an instance needs: the definition, its start context and the tenant (a document computer starts a run). */
@@ -104,8 +102,8 @@ export interface TransitionComputer {
   /**
    * Resolve one event against a definition and a persisted snapshot.
    *
-   * The XState implementation is synchronous internally; `Promise` is in the signature because the cutover's computer
-   * executes a workflow run, which is async.
+   * `Promise` is in the signature because the production computer executes a workflow run; a test double may answer
+   * synchronously.
    */
   compute(input: TransitionInput): ComputedTransition | Promise<ComputedTransition>;
 }
@@ -113,10 +111,10 @@ export interface TransitionComputer {
 /**
  * The **cause of a rejection**, read from the definition rather than from the answer's shape.
  *
- * Both computers use this, so a comparison of their refusals compares like with like: the engine's reasons and the document's
- * reasons are the same three, derived from the same declaration. A computer may only answer `self_transition` for a
- * definition that declares an unguarded move to the same state — the one refusal that is the engine's write-path quirk
- * (RFC-006 §2.2 #10) and not a definition rule.
+ * The document computer derives it, so the engine's sentence and the cause stay consistent, and a consumer can tell "the
+ * state declares no such edge" from "the guard refused" from the recorded self-transition quirk (RFC-006 §2.2 #10) without
+ * parsing prose. A computer may only answer `self_transition` for a definition that declares an unguarded move to the same
+ * state.
  */
 export function rejectionCauseFor(
   definition: MachineDefinition,

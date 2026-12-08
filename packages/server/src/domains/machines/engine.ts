@@ -8,8 +8,7 @@ import {
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
 import { MachineEvents } from "./events";
-import { registerGuard } from "./guard-registry";
-import { normalizeMachineDefinition } from "./machine-config";
+import { assertUsableMachineDefinition } from "./machine-definition";
 import type {
   MachineDefinition,
   MachineEngine,
@@ -18,13 +17,11 @@ import type {
   MachineStorage,
   TransitionResult,
 } from "./ports";
-import { xstateTransitionComputer } from "./transition-computer";
 import {
   type TransitionComputer,
   type TransitionInput,
   transitionOccurrenceKey,
 } from "./transition-port";
-import type { TransitionShadow } from "./transition-shadow";
 
 /**
  * The **transition orchestrator** — the other half of the engine split (RFC-WORKFLOW-006 §7 step 5, L29).
@@ -41,15 +38,17 @@ import type { TransitionShadow } from "./transition-shadow";
  *    a hook failure is logged, counted and repairable, never reported as a failed transition;
  * 5. **`replayPersistedTransition`** — the repair path that rebuilds a projection from the persisted row.
  *
- * What it does *not* do is compute a transition. That is `transition-computer.ts`, injected here as a port, so
- * the cutover swaps the computer (the workflow document) and keeps this file plus its tests.
+ * What it does *not* do is compute a transition. That is the **document computer**
+ * (`domains/workflows/document-computer.ts` since the cutover, RFC-WORKFLOW-006 §7 step 5), injected here as a port; the
+ * XState implementation this file was split from is gone (§7 step 6.1).
  *
- * **What it does around the port (round 2).** It awaits the computer (the cutover's is async), passes it the instance
- * identity and the derived `occurrenceKey` (P1-5), distinguishes the computer's three outcomes — a **rejection** is logged
- * and published as `machine.transition.rejected`, a **failure** is logged and surfaced as a computation error but never
- * published as a rejection, a transition is committed — and **contract-checks the shape** of the answer (`fromState` is the
- * persisted state, `toState` is a state the definition declares) so a computer cannot commit a state nothing can leave.
- * Parsing meaning out of a document (`machine-state:` and the rejection sentence) is the computer's job, never this file's.
+ * **What it does around the port.** It awaits the computer (the document computer runs a workflow run), passes it the
+ * instance identity and the derived `occurrenceKey`, distinguishes the computer's three outcomes — a **rejection** is
+ * logged and published as `machine.transition.rejected`, a **failure** is logged and surfaced as a computation error but
+ * never published as a rejection, a transition is committed — and **contract-checks the shape** of the answer (`fromState`
+ * is the persisted state, `toState` is a state the definition declares) so a computer cannot commit a state nothing can
+ * leave. Parsing meaning out of a document (`machine-state:` and the rejection sentence) is the computer's job, never this
+ * file's.
  */
 export interface MachineEngineHooks {
   onTransitionComplete?: (ctx: {
@@ -62,19 +61,9 @@ export interface MachineEngineHooks {
   }) => Promise<void>;
 }
 
-/** Which computer computes transitions. Defaults to the XState one; the cutover substitutes a document computer. */
+/** Which computer computes transitions. **Required**: the cutover's document computer, injected by composition. */
 export interface MachineEngineOptions {
-  computer?: TransitionComputer;
-  /**
-   * The **shadow** (RFC-WORKFLOW-006 §7 step 4): a second computer whose answer is compared with the live one and never
-   * used. Absent means no shadow — the same code path, one fewer branch.
-   *
-   * It is an option of the engine rather than a hook the caller installs, because the comparison needs the *input* the
-   * computer received (state, context, params, the occurrence key) and the *live answer*; a post-transition hook sees only
-   * the committed result. It is deliberately not the `computer` option: shifting the live computation into the shadow
-   * would be the cutover, which this flag must not be.
-   */
-  shadow?: TransitionShadow;
+  computer: TransitionComputer;
 }
 
 type TransitionHookContext = Parameters<NonNullable<MachineEngineHooks["onTransitionComplete"]>>[0];
@@ -121,11 +110,10 @@ async function runPostCommitHook(
 
 export function createMachineEngine(
   storage: MachineStorage,
-  hooks: MachineEngineHooks = {},
-  options: MachineEngineOptions = {},
+  hooks: MachineEngineHooks,
+  options: MachineEngineOptions,
 ): MachineEngine {
-  const computer = options.computer ?? xstateTransitionComputer;
-  const shadow = options.shadow;
+  const computer = options.computer;
 
   const ensureDefinition = async (
     orgId: string,
@@ -134,7 +122,7 @@ export function createMachineEngine(
   ): Promise<MachineDefinition> => {
     const definition = await storage.findDefinition(orgId, name, version);
     if (!definition) throw new NotFoundError("MachineDefinition", `${orgId}/${name}`);
-    normalizeMachineDefinition(definition);
+    assertUsableMachineDefinition(definition);
     return definition;
   };
 
@@ -150,7 +138,7 @@ export function createMachineEngine(
     },
 
     async define(orgId, definition) {
-      normalizeMachineDefinition(definition);
+      assertUsableMachineDefinition(definition);
       const saved = await storage.saveDefinition(orgId, definition);
       eventBus.publish(MachineEvents.DEFINED, { orgId, machineName: saved.name });
       return saved;
@@ -202,17 +190,12 @@ export function createMachineEngine(
         // P1-5: the occurrence the computer must claim before it runs any effect step.
         occurrenceKey: transitionOccurrenceKey(instance.id, expectedVersion),
       };
-      const computedAt = performance.now();
       const computed = await computer.compute(input);
-      // The shadow (RFC-006 §7 step 4). Synchronous and non-blocking by contract: it starts a comparison and returns, so
-      // nothing below — the rejection log, the CAS commit, the publish, the projection — can be delayed or failed by it.
-      // It is observed for every outcome, not only commits: a rejection is one of the three things the cutover can change.
-      shadow?.observe(input, computed, performance.now() - computedAt);
       const fromState = computed.fromState;
 
-      // The computer may be the XState engine or a document executor, so the orchestrator checks the **shape** of what it
-      // is handed — never the meaning. A computer that claims a different starting state, or a target the definition does
-      // not declare, is a contract violation (CON-03): committing it would write an instance state nothing can leave.
+      // The orchestrator checks the **shape** of what the computer hands it — never the meaning. A computer that claims a
+      // different starting state, or a target the definition does not declare, is a contract violation (CON-03): committing
+      // it would write an instance state nothing can leave.
       if (fromState !== instance.currentState) {
         throw new ContractError("machine transition (fromState)", [
           `computer reported fromState "${fromState}" but instance ${instance.id} is in "${instance.currentState}"`,
@@ -482,13 +465,6 @@ export function createMachineEngine(
     },
   };
 }
-
-/**
- * Re-exported so `domains/machines/index.ts` and the composition root keep one import site for the guard
- * registry (`guard-registry.ts`). The guards themselves evaluate inside the computer — the registry is the computer's input,
- * not the orchestrator's.
- */
-export { registerGuard };
 
 function matchesExpectedParams(
   persisted: Record<string, unknown>,
