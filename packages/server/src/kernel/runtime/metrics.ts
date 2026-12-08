@@ -100,6 +100,35 @@ export const webhookDeliveryOutcomes = new client.Counter({
   registers: [registry],
 });
 
+/**
+ * The machine→workflow **shadow** (RFC-WORKFLOW-006 §7 step 4, L30).
+ *
+ * One observation per shadowed transition, labelled by the verdict: `agreement`, `mismatch` (with the class of the
+ * disagreement, so "the document says something else" is not one undifferentiated number) or `shadow_failure` (the
+ * shadow could not compute — a run failure, a missing document, a timeout). The shadow never touches the live transition,
+ * so these are the only trace it leaves besides its own run rows.
+ */
+export const machineShadowObservations = new client.Counter({
+  name: "noname_machine_shadow_observations_total",
+  help: "Shadowed machine transitions by verdict (agreement / mismatch / shadow_failure) and mismatch class.",
+  labelNames: ["outcome", "class"] as const,
+  registers: [registry],
+});
+
+/**
+ * How long the shadow's own computation took, per verdict.
+ *
+ * The measurement the cutover is gated on is this histogram's p95 (RFC-001 §6's load-harness budget): the shadow is a
+ * whole workflow run, so the number is the cost a cutover would add to a transition.
+ */
+export const machineShadowDuration = new client.Histogram({
+  name: "noname_machine_shadow_duration_seconds",
+  help: "Duration of a shadowed transition's document computation, by verdict.",
+  labelNames: ["outcome"] as const,
+  buckets: [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+  registers: [registry],
+});
+
 // --------------------------------------------------------- work counters
 
 export const retentionRowsDeleted = new client.Counter({

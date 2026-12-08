@@ -1,4 +1,9 @@
 import {
+  type BackfillApplyResult,
+  convergenceVerdict,
+  formatBackfillApplyResult,
+} from "./backfill-apply";
+import {
   type BackfillReadResult,
   formatBackfillReadResult,
   machineVersionMapping,
@@ -41,6 +46,16 @@ export interface BackfillCliInput {
   orgIds: string[];
   /** `--rollback` is accepted and does nothing but say so: a dry run has nothing to undo. */
   rollback: boolean;
+  /**
+   * `--apply` — publish the planned documents (RFC-WORKFLOW-006 §7 step 3, L30). Absent means a **dry run**, which is the
+   * default and stays the default: the command an operator runs first must not be the one that writes.
+   */
+  apply?: boolean;
+  /**
+   * `--operator <id>` — the **named human** who publishes. Required with `--apply`: publishing is human-only (the
+   * lifecycle table lists `human` for `author`/`publish`), so the write is attributable to a person, not to "a script".
+   */
+  operator?: string;
 }
 
 export type BackfillCliParse =
@@ -48,13 +63,17 @@ export type BackfillCliParse =
   | { ok: false; exitCode: BackfillExitCode; message: string };
 
 export const BACKFILL_USAGE =
-  "Usage: DATABASE_URL=… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…]";
+  "Usage: DATABASE_URL=… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…] [--rollback]\n" +
+  "       DATABASE_URL=… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…] --apply --operator <id>";
 
 /**
  * Parse what the operator typed, and answer the **exit code before anything is opened**.
  *
  * Deliberately synchronous and dependency-free: a usage error must not create a connection pool (the old script created
  * none either, but nothing enforced it — a refactor could have opened one before validating).
+ *
+ * `--apply` without `--operator` is a usage error (exit 2, nothing opened), not a default operator: the whole point of the
+ * named actor is that a person is accountable for the publish.
  */
 export function parseBackfillCliArgs(
   argv: readonly string[],
@@ -67,17 +86,74 @@ export function parseBackfillCliArgs(
       message: "DATABASE_URL is required",
     };
   }
-  const positional = argv.filter((argument) => !argument.startsWith("-"));
-  if (positional.length === 0) {
+  const orgIds: string[] = [];
+  let apply = false;
+  let operator: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === undefined) continue;
+    if (argument === "--apply") {
+      apply = true;
+      continue;
+    }
+    if (argument === "--rollback") continue;
+    if (argument.startsWith("--operator=")) {
+      operator = argument.slice("--operator=".length);
+      continue;
+    }
+    if (argument === "--operator") {
+      operator = argv[index + 1];
+      index += 1;
+      if (!operator) {
+        return {
+          ok: false,
+          exitCode: BACKFILL_EXIT_CODE.noVerdict,
+          message: `--operator needs an id\n${BACKFILL_USAGE}`,
+        };
+      }
+      continue;
+    }
+    if (argument.startsWith("-")) {
+      // An unknown flag is a usage error rather than a positional: silently treating `--dryrun` as a tenant id would run the
+      // plan for an org that does not exist and read as "no machines to migrate".
+      return {
+        ok: false,
+        exitCode: BACKFILL_EXIT_CODE.noVerdict,
+        message: `unknown option "${argument}"\n${BACKFILL_USAGE}`,
+      };
+    }
+    orgIds.push(argument);
+  }
+  if (orgIds.length === 0) {
     return { ok: false, exitCode: BACKFILL_EXIT_CODE.noVerdict, message: BACKFILL_USAGE };
   }
-  return { ok: true, request: { orgIds: positional, rollback: argv.includes("--rollback") } };
+  if (apply && !operator) {
+    return {
+      ok: false,
+      exitCode: BACKFILL_EXIT_CODE.noVerdict,
+      message: `--apply requires --operator <id>: publishing is a human act and must be attributable\n${BACKFILL_USAGE}`,
+    };
+  }
+  return {
+    ok: true,
+    request: {
+      orgIds,
+      rollback: argv.includes("--rollback"),
+      ...(apply ? { apply: true as const } : {}),
+      ...(operator ? { operator } : {}),
+    },
+  };
 }
 
 export interface BackfillCliDeps {
   request: BackfillCliInput;
   /** The real read + plan (the script passes `planBackfillOverStores`); a fake in the tests. */
   plan: (orgIds: readonly string[]) => Promise<BackfillReadResult>;
+  /**
+   * The writer, for `--apply` (the script passes `applyBackfillPlan` bound to the real service and the operator actor).
+   * Absent means this invocation cannot write: `--apply` then answers "no verdict" rather than pretending to have applied.
+   */
+  apply?: (result: BackfillReadResult) => Promise<BackfillApplyResult>;
   /**
    * Release whatever the plan held open — for the script, the postgres pool (`db.$client.end`).
    *
@@ -91,8 +167,17 @@ export interface BackfillCliDeps {
 }
 
 /**
- * Run the dry run and answer the exit code. Prints the gates, the plan, the parity rows and the mapping (as JSON, so L30
- * can resolve a machine version to a workflow version from the run itself).
+ * Run the dry run — and the apply, when `--apply` was asked for — and answer the exit code.
+ *
+ * The **dry run always runs and always prints first**, even on an apply invocation: the plan the operator is asked to trust
+ * is the one computed immediately before the write, not one from a previous run. An apply then:
+ *
+ * 1. refuses when any gate fails (nothing is written);
+ * 2. publishes through the definition service (see `backfill-apply.ts`);
+ * 3. re-plans and requires the **converged** answer — every document `reuse`, at the same version — before it answers `0`.
+ *
+ * That third step is the point: "the command exited 0" has to mean "the documents are published and the plan now says so",
+ * which is the only state from which L31's shadow can be measured.
  */
 export async function runBackfillCli(deps: BackfillCliDeps): Promise<BackfillExitCode> {
   let exitCode: BackfillExitCode = BACKFILL_EXIT_CODE.ok;
@@ -108,14 +193,20 @@ export async function runBackfillCli(deps: BackfillCliDeps): Promise<BackfillExi
     }
 
     if (deps.request.rollback) {
-      deps.log("\n--rollback: a dry run writes nothing, so there is nothing to undo.");
+      deps.log(
+        deps.request.apply
+          ? "\n--rollback: nothing to undo. A published version is immutable and is not read by anything until the cutover (L31); to stop it being used, do not cut over."
+          : "\n--rollback: a dry run writes nothing, so there is nothing to undo.",
+      );
     }
 
-    if (result.gates.ok) {
-      deps.log("\nGATES OK: refused none, collisions none, parity green for every version.");
-    } else {
+    if (!result.gates.ok) {
       deps.logError("\nGATES FAILED: the cutover must not proceed (see the gate line above).");
       exitCode = BACKFILL_EXIT_CODE.gateFailed;
+    } else if (!deps.request.apply) {
+      deps.log("\nGATES OK: refused none, collisions none, parity green for every version.");
+    } else {
+      exitCode = await applyAndConfirm(deps, result);
     }
   } catch (error) {
     // No verdict was reached: the plan could not be computed (a read failure, a driver problem). Environmental, so `2` —
@@ -137,4 +228,46 @@ export async function runBackfillCli(deps: BackfillCliDeps): Promise<BackfillExi
     }
   }
   return exitCode;
+}
+
+/** The `--apply` half: publish, then prove convergence with a second plan. */
+async function applyAndConfirm(
+  deps: BackfillCliDeps,
+  result: BackfillReadResult,
+): Promise<BackfillExitCode> {
+  if (!deps.apply) {
+    deps.logError(
+      "\n--apply was requested but this invocation has no definition service wired: nothing was written.",
+    );
+    return BACKFILL_EXIT_CODE.noVerdict;
+  }
+  deps.log(
+    `\nGATES OK: refused none, collisions none, parity green, estate complete — applying as operator "${deps.request.operator}"`,
+  );
+  const applied = await deps.apply(result);
+  for (const line of formatBackfillApplyResult(applied, result.plan).split("\n")) deps.log(line);
+  if (!applied.ok) {
+    deps.logError(`\nAPPLY REFUSED OR FAILED: ${applied.reason}`);
+    return BACKFILL_EXIT_CODE.gateFailed;
+  }
+
+  // The convergence gate (RFC §7 step 3): the same read, the same plan, and every document must now be `reuse` at the
+  // version the apply left in place. Anything else means the store disagrees with what was written.
+  const after = await deps.plan(deps.request.orgIds);
+  const verdict = convergenceVerdict(result.plan, after.plan);
+  if (!verdict.converged || !after.gates.ok) {
+    deps.logError(
+      `\nNOT CONVERGED: the re-plan does not agree with what was published${after.gates.ok ? "" : " (and its gates now fail)"}:`,
+    );
+    for (const problem of verdict.problems) deps.logError(`- ${problem}`);
+    return BACKFILL_EXIT_CODE.gateFailed;
+  }
+  deps.log(
+    `\nCONVERGED: all ${after.plan.documents.length} documents re-plan as \`reuse\` at the same versions ` +
+      `(${after.plan.counts.reuse} reuse, ${after.plan.counts.create} create, ${after.plan.counts["new-version"]} new-version, ${after.plan.counts.publish} publish).`,
+  );
+  deps.log(
+    `\nAPPLIED: ${applied.counts.authored} authored · ${applied.counts.published} published · ${applied.counts.unchanged} unchanged.`,
+  );
+  return BACKFILL_EXIT_CODE.ok;
 }

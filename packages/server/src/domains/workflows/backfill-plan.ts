@@ -97,6 +97,15 @@ export interface BackfillReadResult {
   gates: BackfillGates;
   /** Per org: whether the version read hit its bound. A gate (`estateComplete`), not a note. */
   truncatedOrgs: string[];
+  /**
+   * The workflow definition rows the plan was computed against — read once, for the plan.
+   *
+   * They are carried out of here because the **apply** path (L30) needs them: the plan says `publish v1` of a document name,
+   * and only the row knows that version's `definitionId`, which `WorkflowService.publish` requires. Re-reading them in the
+   * writer would let the plan and the write disagree about what exists, and the whole point of the converging plan is that
+   * the two agree.
+   */
+  definitions: readonly WorkflowDefinitionRow[];
 }
 
 /** Map the workflow rows a store returns onto the plan's target shape: the fingerprint is how a re-run recognises content. */
@@ -126,12 +135,15 @@ export async function planBackfillOverStores(
 ): Promise<BackfillReadResult> {
   const sources: BackfillSource[] = [];
   const targets: BackfillTarget[] = [];
+  const definitions: WorkflowDefinitionRow[] = [];
   const truncatedOrgs: string[] = [];
   for (const orgId of orgIds) {
     const read = await deps.sources.listDefinitionVersions(orgId);
     if (read.truncated) truncatedOrgs.push(orgId);
     sources.push(...read.rows);
-    targets.push(...backfillTargets(await deps.targets.listDefinitions(orgId)));
+    const existing = await deps.targets.listDefinitions(orgId);
+    targets.push(...backfillTargets(existing));
+    definitions.push(...existing);
   }
 
   const plan = planMachineBackfill(sources, targets, deps.guards ? { guards: deps.guards } : {});
@@ -150,7 +162,7 @@ export async function planBackfillOverStores(
   gates.ok =
     gates.refusedEmpty && gates.collisionsEmpty && gates.parityGreen && gates.estateComplete;
 
-  return { plan, parity, gates, truncatedOrgs };
+  return { plan, parity, gates, truncatedOrgs, definitions };
 }
 
 /** Run the harness for one source version. Exported so a caller can judge a single definition without a plan. */
