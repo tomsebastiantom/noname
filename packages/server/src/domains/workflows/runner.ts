@@ -1,4 +1,4 @@
-import type { PermissionName } from "@noname/auth";
+﻿import type { PermissionName } from "@noname/auth";
 import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
@@ -363,7 +363,9 @@ export async function advance(
     ? (deps.resume?.reason ?? "deadline")
     : null;
 
-  const started = run.status === "pending" || run.status === "waiting";
+  // "Started" is the first tick, not the status: every entry point claims the run first, so the row is already `running`
+  // on its first tick and the event vocabulary must not turn every start into a resume.
+  const firstTick = run.attempt === 0;
   run = {
     ...run,
     status: "running",
@@ -373,7 +375,7 @@ export async function advance(
   };
   await deps.store.saveRun(run);
   await deps.store.appendEvent(run.id, {
-    type: started && run.attempt === 1 ? "run_started" : "resumed",
+    type: firstTick ? "run_started" : "resumed",
     stepId: run.currentStep,
     payload: {
       attempt: run.attempt,
@@ -765,16 +767,28 @@ const EXECUTORS = {
       };
     }
     try {
-      const result = await context.subWorkflow({
-        orgId: context.orgId,
-        name: step.params.name,
-        input: step.params.input ?? {},
-        parentRunId: context.runId,
-        parentStepId: step.id,
-        ...(saved.state === "ok"
-          ? { mode: "settle" as const, childRunId: saved.link.childRunId }
-          : { mode: "start" as const }),
-      });
+      // The request is built per arm, not spread: `settle` without a child is unrepresentable in `SubWorkflowRequest`, so
+      // the compiler enforces the "never settle nothing / never start a second child" rule at this call site.
+      const request =
+        saved.state === "ok"
+          ? {
+              mode: "settle" as const,
+              orgId: context.orgId,
+              name: step.params.name,
+              input: step.params.input ?? {},
+              parentRunId: context.runId,
+              parentStepId: step.id,
+              childRunId: saved.link.childRunId,
+            }
+          : {
+              mode: "start" as const,
+              orgId: context.orgId,
+              name: step.params.name,
+              input: step.params.input ?? {},
+              parentRunId: context.runId,
+              parentStepId: step.id,
+            };
+      const result = await context.subWorkflow(request);
       if (result.status === "done") {
         return {
           kind: "next",

@@ -502,4 +502,309 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     const due = await harness.store.claimDueRuns(new Date(T0.getTime() + 3_000), 10, 1_000);
     expect(due.map((run) => run.id)).toContain(parent.id);
   });
+
+  it("reclaims a running row that holds no lease (the crash shape every entry point now avoids)", async () => {
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    const { parent } = await startParent(harness);
+
+    const claimed = await harness.store.claimRun(ORG, parent.id, T0, 60_000);
+    if (!claimed) throw new Error("expected the claim");
+    // Pre-claim code wrote `running` with no lease at all: reclaim must still take it, or it is invisible to recovery.
+    await harness.store.saveRun({
+      ...claimed,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      nextStepAt: null,
+    });
+
+    const now = new Date(T0.getTime() + 1_000);
+    expect(await harness.store.reclaimExpiredLeases(now)).toBe(1);
+    const reclaimed = await harness.store.getRun(ORG, parent.id);
+    expect(reclaimed?.status).toBe("waiting");
+    expect(reclaimed?.nextStepAt?.getTime()).toBe(now.getTime());
+  });
+
+  it("restarts a wait/await timeout when a crashed tick is reclaimed (the documented cost)", async () => {
+    // Reclaim cannot restore the original deadline (it was cleared when the tick started), so the awaited step is
+    // re-executed and parks with a fresh timeout. Documented in the design doc §9; this case pins it.
+    const harness = setup();
+    await publish(harness.service, {
+      name: "await-pay",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "paid",
+          kind: "await",
+          params: { event: "payment.succeeded", timeout: { hours: 1 } },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    const started = await harness.service.startRun(ORG, ACTOR, { name: "await-pay" }, []);
+    if (!started.ok) throw new Error(started.error);
+    const run = started.value.run;
+    expect(run.awaitedEvent?.timeoutAt).toBe(new Date(T0.getTime() + HOUR).toISOString());
+
+    const claimed = await harness.store.claimRun(ORG, run.id, T0, 60_000);
+    if (!claimed) throw new Error("expected the claim");
+    // The runner's entry save of a tick that then died.
+    await harness.store.saveRun({ ...claimed, nextStepAt: null, awaitedEvent: null });
+
+    const later = new Date(T0.getTime() + 2 * HOUR);
+    harness.advanceTo(later);
+    await harness.service.resumeDue();
+
+    const after = await harness.store.getRun(ORG, run.id);
+    expect(after?.status).toBe("waiting");
+    expect(after?.awaitedEvent?.timeoutAt).toBe(new Date(later.getTime() + HOUR).toISOString());
+  });
+
+  it("settles a parent on a manual resume when the child is already terminal", async () => {
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    const { parent, child } = await startParent(harness);
+
+    // The crash window: the child reached `done` through the runner alone, so the parent is still parked on it.
+    const storedChild = await harness.store.getRun(ORG, child.id);
+    const childDefinition = await harness.store.getDefinition(ORG, child.definitionId);
+    if (!storedChild || !childDefinition)
+      throw new Error("expected the child run and its definition");
+    await advance(storedChild, childDefinition, {
+      store: harness.store,
+      ports: harness.runnerPorts,
+      now: harness.now,
+      resume: { reason: "event", payload: { amount: 1 } },
+    });
+    expect((await harness.store.getRun(ORG, parent.id))?.status).toBe("waiting");
+
+    const resumed = await harness.service.resumeRun(ORG, parent.id);
+    expect(resumed.ok).toBe(true);
+    if (!resumed.ok) return;
+    expect(resumed.value.run.status).toBe("done");
+    // Exactly once: the push path's work is not repeated, and the sweep finds nothing left.
+    expect(
+      (await harness.store.listEvents(ORG, parent.id)).filter((event) => event.type === "finished"),
+    ).toHaveLength(1);
+    expect(await harness.service.resumeDue()).toEqual({ resumed: 0, failed: 0 });
+  });
+
+  it("fails a parent whose saved link points at another run's child", async () => {
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    const first = await startParent(harness);
+    const second = await startParent(harness);
+
+    // A corrupt row: parent A's link names parent B's child. Settling it must not start anything — it fails with a name.
+    const stored = await harness.store.getRun(ORG, first.parent.id);
+    if (!stored) throw new Error("expected parent A");
+    await harness.store.saveRun({
+      ...stored,
+      facts: {
+        [SUBFLOW_LINK_FACT]: {
+          call: { childRunId: second.child.id, name: "child-await" },
+        },
+      },
+    });
+
+    await harness.service.resumeDue();
+
+    const failed = await harness.service.getRun(ORG, first.parent.id);
+    expect(failed?.run.status).toBe("failed");
+    expect(failed?.run.error).toContain("is not the child of step");
+    // Parent B and its child are untouched.
+    expect((await harness.store.getRun(ORG, second.parent.id))?.status).toBe("waiting");
+  });
+
+  it("fails a parent whose child link is unreadable, without starting a second child", async () => {
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    const { parent, child } = await startParent(harness);
+
+    const stored = await harness.store.getRun(ORG, parent.id);
+    if (!stored) throw new Error("expected the parent");
+    await harness.store.saveRun({
+      ...stored,
+      facts: { [SUBFLOW_LINK_FACT]: { call: "garbage" } },
+    });
+
+    await harness.service.resumeDue();
+
+    const failed = await harness.service.getRun(ORG, parent.id);
+    expect(failed?.run.status).toBe("failed");
+    expect(failed?.run.error).toContain("refusing to start a second child");
+    // One child only: a corrupt link is not a licence to call the callee again.
+    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+    expect((await harness.store.getRun(ORG, child.id))?.status).toBe("waiting");
+  });
+
+  it("does not recover a parent whose link is absent at its current step", async () => {
+    // The recovery query excludes this row on purpose: settling it would re-enter the step in `start` mode, and `start` is
+    // the one mode that can create a child. It stays parked for an operator instead (design doc §9).
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    const { parent } = await startParent(harness);
+
+    const stored = await harness.store.getRun(ORG, parent.id);
+    if (!stored) throw new Error("expected the parent");
+    await harness.store.saveRun({
+      ...stored,
+      facts: {
+        [SUBFLOW_LINK_FACT]: { other: { childRunId: stored.id, name: "child-await" } },
+      },
+    });
+
+    await harness.service.resumeDue();
+
+    expect((await harness.store.getRun(ORG, parent.id))?.status).toBe("waiting");
+    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+  });
+
+  it("counts a parent parked on a child in the backlog without calling it due", async () => {
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    await startParent(harness);
+
+    // Parent + child are both waiting; the child has a deadline 1 h out and the parent has none.
+    const backlog = await harness.service.backlog();
+    expect(backlog.waiting).toBe(2);
+    expect(backlog.due).toBe(0);
+    expect(backlog.parkedOnChild).toBe(1);
+  });
+
+  it("settles a two-level chain up, and cascades a cancel down", async () => {
+    const harness = setup();
+    await publish(harness.service, {
+      name: "grandchild-await",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "paid",
+          kind: "await",
+          params: { event: "payment.succeeded", timeout: { hours: 1 } },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    await publish(harness.service, {
+      name: "child-calls-grandchild",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", kind: "workflow", params: { name: "grandchild-await" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    await publish(harness.service, {
+      name: "parent-calls-child",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", kind: "workflow", params: { name: "child-calls-grandchild" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+
+    const started = await harness.service.startRun(ORG, ACTOR, { name: "parent-calls-child" }, []);
+    if (!started.ok) throw new Error(started.error);
+    const parent = started.value.run;
+    const child = await linkedChild(harness.store, parent);
+    const grandchild = await linkedChild(harness.store, child);
+    expect(parent.status).toBe("waiting");
+    expect(child.status).toBe("waiting");
+    expect(grandchild.status).toBe("waiting");
+
+    // One event at the leaf settles the whole chain up: grandchild done → child done → parent done.
+    await harness.service.deliverEvent(ORG, "payment.succeeded", { amount: 1 });
+    for (const run of [parent, child, grandchild]) {
+      const view = await harness.service.getRun(ORG, run.id);
+      expect(view?.run.status).toBe("done");
+      expect(
+        (await harness.store.listEvents(ORG, run.id)).filter((event) => event.type === "finished"),
+      ).toHaveLength(1);
+    }
+
+    // Cancel cascades down: parent → child → grandchild, each event naming its step and why.
+    const second = await harness.service.startRun(ORG, ACTOR, { name: "parent-calls-child" }, []);
+    if (!second.ok) throw new Error(second.error);
+    const secondParent = second.value.run;
+    const secondChild = await linkedChild(harness.store, secondParent);
+    const secondGrandchild = await linkedChild(harness.store, secondChild);
+
+    const cancelled = await harness.service.cancelRun(ORG, ACTOR, secondParent.id);
+    expect(cancelled.ok).toBe(true);
+    for (const run of [secondParent, secondChild, secondGrandchild]) {
+      expect((await harness.store.getRun(ORG, run.id))?.status).toBe("cancelled");
+    }
+    const childCancelEvent = (await harness.store.listEvents(ORG, secondChild.id)).find(
+      (event) => event.type === "cancelled",
+    );
+    expect(childCancelEvent?.stepId).toBe("call");
+    expect(childCancelEvent?.payload).toEqual({
+      reason: "parent cancelled",
+      parentRunId: secondParent.id,
+    });
+  });
+
+  it("recovers a child whose first tick died after the claim", async () => {
+    // The reported dead end: `createRun(child)` then a crash before the child's first save left `status='running'` with
+    // `lease_token = null`. Reclaim could not see it, retention cannot purge a non-terminal run, and the parent's retry
+    // hit the old "already has a running child run" refusal. Every entry point claims before advancing now, so the same
+    // crash leaves a leased row the reclaimer takes, and the parent parks on the child instead of failing.
+    const harness = setup();
+    await publish(harness.service, childAwaiting);
+    await publish(harness.service, parentCalling("child-await"));
+    const parentDefinition = await harness.store.findPublishedByName(ORG, "parent-flow");
+    const childDefinition = await harness.store.findPublishedByName(ORG, "child-await");
+    if (!parentDefinition || !childDefinition) throw new Error("expected both definitions");
+
+    const parent = await harness.store.createRun({
+      orgId: ORG,
+      definitionId: parentDefinition.id,
+      name: parentDefinition.name,
+      version: parentDefinition.version,
+      driver: "durable",
+      currentStep: "call",
+      input: {},
+    });
+    const parentClaim = await harness.store.claimRun(ORG, parent.id, T0, 1_000);
+    if (!parentClaim) throw new Error("expected the parent claim");
+    const child = await harness.store.createRun({
+      orgId: ORG,
+      definitionId: childDefinition.id,
+      name: childDefinition.name,
+      version: childDefinition.version,
+      driver: "durable",
+      currentStep: "paid",
+      input: {},
+      parentRunId: parent.id,
+      parentStepId: "call",
+    });
+    const childClaim = await harness.store.claimRun(ORG, child.id, T0, 1_000);
+    if (!childClaim) throw new Error("expected the child claim");
+    // Both entry saves happened; the process died inside the first tick.
+    await harness.store.saveRun({ ...parentClaim, nextStepAt: null });
+    await harness.store.saveRun({ ...childClaim, nextStepAt: null });
+
+    // Leases expire (RUN_LEASE_MS is 120 s); one sweep recovers both.
+    harness.advanceTo(new Date(T0.getTime() + 3 * 60_000));
+    const swept = await harness.service.resumeDue();
+    expect(swept.failed).toBe(0);
+
+    const parentAfter = await harness.store.getRun(ORG, parent.id);
+    expect(parentAfter?.status).toBe("waiting");
+    expect(parentAfter?.currentStep).toBe("call");
+    const childAfter = await harness.store.getRun(ORG, child.id);
+    expect(childAfter?.status).toBe("waiting");
+    expect(readSubWorkflowLink(parentAfter?.facts ?? {}, "call")).toMatchObject({
+      state: "ok",
+      link: { childRunId: child.id },
+    });
+    // One child, and it is the same one: the recovery did not fork the call.
+    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+  });
 });

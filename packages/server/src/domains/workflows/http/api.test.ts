@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+﻿import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowService } from "../service";
 import { createWorkflowsRoutes } from "./api";
@@ -162,7 +162,7 @@ describe("workflow definitions and runs (P1)", () => {
       value: { run: { id: "run-1", status: "cancelled" }, events: [] },
     })),
     deliverEvent: vi.fn(async () => ({ delivered: 1, failed: 0 })),
-    backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null })),
+    backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null, parkedOnChild: 0 })),
   } as unknown as WorkflowService;
 
   beforeEach(() => {

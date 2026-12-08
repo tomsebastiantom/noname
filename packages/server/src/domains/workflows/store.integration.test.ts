@@ -1,0 +1,176 @@
+﻿/**
+ * The parked-parent crash-recovery query against a real Postgres — the only place its jsonb/LEFT JOIN predicate and the
+ * lease-reclaim rule can be proved. The domain's unit tests run on the memory store, whose mirror is a re-statement of
+ * these queries; this file is what keeps the two honest.
+ *
+ * Skipped unless `DATABASE_URL` points at a live database with `db:migrate` applied — the repo's unit tests never touch a
+ * database. Run:
+ *
+ *   DATABASE_URL=postgres://noname:noname_dev@127.0.0.1:5432/app \
+ *     pnpm vitest run packages/server/src/domains/workflows/store.integration.test.ts
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDatabase, type Database } from "../../drizzle";
+import type { WorkflowRunRow } from "./ports";
+import { SUBFLOW_LINK_FACT } from "./runner";
+import { createWorkflowPostgresStore } from "./store";
+
+const databaseUrl = process.env.DATABASE_URL;
+const ORG = `e2e-workflows-recovery-${randomUUID()}`;
+const T0 = new Date("2026-12-07T12:00:00.000Z");
+
+describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
+  let db: Database;
+  let store: ReturnType<typeof createWorkflowPostgresStore>;
+
+  beforeAll(() => {
+    db = createDatabase(databaseUrl as string);
+    store = createWorkflowPostgresStore(db);
+  });
+
+  afterAll(async () => {
+    // The org id is unique per run, so a cleanup failure cannot poison another run.
+    await db.execute(
+      `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${ORG}')`,
+    );
+    await db.execute(`delete from workflow_runs where org_id = '${ORG}'`);
+  });
+
+  /** A run in the shape a `workflow` step leaves behind: waiting, with whatever park facts the case needs. */
+  async function waitingRun(input: {
+    name: string;
+    currentStep: string;
+    facts?: Record<string, unknown>;
+    nextStepAt?: Date | null;
+    parentRunId?: string;
+    parentStepId?: string;
+  }): Promise<WorkflowRunRow> {
+    const created = await store.createRun({
+      orgId: ORG,
+      definitionId: randomUUID(),
+      name: input.name,
+      version: 1,
+      driver: "durable",
+      currentStep: input.currentStep,
+      input: {},
+      ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+      ...(input.parentStepId ? { parentStepId: input.parentStepId } : {}),
+    });
+    const waiting: WorkflowRunRow = {
+      ...created,
+      status: "waiting",
+      currentStep: input.currentStep,
+      nextStepAt: input.nextStepAt ?? null,
+      awaitedEvent: null,
+      facts: input.facts ?? {},
+    };
+    await store.saveRun(waiting);
+    return waiting;
+  }
+
+  function parkedParent(
+    child: Pick<WorkflowRunRow, "id">,
+    stepId = "call",
+  ): Record<string, unknown> {
+    return { [SUBFLOW_LINK_FACT]: { [stepId]: { childRunId: child.id, name: "child" } } };
+  }
+
+  it("returns a parent whose linked child is terminal", async () => {
+    const child = await waitingRun({ name: "child", currentStep: "done" });
+    await store.saveRun({ ...child, status: "done", currentStep: null, finishedAt: T0 });
+    const parent = await waitingRun({
+      name: "parent",
+      currentStep: "call",
+      facts: parkedParent(child),
+    });
+
+    const found = await store.listParkedParentsOfTerminalChildren(100);
+    expect(found.map((run) => run.id)).toContain(parent.id);
+    // The link survives the round trip, which is what the executor reads next.
+    expect(found.find((run) => run.id === parent.id)?.facts).toMatchObject(parkedParent(child));
+  });
+
+  it("returns a parent whose linked child row is gone", async () => {
+    const parent = await waitingRun({
+      name: "parent-missing-child",
+      currentStep: "call",
+      facts: parkedParent({ id: randomUUID() }),
+    });
+
+    const found = await store.listParkedParentsOfTerminalChildren(100);
+    expect(found.map((run) => run.id)).toContain(parent.id);
+  });
+
+  it("does not return a parent whose child is still active", async () => {
+    const child = await waitingRun({
+      name: "child-live",
+      currentStep: "paid",
+      nextStepAt: new Date(T0.getTime() + 3_600_000),
+    });
+    const parent = await waitingRun({
+      name: "parent-live-child",
+      currentStep: "call",
+      facts: parkedParent(child),
+    });
+
+    const found = await store.listParkedParentsOfTerminalChildren(100);
+    expect(found.map((run) => run.id)).not.toContain(parent.id);
+  });
+
+  it("does not return a parent whose link is absent at its current step", async () => {
+    const parent = await waitingRun({
+      name: "parent-absent-link",
+      currentStep: "call",
+      facts: { [SUBFLOW_LINK_FACT]: { other: { childRunId: randomUUID(), name: "child" } } },
+    });
+
+    const found = await store.listParkedParentsOfTerminalChildren(100);
+    // Excluded on purpose: settling it would re-enter the step in `start` mode and could create a second child.
+    expect(found.map((run) => run.id)).not.toContain(parent.id);
+  });
+
+  it("returns a parent whose link is present but unreadable, so the executor can fail it safely", async () => {
+    const parent = await waitingRun({
+      name: "parent-corrupt-link",
+      currentStep: "call",
+      facts: { [SUBFLOW_LINK_FACT]: { call: "garbage" } },
+    });
+
+    const found = await store.listParkedParentsOfTerminalChildren(100);
+    expect(found.map((run) => run.id)).toContain(parent.id);
+  });
+
+  it("reclaims an expired lease as due, and restarts the deadline", async () => {
+    const run = await waitingRun({ name: "claimed", currentStep: "paid" });
+    const claimed = await store.claimRun(ORG, run.id, T0, 1_000);
+    expect(claimed).not.toBeNull();
+    // The runner's entry save of the tick it died in.
+    await store.saveRun({ ...(claimed as WorkflowRunRow), nextStepAt: null });
+
+    const now = new Date(T0.getTime() + 2_000);
+    expect(await store.reclaimExpiredLeases(now)).toBeGreaterThanOrEqual(1);
+    const reclaimed = await store.getRun(ORG, run.id);
+    expect(reclaimed?.status).toBe("waiting");
+    expect(reclaimed?.leaseToken).toBeNull();
+    expect(reclaimed?.nextStepAt?.getTime()).toBe(now.getTime());
+  });
+
+  it("reclaims a running row that holds no lease (the crash shape every entry point now avoids)", async () => {
+    const run = await waitingRun({ name: "unleased", currentStep: "paid" });
+    const claimed = await store.claimRun(ORG, run.id, T0, 60_000);
+    if (!claimed) throw new Error("expected the claim");
+    // saveRun never writes the lease columns, so this shape needs SQL — exactly the pre-claim crash it repairs.
+    await db.execute(
+      `update workflow_runs set status = 'running', lease_token = null, lease_expires_at = null,
+         next_step_at = null where id = '${run.id}'`,
+    );
+
+    expect(await store.reclaimExpiredLeases(new Date(T0.getTime() + 1_000))).toBeGreaterThanOrEqual(
+      1,
+    );
+    const reclaimed = await store.getRun(ORG, run.id);
+    expect(reclaimed?.status).toBe("waiting");
+    expect(reclaimed?.nextStepAt).not.toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-# RFC — WORKFLOW-004: the vocabulary surface (v1)
+﻿# RFC — WORKFLOW-004: the vocabulary surface (v1)
 
 **Status:** **Implemented — P0 (grammar + manifest + publish gate) and all four v1.1 features (`transform`,
 `retry`/`catch`, `foreach`, sub-workflows).** Execution is RFC-WORKFLOW-002 / P1. The next phase is P3 (first
@@ -72,7 +72,7 @@ rewritten when the contract moved.
 | `switch` | array of `{ when?, goto }`, 1–20 | `when` is **declarative only**: `{ "<fact.path>": value }` (equality), `value[]` (membership), or `{ equals/notEquals/in/exists/gt/gte/lt/lte }`. Every entry must hold. Exactly one default (`when` absent), and it must be last. |
 | `foreach` | `over` (dot path into `{ input, facts }`), `as?` (default `item`), `max?` (≤ 100), `steps` (1–10, linear) | Runs the nested sequence once per item, in order, **inside one step**. Nested steps are `send`/`resolve`/`transform` only (no waits, no nesting, no `next`/`catch`); `index` is bound alongside the item. The run fails rather than truncating: over `max`, not a list, or a failing item. Validation refuses a worst case above 200 executions (items × nested steps) — the tick budget in disguise. |
 | `end` | `reason?` | Terminates; the run log keeps the reason. |
-| `workflow` | `name` (a published workflow), `input?` (static object) | Calls another workflow as a **linked child run**, with the callee's published version pinned at call time. If the callee parks, the **parent parks** on it (no deadline, linked by the child run) and the child's terminal state resumes, fails or cancels the parent — closed 2026-12-07, see §7. Refuses self-calls; nesting is capped at depth 5; one child per step. |
+| `workflow` | `name` (a published workflow), `input?` (static object) | Calls another workflow as a **linked child run**, with the callee's published version pinned at call time. If the callee parks, the **parent parks** on it (no deadline, linked by the child run) and the child's terminal state resumes, fails or cancels the parent — closed 2026-12-07, see §7. On success the parent's fact is `{ runId, status, facts }` under the step id (the child's recorded facts), so a later `send`/`switch` can read it. Refuses self-calls; nesting is capped at depth 5; one child per step. |
 | `export` | `dataset` (a reports dataset key), `filters?` (the dataset's declared filters), `format?` (`csv`) | Creates a report export and puts `{ exportId, downloadUrl, rowCount, expiresAt }` in `facts`, so a later `send` can interpolate the link. **Shipped with [RFC-REPORTS-001](RFC-REPORTS-001-EXPORTS-AND-LINKS.md)** (2026-11-26): the runner does not import reports; the service injects the handler, and the idempotency key is `{runId}:{stepId}` so a resumed run reuses the export row. |
 
 ### Modifiers (any step)
@@ -186,12 +186,13 @@ routes to the default channel.
 | Test | Covers |
 |---|---|
 | `workflows/document.test.ts` (21) | cart-recovery accepted (now incl. `transform`, a bounded `foreach` and a sub-workflow call); minimal doc; unknown step with `closest`; misspelled parameter with allowed list; duplicate/reserved ids; unknown target; switch default ordering; inline rejects wait/await while durable accepts; duration units and max; `expr` refused; step cap; two verbs on one step; `next` misuse; `await.onTimeout` accepted and dangling rejected; **pure transform accepted, `$now()` and an unparsable expression rejected**; retry bounds and a dangling `catch`; **foreach accepted, a nested wait rejected, duplicate nested ids and a 300-execution worst case rejected**; **sub-workflow accepted and a self-call rejected**; **`export` accepted, an unknown format and a malformed dataset key rejected** |
-| `workflows/capabilities.test.ts` (10) | manifest lists exactly the schema's **ten** types (drift); **every manifest step has an executor and every executor is published**; JSON Schema generated per step; empty params rejected except `end`; only wait/await blocking; inline forbids exactly those; limits echoed; modifiers published with generated schema; `notYet` no longer names any shipped v1.1 feature; stable across calls |
+| `workflows/capabilities.test.ts` (11) | manifest lists exactly the schema's **ten** types (drift); **every manifest step has an executor and every executor is published**; JSON Schema generated per step; empty params rejected except `end`; only wait/await blocking; inline forbids exactly those; limits echoed; modifiers published with generated schema; `notYet` no longer names any shipped v1.1 feature; stable across calls |
 | `workflows/runner.test.ts` (30) | transform evaluates and branches; a throwing transform fails; retry re-attempts with the same key; exhausted retry routes to `catch` with the error fact; `catch: "end"` terminates; **foreach binds each item, sends to `facts.item.email`, keeps per-item idempotency keys distinct, and fails on a non-list or over `max`**; **sub-workflow records the child result, parks on a callee that has not finished (settle mode on resume, no deadline), and fails/cancels with the child's outcome**; send/resolve/switch/await/event/timeout/budget cases; **`export` records its facts keyed by run+step and fails honestly when unconfigured** |
 | `workflows/service.test.ts` (13) | draft validation, versioning and pinning; inline rejection; keyed event isolation; one-winner claim; lease reclaim; **a published callee runs as a linked child with its version pinned, a waiting callee parks the parent, and a missing callee fails it**; cancel semantics |
-| `workflows/subworkflow-park.test.ts` (13) | **the parking sub-workflow (RFC-004 §7, closed 2026-12-07):** parent parks on the child with an explicit link and no deadline; an event on the child continues the parent exactly once; a failed child fails the parent with its reason; cancelled propagates both ways; crash between the child's terminal write and the parent advance settles once through two concurrent sweeps; a manual resume is refused while the child is live; self-call and depth 5 still refused; inline still refuses wait/await and a parking callee; a retried call starts a fresh child; a purged child fails the parent; a reclaimed tick is due again |
-| `workflows/api.test.ts` (13) | anonymous 401; manifest (incl. all ten types); valid verdict; unknown step with `closest`; driver honoured; malformed request; definitions/runs/events authorization and status mapping |
-| `workflows/store.test.ts` (2) | per-tenant claim cap; retention purge leaves live runs alone |
+| `workflows/subworkflow-park.test.ts` (22) | **the parking sub-workflow (RFC-004 §7, closed 2026-12-07):** parent parks on the child with an explicit link and no deadline; an event on the child continues the parent exactly once; a failed child fails the parent with its reason; cancelled propagates both ways **through a two-level chain**; crash between the child's terminal write and the parent advance settles once through two concurrent sweeps; a child whose first tick died after the claim is recovered (no "already has a running child" dead end); an unleased `running` row is reclaimed; reclaim restarts an `await` timeout (the documented cost); a manual resume while the child is live is refused, and settles inline once the child is terminal; self-call and depth 5 still refused; inline still refuses wait/await and a parking callee; a retried call starts a fresh child; a purged child fails the parent, a corrupt link fails **without** a second child, an absent-at-step link is not recovered, a foreign link fails; the backlog counts a parked parent without calling it due |
+| `workflows/store.integration.test.ts` (7) | **DB-only (skips without `DATABASE_URL`):** the parked-parent recovery query on real Postgres — terminal child returned, missing child returned, live child not returned, absent-at-step link not returned, unreadable link returned so the executor fails it, expired lease reclaimed as due, unleased `running` row reclaimed |
+| `workflows/api.test.ts` (17) | anonymous 401; manifest (incl. all ten types); valid verdict; unknown step with `closest`; driver honoured; malformed request; definitions/runs/events authorization and status mapping; the backlog projection |
+| `workflows/store.test.ts` (3) | per-tenant claim cap; retention purge leaves live runs alone |
 
 ## 7. What v1.1 leaves out, and why
 
@@ -226,8 +227,9 @@ same claim CAS every other advance uses: `done` → the normal continuation, `fa
 reason, `cancelled` → the parent is cancelled (and cancelling a parent cancels the child it is parked on). A retried
 `workflow` step still starts a fresh child; a settled link is never replayed, so there is one child per step. The crash
 window between the child's terminal write and the parent's advance is covered by a bounded recovery query in `resumeDue`
-(which also fails a parent whose child was purged) plus `reclaimExpiredLeases` making a reclaimed run due again. No
-migration was needed. Inline parents still refuse a parking callee at call time, where the callee is known. Design and
+(which also fails a parent whose child was purged) plus `reclaimExpiredLeases` making a reclaimed run due again; every
+entry point claims before it advances, so a crash inside a first tick leaves a leased row recovery can take rather than an
+unleased one nothing can see. No migration was needed. Inline parents still refuse a parking callee at call time, where the callee is known. Design and
 evidence: [L23-A4-SUBWORKFLOW-PARK](../2026-12-07/L23-A4-SUBWORKFLOW-PARK.md).
 
 `call`, `fork`, schedule/manual triggers, and `switch.expr` stay in `notYet` with their reasons.
@@ -242,6 +244,6 @@ domains/workflows/
   capabilities.ts   # the derived manifest + notYet (the reasons live here)
   api.ts            # GET /capabilities, POST /validate
   index.ts          # createWorkflowsDomain
-  *.test.ts         # 29 tests
+  *.test.ts         # 36 files / 180 cases (7 DB-only ones skip without DATABASE_URL)
 bootstrap.ts        # mounts /api/workflows (additive; P1 keeps the path)
 ```

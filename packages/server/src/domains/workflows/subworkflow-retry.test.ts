@@ -26,8 +26,10 @@ describe("decideChildRun", () => {
     expect(decideChildRun(run("pending"))).toMatchObject({ kind: "reuse" });
   });
 
-  it("refuses to duplicate a child that is still running", () => {
-    expect(decideChildRun(run("running"))).toEqual({ kind: "refuse" });
+  it("parks on a child that is still running instead of refusing it", () => {
+    // A running child is one another tick is advancing (a crash-recovery re-entry). Parking on it is the child-driven
+    // model's answer and cannot duplicate the call: the child's terminal transition settles this parent.
+    expect(decideChildRun(run("running"))).toMatchObject({ kind: "reuse" });
   });
 
   it("creates a fresh child after a failed attempt", () => {

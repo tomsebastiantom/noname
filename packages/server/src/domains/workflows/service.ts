@@ -1,6 +1,6 @@
 import type { PermissionName } from "@noname/auth";
-import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
-import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
+import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import type {
   ExportExpiryHandler,
@@ -87,8 +87,13 @@ export interface WorkflowService {
     olderThanDays?: number,
     limit?: number,
   ): Promise<{ runs: number; events: number; cutoff: string }>;
-  /** Waiting-run backlog: waiting count, due count, and the oldest deadline. */
-  backlog(): Promise<{ waiting: number; due: number; oldestWaitingAt: Date | null }>;
+  /** Waiting-run backlog: waiting count, due count, the oldest deadline, and how many are parked on a child (no deadline). */
+  backlog(): Promise<{
+    waiting: number;
+    due: number;
+    oldestWaitingAt: Date | null;
+    parkedOnChild: number;
+  }>;
   cancelRun(
     orgId: string,
     actorId: string,
@@ -170,27 +175,22 @@ async function mapWithConcurrency<T, R>(
 /** How deep a sub-workflow chain may go before it is refused. */
 const MAX_SUB_WORKFLOW_DEPTH = 5;
 
-/** Whether a run has finished — the shared terminal set the store's SQL also derives from (SRV-EX-01). */
-function isTerminalStatus(status: WorkflowRunStatus): boolean {
-  return (WORKFLOW_TERMINAL_STATUSES as readonly string[]).includes(status);
-}
-
 /**
  * What a **fresh** `workflow` step entry should do with a child it may already have (a crashed tick re-enters the step).
  *
- * - a child that finished (`done`) or is parked (`waiting`, `pending`) is **reused**: starting a second child for the
- *   same step would duplicate its effects, and "one child per step" is an invariant, not a convention;
- * - a `cancelled` child is reused so the cancellation propagates to the parent (the same rule as a live parent);
- * - a child still `running` is a duplicate call and is refused;
+ * - any child that is not terminal — `pending`, `running`, `waiting` — is **reused**: the step parks on it. A `running`
+ *   child is not a duplicate call to refuse: with parking children it is a child another worker is advancing, and parking
+ *   on it is exactly what the child-driven model wants (the child's terminal transition settles the parent). Starting a
+ *   second child for the same step would duplicate its effects, and "one child per step" is an invariant;
+ * - a `done`/`cancelled` child is reused too, because its terminal state is what the parent continues from or cancels on;
  * - a `failed` child is a **deliberate retry** (the step's own `retry` policy), so a fresh attempt starts a new child.
  *
  * A `settle` entry never reaches this decision: it is linked to an exact child and can only report it.
  */
 export function decideChildRun(
   existing: WorkflowRunRow | null,
-): { kind: "create" } | { kind: "reuse"; run: WorkflowRunRow } | { kind: "refuse" } {
+): { kind: "create" } | { kind: "reuse"; run: WorkflowRunRow } {
   if (!existing) return { kind: "create" };
-  if (existing.status === "running") return { kind: "refuse" };
   if (existing.status === "failed") return { kind: "create" };
   return { kind: "reuse", run: existing };
 }
@@ -230,12 +230,6 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    */
   async function runSubWorkflow(request: SubWorkflowRequest): Promise<SubWorkflowResult> {
     if (request.mode === "settle") {
-      if (!request.childRunId) {
-        throw new ValidationError(
-          "workflow",
-          `step "${request.parentStepId}" is parked on a child with no run id`,
-        );
-      }
       const child = await deps.store.getRun(request.orgId, request.childRunId);
       if (!child) throw new NotFoundError("Child workflow run", request.childRunId);
       if (
@@ -288,21 +282,27 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     );
     const decision = decideChildRun(existing);
     if (decision.kind === "reuse") {
-      // A child created but never advanced (a crash before its first tick) has nothing driving it: advance it now rather
-      // than parking the parent on a run that will never move.
+      // A child created but never advanced (a crash before its first tick) has nothing driving it: take its lease and
+      // advance it now, rather than parking the parent on a run that will never move. If another tick won the claim, report
+      // what the store has: a non-terminal child makes the parent park on it, which is the recovery.
       if (decision.run.status === "pending") {
-        const view = await advanceAndView(request.orgId, decision.run);
-        return childResult(view.run);
+        const claimed = await deps.store.claimRun(
+          request.orgId,
+          decision.run.id,
+          now(),
+          RUN_LEASE_MS,
+        );
+        if (claimed) {
+          const view = await advanceAndView(request.orgId, claimed);
+          return childResult(view.run);
+        }
+        const fresh = await deps.store.getRun(request.orgId, decision.run.id);
+        return childResult(fresh ?? decision.run);
       }
       return childResult(decision.run);
     }
-    if (decision.kind === "refuse") {
-      throw new ConflictError(
-        `sub-workflow step ${request.parentStepId} already has a running child run`,
-      );
-    }
 
-    const child = await deps.store.createRun({
+    const created = await deps.store.createRun({
       orgId: request.orgId,
       definitionId: callee.id,
       name: callee.name,
@@ -315,6 +315,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // A child run has no request of its own: it inherits the parent run's recorded permissions (SRV-DO-05).
       actorPermissions: parentRun?.actorPermissions ?? [],
     });
+    // The first tick takes the lease too: a crash inside it then leaves a `running` row the reclaimer can take (and the
+    // parent's retry can park on), not an unleased row that blocks the parent with "already has a running child run".
+    const child =
+      (await deps.store.claimRun(request.orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
     const view = await advanceAndView(request.orgId, child);
     return childResult(view.run);
   }
@@ -327,8 +331,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    * the push path, a second push, and the recovery sweep, only one wins; the loser does nothing. `visited` bounds the
    * recursion up the chain (a settled parent may itself be a child) and makes a cycle impossible to follow.
    */
-  async function settleParentOf(child: WorkflowRunRow, visited: Set<string>): Promise<void> {
-    if (!child.parentRunId || !isTerminalStatus(child.status)) return;
+  async function settleParentOf(
+    child: WorkflowRunRow,
+    visited: Set<string>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!child.parentRunId || !isTerminalWorkflowStatus(child.status)) return;
     if (visited.has(child.parentRunId)) return;
     visited.add(child.parentRunId);
     const parent = await deps.store.getRun(child.orgId, child.parentRunId);
@@ -339,7 +347,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     const claimed = await deps.store.claimRun(child.orgId, parent.id, now(), RUN_LEASE_MS);
     // The recovery sweep settles a crash window; if the claim loses, the winner advances and this path is a no-op.
     if (!claimed) return;
-    await advanceAndView(child.orgId, claimed, { reason: "child" }, undefined, visited);
+    // The caller's abort signal is threaded through: when a sweep item times out, the parent it settled must stop too
+    // instead of running detached past the lease.
+    await advanceAndView(child.orgId, claimed, { reason: "child" }, signal, visited);
   }
 
   /**
@@ -355,12 +365,14 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       if (visited.has(childId)) continue;
       visited.add(childId);
       const child = await deps.store.getRun(run.orgId, childId);
-      if (!child || isTerminalStatus(child.status)) continue;
+      if (!child || isTerminalWorkflowStatus(child.status)) continue;
+      // Captured before the CAS: the cancellation clears `current_step`, and "which step was it on" is the audit question.
+      const stepId = child.currentStep;
       const cancelledChild = await deps.store.cancelRun(run.orgId, childId, now());
       if (!cancelledChild) continue;
       await deps.store.appendEvent(cancelledChild.id, {
         type: "cancelled",
-        stepId: cancelledChild.currentStep,
+        stepId,
         payload: { reason: "parent cancelled", parentRunId: run.id },
       });
       await cancelDescendants(cancelledChild, visited);
@@ -384,7 +396,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       };
       await deps.store.saveRun(failed);
       // A failed child still settles its parent (the terminal transition is the trigger, whatever made it terminal).
-      await settleParentOf(failed, visited);
+      await settleParentOf(failed, visited, signal);
       return runView(orgId, failed);
     }
     const advanced = await advance(run, definition, {
@@ -400,7 +412,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     const view = await runView(orgId, advanced);
     // Every path that advances a run ends here, so a child that just finished settles its parent from one place — the
     // push half of the child → parent transition. The *stored* row is passed, not the read view (which strips the link).
-    await settleParentOf(advanced, visited);
+    await settleParentOf(advanced, visited, signal);
     return view;
   }
 
@@ -478,7 +490,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       if (!first) {
         return { ok: false, status: 422, error: "Workflow has no steps" };
       }
-      const run = await deps.store.createRun({
+      const created = await deps.store.createRun({
         orgId,
         actorPermissions,
         definitionId: definition.id,
@@ -488,6 +500,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         currentStep: first.id,
         input: input.input ?? {},
       });
+      // The first tick takes the lease: a crash inside it must leave a `running` row that `reclaimExpiredLeases` can take
+      // (and re-advance), not one with no lease that nothing can see.
+      const run = (await deps.store.claimRun(orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
       return { ok: true, value: await advanceAndView(orgId, run) };
     },
 
@@ -507,6 +522,21 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           ? readSubWorkflowLink(current.facts, current.currentStep)
           : { state: "absent" as const };
       if (link.state === "ok") {
+        const child = await deps.store.getRun(orgId, link.link.childRunId);
+        // The child is already terminal but the push path has not run yet (a worker died between the two writes), or its
+        // row is gone: settle the parent now instead of answering "wait for the child" about a child that already
+        // finished. The claim makes it exactly-once — the sweep would do the same work one tick later.
+        if (!child || isTerminalWorkflowStatus(child.status)) {
+          const claimed = await deps.store.claimRun(orgId, runId, now(), RUN_LEASE_MS);
+          if (claimed) {
+            return { ok: true, value: await advanceAndView(orgId, claimed, { reason: "child" }) };
+          }
+          return {
+            ok: false,
+            status: 409,
+            error: `Run is being settled from child run ${link.link.childRunId}`,
+          };
+        }
         return {
           ok: false,
           status: 409,
@@ -645,6 +675,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     },
 
     async cancelRun(orgId, _actorId, runId) {
+      // The step is read **before** the CAS: cancelling clears `current_step`, so reading it afterwards always records
+      // `null` and loses the audit answer to "which step was it on". The CAS below is still the authority on the outcome;
+      // this read only labels the event (and it is pre-existing behaviour that the event used to lose it).
+      const before = await deps.store.getRun(orgId, runId);
       // One conditional UPDATE: the run is cancelled only if it is still non-terminal, so a cancel racing
       // an advance cannot read an old row and then overwrite the advance (its save is dropped by the
       // terminal-status guard, and this statement is the authority on the outcome).
@@ -656,8 +690,8 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       }
       await deps.store.appendEvent(cancelled.id, {
         type: "cancelled",
-        stepId: cancelled.currentStep,
-        payload: { stepCount: cancelled.stepCount },
+        stepId: before?.currentStep ?? null,
+        payload: { reason: "requested by an operator", stepCount: cancelled.stepCount },
       });
       // A cancelled parent must not leave the child it was parked on running: cancel the chain down, then let the cancelled
       // run settle its own parent — cancellation is a terminal state, so a grandparent cancels too.

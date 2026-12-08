@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
 
@@ -63,6 +63,7 @@ describe("workflow store: claim fairness and retention", () => {
       waiting: 2,
       due: 1,
       oldestWaitingAt: past,
+      parkedOnChild: 0,
     });
   });
 

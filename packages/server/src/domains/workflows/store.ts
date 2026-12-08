@@ -14,6 +14,7 @@ import type {
   WorkflowRunStatus,
   WorkflowRunStore,
 } from "./ports";
+import { SUBFLOW_LINK_FACT } from "./runner";
 import { workflowDefinitions, workflowRunEvents, workflowRuns } from "./schema";
 
 /**
@@ -256,12 +257,14 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
     async claimRun(orgId, id, now, leaseMs) {
       const token = randomUUID();
       const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
+      // `pending` is the first inline tick (`startRun`, a `workflow` step's child): taking the lease before the first
+      // advance is what makes a crash mid-tick leave a reclaimable `running` row rather than an unleased one.
       const result = await db.execute(sql`
         update workflow_runs set
           status = 'running',
           lease_token = ${token},
           lease_expires_at = ${leaseIso}
-        where id = ${id} and org_id = ${orgId} and status = 'waiting'
+        where id = ${id} and org_id = ${orgId} and status in ('pending', 'waiting')
         returning *
       `);
       const rows = rawRows(result);
@@ -310,7 +313,9 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           -- A claimed run has next_step_at cleared; without a deadline it would never be due again, so a crashed worker
           -- would strand it forever. Reclaiming makes it immediately due (the same rule as the memory adapter).
           next_step_at = coalesce(next_step_at, ${nowIso})
-        where status = 'running' and lease_expires_at is not null and lease_expires_at < ${nowIso}
+        -- A running row with no lease is held by nobody: every entry point claims before advancing, so it is a row
+        -- left by a crash between creation and the first tick (or by an older deploy). Reclaim it too.
+        where status = 'running' and (lease_expires_at is null or lease_expires_at < ${nowIso})
       `);
       return result.count ?? 0;
     },
@@ -322,6 +327,13 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           waiting: sql<number>`count(*)::int`,
           due: sql<number>`count(*) filter (where ${workflowRuns.nextStepAt} <= ${nowIso})::int`,
           oldest: sql<string | null>`min(${workflowRuns.nextStepAt})::text`,
+          // A parent parked on a `workflow` step has no deadline, so the due count cannot see it: the honest backlog says
+          // how many waiting runs are child-driven. One predicate, the same fact key the recovery query uses.
+          parkedOnChild: sql<number>`count(*) filter (
+            where ${workflowRuns.nextStepAt} is null
+              and ${workflowRuns.awaitedEvent} is null
+              and jsonb_exists(${workflowRuns.facts}, ${SUBFLOW_LINK_FACT})
+          )::int`,
         })
         .from(workflowRuns)
         .where(eq(workflowRuns.status, "waiting"));
@@ -330,6 +342,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         waiting: row?.waiting ?? 0,
         due: row?.due ?? 0,
         oldestWaitingAt: oldest,
+        parkedOnChild: row?.parkedOnChild ?? 0,
       };
     },
 
@@ -381,21 +394,24 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
     },
 
     async listParkedParentsOfTerminalChildren(limit) {
-      // The child link is the parent's reserved `__subWorkflow[stepId].childRunId` fact; the join starts from the child's
-      // indexed `parent_run_id`, and the text comparison avoids a malformed jsonb pointer failing the whole sweep. The
-      // LEFT JOIN keeps a parent whose child row is **gone** (purged/deleted) discoverable: it must fail with a named
-      // reason rather than wait forever on a run that no longer exists.
+      // The child link is the parent's reserved `__subWorkflow[stepId]` fact; the join starts from the child's indexed
+      // `parent_run_id`, and the text comparison avoids a malformed jsonb pointer failing the whole sweep. The LEFT JOIN
+      // keeps a parent whose child row is **gone** (purged/deleted) discoverable: it must fail with a named reason rather
+      // than wait forever on a run that no longer exists. The `is not null` predicate keeps a parent whose link is absent
+      // at its current step out: settling it would re-enter the step in `start` mode, the one path that can create a
+      // second child. A link that is present but unreadable is returned — the executor fails that step safely.
       const result = await db.execute(sql`
         select p.* from workflow_runs p
         left join workflow_runs c
           on c.parent_run_id = p.id
          and c.parent_step_id = p.current_step
-         and c.id::text = p.facts->'__subWorkflow'->p.current_step->>'childRunId'
+         and c.id::text = p.facts->${SUBFLOW_LINK_FACT}->p.current_step->>'childRunId'
         where p.status = 'waiting'
           and p.next_step_at is null
           and p.awaited_event is null
           and p.current_step is not null
-          and jsonb_exists(p.facts, '__subWorkflow')
+          and jsonb_exists(p.facts, ${SUBFLOW_LINK_FACT})
+          and p.facts->${SUBFLOW_LINK_FACT}->p.current_step is not null
           and (c.id is null or c.status in (${sql.raw(quotedTerminalStatuses())}))
         order by p.started_at asc
         limit ${limit}
