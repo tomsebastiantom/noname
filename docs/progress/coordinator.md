@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-9 closed (A5a live, E3 static, A5b part 1 merged); wave-10 L29 seams building
+**State:** wave-10 (A5b parts 1–2a merged; L30 shadow/measure building); verify 0, regression 6/6
 **Branch / SHA:** `main` @ `1088abb9`; tags through `l19-merged`
-**Coordinator:** generation 1, round 56
-**Updated:** 2026-12-08T13:30:00-05:00
+**Coordinator:** generation 1, round 58
+**Updated:** 2026-12-08T15:30:00-05:00
 **Updated:** 2026-12-05T21:10:00-05:00
 
 ## Done
