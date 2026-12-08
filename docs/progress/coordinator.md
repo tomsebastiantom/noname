@@ -47,6 +47,7 @@
 
 ## In flight
 
+- **L23 subworkflow-park (A4)** — building: a workflow step whose callee parks must park the parent with an explicit child link, and resume/fail/cancel exactly once when the child is terminal (CAS, depth 5, pinned version). Base 7e98d60.
 Nothing. Wave 7 is closed: **L18** (E4 deploy, tag `l18-merged`), **L19** (B3 residuals, tag `l19-merged`),
 **L21** (replay I1–I3) are merged. Gates on `1088abb9`: `pnpm verify` **0** (contracts + biome + typecheck +
 deploy 50 tests + full vitest), `pnpm -r build` **0**, regression **6/6**. No lane, review or dispatch is running.
