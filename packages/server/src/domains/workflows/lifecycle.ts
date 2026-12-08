@@ -42,7 +42,12 @@ export type WorkflowTransition = "author" | "publish" | "retire" | "start" | "ca
  * - `workflow-token` — the scoped credential A3 introduced, where its scope allows the verb. A token is not an actor: it
  *   is a tenant-issued delegation with its own verbs, and it is *narrower* than a session (one workflow, explicit
  *   scopes), which is why "start" lists it beside `human` rather than instead of it.
- * - `engine` — nobody requests it; the runner does it while advancing a run.
+ * - `engine` — **the runner itself, and only the runner.** No credential resolves to this kind: the HTTP edge derives
+ *   `human`/`agent` from the authenticated principal (`http/caller.ts`) and a token resolves to `workflow-token`, so the
+ *   only way to present it is an in-process caller that constructs it deliberately. RFC-WORKFLOW-005 §D5 originally said
+ *   "nobody requests it"; RFC-WORKFLOW-006 §7 step 5's cutover needs the commerce transition path to start a run, so the
+ *   engine is now a **declared start actor** (see `WORKFLOW_TRANSITIONS.start`) with a deliberately narrow grant: it may
+ *   *start* (and settle/call, as it always did), it may never author, publish or retire.
  */
 export type WorkflowTransitionActor = "human" | "workflow-token" | "engine";
 
@@ -102,9 +107,9 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
     from: ["published"],
     to: null,
     capability: WORKFLOW_DEFINE_CAPABILITY,
-    actors: ["human", "workflow-token"],
+    actors: ["human", "workflow-token", "engine"],
     summary:
-      "Start a run that pins the newest published, non-retired version. The pin is copied onto the run, so a later publish or retirement cannot change it.",
+      "Start a run that pins the newest published, non-retired version. The pin is copied onto the run, so a later publish or retirement cannot change it. The `engine` actor is the in-process cutover seam and may only start a *named* definition id, never resolve one by name.",
   },
   call: {
     from: ["published"],
@@ -134,7 +139,7 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
  * The service checks `mayPerform` itself, so an in-process caller (a seed, the RFC-006 translator, an agent tool) is
  * held to the same rule as the HTTP edge — the edge is the first gate, not the only one.
  */
-export type WorkflowActorKind = "human" | "agent" | "workflow-token";
+export type WorkflowActorKind = "human" | "agent" | "workflow-token" | "engine";
 
 export interface WorkflowActor {
   kind: WorkflowActorKind;
@@ -144,14 +149,20 @@ export interface WorkflowActor {
 /**
  * Which concrete actor kinds satisfy each declared actor rule.
  *
- * `engine` maps to nobody: no credential may request a transition the runner performs. Only `human` admits an actor, and
- * `human` means *not an agent identity* — a service account resolves through the kernel's human arm, which is the
- * kernel's existing grain. `workflow-token` is the scoped credential's own kind.
+ * `engine` admits exactly one kind: `engine`. Only `human` admits a person, and `human` means *not an agent identity* —
+ * a service account resolves through the kernel's human arm, which is the kernel's existing grain. `workflow-token` is
+ * the scoped credential's own kind.
+ *
+ * **What the engine kind buys, and what it does not.** It satisfies `start` (RFC-WORKFLOW-006 §7 step 5's cutover seam),
+ * and it also satisfies the two rules nobody else could ever satisfy — `call` and `settle`, both of which only the
+ * runner performs while advancing a run. It does **not** satisfy `author`, `publish` or `retire`: those list `human`
+ * only, so the engine's grant cannot reach a lifecycle decision. That asymmetry is the whole governance argument: the
+ * engine may *begin* work on a version an operator already published, and may never create, publish or retire one.
  */
 const ACTOR_KINDS_BY_RULE: Record<WorkflowTransitionActor, readonly WorkflowActorKind[]> = {
   human: ["human"],
   "workflow-token": ["workflow-token"],
-  engine: [],
+  engine: ["engine"],
 };
 
 /** May this actor request this transition? The service calls this for author/publish/retire/start/… */

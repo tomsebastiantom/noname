@@ -433,11 +433,17 @@ cutover; 6 is the deletion. Three of them were added in round 3 because the cuto
 1. **Move the guard equivalence beside the guard** — `verticals/commerce` (the shipped one is in `translate-test-helpers.ts`
    and is marked `unproven`, with the classes it drops written down). Gate: the equivalence is a pure JSONata expression
    that evaluates to a boolean on the three inputs the helper pins. Rollback: none needed (no consumer yet).
+   **Built in L29** — see §12.4: the declaration, the divergence table and the corpus live in
+   `verticals/commerce/machines/guard-equivalence.ts`; the differential test runs the real predicate against it, and the
+   server test evaluates the shipped string to prove the transcription is not a second source of truth.
 2. **Dry-run the backfill** — `planMachineBackfill(sources, targets, { guards })` over every definition **version**
    (not only the head: an instance pins its start version). Read the plan's `create` / `new-version` / `publish` / `reuse`
    counts, its `refused` list and its `collisions` list. Gate: `refused === []`, `collisions === []`, and the parity
    harness is green for every source. Rollback: it writes nothing (`dryRun: true` is the type). Re-run after a partial
    author/publish failure: it converges (a `publish`, not a second version).
+   **Built in L29** — see §12.5: the real read (`createMachineDefinitionVersionReader`), the gates as values
+   (`planBackfillOverStores`), the operator's dry run (`plan:machine-backfill`, exit code = gate) and the mapping of record
+   (`machineVersionMapping`).
 3. **Measure the shadow's cost** — one shadowed transition on the target deployment: p95 latency and write amplification
    (a run is ~6–10 writes plus the context in `run.input`; §4 D6). Gate: the numbers fit the request's budget and the load
    harness (RFC-001 §6) shows no regression. Rollback: stop shadowing.
@@ -467,6 +473,9 @@ cutover; 6 is the deletion. Three of them were added in round 3 because the cuto
      **transition computer** (replaced by the inline document) and the **orchestrator** (kept, named, and moved with its
      own gate — the projection/relay behaviour must survive the swap, and its tests are the gate).
 
+   **All three prerequisites are built in L29** — §12.1 (the split and its port), §12.2 (the engine actor, RFC-005 §D9) and
+   §12.3 (the pinned start). The cutover itself (this step) is L30's, gated on the shadow below.
+
    With those, the caller keeps writing the instance and the document computes the transition. Gate: the shadow's
    mismatch count was zero, the scoped tests are green, the orchestrator's projection/relay tests are green, and the
    commerce surfaces pass the live walk (coordinator). Rollback: revert the deploy; the documents remain published and
@@ -490,17 +499,17 @@ their tests restores `c7c6f7e8`'s behaviour exactly. No migration, no column, no
 
 | Not done | Why | Trigger to revisit |
 |---|---|---|
-| The commerce cutover, the shadow, the pinned start, the engine actor and the engine split/deletion | L29's scope (§7); this lane may not touch commerce, bootstrap or governance | the L29 dispatch |
-| A measured shadow cost (p95, write amplification) | needs a deployment and the load harness (RFC-001 §6), which this lane may not run | §7 step 3, before step 5 |
+| **The commerce cutover, the shadow, and the `domains/machines` deletion** | §7 steps 3–6: the shadow needs a deployment + the load harness, and the cutover/deletion are L30, gated on this lane plus a measured shadow. L29 built the three prerequisites and the guard move (§12) | the L30 dispatch, after §7 step 3's measurement |
+| A measured shadow cost (p95, write amplification) | needs a deployment and the load harness (RFC-001 §6), which a lane may not run | §7 step 3, before step 5 — the exact command is in `docs/progress/L29.md`'s handoff |
 | A `fail` step in the grammar | D3: a vocabulary change coupled to one migration would be a grammar change for a consumer, not a class | a second consumer needs "fail with a reason", or the `$error` step's `transform:` prefix confuses an operator |
 | Cross-field conditions in the grammar (so a guard like the cart's is declarative) | D2: a published-condition-language change, not a translation | a third guard needs a cross-field comparison, or the declared equivalence diverges in the shadow |
 | A guard/instance/`state` contract in `@noname/contracts` | the translator consumes `MachineDefinition` (already in the contracts package) and emits `WorkflowDocument`; the condition type now derives from the grammar (`workflowConditionSchema`), so there is no mirror to publish | a consumer outside the server needs the translated input shape |
 | Migrating live instances to runs | D7: the translation is a transition function; the instance store is untouched | a decision to make run state the system of record for carts |
-| A concrete backfill script with a database reader | this lane's constraint: no applied migration; the **plan** is pure and tested, and the reader is ~20 lines in L29 | L29 |
+| A concrete backfill script with a database reader | **done in L29** (§12.5): `createMachineDefinitionVersionReader` + `planBackfillOverStores` + `pnpm --dir packages/server plan:machine-backfill`, DB-gated test included. A lane may not start a database, so the gated case runs where `DATABASE_URL` exists | — (kept here so the row's history is readable) |
 | Moving the migration modules to `domains/workflows/migration/` | they are exported from the domain barrel today; a sub-folder is a rename with no behaviour change | the `domains/machines` deletion (§7 step 6), when the modules are deleted or moved with it |
 | An operator-facing "what changes" page | the plan and the parity table are the data; rendering them is client work | the migration is scheduled |
-| **Persisting the machine-version → workflow-version mapping** (P2-3, L29) | today the mapping of record is the plan a dry run prints (`PlannedDocument.version`); the documents are `strictObject`s, so the machine version cannot be a document field and must not be smuggled into one | the cutover (§7 step 5): persist the mapping beside the document identity (a definition-level label or a mapping row), so "which workflow version is cart v3" is a query rather than a re-translation |
-| **A differential guard gate** (P2-4, L29/vertical) | the declared equivalence is checked as *carried* and *executable*, never as *equal* to the predicate; the only honest test is running both over recorded inputs | a snapshot fixture set exists in the vertical, or the shadow reports a guard divergence (§11 trigger 2): run the predicate and the declaration over the same recorded contexts and diff the verdicts |
+| **Persisting the machine-version → workflow-version mapping** (P2-3, L29) | **decided in L29** (§12.5): the mapping of record is the converging plan — `PlannedDocument.identity` → `.version`, rendered by `machineVersionMapping`. A persisted mapping needs a migration (not this lane) and the machine version cannot be a document field (`strictObject`) | the cutover (§7 step 5) if it needs the mapping without running a plan; then persist it beside the document identity (a definition-level label or a mapping row) |
+| **A differential guard gate** (P2-4, L29/vertical) | **closed in L29** (§12.4): the declaration, its named divergence classes and a 16-case corpus live in `verticals/commerce/machines/`, with a differential test against the predicate and a JSONata test of the shipped string | a third guard, or a divergence class the corpus does not cover |
 | P3-class nits from the reviews (wording, naming, comment precision) | non-behavioural | folded where cheap in this lane; the remainder travel with the module move/delete at §7 step 6, so the diff for the cutover stays about behaviour |
 
 ## 9. OSS precedent, collected
@@ -587,6 +596,100 @@ integration files skip without `DATABASE_URL`).
 
 ---
 
+## 12. L29 — the seams, as built (RFC-006 §7 steps 1, 2 and 5's three prerequisites)
+
+L29 (A5b part 2a) built the seams this RFC's migration order names and **did not cut over**: commerce still runs on
+`domains/machines`, nothing was deleted, no migration was applied. Each item below is a mechanism, a decision and a gate.
+
+### 12.1 The engine split — a pure computer and an orchestrator
+
+`domains/machines/engine.ts` was one file doing two jobs, so "delete the XState path" would have deleted the projection
+pipeline with it (`§7 step 5, the engine split`). It is now two modules with a port between them:
+
+| Module | Owns | Gate |
+|---|---|---|
+| `transition-computer.ts` | the **pure** computation: `start(definition, context)` and `compute({definition, currentState, context, event, params})` — a definition and a snapshot in, `{changed, fromState, toState, context}` out. No storage, no bus, no clock, no log. Holds the guard registry (`registerGuard`, re-exported from `engine.ts`) because guards evaluate *inside* the computation; refuses an async guard rather than failing open. | `engine-split.test.ts` → "the pure transition computer, with no storage in scope" (start, merge, unhandled event refuses, guard params precedence, unregistered guard fails closed) |
+| `engine.ts` | the **orchestration**: rejection log + `machine.transition.rejected`, CAS commit + transition row, publish + relay marker, the post-commit projection hook with its S11 fail-soft rule, `replayPersistedTransition`. It takes the computer as an option (`MachineEngineOptions.computer`, default `xstateTransitionComputer`), and `createMachineDomain` forwards it. | `engine-split.test.ts` → "transition orchestrator, driven by a fake computer": the fake returns a target the definition does not contain and the orchestrator commits it (so no computation is hiding in the orchestrator), plus the rejection publish, the stale-revision refusal *before* the computer runs, publish/marker with the new revision, the fail-soft hook and replay |
+
+**Behaviour is unchanged**: `engine.test.ts` (XState path end to end, CAS, S11, replay), `engine-versioning.test.ts`,
+`transition-relay.test.ts`, `machine-config.test.ts` and the route tests all pass untouched. **Why this boundary:** the
+cutover deletes the computer and keeps the orchestrator, so the projection/relay tests stay the gate for the half that
+survives. **What it unblocks:** L30 swaps `computer` for a document-executing implementation and every orchestration
+behaviour is preserved by construction — the substitutable port is the seam, not a flag.
+
+### 12.2 The engine actor — a governance decision (RFC-005 D9)
+
+`WorkflowTransitionActor` gains `engine`; `ACTOR_KINDS_BY_RULE.engine = ["engine"]`; `WORKFLOW_TRANSITIONS.start.actors` is
+now `["human", "workflow-token", "engine"]`. `author`/`publish`/`retire` still list `human` only, so the engine cannot make a
+lifecycle decision. No credential path produces the kind (`http/caller.ts` is `human`/`agent`/`workflow-token`; `api.ts`
+never calls the engine seam), which `engine-start.test.ts` asserts over the source. The run records
+`actor: {kind: "engine", id: "engine"}` on `run_started` (`runner.ts`'s first-tick payload) and carries `actorPermissions:
+[]`. The full option analysis, precedent (Temporal/Camunda worker principals, Kubernetes ServiceAccounts, OCI GC) and the
+recorded `cancelRun` consequence are RFC-005 §D9.
+
+### 12.3 The pinned start
+
+`WorkflowService.startEngineRun(orgId, {definitionId, input?, driver?})` names the exact version and never resolves by name;
+`startRun` and the engine path now share `beginRun` (driver validation → create → claim → first tick), so the pin cannot be
+right in one path and wrong in the other. A draft is refused (409), an archived version is refused with the existing
+`WORKFLOW_RETIRED` code and message (retirement still refuses *new* starts), and the engine-started run carries no
+permissions. Gate: `engine-start.test.ts` → "keeps a pinned instance on its version after a later publish — proved by the
+document it executes" (v2 adds a `send` step; the v1-pinned run must not execute it), plus the retired/draft/missing/inline
+refusals.
+
+### 12.4 The guard equivalence, moved beside the predicate
+
+`verticals/commerce/machines/guard-equivalence.ts` now owns the declaration (`CART_GUARD_EQUIVALENCE`: the exact JSONata
+string, `unproven: true`), a verdict function (`declaredCartGuardVerdict`) for callers without an expression engine, a
+**named divergence table with directions** (`CART_GUARD_DIVERGENCE_CLASSES`) and the **recorded corpus**
+(`CART_GUARD_CORPUS`, 16 cases). The dropped classes the RFC means by *known false negatives* are derived from that table
+(`CART_GUARD_DROPPED_CLASSES`): malformed snapshot, unsafe-integer amount, snapshot-total precedence, unrecognised stored
+currency. The one approximation that diverges the other way — `$uppercase` does not trim/validate like `normalizeCurrency` —
+is recorded as `stricter`, not as a false negative.
+
+Three tests, one corpus, no layer inversion:
+
+| Test | Proves |
+|---|---|
+| `verticals/.../machines/guard-equivalence.test.ts` (differential) | the real predicate vs the declaration over the corpus; every divergence is a named class in its stated direction; every class has corpus evidence |
+| `server/.../workflows/cart-guard-expression.test.ts` | the **shipped string**, evaluated by the runner's own JSONata compiler, equals `declaredCartGuardVerdict` (no transcription drift) and classifies the same way against the real predicate |
+| `translate-test-helpers.ts` | the translator input the parity/execution suites use *is* the composition binding (`routes/machine-migration.ts`) of the vertical's value |
+
+**The boundary the parity harness is honest about:** `compareTranslation` compares the document to the *declaration*
+(`checkExpr === declaration.expr`); it still cannot compare the declaration to the predicate, because the predicate is a
+vertical predicate and the harness's second read is the document. That equality is the differential test's job. This is
+stated in `translate-test-helpers.ts` and in RFC-006 §8's P2-4 row (now closed).
+
+### 12.5 The backfill over a real read
+
+- `createMachineDefinitionVersionReader` (`domains/machines/adapters/postgres.ts`) reads **every**
+  `machine_definition_versions` row for an org, ordered name-then-version (the order the plan's running ledger needs), with
+  each row's `version` on the definition it returns (that field is what `PlannedDocument.identity` is keyed by), and a
+  `truncated` flag instead of a silent partial estate.
+- `domains/workflows/backfill-plan.ts` is the ~20 lines the RFC said L29 owed: read (machines) + read (existing workflow
+  definitions, fingerprinted) → `planMachineBackfill` → **gates as values** (`refusedEmpty`, `collisionsEmpty`,
+  `parityGreen`, `ok`) → `formatBackfillReadResult`. It writes nothing: no writer is imported.
+- `scripts/plan-machine-backfill.mts` (`pnpm --dir packages/server plan:machine-backfill -- <orgId>…`) is the operator's dry
+  run; the exit code **is** the gate (0 ok, 1 gate failed, 2 usage/environment).
+- **Where the machine-version → workflow-version mapping lives:** in the plan, as a projection —
+  `PlannedDocument.identity` (`<machine>/v<version>/<event>`) → `PlannedDocument.version`, rendered by
+  `machineVersionMapping(plan)`. It is not a stored row: a persisted mapping needs a migration (not allowed in this lane),
+  and the machine version cannot be smuggled into a `strictObject` document (§8). Because the plan **converges** (a re-run
+  against the documents it planned returns `reuse` at the same versions — asserted), L30 resolves "which workflow version
+  serves cart v1" by re-running the plan. Revisit (recorded): if the cutover needs the mapping without running a plan (e.g.
+  a per-transition lookup), persist it then, beside the document identity.
+
+Gates: `backfill-plan.test.ts` (stores, mapping, convergence, refused gate, truncation, the text), and
+`backfill-read.integration.test.ts` (DB-gated): every version read back in order, v1's definition intact after v2, the
+bound reported, both versions planned with `refused === []`, `collisions === []` and parity green, and the refused gate
+failing on a real row the target model cannot express.
+
+### 12.6 What this lane did not do (and what L30 inherits)
+
+Not done, deliberately: the **shadow** (§7 steps 3–4: needs a deployment, a load harness and the commerce call site — no
+server may be started from a lane), the **cutover** itself, the **deletion** of `domains/machines`, and the **applied
+migration**. The exact integration checks and the handoff are in `docs/progress/L29.md`.
+
 ## Appendix — files
 
 ```
@@ -598,8 +701,19 @@ packages/server/src/domains/workflows/
   translate-backfill.ts       # planMachineBackfill / formatBackfillPlan: a dry run by construction, a running ledger
   translate-backfill.test.ts  # 10 cases: create / new-version / publish / reuse / refused / collision / pinned versions
   translate-execution.test.ts # 6 cases: every document through advance() + a condition guard — the read rounds 1–2 were missing
-  translate-test-helpers.ts   # the commerce guard equivalence (+ the predicate classes it drops) and a definition-row helper
+  translate-test-helpers.ts   # the composition binding of the commerce guard declaration + a definition-row helper (L29)
   index.ts                    # the domain barrel re-exports the migration surface
+  backfill-plan.ts            # L29: the dry run over real stores — gates as values, the mapping, the text
+  backfill-plan.test.ts       # L29: stores, mapping, convergence, the refused gate, truncation
+  backfill-read.integration.test.ts # L29 (DB-gated): every version read, planned, both parity-green
+  cart-guard-expression.test.ts     # L29: the shipped JSONata string vs the declaration and the predicate
+packages/server/src/domains/machines/
+  transition-computer.ts      # L29: the pure computation (the half the cutover deletes)
+  engine.ts                   # L29: the orchestrator (the half the cutover keeps), computer injected as a port
+  engine-split.test.ts        # L29: the orchestrator driven by a fake computer + the computer alone
+packages/verticals/src/commerce/machines/
+  guard-equivalence.ts        # L29: the declaration, the named divergence classes, the corpus
+  guard-equivalence.test.ts   # L29: the differential test against the real predicate
 ```
 
 One change outside the migration modules: `runner.ts`'s `messageOf` now reads a thrown value's own `message`, so a failed

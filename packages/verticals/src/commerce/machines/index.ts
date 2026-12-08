@@ -50,3 +50,21 @@ export const cartOrderStates = [
 ] as const;
 
 export type CartOrderState = (typeof cartOrderStates)[number];
+
+/**
+ * The guard's declared equivalence lives beside these definitions, not in the server's test fixtures
+ * (RFC-WORKFLOW-006 §7 step 1, L29): the predicate it claims to equal is in `../capabilities.ts`, one directory up, and
+ * the differential test that runs both over a recorded corpus is `guard-equivalence.test.ts` here.
+ */
+export {
+  CART_GUARD_CORPUS,
+  CART_GUARD_DIVERGENCE_CLASSES,
+  CART_GUARD_DROPPED_CLASSES,
+  CART_GUARD_EQUIVALENCE,
+  CART_PAYMENT_GUARD_NAME,
+  type CartGuardCase,
+  type CartGuardDivergence,
+  type CartGuardDivergenceClass,
+  classifyCartGuardCase,
+  declaredCartGuardVerdict,
+} from "./guard-equivalence";

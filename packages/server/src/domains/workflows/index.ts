@@ -121,13 +121,19 @@ export type {
 export type { AdvanceDeps, ForeachCursor } from "./runner";
 export { advance, FOREACH_CURSOR_FACT, matchesCondition, publicRunFacts } from "./runner";
 export type {
+  EngineStartRunInput,
   RetireResult,
   StartRunInput,
   WorkflowOperation,
   WorkflowRunView,
   WorkflowService,
 } from "./service";
-export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
+export {
+  awaitsEvent,
+  createWorkflowService,
+  ENGINE_ACTOR,
+  WORKFLOW_SWEEP_LIMIT,
+} from "./service";
 export { createWorkflowPostgresStore, recordedPermissions } from "./store";
 export {
   isWorkflowToken,
@@ -199,6 +205,19 @@ export {
   planMachineBackfill,
   type RefusedDefinition,
 } from "./translate-backfill";
+export {
+  type BackfillGates,
+  type BackfillParityResult,
+  type BackfillReadDeps,
+  type BackfillReadResult,
+  formatBackfillReadResult,
+  machineVersionMapping,
+  type MachineVersionMappingEntry,
+  type MachineVersionSource,
+  parityForMachineVersion,
+  planBackfillOverStores,
+  type WorkflowDefinitionTargetSource,
+} from "./backfill-plan";
 export {
   type CompareOptions,
   compareTranslation,

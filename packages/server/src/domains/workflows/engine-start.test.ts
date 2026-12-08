@@ -1,0 +1,212 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import { createMemoryWorkflowStore } from "./memory-store";
+import type { WorkflowDefinitionRow, WorkflowRunnerPorts } from "./ports";
+import { createWorkflowService, ENGINE_ACTOR } from "./service";
+
+/**
+ * The two cutover seams RFC-WORKFLOW-006 §7 step 5 names, as behaviour rather than as an intention:
+ *
+ * 1. **the engine actor** — a run can be started by the platform, recording that actor, without granting
+ *    `machines:define` to anything. The engine kind may start and may not publish/retire (the lifecycle table's
+ *    `author`/`publish`/`retire` rules list `human` only; `lifecycle.test.ts` pins the table, this file pins the
+ *    service applying it).
+ * 2. **the pinned start** — a specific definition version is started, and a later publish cannot move it. The proof is
+ *    the *effect*: v2 has an extra `send` step, and the pinned v1 run must not execute it.
+ */
+
+const T0 = new Date("2026-12-08T12:00:00.000Z");
+const HUMAN = { kind: "human" as const, id: "admin-1" };
+/** A `send` step needs a recipient; the engine seam passes the same input a caller would. */
+const RECIPIENT = { to: "buyer@example.com" };
+
+const v1Document = {
+  name: "cart-paid",
+  trigger: { event: "cart.paid" },
+  steps: [
+    { id: "notify", kind: "send", params: { trigger: "order.paid" } },
+    { id: "done", kind: "end", params: {} },
+  ],
+};
+
+const v2Document = {
+  name: "cart-paid",
+  trigger: { event: "cart.paid" },
+  steps: [
+    { id: "notify", kind: "send", params: { trigger: "order.paid" } },
+    { id: "notify-owner", kind: "send", params: { trigger: "order.owner.notice" } },
+    { id: "done", kind: "end", params: {} },
+  ],
+};
+
+function setup() {
+  const store = createMemoryWorkflowStore();
+  const notify = vi.fn(async () => ({ deliveryId: `delivery-${Math.random()}` }));
+  const ports: WorkflowRunnerPorts = { notify, audienceMemberships: vi.fn(async () => []) };
+  const service = createWorkflowService({ store, ports, now: () => T0 });
+  return { store, service, notify };
+}
+
+type Service = ReturnType<typeof setup>["service"];
+
+async function authorAndPublish(service: Service, document: unknown): Promise<WorkflowDefinitionRow> {
+  const draft = await service.createDraft("org-1", HUMAN, document);
+  if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+  const published = await service.publish("org-1", HUMAN, draft.value.id);
+  if (!published.ok) throw new Error(published.error);
+  return published.value;
+}
+
+describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
+  it("starts a published version as the engine actor and records it on run_started", async () => {
+    const { service } = setup();
+    const published = await authorAndPublish(service, v1Document);
+
+    const result = await service.startEngineRun("org-1", { definitionId: published.id, input: RECIPIENT });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.run.definitionId).toBe(published.id);
+    expect(result.value.run.version).toBe(1);
+    expect(result.value.run.status).toBe("done");
+    const started = result.value.events.find((event) => event.type === "run_started");
+    expect(started?.payload).toMatchObject({ actor: { kind: "engine", id: "engine" } });
+  });
+
+  it("records no user permissions on an engine-started run — the platform is not a tenant user", async () => {
+    const { service } = setup();
+    const published = await authorAndPublish(service, v1Document);
+
+    const result = await service.startEngineRun("org-1", { definitionId: published.id, input: RECIPIENT });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.run.actorPermissions).toEqual([]);
+  });
+
+  it("the engine actor may start but may not author, publish or retire", async () => {
+    const { service } = setup();
+    const draft = await service.createDraft("org-1", HUMAN, v1Document);
+    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+
+    // Each refusal is the *service's* gate, not the HTTP edge's: these calls never cross a route.
+    const authored = await service.createDraft("org-1", ENGINE_ACTOR, v2Document);
+    const unpublished = await service.publish("org-1", ENGINE_ACTOR, draft.value.id);
+    const published = await service.publish("org-1", HUMAN, draft.value.id);
+    if (!published.ok) throw new Error(published.error);
+    const retired = await service.retire("org-1", ENGINE_ACTOR, published.value.id);
+
+    for (const [name, outcome] of [
+      ["author", authored],
+      ["publish", unpublished],
+      ["retire", retired],
+    ] as const) {
+      expect(outcome.ok, `${name} must be refused for the engine actor`).toBe(false);
+      if (outcome.ok) continue;
+      expect(outcome.status).toBe(403);
+      expect(outcome.error).toContain("engine identity may not");
+    }
+    // And the version the engine could not retire is still startable.
+    const started = await service.startEngineRun("org-1", { definitionId: published.value.id, input: RECIPIENT });
+    expect(started.ok).toBe(true);
+  });
+
+  it("cannot be reached from the HTTP edge — no route or caller constructs the engine actor", () => {
+    // The seam is in-process by construction: `http/caller.ts` derives `human`/`agent` from the credential and
+    // `workflow-token` from a token, and `http/api.ts` calls `startRun`/`resumeRun`/`cancelRun`. If a route ever
+    // reached for the engine start, `machines:define` would stop being the gate for a public start.
+    const read = (relative: string) =>
+      readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
+    expect(read("./http/caller.ts")).not.toContain('"engine"');
+    expect(read("./http/api.ts")).not.toContain("startEngineRun");
+    expect(read("./http/api.ts")).not.toContain("ENGINE_ACTOR");
+  });
+});
+
+describe("version-pinned internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
+  it("keeps a pinned instance on its version after a later publish — proved by the document it executes", async () => {
+    const { service, notify } = setup();
+    const v1 = await authorAndPublish(service, v1Document);
+    const v2 = await authorAndPublish(service, v2Document);
+    expect(v2.version).toBe(2);
+
+    // A name start resolves the newest published version...
+    const byName = await service.startRun("org-1", HUMAN, { name: "cart-paid", input: RECIPIENT }, []);
+    expect(byName.ok).toBe(true);
+    if (!byName.ok) return;
+    expect(byName.value.run.version).toBe(2);
+
+    // ...while the engine seam starts the version it was handed, after v2 was published.
+    notify.mockClear();
+    const pinned = await service.startEngineRun("org-1", { definitionId: v1.id, input: RECIPIENT });
+    expect(pinned.ok).toBe(true);
+    if (!pinned.ok) return;
+    expect(pinned.value.run.version).toBe(1);
+    expect(pinned.value.run.definitionId).toBe(v1.id);
+    // The decisive assertion: v1's document ran, so v2's extra `send` step produced no delivery.
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(
+      pinned.value.events.some(
+        (event) => event.type === "step_completed" && event.stepId === "notify-owner",
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a pinned start on a retired version, with the retired code — the pin is not a bypass", async () => {
+    const { service } = setup();
+    const v1 = await authorAndPublish(service, v1Document);
+    const retired = await service.retire("org-1", HUMAN, v1.id);
+    expect(retired.ok).toBe(true);
+
+    const result = await service.startEngineRun("org-1", { definitionId: v1.id, input: RECIPIENT });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(409);
+    expect(result.code).toBe("WORKFLOW_RETIRED");
+    expect(result.error).toContain("retired at version 1");
+  });
+
+  it("refuses a pinned start on a draft, and on a version that does not exist", async () => {
+    const { service } = setup();
+    const draft = await service.createDraft("org-1", HUMAN, v1Document);
+    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+
+    const onDraft = await service.startEngineRun("org-1", { definitionId: draft.value.id });
+    expect(onDraft.ok).toBe(false);
+    if (onDraft.ok) return;
+    expect(onDraft.status).toBe(409);
+    expect(onDraft.error).toContain("only a published version may be started");
+
+    const missing = await service.startEngineRun("org-1", {
+      definitionId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(missing.ok).toBe(false);
+    if (missing.ok) return;
+    expect(missing.status).toBe(404);
+  });
+
+  it("validates the driver before a run exists, exactly like a name start", async () => {
+    const { service } = setup();
+    const parked = {
+      name: "parked",
+      trigger: { event: "cart.paid" },
+      steps: [
+        { id: "pause", kind: "wait", params: { hours: 1 } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    };
+    const published = await authorAndPublish(service, parked);
+
+    const result = await service.startEngineRun("org-1", {
+      definitionId: published.id,
+      driver: "inline",
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(422);
+    expect(result.issues?.[0]?.code).toBe("inline_driver_cannot_block");
+  });
+});
+

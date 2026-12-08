@@ -83,7 +83,8 @@ describe("the definition lifecycle (draft → published → retired)", () => {
         WORKFLOW_DEFINE_CAPABILITY,
       );
     }
-    // The engine's own transitions are not actor requests: no capability, and no actor may ask for them.
+    // The runner's own transitions need no capability, and no *credential* may request them (only the engine kind can,
+    // and no authentication path produces that kind — see `http/caller.ts`).
     for (const transition of ["call", "settle"] as const) {
       expect(WORKFLOW_TRANSITIONS[transition].capability, transition).toBeNull();
       expect(WORKFLOW_TRANSITIONS[transition].actors, transition).toEqual(["engine"]);
@@ -111,6 +112,22 @@ describe("the definition lifecycle (draft → published → retired)", () => {
     }
     expect(mayPerform("start", token)).toBe(true);
     expect(mayPerform("publish", token)).toBe(false);
+
+    // **The engine seam** (RFC-WORKFLOW-006 §7 step 5). The platform may begin work on a version a person already
+    // published, and may never make a lifecycle decision: `author`, `publish` and `retire` list `human` only, so the
+    // engine's grant cannot reach one. It also satisfies the runner's own rules (`call`, `settle`), which is what that
+    // rule always meant — the engine *is* the runner.
+    const engine = { kind: "engine" as const, id: "engine" };
+    expect(mayPerform("start", engine)).toBe(true);
+    expect(mayPerform("author", engine)).toBe(false);
+    expect(mayPerform("publish", engine)).toBe(false);
+    expect(mayPerform("retire", engine)).toBe(false);
+    expect(mayPerform("call", engine)).toBe(true);
+    expect(mayPerform("settle", engine)).toBe(true);
+    // ...and the widening is one-directional: no human or token kind gained anything by the engine's grant.
+    expect(mayPerform("call", token)).toBe(false);
+    expect(mayPerform("settle", token)).toBe(false);
+
     // No credential may request what the runner does itself.
     expect(mayPerform("call", human)).toBe(false);
     expect(mayPerform("settle", human)).toBe(false);

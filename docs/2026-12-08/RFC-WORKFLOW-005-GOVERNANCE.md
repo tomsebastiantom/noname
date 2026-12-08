@@ -244,7 +244,8 @@ asserts every mutation transition uses the writer key.
 **Enforced in the service, not only at the edge.** Round 1 declared the actors in the table and enforced them in
 `http/caller.ts`, which made "human only" a property of one transport: any in-process caller (a seed, the RFC-006
 translator, an agent tool) could publish as anyone, and the RFC's "cannot drift" claim was false. The service now takes a
-`WorkflowActor` (`{kind: "human" | "agent" | "workflow-token", id}`) on every mutating method and calls `mayPerform`
+`WorkflowActor` (`{kind: "human" | "agent" | "workflow-token" | "engine", id}` — `engine` added by D9 for RFC-006's cutover
+seam) on every mutating method and calls `mayPerform`
 before it reads anything; the edge check stays as the first gate. What "human" means precisely, because it is not
 obvious from the name: **not an agent identity**. A service account resolves through the kernel's human arm
 (`guards.ts:221-227`), so it is admitted wherever a human is — that is the kernel's existing grain (the capability is
@@ -319,6 +320,46 @@ than deletion; npm keeps deprecated versions installable; OCI registries garbage
 `version` an unresolvable number, which is the opposite of the audit promise. Run retention (`purgeHistory`) already has
 its own rule and is unaffected.
 
+### D9 — The engine actor and the pinned start (added by L29, RFC-006 §7 step 5)
+
+RFC-006's cutover needs the commerce transition path to start a run, and two rules from D5/§D3 stood in the way: `start`
+required a `human` or `workflow-token` actor holding `machines:define`, and `startRun` resolves the newest startable version
+by name (so a machine instance pinned to v1 would execute v2). Neither is a gap in the governance model — both are the model
+working — so they are **extended by decision**, in the table, not bypassed in a caller.
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. A fourth actor kind `engine`, listed on `start` beside `human` and `workflow-token`, plus a service method that pins a `definition_id`** (chosen) | one union member, one actor-rule entry, one `startEngineRun` method, one optional `actor` on the `run_started` payload | `lifecycle.ts`, `service.ts`, `runner.ts`'s first-tick payload; no credential path, no wire contract, no migration | delete the method and the actor-kind entry; the table reverts exactly |
+| B. A `workflow-token` minted for the engine | no table change | a credential that must be stored, rotated and revoked, for a caller that is *in the same process*; and it would have to be scoped to every workflow the cart may start | revoke the token |
+| C. Let the caller pass a permission list / a `system: true` flag | no table change | the actor rule stops being the rule: "may start" becomes "was handed a flag", and `mayPerform` is decoration on that path | one line |
+| D. A second `start-internal` transition rule with `actors: ["engine"]` | a fifth transition in the table | the table would grow a peer of `start` whose only difference is who may ask — two rules for one act, and every future actor change has to be made twice | remove the rule |
+
+**Precedent.** Temporal and Camunda distinguish a **system/worker** principal from a user one: the workflow engine may start
+an execution as itself and no external credential acquires the worker's rights. Kubernetes controllers write objects through
+the same API a user writes through, but as a ServiceAccount with its own narrowly-scoped RBAC verbs — the *actor* widens, the
+*credential* does not. OCI registries separate the user who pushes a tag from the GC process that deletes unreferenced
+manifests. In all three the internal principal is a declared role, never a boolean a caller sets.
+
+**Decision: A.** The engine kind is a **declared actor** — `ACTOR_KINDS_BY_RULE.engine = ["engine"]` — and it satisfies
+`start`, `call` and `settle`; `author`, `publish` and `retire` list `human` only, so the engine's grant cannot reach a
+lifecycle decision. It is unreachable from outside the process by construction: `http/caller.ts` derives `human`/`agent` from
+the authenticated principal and `workflow-token` from a token, and `api.ts` never calls `startEngineRun`
+(`engine-start.test.ts` asserts both). The run records the actor on its `run_started` payload (`{kind: "engine", id:
+"engine"}`), and carries **no** `actorPermissions` — the platform is not a tenant user, so an `export` step inside an
+engine-started run refuses, which is the correct authority boundary rather than a convenience.
+
+**The pinned start is a second half of the same decision, and it is not a bypass.** `startEngineRun` names the
+`workflow_definitions.id` and never resolves by name, so a later publish cannot move a pinned instance. Everything else is
+unchanged: the version must be `published` (a draft is refused with 409), retirement still refuses a *new* start on an
+archived version with `WORKFLOW_RETIRED` (the run that already pinned it keeps settling — D4), the driver is validated
+before a run exists, and the refusal codes are the existing ones. What widens is *who may begin*, never *what may be
+started*.
+
+**Recorded consequence.** `cancelRun` reuses the `start` actor rule (pre-existing; a run's cancellation was always gated by
+"may start"), so the engine kind can cancel a run. That is acceptable and intended: the engine is the runner, and a
+storefront cutover cancels nothing. If a future surface needs "may start but may not cancel", that is a *new* transition
+rule, not a narrower meaning smuggled into this one.
+
 ## 4. Decision summary
 
 | # | Decision | Chosen | Main loser, and why |
@@ -332,6 +373,7 @@ its own rule and is unaffected.
 | D6 | attribution | status only; **publish/retire recorded in the evidence chain** (`definition-audit.ts`) | `retired_at/by` columns: a wire change for a field nothing reads |
 | D7 | draft authorship | **not delivered** — authoring is human-only; the widening is blocked by the grant table | the widening: it needs an agent-holdable capability, which is a security change (D-019) |
 | D8 | retention | retired rows are kept forever | purge: it deletes the evidence a historical run points at |
+| D9 | the engine actor + pinned start (L29) | an `engine` actor kind listed on `start`/`call`/`settle` only, plus `startEngineRun(definitionId)`; recorded on `run_started` | a minted engine token (B): a credential to rotate for an in-process caller; a `system` flag (C): makes `mayPerform` decoration |
 
 ## 5. The implemented surface
 

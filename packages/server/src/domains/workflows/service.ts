@@ -5,6 +5,7 @@ import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } fro
 import {
   decideStartTarget,
   isPublishableStatus,
+  isStartableStatus,
   isTerminalDefinitionStatus,
   mayPerform,
   type PublishedCallers,
@@ -78,6 +79,23 @@ export interface StartRunInput {
   driver?: WorkflowDriver;
 }
 
+/**
+ * The engine seam's start input (RFC-WORKFLOW-006 §7 step 5).
+ *
+ * Deliberately **pinned by `definitionId`**, not by name: `startRun` resolves the newest startable version, so a machine
+ * instance pinned to v1 would execute v2 after a publish. A caller that already knows which version it means — the
+ * cutover, which carries the instance's pinned version — names it, and nothing can move it.
+ */
+export interface EngineStartRunInput {
+  /** The exact `workflow_definitions.id` to pin. A later publish of the same name cannot move this run. */
+  definitionId: string;
+  input?: Record<string, unknown>;
+  driver?: WorkflowDriver;
+}
+
+/** The actor a run started by the engine records. One value, so two call sites cannot spell it differently. */
+export const ENGINE_ACTOR: WorkflowActor = { kind: "engine", id: "engine" };
+
 /** What a retirement answers: the retired version, and who calls it (so the operator sees the blast radius, not the logs). */
 export interface RetireResult {
   definition: WorkflowDefinitionRow;
@@ -130,6 +148,19 @@ export interface WorkflowService {
      * without them can never export, so forgetting one is a caller bug rather than a silent default.
      */
     actorPermissions: readonly PermissionName[],
+  ): Promise<WorkflowOperation<WorkflowRunView>>;
+  /**
+   * **The engine seam** (RFC-WORKFLOW-006 §7 step 5): an internal start that names the exact definition version and
+   * records the platform as the actor, with no `machines:define` grant and no name resolution.
+   *
+   * It is the same `start` rule as `startRun` — `WORKFLOW_TRANSITIONS.start.actors` lists `engine` beside `human` and
+   * `workflow-token` — reached with a descriptor only an in-process caller can construct. The run carries no user
+   * permissions (so an `export` step inside it refuses, which is the correct authority boundary: the platform is not a
+   * tenant user). Retirement still applies: a pinned start on an archived version is refused exactly like a name start.
+   */
+  startEngineRun(
+    orgId: string,
+    input: EngineStartRunInput,
   ): Promise<WorkflowOperation<WorkflowRunView>>;
   /**
    * One run and a page of its timeline. `afterSeq`/`limit` page the events (the timeline route's poll); the run
@@ -507,7 +538,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       signal?: AbortSignal;
       visited?: Set<string>;
       /** First tick only: the run pinned an older version because a newer one was retired. */
-      start?: { fallbackFrom: number };
+      start?: { fallbackFrom?: number; actor?: { kind: string; id: string } };
     } = {},
   ): Promise<WorkflowRunView> {
     const { resume, signal, start } = options;
@@ -569,6 +600,50 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       code: WORKFLOW_LIFECYCLE_CODES.forbidden,
       error: `${article} ${actor.kind} identity may not ${action} (actor ${actor.id})`,
     };
+  }
+
+  /**
+   * Create a run from an **already resolved** definition version, claim it and take its first tick.
+   *
+   * The two start paths differ only in *how they got here*: `startRun` resolved the newest startable version by name,
+   * `startEngineRun` was handed the id. The pin, the driver validation, the durable create-before-advance and the
+   * first-tick lease are identical, so they live here — a second copy is exactly how "the engine start forgot to
+   * validate the inline driver" becomes a production bug.
+   */
+  async function beginRun(
+    orgId: string,
+    definition: WorkflowDefinitionRow,
+    input: { input?: Record<string, unknown>; driver?: WorkflowDriver },
+    actorPermissions: readonly PermissionName[],
+    start: { fallbackFrom?: number; actor?: { kind: string; id: string } },
+  ): Promise<WorkflowOperation<WorkflowRunView>> {
+    const driver = input.driver ?? "durable";
+    // The inline driver cannot park; reject it before a run exists rather than parking silently.
+    const validated = validateWorkflowDocument(definition.document, { driver });
+    if (!validated.valid) {
+      return {
+        ok: false,
+        status: 422,
+        error: "Pinned definition cannot run with this driver",
+        issues: validated.issues,
+      };
+    }
+    const first = validated.document.steps[0];
+    if (!first) return { ok: false, status: 422, error: "Workflow has no steps" };
+    const created = await deps.store.createRun({
+      orgId,
+      actorPermissions,
+      definitionId: definition.id,
+      name: definition.name,
+      version: definition.version,
+      driver,
+      currentStep: first.id,
+      input: input.input ?? {},
+    });
+    // The first tick takes the lease: a crash inside it must leave a `running` row that `reclaimExpiredLeases` can take
+    // (and re-advance), not one with no lease that nothing can see.
+    const run = (await deps.store.claimRun(orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
+    return { ok: true, value: await advanceAndView(orgId, run, { start }) };
   }
 
   return {
@@ -738,42 +813,52 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Version ${target.definition.version} of "${input.name}" changed while it was being resolved; retry`,
         };
       }
-      const driver = input.driver ?? "durable";
-      // The inline driver cannot park; reject it before a run exists rather than parking silently.
-      const validated = validateWorkflowDocument(definition.document, { driver });
-      if (!validated.valid) {
+      return beginRun(orgId, definition, input, actorPermissions, {
+        ...(target.fallbackFrom !== undefined ? { fallbackFrom: target.fallbackFrom } : {}),
+      });
+    },
+
+    /**
+     * The engine seam (RFC-WORKFLOW-006 §7 step 5). See {@link WorkflowService.startEngineRun}.
+     *
+     * Two things it deliberately does **not** do: resolve a name (a pinned instance must keep its version after a later
+     * publish, so the version is named, never discovered), and borrow a person's permissions (an engine-started run
+     * carries `[]`, so an `export` step inside it refuses — the platform is not a tenant user).
+     */
+    async startEngineRun(orgId, input) {
+      const refused = transitionRefusal("start", ENGINE_ACTOR, "start a workflow run");
+      if (refused) return refused;
+      const definition = await deps.store.getDefinition(orgId, input.definitionId);
+      if (!definition) {
         return {
           ok: false,
-          status: 422,
-          error: "Pinned definition cannot run with this driver",
-          issues: validated.issues,
+          status: 404,
+          error: `Workflow definition version ${input.definitionId} not found`,
         };
       }
-      const first = validated.document.steps[0];
-      if (!first) {
-        return { ok: false, status: 422, error: "Workflow has no steps" };
+      // A pinned start is **not** a bypass: retirement still refuses new runs, and the refusal says which kind it was.
+      // Only the *resolution* differs (id, not name), never the rule about which states may be pinned.
+      if (!isStartableStatus(definition.status)) {
+        return definition.status === "archived"
+          ? {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.retired,
+              error: retiredRefusalMessage(
+                definition.name,
+                definition.version,
+                definition.publishedAt === null,
+              ),
+            }
+          : {
+              ok: false,
+              status: 409,
+              error: `Version ${definition.version} of "${definition.name}" is ${definition.status}; only a published version may be started`,
+            };
       }
-      const created = await deps.store.createRun({
-        orgId,
-        actorPermissions,
-        definitionId: definition.id,
-        name: definition.name,
-        version: definition.version,
-        driver,
-        currentStep: first.id,
-        input: input.input ?? {},
+      return beginRun(orgId, definition, input, [], {
+        actor: { kind: ENGINE_ACTOR.kind, id: ENGINE_ACTOR.id },
       });
-      // The first tick takes the lease: a crash inside it must leave a `running` row that `reclaimExpiredLeases` can take
-      // (and re-advance), not one with no lease that nothing can see.
-      const run = (await deps.store.claimRun(orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
-      return {
-        ok: true,
-        value: await advanceAndView(
-          orgId,
-          run,
-          target.fallbackFrom !== undefined ? { start: { fallbackFrom: target.fallbackFrom } } : {},
-        ),
-      };
     },
 
     getRun(orgId, runId, options = {}) {

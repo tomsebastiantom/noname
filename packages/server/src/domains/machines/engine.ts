@@ -1,11 +1,9 @@
-import { assign, createActor, createMachine } from "xstate";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
 import { MachineEvents } from "./events";
 import { normalizeMachineDefinition } from "./machine-config";
 import type {
-  Guard,
   MachineDefinition,
   MachineEngine,
   MachineInstanceDTO,
@@ -13,28 +11,30 @@ import type {
   MachineStorage,
   TransitionResult,
 } from "./ports";
-
-const guards = new Map<string, Guard>();
+import {
+  registerGuard,
+  type TransitionComputer,
+  xstateTransitionComputer,
+} from "./transition-computer";
 
 /**
- * A guard name may be claimed once.
+ * The **transition orchestrator** — the other half of the engine split (RFC-WORKFLOW-006 §7 step 5, L29).
  *
- * The map was last-write-wins, so two verticals defining `ownsInstance` left the second one's rule in place for every
- * machine — with no diagnostic at registration and no way to tell which ran (VER-05).
+ * It owns everything a cutover must not lose — and every piece of it used to be entangled with the XState
+ * computation in this one file, which is why "delete `engine.ts`" was never a one-line change:
+ *
+ * 1. the **rejection log** (`storage.logTransition` + the `machine.transition.rejected` event);
+ * 2. the **CAS commit + transition row** (`storage.commitTransition`, one transaction, `revision + 1`);
+ * 3. the **publish and relay marker** (`machine.transition` + `markTransitionPublished`, the outbox relay's
+ *    contract: a publish that rejects leaves the row unmarked for the relay to retry);
+ * 4. the **post-commit projection pipeline** (orders, audience attribution, analytics, notifications — the
+ *    hook composed in `routes/machines.ts`) and its fail-soft rule (S11): the state is already committed, so
+ *    a hook failure is logged, counted and repairable, never reported as a failed transition;
+ * 5. **`replayPersistedTransition`** — the repair path that rebuilds a projection from the persisted row.
+ *
+ * What it does *not* do is compute a transition. That is `transition-computer.ts`, injected here as a port, so
+ * the cutover swaps the computer (the workflow document) and keeps this file plus its tests.
  */
-export function registerGuard(name: string, guard: Guard): void {
-  const existing = guards.get(name);
-  // The same function registered twice is bootstrap (or a test) running twice; a *different* guard claiming the name is
-  // the collision that used to silently change every machine referencing it (VER-05).
-  if (existing) {
-    if (existing === guard) return;
-    throw new ConflictError(
-      `machine guard "${name}" is already registered; refusing to overwrite it (each guard name must be unique)`,
-    );
-  }
-  guards.set(name, guard);
-}
-
 export interface MachineEngineHooks {
   onTransitionComplete?: (ctx: {
     orgId: string;
@@ -44,6 +44,11 @@ export interface MachineEngineHooks {
     toState: string;
     params: Record<string, unknown>;
   }) => Promise<void>;
+}
+
+/** Which computer computes transitions. Defaults to the XState one; the cutover substitutes a document computer. */
+export interface MachineEngineOptions {
+  computer?: TransitionComputer;
 }
 
 type TransitionHookContext = Parameters<NonNullable<MachineEngineHooks["onTransitionComplete"]>>[0];
@@ -88,18 +93,13 @@ async function runPostCommitHook(
   }
 }
 
-type MachineEvent = { type: string; params?: Record<string, unknown> };
-
-type Execution = {
-  actor: ReturnType<typeof createActor>;
-  state: string;
-  context: Record<string, unknown>;
-};
-
 export function createMachineEngine(
   storage: MachineStorage,
   hooks: MachineEngineHooks = {},
+  options: MachineEngineOptions = {},
 ): MachineEngine {
+  const computer = options.computer ?? xstateTransitionComputer;
+
   const ensureDefinition = async (
     orgId: string,
     name: string,
@@ -135,20 +135,16 @@ export function createMachineEngine(
 
     async start(orgId, machineName, context) {
       const definition = await ensureDefinition(orgId, machineName);
-      const execution = startActor(definition, context);
-      try {
-        const instance = await storage.createInstance(
-          orgId,
-          machineName,
-          execution.state,
-          execution.context,
-          definition.version ?? 1,
-        );
-        eventBus.publish(MachineEvents.STARTED, { orgId, instanceId: instance.id, machineName });
-        return instance;
-      } finally {
-        execution.actor.stop();
-      }
+      const snapshot = computer.start(definition, context);
+      const instance = await storage.createInstance(
+        orgId,
+        machineName,
+        snapshot.state,
+        snapshot.context,
+        definition.version ?? 1,
+      );
+      eventBus.publish(MachineEvents.STARTED, { orgId, instanceId: instance.id, machineName });
+      return instance;
     },
 
     async transition(orgId, instanceId, event, params = {}, expectedRevision) {
@@ -160,103 +156,100 @@ export function createMachineEngine(
           currentRevision,
         });
       }
+      // The pinned version, not the head: an instance keeps the rules it started with (RFC-005 §D3).
       const definition = await ensureDefinition(
         orgId,
         instance.machineName,
         instance.definitionVersion,
       );
-      const execution = startActor(definition, instance.context, instance.currentState);
-      const fromState = execution.state;
+      const computed = computer.compute({
+        definition,
+        currentState: instance.currentState,
+        context: instance.context,
+        event,
+        params,
+      });
+      const fromState = computed.fromState;
 
-      try {
-        execution.actor.send({ type: event, params });
-        const snapshot = execution.actor.getSnapshot();
-        const toState = stateValue(snapshot.value);
-        const nextContext = snapshot.context as Record<string, unknown>;
-        const changed = toState !== fromState || !sameContext(nextContext, instance.context);
-
-        if (!changed) {
-          const result: TransitionResult = {
-            success: false,
-            fromState,
-            toState: fromState,
-            error: `Event ${event} was rejected in state ${fromState}`,
-          };
-          await storage.logTransition(instanceId, event, result, params);
-          eventBus.publish(MachineEvents.TRANSITION_REJECTED, {
-            orgId,
-            instanceId,
-            event,
-            fromState,
-            reason: result.error,
-          });
-          throw new ValidationError("transition", result.error ?? "rejected");
-        }
-
-        const result: TransitionResult = { success: true, fromState, toState };
-        const expectedVersion = instance.revision ?? 1;
-        const updated: MachineInstanceDTO = {
-          ...instance,
-          currentState: toState,
-          context: nextContext,
-          revision: expectedVersion + 1,
-          updatedAt: new Date(),
+      if (!computed.changed) {
+        const result: TransitionResult = {
+          success: false,
+          fromState,
+          toState: fromState,
+          error: `Event ${event} was rejected in state ${fromState}`,
         };
-        const committedRevision = expectedVersion + 1;
-        const saved = await storage.commitTransition(
-          updated,
-          expectedVersion,
-          event,
-          result,
-          params,
-        );
-        // Not awaited: the request must not pay for a Redis round-trip (the fan-out is bounded and
-        // already non-fatal). The marker is chained onto the publish instead of run unconditionally, so
-        // a publish that *does* reject leaves the row unpublished for the relay to retry — marking on a
-        // failed publish would silently lose the event.
-        const publish = eventBus.publish(MachineEvents.TRANSITION, {
+        await storage.logTransition(instanceId, event, result, params);
+        eventBus.publish(MachineEvents.TRANSITION_REJECTED, {
           orgId,
           instanceId,
           event,
           fromState,
-          toState,
-          params,
-          // Carried so consumers can build an occurrence-unique dedupe key. Without it the only
-          // available identity was `instance:event:toState`, which is identical for two separate
-          // occurrences of the same transition (e.g. two addToCart calls) — so it cannot dedupe
-          // without also suppressing legitimate repeats.
-          revision: committedRevision,
+          reason: result.error,
         });
-        // The guard keeps minimal `MachineStorage` doubles (tests, custom adapters) working: a missing
-        // marker must degrade to "never marked", which the relay then handles — not throw a TypeError
-        // that would fail a committed transition.
-        if (typeof storage.markTransitionPublished === "function") {
-          void publish
-            .then(() => storage.markTransitionPublished(instanceId, committedRevision))
-            .catch((error: unknown) => {
-              console.warn(
-                "[machines] publish or marker failed; the transition stays unpublished for the relay",
-                error,
-              );
-            });
-        }
-
-        if (hooks.onTransitionComplete) {
-          // A failure here must not fail the request: the state change is already committed, so
-          // reporting an error would tell the caller the opposite of what happened (S11).
-          await runPostCommitHook(hooks.onTransitionComplete, {
-            orgId,
-            instance: saved,
-            event,
-            fromState,
-            toState,
-            params,
-          });
-        }
-        return saved;
-      } finally {
-        execution.actor.stop();
+        throw new ValidationError("transition", result.error ?? "rejected");
       }
+
+      const result: TransitionResult = { success: true, fromState, toState: computed.toState };
+      const expectedVersion = instance.revision ?? 1;
+      const updated: MachineInstanceDTO = {
+        ...instance,
+        currentState: computed.toState,
+        context: computed.context,
+        revision: expectedVersion + 1,
+        updatedAt: new Date(),
+      };
+      const committedRevision = expectedVersion + 1;
+      const saved = await storage.commitTransition(
+        updated,
+        expectedVersion,
+        event,
+        result,
+        params,
+      );
+      // Not awaited: the request must not pay for a Redis round-trip (the fan-out is bounded and
+      // already non-fatal). The marker is chained onto the publish instead of run unconditionally, so
+      // a publish that *does* reject leaves the row unpublished for the relay to retry — marking on a
+      // failed publish would silently lose the event.
+      const publish = eventBus.publish(MachineEvents.TRANSITION, {
+        orgId,
+        instanceId,
+        event,
+        fromState,
+        toState: computed.toState,
+        params,
+        // Carried so consumers can build an occurrence-unique dedupe key. Without it the only
+        // available identity was `instance:event:toState`, which is identical for two separate
+        // occurrences of the same transition (e.g. two addToCart calls) — so it cannot dedupe
+        // without also suppressing legitimate repeats.
+        revision: committedRevision,
+      });
+      // The guard keeps minimal `MachineStorage` doubles (tests, custom adapters) working: a missing
+      // marker must degrade to "never marked", which the relay then handles — not throw a TypeError
+      // that would fail a committed transition.
+      if (typeof storage.markTransitionPublished === "function") {
+        void publish
+          .then(() => storage.markTransitionPublished(instanceId, committedRevision))
+          .catch((error: unknown) => {
+            console.warn(
+              "[machines] publish or marker failed; the transition stays unpublished for the relay",
+              error,
+            );
+          });
+      }
+
+      if (hooks.onTransitionComplete) {
+        // A failure here must not fail the request: the state change is already committed, so
+        // reporting an error would tell the caller the opposite of what happened (S11).
+        await runPostCommitHook(hooks.onTransitionComplete, {
+          orgId,
+          instance: saved,
+          event,
+          fromState,
+          toState: computed.toState,
+          params,
+        });
+      }
+      return saved;
     },
 
     async replayPersistedTransition(
@@ -417,100 +410,12 @@ export function createMachineEngine(
   };
 }
 
-function startActor(
-  definition: MachineDefinition,
-  context: Record<string, unknown>,
-  currentState?: string,
-): Execution {
-  const normalized = normalizeMachineDefinition(definition);
-  const machine = createMachine({
-    id: normalized.id,
-    initial: normalized.initial,
-    context: ({ input }) => input as Record<string, unknown>,
-    states: Object.fromEntries(
-      Object.entries(normalized.states).map(([name, state]) => [
-        name,
-        {
-          type: state.final ? "final" : undefined,
-          on: Object.fromEntries(
-            Object.entries(state.on).map(([event, transition]) => [
-              event,
-              {
-                target: transition.target,
-                guard: transition.guard
-                  ? ({
-                      context,
-                      event: received,
-                    }: {
-                      context: Record<string, unknown>;
-                      event: MachineEvent;
-                    }) => {
-                      const guard = guards.get(transition.guard!.type);
-                      if (!guard) return false;
-                      const result = guard({
-                        instance: {
-                          id: "ephemeral",
-                          orgId: "ephemeral",
-                          machineName: normalized.id,
-                          currentState: name,
-                          context,
-                          createdAt: new Date(0),
-                          updatedAt: new Date(0),
-                        },
-                        params: { ...transition.guard!.params, ...(received.params ?? {}) },
-                        definition,
-                      });
-                      if (result instanceof Promise) {
-                        throw new ValidationError(
-                          "guard",
-                          "Asynchronous guards are not supported by XState transitions",
-                        );
-                      }
-                      return result.passed;
-                    }
-                  : undefined,
-                // Existing machine definitions use event params as context updates. Keep that
-                // public behavior, but express it as an XState action rather than an engine merge.
-                actions: assign(
-                  ({
-                    context,
-                    event: received,
-                  }: {
-                    context: Record<string, unknown>;
-                    event: MachineEvent;
-                  }) => ({
-                    ...context,
-                    ...(received.params ?? {}),
-                  }),
-                ),
-              },
-            ]),
-          ),
-        },
-      ]),
-    ),
-  });
-  const actor = createActor(machine, {
-    input: context,
-    snapshot: currentState ? machine.resolveState({ value: currentState, context }) : undefined,
-  });
-  actor.start();
-  const snapshot = actor.getSnapshot();
-  return {
-    actor,
-    state: stateValue(snapshot.value),
-    context: snapshot.context as Record<string, unknown>,
-  };
-}
-
-function stateValue(value: unknown): string {
-  if (typeof value === "string") return value;
-  throw new ValidationError("state", "Only flat XState states are supported");
-}
-
-function sameContext(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
+/**
+ * Re-exported so `domains/machines/index.ts` and the composition root keep one import site for the guard
+ * registry. The guards themselves evaluate inside the computer — the registry is the computer's input, not the
+ * orchestrator's.
+ */
+export { registerGuard };
 
 function matchesExpectedParams(
   persisted: Record<string, unknown>,
