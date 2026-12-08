@@ -911,7 +911,9 @@ PAYMENT_SUCCEEDED → REFUND_ORDER → REFUND_CONFIRMED` and reports the budget 
 
 `14.8 = 1 createRun + 1 claimRun + 4.6 saveRun + 8.2 appendEvent` per transition — **the RFC's "~6–10 writes" estimate was
 low**, and the budget now states the measured shape. The contended figure is why the shadow is detached and why the
-cutover's capacity is a deployment question.
+cutover's capacity is a deployment question. Across five independent runs the gated figures ranged p50 5.27–7.29 ms, p95
+9.32–15.61 ms (wall clock — the measurement is not deterministic, the write/mismatch/occurrence counts are: they did not
+vary at all).
 
 ### 13.4 What is still owed to a deployment
 

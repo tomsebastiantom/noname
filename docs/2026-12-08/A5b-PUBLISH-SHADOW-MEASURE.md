@@ -56,6 +56,13 @@ Write amplification, decomposed (100 transitions, 1 480 writes): **100 `createRu
 `agreement 100 · known difference 0 · mismatch 0 · shadow failure 0 · dropped 0`, and the occurrence gate
 `shadow runs 100 · distinct occurrences 100`.
 
+**Run-to-run variance (stated, because the number is wall clock).** Across **five independent runs** on this machine —
+including one immediately after the full scoped test suite — the gated figures ranged **p50 5.27–7.29 ms, p95 9.32–15.61
+ms**; the write decomposition (14.8), the mismatch count (0) and the occurrence counts (runs = transitions = distinct
+occurrences) were **identical in every run**. One run recorded a single-transition max of 26.93 ms while its p95 was 15.61
+ms: the gate is p95 by design, and the 25 ms ceiling keeps ≈1.6× headroom over the slowest observed p95 rather than over an
+outlier.
+
 **How to read them.**
 
 - The **single-flight** number is the cost a cutover would add to one request: one document run, one comparison in flight.
