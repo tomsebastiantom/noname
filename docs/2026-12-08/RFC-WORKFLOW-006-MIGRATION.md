@@ -82,6 +82,30 @@ Every row above is a `TranslationDifference` in `report.differences` when it app
 harness carries that list in the same artifact as the table (§5). A migration that read only the table would know what
 survived; a reader of the list knows what did not.
 
+### 2.3 The mapping, one row per source construct
+
+The short form of §3, for the reader checking that nothing was skipped:
+
+| Source construct | Target construct | Fidelity |
+|---|---|---|
+| `definition.name` | the document names' prefix (`<slug(name)>-…`) + `report.machine` | slugged; reported when it changes |
+| `definition.version` | pinned in `description` + `identity: <machine>/v<version>/<event>` | preserved (§6) |
+| `initial` | `report.initial`; it is an `input.state` value, not a step | preserved |
+| a **state** `S` | a `dispatch` case (`when: { "input.state": S }`) and the `effect_S` / `settle_S` step pair | one step per state per event document; the state is a value, not a run position |
+| a **transition** `S --event--> T` | the `dispatch` case's `goto` chain: `effect_S` → `settle_T` | same target |
+| several transitions out of one state | **separate documents**, one per event | the run is per transition (§2.2 #1) |
+| a **guarded** transition | `guard_S` (effective params) → `check_S` (expression only) → `gate_S` (condition or fact) → `effect_S`; `gate_S`'s default → `rejected` | declared equivalence, `unproven` flagged (§4 D2) |
+| **guard params** + event params | `$merge([<canonical guard params>, input.params])` | the engine's exact precedence (§6) |
+| the transition's **context effect** (the engine's `assign`) | `effect_S`: `$merge([input.context, input.params])` | same merge, as a fact (§4 D4) |
+| **`actions` / `entry` / `exit`** | nothing — refused (`unsupported_state_actions`) | no execution path exists in either engine; there is no "send" to map an action onto, because an action is a bare name with no target |
+| a **`final: true` state** `T` | `settle_T` with `reason: "machine-final:T"` | classification preserved, in the reason (§4 D5) |
+| a **non-final** target `T` | `settle_T` with `reason: "machine-state:T"` | preserved |
+| an event **not declared** for the current state, or a **failed guard** | `rejected`: `$error(...)` → the run fails | the machine throws; both leave the state unchanged (§4 D3) |
+| a **`final` state with no outgoing transitions** | it only appears as a `settle_T` target; no document of its own | exact (nothing can leave it) |
+| the **instance** (`currentState`, `context`, `revision`) | `input.state` / `input.context` / `input.revision`; the merged context comes back as `effect_S` | the caller keeps the instance (§4 D7) |
+| `definition` status (draft/published) | RFC-005's lifecycle, one version per event document | unchanged governance |
+| an **unreachable** state or a **dead end that is not final** | no node; reported | §2.2 #8/#9 |
+
 ## 3. The translation, precisely
 
 ### 3.1 The emitted document (one per `(machine version, event)`)
