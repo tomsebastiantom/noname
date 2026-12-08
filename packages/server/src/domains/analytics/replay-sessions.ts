@@ -2,6 +2,7 @@ import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@nona
 import type { AnalyticsEventDTO, AnalyticsService } from "./ports";
 import type { ReplayIdentityResolver } from "./replay-identity";
 import type { ReplayRetentionPolicy } from "./replay-retention";
+import { noteSwallowed } from "../../platform/swallowed";
 
 export interface ReplaySessionIdentity {
   userId: string | null;
@@ -289,7 +290,9 @@ export async function listReplaySessions(
         try {
           const state = await probe(key);
           return { ...session, available: state !== "missing" };
-        } catch {
+        } catch (cause) {
+          // An unreadable probe is not data loss: keep the session listed, but record that the check failed.
+          noteSwallowed("analytics.replay-availability-probe", cause);
           return { ...session, available: true };
         }
       }),
