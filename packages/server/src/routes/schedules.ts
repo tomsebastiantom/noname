@@ -12,7 +12,11 @@ import { checkRetentionThresholds } from "../platform/retention-thresholds";
 
 /** The two workflow services the schedule handlers drive (resume parked runs, purge expired history). */
 type ScheduleWorkflows = {
-  store: { listDueRuns(now: Date, limit: number): Promise<unknown[]> };
+  store: {
+    listDueRuns(now: Date, limit: number): Promise<unknown[]>;
+    /** Parents parked on a child (no deadline): only the stranded ones are work for this schedule. */
+    listParkedParentsOfTerminalChildren(limit: number): Promise<unknown[]>;
+  };
   service: {
     resumeDue(): Promise<{ resumed: number; failed: number }>;
     purgeHistory(days: number, limit: number): Promise<{ runs: number }>;
@@ -137,7 +141,13 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
       // deadline first, and dry-run by default like every schedule.
       "workflows-resume": async ({ dryRun }) => {
         const due = await deps.workflows.store.listDueRuns(new Date(), deps.workflowSweepLimit);
-        if (dryRun) return { items: due.length, dryRun };
+        // A parent parked on a child has no deadline, so `listDueRuns` cannot see it. The stranded ones (child terminal or
+        // gone) are settled by the recovery pass inside `resumeDue`; counting them here keeps the pre-enable "is anything
+        // stuck?" preview honest — otherwise those runs are invisible until a human looks at the run list.
+        const stranded = await deps.workflows.store.listParkedParentsOfTerminalChildren(
+          deps.workflowSweepLimit,
+        );
+        if (dryRun) return { items: due.length + stranded.length, dryRun };
         const result = await deps.workflows.service.resumeDue();
         return { items: result.resumed + result.failed, dryRun };
       },

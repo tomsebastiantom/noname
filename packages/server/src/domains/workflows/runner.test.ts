@@ -3,7 +3,7 @@ import { DomainError } from "../../kernel/errors/domain-error";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDefinitionRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
-import { advance, matchesCondition } from "./runner";
+import { advance, matchesCondition, readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
 
 const ORG = "org-1";
 const T0 = new Date("2026-11-26T12:00:00.000Z");
@@ -806,11 +806,14 @@ describe("workflow runner (P1)", () => {
     expect(result.error).toContain("not configured");
   });
 
-  it("refuses a sub-workflow that parks or is not configured", async () => {
+  it("parks on a callee that has not finished, and settles it from the child's terminal state", async () => {
     const document: WorkflowDocument = {
       name: "parent",
       trigger: { event: "order.paid" },
-      steps: [{ id: "child", kind: "workflow", params: { name: "parking-child" } }],
+      steps: [
+        { id: "child", kind: "workflow", params: { name: "parking-child" } },
+        { id: "after", kind: "transform", params: { expr: "'ran'" } },
+      ],
     };
     const store = createMemoryWorkflowStore();
 
@@ -822,18 +825,123 @@ describe("workflow runner (P1)", () => {
     expect(notConfigured.status).toBe("failed");
     expect(notConfigured.error).toContain("not configured");
 
-    const parks = await advance(await start(store, document), definition(document), {
+    // The callee is parked: the parent parks on it with the explicit link and **no deadline** — nothing polls the child.
+    const subWorkflow = vi.fn(async () => ({
+      runId: "child-run",
+      status: "waiting" as const,
+      facts: {},
+    }));
+    const parked = await advance(await start(store, document), definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      subWorkflow,
+    });
+    expect(parked.status).toBe("waiting");
+    expect(parked.currentStep).toBe("child");
+    expect(parked.nextStepAt).toBeNull();
+    expect(parked.awaitedEvent).toBeNull();
+    expect(subWorkflow).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "start" }));
+    expect(readSubWorkflowLink(parked.facts, "child")).toMatchObject({
+      state: "ok",
+      link: { childRunId: "child-run", name: "parking-child" },
+    });
+    const parkedEvent = (await store.listEvents(ORG, parked.id)).find(
+      (event) => event.type === "parked",
+    );
+    // The operator-readable half of the link: the timeline names the child the parent is waiting for.
+    expect(parkedEvent?.payload.subWorkflow).toEqual({
+      runId: "child-run",
+      name: "parking-child",
+    });
+    expect(parkedEvent?.payload.nextStepAt).toBeNull();
+
+    // Re-entered while the child is still parked: the parent re-parks and never advances past the call step. This is the
+    // engine-level "never advance the parent before the child is terminal" rule (the service refuses a manual resume too).
+    const stillWaiting = await advance(parked, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      subWorkflow: async () => ({ runId: "child-run", status: "waiting" as const, facts: {} }),
+    });
+    expect(stillWaiting.status).toBe("waiting");
+    expect(stillWaiting.currentStep).toBe("child");
+    expect(stillWaiting.nextStepAt).toBeNull();
+    expect(readSubWorkflowLink(stillWaiting.facts, "child")).toMatchObject({ state: "ok" });
+    expect(stillWaiting.stepCount).toBe(0);
+    expect(stillWaiting.facts.after).toBeUndefined();
+    expect(
+      (await store.listEvents(ORG, stillWaiting.id)).some(
+        (event) => event.type === "step_completed" && event.stepId === "child",
+      ),
+    ).toBe(false);
+
+    // The child finished: the resume asks the service to *settle* the linked child (never to start a second one) and then
+    // continues the normal continuation.
+    const settle = vi.fn(async () => ({
+      runId: "child-run",
+      status: "done" as const,
+      facts: { result: 7 },
+    }));
+    const done = await advance(stillWaiting, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      subWorkflow: settle,
+    });
+    expect(settle).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "settle", childRunId: "child-run" }),
+    );
+    expect(done.status).toBe("done");
+    expect(done.facts.child).toEqual({
+      runId: "child-run",
+      status: "done",
+      facts: { result: 7 },
+    });
+    expect(done.facts.after).toBe("ran");
+    // The link is spent once the step produced an outcome.
+    expect(done.facts[SUBFLOW_LINK_FACT]).toBeUndefined();
+  });
+
+  it("fails the parent with the child's reason, and cancels it when the child was cancelled", async () => {
+    const document: WorkflowDocument = {
+      name: "parent-outcome",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "call", kind: "workflow", params: { name: "callee" } }],
+    };
+
+    const failedStore = createMemoryWorkflowStore();
+    const failed = await advance(await start(failedStore, document), definition(document), {
+      store: failedStore,
+      ports: ports(),
+      now: () => T0,
+      subWorkflow: async () => ({
+        runId: "child-run",
+        status: "failed" as const,
+        facts: {},
+        error: "the payment provider refused",
+      }),
+    });
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toContain("the payment provider refused");
+
+    const store = createMemoryWorkflowStore();
+    const cancelled = await advance(await start(store, document), definition(document), {
       store,
       ports: ports(),
       now: () => T0,
       subWorkflow: async () => ({
         runId: "child-run",
-        status: "waiting" as const,
+        status: "cancelled" as const,
         facts: {},
       }),
     });
-    expect(parks.status).toBe("failed");
-    expect(parks.error).toContain("parks");
+    expect(cancelled.status).toBe("cancelled");
+    const cancelledEvent = (await store.listEvents(ORG, cancelled.id)).find(
+      (event) => event.type === "cancelled",
+    );
+    expect(cancelledEvent?.payload.reason).toContain("was cancelled");
+    expect(cancelledEvent?.payload.childRunId).toBe("child-run");
   });
 
   it("resolves an audience fact and branches on it", async () => {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
 import type {
   CreateDefinitionInput,
@@ -8,6 +9,7 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
+import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
 
 /**
  * In-memory store for runner/service tests. It mirrors the Postgres adapter's contract, including the
@@ -181,7 +183,9 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
     async claimRun(orgId, id, now, leaseMs) {
       const entry = runs.find(
         (candidate) =>
-          candidate.orgId === orgId && candidate.id === id && candidate.status === "waiting",
+          candidate.orgId === orgId &&
+          candidate.id === id &&
+          (candidate.status === "waiting" || candidate.status === "pending"),
       );
       if (!entry) return null;
       entry.status = "running";
@@ -217,14 +221,19 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
     async reclaimExpiredLeases(now) {
       let reclaimed = 0;
       for (const entry of runs) {
+        // `lease_expires_at === null` is a row no worker holds: before the first tick took a lease, `startRun` and a
+        // `workflow` step's inline child wrote `running` with no lease, and a crash there was invisible to recovery. Every
+        // entry point claims before advancing now, so an unleased `running` row is not being worked on and is reclaimed.
         if (
           entry.status === "running" &&
-          entry.leaseExpiresAt !== null &&
-          entry.leaseExpiresAt < now
+          (entry.leaseExpiresAt === null || entry.leaseExpiresAt < now)
         ) {
           entry.status = "waiting";
           entry.leaseToken = null;
           entry.leaseExpiresAt = null;
+          // A run claimed mid-advance has `next_step_at` cleared; without a deadline it would never be due again, so a
+          // crashed worker would strand it forever. Reclaiming makes it immediately due (the crash-recovery rule).
+          entry.nextStepAt = entry.nextStepAt ?? now;
           reclaimed += 1;
         }
       }
@@ -238,7 +247,22 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         .map((entry) => entry.nextStepAt)
         .filter((value): value is Date => value !== null)
         .sort((a, b) => a.getTime() - b.getTime())[0];
-      return { waiting: waiting.length, due: due.length, oldestWaitingAt: oldest ?? null };
+      // The same predicate as the SQL: a waiting run with no deadline and no event is a parent parked on a child.
+      const parkedOnChild = waiting.filter((entry) => {
+        const links = entry.facts[SUBFLOW_LINK_FACT];
+        return (
+          entry.nextStepAt === null &&
+          entry.awaitedEvent === null &&
+          typeof links === "object" &&
+          links !== null
+        );
+      }).length;
+      return {
+        waiting: waiting.length,
+        due: due.length,
+        oldestWaitingAt: oldest ?? null,
+        parkedOnChild,
+      };
     },
 
     async purgeFinishedBefore(cutoff, limit) {
@@ -279,6 +303,52 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);
+    },
+
+    /**
+     * The memory mirror of the SQL recovery query — same predicate, including the parts a naive filter would drop:
+     *
+     * - a parent whose link is **unreadable** at `current_step` is included (the entry is present, the join misses, so the
+     *   executor fails the step with "refusing to start a second child" instead of creating one);
+     * - a parent whose link is **absent at `current_step`** is excluded (the SQL `is not null` predicate): settling it
+     *   would re-enter the step in `start` mode, the one path that can create a second child;
+     * - a linked child that is **gone** is included, so the parent fails with a named reason;
+     * - a linked child that exists but whose parent link does not match this parent/step is included (the join misses);
+     * - a matching, still-active child excludes the parent (there is nothing to settle yet).
+     */
+    async listParkedParentsOfTerminalChildren(limit) {
+      const parked: WorkflowRunRow[] = [];
+      for (const parent of runs) {
+        if (parked.length >= limit) break;
+        // A parent parked on a child has no deadline and no awaited event; those two facts are what make it invisible to
+        // the due-run scanner, so the recovery query has to name it by its link instead.
+        if (parent.status !== "waiting" || parent.nextStepAt !== null) continue;
+        if (!parent.currentStep || parent.awaitedEvent !== null) continue;
+        const links = parent.facts[SUBFLOW_LINK_FACT];
+        // `jsonb_exists(facts, '__subWorkflow')`: a parent with no link key is not a sub-workflow park at all.
+        if (typeof links !== "object" || links === null) continue;
+        const read = readSubWorkflowLink(parent.facts, parent.currentStep);
+        // The SQL's `p.facts-><key>->p.current_step is not null`: a link that is *absent at this step* is not recovered
+        // (settling it would re-enter the step in `start` mode, the one path that could create a second child).
+        if (read.state === "absent") continue;
+        const child =
+          read.state === "ok"
+            ? (runs.find(
+                (candidate) =>
+                  candidate.orgId === parent.orgId && candidate.id === read.link.childRunId,
+              ) ?? null)
+            : null;
+        if (!child) {
+          parked.push(parent);
+          continue;
+        }
+        // The SQL join also matches on the child's parent link; a child whose link disagrees is not "the child this park
+        // waits for", so the join misses and the parent is recovered (and then self-heals through `findChildRun`).
+        const matched =
+          child.parentRunId === parent.id && child.parentStepId === parent.currentStep;
+        if (!matched || isTerminalWorkflowStatus(child.status)) parked.push(parent);
+      }
+      return parked;
     },
 
     async appendEvent(runId, event) {

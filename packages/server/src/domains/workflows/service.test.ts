@@ -278,7 +278,7 @@ describe("workflow service (P1)", () => {
     expect(child?.version).toBe(1);
   });
 
-  it("refuses a callee that parks, and one that does not exist", async () => {
+  it("parks the parent on a callee that waits, and still refuses one that does not exist", async () => {
     const { service } = setup();
     await publish(service, {
       name: "parking-child",
@@ -294,10 +294,12 @@ describe("workflow service (P1)", () => {
       steps: [{ id: "call", kind: "workflow", params: { name: "parking-child" } }],
     });
 
+    // The callee parks, so the parent parks on it: `waiting`, on the call step, with no deadline to poll.
     const parks = await service.startRun("org-1", "admin-1", { name: "parent-parks" });
     if (!parks.ok) throw new Error(parks.error);
-    expect(parks.value.run.status).toBe("failed");
-    expect(parks.value.run.error).toContain("sub-workflow");
+    expect(parks.value.run.status).toBe("waiting");
+    expect(parks.value.run.currentStep).toBe("call");
+    expect(parks.value.run.nextStepAt).toBeNull();
 
     await publish(service, {
       name: "parent-missing",

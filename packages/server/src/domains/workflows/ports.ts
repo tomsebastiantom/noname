@@ -80,6 +80,18 @@ export type WorkflowRunEventType =
   | "budget_exhausted"
   | "cancelled";
 
+/**
+ * The `cancelled` event payload is **one shape**: `{ reason }` always present (the timeline must answer "why did this run
+ * stop"), plus the cause that explains it when there is one — `stepCount` for an operator cancel, `parentRunId` for a
+ * cascade, `childRunId` for a callee's cancellation. Three writers, one contract; the reader never has to guess.
+ */
+export interface WorkflowCancelledPayload {
+  reason: string;
+  stepCount?: number;
+  parentRunId?: string;
+  childRunId?: string;
+}
+
 export interface WorkflowRunEventRow {
   id: string;
   runId: string;
@@ -167,7 +179,12 @@ export interface WorkflowRunStore {
     leaseMs: number,
     perTenantCap?: number,
   ): Promise<WorkflowRunRow[]>;
-  /** Claim one specific waiting run (manual resume); null when it is not claimable. */
+  /**
+   * Claim one specific run for an immediate advance — a waiting run (manual resume, a due-run claim by id) or a `pending`
+   * run (the first inline tick: `startRun` and a `workflow` step's child both take the lease before advancing, so a crash
+   * leaves a `running` row the reclaimer can take instead of an unleased one nothing can see). Null when it is not
+   * claimable.
+   */
   claimRun(orgId: string, id: string, now: Date, leaseMs: number): Promise<WorkflowRunRow | null>;
   /**
    * Move a non-terminal run to `cancelled` in one statement and return the row, or null when the run is
@@ -177,8 +194,20 @@ export interface WorkflowRunStore {
   cancelRun(orgId: string, id: string, at: Date): Promise<WorkflowRunRow | null>;
   /** Return runs whose lease expired (a crashed worker) to `waiting`. */
   reclaimExpiredLeases(now: Date): Promise<number>;
-  /** Waiting-run backlog: the number an operator alarms on before adding workers. */
-  backlog(now: Date): Promise<{ waiting: number; due: number; oldestWaitingAt: Date | null }>;
+  /**
+   * Waiting-run backlog: the number an operator alarms on before adding workers.
+   *
+   * `due` counts runs the deadline scanner can take; `parkedOnChild` counts the waiting runs with **no deadline** — a
+   * parent parked on a `workflow` step. Those are healthy while the child is live (the child's terminal transition moves
+   * them), so the counter is not alarm-worthy on its own, but a growing one with a flat `resumed` rate means child
+   * workflows are not reaching a terminal state.
+   */
+  backlog(now: Date): Promise<{
+    waiting: number;
+    due: number;
+    oldestWaitingAt: Date | null;
+    parkedOnChild: number;
+  }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
   /** Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait). */
@@ -188,6 +217,16 @@ export interface WorkflowRunStore {
     correlationKey: string | null,
     limit: number,
   ): Promise<WorkflowRunRow[]>;
+  /**
+   * Waiting runs parked on a child run that is already terminal — or gone (RFC-004 §7).
+   *
+   * A parent parked on a `workflow` step has **no deadline** (`next_step_at` null), so the due-run scanner will never
+   * see it: the child's terminal transition advances the parent (the push path). This query is the crash-recovery half
+   * — the window between the child's terminal write and the parent's advance — and every settlement it finds is still
+   * claimed with the same CAS, so it cannot double-advance a parent the push path already took. A linked child that no
+   * longer exists is returned too: the parent must fail with a named reason, not wait forever.
+   */
+  listParkedParentsOfTerminalChildren(limit: number): Promise<WorkflowRunRow[]>;
 
   /** Appends one event, assigning the next sequence number for the run inside the store. */
   appendEvent(
@@ -261,13 +300,28 @@ export type WorkflowNotifyResult =
 export type WorkflowNotifyChannel = "email" | "sms" | "push" | "in_app";
 
 /** What a `workflow` step asks the service for — the runner never touches the store for this. */
-export interface SubWorkflowRequest {
+interface SubWorkflowBase {
   orgId: string;
   name: string;
   input: Record<string, unknown>;
   parentRunId: string;
   parentStepId: string;
 }
+
+/**
+ * `start` calls the callee (or continues a call a crashed tick already started); `settle` reports the state of the child
+ * this parked step is linked to and **never** creates one, so a re-entered parent cannot start a second child.
+ *
+ * The union is deliberate: a `settle` request without a child is not representable, and that guard therefore cannot be
+ * forgotten at a call site or left untested.
+ */
+export type SubWorkflowRequest =
+  | (SubWorkflowBase & { mode: "start" })
+  | (SubWorkflowBase & {
+      mode: "settle";
+      /** The exact child run the parked step's link points at. */
+      childRunId: string;
+    });
 
 export interface SubWorkflowResult {
   runId: string;
