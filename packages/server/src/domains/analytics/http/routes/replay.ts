@@ -89,6 +89,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       from: fromAt,
       to: toAt,
       hasChunks,
+      isAvailable: replayStorage ? (key) => replayStorage.headChunk(key) : undefined,
       now: now(),
     });
 

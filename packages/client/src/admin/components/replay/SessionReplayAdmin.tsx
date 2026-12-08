@@ -246,6 +246,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [hasChunks, setHasChunks] = useState(false);
+  /** Unavailable recordings (rows whose blobs are gone) are hidden by default; this reveals them with a badge. */
+  const [showUnavailable, setShowUnavailable] = useState(false);
   const [expandedVisitor, setExpandedVisitor] = useState<string | null>(null);
   const [retentionDaysDraft, setRetentionDaysDraft] = useState("");
   const [retentionBytesDraft, setRetentionBytesDraft] = useState("");
@@ -452,7 +454,16 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     },
   ];
 
-  const expanded = visitors.find((visitor) => visitor.visitorKey === expandedVisitor) ?? null;
+  // Rows whose blobs are gone cannot play; hide them by default so the console never offers a dead recording.
+  const visibleVisitors = showUnavailable
+    ? visitors
+    : visitors
+        .map((visitor) => ({
+          ...visitor,
+          sessions: visitor.sessions.filter((session) => session.available),
+        }))
+        .filter((visitor) => visitor.sessions.length > 0);
+  const expanded = visibleVisitors.find((visitor) => visitor.visitorKey === expandedVisitor) ?? null;
 
   if (canViewReplay === null) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
@@ -532,6 +543,14 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
               />
               {hasChunksLabel}
             </label>
+            <label className="flex items-center gap-2 pb-2 text-xs">
+              <input
+                type="checkbox"
+                checked={showUnavailable}
+                onChange={(event) => setShowUnavailable(event.target.checked)}
+              />
+              Show unavailable recordings
+            </label>
             <Button type="submit" size="sm" disabled={loading}>
               {searchLabel}
             </Button>
@@ -557,7 +576,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
 
           {loading ? (
             <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-          ) : visitors.length === 0 ? (
+          ) : visibleVisitors.length === 0 ? (
             <div className="space-y-1 rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground">
               <p className="font-medium">{labels.empty}</p>
               <p className="text-xs">
@@ -570,7 +589,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
             <div className="max-h-[28rem] overflow-y-auto">
               <DataTable
                 columns={columns}
-                rows={visitors}
+                rows={visibleVisitors}
                 rowKey={(row) => row.visitorKey}
                 emptyMessage={labels.empty}
               />

@@ -42,6 +42,11 @@ export interface ListReplaySessionsOptions {
   to?: Date | null;
   /** Keep only sessions with at least one stored blob key — the difference between "listed" and "playable". */
   hasChunks?: boolean;
+  /**
+   * Ask the blob store whether the first chunk still exists. `missing` marks the session unavailable (the console
+   * hides it by default); `unavailable` (store down) and `found` leave it listed, because an outage is not data loss.
+   */
+  isAvailable?: (storageKey: string) => Promise<"present" | "missing" | "unavailable">;
   now?: Date;
 }
 
@@ -147,6 +152,7 @@ export function groupReplayChunkEvents(
         userDisplayName: null,
         identifiedMidSession: false,
         retentionExpired: cutoff === null ? false : new Date(row.lastTimestamp).getTime() < cutoff,
+        available: true,
       };
     });
 }
@@ -271,6 +277,24 @@ export async function listReplaySessions(
   let sessions = groupReplayChunkEvents(events, { retentionDays: retention.retentionDays, now });
   if (options.hasChunks) sessions = sessions.filter((session) => session.storageKeys.length > 0);
   if (sessions.length === 0) return { visitors: [], retention };
+
+  // Availability is a property of the store, not of the row: a session whose first chunk is gone cannot play. One
+  // HEAD per session (bounded by the page), and an unavailable store leaves the session listed rather than hiding it.
+  if (options.isAvailable) {
+    const probe = options.isAvailable;
+    sessions = await Promise.all(
+      sessions.map(async (session) => {
+        const key = session.storageKeys[0];
+        if (!key) return { ...session, available: false };
+        try {
+          const state = await probe(key);
+          return { ...session, available: state !== "missing" };
+        } catch {
+          return { ...session, available: true };
+        }
+      }),
+    );
+  }
 
   const identities = await service.loadReplaySessionIdentities(
     orgId,

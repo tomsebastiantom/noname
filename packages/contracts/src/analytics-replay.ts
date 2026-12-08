@@ -24,6 +24,11 @@ export const replaySessionSummarySchema = z
     identifiedMidSession: z.boolean(),
     /** `true` when every chunk is past the tenant's replay retention window (purge pending or already run). */
     retentionExpired: z.boolean(),
+    /**
+     * Whether the first stored chunk still exists in the blob store. `false` means the rows survived a store loss:
+     * the console hides these by default instead of offering a recording that cannot play.
+     */
+    available: z.boolean().default(true),
   })
   .superRefine((session, ctx) => {
     // The server counts a chunk even when its key is null, so a row may report fewer keys than chunks — never more.
