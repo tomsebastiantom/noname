@@ -24,6 +24,10 @@ owner/layer and a next action; close it by linking the commit that fixes it.
 
 | R-06 | A **browser-fleet outage** makes every tier-2 check `skip`, so an eval can still report `passed: true`; only `counts.unverified` downgrades it downstream. | L27 review (2026-12-08), server-side path `domains/eval/gate.ts` vs check skip semantics. | Decide: treat a wholly-skipped tier 2 as `unverified`/blocked at the gate (not just a downstream count), or require the endpoint/reachability check before the run. |
 
+**Owner decision 2026-12-08 — defer:** R-01 (dry-run orphan reporting) and R-04 (retention CronJob) are deferred:
+retention already works through the admin/CLI, and both are ops polish rather than product behaviour. Revisit when
+replay operations becomes routine.
+
 ## Known data loss (documented, unrecoverable)
 
 - Recordings stored before the `s3-data` PVC existed were deleted by `s3` pod restarts while their ClickHouse rows
