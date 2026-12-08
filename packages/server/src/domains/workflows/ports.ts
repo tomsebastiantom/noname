@@ -210,13 +210,7 @@ export interface WorkflowRunStore {
   }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
-  /**
-   * Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait).
-   *
-   * `workflow` narrows the list to one definition name. It exists for the **scoped token** delivery (A3): a
-   * credential minted for one workflow may deliver an event, and without this filter the event would resolve every
-   * other workflow's waits on the same name in the tenant — an action on runs the credential was never granted.
-   */
+  /** Runs parked on this event (optionally one correlation key and/or one workflow name — see `deliverEvent`). */
   listWaitingForEvent(
     orgId: string,
     event: string,
@@ -240,7 +234,15 @@ export interface WorkflowRunStore {
     runId: string,
     event: Omit<WorkflowRunEventRow, "id" | "createdAt" | "seq" | "runId">,
   ): Promise<void>;
-  listEvents(orgId: string, runId: string): Promise<WorkflowRunEventRow[]>;
+  /**
+   * A run's timeline, oldest first. `afterSeq` is an exclusive cursor and `limit` bounds the page, so a poll is a
+   * page read rather than a full history read; the caller asks for one row more than the page to learn `hasMore`.
+   */
+  listEvents(
+    orgId: string,
+    runId: string,
+    options?: { afterSeq?: number; limit?: number },
+  ): Promise<WorkflowRunEventRow[]>;
 }
 
 /**

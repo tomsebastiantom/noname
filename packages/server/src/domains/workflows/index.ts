@@ -10,6 +10,7 @@ import type {
   WorkflowRunStore,
 } from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
+import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
 export { canonicalJson, fingerprintOf } from "./canonical";
@@ -76,10 +77,8 @@ export type { StartRunInput, WorkflowOperation, WorkflowRunView, WorkflowService
 export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
 export { createWorkflowPostgresStore, recordedPermissions } from "./store";
 export {
-  defaultWorkflowTokenScopes,
   isWorkflowToken,
   signWorkflowToken,
-  verifyWorkflowToken,
   WORKFLOW_TOKEN_AUDIENCE,
   WORKFLOW_TOKEN_DEFAULT_TTL_MS,
   WORKFLOW_TOKEN_MAX_TTL_MS,
@@ -87,6 +86,13 @@ export {
   WORKFLOW_TOKEN_PREFIX,
   type WorkflowTokenClaims,
 } from "./token";
+export {
+  createEvidenceWorkflowTokenAudit,
+  recordWorkflowTokenAudit,
+  type WorkflowTokenAudit,
+  type WorkflowTokenAuditEvent,
+  type WorkflowTokenAuditWriter,
+} from "./token-audit";
 export {
   createWorkflowTokenService,
   type WorkflowTokenAuthorization,
@@ -97,9 +103,9 @@ export {
   createDocumentWorkflowTokenStore,
   createMemoryWorkflowTokenStore,
   WORKFLOW_TOKEN_DOCUMENT_TYPE,
+  WORKFLOW_TOKEN_LIST_LIMIT,
   type WorkflowTokenDocumentStore,
   type WorkflowTokenRecord,
-  type WorkflowTokenScope,
   type WorkflowTokenStore,
   workflowTokenRecordSchema,
 } from "./token-store";
@@ -126,6 +132,8 @@ export interface WorkflowsDomainOptions {
    * Composition: `createWorkflowTokenService({ store: createDocumentWorkflowTokenStore(documentsRowStore) })`.
    */
   tokens?: WorkflowTokenService;
+  /** Where mint/revoke is recorded (the evidence chain). Absent means the token surface is unaudited. */
+  tokenAudit?: WorkflowTokenAudit;
 }
 
 /**
@@ -157,6 +165,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     tokens: options.tokens,
     routes: createWorkflowsRoutes(service, {
       ...(options.tokens ? { tokens: options.tokens } : {}),
+      ...(options.tokenAudit ? { audit: options.tokenAudit } : {}),
     }),
     eventWorker,
   };

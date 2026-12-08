@@ -87,7 +87,16 @@ The same three calls are implemented end to end in `example.ts` (`runOrderThanks
 The client refuses a `session` operation on a token credential before the round trip, so an over-broad call is a
 type-level/wiring error rather than a production 403.
 
-Scopes inside a token: `start` (start a run, cancel one you started), `deliver` (deliver an event, resume a run),
-`read` (list/read runs and timelines). A token is bound to one workflow **name**; the server refuses a run or a
-definition of another workflow (`WORKFLOW_WORKFLOW_MISMATCH`) and a request claiming another tenant
-(`WORKFLOW_TENANT_MISMATCH`).
+Scopes inside a token, and what each one actually reaches:
+
+- `start` — start a run of its workflow, and **cancel any non-terminal run of its workflow** (not only the ones this
+  credential started: a credential that may create work must be able to stop it, and runs do not record which
+  credential started them);
+- `deliver` — deliver an event, and **resume** a parked run. Resume is the deadline path: it advances the run as if its
+  deadline had passed, so it can move a run past a `wait` and never reports a `wait`/`await` event as having arrived;
+- `read` — list its workflow's runs, read one, and poll its timeline.
+
+A token is bound to one workflow **name**; the server refuses a run or a definition of another workflow
+(`WORKFLOW_WORKFLOW_MISMATCH`) and a request claiming another tenant (`WORKFLOW_TENANT_MISMATCH`). Nothing here is a
+versioned public API yet — see the compatibility note in `docs/progress/L24.md` — so a client should pin the version it
+was generated against and regenerate with `pnpm generate:workflow-sdk` when the server moves.

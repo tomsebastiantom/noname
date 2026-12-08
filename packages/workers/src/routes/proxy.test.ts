@@ -382,3 +382,62 @@ describe("API proxy upstream retry", () => {
     errorSpy.mockRestore();
   });
 });
+
+/**
+ * A3: the external workflow API through the edge.
+ *
+ * The workflow token is **not a JWT**, so the proxy must neither parse it as one nor strip it: the origin verifies it
+ * against its own key and revocation row, and refuses a tenant the credential does not hold. The policy is
+ * `public: true, optionalAuth: false` — the shape the MCP endpoint already uses for the same reason — and this test
+ * pins the two properties that make the external call reachable at all.
+ */
+describe("workflow API proxy (A3)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
+  });
+
+  it("forwards a workflow token without parsing it, and signs the edge-resolved tenant", async () => {
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+
+    const response = await app.request(
+      "http://acme.test/api/workflows/runs",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer nnwf_abc.def",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name: "order-thanks" }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    // Not a JWT: the edge must not try to validate it as one.
+    expect(parseToken).not.toHaveBeenCalled();
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    expect(target).toBe("http://origin.test/api/workflows/runs");
+    // Forwarded verbatim: the origin is the only authority for this credential.
+    expect(headers.get("Authorization")).toBe("Bearer nnwf_abc.def");
+    // ...and the request still carries the edge-signed tenant the origin compares the token against.
+    expect(headers.get("x-org-id")).toBe("org-1");
+    expect(headers.get("x-auth-hmac")).toBeTruthy();
+  });
+
+  it("keeps the authoring routes behind the JWT gate", async () => {
+    mockOrigin();
+    const app = createApiProxyRoutes();
+    vi.mocked(parseToken).mockResolvedValue({ kind: "invalid", reason: "missing" } as never);
+
+    const response = await app.request(
+      "http://acme.test/api/workflows/definitions",
+      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+      env,
+    );
+
+    expect(response.status).toBe(401);
+  });
+});

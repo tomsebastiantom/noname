@@ -1,4 +1,4 @@
-import { SDK_LIMITS, SDK_STEP_TRAITS, type SdkWorkflowStepType } from "./generated";
+import { SDK_LIMITS, SDK_STEP_TRAITS } from "./generated";
 import type { WorkflowClient } from "./index";
 
 /**
@@ -26,36 +26,46 @@ import type { WorkflowClient } from "./index";
  */
 
 /**
- * A document that uses only vocabulary the manifest publishes, with the traits taken from it rather than restated:
- * `wait` is blocking (so it must run on the durable driver) and the two `send`-free steps need no `next`.
+ * A document that uses only vocabulary the manifest publishes, with the bounds taken from it rather than restated:
+ *
+ * - the first step is a `wait`, and the manifest says `wait` is blocking — so the run **must** use the durable driver
+ *   (an inline run refuses to park). The driver is derived from that trait instead of being typed here, so a change to
+ *   the vocabulary changes the sample;
+ * - the `await` timeout is bounded by `SDK_LIMITS.maxWaitDays`, because a document the manifest's own limits refuse is
+ *   not a usable sample.
  */
-export function buildOrderThanksDocument(customer: string) {
-  const blocking: SdkWorkflowStepType[] = (
-    Object.keys(SDK_STEP_TRAITS) as SdkWorkflowStepType[]
-  ).filter((step) => SDK_STEP_TRAITS[step].blocking);
-  if (blocking.length === 0)
-    throw new Error("the manifest lists no blocking step: this sample is stale");
-  if (SDK_LIMITS.maxSteps < 3)
-    throw new Error("the manifest's step budget cannot hold this sample");
+export function buildOrderThanksDocument(customer: string): {
+  driver: "durable" | "inline";
+  document: unknown;
+} {
+  const parksOnTheFirstStep = SDK_STEP_TRAITS.wait.blocking;
+  const timeoutDays = Math.min(5, SDK_LIMITS.maxWaitDays);
 
   return {
-    name: "order-thanks",
-    trigger: { event: "order.paid" },
-    steps: [
-      // 2 days later, ask for a review; then park on the payment webhook for up to five days.
-      { id: "pause", kind: "wait" as const, params: { days: 2 } },
-      { id: "ask", kind: "send" as const, params: { trigger: "review.request", channel: "email" } },
-      {
-        id: "paid",
-        kind: "await" as const,
-        params: {
-          event: "payment.succeeded",
-          timeout: { days: 5 },
-          correlationKey: "input.customer",
+    driver: parksOnTheFirstStep ? "durable" : "inline",
+    document: {
+      name: "order-thanks",
+      trigger: { event: "order.paid" },
+      steps: [
+        // 2 days later, ask for a review; then park on the payment webhook for up to five days.
+        { id: "pause", kind: "wait" as const, params: { days: 2 } },
+        {
+          id: "ask",
+          kind: "send" as const,
+          params: { trigger: "review.request", channel: "email" },
         },
-      },
-      { id: "done", kind: "end" as const, params: { reason: `thanks sent to ${customer}` } },
-    ],
+        {
+          id: "paid",
+          kind: "await" as const,
+          params: {
+            event: "payment.succeeded",
+            timeout: { days: timeoutDays },
+            correlationKey: "input.customer",
+          },
+        },
+        { id: "done", kind: "end" as const, params: { reason: `thanks sent to ${customer}` } },
+      ],
+    },
   };
 }
 
@@ -74,11 +84,12 @@ export async function runOrderThanksIntegration(
   client: WorkflowClient,
   audience: OrderThanksAudience = { customer: "sam@example.com" },
 ): Promise<{ runId: string; finalStatus: string; steps: string[] }> {
+  const { driver } = buildOrderThanksDocument(audience.customer);
   const started = await client.startRun({
     body: {
       name: "order-thanks",
       input: { customer: audience.customer, to: audience.customer },
-      driver: "durable",
+      driver,
     },
   });
 

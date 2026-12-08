@@ -23,7 +23,9 @@ const base = {
 
 describe("workflow token envelope", () => {
   beforeEach(() => {
+    // Both, every time: a stray value from another suite would make the fallback and precedence cases pass vacuously.
     delete process.env.WORKFLOW_TOKEN_SECRET;
+    delete process.env.AUTH_SECRET;
   });
 
   it("signs and verifies, carrying tenant, workflow, scopes and expiry", () => {
@@ -143,6 +145,27 @@ describe("workflow token envelope", () => {
     expect(() => signWorkflowToken({ ...base, orgId: "" })).toThrow(/tenant/);
     expect(() => signWorkflowToken({ ...base, workflow: "" })).toThrow(/workflow/);
     expect(() => signWorkflowToken({ ...base, scopes: [] })).toThrow(/scope/);
+  });
+
+  it("prefers WORKFLOW_TOKEN_SECRET over AUTH_SECRET, and falls back to AUTH_SECRET when it is unset", () => {
+    const now = Date.now();
+    // Fallback: with only AUTH_SECRET set, a token signed there verifies while the same env is in force...
+    process.env.AUTH_SECRET = "auth-secret";
+    const fallback = signWorkflowToken(base, now);
+    expect(verifyWorkflowToken(fallback.token, now).ok).toBe(true);
+
+    // ...and once WORKFLOW_TOKEN_SECRET exists it wins: the AUTH_SECRET-signed value no longer verifies.
+    process.env.WORKFLOW_TOKEN_SECRET = "workflow-secret";
+    const verdict = verifyWorkflowToken(fallback.token, now);
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) expect(verdict.reason).toBe("signature");
+
+    // A token signed under the preferred secret verifies under it.
+    const preferred = signWorkflowToken(base, now);
+    expect(verifyWorkflowToken(preferred.token, now).ok).toBe(true);
+
+    delete process.env.WORKFLOW_TOKEN_SECRET;
+    delete process.env.AUTH_SECRET;
   });
 
   it("does not sign with the committed development secret in production", () => {

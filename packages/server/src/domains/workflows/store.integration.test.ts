@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The parked-parent crash-recovery query against a real Postgres — the only place its jsonb/LEFT JOIN predicate and the
  * lease-reclaim rule can be proved. The domain's unit tests run on the memory store, whose mirror is a re-statement of
  * these queries; this file is what keeps the two honest.
@@ -173,5 +173,96 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
     const reclaimed = await store.getRun(ORG, run.id);
     expect(reclaimed?.status).toBe("waiting");
     expect(reclaimed?.nextStepAt).not.toBeNull();
+  });
+});
+
+/**
+ * The scoped-event query (A3), against a real Postgres.
+ *
+ * `deliverEvent(…, workflow)` is the security fix that keeps a scoped token from advancing another workflow's waits.
+ * The memory store proves the *semantics*; this file is the only place the SQL predicate and its jsonb comparison are
+ * executed, and a mirror that quietly stopped filtering would otherwise pass every unit test.
+ */
+describe.skipIf(!databaseUrl)("workflow store: scoped event delivery", () => {
+  const SCOPED_ORG = `e2e-workflows-scoped-${randomUUID()}`;
+  let db: Database;
+  let store: ReturnType<typeof createWorkflowPostgresStore>;
+
+  beforeAll(() => {
+    db = createDatabase(databaseUrl as string);
+    store = createWorkflowPostgresStore(db);
+  });
+
+  afterAll(async () => {
+    await db.execute(
+      `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${SCOPED_ORG}')`,
+    );
+    await db.execute(`delete from workflow_runs where org_id = '${SCOPED_ORG}'`);
+  });
+
+  /** A run parked on `payment.succeeded` (no correlation key), as the service leaves it. */
+  async function awaitingRun(name: string): Promise<WorkflowRunRow> {
+    const created = await store.createRun({
+      orgId: SCOPED_ORG,
+      definitionId: randomUUID(),
+      name,
+      version: 1,
+      driver: "durable",
+      currentStep: "paid",
+      input: {},
+    });
+    const waiting: WorkflowRunRow = {
+      ...created,
+      status: "waiting",
+      currentStep: "paid",
+      nextStepAt: new Date("2026-12-12T12:00:00.000Z"),
+      awaitedEvent: {
+        event: "payment.succeeded",
+        timeoutAt: "2026-12-12T12:00:00.000Z",
+        stepId: "paid",
+        onTimeout: null,
+        correlationKey: null,
+      },
+    };
+    await store.saveRun(waiting);
+    return waiting;
+  }
+
+  it("returns only the named workflow's waiting runs, and all of them when no scope is given", async () => {
+    const mine = await awaitingRun("order-thanks");
+    const other = await awaitingRun("welcome-series");
+
+    const all = await store.listWaitingForEvent(SCOPED_ORG, "payment.succeeded", null, 50);
+    expect(all.map((run) => run.id).sort()).toEqual([mine.id, other.id].sort());
+
+    const scoped = await store.listWaitingForEvent(
+      SCOPED_ORG,
+      "payment.succeeded",
+      null,
+      50,
+      "order-thanks",
+    );
+    expect(scoped.map((run) => run.id)).toEqual([mine.id]);
+
+    const absent = await store.listWaitingForEvent(
+      SCOPED_ORG,
+      "payment.succeeded",
+      null,
+      50,
+      "no-such-flow",
+    );
+    expect(absent).toEqual([]);
+  });
+
+  it("does not cross the tenant boundary even with a matching workflow name", async () => {
+    await awaitingRun("order-thanks");
+    const otherTenant = await store.listWaitingForEvent(
+      `${SCOPED_ORG}-other`,
+      "payment.succeeded",
+      null,
+      50,
+      "order-thanks",
+    );
+    expect(otherTenant).toEqual([]);
   });
 });

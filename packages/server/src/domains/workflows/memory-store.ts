@@ -365,10 +365,14 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       });
     },
 
-    async listEvents(orgId, runId) {
+    async listEvents(orgId, runId, options = {}) {
       const exists = runs.some((entry) => entry.orgId === orgId && entry.id === runId);
       if (!exists) return [];
-      return events.filter((entry) => entry.runId === runId).sort((a, b) => a.seq - b.seq);
+      const afterSeq = options.afterSeq ?? 0;
+      const matching = events
+        .filter((entry) => entry.runId === runId && entry.seq > afterSeq)
+        .sort((a, b) => a.seq - b.seq);
+      return options.limit === undefined ? matching : matching.slice(0, options.limit);
     },
   };
 }

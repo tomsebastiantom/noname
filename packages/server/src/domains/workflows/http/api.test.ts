@@ -1,3 +1,4 @@
+import { workflowRouteTable } from "@noname/contracts/workflows";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowService } from "../service";
@@ -10,6 +11,16 @@ import {
   summaryRow,
 } from "../testing/rows";
 import { createWorkflowsRoutes } from "./api";
+import {
+  projectBacklog,
+  projectDefinition,
+  projectDefinitions,
+  projectEvent,
+  projectRun,
+  projectRunList,
+  projectRunSummary,
+  projectRunView,
+} from "./projection";
 
 const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
   requireAuthMock: vi.fn(),
@@ -222,7 +233,8 @@ describe("workflow definitions and runs (P1)", () => {
 
     const view = await app(service).request("/api/workflows/runs/run-1");
     expect(view.status).toBe(200);
-    expect(service.getRun).toHaveBeenCalledWith("org-1", "run-1");
+    // The run read asks the store for the default page (the timeline route is the one that pages).
+    expect(service.getRun).toHaveBeenCalledWith("org-1", "run-1", {});
   });
 
   it("records the actor's vertical permissions on the run (C2)", async () => {
@@ -335,13 +347,19 @@ describe("workflow definitions and runs (P1)", () => {
       waiting: 3,
       due: 1,
       oldestWaitingAt: new Date("2026-11-26T12:00:00.000Z"),
+      // A4: a run parked on a sub-workflow has no deadline, so it is only visible through this counter.
+      parkedOnChild: 1,
     });
 
     const response = await app(service).request("/api/workflows/backlog");
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { data: { waiting: number; due: number } };
+    const body = (await response.json()) as {
+      data: { waiting: number; due: number; parkedOnChild: number };
+    };
     expect(body.data.waiting).toBe(3);
     expect(body.data.due).toBe(1);
+    // Regression guard: the field L23 added must survive the contract parse, not be stripped by it.
+    expect(body.data.parkedOnChild).toBe(1);
   });
 
   it("maps a refusal to its status, keeps the issues and names a code", async () => {
@@ -365,31 +383,50 @@ describe("workflow definitions and runs (P1)", () => {
   });
 
   it("serves the timeline incrementally with afterSeq", async () => {
-    (service.getRun as ReturnType<typeof vi.fn>).mockResolvedValue(
-      runView({
-        events: [
+    (service.getRun as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_orgId: string, _runId: string, page?: { afterSeq?: number; limit?: number }) => {
+        const all = [
           eventRow({ id: "evt-1", seq: 1 }),
           eventRow({ id: "evt-2", seq: 2, type: "resumed", stepId: "ask" }),
           eventRow({ id: "evt-3", seq: 3, type: "finished", stepId: null }),
-        ],
-      }),
+        ];
+        const after = page?.afterSeq ?? 0;
+        const limit = page?.limit ?? 200;
+        const matching = all.filter((event) => event.seq > after);
+        return runView({
+          events: matching.slice(0, limit),
+          hasMoreEvents: matching.length > limit,
+        });
+      },
     );
 
     const all = await app(service).request("/api/workflows/runs/run-1/events");
     expect(all.status).toBe(200);
     const allBody = (await all.json()) as {
-      data: { runId: string; events: { seq: number }[] };
+      data: { runId: string; events: { seq: number }[]; hasMore: boolean };
     };
     expect(allBody.data.runId).toBe("run-1");
     expect(allBody.data.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+    expect(allBody.data.hasMore).toBe(false);
 
     const page = await app(service).request("/api/workflows/runs/run-1/events?afterSeq=1");
     const pageBody = (await page.json()) as { data: { events: { seq: number }[] } };
     expect(pageBody.data.events.map((event) => event.seq)).toEqual([2, 3]);
+    // The cursor reached the service (the query applies it), not a full read filtered in memory.
+    expect(service.getRun).toHaveBeenCalledWith("org-1", "run-1", { afterSeq: 1, limit: 200 });
+
+    // A page that is not the whole story says so, so a poller asks again instead of trusting a truncated page.
+    const truncated = await app(service).request("/api/workflows/runs/run-1/events?limit=1");
+    const truncatedBody = (await truncated.json()) as {
+      data: { events: { seq: number }[]; hasMore: boolean };
+    };
+    expect(truncatedBody.data.events.map((event) => event.seq)).toEqual([1]);
+    expect(truncatedBody.data.hasMore).toBe(true);
 
     const beyond = await app(service).request("/api/workflows/runs/run-1/events?afterSeq=99");
-    const beyondBody = (await beyond.json()) as { data: { events: unknown[] } };
+    const beyondBody = (await beyond.json()) as { data: { events: unknown[]; hasMore: boolean } };
     expect(beyondBody.data.events).toEqual([]);
+    expect(beyondBody.data.hasMore).toBe(false);
   });
 });
 
@@ -472,5 +509,97 @@ describe("the contract refuses a leaked internal even if a projection regresses"
     expect(
       parsed.success ? [] : parsed.error.issues.map((issue) => issue.message).join(" "),
     ).toContain(RESERVED_FACTS.cursor);
+  });
+});
+
+/**
+ * Every projected key must exist in the contract — the guard that would have caught P1-1.
+ *
+ * A projection is a whitelist written by hand; the contract is the schema the route parses with, and a mismatch in
+ * either direction has now bitten once: `parkedOnChild` (added by A4) was projected by the service and then silently
+ * stripped by the contract, because the schema had not been told about it. This test walks each projection against its
+ * route's schema, so a field that the server computes and the contract forgets fails here instead of disappearing from
+ * a response.
+ */
+function schemaObjectKeys(schema: unknown): Set<string> | null {
+  const def = (schema as { _zod?: { def?: { type?: string; shape?: Record<string, unknown> } } })
+    ._zod?.def;
+  if (!def) return null;
+  if (def.type === "object" && def.shape) return new Set(Object.keys(def.shape));
+  if (def.type === "array") {
+    const element = (schema as { _zod?: { def?: { element?: unknown } } })._zod?.def?.element;
+    return schemaObjectKeys(element);
+  }
+  const inner = (schema as { _zod?: { def?: { innerType?: unknown } } })._zod?.def?.innerType;
+  return inner ? schemaObjectKeys(inner) : null;
+}
+
+function assertProjectionFits(operation: keyof typeof workflowRouteTable, payload: unknown): void {
+  const keys = schemaObjectKeys(workflowRouteTable[operation].response);
+  if (!keys) return;
+  for (const key of Object.keys(payload as Record<string, unknown>)) {
+    expect(
+      keys.has(key),
+      `workflows.${operation}: "${key}" is projected but absent from the contract`,
+    ).toBe(true);
+  }
+}
+
+describe("every projected field is in the contract (the P1-1 guard)", () => {
+  it("checks each response projection against its route schema", () => {
+    const view = runView({ run: { facts: { ask: { skipped: false } } } });
+    assertProjectionFits(
+      "backlog",
+      projectBacklog({
+        waiting: 1,
+        due: 1,
+        oldestWaitingAt: new Date("2026-11-26T12:00:00.000Z"),
+        parkedOnChild: 2,
+      }),
+    );
+    assertProjectionFits("definitions", projectDefinitions([definitionRow()]));
+    assertProjectionFits("createDefinition", projectDefinition(definitionRow()));
+    assertProjectionFits("publishDefinition", projectDefinition(definitionRow()));
+    assertProjectionFits("runs", projectRunList({ runs: [summaryRow()], total: 1 }));
+    assertProjectionFits("run", projectRunView(view));
+    assertProjectionFits("startRun", projectRunView(view));
+    assertProjectionFits("resumeRun", projectRunView(view));
+    assertProjectionFits("cancelRun", projectRunView(view));
+    assertProjectionFits("runEvents", {
+      runId: "run-1",
+      events: view.events.map(projectEvent),
+      hasMore: false,
+    });
+    assertProjectionFits("deliverEvent", { accepted: true });
+    assertProjectionFits("mintToken", {
+      id: "tok-1",
+      orgId: "org-1",
+      workflow: "order-thanks",
+      scopes: ["start"],
+      token: "nnwf_x.y",
+      createdAt: "2026-12-05T10:00:00.000Z",
+      expiresAt: "2026-12-12T10:00:00.000Z",
+    });
+    assertProjectionFits("revokeToken", {
+      id: "tok-1",
+      orgId: "org-1",
+      workflow: "order-thanks",
+      scopes: ["start"],
+      createdBy: "admin-1",
+      createdAt: "2026-12-05T10:00:00.000Z",
+      expiresAt: "2026-12-12T10:00:00.000Z",
+      revokedAt: "2026-12-06T10:00:00.000Z",
+    });
+    assertProjectionFits("tokens", { tokens: [] });
+    // A canary: the helper is not vacuous — a key the schema does not describe is caught here.
+    expect(() => assertProjectionFits("backlog", { waiting: 1, parkedOnChildToo: 2 })).toThrow();
+  });
+
+  it("keeps the summary projection a subset of the full run projection", () => {
+    const summary = projectRunSummary(summaryRow());
+    const full = projectRun(runRow());
+    for (const key of Object.keys(summary)) {
+      expect(Object.keys(full), `summary field "${key}" is not a run field`).toContain(key);
+    }
   });
 });

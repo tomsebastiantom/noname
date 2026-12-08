@@ -35,16 +35,39 @@ export * from "./generated";
  *   operations the table marks `auth: "session"`.
  */
 
-/** A refusal from the API, with the discriminator a caller branches on (CON-04). */
+/**
+ * A refusal from the API, with the discriminator a caller branches on (CON-04).
+ *
+ * `issues` is carried when the refusal has them (a workflow document that failed the publish gate, a coded 422) —
+ * the server sends the issue list beside the envelope, and a client that discarded it would force the caller to
+ * re-derive the same detail. Typed `unknown[]` because the envelope does not describe a domain's issue shape; the
+ * workflow one is `WorkflowValidationIssueDto[]` from `../workflows`.
+ */
 export class WorkflowApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
     /** The envelope's `code` — including `WORKFLOW_TOKEN_*` for credential refusals. */
     readonly code: string,
+    readonly issues?: unknown[],
   ) {
     super(message);
     this.name = "WorkflowApiError";
+  }
+}
+
+/**
+ * A **programming** error in the client, not a refusal from the API: no transport was supplied, or a path parameter
+ * was missing. It is a separate type so a caller's `catch (e) { if (e instanceof WorkflowApiError) … }` retry logic
+ * does not mistake its own bug for a server refusal it should retry.
+ */
+export class WorkflowSdkUsageError extends Error {
+  constructor(
+    message: string,
+    readonly code: "CLIENT_WITHOUT_FETCH" | "MISSING_PATH_PARAM",
+  ) {
+    super(message);
+    this.name = "WorkflowSdkUsageError";
   }
 }
 
@@ -106,7 +129,12 @@ export type WorkflowClient = {
 function resolvePath(template: string, params: Record<string, string>): string {
   return template.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_match, name: string) => {
     const value = params[name];
-    if (value === undefined) throw new Error(`missing path parameter "${name}" for ${template}`);
+    if (value === undefined) {
+      throw new WorkflowSdkUsageError(
+        `missing path parameter "${name}" for ${template}`,
+        "MISSING_PATH_PARAM",
+      );
+    }
     return encodeURIComponent(value);
   });
 }
@@ -138,8 +166,9 @@ export function createWorkflowClient(options: WorkflowClientOptions): WorkflowCl
   const base = options.baseUrl.replace(/\/+$/, "");
   const doFetch = options.fetch ?? (globalThis as { fetch?: WorkflowSdkFetch }).fetch;
   if (!doFetch) {
-    throw new Error(
+    throw new WorkflowSdkUsageError(
       "createWorkflowClient needs a fetch: this runtime has no global fetch, so pass `fetch` in the options",
+      "CLIENT_WITHOUT_FETCH",
     );
   }
   // Narrowed once: the closure below must not re-check a global on every call.
@@ -185,14 +214,21 @@ export function createWorkflowClient(options: WorkflowClientOptions): WorkflowCl
     );
 
     const text = await response.text();
-    const parsedBody: unknown = text ? safeJson(text) : null;
+    // A body that will not parse is a protocol failure the client reports, not a value it swallows: the previous
+    // `catch { return null }` made a truncated or proxied response look like an empty one (`EMPTY_BODY`), spending the
+    // caller's retry budget on the wrong diagnosis. `silent-catch.test.ts` scans this package for exactly that.
+    const parsedBody: unknown = text ? parseJsonBody(text) : null;
 
     if (!response.ok) {
       const error = apiErrorSchema.safeParse(parsedBody);
+      // The issue list sits beside the envelope (a publish-gate refusal), so it is read from the raw body rather
+      // than from `apiErrorSchema`, which does not describe a domain's issues.
+      const issues = issuesOf(parsedBody);
       throw new WorkflowApiError(
         error.success ? error.data.error : `Workflow API responded ${response.status}`,
         response.status,
         error.success ? error.data.code : "UNKNOWN",
+        issues,
       );
     }
 
@@ -239,12 +275,30 @@ export function createWorkflowClient(options: WorkflowClientOptions): WorkflowCl
   } as unknown as WorkflowClient;
 }
 
-function safeJson(text: string): unknown {
+/**
+ * Parse a JSON body, reporting the failure as a typed protocol error.
+ *
+ * The `catch` rethrows a `WorkflowApiError` — a body that does not parse is a real failure with a code, so there is
+ * nothing to swallow and nothing for the caller to guess. (The previous version returned `null`, which turned a
+ * broken response into `EMPTY_BODY` and made the client's diagnosis wrong.)
+ */
+function parseJsonBody(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
-  } catch {
-    return null;
+  } catch (cause) {
+    throw new WorkflowApiError(
+      `Workflow API returned a body that is not JSON: ${cause instanceof Error ? cause.message : String(cause)}`,
+      0,
+      "BAD_ENVELOPE",
+    );
   }
+}
+
+/** The domain detail a refusal may carry beside the envelope (`{ error, code, issues }`). */
+function issuesOf(body: unknown): unknown[] | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const issues = (body as { issues?: unknown }).issues;
+  return Array.isArray(issues) ? issues : undefined;
 }
 
 /**

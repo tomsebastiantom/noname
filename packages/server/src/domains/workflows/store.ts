@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isPermissionKey, type PermissionName } from "@noname/auth";
-import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
 import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
@@ -431,18 +431,26 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       });
     },
 
-    async listEvents(orgId, runId) {
+    async listEvents(orgId, runId, options = {}) {
       const [run] = await db
         .select({ id: workflowRuns.id })
         .from(workflowRuns)
         .where(and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.id, runId)))
         .limit(1);
       if (!run) return [];
-      const rows = await db
+      const afterSeq = options.afterSeq ?? 0;
+      const query = db
         .select()
         .from(workflowRunEvents)
-        .where(eq(workflowRunEvents.runId, runId))
+        .where(
+          and(
+            eq(workflowRunEvents.runId, runId),
+            // The cursor is exclusive and in SQL, so an incremental poll reads only the new page.
+            gt(workflowRunEvents.seq, afterSeq),
+          ),
+        )
         .orderBy(asc(workflowRunEvents.seq));
+      const rows = options.limit === undefined ? await query : await query.limit(options.limit);
       return rows.map(toEvent);
     },
   };

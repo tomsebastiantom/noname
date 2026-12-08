@@ -1,4 +1,4 @@
-import { WORKFLOW_TOKEN_SCOPES, type WorkflowTokenScope } from "@noname/contracts/workflows";
+import { WORKFLOW_TOKEN_SCOPES } from "@noname/contracts/workflows";
 import { z } from "zod";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
 import type { DocumentRowStore } from "../../kernel/documents/ports/document-row-store";
@@ -29,6 +29,15 @@ import type { DocumentRowStore } from "../../kernel/documents/ports/document-row
  */
 
 export const WORKFLOW_TOKEN_DOCUMENT_TYPE = "workflow_token";
+
+/**
+ * How many rows the management list returns — a stated bound, not a silent truncation.
+ *
+ * A tenant has a handful of credentials per workflow, so the list is not a paging API; the cap exists so an
+ * accidental bulk mint cannot make a management read unbounded. Growing past it is the signal to add `offset` (the
+ * contract DTO and this constant are the two places that would change).
+ */
+export const WORKFLOW_TOKEN_LIST_LIMIT = 200;
 /** One segment, like review shares: tokens are not content and have no `default`/alternate variants. */
 const WORKFLOW_TOKEN_SEGMENT = "default";
 
@@ -103,7 +112,7 @@ export function createDocumentWorkflowTokenStore(
     async list(orgId) {
       const rows = await storage.listDocuments(orgId, {
         type: WORKFLOW_TOKEN_DOCUMENT_TYPE,
-        limit: 200,
+        limit: WORKFLOW_TOKEN_LIST_LIMIT,
       });
       return rows
         .map((row) => {
@@ -167,6 +176,3 @@ export function createMemoryWorkflowTokenStore(): WorkflowTokenStore {
     },
   };
 }
-
-/** Re-exported for the service's scope check, so a caller does not import the contracts package separately. */
-export type { WorkflowTokenScope };

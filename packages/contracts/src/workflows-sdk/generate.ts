@@ -79,7 +79,7 @@ export function buildWorkflowSdkSource(input: WorkflowSdkGenerationInput): strin
   const modifiers = manifest.modifiers;
   const limits = Object.entries(manifest.limits);
   const operations = Object.entries(table) as Array<
-    [string, { method: string; path: string; auth: "session" | "either" }]
+    [string, { method: string; path: string; auth: "session" | "either"; tokenScope?: string }]
   >;
 
   const stepTypes = steps.map((step) => step.type);
@@ -148,6 +148,7 @@ export function buildWorkflowSdkSource(input: WorkflowSdkGenerationInput): strin
     lines.push(`    path: ${quote(route.path)},`);
     lines.push(`    params: ${tuple(params)},`);
     lines.push(`    auth: ${quote(route.auth)},`);
+    if (route.tokenScope) lines.push(`    tokenScope: ${quote(route.tokenScope)},`);
     lines.push("  },");
   }
   lines.push("} as const;");

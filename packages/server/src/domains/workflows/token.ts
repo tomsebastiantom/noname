@@ -4,7 +4,7 @@ import {
   WORKFLOW_TOKEN_SCOPES,
   type WorkflowTokenScope,
 } from "@noname/contracts/workflows";
-import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 
 /**
@@ -59,8 +59,9 @@ export const WORKFLOW_TOKEN_AUDIENCE = "workflows";
  * The number is a rotation window, not a convenience: a credential with no human behind it cannot notice it was
  * revoked until it is refused, so the useful lifetime is the time an operator is willing to spend rotating it.
  * GitHub Actions' installation tokens take the opposite extreme (one hour) because they are minted per job; this
- * token is minted per integration, so one hour would mean a mint per poll. Thirty days outlives the run retention
- * the runs it starts are kept for, which would leave a working credential for runs nobody can read.
+ * token is minted per integration, so one hour would mean a mint per poll. The maximum (30 days) is deliberately
+ * shorter than the default run-retention window (90 days): a credential must not outlive the runs it can start, or
+ * it would keep opening runs whose history has already been purged.
  */
 export const WORKFLOW_TOKEN_DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -155,9 +156,10 @@ export function signWorkflowToken(
   },
   now = Date.now(),
 ): { token: string; claims: WorkflowTokenClaims } {
-  if (!input.orgId) throw new Error("a workflow token needs a tenant");
-  if (!input.workflow) throw new Error("a workflow token needs a workflow");
-  if (input.scopes.length === 0) throw new Error("a workflow token needs at least one scope");
+  if (!input.orgId) throw new ValidationError("workflow token", "a credential needs a tenant");
+  if (!input.workflow) throw new ValidationError("workflow token", "a credential needs a workflow");
+  if (input.scopes.length === 0)
+    throw new ValidationError("workflow token", "a credential needs at least one scope");
   const envelope: WorkflowTokenEnvelope = {
     v: 1,
     aud: WORKFLOW_TOKEN_AUDIENCE,

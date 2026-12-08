@@ -97,6 +97,56 @@ describe("workflow token service", () => {
     expect(otherTenant).toEqual([]);
   });
 
+  it("lets the row narrow a credential but never widen it", async () => {
+    let now = NOW;
+    const store = createMemoryWorkflowTokenStore();
+    const tokens = createWorkflowTokenService({ store, now: () => now });
+    const mintedToken = await minted(tokens, { scopes: ["start", "read"] });
+    const row = await store.find("org-1", mintedToken.record.id);
+    expect(row).not.toBeNull();
+
+    // Narrowing: an operator reduces what a live credential may do without re-issuing it.
+    await store.create({ ...row!, id: mintedToken.record.id, scopes: ["read"] });
+    const narrowed = await tokens.authorize(mintedToken.token, { scope: "start" });
+    expect(narrowed.ok).toBe(false);
+    if (!narrowed.ok) expect(narrowed.code).toBe("WORKFLOW_SCOPE_DENIED");
+    // The verb the row still holds keeps working.
+    expect((await tokens.authorize(mintedToken.token, { scope: "read" })).ok).toBe(true);
+
+    // Widening: a row that claims a scope the signed envelope does not hold is an edited row under a valid
+    // credential, so it is refused outright rather than trusted.
+    await store.create({
+      ...row!,
+      id: mintedToken.record.id,
+      scopes: ["start", "read", "deliver"],
+    });
+    const widened = await tokens.authorize(mintedToken.token, { scope: "read" });
+    expect(widened.ok).toBe(false);
+    if (!widened.ok) expect(widened.code).toBe("WORKFLOW_TOKEN_INVALID");
+    now = NOW;
+  });
+
+  it("answers 503, not 500, when the store cannot be read", async () => {
+    const failing = {
+      ...createMemoryWorkflowTokenStore(),
+      find: async () => {
+        throw new Error("connection refused");
+      },
+    };
+    const tokens = createWorkflowTokenService({ store: failing, now: () => NOW });
+    const healthy = createWorkflowTokenService({
+      store: createMemoryWorkflowTokenStore(),
+      now: () => NOW,
+    });
+    const { token } = await minted(healthy);
+    const verdict = await tokens.authorize(token, { scope: "start" });
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) {
+      expect(verdict.code).toBe("WORKFLOW_TOKEN_STORE_UNAVAILABLE");
+      expect(verdict.status).toBe(503);
+    }
+  });
+
   it("refuses a verb the credential does not hold", async () => {
     const { tokens } = service();
     const mintedToken = await minted(tokens, { scopes: ["read"] });
@@ -125,16 +175,19 @@ describe("workflow token service", () => {
     }
   });
 
-  it("refuses a credential for another workflow — the run's name is the check", async () => {
+  it("carries exactly one workflow, which the route compares against the run it names", async () => {
+    // The service proves the claim is single-valued and authentic; the *refusal* for another workflow is the route's
+    // check (a run's `name`, a start body's `name`) and is covered in `http/api-token.test.ts` — said here so this
+    // test is not read as proving a refusal it cannot see.
     const { tokens } = service();
     const mintedToken = await minted(tokens, { workflow: "order-thanks" });
     const verdict = await tokens.authorize(mintedToken.token, { scope: "start" });
     expect(verdict.ok).toBe(true);
-    if (verdict.ok) {
-      // The route compares this against the run/definition it names; the credential can never name a second one.
-      expect(verdict.claims.workflow).toBe("order-thanks");
-      expect(verdict.claims.workflow).not.toBe("welcome-series");
-    }
+    if (verdict.ok) expect(verdict.claims.workflow).toBe("order-thanks");
+    const other = await minted(tokens, { workflow: "welcome-series" });
+    const otherVerdict = await tokens.authorize(other.token, { scope: "start" });
+    expect(otherVerdict.ok).toBe(true);
+    if (otherVerdict.ok) expect(otherVerdict.claims.workflow).toBe("welcome-series");
   });
 
   it("refuses an expired credential from the envelope and from a shortened row", async () => {

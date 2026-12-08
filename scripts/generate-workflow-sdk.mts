@@ -27,16 +27,26 @@ const source = buildWorkflowSdkSource({
 });
 
 if (process.argv.includes("--check")) {
-  const current = fs.existsSync(TARGET) ? fs.readFileSync(TARGET, "utf8") : "";
-  const normalize = (text: string) => text.replace(/\r\n/g, "\n").replace(/\s+/g, " ").trim();
-  if (normalize(current) !== normalize(source)) {
+  // **Byte-exact.** The generator emits the formatter's own output and is deterministic, so "regenerate" is the whole
+  // check: a whitespace difference means the file was reformatted or hand-edited, and that is exactly the drift this
+  // gate exists for. Normalisation is used only to describe the difference in the message, never to accept it.
+  const current = (fs.existsSync(TARGET) ? fs.readFileSync(TARGET, "utf8") : "").replace(
+    /\r\n/g,
+    "\n",
+  );
+  const expected = source.replace(/\r\n/g, "\n");
+  if (current !== expected) {
+    const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+    const why =
+      normalize(current) === normalize(expected)
+        ? "the content matches but the bytes do not (whitespace/formatting differs: regenerate and commit)"
+        : "the content differs: the route table or the capability manifest changed without the generated client";
     console.error(
-      `${TARGET} is stale: run \`pnpm generate:workflow-sdk\` and commit the result. The route table or the ` +
-        "capability manifest changed without the generated client.",
+      `${TARGET} is stale — run \`pnpm generate:workflow-sdk\` and commit the result. Cause: ${why}.`,
     );
     process.exitCode = 1;
   } else {
-    console.log(`${TARGET} is up to date`);
+    console.log(`${TARGET} is up to date (byte-exact)`);
   }
 } else {
   fs.mkdirSync(path.dirname(TARGET), { recursive: true });

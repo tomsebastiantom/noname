@@ -115,6 +115,27 @@ export function projectRunSummary(row: WorkflowRunSummary) {
   };
 }
 
+/**
+ * The backlog projection.
+ *
+ * `parkedOnChild` is **required**, not optional: it is the only counter that distinguishes "nothing is due" from
+ * "a parent is parked on a child that is not moving", and the contract now names it, so a route that drops it is a
+ * contract violation rather than a quietly thinner payload (this was a regression on A4's merged surface).
+ */
+export function projectBacklog(backlog: {
+  waiting: number;
+  due: number;
+  oldestWaitingAt: Date | null;
+  parkedOnChild: number;
+}) {
+  return {
+    waiting: backlog.waiting,
+    due: backlog.due,
+    oldestWaitingAt: backlog.oldestWaitingAt,
+    parkedOnChild: backlog.parkedOnChild,
+  };
+}
+
 export function projectRunList(result: { runs: readonly WorkflowRunSummary[]; total: number }) {
   return { runs: result.runs.map(projectRunSummary), total: result.total };
 }

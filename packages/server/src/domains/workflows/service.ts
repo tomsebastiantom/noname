@@ -36,6 +36,13 @@ export type WorkflowOperation<T> =
 export interface WorkflowRunView {
   run: WorkflowRunRow;
   events: WorkflowRunEventRow[];
+  /**
+   * Whether the run's timeline continues past `events`.
+   *
+   * Only the timeline route pages (`GET /runs/:id/events`, `afterSeq`/`limit`); the run read answers the page the
+   * caller asked for, so a run view over a long history says whether it is complete rather than implying it is.
+   */
+  hasMoreEvents: boolean;
 }
 
 export interface StartRunInput {
@@ -71,7 +78,15 @@ export interface WorkflowService {
      */
     actorPermissions: readonly PermissionName[],
   ): Promise<WorkflowOperation<WorkflowRunView>>;
-  getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
+  /**
+   * One run and a page of its timeline. `afterSeq`/`limit` page the events (the timeline route's poll); the run
+   * itself is always the same read. `hasMoreEvents` says whether the timeline continues past the page.
+   */
+  getRun(
+    orgId: string,
+    runId: string,
+    options?: { afterSeq?: number; limit?: number },
+  ): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
   resumeDue(limit?: number, concurrency?: number): Promise<{ resumed: number; failed: number }>;
   /**
@@ -204,12 +219,25 @@ export function decideChildRun(
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
 
-  async function runView(orgId: string, run: WorkflowRunRow): Promise<WorkflowRunView> {
+  async function runView(
+    orgId: string,
+    run: WorkflowRunRow,
+    options: { afterSeq?: number; limit?: number } = {},
+  ): Promise<WorkflowRunView> {
+    // One row past the page is what makes `hasMore` a fact rather than a guess (the run-list trick).
+    const limit = options.limit;
+    const rows = await deps.store.listEvents(
+      orgId,
+      run.id,
+      limit === undefined ? options : { ...options, limit: limit + 1 },
+    );
+    const events = limit === undefined ? rows : rows.slice(0, limit);
     return {
       // The cursor and any future runner bookkeeping is not part of what the run *recorded*; `GET /runs/:id` shows facts,
       // not the engine's state. The timeline already explains a park (`parked.foreach`, `parked.subWorkflow`).
       run: { ...run, facts: publicRunFacts(run.facts) },
-      events: await deps.store.listEvents(orgId, run.id),
+      events,
+      hasMoreEvents: limit !== undefined && rows.length > limit,
     };
   }
 
@@ -512,10 +540,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { ok: true, value: await advanceAndView(orgId, run) };
     },
 
-    getRun(orgId, runId) {
+    getRun(orgId, runId, options = {}) {
       return (async () => {
         const run = await deps.store.getRun(orgId, runId);
-        return run ? runView(orgId, run) : null;
+        return run ? runView(orgId, run, options) : null;
       })();
     },
 

@@ -117,7 +117,9 @@ describe("calls the routes the table names", () => {
   });
 
   it("encodes path parameters and serialises query filters", async () => {
-    const { fetch, calls } = transport({ body: { data: { runId: "run/1", events: [] } } });
+    const { fetch, calls } = transport({
+      body: { data: { runId: "run/1", events: [], hasMore: false } },
+    });
     const api = client({ fetch });
 
     await api.runEvents({ params: { id: "run/1" }, query: { afterSeq: 2 } });
@@ -210,6 +212,7 @@ describe("the usage sample compiles and runs", () => {
       {
         data: {
           runId: "run-1",
+          hasMore: false,
           events: [
             {
               id: "e1",
@@ -228,6 +231,7 @@ describe("the usage sample compiles and runs", () => {
       {
         data: {
           runId: "run-1",
+          hasMore: false,
           events: [
             {
               id: "e2",
@@ -270,5 +274,70 @@ describe("the usage sample compiles and runs", () => {
     // The follow-up timeline starts after the cursor the first poll returned, not from the beginning.
     expect(orderThanks.steps).toEqual(["ask", "done"]);
     expect(fetch).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("the client reports protocol and usage failures as typed errors", () => {
+  it("carries the issue list a validation refusal sends beside the envelope", async () => {
+    const { fetch } = transport({
+      status: 422,
+      body: {
+        error: "Workflow document is not publishable",
+        code: "UNPROCESSABLE",
+        issues: [{ code: "unknown_step_type", path: "steps[0]", message: "x" }],
+      },
+    });
+    const api = createWorkflowClient({
+      baseUrl: "https://acme.example",
+      credential: { kind: "session", token: "jwt", orgId: "org-1" },
+      fetch,
+    });
+
+    const failure = api.createDefinition({ body: { document: {} } });
+    await expect(failure).rejects.toMatchObject({ code: "UNPROCESSABLE", status: 422 });
+    await expect(failure).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof WorkflowApiError &&
+        Array.isArray(error.issues) &&
+        error.issues.length === 1,
+    );
+  });
+
+  it("reports a non-JSON success body as a protocol error rather than an empty one", async () => {
+    const fetch: WorkflowSdkFetch = async () => ({
+      ok: true,
+      status: 200,
+      text: async () => "<html>proxy error</html>",
+    });
+    const api = client({ fetch });
+
+    await expect(api.run({ params: { id: "run-1" } })).rejects.toMatchObject({
+      code: "BAD_ENVELOPE",
+    });
+  });
+
+  it("names a missing path parameter as a client bug, not an API refusal", async () => {
+    const { fetch, calls } = transport({ body: { data: {} } });
+    const api = client({ fetch });
+
+    // @ts-expect-error — the type system rejects this; the runtime check is the backstop for untyped callers.
+    await expect(api.run({})).rejects.toMatchObject({ code: "MISSING_PATH_PARAM" });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses to be built without a transport in a runtime that has no global fetch", () => {
+    const original = (globalThis as { fetch?: unknown }).fetch;
+    // Removing the global is the only way to exercise the branch; restore it whatever happens.
+    try {
+      delete (globalThis as { fetch?: unknown }).fetch;
+      expect(() =>
+        createWorkflowClient({
+          baseUrl: "https://acme.example",
+          credential: { kind: "token", token: "nnwf_x.y" },
+        }),
+      ).toThrowError(/needs a fetch/);
+    } finally {
+      if (original !== undefined) (globalThis as { fetch?: unknown }).fetch = original;
+    }
   });
 });

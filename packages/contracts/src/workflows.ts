@@ -220,11 +220,20 @@ export const workflowRunsDtoSchema = z.object({
 
 export type WorkflowRunsDto = z.infer<typeof workflowRunsDtoSchema>;
 
-/** Waiting-run backlog (already mounted): the numbers an operator alarms on before adding workers. */
+/**
+ * Waiting-run backlog (already mounted): the numbers an operator alarms on before adding workers.
+ *
+ * `parkedOnChild` is L23's (A4) field and is required here because the route answers this schema now: a run parked
+ * on a sub-workflow has **no deadline**, so it never appears in `due`, and dropping the counter from the response
+ * would hide a stuck parent behind a healthy-looking queue (it is the one number that distinguishes "nothing is
+ * due" from "the executor is not moving children").
+ */
 export const workflowBacklogDtoSchema = z.object({
   waiting: z.number().int().nonnegative(),
   due: z.number().int().nonnegative(),
   oldestWaitingAt: isoDateSchema.nullable(),
+  /** Waiting runs parked on a child run (no deadline; the child's terminal state moves them). */
+  parkedOnChild: z.number().int().nonnegative(),
 });
 
 export type WorkflowBacklogDto = z.infer<typeof workflowBacklogDtoSchema>;
@@ -236,14 +245,17 @@ export type WorkflowBacklogDto = z.infer<typeof workflowBacklogDtoSchema>;
 /**
  * `GET /api/workflows/runs/:id/events` — the timeline without re-reading the run.
  *
- * An external caller that started a run polls this: `?afterSeq=` makes the timeline incremental, so a poll
- * returns only what happened since the last one and the client keeps its own cursor. `runId` is echoed
- * because a timeline read by id must say which run it describes (the route is a path parameter, the payload
- * has to agree with it).
+ * An external caller that started a run polls this: `?afterSeq=` makes the timeline incremental, so a poll returns
+ * only what happened since the last one and the client keeps its own cursor. `hasMore` is what makes the poll
+ * honest: the server reads a **bounded page** (`?limit=`, default 200, max 500) ordered by `seq`, and a caller that
+ * sees `hasMore: true` asks again from the last `seq` it received instead of assuming it has the whole story.
+ * `runId` is echoed because a timeline read by id must say which run it describes.
  */
 export const workflowRunEventsDtoSchema = z.object({
   runId: z.string(),
   events: z.array(workflowRunEventDtoSchema),
+  /** Whether more events exist after the last one in this page. */
+  hasMore: z.boolean(),
 });
 
 export type WorkflowRunEventsDto = z.infer<typeof workflowRunEventsDtoSchema>;
@@ -251,6 +263,7 @@ export type WorkflowRunEventsDto = z.infer<typeof workflowRunEventsDtoSchema>;
 /** Query string of the timeline read. Coerced so a client may pass a number and a URL may carry a string. */
 export const workflowRunEventsQuerySchema = z.object({
   afterSeq: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
 export type WorkflowRunEventsQuery = z.infer<typeof workflowRunEventsQuerySchema>;
@@ -552,6 +565,7 @@ export const workflowRouteTable = {
   runs: {
     method: "GET",
     auth: "either",
+    tokenScope: "read",
     path: "/api/workflows/runs",
     query: workflowRunListQuerySchema,
     response: workflowRunsDtoSchema,
@@ -559,6 +573,7 @@ export const workflowRouteTable = {
   startRun: {
     method: "POST",
     auth: "either",
+    tokenScope: "start",
     path: "/api/workflows/runs",
     body: workflowStartRunBodySchema,
     response: workflowRunViewDtoSchema,
@@ -566,6 +581,7 @@ export const workflowRouteTable = {
   run: {
     method: "GET",
     auth: "either",
+    tokenScope: "read",
     path: "/api/workflows/runs/:id",
     response: workflowRunViewDtoSchema,
   },
@@ -576,6 +592,7 @@ export const workflowRouteTable = {
   runEvents: {
     method: "GET",
     auth: "either",
+    tokenScope: "read",
     path: "/api/workflows/runs/:id/events",
     query: workflowRunEventsQuerySchema,
     response: workflowRunEventsDtoSchema,
@@ -583,18 +600,21 @@ export const workflowRouteTable = {
   resumeRun: {
     method: "POST",
     auth: "either",
+    tokenScope: "deliver",
     path: "/api/workflows/runs/:id/resume",
     response: workflowRunViewDtoSchema,
   },
   cancelRun: {
     method: "POST",
     auth: "either",
+    tokenScope: "start",
     path: "/api/workflows/runs/:id/cancel",
     response: workflowRunViewDtoSchema,
   },
   deliverEvent: {
     method: "POST",
     auth: "either",
+    tokenScope: "deliver",
     path: "/api/workflows/events",
     body: workflowDeliverEventBodySchema,
     response: workflowEventAcceptedDtoSchema,
@@ -641,6 +661,11 @@ export const workflowRouteTable = {
      * operations need a session — and because a test can then assert the routes behave as the table says.
      */
     auth: "session" | "either";
+    /**
+     * The verb a workflow token must hold to call the route — present exactly when `auth` is `either`, which a test
+     * enforces (a new token-accepting route cannot skip its guard, and the SDK can tell a caller what a token needs).
+     */
+    tokenScope?: WorkflowTokenScope;
     /** Request body, when the route takes one. Optional by kind, so a body-less route says so by omission. */
     body?: z.ZodTypeAny;
     /** Query string, when the route takes filters. */

@@ -108,11 +108,17 @@ export function eventRow(overrides: Partial<WorkflowRunEventRow> = {}): Workflow
 
 /** A run view as the service returns it, with the runner's reserved facts still in place. */
 export function runView(
-  overrides: { run?: Partial<WorkflowRunRow>; events?: WorkflowRunEventRow[] } = {},
+  overrides: {
+    run?: Partial<WorkflowRunRow>;
+    events?: WorkflowRunEventRow[];
+    /** Whether the timeline continues past `events` (the run read pages its timeline now). */
+    hasMoreEvents?: boolean;
+  } = {},
 ) {
   return {
     run: runRow(overrides.run),
     events: overrides.events ?? [eventRow()],
+    hasMoreEvents: overrides.hasMoreEvents ?? false,
   };
 }
 

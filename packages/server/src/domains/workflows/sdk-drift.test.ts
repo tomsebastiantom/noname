@@ -38,14 +38,21 @@ function regenerated(): string {
 }
 
 describe("workflow SDK drift", () => {
-  it("the committed SDK is exactly what the generator produces", () => {
-    // Exact, not semantic: the generator emits the formatter's own output, so a diff here means either a source
-    // changed or the file was hand-edited — both need `pnpm generate:workflow-sdk`.
+  it("the committed SDK is byte-for-byte what the generator produces", () => {
+    // Bytes, not semantics: generation is deterministic and emits the formatter's own output, so any difference —
+    // including whitespace — means a source changed or the file was hand-edited, and both need
+    // `pnpm generate:workflow-sdk`. A whitespace-only difference is reported as that, so the failure message does not
+    // mislead about which kind of drift it is.
+    const committed = committedGenerated();
+    const expected = regenerated();
+    const whitespaceOnly =
+      normalizeWorkflowSdkSource(committed) === normalizeWorkflowSdkSource(expected);
     expect(
-      normalizeWorkflowSdkSource(committedGenerated()),
-      "packages/contracts/src/workflows-sdk/generated.ts is stale — run `pnpm generate:workflow-sdk` " +
-        "and commit the result",
-    ).toBe(normalizeWorkflowSdkSource(regenerated()));
+      committed,
+      whitespaceOnly
+        ? "generated.ts differs only in whitespace: regenerate and commit the formatter's output"
+        : "generated.ts is stale: run `pnpm generate:workflow-sdk` and commit the result",
+    ).toBe(expected);
   });
 
   it("every route in the table is an operation in the SDK, with the same method and path", async () => {

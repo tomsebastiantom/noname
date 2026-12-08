@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowService } from "../service";
-import { runView, summaryRow } from "../testing/rows";
+import { definitionRow, runView, summaryRow } from "../testing/rows";
 import { createWorkflowTokenService, type WorkflowTokenService } from "../token-service";
 import { createMemoryWorkflowTokenStore } from "../token-store";
 import { createWorkflowsRoutes } from "./api";
@@ -39,6 +39,9 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
       value: runView({ run: { status: "cancelled" as const } }),
     })),
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
+    // The mint route resolves the workflow name against the tenant's definitions (a credential for a name that
+    // cannot exist is refused at the mint, not discovered at the first start).
+    listDefinitions: vi.fn(async () => [definitionRow()]),
     backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null, parkedOnChild: 0 })),
   } as unknown as WorkflowService;
 
@@ -414,5 +417,136 @@ describe("the token surface's refusal codes are the contract's set", () => {
         body.code === "FORBIDDEN";
       expect(known, `${body.code} is not a declared workflow token code`).toBe(true);
     }
+  });
+});
+
+/**
+ * The scope matrix, derived from the route table (spec P2-2).
+ *
+ * The table says which verb each token-accepting route needs (`auth: "either"` + `tokenScope`), and this test drives
+ * every one of those routes twice: with a credential holding the verb, and with one holding a different verb. A new
+ * token-accepting route therefore cannot be added without either publishing its verb — the first assertion — or
+ * failing the behavioral check that the route enforces it.
+ */
+describe("the scope map is machine-readable and enforced", () => {
+  /**
+   * The verb a route declares. Read structurally because the table is a union: the session entries have no
+   * `tokenScope` key at all, which is the point (that absence is what the first test asserts).
+   */
+  const tokenScopeOf = (route: object): string | undefined =>
+    (route as { tokenScope?: string }).tokenScope;
+
+  beforeEach(() => {
+    requireActorPermissionMock.mockReset();
+    requireAuthMock.mockReset();
+  });
+
+  it("every token-accepting route declares a verb, and no session route does", async () => {
+    const { workflowRouteTable } = await import("@noname/contracts/workflows");
+    for (const [operation, route] of Object.entries(workflowRouteTable)) {
+      if (route.auth === "either") {
+        expect(
+          tokenScopeOf(route),
+          `${operation} accepts a token but declares no tokenScope`,
+        ).toBeDefined();
+      } else {
+        expect(
+          tokenScopeOf(route),
+          `${operation} is session-only but declares a tokenScope`,
+        ).toBeUndefined();
+      }
+    }
+  });
+
+  it("accepts each route's own verb and refuses a different one", async () => {
+    const { workflowRouteTable } = await import("@noname/contracts/workflows");
+    const enqueue = vi
+      .spyOn(await import("../event-queue"), "enqueueWorkflowAdvance")
+      .mockResolvedValue(undefined);
+    const { routes, tokens } = harness();
+
+    const eitherRoutes = Object.entries(workflowRouteTable).filter(
+      ([, route]) => route.auth === "either",
+    ) as Array<
+      [string, { method: string; path: string; tokenScope: "start" | "deliver" | "read" }]
+    >;
+
+    const callAs = async (
+      route: { method: string; path: string },
+      body: unknown,
+      token: string,
+    ) => {
+      const path = route.path.replace(":id", "run-1");
+      const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
+      return route.method === "GET"
+        ? routes.request(path, { headers })
+        : routes.request(path, { method: route.method, headers, body: JSON.stringify(body) });
+    };
+    const bodyForCall = (operation: string): unknown =>
+      operation === "startRun"
+        ? { name: "order-thanks" }
+        : operation === "deliverEvent"
+          ? { event: "payment.succeeded" }
+          : {};
+
+    for (const [operation, route] of eitherRoutes) {
+      const own = await mint(tokens, { scopes: [route.tokenScope] });
+      const accepted = await callAs(route, bodyForCall(operation), own.token);
+      expect(accepted.status, `${operation} with its own verb "${route.tokenScope}"`).toBeLessThan(
+        400,
+      );
+
+      const otherVerb = route.tokenScope === "read" ? "start" : "read";
+      const wrong = await mint(tokens, { scopes: [otherVerb] });
+      const refused = await callAs(route, bodyForCall(operation), wrong.token);
+      expect(refused.status, `${operation} with the wrong verb should be refused`).toBe(403);
+      const payload = (await refused.json()) as { code: string };
+      expect(payload.code).toBe("WORKFLOW_SCOPE_DENIED");
+    }
+
+    enqueue.mockRestore();
+  });
+});
+
+describe("the authoring surface answers a token with a coded refusal", () => {
+  beforeEach(() => {
+    requireActorPermissionMock.mockReset();
+    requireAuthMock.mockReset();
+  });
+
+  it("refuses a workflow token on the manifest and the publish gate", async () => {
+    const { routes, tokens } = harness();
+    const { token } = await mint(tokens);
+
+    const capabilities = await get(routes, "/api/workflows/capabilities", token);
+    expect(capabilities.status).toBe(403);
+    expect(((await capabilities.json()) as { code: string }).code).toBe("FORBIDDEN");
+
+    const validate = await post(routes, "/api/workflows/validate", { document: {} }, token);
+    expect(validate.status).toBe(403);
+    expect(((await validate.json()) as { code: string }).code).toBe("FORBIDDEN");
+  });
+});
+
+describe("mint refuses a workflow that does not exist", () => {
+  beforeEach(() => {
+    requireActorPermissionMock.mockReset();
+    requireAuthMock.mockReset();
+    requireActorPermissionMock.mockResolvedValue({
+      type: "human",
+      userId: "admin-1",
+      userToken: "t",
+      permissions: ["machines:define"],
+      verticalPermissions: [],
+    });
+  });
+
+  it("answers 422 for an unknown name instead of minting an unusable credential", async () => {
+    const { routes } = harness();
+    const response = await post(routes, "/api/workflows/tokens", { workflow: "no-such-flow" });
+    expect(response.status).toBe(422);
+    const body = (await response.json()) as { code: string; error: string };
+    expect(body.code).toBe("UNPROCESSABLE");
+    expect(body.error).toContain("no-such-flow");
   });
 });

@@ -14,16 +14,20 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 import { parseWire } from "../../../kernel/http/parsed-response";
+import { currentRequestId } from "../../../kernel/http/request-context";
 import { error, errorCodeForStatus, notFound, ok } from "../../../kernel/http/respond";
-import { requireAuthenticatedUser } from "../../auth/http/middleware";
+import { logLine } from "../../../platform/logger";
+import { bearerToken, requireAuthenticatedUser } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
 import type { WorkflowRunView, WorkflowService } from "../service";
-import { WORKFLOW_TOKEN_MAX_TTL_MS, WORKFLOW_TOKEN_MIN_TTL_MS } from "../token";
-import type { WorkflowTokenService } from "../token-service";
+import { isWorkflowToken, WORKFLOW_TOKEN_MAX_TTL_MS, WORKFLOW_TOKEN_MIN_TTL_MS } from "../token";
+import { recordWorkflowTokenAudit, type WorkflowTokenAudit } from "../token-audit";
+import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../token-service";
 import { denyTokenCaller, resolveWorkflowCaller, type WorkflowCaller } from "./caller";
 import {
+  projectBacklog,
   projectDefinition,
   projectDefinitions,
   projectEvent,
@@ -45,7 +49,7 @@ import {
  * 3. **Two credential kinds, one route table** (`http/caller.ts`): a session (JWT) or a scoped workflow token. A
  *    token reaches only the routes its scopes describe and only its own tenant and workflow; the authoring
  *    surface (definitions, the manifest, the publish gate) and the token management surface are session-only.
- * 4. **Refusals are coded** — the token vocabular `WORKFLOW_TOKEN_ERROR_CODES` for credentials, status-derived
+ * 4. **Refusals are coded** — the token vocabulary `WORKFLOW_TOKEN_ERROR_CODES` for credentials, status-derived
  *    codes for everything else — so a caller branches on a discriminator, not on a message (CON-04).
  *
  * Authorization for a *run* is authorization to send: a `send` step calls the comms gate, so starting a run is a
@@ -53,10 +57,27 @@ import {
  */
 export function createWorkflowsRoutes(
   service?: WorkflowService,
-  options: { tokens?: WorkflowTokenService } = {},
+  options: {
+    tokens?: WorkflowTokenService;
+    /**
+     * Where a mint/revoke is recorded (the evidence chain). Injected by composition; absent, nothing is recorded at
+     * this layer and a production deployment logs a warning (see `token-audit.ts`).
+     */
+    audit?: WorkflowTokenAudit;
+  } = {},
 ) {
   const routes = new Hono();
   const tokens = options.tokens;
+  const audit = options.audit;
+
+  // A production deployment that forgot the sink should be visible at boot, not silently unaudited (the
+  // capability route's rule, applied to the credential surface).
+  if (!audit && tokens && process.env.NODE_ENV === "production") {
+    logLine("warn", "workflows.token.audit.missing", {
+      detail:
+        "no workflow token audit sink is wired; mint and revoke are not recorded in the evidence chain",
+    });
+  }
 
   /** The route table's response schemas are a union; the helpers parse whatever descriptor the operation names. */
   type ZodTypeAny = z.ZodTypeAny;
@@ -70,12 +91,46 @@ export function createWorkflowsRoutes(
     );
 
   const tokenStoreUnavailable = (c: Context) =>
-    error(
-      c,
-      "The workflow token store is not configured on this deployment",
-      503,
-      "WORKFLOW_TOKEN_STORE_UNAVAILABLE",
-    );
+    error(c, WORKFLOW_TOKEN_STORE_UNAVAILABLE.message, 503, WORKFLOW_TOKEN_STORE_UNAVAILABLE.code);
+
+  /**
+   * Run a token-store operation, mapping a dependency failure to the coded 503.
+   *
+   * The service already turns a store exception into a `ServiceUnavailableError`; mapping it here as well means the
+   * route answers the contract's code (`WORKFLOW_TOKEN_STORE_UNAVAILABLE`) instead of the generic
+   * `SERVICE_UNAVAILABLE`, and the failure is logged rather than swallowed.
+   */
+  async function withTokenStore<T>(
+    c: Context,
+    operation: string,
+    run: () => Promise<T>,
+  ): Promise<T | Response> {
+    try {
+      return await run();
+    } catch (cause) {
+      logLine("error", "workflows.token.store_failed", {
+        operation,
+        detail: cause instanceof Error ? cause.message : String(cause),
+      });
+      return tokenStoreUnavailable(c);
+    }
+  }
+
+  /**
+   * The authoring routes the manifest and the publish gate live on: any signed-in caller may use them, and a
+   * **workflow token gets the route's coded refusal** rather than a bare 401 from the session guard.
+   *
+   * They are not routed through `resolveWorkflowCaller` because they need no tenant permission (the manifest is the
+   * published contract; validation is the same judge the builder uses), but they must still say the right thing to a
+   * machine credential — "this surface is not token-authorizable", coded `FORBIDDEN`, as the docs promise.
+   */
+  async function sessionOnlyAnyUser(c: Context): Promise<Response | null> {
+    if (isWorkflowToken(bearerToken(c))) {
+      return error(c, "A workflow token cannot use this route", 403, "FORBIDDEN");
+    }
+    const auth = await requireAuthenticatedUser(c);
+    return auth instanceof Response ? auth : null;
+  }
 
   /**
    * A service refusal: its status and message, with the contract's code and — for a validation refusal — the
@@ -134,8 +189,9 @@ export function createWorkflowsRoutes(
     workflowService: WorkflowService,
     caller: WorkflowCaller,
     runId: string,
+    page: { afterSeq?: number; limit?: number } = {},
   ): Promise<WorkflowRunView | Response> {
-    const view = await workflowService.getRun(caller.orgId, runId);
+    const view = await workflowService.getRun(caller.orgId, runId, page);
     if (!view) return notFound(c, "Workflow run not found");
     if (caller.kind === "token" && view.run.name !== caller.workflow) {
       return error(
@@ -165,14 +221,14 @@ export function createWorkflowsRoutes(
    * --------------------------------------------------------------------------------------------- */
 
   routes.get("/capabilities", async (c) => {
-    const auth = await requireAuthenticatedUser(c);
-    if (auth instanceof Response) return auth;
+    const denied = await sessionOnlyAnyUser(c);
+    if (denied) return denied;
     return answer(c, "capabilities", workflowCapabilities());
   });
 
   routes.post("/validate", async (c) => {
-    const auth = await requireAuthenticatedUser(c);
-    if (auth instanceof Response) return auth;
+    const denied = await sessionOnlyAnyUser(c);
+    if (denied) return denied;
 
     const parsed = workflowValidateBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid validation request", 400, "BAD_REQUEST");
@@ -286,21 +342,27 @@ export function createWorkflowsRoutes(
   /**
    * The timeline alone (A3): a machine caller polls this between deliveries.
    *
-   * `afterSeq` is exclusive, so a poll returns what happened since the last one and the client keeps its own
-   * cursor. An `afterSeq` beyond the last event is an empty page, not an error.
+   * `afterSeq` is exclusive so a poll returns what happened since the last one, and `limit` bounds the page — the
+   * cursor is applied by the **store query**, not over a full history read in memory. `hasMore` says whether the
+   * caller must ask again, which is what keeps a poll from silently truncating a busy run's history. An
+   * `afterSeq` beyond the last event is an empty page (`hasMore: false`), not an error.
    */
   routes.get("/runs/:id/events", async (c) => {
     if (!service) return unavailable(c);
     const caller = await resolveWorkflowCaller(c, { session: "reader", scope: "read", tokens });
     if (caller instanceof Response) return caller;
-    const view = await runViewFor(c, service, caller, c.req.param("id"));
-    if (view instanceof Response) return view;
     const parsed = workflowRunEventsQuerySchema.safeParse(c.req.query());
     if (!parsed.success) return error(c, "Invalid timeline query", 400, "BAD_REQUEST");
-    const afterSeq = parsed.data.afterSeq;
-    const events =
-      afterSeq === undefined ? view.events : view.events.filter((event) => event.seq > afterSeq);
-    return answer(c, "runEvents", { runId: view.run.id, events: events.map(projectEvent) });
+    const view = await runViewFor(c, service, caller, c.req.param("id"), {
+      ...(parsed.data.afterSeq !== undefined ? { afterSeq: parsed.data.afterSeq } : {}),
+      limit: parsed.data.limit,
+    });
+    if (view instanceof Response) return view;
+    return answer(c, "runEvents", {
+      runId: view.run.id,
+      events: view.events.map(projectEvent),
+      hasMore: view.hasMoreEvents,
+    });
   });
 
   routes.post("/runs/:id/resume", async (c) => {
@@ -369,7 +431,7 @@ export function createWorkflowsRoutes(
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
-    return answer(c, "backlog", await service.backlog());
+    return answer(c, "backlog", projectBacklog(await service.backlog()));
   });
 
   /* -----------------------------------------------------------------------------------------------
@@ -377,11 +439,31 @@ export function createWorkflowsRoutes(
    * --------------------------------------------------------------------------------------------- */
 
   routes.post("/tokens", async (c) => {
+    if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
     if (!tokens) return tokenStoreUnavailable(c);
     const parsed = workflowTokenMintBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid token request", 400, "BAD_REQUEST");
+
+    /**
+     * The workflow must exist in this tenant before a credential is issued for it.
+     *
+     * Without this, a minted token names a workflow that can never run: its owner learns at the first `startRun`
+     * (404) instead of at the mint. The name is the definition's identity, so the definitions list is the judge —
+     * any status counts, because an operator may mint before publishing and publishing later must not invalidate the
+     * credential.
+     */
+    const definitions = await service.listDefinitions(caller.orgId);
+    if (!definitions.some((definition) => definition.name === parsed.data.workflow)) {
+      return error(
+        c,
+        `No workflow named "${parsed.data.workflow}" exists in this tenant`,
+        422,
+        "UNPROCESSABLE",
+      );
+    }
+
     const ttlMs =
       parsed.data.ttlMinutes === undefined
         ? undefined
@@ -389,12 +471,25 @@ export function createWorkflowsRoutes(
             Math.max(parsed.data.ttlMinutes * 60_000, WORKFLOW_TOKEN_MIN_TTL_MS),
             WORKFLOW_TOKEN_MAX_TTL_MS,
           );
-    const minted = await tokens.mint({
+    const minted = await withTokenStore(c, "mint", () =>
+      tokens.mint({
+        orgId: caller.orgId,
+        workflow: parsed.data.workflow,
+        createdBy: caller.userId,
+        ...(parsed.data.scopes ? { scopes: parsed.data.scopes } : {}),
+        ...(ttlMs !== undefined ? { ttlMs } : {}),
+      }),
+    );
+    if (minted instanceof Response) return minted;
+    await recordWorkflowTokenAudit(audit, {
       orgId: caller.orgId,
-      workflow: parsed.data.workflow,
-      createdBy: caller.userId,
-      ...(parsed.data.scopes ? { scopes: parsed.data.scopes } : {}),
-      ...(ttlMs !== undefined ? { ttlMs } : {}),
+      action: "workflow.token.minted",
+      actorId: caller.userId,
+      tokenId: minted.record.id,
+      workflow: minted.record.workflow,
+      scopes: [...minted.record.scopes],
+      expiresAt: minted.record.expiresAt,
+      ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
     });
     return answer(c, "mintToken", {
       id: minted.record.id,
@@ -411,7 +506,9 @@ export function createWorkflowsRoutes(
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
     if (!tokens) return tokenStoreUnavailable(c);
-    return answer(c, "tokens", { tokens: await tokens.list(caller.orgId) });
+    const listed = await withTokenStore(c, "list", () => tokens.list(caller.orgId));
+    if (listed instanceof Response) return listed;
+    return answer(c, "tokens", { tokens: listed });
   });
 
   routes.delete("/tokens/:id", async (c) => {
@@ -419,8 +516,19 @@ export function createWorkflowsRoutes(
     if (caller instanceof Response) return caller;
     if (!tokens) return tokenStoreUnavailable(c);
     const id = c.req.param("id");
-    const revoked = await tokens.revoke(caller.orgId, id);
+    const revoked = await withTokenStore(c, "revoke", () => tokens.revoke(caller.orgId, id));
+    if (revoked instanceof Response) return revoked;
     if (!revoked) return notFound(c, "Workflow token not found");
+    await recordWorkflowTokenAudit(audit, {
+      orgId: caller.orgId,
+      action: "workflow.token.revoked",
+      actorId: caller.userId,
+      tokenId: id,
+      workflow: revoked.workflow,
+      scopes: [...revoked.scopes],
+      ...(revoked.revokedAt ? { expiresAt: revoked.expiresAt } : {}),
+      ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
+    });
     return answer(c, "revokeToken", { ...revoked, id });
   });
 
