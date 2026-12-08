@@ -292,14 +292,15 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return { runs: removable.length, events: removedEvents };
     },
 
-    async listWaitingForEvent(orgId, event, correlationKey, limit) {
+    async listWaitingForEvent(orgId, event, correlationKey, limit, workflow = null) {
       return runs
         .filter(
           (entry) =>
             entry.orgId === orgId &&
             entry.status === "waiting" &&
             entry.awaitedEvent?.event === event &&
-            (entry.awaitedEvent?.correlationKey ?? null) === correlationKey,
+            (entry.awaitedEvent?.correlationKey ?? null) === correlationKey &&
+            (workflow === null || entry.name === workflow),
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);

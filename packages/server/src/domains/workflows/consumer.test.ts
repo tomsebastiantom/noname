@@ -276,13 +276,16 @@ describe("A1: an await resolves on a provider delivery callback", () => {
       occurredAt: T0.toISOString(),
     });
 
-    // The translation is the workflow event, correlated by the delivery id the send produced.
+    // The translation is the workflow event, correlated by the delivery id the send produced. `workflow` is null:
+    // a provider callback is the platform's own fact and is delivered tenant-wide (A3 narrowed only the
+    // credential-scoped deliveries).
     expect(enqueued).toEqual([
       {
         orgId: ORG,
         event: "comms.delivery.delivered",
         correlationKey: "delivery-1",
         payload: expect.objectContaining({ deliveryId: "delivery-1", event: "delivered" }),
+        workflow: null,
       },
     ]);
     // The worker then drives the same `deliverEvent` the HTTP intake uses; the run leaves the wait.

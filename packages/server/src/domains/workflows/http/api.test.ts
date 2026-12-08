@@ -1,6 +1,14 @@
-﻿import { Hono } from "hono";
+import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowService } from "../service";
+import {
+  definitionRow,
+  eventRow,
+  RESERVED_FACTS,
+  runRow,
+  runView,
+  summaryRow,
+} from "../testing/rows";
 import { createWorkflowsRoutes } from "./api";
 
 const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
@@ -139,27 +147,24 @@ describe("workflow contract routes (P0)", () => {
     });
 
     expect(response.status).toBe(400);
+    // The refusal is coded, not a message a client has to match (CON-04).
+    const body = (await response.json()) as { error: string; code: string };
+    expect(body.code).toBe("BAD_REQUEST");
   });
 });
 
 describe("workflow definitions and runs (P1)", () => {
   const service = {
-    createDraft: vi.fn(async () => ({ ok: true, value: { id: "def-1", status: "draft" } })),
-    publish: vi.fn(async () => ({ ok: true, value: { id: "def-1", status: "published" } })),
-    listDefinitions: vi.fn(async () => []),
-    listRuns: vi.fn(async () => ({ runs: [], total: 0 })),
-    startRun: vi.fn(async () => ({
-      ok: true,
-      value: { run: { id: "run-1", status: "done" }, events: [] },
-    })),
-    getRun: vi.fn(async () => ({ run: { id: "run-1", status: "done" }, events: [] })),
-    resumeRun: vi.fn(async () => ({
-      ok: true,
-      value: { run: { id: "run-1", status: "done" }, events: [] },
-    })),
+    createDraft: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    listDefinitions: vi.fn(async () => [definitionRow()]),
+    listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
+    startRun: vi.fn(async () => ({ ok: true, value: runView() })),
+    getRun: vi.fn(async () => runView()),
+    resumeRun: vi.fn(async () => ({ ok: true, value: runView() })),
     cancelRun: vi.fn(async () => ({
       ok: true,
-      value: { run: { id: "run-1", status: "cancelled" }, events: [] },
+      value: runView({ run: { status: "cancelled" as const } }),
     })),
     deliverEvent: vi.fn(async () => ({ delivered: 1, failed: 0 })),
     backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null, parkedOnChild: 0 })),
@@ -221,8 +226,6 @@ describe("workflow definitions and runs (P1)", () => {
   });
 
   it("records the actor's vertical permissions on the run (C2)", async () => {
-    // The demo admin holds `commerce:operator` in ZITADEL, which the manifest projects to `commerce:orders_view`. A run
-    // that does not carry it can never export `commerce.orders`, so the route is where the second vocabulary is recorded.
     requireActorPermissionMock.mockResolvedValue({
       type: "human",
       userId: "admin-1",
@@ -247,8 +250,6 @@ describe("workflow definitions and runs (P1)", () => {
   });
 
   it("refuses a non-human actor on a writer route", async () => {
-    // The deprecated helper used to enforce this implicitly; the actor guard returns who the caller is, so the route
-    // states the rule. An agent token never holds `machines:define` today, and a machine principal must not start runs.
     requireActorPermissionMock.mockResolvedValue({
       type: "machine",
       serviceId: "svc-1",
@@ -286,9 +287,7 @@ describe("workflow definitions and runs (P1)", () => {
     expect(response.status).toBe(503);
   });
 
-  it("accepts an event with 202 and enqueues the advance job", async () => {
-    // SRV-EX-12: the route validates and answers 202; the worker resolves waiting runs and retries. The queue is the seam, so it is what this asserts.
-    // The producer is the seam now (the route no longer touches the queue directly); stubbing it keeps the test off Redis.
+  it("accepts an event with 202 and enqueues a tenant-wide advance job", async () => {
     const enqueue = vi
       .spyOn(await import("../event-queue"), "enqueueWorkflowAdvance")
       .mockResolvedValue(undefined);
@@ -304,15 +303,15 @@ describe("workflow definitions and runs (P1)", () => {
     });
 
     expect(response.status).toBe(202);
-    await expect(response.json()).resolves.toEqual({
-      data: { accepted: true },
-      meta: { status: 202 },
-    });
+    // The receipt is the contract's shape (`workflowEventAcceptedDtoSchema`) — no ad-hoc `meta` envelope field.
+    await expect(response.json()).resolves.toEqual({ data: { accepted: true } });
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         orgId: "org-1",
         event: "payment.succeeded",
         correlationKey: "cust-1",
+        // A session delivery stays tenant-wide: the workflow filter is a scoped credential's narrowing.
+        workflow: null,
       }),
     );
     // Delivery is the worker's job now, not the request's.
@@ -345,7 +344,7 @@ describe("workflow definitions and runs (P1)", () => {
     expect(body.data.due).toBe(1);
   });
 
-  it("maps a refusal to its status and keeps the issues", async () => {
+  it("maps a refusal to its status, keeps the issues and names a code", async () => {
     (service.createDraft as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 422,
@@ -360,7 +359,118 @@ describe("workflow definitions and runs (P1)", () => {
     });
 
     expect(response.status).toBe(422);
-    const body = (await response.json()) as { issues: unknown[] };
+    const body = (await response.json()) as { issues: unknown[]; code: string };
     expect(body.issues).toHaveLength(1);
+    expect(body.code).toBe("UNPROCESSABLE");
+  });
+
+  it("serves the timeline incrementally with afterSeq", async () => {
+    (service.getRun as ReturnType<typeof vi.fn>).mockResolvedValue(
+      runView({
+        events: [
+          eventRow({ id: "evt-1", seq: 1 }),
+          eventRow({ id: "evt-2", seq: 2, type: "resumed", stepId: "ask" }),
+          eventRow({ id: "evt-3", seq: 3, type: "finished", stepId: null }),
+        ],
+      }),
+    );
+
+    const all = await app(service).request("/api/workflows/runs/run-1/events");
+    expect(all.status).toBe(200);
+    const allBody = (await all.json()) as {
+      data: { runId: string; events: { seq: number }[] };
+    };
+    expect(allBody.data.runId).toBe("run-1");
+    expect(allBody.data.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+
+    const page = await app(service).request("/api/workflows/runs/run-1/events?afterSeq=1");
+    const pageBody = (await page.json()) as { data: { events: { seq: number }[] } };
+    expect(pageBody.data.events.map((event) => event.seq)).toEqual([2, 3]);
+
+    const beyond = await app(service).request("/api/workflows/runs/run-1/events?afterSeq=99");
+    const beyondBody = (await beyond.json()) as { data: { events: unknown[] } };
+    expect(beyondBody.data.events).toEqual([]);
+  });
+});
+
+describe("projections: engine internals never reach the wire", () => {
+  const service = {
+    getRun: vi.fn(async () =>
+      runView({
+        run: {
+          // The runner's reserved bookkeeping, exactly where it really is: inside the facts jsonb.
+          facts: {
+            ask: { skipped: false },
+            [RESERVED_FACTS.cursor]: { loop: { index: 1, next: 2, total: 3, fingerprint: "f" } },
+            [RESERVED_FACTS.subWorkflow]: { join: { childRunId: "run-2", name: "child" } },
+          },
+        },
+      }),
+    ),
+    startRun: vi.fn(async () => ({ ok: true, value: runView() })),
+    listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
+  } as unknown as WorkflowService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requireActorPermissionMock.mockResolvedValue({
+      type: "human",
+      userId: "admin-1",
+      userToken: "t",
+      permissions: [],
+      verticalPermissions: [],
+    });
+  });
+
+  it("strips the lease, the actor permissions and the reserved facts from a run read", async () => {
+    const response = await app(service).request("/api/workflows/runs/run-1");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { run: Record<string, unknown> };
+    };
+
+    expect(body.data.run).not.toHaveProperty("leaseToken");
+    expect(body.data.run).not.toHaveProperty("leaseExpiresAt");
+    expect(body.data.run).not.toHaveProperty("actorPermissions");
+    const facts = body.data.run.facts as Record<string, unknown>;
+    expect(facts).not.toHaveProperty(RESERVED_FACTS.cursor);
+    expect(facts).not.toHaveProperty(RESERVED_FACTS.subWorkflow);
+    // What the caller may read is still there: the projection is a whitelist, not a redaction of everything.
+    expect(facts.ask).toEqual({ skipped: false });
+    expect(body.data.run.currentStep).toBe("wait");
+  });
+
+  it("publishes a summary shape from the list route (no facts, no input)", async () => {
+    const response = await app(service).request("/api/workflows/runs");
+    const body = (await response.json()) as { data: { runs: Record<string, unknown>[] } };
+    expect(body.data.runs[0]).not.toHaveProperty("facts");
+    expect(body.data.runs[0]).not.toHaveProperty("input");
+    expect(body.data.runs[0]).not.toHaveProperty("leaseToken");
+  });
+
+  it("strips internals from every write route's view, not just the read", async () => {
+    const start = await app(service).request("/api/workflows/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "order-thanks" }),
+    });
+    expect(start.status).toBe(200);
+    const body = (await start.json()) as { data: { run: Record<string, unknown> } };
+    expect(body.data.run).not.toHaveProperty("leaseToken");
+    expect(body.data.run).not.toHaveProperty("actorPermissions");
+  });
+});
+
+describe("the contract refuses a leaked internal even if a projection regresses", () => {
+  it("rejects reserved facts at the schema boundary", async () => {
+    const { workflowRunViewDtoSchema } = await import("@noname/contracts/workflows");
+    const parsed = workflowRunViewDtoSchema.safeParse({
+      run: { ...runRow(), facts: { [RESERVED_FACTS.cursor]: { index: 0 } } },
+      events: [],
+    });
+    expect(parsed.success).toBe(false);
+    expect(
+      parsed.success ? [] : parsed.error.issues.map((issue) => issue.message).join(" "),
+    ).toContain(RESERVED_FACTS.cursor);
   });
 });

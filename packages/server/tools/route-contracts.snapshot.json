@@ -35,9 +35,9 @@
     "parsed": 5
   },
   "packages/server/src/domains/analytics/http/routes/replay.ts": {
-    "routes": 2,
-    "responders": 1,
-    "parsed": 1
+    "routes": 5,
+    "responders": 6,
+    "parsed": 6
   },
   "packages/server/src/domains/analytics/http/routes/traces.ts": {
     "routes": 2,
@@ -310,8 +310,8 @@
     "parsed": 0
   },
   "packages/server/src/domains/workflows/http/api.ts": {
-    "routes": 12,
-    "responders": 7,
-    "parsed": 0
+    "routes": 16,
+    "responders": 2,
+    "parsed": 2
   }
 }

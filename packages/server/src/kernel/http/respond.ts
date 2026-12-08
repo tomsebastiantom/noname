@@ -40,14 +40,24 @@ const CODE_BY_STATUS: Record<number, string> = {
   504: "GATEWAY_TIMEOUT",
 };
 
+/**
+ * The code a status maps to when a route does not name one.
+ *
+ * Exported because a route that must carry domain detail beside the envelope (a validation refusal's `issues`)
+ * has to emit the **same** discriminator `error()` would, and a second copy of this table is exactly the drift
+ * the envelope exists to prevent.
+ */
+export function errorCodeForStatus(status: ContentfulStatusCode): string {
+  return CODE_BY_STATUS[status] ?? (status >= 500 ? "INTERNAL_ERROR" : "REQUEST_FAILED");
+}
+
 export function error(
   c: Context,
   message = "internal error",
   status: ContentfulStatusCode = 500,
   code?: ApiError["code"],
 ) {
-  const resolved =
-    code ?? CODE_BY_STATUS[status] ?? (status >= 500 ? "INTERNAL_ERROR" : "REQUEST_FAILED");
+  const resolved = code ?? errorCodeForStatus(status);
   return c.json(apiErrorSchema.parse({ error: message, code: resolved }), status);
 }
 

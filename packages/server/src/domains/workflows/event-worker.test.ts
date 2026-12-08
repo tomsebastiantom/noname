@@ -46,7 +46,8 @@ describe("workflow event worker", () => {
     expect(worker).not.toBeNull();
     expect(registerBullmqWorker).toHaveBeenCalledWith(worker);
 
-    // The handler is the bridge between the queue and the service: one job, one delivery.
+    // The handler is the bridge between the queue and the service: one job, one delivery. The workflow scope is
+    // forwarded too (A3): a job enqueued by a scoped token may only advance that workflow's waits.
     const [job] = created as Array<{
       name: string;
       handler: (job: { data: unknown }) => Promise<void>;
@@ -57,6 +58,7 @@ describe("workflow event worker", () => {
         event: "payment.succeeded",
         payload: { amount: 42 },
         correlationKey: "cust-1",
+        workflow: "order-thanks",
       },
     });
     expect(service.deliverEvent).toHaveBeenCalledWith(
@@ -64,6 +66,8 @@ describe("workflow event worker", () => {
       "payment.succeeded",
       { amount: 42 },
       "cust-1",
+      undefined,
+      "order-thanks",
     );
   });
 });

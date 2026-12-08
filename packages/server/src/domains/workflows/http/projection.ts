@@ -1,0 +1,120 @@
+import type {
+  WorkflowDefinitionRow,
+  WorkflowRunEventRow,
+  WorkflowRunRow,
+  WorkflowRunSummary,
+} from "../ports";
+import { publicRunFacts } from "../runner";
+
+/**
+ * The client-facing shapes (A3 §4): what a caller may read, chosen field by field.
+ *
+ * The run row is a **server** type and says so: it carries `leaseToken`, `leaseExpiresAt` and the starting
+ * actor's `actorPermissions`, and its `facts` jsonb also holds the runner's own bookkeeping
+ * (`__foreachCursor`, `__subWorkflow`). None of that is a client fact — a lease token is a claim any worker could
+ * take the run with, and a permission list is the tenant's authorization model, not a run's output.
+ *
+ * Why a whitelist here rather than "the contract strips them":
+ *
+ * - zod's object schema strips unknown keys, so a client that parses is safe *today*, but the wire still carries
+ *   them — a proxy log, an error report or a `curl` shows the lease. The leak is the response, not the parse.
+ * - `facts` is a free-form record in the DTO (the step grammar is the server's), so nothing structural removes a
+ *   reserved key from it. It is stripped here, and the contract refuses one that survives
+ *   (`WORKFLOW_RESERVED_FACT_KEYS`) — belt and braces, and the test that proves it is
+ *   `http/projection.test.ts`.
+ *
+ * The whitelist is deliberate: a column added to the row later is **not** published by accident. Adding one to a
+ * response is an edit to this file (and to the contract), which is the review a new client fact should get.
+ */
+
+/** A definition as the builder/agent reads it: the pinned document and the version lifecycle. */
+export function projectDefinition(row: WorkflowDefinitionRow) {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    version: row.version,
+    status: row.status,
+    document: row.document,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    publishedAt: row.publishedAt,
+  };
+}
+
+export function projectDefinitions(rows: readonly WorkflowDefinitionRow[]) {
+  return { definitions: rows.map(projectDefinition) };
+}
+
+/**
+ * A run read: the lifecycle, the current step, the caller's own `input`, the public `facts`, and the wait it is
+ * parked on. `parentRunId`/`parentStepId` are published because a sub-workflow's parent is part of the answer to
+ * "what is this run" — it is not engine state, it is the run's lineage.
+ */
+export function projectRun(row: WorkflowRunRow) {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    definitionId: row.definitionId,
+    name: row.name,
+    version: row.version,
+    driver: row.driver,
+    status: row.status,
+    currentStep: row.currentStep,
+    facts: publicRunFacts(row.facts),
+    input: row.input,
+    nextStepAt: row.nextStepAt,
+    awaitedEvent: row.awaitedEvent,
+    attempt: row.attempt,
+    stepCount: row.stepCount,
+    parentRunId: row.parentRunId,
+    parentStepId: row.parentStepId,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    error: row.error,
+  };
+}
+
+/** A run and its timeline: the shape `GET /runs/:id` answers and every write route returns. */
+export function projectRunView(view: { run: WorkflowRunRow; events: WorkflowRunEventRow[] }) {
+  return {
+    run: projectRun(view.run),
+    events: view.events.map(projectEvent),
+  };
+}
+
+export function projectEvent(row: WorkflowRunEventRow) {
+  return {
+    id: row.id,
+    runId: row.runId,
+    seq: row.seq,
+    stepId: row.stepId,
+    type: row.type,
+    payload: row.payload,
+    createdAt: row.createdAt,
+  };
+}
+
+/** The list projection: no `facts`, no `input`, no lease columns — see `workflowRunSummaryDtoSchema`. */
+export function projectRunSummary(row: WorkflowRunSummary) {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    definitionId: row.definitionId,
+    name: row.name,
+    version: row.version,
+    driver: row.driver,
+    status: row.status,
+    currentStep: row.currentStep,
+    nextStepAt: row.nextStepAt,
+    attempt: row.attempt,
+    stepCount: row.stepCount,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    error: row.error,
+  };
+}
+
+export function projectRunList(result: { runs: readonly WorkflowRunSummary[]; total: number }) {
+  return { runs: result.runs.map(projectRunSummary), total: result.total };
+}

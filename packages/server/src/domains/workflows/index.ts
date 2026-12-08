@@ -10,6 +10,7 @@ import type {
   WorkflowRunStore,
 } from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
+import type { WorkflowTokenService } from "./token-service";
 
 export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
@@ -74,6 +75,34 @@ export { advance, FOREACH_CURSOR_FACT, matchesCondition, publicRunFacts } from "
 export type { StartRunInput, WorkflowOperation, WorkflowRunView, WorkflowService } from "./service";
 export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
 export { createWorkflowPostgresStore, recordedPermissions } from "./store";
+export {
+  defaultWorkflowTokenScopes,
+  isWorkflowToken,
+  signWorkflowToken,
+  verifyWorkflowToken,
+  WORKFLOW_TOKEN_AUDIENCE,
+  WORKFLOW_TOKEN_DEFAULT_TTL_MS,
+  WORKFLOW_TOKEN_MAX_TTL_MS,
+  WORKFLOW_TOKEN_MIN_TTL_MS,
+  WORKFLOW_TOKEN_PREFIX,
+  type WorkflowTokenClaims,
+} from "./token";
+export {
+  createWorkflowTokenService,
+  type WorkflowTokenAuthorization,
+  type WorkflowTokenService,
+  type WorkflowTokenServiceDeps,
+} from "./token-service";
+export {
+  createDocumentWorkflowTokenStore,
+  createMemoryWorkflowTokenStore,
+  WORKFLOW_TOKEN_DOCUMENT_TYPE,
+  type WorkflowTokenDocumentStore,
+  type WorkflowTokenRecord,
+  type WorkflowTokenScope,
+  type WorkflowTokenStore,
+  workflowTokenRecordSchema,
+} from "./token-store";
 export { createWorkflowsRoutes };
 
 export interface WorkflowsDomainOptions {
@@ -90,6 +119,13 @@ export interface WorkflowsDomainOptions {
    * Absent means only the `POST /events` intake exists — said rather than silently missing.
    */
   subscribe?: EventSubscriber;
+  /**
+   * The scoped-token service (A3). Absent means this deployment cannot mint or accept workflow tokens, and its token
+   * routes answer 503 — the routes fail closed rather than verifying a signature without checking revocation.
+   *
+   * Composition: `createWorkflowTokenService({ store: createDocumentWorkflowTokenStore(documentsRowStore) })`.
+   */
+  tokens?: WorkflowTokenService;
 }
 
 /**
@@ -115,5 +151,13 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
       enqueue: enqueueWorkflowAdvance,
     });
   }
-  return { store, service, routes: createWorkflowsRoutes(service), eventWorker };
+  return {
+    store,
+    service,
+    tokens: options.tokens,
+    routes: createWorkflowsRoutes(service, {
+      ...(options.tokens ? { tokens: options.tokens } : {}),
+    }),
+    eventWorker,
+  };
 }

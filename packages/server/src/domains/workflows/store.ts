@@ -374,7 +374,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       });
     },
 
-    async listWaitingForEvent(orgId, event, correlationKey, limit) {
+    async listWaitingForEvent(orgId, event, correlationKey, limit, workflow = null) {
       const rows = await db
         .select()
         .from(workflowRuns)
@@ -386,6 +386,8 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
             correlationKey === null
               ? sql`(${workflowRuns.awaitedEvent}->>'correlationKey') is null`
               : sql`${workflowRuns.awaitedEvent}->>'correlationKey' = ${correlationKey}`,
+            // A scoped token's delivery names one workflow (A3); a session's delivery is tenant-wide (the null arm).
+            workflow === null ? sql`true` : eq(workflowRuns.name, workflow),
           ),
         )
         .orderBy(asc(workflowRuns.nextStepAt))

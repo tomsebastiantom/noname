@@ -74,13 +74,19 @@ export interface WorkflowService {
   getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
   resumeDue(limit?: number, concurrency?: number): Promise<{ resumed: number; failed: number }>;
-  /** Resolve every waiting run parked on this event (event intake; bounded per call). */
+  /**
+   * Resolve every waiting run parked on this event (event intake; bounded per call).
+   *
+   * `workflow` narrows the delivery to one definition name — the scoped-token path (A3). A session's delivery leaves
+   * it null and stays tenant-wide, which is the pre-existing behaviour.
+   */
   deliverEvent(
     orgId: string,
     event: string,
     payload: unknown,
     correlationKey?: string | null,
     limit?: number,
+    workflow?: string | null,
   ): Promise<{ delivered: number; failed: number }>;
   /** Delete terminal runs (and their timeline) older than `olderThanDays`. Bounded per call. */
   purgeHistory(
@@ -643,10 +649,16 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { resumed, failed };
     },
 
-    async deliverEvent(orgId, event, payload, correlationKey = null, limit = 50) {
+    async deliverEvent(orgId, event, payload, correlationKey = null, limit = 50, workflow = null) {
       // A keyed wait is never resolved by an unkeyed event, and vice versa: that is the difference
-      // between "this customer paid" and "someone paid".
-      const waiting = await deps.store.listWaitingForEvent(orgId, event, correlationKey, limit);
+      // between "this customer paid" and "someone paid". `workflow` is the scoped credential's narrowing (A3).
+      const waiting = await deps.store.listWaitingForEvent(
+        orgId,
+        event,
+        correlationKey,
+        limit,
+        workflow,
+      );
       let delivered = 0;
       let failed = 0;
       for (const candidate of waiting) {

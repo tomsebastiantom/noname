@@ -210,12 +210,19 @@ export interface WorkflowRunStore {
   }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
-  /** Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait). */
+  /**
+   * Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait).
+   *
+   * `workflow` narrows the list to one definition name. It exists for the **scoped token** delivery (A3): a
+   * credential minted for one workflow may deliver an event, and without this filter the event would resolve every
+   * other workflow's waits on the same name in the tenant — an action on runs the credential was never granted.
+   */
   listWaitingForEvent(
     orgId: string,
     event: string,
     correlationKey: string | null,
     limit: number,
+    workflow?: string | null,
   ): Promise<WorkflowRunRow[]>;
   /**
    * Waiting runs parked on a child run that is already terminal — or gone (RFC-004 §7).
