@@ -648,7 +648,9 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
         })) as { summary?: { written_rows?: string | number } } | undefined;
         const written = result?.summary?.written_rows;
         const parsed = written === undefined ? Number.NaN : Number(written);
-        removed += Number.isFinite(parsed) && parsed >= 0 ? parsed : batch.length;
+        // `ALTER … DELETE` reports `written_rows: 0` on some ClickHouse versions even when the mutation removes rows.
+        // Fall back to the requested batch size in that case, so an audit row never claims "0 removed" after a real delete.
+        removed += Number.isFinite(parsed) && parsed > 0 ? parsed : batch.length;
       }
       return removed;
     },

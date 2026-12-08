@@ -1,0 +1,29 @@
+# Open issues for the next runs
+
+A running list of defects, environment failures and gaps found during live verification. Each item is scoped, has an
+owner/layer and a next action; close it by linking the commit that fixes it.
+
+## Environment / local stack (P1 — blocks every live walk)
+
+| # | Issue | Evidence | Next action |
+|---|---|---|---|
+| E-01 | Local cluster networking is unstable: NodePorts (`30432` Postgres, `30123` ClickHouse) intermittently time out, and `kubectl port-forward` processes die every few minutes. | `CONNECT_TIMEOUT 127.0.0.1:30432`, `ECONNREFUSED 127.0.0.1:30123/30900/8080` recurring; API boot `port 3100 busy` loops from duplicate watchers. | Stabilise the Rancher Desktop VM (memory/CPU), run **one** API watcher, and a single supervised forward manager; add a `pnpm dev:stack` health check that fails loudly. |
+| E-02 | ClickHouse readiness probe uses a 1 s timeout and flaps under load (`0/1` with 830 failures observed), taking analytics/replay down. | `Readiness probe failed: clickhouse-client --query SELECT 1 timed out after 1s`. | Raise the probe timeout / start period; add a resource request; document the restart. |
+| E-03 | API OOMs with a Node `Realloc` assertion under build + browser + three watchers. | Crash trace in the API job output, twice. | Cap watcher count, run builds when the stack is idle, and set `NODE_OPTIONS=--max-old-space-size` deliberately. |
+| E-04 | `pnpm verify` flakes at full parallelism: `agent-jwt` tamper test failed once and passed alone. | First verify exit 1 on that test, immediate rerun exit 0. | Give the crypto/agent tests a retry-free isolation rule or lower suite workers; record the flake budget. |
+
+## Replay (P2)
+
+| # | Issue | Evidence | Next action |
+|---|---|---|---|
+| R-01 | Legacy rows for recordings whose blobs were lost are now removed by the retention sweep (38 sessions / 400 chunks in one run), but **dry-run does not report them** (preview is storage-free). | CLI apply output `orphaned=38 sessions/400 rows`; ClickHouse row count 557 → 157. | Give `previewReplayRetention` an optional probe so `--dry-run` reports orphans too. |
+| R-02 | `deleteReplayChunkEvents` reported `written_rows: 0` after a real delete; the audit line said "removed=0 rows". | CLI output vs ClickHouse count; adapter now falls back to the requested batch size when `written_rows` is 0. | Verify against another ClickHouse version and, if possible, read `deleted_rows`/a post-count instead of a fallback. |
+| R-03 | Availability is judged on the **first** chunk only: a session whose first chunk is gone but later chunks exist is hidden by default. | Probe design (one bounded HEAD per session). | Decide whether "first chunk missing" is the right playability rule; if not, sample up to N keys or record `blob_state` at ingest. |
+| R-04 | No scheduled job runs replay retention; the sweep is manual (admin button / CLI). | Deploy has no replay-retention CronJob. | Add a CronJob (deploy) calling the existing CLI or an admin-secret route; one owner, audited. |
+| R-05 | UI hides unavailable sessions by default, but the toggle and the badge have no component test (client has no DOM harness — D-015). | — | Covered when the DOM test layer lands; until then the live walk is the evidence. |
+
+## Known data loss (documented, unrecoverable)
+
+- Recordings stored before the `s3-data` PVC existed were deleted by `s3` pod restarts while their ClickHouse rows
+  survived. The surviving rows were purged on 2026-12-08 (38 sessions / 400 chunks). Those recordings cannot be
+  recovered; only the bucket objects that still exist (181 replay keys at the time) remain playable.
