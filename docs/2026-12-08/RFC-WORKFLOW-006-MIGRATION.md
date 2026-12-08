@@ -20,10 +20,10 @@ in production, no table is dropped, and §7 is the ordered handoff — now with 
 
 | Claim | Evidence |
 |---|---|
-| **The documents execute**: every emitted document of every seeded machine runs through `advance()` and lands on the definition's own target | `translate-execution.test.ts` (5 cases: all 17 documents, 17 transitions; the unhandled-state failure; the guarded transition both ways) |
+| **The documents execute**: every emitted document of every seeded machine runs through `advance()` and lands on the definition's own target | `translate-execution.test.ts` (6 cases: all 17 documents, 17 transitions; the unhandled-state failure; the guarded transition both ways; a condition-shaped guard both ways) |
 | The translation is a **pure function** of the definition: same input, byte-identical output (`canonicalJson`, codepoint ordering) | `translate.test.ts` → "is deterministic and canonical: key order in the definition cannot change the documents", "orders by codepoint, not by the host's collation" |
 | Every **seeded** machine translates, and the documents mean what the definition means | `translate-parity.test.ts` → cart **158 assertions**, inventory_reservation **54**, both `PARITY OK` (the harness now also *executes* the effect and guard-params expressions) |
-| A construct the target model cannot express is **refused by name**, never dropped | `translate.test.ts` → 17 refusal cases (actions, guards, targets, ids, limits, names, collisions, a final state with transitions) |
+| A construct the target model cannot express is **refused by name**, never dropped | `translate.test.ts` → **18 refusal cases** (actions, guards, targets, ids, limits, names, collisions, a final state with transitions, a condition written in a transform's scope) |
 | The harness **fails a naive translation** (the case a publish gate cannot catch) | `translate-parity.test.ts` → "accepts the naive documents as well-formed, then rejects their meaning" (20 mismatches, pinned) |
 | Every declared step belongs to a chain (a valid extra step cannot hide) | `translate-parity.test.ts` → "reports a step no chain reaches, even though the document still validates" |
 | The backfill is a **dry run by construction**, converges after a crash and plans pinned versions as versions | `translate-backfill.test.ts` (10 cases) |
@@ -52,6 +52,19 @@ re-read the translator's literal) and nothing that ran the thing.
 
 Also folded from round 3: the version/pin gap (§6), the cutover's actor seam and the engine's split (§7), the shadow's
 write cost (§4 D6, §8), and ten accuracy/completeness defects in this document's own claims (§2.2, §2.3, §3.1, §5).
+
+**Round 4 (delta review) — three corrections, recorded rather than tidied away:**
+
+| Claim that was wrong | What changed |
+|---|---|
+| "`MachineTransitionInput.revision` was removed" — it was still declared and exported, with a comment contradicting §6 | **deleted** (the interface, the field and the comment clause); no reader existed. The idempotency story is §6's, unchanged: the machine's revision stays in the machine store, the run id is the occurrence identity, `{runId}:{stepId}` is the per-step key |
+| §7 said "steps 1–4 are already expressible today" — step 3 needs a deployment (load harness, p95/write budget) and step 4 needs the commerce call site, and step 4's `startRun` cannot carry a version or a storefront actor | restored to **1–2 today; 3–4 need the deployment and the commerce call site (L29); 5 needs the three seams**, and step 4 now names the shadow's start mechanism (`createRun` + `advance` with the platform actor, as the execution test does, or the actor seam first) |
+| the planner's collision text said "neither is planned" while the first identity wins | text and comment corrected: **planned once, deterministically, both identities reported, the collision count gates the migration** |
+
+The P0 class also had a **second door** — a condition-shaped guard written in a transform's scope
+(`{ "input.state": … }`) is valid grammar, saturates parity and can never match, because a switch's scope is
+`{ ...input, ...facts }`. It is now (a) refused at declaration (`invalid_guard_equivalence`, naming the guard and the
+path) and (b) covered by an execution case that proves a condition guard opens and closes the gate in that scope (§10).
 
 ## 1. The gap this RFC closes
 
@@ -429,9 +442,17 @@ cutover; 6 is the deletion. Three of them were added in round 3 because the cuto
    (a run is ~6–10 writes plus the context in `run.input`; §4 D6). Gate: the numbers fit the request's budget and the load
    harness (RFC-001 §6) shows no regression. Rollback: stop shadowing.
 4. **Publish the documents and shadow** — publish each document through RFC-005's lifecycle; on every commerce
-   transition, start the translated document **inline** with `{state, params, context}` and compare its outcome
+   transition, run the translated document **inline** with `{state, params, context}` and compare its outcome
    (`effect_<state>` fact + `end` reason + `failed`/`error`) with the machine's actual result. Count mismatches; act on
    none. Gate: zero mismatches over a bounded window.
+
+   **The shadow's start mechanism, named because the service's `startRun` cannot do it yet:** `StartRunInput` has no
+   version, and `startRun` requires a human/`workflow-token` actor holding `machines:define` — a storefront transition is
+   neither. The shadow therefore either (a) starts the run **directly** with `store.createRun` + `advance`, recording the
+   platform as the actor (exactly the path `translate-execution.test.ts` exercises: create the run with the translated
+   document's first step, call `advance`, read `facts` + the `finished` event), or (b) waits for the §7 step 5 actor seam
+   and uses `startRun`. (a) is what makes the shadow a *read-only experiment*: it needs no governance change and touches
+   no instance row; (b) is what the cutover needs.
 5. **Cut over.** Three named prerequisites, because "call the workflow instead" does not fit the service as it stands:
    - **a pinned start.** `startRun` resolves the newest startable version by name and takes no version input, so a machine
      instance pinned to v1 would execute v2. L29 adds an engine-facing start that names the `definition_id` (RFC-005
@@ -457,8 +478,10 @@ cutover; 6 is the deletion. Three of them were added in round 3 because the cuto
 
 **Why this order and not "backfill then flip in one deploy":** the shadow is what makes the cutover a decision rather
 than a hope, and it is affordable because the translation is a *pure transition function* — the shadow writes a run, not
-the instance. Steps 1–4 are already expressible today; step 5 needs the three seams and the commerce call site (L29);
-step 6 is the deletion.
+the instance. **What is expressible today, and what is not:** steps 1–2 are expressible in this lane's artifacts (move the
+guard equivalence; dry-run the plan); **step 3** needs a deployment — the load harness and a measured p95/write budget —
+and **step 4** needs the commerce call site (the shadow is started where a transition happens), both L29; **step 5** needs
+the three seams (pinned start, engine actor, engine split); step 6 is the deletion.
 
 **Rollback of this RFC's own artifacts:** nothing in this lane is read by production, so deleting the four modules and
 their tests restores `c7c6f7e8`'s behaviour exactly. No migration, no column, no table.
@@ -476,6 +499,9 @@ their tests restores `c7c6f7e8`'s behaviour exactly. No migration, no column, no
 | A concrete backfill script with a database reader | this lane's constraint: no applied migration; the **plan** is pure and tested, and the reader is ~20 lines in L29 | L29 |
 | Moving the migration modules to `domains/workflows/migration/` | they are exported from the domain barrel today; a sub-folder is a rename with no behaviour change | the `domains/machines` deletion (§7 step 6), when the modules are deleted or moved with it |
 | An operator-facing "what changes" page | the plan and the parity table are the data; rendering them is client work | the migration is scheduled |
+| **Persisting the machine-version → workflow-version mapping** (P2-3, L29) | today the mapping of record is the plan a dry run prints (`PlannedDocument.version`); the documents are `strictObject`s, so the machine version cannot be a document field and must not be smuggled into one | the cutover (§7 step 5): persist the mapping beside the document identity (a definition-level label or a mapping row), so "which workflow version is cart v3" is a query rather than a re-translation |
+| **A differential guard gate** (P2-4, L29/vertical) | the declared equivalence is checked as *carried* and *executable*, never as *equal* to the predicate; the only honest test is running both over recorded inputs | a snapshot fixture set exists in the vertical, or the shadow reports a guard divergence (§11 trigger 2): run the predicate and the declaration over the same recorded contexts and diff the verdicts |
+| P3-class nits from the reviews (wording, naming, comment precision) | non-behavioural | folded where cheap in this lane; the remainder travel with the module move/delete at §7 step 6, so the diff for the cutover stays about behaviour |
 
 ## 9. OSS precedent, collected
 
@@ -497,6 +523,7 @@ exist); the parent-failing case is the one that would have passed a publish gate
 | **the documents execute**: every emitted document of every seeded machine runs to the definition's own target, with the merged effect fact | `translate-execution.test.ts` → "cart: every document runs to the definition's own target", "inventory_reservation: every document…"; asserts `status === "done"`, the reason against the definition's target, and `facts.effect_<state>` against a JS-computed merge, and that **every transition row of the definition was executed** |
 | an unhandled state **fails** the run with the engine's sentence (and not `[object Object]`) | `translate-execution.test.ts` → "an unhandled state fails the run with the engine's sentence" (`run.error` contains `Event <event> was rejected in state <state>`; `runner.ts` `messageOf` reads a plain-object throw's `message`) |
 | the guard chain executes and **fails closed** | `translate-execution.test.ts` → "cart: the guarded transition passes on a matching payment and fails closed otherwise" (matching → `machine-state:paid`; wrong amount and wrong currency → failed; `facts.guard_awaiting_payment` and `facts.check_awaiting_payment` asserted) |
+| a **condition-shaped** guard is evaluated in the switch's scope (round 4) | `translate-execution.test.ts` → "a condition-shaped guard is evaluated in the switch's scope, and gates the run" (`context.amount` and the `guard_idle` fact drive a pass and a fail); `translate.test.ts` → "refuses a condition written in a transform's scope, because a switch can never match it" (`input.`/`facts.` prefixes refused by name; the correct spelling accepted) |
 | the emitted selector is the runner's switch scope (`state`, not `input.state`) (§3.1, round 3 P0) | `translate.test.ts` → "selects the state by its top-level path, which is the runner's switch scope"; `translate-parity.test.ts` → "throws when a dispatch case selects something other than `state`" |
 | the emitted shape is the documented one, exactly (§3.1) | `translate.test.ts` → "emits the documented document shape" |
 | determinism: key order cannot change the output; the order is codepoint, not collation (§3, §6) | `translate.test.ts` → "is deterministic and canonical: key order in the definition cannot change the documents", "orders by codepoint, not by the host's collation" |
@@ -528,10 +555,10 @@ exist); the parent-failing case is the one that would have passed a publish gate
 | a refusal and a collision are carried, never skipped (§7 step 2) | `translate-backfill.test.ts` → "refuses a definition it cannot express, with the code and the constructs", "reports two source constructs that would claim one document name, and plans only the first" |
 | the plan prints what an operator reads before anything is written | `translate-backfill.test.ts` → "prints a plan an operator can read before anything is written" |
 
-**Counts on `lane/L28` (round 3):** **64 new cases in four files** (33 translator + 16 parity + 10 backfill + 5 execution),
-**212 parity comparisons** over the two seeded machines (158 + 54), 17 refusal cases, 17 executed documents over 17
-transition rows, and the whole `domains/workflows` suite at **356 passed / 12 skipped** (the DB-only integration files skip
-without `DATABASE_URL`).
+**Counts on `lane/L28` (round 4):** **66 new cases in four files** (34 translator + 16 parity + 10 backfill + 6 execution),
+**212 parity comparisons** over the two seeded machines (158 + 54), 18 refusal cases, 17 documents + 1 condition-guard machine
+executed through `advance()`, and the whole `domains/workflows` suite at **358 passed / 12 skipped** (the DB-only
+integration files skip without `DATABASE_URL`).
 
 ## 11. Revisit triggers (one list, so this RFC can be re-opened honestly)
 
@@ -565,12 +592,12 @@ without `DATABASE_URL`).
 ```
 packages/server/src/domains/workflows/
   translate.ts                # the pure translator: read → validate → documents + report; typed refusals
-  translate.test.ts           # 33 cases: the shape, the selector's scope, determinism, guards, effects, 17 refusals
+  translate.test.ts           # 34 cases: the shape, the selector's scope, determinism, guards, effects, 18 refusals
   translate-parity.ts         # machineTable / extractTranslatedTable / compareTranslation (async, executed) / formatParityReport
   translate-parity.test.ts    # 16 cases: the seeded machines, representative shapes, executed checks, step shape, the naive failure
   translate-backfill.ts       # planMachineBackfill / formatBackfillPlan: a dry run by construction, a running ledger
   translate-backfill.test.ts  # 10 cases: create / new-version / publish / reuse / refused / collision / pinned versions
-  translate-execution.test.ts # 5 cases: every document through advance() — the read rounds 1–2 were missing
+  translate-execution.test.ts # 6 cases: every document through advance() + a condition guard — the read rounds 1–2 were missing
   translate-test-helpers.ts   # the commerce guard equivalence (+ the predicate classes it drops) and a definition-row helper
   index.ts                    # the domain barrel re-exports the migration surface
 ```

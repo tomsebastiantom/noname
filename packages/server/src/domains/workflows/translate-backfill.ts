@@ -178,8 +178,10 @@ export function planMachineBackfill(
         .filter((target) => target.orgId === source.orgId && target.name === entry.document.name)
         .sort((left, right) => left.version - right.version);
 
-      // A different construct (machine or event) claiming this document name would overwrite the other. Refuse both
-      // sides of the collision rather than planning one over the other.
+      // A different construct (machine or event) claiming this document name would overwrite the other. The plan is
+      // ordered (name, then version), so the **first** identity is planned and every later one is refused with a
+      // collision record: a deterministic winner is what makes a re-run converge, and the collision count is what gates
+      // the migration (a non-zero count means two definitions cannot both be translated).
       const base = identityBase(source.name, entry.event);
       const otherBase = plannedSame.find(
         (existing) => identityBase(existing.machine, existing.event) !== base,
@@ -335,7 +337,11 @@ export function formatBackfillPlan(plan: BackfillPlan): string {
     }
   }
   if (plan.collisions.length > 0) {
-    lines.push("", "Collisions (two constructs claim one document name — neither is planned):", "");
+    lines.push(
+      "",
+      "Collisions (two constructs claim one document name — planned once, deterministically, for the first identity; both are reported):",
+      "",
+    );
     for (const collision of plan.collisions) {
       lines.push(
         `- ${collision.documentName} (${collision.orgId}) ← ${collision.identities.join(", ")}`,

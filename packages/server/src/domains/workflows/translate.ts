@@ -79,9 +79,14 @@ import { validateTransformExpression } from "./expressions";
 /**
  * The input a translated document expects.
  *
- * It is the machine's transition call written as data: the state the instance is in, the event's params, the
- * context it starts from, and the revision the caller observed. `event` is deliberately absent — it is the
- * document's own trigger, which is why there is one document per event instead of one per machine.
+ * It is the machine's transition call written as data: the state the instance is in, the event's params, and the
+ * context it starts from. `event` is deliberately absent — it is the document's own trigger, which is why there is one
+ * document per event instead of one per machine.
+ *
+ * The instance's `revision` is deliberately **not** here: the document never reads it, and the pin/idempotency lives
+ * where it already does — the machine store's revision and the run's `(definition_id, version)`, with the per-step
+ * `{runId}:{stepId}` keys a `send`/`export` step mints (RFC-006 §6). A field the document ignores is a field a caller
+ * would be wrong to think it had passed.
  */
 export interface MachineTransitionInput {
   /** A state name of the source definition; selects the row of the transition table. */
@@ -90,12 +95,6 @@ export interface MachineTransitionInput {
   params?: Record<string, unknown>;
   /** The instance context the transition starts from. */
   context?: Record<string, unknown>;
-  /**
-   * The instance revision the caller observed. The document does not read it; it is carried so the caller's
-   * idempotency identity survives the translation (RFC-006 §6). `machine_transitions` makes `(instanceId, revision)`
-   * the consumer dedupe key; the workflow analogue is the run id plus this field.
-   */
-  revision?: number;
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -807,6 +806,12 @@ function checkDocumentName(name: string): void {
 }
 
 /**
+ * First path segments a **switch condition** must not use: they exist only in a `transform`'s scope
+ * (`{ facts, input }`), never in a switch's (`{ ...input, ...facts }`). See `readGuardTable`.
+ */
+const RESERVED_CONDITION_PREFIXES = new Set(["input", "facts"]);
+
+/**
  * Validate the declared guard equivalences **where they are declared**, so a typo is a named refusal of the guard
  * rather than a late `invalid_document` whose issues mention step paths ("the bug is here") and serialize the construct
  * as `[object Object]`.
@@ -865,6 +870,20 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
             .map((issue) => `${issue.path}: ${issue.message}`)
             .join("; ")}`,
           [translation.guard],
+        );
+      }
+      // The grammar cannot catch a path that is *valid but in the wrong scope*: `input.state` is a legal fact path,
+      // parses, saturates parity (the document carries the declaration verbatim) — and can never match, because a
+      // switch's scope is `{ ...input, ...facts }` where the state is the top-level `state`. That is the round-3 P0
+      // one level down, so the alias is refused by name here.
+      const misplaced = Object.keys(translation.condition)
+        .filter((path) => RESERVED_CONDITION_PREFIXES.has(path.split(".")[0] ?? ""))
+        .map((path) => `${translation.guard}: ${path}`);
+      if (misplaced.length > 0) {
+        throw new MachineTranslationError(
+          "invalid_guard_equivalence",
+          "a switch condition is evaluated over `{ ...input, ...facts }`, so its paths are top-level: use `state`, `context.x`, `params.x`, or a fact key such as `guard_<state>.x` — an `input.`/`facts.` prefix belongs to a transform's scope and would never match here",
+          misplaced,
         );
       }
     }

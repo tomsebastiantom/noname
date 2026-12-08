@@ -222,4 +222,58 @@ describe("translated documents execute (the read rounds 1–2 were missing)", ()
     expect(paid.run.facts.check_awaiting_payment).toBe(true);
     expect(wrongAmount.run.facts.check_awaiting_payment).toBe(false);
   });
+
+  /**
+   * Round 4: the **condition** kind had no execution coverage, and a condition written in the wrong scope
+   * (`{ "input.state": … }`) is valid grammar, saturates parity (the document carries the declaration verbatim) and can
+   * never match — the round-3 P0 one level down. This case proves the condition branch is *evaluated in the switch's
+   * scope*: `state`, `context.*` and `params.*` are top-level there, and the gate really opens and closes.
+   */
+  it("a condition-shaped guard is evaluated in the switch's scope, and gates the run", async () => {
+    const machine: MachineDefinition = {
+      name: "condition-guard",
+      initial: "idle",
+      states: {
+        idle: {
+          on: {
+            approve: {
+              target: "approved",
+              // `{limit: 10}` are the guard's own params, materialised as the `guard_idle` fact by the chain.
+              guard: { type: "payout.limits.ok", params: { limit: 10 } },
+            },
+          },
+        },
+        approved: { final: true },
+      },
+    };
+    // Scope: `{ ...input, ...facts }` → `context.amount` (from input) and `guard_idle.limit` (a fact).
+    const guards = [
+      {
+        guard: "payout.limits.ok",
+        kind: "condition" as const,
+        condition: { "context.amount": { gte: 10 }, "guard_idle.limit": { gte: 10 } },
+      },
+    ];
+    const translated = translateMachineDefinition(machine, { guards });
+    const document = translated.documents[0];
+    if (!document) throw new Error("the machine must translate its one event");
+
+    const passing = await execute(document, {
+      state: "idle",
+      context: { amount: 20 },
+      params: { note: "ok" },
+    });
+    expect(passing.run.status).toBe("done");
+    expect(finishedReason(passing.events)).toBe("machine-final:approved");
+    // The guard's params are materialised *and* the condition read them alongside the input's context.
+    expect(passing.run.facts.guard_idle).toEqual({ limit: 10, note: "ok" });
+
+    const failing = await execute(document, {
+      state: "idle",
+      context: { amount: 5 },
+      params: {},
+    });
+    expect(failing.run.status).toBe("failed");
+    expect(failing.run.error).toContain("Event approve was rejected in state idle");
+  });
 });

@@ -12,6 +12,7 @@ import {
   MachineTranslationError,
   TRANSLATED_EFFECT_EXPR,
   TRANSLATED_REASON_PREFIX,
+  type TranslatedCondition,
   type TranslationDifferenceCode,
   translatedDocumentName,
   translateMachineDefinition,
@@ -567,6 +568,47 @@ describe("constructs the translation cannot express are refused by name", () => 
       }),
     );
     expect(badPath.code).toBe("invalid_guard_equivalence");
+  });
+
+  it("refuses a condition written in a transform's scope, because a switch can never match it", () => {
+    // `input.state` is a legal fact path and the document would carry it verbatim (parity green) — but a switch's scope
+    // is `{ ...input, ...facts }`, where the state is the top-level `state`. That is round 3's P0 one level down, so the
+    // alias is a named refusal instead of a condition that silently never holds.
+    const guardedMachine = definition({
+      states: {
+        a: { on: { go: { target: "b", guard: { type: "probe.guard" } } } },
+        b: { final: true },
+      },
+    });
+
+    const misplacedConditions: TranslatedCondition[] = [
+      { "input.state": "a" },
+      { "facts.guard_a.limit": 10 },
+      { "input.context.paid": true },
+    ];
+    for (const condition of misplacedConditions) {
+      const error = errorFrom(() =>
+        translateMachineDefinition(guardedMachine, {
+          guards: [{ guard: "probe.guard", kind: "condition", condition }],
+        }),
+      );
+      expect(error.code).toBe("invalid_guard_equivalence");
+      expect(error.constructs.join("; ")).toContain("probe.guard");
+      expect(error.message).toContain("top-level");
+    }
+
+    // The correct spelling of the same intent is accepted (and `context.amount` / `guard_a.limit` are the same scope
+    // the execution test proves).
+    const accepted = translateMachineDefinition(guardedMachine, {
+      guards: [
+        {
+          guard: "probe.guard",
+          kind: "condition",
+          condition: { state: "a", "context.amount": { gte: 1 } },
+        },
+      ],
+    });
+    expect(accepted.documents).toHaveLength(1);
   });
 
   it("orders by codepoint, not by the host's collation", () => {
