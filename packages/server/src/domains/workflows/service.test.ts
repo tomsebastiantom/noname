@@ -4,6 +4,7 @@ import type { WorkflowRunnerPorts } from "./ports";
 import { createWorkflowService } from "./service";
 
 const T0 = new Date("2026-11-26T12:00:00.000Z");
+const ACTOR = { kind: "human" as const, id: "admin-1" };
 
 function ports(): WorkflowRunnerPorts {
   return {
@@ -37,9 +38,9 @@ function setup(now: () => Date = () => T0) {
 }
 
 async function publish(service: ReturnType<typeof setup>["service"], document: unknown) {
-  const draft = await service.createDraft("org-1", "admin-1", document);
+  const draft = await service.createDraft("org-1", ACTOR, document);
   if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-  const published = await service.publish("org-1", "admin-1", draft.value.id);
+  const published = await service.publish("org-1", ACTOR, draft.value.id);
   if (!published.ok) throw new Error(published.error);
   return published.value;
 }
@@ -47,7 +48,7 @@ async function publish(service: ReturnType<typeof setup>["service"], document: u
 describe("workflow service (P1)", () => {
   it("rejects an invalid document at draft time with the validator's issues", async () => {
     const { service } = setup();
-    const result = await service.createDraft("org-1", "admin-1", {
+    const result = await service.createDraft("org-1", ACTOR, {
       name: "bad",
       trigger: { event: "order.paid" },
       steps: [{ id: "a", kind: "sned", params: { trigger: "review.request" } }],
@@ -65,13 +66,13 @@ describe("workflow service (P1)", () => {
     expect(first.version).toBe(1);
 
     // A second draft exists but is not published: the run must pin v1.
-    const second = await service.createDraft("org-1", "admin-1", {
+    const second = await service.createDraft("org-1", ACTOR, {
       ...linear,
       steps: [...linear.steps, { id: "extra", kind: "end", params: { reason: "v2" } }],
     });
     expect(second.ok).toBe(true);
 
-    const run = await service.startRun("org-1", "admin-1", {
+    const run = await service.startRun("org-1", ACTOR, {
       name: "linear",
       input: { to: "buyer@example.com" },
     });
@@ -89,7 +90,7 @@ describe("workflow service (P1)", () => {
     const { service } = setup();
     await publish(service, waiting);
 
-    const result = await service.startRun("org-1", "admin-1", {
+    const result = await service.startRun("org-1", ACTOR, {
       name: "waiting",
       driver: "inline",
     });
@@ -102,9 +103,9 @@ describe("workflow service (P1)", () => {
 
   it("refuses to start a workflow that is not published", async () => {
     const { service } = setup();
-    await service.createDraft("org-1", "admin-1", linear);
+    await service.createDraft("org-1", ACTOR, linear);
 
-    const result = await service.startRun("org-1", "admin-1", { name: "linear" });
+    const result = await service.startRun("org-1", ACTOR, { name: "linear" });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.status).toBe(404);
@@ -116,7 +117,7 @@ describe("workflow service (P1)", () => {
     const service = createWorkflowService({ store, ports: ports(), now: () => now });
     await publish(service, waiting);
 
-    const started = await service.startRun("org-1", "admin-1", { name: "waiting" });
+    const started = await service.startRun("org-1", ACTOR, { name: "waiting" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
     expect(started.value.run.status).toBe("waiting");
@@ -150,7 +151,7 @@ describe("workflow service (P1)", () => {
       ],
     };
     await publish(service, awaiting);
-    const started = await service.startRun("org-1", "admin-1", { name: "await-pay" });
+    const started = await service.startRun("org-1", ACTOR, { name: "await-pay" });
     if (!started.ok) throw new Error(started.error);
     expect(started.value.run.status).toBe("waiting");
 
@@ -189,11 +190,11 @@ describe("workflow service (P1)", () => {
     };
     await publish(service, keyed);
 
-    const first = await service.startRun("org-1", "admin-1", {
+    const first = await service.startRun("org-1", ACTOR, {
       name: "keyed-pay",
       input: { userId: "u1" },
     });
-    const second = await service.startRun("org-1", "admin-1", {
+    const second = await service.startRun("org-1", ACTOR, {
       name: "keyed-pay",
       input: { userId: "u2" },
     });
@@ -212,7 +213,7 @@ describe("workflow service (P1)", () => {
   it("lets only one caller claim a waiting run", async () => {
     const { service } = setup();
     await publish(service, waiting);
-    const started = await service.startRun("org-1", "admin-1", { name: "waiting" });
+    const started = await service.startRun("org-1", ACTOR, { name: "waiting" });
     if (!started.ok) throw new Error(started.error);
 
     const [first, second] = await Promise.all([
@@ -226,7 +227,7 @@ describe("workflow service (P1)", () => {
   it("returns a run whose lease expired to waiting", async () => {
     const { store, service } = setup();
     await publish(service, waiting);
-    const started = await service.startRun("org-1", "admin-1", { name: "waiting" });
+    const started = await service.startRun("org-1", ACTOR, { name: "waiting" });
     if (!started.ok) throw new Error(started.error);
 
     const claimed = await store.claimRun("org-1", started.value.run.id, T0, 1);
@@ -260,7 +261,7 @@ describe("workflow service (P1)", () => {
       ],
     });
 
-    const started = await service.startRun("org-1", "admin-1", { name: "parent-flow" });
+    const started = await service.startRun("org-1", ACTOR, { name: "parent-flow" });
     if (!started.ok) throw new Error(started.error);
     expect(started.value.run.status).toBe("done");
 
@@ -295,7 +296,7 @@ describe("workflow service (P1)", () => {
     });
 
     // The callee parks, so the parent parks on it: `waiting`, on the call step, with no deadline to poll.
-    const parks = await service.startRun("org-1", "admin-1", { name: "parent-parks" });
+    const parks = await service.startRun("org-1", ACTOR, { name: "parent-parks" });
     if (!parks.ok) throw new Error(parks.error);
     expect(parks.value.run.status).toBe("waiting");
     expect(parks.value.run.currentStep).toBe("call");
@@ -306,7 +307,7 @@ describe("workflow service (P1)", () => {
       trigger: { event: "order.paid" },
       steps: [{ id: "call", kind: "workflow", params: { name: "does-not-exist" } }],
     });
-    const missing = await service.startRun("org-1", "admin-1", { name: "parent-missing" });
+    const missing = await service.startRun("org-1", ACTOR, { name: "parent-missing" });
     if (!missing.ok) throw new Error(missing.error);
     expect(missing.value.run.status).toBe("failed");
     // The refusal is now a coded NotFoundError (SRV-C-05): the run records "Published workflow not found: does-not-exist".
@@ -316,10 +317,10 @@ describe("workflow service (P1)", () => {
   it("cancels a run and refuses further resumption", async () => {
     const { service } = setup();
     await publish(service, waiting);
-    const started = await service.startRun("org-1", "admin-1", { name: "waiting" });
+    const started = await service.startRun("org-1", ACTOR, { name: "waiting" });
     if (!started.ok) throw new Error(started.error);
 
-    const cancelled = await service.cancelRun("org-1", "admin-1", started.value.run.id);
+    const cancelled = await service.cancelRun("org-1", ACTOR, started.value.run.id);
     expect(cancelled.ok).toBe(true);
     if (!cancelled.ok) return;
     expect(cancelled.value.run.status).toBe("cancelled");
@@ -355,7 +356,7 @@ describe("workflow service (P1)", () => {
       ],
     });
 
-    const started = await service.startRun("org-1", "admin-1", {
+    const started = await service.startRun("org-1", ACTOR, {
       name: "loop-wait",
       input: { people: [{ email: "a@example.com" }] },
     });

@@ -36,7 +36,7 @@ describe("cancelRun racing an advance", () => {
       handlers: {},
     } as never);
 
-    const result = await service.cancelRun("org-1", "admin-1", "run-1");
+    const result = await service.cancelRun("org-1", { kind: "human", id: "admin-1" }, "run-1");
 
     expect(result).toMatchObject({ ok: false, status: 409 });
     expect(saveRun).not.toHaveBeenCalled();
@@ -57,7 +57,7 @@ describe("cancelRun racing an advance", () => {
       handlers: {},
     } as never);
 
-    const result = await service.cancelRun("org-1", "admin-1", "run-1");
+    const result = await service.cancelRun("org-1", { kind: "human", id: "admin-1" }, "run-1");
 
     expect(cancelRun).toHaveBeenCalledWith("org-1", "run-1", expect.any(Date));
     expect(appendEvent).toHaveBeenCalled();

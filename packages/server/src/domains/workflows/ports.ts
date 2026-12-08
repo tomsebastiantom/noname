@@ -7,6 +7,15 @@ export type WorkflowRunStatus = "pending" | "running" | "waiting" | "done" | "fa
 
 export type WorkflowDefinitionStatus = "draft" | "published" | "archived";
 
+/**
+ * A version **without its document**: what start resolution decides on (RFC-WORKFLOW-005 §D3), and what a store answers
+ * for `listDefinitionVersions` so a start never transfers every historical document to pick one.
+ */
+export type WorkflowDefinitionVersion = Pick<
+  WorkflowDefinitionRow,
+  "id" | "orgId" | "name" | "version" | "status" | "publishedAt"
+>;
+
 export interface WorkflowDefinitionRow {
   id: string;
   orgId: string;
@@ -151,13 +160,17 @@ export interface WorkflowRunStore {
   getDefinition(orgId: string, id: string): Promise<WorkflowDefinitionRow | null>;
   listDefinitions(orgId: string): Promise<WorkflowDefinitionRow[]>;
   /**
-   * **Every** version of one workflow name, newest first.
+   * **Every** version of one workflow name, newest first, **without its document**.
    *
    * A start cannot be decided from "the newest published row" alone: a retired head has to be distinguishable from a
    * name that was never published (RFC-WORKFLOW-005 §D3), and the fallback to an older published version needs the
    * whole set. The decision itself is `lifecycle.decideStartTarget` — the store only answers the rows.
+   *
+   * The document is deliberately **not** selected: resolution runs on every start and every `workflow` step, and pulling
+   * every historical version's JSON to pick one is a payload nobody reads. The caller fetches the winner's document by id
+   * afterwards (`getDefinition`).
    */
-  listDefinitionsByName(orgId: string, name: string): Promise<WorkflowDefinitionRow[]>;
+  listDefinitionVersions(orgId: string, name: string): Promise<WorkflowDefinitionVersion[]>;
   markPublished(orgId: string, id: string, at: Date): Promise<WorkflowDefinitionRow | null>;
   /**
    * Move a **draft or published** version to `archived` in one statement (retire/withdraw) and return the row; null

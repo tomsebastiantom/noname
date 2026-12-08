@@ -21,7 +21,7 @@ import { createWorkflowService, type WorkflowService } from "./service";
  * - `resumeDue()` also settles a parent whose push was lost in a crash (the recovery half) through the same CAS.
  */
 const ORG = "org-1";
-const ACTOR = "admin-1";
+const ACTOR = { kind: "human" as const, id: "admin-1" };
 const T0 = new Date("2026-12-07T12:00:00.000Z");
 const HOUR = 3_600_000;
 
@@ -758,10 +758,10 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     const harness = setup();
     await publish(harness.service, childAwaiting);
     await publish(harness.service, parentCalling("child-await"));
-    const parentDefinition = (await harness.store.listDefinitionsByName(ORG, "parent-flow")).find(
+    const parentDefinition = (await harness.store.listDefinitionVersions(ORG, "parent-flow")).find(
       (definition) => definition.status === "published",
     );
-    const childDefinition = (await harness.store.listDefinitionsByName(ORG, "child-await")).find(
+    const childDefinition = (await harness.store.listDefinitionVersions(ORG, "child-await")).find(
       (definition) => definition.status === "published",
     );
     if (!parentDefinition || !childDefinition) throw new Error("expected both definitions");

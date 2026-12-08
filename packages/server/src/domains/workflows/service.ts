@@ -3,12 +3,17 @@ import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
-  canTransitionDefinition,
   decideStartTarget,
+  isPublishableStatus,
   isTerminalDefinitionStatus,
+  mayPerform,
+  type PublishedCallers,
+  publishedCallersOf,
   retiredCalleeMessage,
   retiredRefusalMessage,
   WORKFLOW_LIFECYCLE_CODES,
+  type WorkflowActor,
+  type WorkflowTransition,
 } from "./lifecycle";
 import type {
   ExportExpiryHandler,
@@ -73,27 +78,44 @@ export interface StartRunInput {
   driver?: WorkflowDriver;
 }
 
+/** What a retirement answers: the retired version, and who calls it (so the operator sees the blast radius, not the logs). */
+export interface RetireResult {
+  definition: WorkflowDefinitionRow;
+  callers: PublishedCallers;
+}
+
+/**
+ * The service's transitions take an **actor**, not an id (RFC-WORKFLOW-005 §D5).
+ *
+ * A string could not answer "may this principal publish?", so the service would have had to trust its caller — and the
+ * rule would have been enforced only at the HTTP edge, which an in-process caller (a seed, the RFC-006 translator, an
+ * agent tool) never crosses. Every mutating method below calls `mayPerform` itself; the edge is the first gate, not the
+ * only one.
+ */
 export interface WorkflowService {
   createDraft(
     orgId: string,
-    actorId: string,
+    actor: WorkflowActor,
     document: unknown,
   ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
   publish(
     orgId: string,
-    actorId: string,
+    actor: WorkflowActor,
     definitionId: string,
   ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
   /**
    * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
-   * never be published again. A draft is retired by withdrawal — the same state, the same rule.
+   * never be published again. A draft is retired by withdrawal — the same state, the same rule. `callers` is the
+   * blast radius: published workflows whose document calls this one by name.
    */
   retire(
     orgId: string,
-    actorId: string,
+    actor: WorkflowActor,
     definitionId: string,
-  ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
+  ): Promise<WorkflowOperation<RetireResult>>;
   listDefinitions(orgId: string): Promise<WorkflowDefinitionRow[]>;
+  /** One version by id — the read a caller uses after a publish/retire (the list is not a lookup). */
+  getDefinition(orgId: string, definitionId: string): Promise<WorkflowDefinitionRow | null>;
   /** Operator run list (the A2 history half): a summary projection, newest first. */
   listRuns(
     orgId: string,
@@ -101,7 +123,7 @@ export interface WorkflowService {
   ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
   startRun(
     orgId: string,
-    actorId: string,
+    actor: WorkflowActor,
     input: StartRunInput,
     /**
      * The actor's permissions, recorded on the run so a later `export` step can be authorised (SRV-DO-05). Required: a run started
@@ -148,7 +170,7 @@ export interface WorkflowService {
   }>;
   cancelRun(
     orgId: string,
-    actorId: string,
+    actor: WorkflowActor,
     runId: string,
   ): Promise<WorkflowOperation<WorkflowRunView>>;
 }
@@ -324,7 +346,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     }
 
     const calleeTarget = decideStartTarget(
-      await deps.store.listDefinitionsByName(request.orgId, request.name),
+      await deps.store.listDefinitionVersions(request.orgId, request.name),
     );
     // A retired callee is not a missing one: the step is refused with the reason, which lands on the run's timeline.
     if (calleeTarget.kind === "retired") {
@@ -336,7 +358,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (calleeTarget.kind !== "startable") {
       throw new NotFoundError("Published workflow", request.name);
     }
-    const callee = calleeTarget.definition;
+    // Resolved on the light row; the document is fetched once, for the winner.
+    const callee = await deps.store.getDefinition(request.orgId, calleeTarget.definition.id);
+    if (!callee) throw new NotFoundError("Published workflow", request.name);
 
     // A child of an **inline** parent must finish inside the parent's tick, so it refuses a parking callee at call time.
     // A durable parent's child may park and is then resumed by the same machinery as any other durable run.
@@ -397,7 +421,13 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     // parent's retry can park on), not an unleased row that blocks the parent with "already has a running child run".
     const child =
       (await deps.store.claimRun(request.orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
-    const view = await advanceAndView(request.orgId, child);
+    const view = await advanceAndView(
+      request.orgId,
+      child,
+      calleeTarget.fallbackFrom !== undefined
+        ? { start: { fallbackFrom: calleeTarget.fallbackFrom } }
+        : {},
+    );
     return childResult(view.run);
   }
 
@@ -427,7 +457,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (!claimed) return;
     // The caller's abort signal is threaded through: when a sweep item times out, the parent it settled must stop too
     // instead of running detached past the lease.
-    await advanceAndView(child.orgId, claimed, { reason: "child" }, signal, visited);
+    await advanceAndView(child.orgId, claimed, {
+      resume: { reason: "child" },
+      ...(signal ? { signal } : {}),
+      visited,
+    });
   }
 
   /**
@@ -457,13 +491,27 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     }
   }
 
+  /**
+   * Advance one run and read it back.
+   *
+   * Options rather than five positional parameters because the last two (`signal`, `visited`) are plumbing and the new
+   * one (`start`) is a governance note: at five positionals a call site could silently pass the wrong one, and
+   * `start.fallbackFrom` is the record that a start resolved an *older* version than the newest published one
+   * (RFC-WORKFLOW-005 §D3) — worth a named field, not a sixth argument.
+   */
   async function advanceAndView(
     orgId: string,
     run: WorkflowRunRow,
-    resume?: { reason: "deadline" | "event" | "child"; payload?: unknown },
-    signal?: AbortSignal,
-    visited: Set<string> = new Set([run.id]),
+    options: {
+      resume?: { reason: "deadline" | "event" | "child"; payload?: unknown };
+      signal?: AbortSignal;
+      visited?: Set<string>;
+      /** First tick only: the run pinned an older version because a newer one was retired. */
+      start?: { fallbackFrom: number };
+    } = {},
   ): Promise<WorkflowRunView> {
+    const { resume, signal, start } = options;
+    const visited = options.visited ?? new Set([run.id]);
     // The pin is by **row id**, and the lifecycle state is deliberately not consulted (RFC-WORKFLOW-005 §D4): a run that
     // started on a version finishes on that version whatever happened to it afterwards — including retirement. Consulting
     // `status` here is the one change that would turn retirement into a data-loss event.
@@ -489,6 +537,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       ...(deps.exportExpiry ? { exportExpiry: deps.exportExpiry } : {}),
       ...(resume ? { resume } : {}),
       ...(signal ? { signal } : {}),
+      ...(start ? { start } : {}),
     });
     const view = await runView(orgId, advanced);
     // Every path that advances a run ends here, so a child that just finished settles its parent from one place — the
@@ -497,8 +546,27 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     return view;
   }
 
+  /**
+   * The service's own capability gate (RFC-WORKFLOW-005 §D5).
+   *
+   * The HTTP edge checks `machines:define` **and** the actor kind, but the edge is not the only caller: a seed, the
+   * RFC-006 translator or an agent tool holds the service, not the route. Enforcing the transition's declared actors here
+   * is what makes "human only" a rule the domain states rather than a property of one transport.
+   */
+  function transitionRefusal(transition: WorkflowTransition, actor: WorkflowActor) {
+    if (mayPerform(transition, actor)) return null;
+    return {
+      ok: false as const,
+      status: 403,
+      code: WORKFLOW_LIFECYCLE_CODES.forbidden,
+      error: `A ${actor.kind} identity may not perform "${transition}" on a workflow definition (actor ${actor.id})`,
+    };
+  }
+
   return {
-    async createDraft(orgId, actorId, document) {
+    async createDraft(orgId, actor, document) {
+      const refused = transitionRefusal("author", actor);
+      if (refused) return refused;
       const validated = validateWorkflowDocument(document, { driver: "durable" });
       if (!validated.valid) {
         return {
@@ -519,18 +587,23 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         name,
         version,
         document: validated.document,
-        createdBy: actorId,
+        createdBy: actor.id,
       });
       return { ok: true, value: created };
     },
 
-    async publish(orgId, _actorId, definitionId) {
+    async publish(orgId, actor, definitionId) {
+      // The gate runs **before** the read: an actor that may not publish learns nothing about which version it targeted.
+      const refused = transitionRefusal("publish", actor);
+      if (refused) return refused;
       const definition = await deps.store.getDefinition(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
       // Publishing is one-way and only out of a draft: the transition table is the judge (`lifecycle.ts`), so a new
       // state cannot be published by accident just because nobody updated this method.
-      if (!canTransitionDefinition(definition.status, "published")) {
-        return definition.status === "archived"
+      if (!isPublishableStatus(definition.status)) {
+        // The state's own name, from the table's vocabulary rather than a re-encoded literal: `archived` is terminal and
+        // everything else that is not publishable is "already published".
+        return isTerminalDefinitionStatus(definition.status)
           ? {
               ok: false,
               status: 409,
@@ -556,20 +629,32 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       }
       const published = await deps.store.markPublished(orgId, definitionId, now());
       if (!published) {
-        return {
-          ok: false,
-          status: 409,
-          code: WORKFLOW_LIFECYCLE_CODES.alreadyPublished,
-          error: "Definition was published concurrently",
-        };
+        // The CAS lost. Why matters: another publish (same code) and a concurrent **retire** (a different one) both make
+        // `markPublished` return null, so the code is read back from the row instead of guessed.
+        const current = await deps.store.getDefinition(orgId, definitionId);
+        if (!current) return { ok: false, status: 404, error: "Workflow definition not found" };
+        return current.status === "archived"
+          ? {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.retired,
+              error: `Version ${current.version} of "${current.name}" was retired while it was being published`,
+            }
+          : {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.alreadyPublished,
+              error: "Definition was published concurrently",
+            };
       }
       return { ok: true, value: published };
     },
 
-    async retire(orgId, _actorId, definitionId) {
-      // `_actorId` is deliberately not stored: the version row is not a log (RFC-WORKFLOW-005 §D6). The actor is the
-      // authenticated request; per-transition attribution is the platform evidence chain's job, and the revisit trigger
-      // for adding it is recorded in the RFC.
+    async retire(orgId, actor, definitionId) {
+      // The actor is not stored on the row (the version row is not a log, RFC-WORKFLOW-005 §D6) — but it **is** enforced
+      // here, and the route records the act in the evidence chain with the actor's id.
+      const refused = transitionRefusal("retire", actor);
+      if (refused) return refused;
       const definition = await deps.store.getDefinition(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
       // `archived` is terminal: retiring twice is not an error in the world, but it is not this call's outcome either.
@@ -581,14 +666,8 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Version ${definition.version} of "${definition.name}" is already retired`,
         };
       }
-      if (!canTransitionDefinition(definition.status, "archived")) {
-        return {
-          ok: false,
-          status: 409,
-          error: `Version ${definition.version} of "${definition.name}" cannot be retired from ${definition.status}`,
-        };
-      }
-      // Status only — the mark does not touch the document, and the CAS makes a concurrent second retire a no-op.
+      // No second state check here: `retire.from` is exactly the non-terminal states, so "terminal" above is the whole
+      // rule. The store's CAS (`RETIRABLE_DEFINITION_STATUSES`, derived from the same table) is what makes a race safe.
       const retired = await deps.store.markRetired(orgId, definitionId);
       if (!retired) {
         return {
@@ -598,19 +677,29 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
-      return { ok: true, value: retired };
+      // The blast radius is answered **by this call**, not discovered by the next parent run: every published workflow
+      // whose document calls this name re-resolves it at call time, to an older version (the D3 fallback, recorded as
+      // `fallbackFrom`) or to a failed step. One listDefinitions read on a rare operator action.
+      const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), retired.name);
+      return { ok: true, value: { definition: retired, callers } };
     },
 
     listDefinitions(orgId) {
       return deps.store.listDefinitions(orgId);
     },
 
+    getDefinition(orgId, definitionId) {
+      return deps.store.getDefinition(orgId, definitionId);
+    },
+
     listRuns(orgId, filter) {
       return deps.store.listRuns(orgId, filter);
     },
 
-    async startRun(orgId, _actorId, input, actorPermissions) {
-      const target = decideStartTarget(await deps.store.listDefinitionsByName(orgId, input.name));
+    async startRun(orgId, actor, input, actorPermissions) {
+      const refused = transitionRefusal("start", actor);
+      if (refused) return refused;
+      const target = decideStartTarget(await deps.store.listDefinitionVersions(orgId, input.name));
       // The refusal that matters: a retired workflow is **not** a 404. "It existed and you retired it" sends an operator
       // to the retirement; "no such workflow" sends them to the name (RFC-WORKFLOW-005 §D3).
       if (target.kind === "retired") {
@@ -618,15 +707,23 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           ok: false,
           status: 409,
           code: WORKFLOW_LIFECYCLE_CODES.retired,
-          error: retiredRefusalMessage(input.name, target.version),
+          error: retiredRefusalMessage(input.name, target.version, target.withdrawn),
         };
       }
       if (target.kind !== "startable") {
         return { ok: false, status: 404, error: `No published workflow named "${input.name}"` };
       }
       // The pin, taken from the resolved target: id **and** version are copied onto the run (below), which is what makes
-      // a later publish or retirement unable to change this run.
-      const definition = target.definition;
+      // a later publish or retirement unable to change this run. The document is fetched once, for the winner only.
+      const definition = await deps.store.getDefinition(orgId, target.definition.id);
+      if (!definition) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.retired,
+          error: `Version ${target.definition.version} of "${input.name}" changed while it was being resolved; retry`,
+        };
+      }
       const driver = input.driver ?? "durable";
       // The inline driver cannot park; reject it before a run exists rather than parking silently.
       const validated = validateWorkflowDocument(definition.document, { driver });
@@ -655,7 +752,14 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // The first tick takes the lease: a crash inside it must leave a `running` row that `reclaimExpiredLeases` can take
       // (and re-advance), not one with no lease that nothing can see.
       const run = (await deps.store.claimRun(orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
-      return { ok: true, value: await advanceAndView(orgId, run) };
+      return {
+        ok: true,
+        value: await advanceAndView(
+          orgId,
+          run,
+          target.fallbackFrom !== undefined ? { start: { fallbackFrom: target.fallbackFrom } } : {},
+        ),
+      };
     },
 
     getRun(orgId, runId, options = {}) {
@@ -681,7 +785,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         if (!child || isTerminalWorkflowStatus(child.status)) {
           const claimed = await deps.store.claimRun(orgId, runId, now(), RUN_LEASE_MS);
           if (claimed) {
-            return { ok: true, value: await advanceAndView(orgId, claimed, { reason: "child" }) };
+            return {
+              ok: true,
+              value: await advanceAndView(orgId, claimed, { resume: { reason: "child" } }),
+            };
           }
           return {
             ok: false,
@@ -707,7 +814,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         };
       }
       // A manual resume is the deadline path: it never pretends an awaited event arrived.
-      return { ok: true, value: await advanceAndView(orgId, run, { reason: "deadline" }) };
+      return {
+        ok: true,
+        value: await advanceAndView(orgId, run, { resume: { reason: "deadline" } }),
+      };
     },
 
     /**
@@ -739,7 +849,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           if (!claimed) return "skipped" as const;
           try {
             const view = await withTimeout(
-              (signal) => advanceAndView(claimed.orgId, claimed, { reason: "child" }, signal),
+              (signal) =>
+                advanceAndView(claimed.orgId, claimed, {
+                  resume: { reason: "child" },
+                  signal,
+                }),
               SWEEP_ITEM_TIMEOUT_MS,
             );
             if (view === "timeout") {
@@ -773,7 +887,8 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           // Per-run isolation: one bad definition must not stop the sweep.
           try {
             const view = await withTimeout(
-              (signal) => advanceAndView(run.orgId, run, { reason: "deadline" }, signal),
+              (signal) =>
+                advanceAndView(run.orgId, run, { resume: { reason: "deadline" }, signal }),
               SWEEP_ITEM_TIMEOUT_MS,
             );
             if (view === "timeout") {
@@ -811,7 +926,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         const run = await deps.store.claimRun(orgId, candidate.id, now(), RUN_LEASE_MS);
         if (!run) continue; // another worker took it first
         try {
-          const view = await advanceAndView(orgId, run, { reason: "event", payload });
+          const view = await advanceAndView(orgId, run, {
+            resume: { reason: "event", payload },
+          });
           if (view.run.status === "failed") failed += 1;
           else delivered += 1;
         } catch (cause) {
@@ -832,7 +949,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return deps.store.backlog(now());
     },
 
-    async cancelRun(orgId, _actorId, runId) {
+    async cancelRun(orgId, actor, runId) {
+      // "Whoever may start a run may stop one" is the route's documented rule; enforcing `start` here makes it the
+      // service's rule too, so an in-process caller cannot cancel what it could not have started.
+      const refused = transitionRefusal("start", actor);
+      if (refused) return refused;
       // The step is read **before** the CAS: cancelling clears `current_step`, so reading it afterwards always records
       // `null` and loses the audit answer to "which step was it on". The CAS below is still the authority on the outcome;
       // this read only labels the event (and it is pre-existing behaviour that the event used to lose it).

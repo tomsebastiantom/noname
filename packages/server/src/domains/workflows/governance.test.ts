@@ -17,7 +17,7 @@ import { createWorkflowService, type WorkflowService } from "./service";
  * step resolved its callee the same way.
  */
 const ORG = "org-1";
-const ACTOR = "admin-1";
+const ACTOR = { kind: "human" as const, id: "admin-1" };
 const T0 = new Date("2026-12-08T12:00:00.000Z");
 const HOUR = 3_600_000;
 
@@ -80,6 +80,99 @@ const finishing = (name: string, stepId: string): WorkflowDocument => ({
   ],
 });
 
+describe("the store CAS moves exactly the states the transition table allows", () => {
+  it("publishes from draft only, and retires from draft or published only", async () => {
+    const { store } = setup();
+    // One version per source state, straight through the adapter (no service): the adapter is the last place a wrong
+    // state could slip in, and its predicate is derived from `WORKFLOW_TRANSITIONS`.
+    const cases: Array<{
+      status: "draft" | "published" | "archived";
+      publishes: boolean;
+      retires: boolean;
+    }> = [
+      { status: "draft", publishes: true, retires: true },
+      { status: "published", publishes: false, retires: true },
+      { status: "archived", publishes: false, retires: false },
+    ];
+    for (const entry of cases) {
+      const row = await store.createDefinition({
+        orgId: ORG,
+        name: `cas-${entry.status}`,
+        version: 1,
+        document: finishing(`cas-${entry.status}`, "one"),
+        createdBy: ACTOR.id,
+      });
+      if (entry.status === "published") await store.markPublished(ORG, row.id, T0);
+      if (entry.status === "archived") {
+        await store.markPublished(ORG, row.id, T0);
+        await store.markRetired(ORG, row.id);
+      }
+      expect((await store.getDefinition(ORG, row.id))?.version).toBe(1);
+      expect(Boolean(await store.markPublished(ORG, row.id, T0)), `publish ${entry.status}`).toBe(
+        entry.publishes,
+      );
+      // Re-read: a failed publish must not have changed the state the retire check then sees.
+      const current = await store.getDefinition(ORG, row.id);
+      if (current?.status === "archived") {
+        expect(entry.retires, `retire ${entry.status} (already archived)`).toBe(false);
+        continue;
+      }
+      expect(Boolean(await store.markRetired(ORG, row.id)), `retire ${entry.status}`).toBe(
+        entry.retires,
+      );
+    }
+  });
+});
+
+describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §D5)", () => {
+  const AGENT = { kind: "agent" as const, id: "review-agent" };
+  const TOKEN = { kind: "workflow-token" as const, id: "tok-1" };
+
+  it("refuses an agent identity every lifecycle mutation, without touching the store", async () => {
+    const { store, service } = setup();
+    // Publish a version as a human first, so the refusals below are about the actor, not the state.
+    const created = await draft(service, finishing("actors", "one"));
+    const published = await service.publish(ORG, ACTOR, created.id);
+    expect(published.ok).toBe(true);
+    // A **snapshot**, not a reference: the memory store answers a copy (as the SQL adapter does), and
+    // `structuredClone` keeps the assertion honest even if an adapter later hands back a live object — comparing the same
+    // object to itself would prove nothing (RFC-WORKFLOW-005 §D2).
+    const before = structuredClone(await store.getDefinition(ORG, created.id));
+
+    // Author: the transition table says human (D7's draft-only widening is not delivered — no agent can hold the
+    // capability, so a rule that admitted one would be unreachable policy).
+    const authored = await service.createDraft(ORG, AGENT, finishing("actors", "two"));
+    expect(authored).toMatchObject({ ok: false, status: 403 });
+    if (!authored.ok) expect(authored.code).toBe(WORKFLOW_LIFECYCLE_CODES.forbidden);
+
+    const publishRefused = await service.publish(ORG, AGENT, created.id);
+    expect(publishRefused).toMatchObject({ ok: false, status: 403 });
+    if (!publishRefused.ok) expect(publishRefused.code).toBe(WORKFLOW_LIFECYCLE_CODES.forbidden);
+
+    const retireRefused = await service.retire(ORG, AGENT, created.id);
+    expect(retireRefused).toMatchObject({ ok: false, status: 403 });
+    if (!retireRefused.ok) expect(retireRefused.code).toBe(WORKFLOW_LIFECYCLE_CODES.forbidden);
+
+    const startRefused = await service.startRun(ORG, AGENT, { name: "actors" }, []);
+    expect(startRefused).toMatchObject({ ok: false, status: 403 });
+
+    // Nothing moved: the refusals are gates, not attempts.
+    expect(await store.getDefinition(ORG, created.id)).toEqual(before);
+  });
+
+  it("admits a scoped workflow token to start but not to publish", async () => {
+    const { service } = setup();
+    await publish(service, finishing("token-start", "one"));
+
+    const started = await service.startRun(ORG, TOKEN, { name: "token-start" }, []);
+    expect(started.ok).toBe(true);
+
+    const created = await draft(service, finishing("token-start", "two"));
+    const refused = await service.publish(ORG, TOKEN, created.id);
+    expect(refused).toMatchObject({ ok: false, status: 403 });
+  });
+});
+
 describe("publish freezes a version", () => {
   it("publishes exactly once and refuses a second publish with a code", async () => {
     const { service } = setup();
@@ -104,7 +197,10 @@ describe("publish freezes a version", () => {
     const created = await draft(service, finishing("immutable", "one"));
     const published = await service.publish(ORG, ACTOR, created.id);
     if (!published.ok) throw new Error(published.error);
-    const before = await store.getDefinition(ORG, created.id);
+    // A **snapshot**, not a reference: the memory store answers a copy (as the SQL adapter does), and
+    // `structuredClone` keeps the assertion honest even if an adapter later hands back a live object — comparing the same
+    // object to itself would prove nothing (RFC-WORKFLOW-005 §D2).
+    const before = structuredClone(await store.getDefinition(ORG, created.id));
 
     // The "edit": a save of the same name with a different body. It cannot touch v1 — it is a new row.
     const v2 = await draft(service, finishing("immutable", "two"));
@@ -141,12 +237,16 @@ describe("publish freezes a version", () => {
     const retired = await service.retire(ORG, ACTOR, created.id);
     expect(retired.ok).toBe(true);
     if (!retired.ok) return;
-    expect(retired.value.status).toBe("archived");
+    expect(retired.value.definition.status).toBe("archived");
+    // A draft nobody published has no callers; the blast radius is still answered rather than omitted.
+    expect(retired.value.callers).toEqual({ published: 0, names: [] });
 
     const start = await service.startRun(ORG, ACTOR, { name: "withdrawn" }, []);
     expect(start.ok).toBe(false);
     if (start.ok) return;
     expect(start.code).toBe(WORKFLOW_LIFECYCLE_CODES.retired);
+    // Withdrawn, not retired: the version never ran, so the refusal must not claim it did.
+    expect(start.error).toContain("withdrawn before it was ever published");
   });
 
   it("refuses a second retire with the retired code", async () => {
@@ -241,7 +341,7 @@ describe("retirement", () => {
     expect(resumed.value.run.version).toBe(1);
   });
 
-  it("falls back to the previous published version when the head is retired", async () => {
+  it("falls back to the previous published version when the head is retired — and records it", async () => {
     const { service } = setup();
     const v1 = await publish(service, finishing("rollback", "one"));
     const v2 = await publish(service, finishing("rollback", "two"));
@@ -252,6 +352,69 @@ describe("retirement", () => {
     if (!start.ok) throw new Error(start.error);
     expect(start.value.run.definitionId).toBe(v1.id);
     expect(start.value.run.version).toBe(1);
+    // The rollback is not silent: the first-tick event carries why the run is on v1 (RFC-WORKFLOW-005 §D3).
+    const started = start.value.events.find((event) => event.type === "run_started");
+    expect(started?.payload.fallbackFrom).toBe(2);
+
+    // A start that runs the head records nothing: the signal means "older than the newest published", not "started".
+    await publish(service, finishing("rollback-head", "one"));
+    const head = await service.startRun(ORG, ACTOR, { name: "rollback-head" }, []);
+    if (!head.ok) throw new Error(head.error);
+    expect(
+      head.value.events.find((event) => event.type === "run_started")?.payload.fallbackFrom,
+    ).toBeUndefined();
+  });
+
+  it("answers a retirement with the published callers it affects", async () => {
+    const { service } = setup();
+    const callee = await publish(service, finishing("blast", "mark"));
+    await publish(service, {
+      name: "blast-caller",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", kind: "workflow", params: { name: "blast" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    // A draft caller is not a blast radius: it cannot run, so nothing re-resolves it.
+    await draft(service, {
+      name: "blast-draft-caller",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", kind: "workflow", params: { name: "blast" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+
+    const retired = await service.retire(ORG, ACTOR, callee.id);
+    if (!retired.ok) throw new Error(retired.error);
+    expect(retired.value.callers).toEqual({ published: 1, names: ["blast-caller"] });
+  });
+
+  it("records the callee fallback on the child when a caller resolves an older version", async () => {
+    const { service } = setup();
+    const calleeV1 = await publish(service, finishing("callee-fallback", "one"));
+    const calleeV2 = await publish(service, finishing("callee-fallback", "two"));
+    await publish(service, {
+      name: "caller-fallback",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", kind: "workflow", params: { name: "callee-fallback" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    // Retire the callee's head: the caller's step now resolves v1 instead of v2, and the child says so.
+    await service.retire(ORG, ACTOR, calleeV2.id);
+
+    const started = await service.startRun(ORG, ACTOR, { name: "caller-fallback" }, []);
+    if (!started.ok) throw new Error(started.error);
+    expect(started.value.run.status).toBe("done");
+    const childRef = started.value.run.facts.call as { runId: string; status: string };
+    const child = await service.getRun(ORG, childRef.runId);
+    if (!child) throw new Error("expected the child run");
+    expect(child.run.definitionId).toBe(calleeV1.id);
+    const startedEvent = child.events.find((event) => event.type === "run_started");
+    expect(startedEvent?.payload.fallbackFrom).toBe(2);
   });
 
   it("refuses a `workflow` step that would pin a retired callee", async () => {

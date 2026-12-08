@@ -1,4 +1,4 @@
-﻿import type { PermissionName } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
@@ -64,6 +64,13 @@ export interface AdvanceDeps {
    * `workflow` step's callee reached a terminal state and the parent is being settled from it.
    */
   resume?: { reason: "deadline" | "event" | "child"; payload?: unknown };
+  /**
+   * Set by the service on a run's **first** tick when the start resolved an older version than the newest published one
+   * because the newer version was retired (RFC-WORKFLOW-005 §D3's fallback). Recorded on the `run_started` event, because
+   * a rollback the operator cannot see is a governance gap: the timeline is where "which version did this run execute and
+   * why" must be answerable.
+   */
+  start?: { fallbackFrom: number };
 }
 
 /** Drop a step's retry counter, so a later entry through a back-edge starts at attempt 1. */
@@ -381,6 +388,10 @@ export async function advance(
       attempt: run.attempt,
       driver: run.driver,
       ...(deps.resume ? { reason: deps.resume.reason } : {}),
+      // Only meaningful on the first tick; a resumed run has already recorded which version it is on.
+      ...(firstTick && deps.start?.fallbackFrom !== undefined
+        ? { fallbackFrom: deps.start.fallbackFrom }
+        : {}),
     },
   });
 

@@ -1,26 +1,29 @@
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
-import type { WorkflowDefinitionRow, WorkflowDefinitionStatus } from "./ports";
+import { WORKFLOW_DEFINITION_ERROR_CODES } from "@noname/contracts/workflows";
+import type { WorkflowDocument, WorkflowStep } from "./document";
+import type {
+  WorkflowDefinitionRow,
+  WorkflowDefinitionStatus,
+  WorkflowDefinitionVersion,
+} from "./ports";
 
 /**
  * RFC-WORKFLOW-005 — the definition lifecycle: **draft → published → retired (archived)**.
  *
- * This module is the one place the governance rules are *stated as data*, so a route, a service method, a test and the
- * RFC cannot each hold a slightly different copy:
+ * This module is the one place the governance rules are *stated as data*, and the functions that apply them are the
+ * ones a caller uses, so a route, a service method, a test and the RFC cannot each hold a slightly different copy:
  *
  * 1. **The states and the transitions between them.** `draft → published`, `published → archived`, `draft →
  *    archived` (a draft withdrawn before it ever ran), and nothing out of `archived`.
- * 2. **Who may perform each transition**, and the kernel capability that gate needs. Authoring is a *draft* action and
- *    an agent may do it; publishing and retiring are human actions; pinning and settling are the engine's, and no actor
- *    may request them.
+ * 2. **Who may perform each transition**, and the kernel capability that gate needs — enforced **in the service**, with
+ *    `mayPerform` (not only at the HTTP edge, which an in-process caller such as a migration or a seed never crosses).
  * 3. **Which states a run may pin**: only `published`. A retired version keeps serving the runs that already pinned it
  *    and refuses new ones.
  * 4. **Which versions are editable**: none. A persisted version is immutable in every state; an edit is a new row with
  *    the next version number, which is why "edit after publish creates a new draft" needs no special case.
  *
  * The storage column is the one that already existed (`workflow_definitions.status`, `draft | published | archived`):
- * retirement is the `archived` state, not a second table and not a second lifecycle. That is deliberate — see
- * RFC-WORKFLOW-005 §D1 — because a second version table (or a second status vocabulary) is the failure this wave is
- * paying down, not a fix for it.
+ * retirement is the `archived` state, not a second table and not a second lifecycle. See RFC-WORKFLOW-005 §D1.
  */
 
 export type WorkflowTransition = "author" | "publish" | "retire" | "start" | "call" | "settle";
@@ -28,16 +31,20 @@ export type WorkflowTransition = "author" | "publish" | "retire" | "start" | "ca
 /**
  * Who may ask for a transition.
  *
- * - `human` — a human session. An **agent** session holding the same capability is refused: an agent proposes, a person
- *   is accountable (RFC-WORKFLOW-001 §11, EPIC-WORKFLOW-ENGINE 005 "agent drafts").
- * - `drafter` — a human **or** an agent session. Authoring a draft cannot run anything, so the accountability rule that
- *   gates publishing does not gate it.
+ * - `human` — a human session. An **agent** identity holding the same capability is refused: an agent proposes, a
+ *   person is accountable (RFC-WORKFLOW-001 §11, EPIC-WORKFLOW-ENGINE 005 "agent drafts"). "Human" here means *not an
+ *   agent identity*: a **service account** resolves through the human arm of `guards.ts` and is admitted, which is the
+ *   kernel's existing grain (the capability is what is checked, not the principal's kind beyond agentness).
+ * There is deliberately **no `drafter` rule**. Authoring is a human act in the delivered model: RFC-WORKFLOW-005 §D7
+ * records the option ("an agent may propose the version a person publishes") as **not delivered**, because the widening
+ * needs an agent-holdable draft capability and `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) holds
+ * none — a rule no authorization path can reach is a lie in a table that claims to be the policy.
  * - `workflow-token` — the scoped credential A3 introduced, where its scope allows the verb. A token is not an actor: it
  *   is a tenant-issued delegation with its own verbs, and it is *narrower* than a session (one workflow, explicit
  *   scopes), which is why "start" lists it beside `human` rather than instead of it.
  * - `engine` — nobody requests it; the runner does it while advancing a run.
  */
-export type WorkflowTransitionActor = "human" | "drafter" | "workflow-token" | "engine";
+export type WorkflowTransitionActor = "human" | "workflow-token" | "engine";
 
 export interface WorkflowTransitionRule {
   /** States the transition may begin in. Empty means it creates the first version. */
@@ -70,9 +77,10 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
     from: [],
     to: "draft",
     capability: WORKFLOW_DEFINE_CAPABILITY,
-    actors: ["drafter"],
-    summary:
-      "Create a new version as a draft. Authoring cannot run anything; an agent may do it, a person publishes it.",
+    // Human, not "drafter": see §D7. A draft runs nothing, so the *product* could allow agents here — the delivered rule
+    // cannot, because no agent identity can hold `machines:define`. The widening is recorded with its prerequisite.
+    actors: ["human"],
+    summary: "Create a new version as a draft. Runs nothing; a human authors and publishes it.",
   },
   publish: {
     from: ["draft"],
@@ -107,7 +115,10 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
       "A `workflow` step pins the callee's newest published, non-retired version onto a child run. Refused for a retired callee.",
   },
   settle: {
-    from: ["published", "archived"],
+    // Every state: settling is not a lifecycle decision at all. A run can only *have* pinned a published version, so
+    // the draft arm is unreachable today — it is listed so the rule reads unconditionally ("a run keeps its version"),
+    // which is what the RFC states. Retirement must never be able to strand a run.
+    from: ["draft", "published", "archived"],
     to: null,
     capability: null,
     actors: ["engine"],
@@ -115,6 +126,39 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
       "A run that already pinned a version keeps reading that version whatever its lifecycle state — retirement never strands a parked run.",
   },
 };
+
+/**
+ * An actor, as the service sees one.
+ *
+ * A descriptor rather than a bare id because the transition rules are about **who** is acting, and a string cannot say.
+ * The service checks `mayPerform` itself, so an in-process caller (a seed, the RFC-006 translator, an agent tool) is
+ * held to the same rule as the HTTP edge — the edge is the first gate, not the only one.
+ */
+export type WorkflowActorKind = "human" | "agent" | "workflow-token";
+
+export interface WorkflowActor {
+  kind: WorkflowActorKind;
+  id: string;
+}
+
+/**
+ * Which concrete actor kinds satisfy each declared actor rule.
+ *
+ * `engine` maps to nobody: no credential may request a transition the runner performs. Only `human` admits an actor, and
+ * `human` means *not an agent identity* — a service account resolves through the kernel's human arm, which is the
+ * kernel's existing grain. `workflow-token` is the scoped credential's own kind.
+ */
+const ACTOR_KINDS_BY_RULE: Record<WorkflowTransitionActor, readonly WorkflowActorKind[]> = {
+  human: ["human"],
+  "workflow-token": ["workflow-token"],
+  engine: [],
+};
+
+/** May this actor request this transition? The service calls this for author/publish/retire/start/… */
+export function mayPerform(transition: WorkflowTransition, actor: WorkflowActor): boolean {
+  const rule = WORKFLOW_TRANSITIONS[transition];
+  return rule.actors.some((required) => ACTOR_KINDS_BY_RULE[required].includes(actor.kind));
+}
 
 /**
  * The persisted states a version may be edited in.
@@ -130,12 +174,32 @@ export const EDITABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
 export const STARTABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
   WORKFLOW_TRANSITIONS.start.from;
 
+/**
+ * The states a CAS may move to `published` / to `archived`, **derived from the transition table**.
+ *
+ * The store adapters build their `update … where status in (…)` from these, so the write predicate is not a second
+ * statement of the rule (the duplicate that let a "retirable" status drift from the table). `lifecycle.test.ts` pins the
+ * derivation and the memory adapter's behaviour; `store-lifecycle.integration.test.ts` pins the SQL one.
+ */
+export const PUBLISHABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
+  WORKFLOW_TRANSITIONS.publish.from;
+export const RETIRABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
+  WORKFLOW_TRANSITIONS.retire.from;
+
 export function isDefinitionEditable(status: WorkflowDefinitionStatus): boolean {
   return EDITABLE_DEFINITION_STATUSES.includes(status);
 }
 
 export function isStartableStatus(status: WorkflowDefinitionStatus): boolean {
   return STARTABLE_DEFINITION_STATUSES.includes(status);
+}
+
+export function isPublishableStatus(status: WorkflowDefinitionStatus): boolean {
+  return PUBLISHABLE_DEFINITION_STATUSES.includes(status);
+}
+
+export function isRetirableStatus(status: WorkflowDefinitionStatus): boolean {
+  return RETIRABLE_DEFINITION_STATUSES.includes(status);
 }
 
 /** The states this one may move to directly. Empty means terminal. */
@@ -173,23 +237,28 @@ export function canTransitionDefinition(
  * loses its evidence.
  */
 export const WORKFLOW_LIFECYCLE_CODES = {
-  /** A version was retired (or withdrawn, which is the same archived state): it refuses new starts and pins. */
-  retired: "WORKFLOW_RETIRED",
-  /** Publishing is one-way: the transition needs a draft and the version is already published. */
-  alreadyPublished: "WORKFLOW_ALREADY_PUBLISHED",
+  // The wire codes are the **contract's** (`@noname/contracts/workflows`), so a browser or the SDK cannot hold a literal
+  // this domain later renames. The domain applies them; it does not own their spelling.
+  ...WORKFLOW_DEFINITION_ERROR_CODES,
+  /** The actor may not perform this transition (the service's own gate, RFC-WORKFLOW-005 §D5). Generic envelope code. */
+  forbidden: "FORBIDDEN",
 } as const;
 
-/** Why a start (or a `workflow` step) was refused because every published version of the name is retired. */
-export function retiredRefusalMessage(name: string, version: number): string {
+/** Why a start (or a `workflow` step) was refused because every published version of the name is gone. */
+export function retiredRefusalMessage(name: string, version: number, withdrawn = false): string {
+  const why = withdrawn
+    ? `Workflow "${name}" version ${version} was withdrawn before it was ever published`
+    : `Workflow "${name}" was retired at version ${version}`;
   return (
-    `Workflow "${name}" was retired at version ${version}: new runs are refused. ` +
+    `${why}: no version can be started, so new runs are refused. ` +
     "A run that already pinned a version keeps it and still settles."
   );
 }
 
 /** Why a `workflow` step cannot pin a retired callee — the caller's version of the same rule. */
-export function retiredCalleeMessage(name: string, version: number): string {
-  return `"${name}" was retired at version ${version}; a workflow step cannot pin a retired version`;
+export function retiredCalleeMessage(name: string, version: number, withdrawn = false): string {
+  const state = withdrawn ? "withdrawn" : "retired";
+  return `"${name}" was ${state} at version ${version}; a workflow step cannot pin a ${state} version`;
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -205,8 +274,18 @@ export function retiredCalleeMessage(name: string, version: number): string {
  * they cannot disagree about what counts as startable.
  */
 export type StartTarget =
-  | { kind: "startable"; definition: WorkflowDefinitionRow }
-  | { kind: "retired"; version: number }
+  | {
+      kind: "startable";
+      /** The resolved version **without its document** — the caller fetches the document by id when it needs it. */
+      definition: WorkflowDefinitionVersion;
+      /**
+       * Set when a **higher** version is retired: this start resolves an older version than the newest published one, so
+       * the run starts on a version its operator did not necessarily expect. The runner records it on the first-tick
+       * event (`fallbackFrom`), because an invisible rollback is a governance lie (RFC-WORKFLOW-005 §D3).
+       */
+      fallbackFrom?: number;
+    }
+  | { kind: "retired"; version: number; withdrawn: boolean }
   | { kind: "unpublished" }
   | { kind: "missing" };
 
@@ -217,23 +296,81 @@ export type StartTarget =
  *   published version — a deliberate rollback (`published` is still published; retirement removes a version from the
  *   *new-start* set, it does not un-publish history). Kubernetes CRD versions behave this way when one served version is
  *   switched off while an older one is still served.
- * - **retired**: nothing published is startable, but something was retired → a 409 that says so.
+ * - **retired**: nothing published is startable, but something was retired → a 409 that says so; `withdrawn` when the
+ *   archived version was never published (a withdrawn draft is not "retired at v3", it never ran).
  * - **unpublished**: rows exist, none was ever published → the pre-existing 404.
  * - **missing**: no rows → the pre-existing 404.
  */
-export function decideStartTarget(versions: readonly WorkflowDefinitionRow[]): StartTarget {
+export function decideStartTarget(versions: readonly WorkflowDefinitionVersion[]): StartTarget {
   if (versions.length === 0) return { kind: "missing" };
-  let startable: WorkflowDefinitionRow | null = null;
-  let retired: WorkflowDefinitionRow | null = null;
+  let startable: WorkflowDefinitionVersion | null = null;
+  let archived: WorkflowDefinitionVersion | null = null;
   for (const version of versions) {
     if (isStartableStatus(version.status)) {
       // The caller may hand the rows in any order; "newest" is derived, not assumed.
       if (!startable || version.version > startable.version) startable = version;
     } else if (version.status === "archived") {
-      if (!retired || version.version > retired.version) retired = version;
+      if (!archived || version.version > archived.version) archived = version;
     }
   }
-  if (startable) return { kind: "startable", definition: startable };
-  if (retired) return { kind: "retired", version: retired.version };
+  if (startable) {
+    return archived && archived.version > startable.version
+      ? { kind: "startable", definition: startable, fallbackFrom: archived.version }
+      : { kind: "startable", definition: startable };
+  }
+  if (archived) {
+    return { kind: "retired", version: archived.version, withdrawn: archived.publishedAt === null };
+  }
   return { kind: "unpublished" };
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * Retirement's blast radius: who calls this workflow?
+ * ---------------------------------------------------------------------------------------------- */
+
+/** The published workflows that call `callee` by name — the set a retirement silently re-resolves. */
+export interface PublishedCallers {
+  /** Distinct workflow *names* with a published version whose document calls `callee`. */
+  published: number;
+  names: string[];
+}
+
+/**
+ * Count the published callers of a workflow, from the tenant's definitions.
+ *
+ * Why it is a return value and not a refusal: retirement is legitimate even with callers — it is how a bad callee is
+ * stopped — but the operator must see the blast radius **before** the run that discovers it. The count is computed from
+ * the same documents the caller resolution reads (`decideStartTarget` on each name), over
+ * `store.listDefinitions(orgId)`; it is O(definitions) on a rare operator action and needs no new index or column.
+ *
+ * A retired callee does not fail its callers at retire time: their next `workflow` step either pins an **older** callee
+ * version (the D3 fallback, recorded as `fallbackFrom` on that child run) or fails the step if none is startable. That is
+ * why this is a number in the response and an entry on the caller's own timeline, not a veto.
+ */
+export function publishedCallersOf(
+  definitions: readonly WorkflowDefinitionRow[],
+  callee: string,
+): PublishedCallers {
+  const names = new Set<string>();
+  for (const definition of definitions) {
+    if (!isStartableStatus(definition.status)) continue;
+    // A workflow that calls itself is refused by the grammar, so self-edges are not a blast radius.
+    if (definition.name === callee) continue;
+    if (documentCalls(definition.document, callee)) names.add(definition.name);
+  }
+  return { published: names.size, names: [...names].sort() };
+}
+
+/** Does this document contain a `workflow` step naming `callee`, including inside a `foreach` body? */
+function documentCalls(document: WorkflowDocument, callee: string): boolean {
+  return stepsCall(document.steps, callee);
+}
+
+function stepsCall(steps: readonly WorkflowStep[], callee: string): boolean {
+  for (const step of steps) {
+    if (step.kind === "workflow" && step.params.name === callee) return true;
+    // `foreach` carries a nested step list; a call inside a loop is still a call.
+    if (step.kind === "foreach" && stepsCall(step.params.steps, callee)) return true;
+  }
+  return false;
 }

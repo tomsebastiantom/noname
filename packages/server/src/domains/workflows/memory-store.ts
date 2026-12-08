@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
+import { PUBLISHABLE_DEFINITION_STATUSES, RETIRABLE_DEFINITION_STATUSES } from "./lifecycle";
 import type {
   CreateDefinitionInput,
   CreateRunInput,
@@ -45,16 +46,23 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
     },
 
     async getDefinition(orgId, id) {
-      return definitions.find((entry) => entry.orgId === orgId && entry.id === id) ?? null;
+      // A **copy**: the SQL adapter answers a fresh row, and a test that snapshots a definition to prove immutability
+      // would otherwise compare the same reference to itself (RFC-WORKFLOW-005 §D2's test).
+      const row = definitions.find((entry) => entry.orgId === orgId && entry.id === id);
+      return row ? { ...row } : null;
     },
 
     async listDefinitions(orgId) {
-      return definitions.filter((entry) => entry.orgId === orgId);
+      return definitions.filter((entry) => entry.orgId === orgId).map((entry) => ({ ...entry }));
     },
 
     async markPublished(orgId, id, at) {
       const row = definitions.find(
-        (entry) => entry.orgId === orgId && entry.id === id && entry.status === "draft",
+        (entry) =>
+          entry.orgId === orgId &&
+          entry.id === id &&
+          // Same derivation as the SQL adapter: the predicate is `WORKFLOW_TRANSITIONS.publish.from`, never a literal.
+          PUBLISHABLE_DEFINITION_STATUSES.includes(entry.status),
       );
       if (!row) return null;
       row.status = "published";
@@ -62,16 +70,29 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return row;
     },
 
-    async listDefinitionsByName(orgId, name) {
-      return definitions
-        .filter((entry) => entry.orgId === orgId && entry.name === name)
-        .sort((a, b) => b.version - a.version)
-        .map((entry) => ({ ...entry }));
+    async listDefinitionVersions(orgId, name) {
+      return (
+        definitions
+          .filter((entry) => entry.orgId === orgId && entry.name === name)
+          .sort((a, b) => b.version - a.version)
+          // Copies, and no `document`: the same shape the SQL adapter returns (see the port's comment).
+          .map((entry) => ({
+            id: entry.id,
+            orgId: entry.orgId,
+            name: entry.name,
+            version: entry.version,
+            status: entry.status,
+            publishedAt: entry.publishedAt,
+          }))
+      );
     },
 
     async markRetired(orgId, id) {
       const row = definitions.find(
-        (entry) => entry.orgId === orgId && entry.id === id && entry.status !== "archived",
+        (entry) =>
+          entry.orgId === orgId &&
+          entry.id === id &&
+          RETIRABLE_DEFINITION_STATUSES.includes(entry.status),
       );
       if (!row) return null;
       // Status only, exactly like the SQL: the document is not touched (RFC-WORKFLOW-005 §D2).

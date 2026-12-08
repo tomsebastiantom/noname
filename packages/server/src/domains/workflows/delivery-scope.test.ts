@@ -13,6 +13,7 @@ import { createWorkflowService } from "./service";
  */
 
 const T0 = new Date("2026-11-26T12:00:00.000Z");
+const ACTOR = { kind: "human" as const, id: "admin-1" };
 
 function ports(): WorkflowRunnerPorts {
   return {
@@ -37,11 +38,11 @@ async function setup() {
   const store = createMemoryWorkflowStore();
   const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
   for (const name of ["order-thanks", "welcome-series"]) {
-    const draft = await service.createDraft("org-1", "admin-1", awaiting(name));
+    const draft = await service.createDraft("org-1", ACTOR, awaiting(name));
     if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-    const published = await service.publish("org-1", "admin-1", draft.value.id);
+    const published = await service.publish("org-1", ACTOR, draft.value.id);
     if (!published.ok) throw new Error(published.error);
-    const run = await service.startRun("org-1", "admin-1", { name }, []);
+    const run = await service.startRun("org-1", ACTOR, { name }, []);
     if (!run.ok) throw new Error(run.error);
   }
   return { store, service };

@@ -1,4 +1,5 @@
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
+import type { WorkflowDefinitionAudit } from "./definition-audit";
 import { startWorkflowDeliveryCallback } from "./delivery-callback";
 import { enqueueWorkflowAdvance } from "./event-queue";
 import { startWorkflowEventWorker } from "./event-worker";
@@ -21,6 +22,16 @@ export type {
   WorkflowStepCapability,
 } from "./capabilities";
 export { workflowCapabilities } from "./capabilities";
+export type {
+  WorkflowDefinitionAudit,
+  WorkflowDefinitionAuditAction,
+  WorkflowDefinitionAuditEvent,
+  WorkflowDefinitionAuditWriter,
+} from "./definition-audit";
+export {
+  createEvidenceWorkflowDefinitionAudit,
+  recordWorkflowDefinitionAudit,
+} from "./definition-audit";
 export {
   startWorkflowDeliveryCallback,
   WORKFLOW_DELIVERY_EVENT_PREFIX,
@@ -52,7 +63,10 @@ export {
 } from "./document";
 export { createWorkflowExportHandler, workflowExportGrant } from "./export-handler";
 export type {
+  PublishedCallers,
   StartTarget,
+  WorkflowActor,
+  WorkflowActorKind,
   WorkflowTransition,
   WorkflowTransitionActor,
   WorkflowTransitionRule,
@@ -62,9 +76,15 @@ export {
   decideStartTarget,
   EDITABLE_DEFINITION_STATUSES,
   isDefinitionEditable,
+  isPublishableStatus,
+  isRetirableStatus,
   isStartableStatus,
   isTerminalDefinitionStatus,
+  mayPerform,
   nextDefinitionStatuses,
+  PUBLISHABLE_DEFINITION_STATUSES,
+  publishedCallersOf,
+  RETIRABLE_DEFINITION_STATUSES,
   retiredCalleeMessage,
   retiredRefusalMessage,
   STARTABLE_DEFINITION_STATUSES,
@@ -86,6 +106,7 @@ export type {
   ExportHandler,
   WorkflowDefinitionRow,
   WorkflowDefinitionStatus,
+  WorkflowDefinitionVersion,
   WorkflowNotifyChannel,
   WorkflowRunEventRow,
   WorkflowRunEventType,
@@ -96,7 +117,13 @@ export type {
 } from "./ports";
 export type { AdvanceDeps, ForeachCursor } from "./runner";
 export { advance, FOREACH_CURSOR_FACT, matchesCondition, publicRunFacts } from "./runner";
-export type { StartRunInput, WorkflowOperation, WorkflowRunView, WorkflowService } from "./service";
+export type {
+  RetireResult,
+  StartRunInput,
+  WorkflowOperation,
+  WorkflowRunView,
+  WorkflowService,
+} from "./service";
 export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
 export { createWorkflowPostgresStore, recordedPermissions } from "./store";
 export {
@@ -157,6 +184,11 @@ export interface WorkflowsDomainOptions {
   tokens?: WorkflowTokenService;
   /** Where mint/revoke is recorded (the evidence chain). Absent means the token surface is unaudited. */
   tokenAudit?: WorkflowTokenAudit;
+  /**
+   * Where definition **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). Absent means the lifecycle surface is
+   * unaudited and a production deployment logs a warning at route construction.
+   */
+  definitionAudit?: WorkflowDefinitionAudit;
 }
 
 /**
@@ -189,6 +221,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     routes: createWorkflowsRoutes(service, {
       ...(options.tokens ? { tokens: options.tokens } : {}),
       ...(options.tokenAudit ? { audit: options.tokenAudit } : {}),
+      ...(options.definitionAudit ? { lifecycleAudit: options.definitionAudit } : {}),
     }),
     eventWorker,
   };

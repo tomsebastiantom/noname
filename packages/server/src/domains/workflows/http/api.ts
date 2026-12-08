@@ -19,6 +19,8 @@ import { error, errorCodeForStatus, notFound, ok } from "../../../kernel/http/re
 import { logLine } from "../../../platform/logger";
 import { bearerToken, requireAuthenticatedUser } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
+import type { WorkflowDefinitionAudit } from "../definition-audit";
+import { recordWorkflowDefinitionAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
 import type { WorkflowRunView, WorkflowService } from "../service";
@@ -36,6 +38,7 @@ import {
   projectDefinition,
   projectDefinitions,
   projectEvent,
+  projectRetireResult,
   projectRunList,
   projectRunView,
 } from "./projection";
@@ -65,23 +68,37 @@ export function createWorkflowsRoutes(
   options: {
     tokens?: WorkflowTokenService;
     /**
-     * Where a mint/revoke is recorded (the evidence chain). Injected by composition; absent, nothing is recorded at
-     * this layer and a production deployment logs a warning (see `token-audit.ts`).
+     * Where a token mint/revoke is recorded (the evidence chain). Injected by composition; absent, nothing is recorded
+     * at this layer and a production deployment logs a warning (see `token-audit.ts`).
      */
     audit?: WorkflowTokenAudit;
+    /**
+     * Where a definition **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). A second seam rather than a wider token
+     * event because the two subjects differ (a credential vs a version); absent, a production deployment warns.
+     */
+    lifecycleAudit?: WorkflowDefinitionAudit;
   } = {},
 ) {
   const routes = new Hono();
   const tokens = options.tokens;
   const audit = options.audit;
+  const lifecycleAudit = options.lifecycleAudit;
 
-  // A production deployment that forgot the sink should be visible at boot, not silently unaudited (the
-  // capability route's rule, applied to the credential surface).
-  if (!audit && tokens && process.env.NODE_ENV === "production") {
-    logLine("warn", "workflows.token.audit.missing", {
-      detail:
-        "no workflow token audit sink is wired; mint and revoke are not recorded in the evidence chain",
-    });
+  // A production deployment that forgot a sink should be visible at boot, not silently unaudited (the capability
+  // route's rule, applied to the credential surface and to the lifecycle).
+  if (process.env.NODE_ENV === "production") {
+    if (!audit && tokens) {
+      logLine("warn", "workflows.token.audit.missing", {
+        detail:
+          "no workflow token audit sink is wired; mint and revoke are not recorded in the evidence chain",
+      });
+    }
+    if (!lifecycleAudit) {
+      logLine("warn", "workflows.definition.audit.missing", {
+        detail:
+          "no workflow definition audit sink is wired; publish and retire are not recorded in the evidence chain",
+      });
+    }
   }
 
   /** The route table's response schemas are a union; the helpers parse whatever descriptor the operation names. */
@@ -173,18 +190,18 @@ export function createWorkflowsRoutes(
   /**
    * A session-only route: a workflow credential is refused with the same coded envelope as any other.
    *
-   * The return type is the **human** arm on purpose — the routes below then use `userId` without re-narrowing, and a
-   * token caller cannot reach them at all.
+   * The return type is the **session** arm on purpose — the routes below then use `caller.actor` without re-narrowing, and
+   * a token caller cannot reach them at all.
    */
   async function sessionCaller(
     c: Context,
     mode: WorkflowSessionMode,
-  ): Promise<Extract<WorkflowCaller, { kind: "human" }> | Response> {
+  ): Promise<Extract<WorkflowCaller, { kind: "session" }> | Response> {
     const caller = await resolveWorkflowCaller(c, { session: mode, scope: null, tokens });
     if (caller instanceof Response) return caller;
     const denied = denyTokenCaller(c, caller);
     if (denied) return denied;
-    return caller as Extract<WorkflowCaller, { kind: "human" }>;
+    return caller as Extract<WorkflowCaller, { kind: "session" }>;
   }
 
   /**
@@ -255,16 +272,17 @@ export function createWorkflowsRoutes(
 
   routes.post("/definitions", async (c) => {
     if (!service) return unavailable(c);
-    // `drafter`, not `writer`: saving a draft runs nothing, so an agent may propose the version a person then publishes.
-    // Publishing and retiring below stay `writer` — a human session (RFC-WORKFLOW-005 §D5).
-    const caller = await sessionCaller(c, "drafter");
+    // `writer`: authoring, publishing and retiring are all human acts in the delivered model (RFC-WORKFLOW-005 §D5, §D7).
+    // D7's draft-only widening is recorded as *not delivered* — no agent identity can hold `machines:define` today, so a
+    // `drafter` mode here would be a branch the real authorization stack can never reach.
+    const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
     // The body is parsed with the route table's own descriptor — the same one the SDK types its call from.
     const parsed = workflowCreateDefinitionBodySchema.safeParse(
       await c.req.json().catch(() => null),
     );
     if (!parsed.success) return error(c, "Invalid definition request", 400, "BAD_REQUEST");
-    const result = await service.createDraft(caller.orgId, caller.userId, parsed.data.document);
+    const result = await service.createDraft(caller.orgId, caller.actor, parsed.data.document);
     if (!result.ok) return respondFailure(c, result);
     return answer(c, "createDefinition", projectDefinition(result.value));
   });
@@ -280,12 +298,41 @@ export function createWorkflowsRoutes(
     );
   });
 
+  /**
+   * One version by id.
+   *
+   * The list is not a lookup (it is unordered for the caller and unbounded for a busy tenant), and a caller that just
+   * published or retired holds an id — so the registry needs its own read. Without it the only way to observe a
+   * lifecycle change was to scan `GET /definitions` for the version, which is what made retirement's result
+   * effectively unobservable over HTTP (RFC-WORKFLOW-005 §5).
+   */
+  routes.get("/definitions/:id", async (c) => {
+    if (!service) return unavailable(c);
+    const caller = await sessionCaller(c, "reader");
+    if (caller instanceof Response) return caller;
+    const definition = await service.getDefinition(caller.orgId, c.req.param("id"));
+    if (!definition) return notFound(c, "Workflow definition not found");
+    return answer(c, "definition", projectDefinition(definition));
+  });
+
   routes.post("/definitions/:id/publish", async (c) => {
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
-    const result = await service.publish(caller.orgId, caller.userId, c.req.param("id"));
+    const result = await service.publish(caller.orgId, caller.actor, c.req.param("id"));
     if (!result.ok) return respondFailure(c, result);
+    // The act that changes what every new run executes is recorded with its actor (RFC-WORKFLOW-005 §D6). Isolated:
+    // a successful publish must not be reported as failed because its audit row could not be written.
+    await recordWorkflowDefinitionAudit(lifecycleAudit, {
+      orgId: caller.orgId,
+      action: "workflow.definition.published",
+      actorId: caller.actor.id,
+      actorKind: caller.actor.kind,
+      definitionId: result.value.id,
+      workflow: result.value.name,
+      version: result.value.version,
+      ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
+    });
     return answer(c, "publishDefinition", projectDefinition(result.value));
   });
 
@@ -294,17 +341,30 @@ export function createWorkflowsRoutes(
    *
    * The route exists because *retirement is how a definition stops being startable*: without it the only way to stop a
    * workflow is to un-publish it (there is no un-publish — publishing is one-way) or to delete rows (there is no
-   * delete), so an operator's only lever was to leave a bad version live. It answers the definition, projected: the
-   * lifecycle state is `status: "archived"`, which the client already renders, so no new field and no new read surface.
+   * delete), so an operator's only lever was to leave a bad version live.
+   *
+   * It answers the definition **and its blast radius**: the published workflows whose document calls this one by name.
+   * A retirement is legitimate even with callers, but the operator must see which of them will re-resolve (to an older
+   * version via the §D3 fallback, or to a failed step) *before* the next run discovers it.
    */
   routes.post("/definitions/:id/retire", async (c) => {
     if (!service) return unavailable(c);
     // Human only: retiring changes what every new run may execute.
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
-    const result = await service.retire(caller.orgId, caller.userId, c.req.param("id"));
+    const result = await service.retire(caller.orgId, caller.actor, c.req.param("id"));
     if (!result.ok) return respondFailure(c, result);
-    return answer(c, "retireDefinition", projectDefinition(result.value));
+    await recordWorkflowDefinitionAudit(lifecycleAudit, {
+      orgId: caller.orgId,
+      action: "workflow.definition.retired",
+      actorId: caller.actor.id,
+      actorKind: caller.actor.kind,
+      definitionId: result.value.definition.id,
+      workflow: result.value.definition.name,
+      version: result.value.definition.version,
+      ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
+    });
+    return answer(c, "retireDefinition", projectRetireResult(result.value));
   });
 
   /* -----------------------------------------------------------------------------------------------
@@ -327,12 +387,13 @@ export function createWorkflowsRoutes(
     }
     const result = await service.startRun(
       caller.orgId,
-      // A token-started run has no human behind it: the token id is the actor, and it lands on the run's events.
-      caller.kind === "human" ? caller.userId : `workflow-token:${caller.tokenId}`,
+      // The actor descriptor, so the service can apply `mayPerform("start", …)`: a session (human/agent — the agent is
+      // refused above) or a scoped token, never a bare string.
+      caller.actor,
       parsed.data,
       // A token holds no tenant permissions, so a run it starts can never export — the export seam fails closed on
       // an empty list. That is the intended consequence of a scoped credential: start and deliver, not exfiltrate.
-      caller.kind === "human" ? caller.permissions : [],
+      caller.kind === "session" ? caller.permissions : [],
     );
     if (!result.ok) return respondFailure(c, result);
     return answer(c, "startRun", projectRunView(result.value));
@@ -416,11 +477,7 @@ export function createWorkflowsRoutes(
     const runId = c.req.param("id");
     const denied = await guardRunWorkflow(c, service, caller, runId);
     if (denied) return denied;
-    const result = await service.cancelRun(
-      caller.orgId,
-      caller.kind === "human" ? caller.userId : `workflow-token:${caller.tokenId}`,
-      runId,
-    );
+    const result = await service.cancelRun(caller.orgId, caller.actor, runId);
     if (!result.ok) return respondFailure(c, result);
     return answer(c, "cancelRun", projectRunView(result.value));
   });

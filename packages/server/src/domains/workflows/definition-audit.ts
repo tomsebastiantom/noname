@@ -1,0 +1,99 @@
+import { noteSwallowed } from "../../platform/swallowed";
+import type { WorkflowActorKind } from "./lifecycle";
+
+/**
+ * The audit seam for the definition **lifecycle** (RFC-WORKFLOW-005 §D6).
+ *
+ * Publishing and retiring are the two acts that change what every new run may execute, and they are deliberately human
+ * acts. The repo's rule for privileged mutations is that they go into the evidence chain (`token-audit.ts` is the same
+ * shape, `capabilities/audit.ts` before it), so both report here with the actor, the version and the request.
+ *
+ * Why a **separate seam** from the token audit rather than a wider token event: a token event is about a credential
+ * (`subjectId` is a token id, `scopes` is required); a lifecycle event is about a version. Merging them would make every
+ * token field optional and every definition field optional — a union nothing can validate. Two narrow seams, one
+ * injected sink each, is the shape the two subjects actually have.
+ *
+ * A sink is injected by composition (the evidence service). Absent, nothing is recorded at this layer: the routes do not
+ * invent an audit store, and `createWorkflowsRoutes` logs a production warning so an unconfigured deployment is visible
+ * rather than silently unaudited — exactly the token surface's rule.
+ */
+
+export type WorkflowDefinitionAuditAction =
+  | "workflow.definition.published"
+  | "workflow.definition.retired";
+
+export type WorkflowDefinitionAuditEvent = {
+  orgId: string;
+  action: WorkflowDefinitionAuditAction;
+  /** The actor the service's gate admitted (a human identity; the gate refuses agents, RFC-005 §D5). */
+  actorId: string;
+  actorKind: WorkflowActorKind;
+  /** The version's stable id: the subject of the event. */
+  definitionId: string;
+  workflow: string;
+  version: number;
+  /** The request, so the audit row joins the trace that made it. */
+  requestId?: string;
+};
+
+export type WorkflowDefinitionAudit = (event: WorkflowDefinitionAuditEvent) => Promise<void> | void;
+
+/**
+ * Record one lifecycle act, isolating the sink's failure from the act it describes.
+ *
+ * A publish that succeeded must not be reported as failed because its audit row could not be written — the version is
+ * already live at that point. The failure is counted (`noteSwallowed`) rather than dropped.
+ */
+export async function recordWorkflowDefinitionAudit(
+  audit: WorkflowDefinitionAudit | undefined,
+  event: WorkflowDefinitionAuditEvent,
+): Promise<void> {
+  if (!audit) return;
+  try {
+    await audit(event);
+  } catch (cause) {
+    noteSwallowed("workflows.definition.audit", cause);
+  }
+}
+
+/**
+ * The subset of `EvidenceService.audit` this seam needs — structural, so the workflow domain never imports evidence.
+ *
+ * One action family (`workflow.definition.`) with the details in metadata: `listAudit({ actionPrefix:
+ * "workflow.definition." })` is the history of a workflow's governance, and a new field does not need a new action name.
+ */
+export type WorkflowDefinitionAuditWriter = (input: {
+  orgId: string;
+  action: string;
+  actorType: "user" | "service" | "provider" | "system";
+  actorId?: string;
+  subjectType: string;
+  subjectId: string;
+  reason?: string;
+  metadata?: Record<string, unknown>;
+  occurredAt?: Date;
+  correlationId?: string;
+}) => Promise<unknown>;
+
+export function createEvidenceWorkflowDefinitionAudit(
+  write: WorkflowDefinitionAuditWriter,
+): WorkflowDefinitionAudit {
+  return async (event) => {
+    await write({
+      orgId: event.orgId,
+      action: event.action,
+      // The evidence service's actor vocabulary has no "agent" arm; a non-human kind is recorded as a service and the
+      // exact kind rides in metadata, so the row cannot claim an agent was a person.
+      actorType: event.actorKind === "human" ? "user" : "service",
+      actorId: event.actorId,
+      subjectType: "workflow_definition",
+      subjectId: event.definitionId,
+      metadata: {
+        workflow: event.workflow,
+        version: event.version,
+        actorKind: event.actorKind,
+      },
+      ...(event.requestId ? { correlationId: event.requestId } : {}),
+    });
+  };
+}
