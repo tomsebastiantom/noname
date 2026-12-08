@@ -37,14 +37,14 @@ export const BACKFILL_EXIT_CODE = {
 
 export type BackfillExitCode = (typeof BACKFILL_EXIT_CODE)[keyof typeof BACKFILL_EXIT_CODE];
 
-export interface BackfillCliRequest {
+export interface BackfillCliInput {
   orgIds: string[];
   /** `--rollback` is accepted and does nothing but say so: a dry run has nothing to undo. */
   rollback: boolean;
 }
 
 export type BackfillCliParse =
-  | { ok: true; request: BackfillCliRequest }
+  | { ok: true; request: BackfillCliInput }
   | { ok: false; exitCode: BackfillExitCode; message: string };
 
 export const BACKFILL_USAGE =
@@ -75,7 +75,7 @@ export function parseBackfillCliArgs(
 }
 
 export interface BackfillCliDeps {
-  request: BackfillCliRequest;
+  request: BackfillCliInput;
   /** The real read + plan (the script passes `planBackfillOverStores`); a fake in the tests. */
   plan: (orgIds: readonly string[]) => Promise<BackfillReadResult>;
   /**
