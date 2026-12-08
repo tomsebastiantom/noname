@@ -100,6 +100,7 @@ for (const orgId of orgs) {
       now: new Date(),
       listRows: async () => rows,
       sizeOf: (key) => storage.sizeOf(key),
+      headChunk: (key) => storage.headChunk(key),
       deleteBlobs: (keys) => storage.deleteChunks(keys),
       deleteRows: (eventIds) => analytics.deleteReplayChunkEvents(orgId, eventIds),
     });
@@ -108,6 +109,7 @@ for (const orgId of orgs) {
       `${orgId}: days=${policy.retentionDays} cap=${policy.maxBytes} ` +
         `expired=${result.expiredChunks} chunks/${result.expiredSessions} sessions ` +
         `evicted=${result.evictedSessions} sessions ` +
+        `orphaned=${result.orphanedSessions} sessions/${result.orphanedRows} rows ` +
         `removed=${result.removedRows} rows/${result.removedBlobs} blobs/${result.removedBytes} bytes`,
     );
   } catch (error) {

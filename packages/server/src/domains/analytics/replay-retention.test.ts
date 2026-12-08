@@ -347,3 +347,53 @@ describe("the retention store's cache", () => {
     expect(readPolicy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("applyReplayRetention — orphaned sessions", () => {
+  const policy = { retentionDays: 30, maxBytes: 5 * 1024 ** 3 };
+
+  it("removes a session whose sampled blobs are all missing, after the grace window", async () => {
+    const rows = [
+      row("orphan-1", "sess-orphan", 2, 100),
+      row("orphan-2", "sess-orphan", 2, 100),
+      row("keep-1", "sess-keep", 2, 100),
+    ];
+    const deletedIds: string[] = [];
+
+    const result = await applyReplayRetention({
+      policy,
+      now: new Date(),
+      listRows: async () => rows,
+      headChunk: async (key) => (key.includes("sess-orphan") ? "missing" : "present"),
+      deleteBlobs: async () => ({ removedKeys: [], failedKeys: [] }),
+      deleteRows: async (ids) => {
+        deletedIds.push(...ids);
+        return ids.length;
+      },
+    });
+
+    expect(result.orphanedSessions).toBe(1);
+    expect(result.orphanedRows).toBe(2);
+    expect(deletedIds.sort()).toEqual(["orphan-1", "orphan-2"]);
+  });
+
+  it("never deletes when the store is unavailable, and skips sessions inside the grace window", async () => {
+    const rows = [row("recent-1", "sess-recent", 0, 100)];
+    const deletedIds: string[] = [];
+
+    const result = await applyReplayRetention({
+      policy,
+      now: new Date(),
+      listRows: async () => rows,
+      headChunk: async () => "unavailable",
+      deleteBlobs: async () => ({ removedKeys: [], failedKeys: [] }),
+      deleteRows: async (ids) => {
+        deletedIds.push(...ids);
+        return ids.length;
+      },
+    });
+
+    expect(result.orphanedSessions).toBe(0);
+    expect(result.orphanedRows).toBe(0);
+    expect(deletedIds).toEqual([]);
+  });
+});

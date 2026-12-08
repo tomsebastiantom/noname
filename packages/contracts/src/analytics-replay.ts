@@ -119,6 +119,9 @@ export const replayRetentionApplySchema = z.object({
   failedBlobs: z.number().int().nonnegative(),
   removedRows: z.number().int().nonnegative(),
   removedBytes: z.number().int().nonnegative(),
+  /** Rows whose blobs were all gone (orphaned) and were removed by this run. */
+  orphanedSessions: z.number().int().nonnegative().default(0),
+  orphanedRows: z.number().int().nonnegative().default(0),
   overCap: z.boolean(),
   /** Set when the purge could not run to completion, so a caller sees why instead of a silent no-op. */
   skipped: z.enum(["storage_unavailable", "no_replays"]).nullable(),

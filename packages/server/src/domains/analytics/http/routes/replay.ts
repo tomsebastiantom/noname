@@ -304,6 +304,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       now: now(),
       listRows: async () => rows,
       sizeOf: (key) => replayStorage.sizeOf(key),
+      headChunk: (key) => replayStorage.headChunk(key),
       deleteBlobs: (keys) => replayStorage.deleteChunks(keys),
       deleteRows: (eventIds) => service.deleteReplayChunkEvents(orgId, eventIds),
     });

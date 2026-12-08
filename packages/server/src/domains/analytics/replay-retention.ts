@@ -348,6 +348,13 @@ export interface ReplayRetentionDeps {
   sizeOf?(storageKey: string): Promise<number | null>;
   deleteBlobs(keys: string[]): Promise<{ removedKeys: string[]; failedKeys: string[] }>;
   deleteRows(eventIds: string[]): Promise<number>;
+  /**
+   * Optional availability probe. With it, the sweep also removes **orphaned** sessions: rows older than a grace window
+   * whose sampled chunks are all missing from the store. One owner for lifecycle (this sweep), not a second reconciler.
+   */
+  headChunk?(storageKey: string): Promise<"present" | "missing" | "unavailable">;
+  /** Sessions newer than this are never treated as orphaned, so an in-flight upload cannot race the sweep. */
+  orphanGraceMs?: number;
 }
 
 export interface ReplayRetentionResult {
@@ -360,6 +367,9 @@ export interface ReplayRetentionResult {
   removedRows: number;
   removedBytes: number;
   overCap: boolean;
+  /** Orphaned sessions (rows whose blobs are all gone) removed by this run. */
+  orphanedSessions: number;
+  orphanedRows: number;
 }
 
 const SIZE_RESOLUTION_BATCH = 8;
@@ -432,12 +442,52 @@ export async function applyReplayRetention(
     plan.storageKeys.length > 0
       ? await deps.deleteBlobs(plan.storageKeys)
       : { removedKeys: [] as string[], failedKeys: [] as string[] };
-  const removed = new Set(deletion.removedKeys);
+  const deleted = new Set(deletion.removedKeys);
+
+  // Orphans: rows that survive with no blob anywhere. Judged here (not in a second script) so lifecycle has one owner;
+  // the grace window keeps an upload that is between "row written" and "blob stored" out of the sweep.
+  const planned = new Set(plan.eventIds);
+  const orphanRows: ReplayChunkRow[] = [];
+  const orphanSessions = new Set<string>();
+  if (deps.headChunk) {
+    const grace = deps.orphanGraceMs ?? 24 * 3_600_000;
+    const bySession = new Map<string, ReplayChunkRow[]>();
+    for (const row of rows) {
+      if (planned.has(row.eventId)) continue;
+      const group = bySession.get(row.sessionId) ?? [];
+      group.push(row);
+      bySession.set(row.sessionId, group);
+    }
+    for (const [sessionId, sessionRows] of bySession) {
+      const last = Math.max(...sessionRows.map((row) => row.timestamp.getTime()));
+      if (deps.now.getTime() - last < grace) continue;
+      const keys = sessionRows
+        .map((row) => row.storageKey)
+        .filter((key): key is string => typeof key === "string" && key.length > 0);
+      let present = false;
+      let unknown = false;
+      for (const key of keys.slice(0, 3)) {
+        const state = await deps.headChunk(key);
+        if (state === "present") {
+          present = true;
+          break;
+        }
+        if (state === "unavailable") unknown = true;
+      }
+      if (!present && !unknown) {
+        orphanRows.push(...sessionRows);
+        orphanSessions.add(sessionId);
+      }
+    }
+  }
 
   // Rows are deleted only for blobs the store confirmed. A per-key `DeleteObjects` error leaves the blob in place; deleting its
   // row anyway would orphan the blob — invisible, unbilled, and impossible to find again without a bucket listing. A row with
-  // no key has no blob, so it is always deletable.
-  const deletable = plan.rows.filter((row) => !row.storageKey || removed.has(row.storageKey));
+  // no key has no blob, so it is always deletable. Orphan rows are deletable by definition (their blobs are gone).
+  const deletable = [
+    ...plan.rows.filter((row) => !row.storageKey || deleted.has(row.storageKey)),
+    ...orphanRows,
+  ];
   const removedRows =
     deletable.length > 0 ? await deps.deleteRows(deletable.map((row) => row.eventId)) : 0;
   const removedBytes = deletable.reduce((sum, row) => sum + (row.bytes ?? 0), 0);
@@ -451,5 +501,7 @@ export async function applyReplayRetention(
     removedRows,
     removedBytes,
     overCap: plan.overCap,
+    orphanedSessions: orphanSessions.size,
+    orphanedRows: orphanRows.length,
   };
 }
