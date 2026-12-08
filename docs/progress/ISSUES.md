@@ -22,6 +22,8 @@ owner/layer and a next action; close it by linking the commit that fixes it.
 | R-04 | No scheduled job runs replay retention; the sweep is manual (admin button / CLI). | Deploy has no replay-retention CronJob. | Add a CronJob (deploy) calling the existing CLI or an admin-secret route; one owner, audited. |
 | R-05 | UI hides unavailable sessions by default, but the toggle and the badge have no component test (client has no DOM harness — D-015). | — | Covered when the DOM test layer lands; until then the live walk is the evidence. |
 
+| R-06 | A **browser-fleet outage** makes every tier-2 check `skip`, so an eval can still report `passed: true`; only `counts.unverified` downgrades it downstream. | L27 review (2026-12-08), server-side path `domains/eval/gate.ts` vs check skip semantics. | Decide: treat a wholly-skipped tier 2 as `unverified`/blocked at the gate (not just a downstream count), or require the endpoint/reachability check before the run. |
+
 ## Known data loss (documented, unrecoverable)
 
 - Recordings stored before the `s3-data` PVC existed were deleted by `s3` pod restarts while their ClickHouse rows
