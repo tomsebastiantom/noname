@@ -47,7 +47,7 @@ namespace: noname
 | 12 | apply **app** Deployments + Services | **done** | api `2/2`, worker `2/2`, client `1/1` (serves `index.html`); `/ready` → `{"ready":true,...}`. Edge deliberately absent: it is a Worker (host `wrangler dev`, Cloudflare in production) |
 | 13 | run **migrate** job, then **seed** job | **done** | `migrate` `Completed`; `seed` `Completed`; `machine_definitions=2`, 44 documents, 5 pages, evidence 2 |
 | 14 | apply **browser** (CDP service) | **done** | `playwright --version` → **1.63.0** (pinned, no runtime npm download); log only `Listening on ws://0.0.0.0:3000/`; CDP **200**; `/dev/shm` **2.0G**; 50 font families |
-| 15 | wire eval: `EVAL_CDP_ENDPOINT` + tier 2 check | pending | `noname eval` catches a forced overflow |
+| 15 | wire eval: `EVAL_CDP_ENDPOINT` + tier 2 check | **base manifest wired 2026-12-08 (E3/L26)** — `EVAL_CDP_ENDPOINT`/`EVAL_API_BASE` on `Deployment/worker`; live tier-2 execution still owed | `noname eval` catches a forced overflow |
 | 16 | **NetworkPolicy** enforcement | **closed by decision** | not on the local cluster: k3s ships Flannel, and replacing it means restarting cluster networking for a guarantee only staging needs. Policy is authored and proven against the staging cluster |
 | 17 | update compose docs so track A stays accurate | pending | `DEPLOYMENT-GUIDE.md` reflects both tracks |
 
