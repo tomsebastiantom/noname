@@ -214,6 +214,14 @@ export type Check = {
 export type PageVisit = {
   url: string;
   status: number;
+  /**
+   * Set when the browser could not navigate to the URL at all: `status` is 0 and there is no document.
+   *
+   * This is data, not prose, precisely so a check cannot mistake "we never loaded the page" for "the
+   * page rendered little text". Checks report it as a failure with the reason (see `checks/browser.ts`);
+   * `status === 0` alone also means no HTTP response, and the sample keeps the human sentence.
+   */
+  navigationError?: string;
   title: string;
   /** Viewport width used for this visit. */
   width: number;

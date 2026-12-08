@@ -14,6 +14,19 @@ import type { BrowserObserver, CartFlow, EgressProbe, PageVisit } from "../types
  * browsers are provided, pooled and resource-limited by the platform, and an eval that spawns its own Chromium
  * would bypass exactly the thing worth testing.
  */
+
+/** A navigation failure is data (`PageVisit.navigationError`); this prefix keeps the sample self-describing. */
+const NAVIGATION_FAILED = "navigation failed:";
+
+/**
+ * Playwright errors are several lines (reason + call log). The check turns this into its failure reason, which
+ * must be one sentence — so collapse whitespace and bound the length here, where the transport detail is known.
+ */
+function failureMessage(cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  return raw.replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
 export function createBrowserObserver(options: {
   /** `ws://browser:3000/` in-cluster, `ws://127.0.0.1:9222/` through a port-forward. */
   wsEndpoint: string;
@@ -45,18 +58,21 @@ export function createBrowserObserver(options: {
 
       const url = /^https?:\/\//.test(path) ? path : `${options.origin.replace(/\/$/, "")}${path}`;
       let status = 0;
+      let navigationError: string | undefined;
       let title = "";
       let bodyText = "";
       let nodesByType: Record<string, number> = {};
       let overflow: { scrollWidth: number; clientWidth: number } | undefined;
       let a11y: PageVisit["a11y"];
       let contrast: PageVisit["contrast"];
+      let navigated = false;
 
       try {
         const response = await page.goto(url, {
           waitUntil: "domcontentloaded",
           timeout: visitOptions?.timeoutMs ?? timeoutMs,
         });
+        navigated = true;
         status = response?.status() ?? 0;
         // The SPA hydrates after DOMContentLoaded; without waiting the text is an empty shell and the check would
         // "pass" on a blank page — the exact false positive this tier exists to catch. Wait for the hydration fetches
@@ -164,7 +180,16 @@ export function createBrowserObserver(options: {
             .catch(() => undefined);
         }
       } catch (cause) {
-        bodyText = `navigation failed: ${cause instanceof Error ? cause.message : String(cause)}`;
+        const message = failureMessage(cause);
+        if (navigated) {
+          // The page did load; a read after that failed. Keep what did render and do not claim the navigation
+          // failed — the text we have is what the checks must judge.
+          if (!bodyText) bodyText = `page read failed: ${message}`;
+        } else {
+          // No response, no document: the only honest record is that the page was never reached.
+          navigationError = message;
+          bodyText = `${NAVIGATION_FAILED} ${message}`;
+        }
       } finally {
         await page.close().catch(() => {});
       }
@@ -172,6 +197,7 @@ export function createBrowserObserver(options: {
       const visit: PageVisit = {
         url,
         status,
+        navigationError,
         title,
         width,
         overflow,

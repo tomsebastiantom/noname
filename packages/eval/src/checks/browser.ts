@@ -1,4 +1,4 @@
-import type { CartFlow, Check, CheckResult, EgressProbe } from "../types";
+import type { CartFlow, Check, CheckResult, EgressProbe, PageVisit } from "../types";
 
 /**
  * Tier 2 — browser checks. These are the reason a browser fleet exists, and the reason tier 1 is not enough.
@@ -13,6 +13,25 @@ import type { CartFlow, Check, CheckResult, EgressProbe } from "../types";
 
 /** Failure text a page renders instead of content. Kept short on purpose: it is a signal, not a scraper. */
 const ERROR_MARKERS = /^(error|http \d{3}|something went wrong|failed to load)/i;
+
+/** The observer prefixes a failed navigation's message with this (kept on the sample for older observers). */
+const NAVIGATION_FAILED_PREFIX = "navigation failed:";
+
+/**
+ * Why this visit is not evidence of a rendered page, or `null` when it is.
+ *
+ * `navigationError` is the browser observer's explicit record that `page.goto` threw; the sample prefix is the
+ * same fact in prose, for an observer built before the field existed; and `status === 0` means the browser got
+ * no HTTP response at all. Each is a **failure with its reason**, never a skip: "the page never loaded" is not
+ * "we could not look", it is the reason there is nothing to judge.
+ */
+function navigationFailure(visit: PageVisit): string | null {
+  if (visit.navigationError) return `${NAVIGATION_FAILED_PREFIX} ${visit.navigationError}`;
+  if (visit.sample.startsWith(NAVIGATION_FAILED_PREFIX)) return visit.sample;
+  if (visit.status === 0)
+    return `${NAVIGATION_FAILED_PREFIX} the browser got no HTTP response from ${visit.url}`;
+  return null;
+}
 
 function skip(id: string, level: "error" | "warn", reason: string): CheckResult {
   return { id, status: "skip", level, detail: reason };
@@ -35,6 +54,19 @@ const render: Check = {
       return [skip("B1.render", "error", "no browser endpoint supplied — tier 2 not evaluated")];
     }
     const visit = await ctx.browser.visit("/");
+    // A page that never loaded is not "an empty shell": it is a failed eval, with the browser's own reason.
+    const unreached = navigationFailure(visit);
+    if (unreached) {
+      return [
+        {
+          id: "B1.render",
+          status: "fail",
+          level: "error",
+          detail: `${unreached} — the storefront never loaded, so nothing rendered`,
+          subject: "/",
+        },
+      ];
+    }
     if (visit.status >= 400) {
       return [
         {
@@ -133,6 +165,19 @@ const structure: Check = {
     }
 
     const visit = await ctx.browser.visit("/");
+    // A comparison of a spec against a DOM that was never rendered is not a pass, even when the spec is empty.
+    const unreached = navigationFailure(visit);
+    if (unreached) {
+      return [
+        {
+          id: "B1.structure",
+          status: "fail",
+          level: "error",
+          subject: "/",
+          detail: `${unreached} — the DOM was never rendered, so it cannot match the spec`,
+        },
+      ];
+    }
     const actual = visit.nodesByType;
     const types = new Set([...Object.keys(expected), ...Object.keys(actual)]);
     const problems: string[] = [];
@@ -321,6 +366,18 @@ const content: Check = {
     }
 
     const visit = await ctx.browser.visit("/");
+    const unreached = navigationFailure(visit);
+    if (unreached) {
+      return [
+        {
+          id: "B4.content",
+          status: "fail",
+          level: "error",
+          subject: "/",
+          detail: `${unreached} — no content was rendered, so nothing could be compared`,
+        },
+      ];
+    }
     const normalise = (value: string) => value.replace(/\s+/g, " ").trim();
 
     if (!normalise(visit.title)) {
@@ -602,6 +659,19 @@ const consoleClean: Check = {
       return [skip("B2.console", "warn", "no browser endpoint supplied — tier 2 not evaluated")];
     }
     const visit = await ctx.browser.visit("/");
+    // No page ran, so "no console errors" is an absence of observation, not a clean console.
+    const unreached = navigationFailure(visit);
+    if (unreached) {
+      return [
+        {
+          id: "B2.console",
+          status: "fail",
+          level: "warn",
+          subject: "/",
+          detail: `${unreached} — the page never ran, so console errors were not observed`,
+        },
+      ];
+    }
     if (visit.consoleErrors.length === 0) {
       return [
         {
