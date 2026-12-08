@@ -39,6 +39,8 @@ export {
 } from "./delivery-callback";
 export type {
   ValidateWorkflowOptions,
+  WorkflowCondition,
+  WorkflowConditionValue,
   WorkflowDocument,
   WorkflowDriver,
   WorkflowIssue,
@@ -57,6 +59,7 @@ export {
   WORKFLOW_LIMITS,
   WORKFLOW_STEP_TYPES,
   WORKFLOW_STEP_VARIANTS,
+  workflowConditionSchema,
   workflowDocumentSchema,
   workflowStepSchema,
   workflowStepVariant,
@@ -159,6 +162,60 @@ export {
   type WorkflowTokenStore,
   workflowTokenRecordSchema,
 } from "./token-store";
+export {
+  compareCodepoints,
+  type GuardEquivalence,
+  type GuardTranslation,
+  type MachineTransitionInput,
+  MachineTranslationError,
+  type MachineTranslationErrorCode,
+  TRANSLATED_DISPATCH_STEP,
+  TRANSLATED_EFFECT_EXPR,
+  TRANSLATED_REASON_PREFIX,
+  TRANSLATED_REJECTED_STEP,
+  TRANSLATION_STATE_RE,
+  type TranslatedCondition,
+  type TranslatedConditionValue,
+  type TranslatedDocument,
+  type TranslatedMachine,
+  type TranslateOptions,
+  type TranslationDifference,
+  type TranslationDifferenceCode,
+  type TranslationReport,
+  translatedDocumentName,
+  translateMachineDefinition,
+  translateMachineEvent,
+  workflowEventName,
+} from "./translate";
+export {
+  type BackfillAction,
+  type BackfillCollision,
+  type BackfillPlan,
+  type BackfillSource,
+  type BackfillTarget,
+  formatBackfillPlan,
+  type PlannedDocument,
+  type PlanOptions,
+  planMachineBackfill,
+  type RefusedDefinition,
+} from "./translate-backfill";
+export {
+  type CompareOptions,
+  compareTranslation,
+  type ExtractedGuard,
+  type ExtractedTable,
+  type ExtractedTransitionRow,
+  extractTranslatedTable,
+  formatParityReport,
+  type MachineTable,
+  type MachineTransitionRow,
+  machineTable,
+  type ParityCheck,
+  type ParityDifference,
+  ParityExtractionError,
+  type ParityReport,
+  type ParityRow,
+} from "./translate-parity";
 export { createWorkflowsRoutes };
 
 export interface WorkflowsDomainOptions {

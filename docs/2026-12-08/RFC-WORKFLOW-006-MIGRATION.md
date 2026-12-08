@@ -1,0 +1,612 @@
+# RFC — WORKFLOW-006: the machine → workflow migration (translator, parity, cutover)
+
+**Status:** **Built (round 3)** on `lane/L28` — translator, parity harness, backfill plan, **and an execution acceptance
+test that advances every emitted document through the real runner** (see §0.1 and §10). "Built" means: the documents
+execute. It does **not** mean the cutover: commerce still runs on `domains/machines`, nothing reads a translated document
+in production, no table is dropped, and §7 is the ordered handoff — now with the three prerequisites round 3 named
+(pinned start, engine-actored seam, engine split).
+**Date:** 2026-12-08 (round 3: the P0 below; §0.1 records what changed and what is no longer claimed)
+**Depends on:** [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) (§6: "ship a mechanical translator") ·
+[RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) (the run record, the driver split) ·
+[RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) (the grammar the translator targets) ·
+[RFC-WORKFLOW-005](RFC-WORKFLOW-005-GOVERNANCE.md) (draft → publish → pin → retire, reused unchanged)
+**Backlog row:** A5b ([RFC-BACKLOG-VERIFIED](../2026-12-04/RFC-BACKLOG-VERIFIED.md), row A5)
+**Implementation:** `packages/server/src/domains/workflows/translate.ts`, `translate-parity.ts`, `translate-backfill.ts`,
+`translate-execution.test.ts`
+
+---
+
+## 0. What is claimed, and what is not
+
+| Claim | Evidence |
+|---|---|
+| **The documents execute**: every emitted document of every seeded machine runs through `advance()` and lands on the definition's own target | `translate-execution.test.ts` (6 cases: all 17 documents, 17 transitions; the unhandled-state failure; the guarded transition both ways; a condition-shaped guard both ways) |
+| The translation is a **pure function** of the definition: same input, byte-identical output (`canonicalJson`, codepoint ordering) | `translate.test.ts` → "is deterministic and canonical: key order in the definition cannot change the documents", "orders by codepoint, not by the host's collation" |
+| Every **seeded** machine translates, and the documents mean what the definition means | `translate-parity.test.ts` → cart **158 assertions**, inventory_reservation **54**, both `PARITY OK` (the harness now also *executes* the effect and guard-params expressions) |
+| A construct the target model cannot express is **refused by name**, never dropped | `translate.test.ts` → **18 refusal cases** (actions, guards, targets, ids, limits, names, collisions, a final state with transitions, a condition written in a transform's scope) |
+| The harness **fails a naive translation** (the case a publish gate cannot catch) | `translate-parity.test.ts` → "accepts the naive documents as well-formed, then rejects their meaning" (20 mismatches, pinned) |
+| Every declared step belongs to a chain (a valid extra step cannot hide) | `translate-parity.test.ts` → "reports a step no chain reaches, even though the document still validates" |
+| The backfill is a **dry run by construction**, converges after a crash and plans pinned versions as versions | `translate-backfill.test.ts` (10 cases) |
+
+**Not claimed:** that the translated documents are *production* for commerce. Nothing calls them yet; the cutover, the
+pinned start, the guard equivalence's home in the vertical and the split/deletion of `domains/machines` are L29 (§7).
+Also not claimed: that a declared guard equivalence is *proven* equal to its TypeScript predicate — the harness checks the
+declaration was carried and executes it, and `unproven: true` plus the class table in `translate-test-helpers.ts` says
+which predicate classes it drops (§4 D2).
+
+### 0.1 Round 3 — the P0, and what it changed
+
+Rounds 1–2 shipped a translation whose **dispatch selector could never match**. The emitted `when: { "input.state": S }`
+is resolved against the runner's switch scope `{ ...input, ...facts }` (`runner.ts` `executeSwitch`), where the path is
+top-level; `input.state` resolves to `input.input.state`. Every document therefore fell through to its rejection step and
+every run failed with `transform: [object Object]`. **49 green tests and 130/44 parity assertions coexisted with documents
+that rejected everything**, because the three reads available were shape (validator), structure (my own extractor, which
+re-read the translator's literal) and nothing that ran the thing.
+
+| What was wrong | What changed |
+|---|---|
+| the selector is a **scope path**, not a field path | emitted as `{ state: S }`; pinned by a shape test *and* by execution (§3.1) |
+| the harness could not see dead documents | three reads now: the definition, the documents, and **the runner**; the effect and guard-params expressions are **evaluated**, not compared as strings (§5) |
+| a rejected run reported `[object Object]` | `runner.ts` `messageOf` reads a thrown value's own `message` (JSONata's `$error` throws a plain object); asserted on the run's `error` (§10) |
+| acceptance was "documents validate" | acceptance is "documents **execute**": `translate-execution.test.ts` is a merge gate for this RFC |
+
+Also folded from round 3: the version/pin gap (§6), the cutover's actor seam and the engine's split (§7), the shadow's
+write cost (§4 D6, §8), and ten accuracy/completeness defects in this document's own claims (§2.2, §2.3, §3.1, §5).
+
+**Round 4 (delta review) — three corrections, recorded rather than tidied away:**
+
+| Claim that was wrong | What changed |
+|---|---|
+| "`MachineTransitionInput.revision` was removed" — it was still declared and exported, with a comment contradicting §6 | **deleted** (the interface, the field and the comment clause); no reader existed. The idempotency story is §6's, unchanged: the machine's revision stays in the machine store, the run id is the occurrence identity, `{runId}:{stepId}` is the per-step key |
+| §7 said "steps 1–4 are already expressible today" — step 3 needs a deployment (load harness, p95/write budget) and step 4 needs the commerce call site, and step 4's `startRun` cannot carry a version or a storefront actor | restored to **1–2 today; 3–4 need the deployment and the commerce call site (L29); 5 needs the three seams**, and step 4 now names the shadow's start mechanism (`createRun` + `advance` with the platform actor, as the execution test does, or the actor seam first) |
+| the planner's collision text said "neither is planned" while the first identity wins | text and comment corrected: **planned once, deterministically, both identities reported, the collision count gates the migration** |
+
+The P0 class also had a **second door** — a condition-shaped guard written in a transform's scope
+(`{ "input.state": … }`) is valid grammar, saturates parity and can never match, because a switch's scope is
+`{ ...input, ...facts }`. It is now (a) refused at declaration (`invalid_guard_equivalence`, naming the guard and the
+path) and (b) covered by an execution case that proves a condition guard opens and closes the gate in that scope (§10).
+
+## 1. The gap this RFC closes
+
+RFC-001 §6 ordered the migration in five steps and stopped at step 2: *"ship a mechanical translator `machine
+definition → workflow document` (states → steps, guards → `switch`, `initial` → first step)"*. Nothing shipped. The
+consequences, on `c7c6f7e8`:
+
+| Fact | Evidence |
+|---|---|
+| Commerce's lifecycle still runs on XState through `domains/machines`: `start`, `transition`, a stored `currentState`, a `context` merge, and a `machine_transitions` log. | `machines/engine.ts:154-260`, `machines/machine-config.ts:19-74` |
+| There is no code path from a `MachineDefinition` to a `WorkflowDocument`. Nothing in `domains/workflows` mentions a machine. | `rg "MachineDefinition" packages/server/src/domains/workflows` → no hits before this lane |
+| So "delete `machines`" is blocked not by the engine's quality but by the absence of a **mapping**: without one, deleting the old engine changes what commerce means. | RFC-001 §6 step 4 |
+
+The mechanism, in one paragraph: **the two models are not isomorphic, and the migration was blocked on saying how they
+differ rather than on writing an adapter.** A machine is an event-multiplexed transition table over a persisted state; a
+workflow document is a linear process started by one event. A translator is therefore a *choice* of embedding plus an
+inventory of what the embedding cannot carry — and a parity harness is what turns "we chose an embedding" into "the two
+sides compute the same transitions, guards, effects and terminal states". This RFC is that choice, that inventory, and
+that harness; §7 is what is left for the lane that cuts over.
+
+## 2. The two models, and what cannot be expressed
+
+### 2.1 What each side is
+
+| | Machine (`domains/machines`) | Workflow document (`domains/workflows`) |
+|---|---|---|
+| Unit | one **instance** with `currentState` + `context`, mutated by events | one **run**, started by one trigger event, advancing through steps |
+| Transition | `(currentState, event, params) → target`, params merged into `context` | a step's `next`/`goto` edge, chosen by that step's own executor |
+| Branch | a transition is selected by the event name | `switch` branches on **facts/input**, not on "which event arrived" |
+| Waiting | none: a transition is synchronous | `wait`/`await` park a run; `await` names **exactly one** event |
+| Guard | a named, registered server function `{instance, params, definition}` | a declarative condition over the **switch scope** `{...input, ...facts}` (top-level paths); `expr` is refused |
+| Effects | `assign`: `context := {...context, ...event.params}` | a step's executor (here: a pure `transform`, whose scope is `{ facts, input }`) |
+| Terminal | `final: true` on a state | an `end` step (or the reserved `end` target) |
+| Failure | a rejected event throws `ValidationError`; the instance stays put | a step's executor fails → the run is `failed`; there is no `fail` step |
+
+### 2.2 What the embedding cannot carry — and how each one is handled
+
+The disposition matters: **handled** (the embedding represents it), **reported** (representable but lossy, named in
+`report.differences`), **refused** (no faithful form, so the definition is rejected by name).
+
+| # | Machine construct | Why it has no *direct* form | Disposition |
+|---|---|---|---|
+| 1 | **A state with two or more outgoing events** (e.g. `active` has 5) | `await` names one event; there is no "await any of these", so a lifecycle document cannot be resumed by whichever event arrives | **handled** by the embedding: one document per `(machine, event)` (§4 D1) |
+| 2 | **The instance itself** (state + context + revision + optimistic concurrency) | a run is not an entity with a state; it has `facts` and a position | **reported** (`run_per_transition`): the current state is input, the merged context is the `effect_<state>` fact, the caller keeps the instance |
+| 3 | **A named guard** | the guard is server code (a snapshot parser, a currency normaliser, safe-integer checks); the grammar has declarative conditions only, and `expr` is `feature_not_yet` | caller **declares** an equivalence; **refused** (`unsupported_guard`) if undeclared, **reported** (`guard_declared_not_proven`) when the declaration approximates |
+| 4 | **`entry`/`exit`/transition `actions`** | neither engine executes them (`machine-config.ts:81-92` refuses them); an action is a bare name with no target, so there is nothing to map onto a `send` | **refused** (`unsupported_state_actions`) |
+| 5 | **"This event does not apply" as an error** | the vocabulary has no `fail` step; `end` reports a *successful* run | **reported** (`rejection_is_a_run_failure`): a `transform` raises `$error(...)`, so the run fails — the closest thing to a thrown `ValidationError` (§4 D3) |
+| 6 | **Event spelling** | workflow event names are lower-case (`^[a-z][a-z0-9_.-]{1,127}$`); machine events are `PAYMENT_SUCCEEDED`, `addToCart` | **reported** (`event_renamed`): renamed and listed; representable, but the rename is a contract change for an emitter |
+| 7 | **A typed terminal flag** | a document/run has no `final`; `end` carries a free-text `reason` | **reported** (`terminal_state_in_end_reason`): `machine-final:<state>` / `machine-state:<state>` |
+| 8 | **A state unreachable from `initial`** | a run can never enter it — but if it has outgoing transitions it is still a **dispatch source**, so its documents exist and parity still sees its targets | **reported** (`unreachable_state_not_translated` names them); reachability is a parity row, not a document feature |
+| 9 | **A dead end that is not `final`** | indistinguishable from a final state inside the target model, except by the reason prefix | **reported** (`dead_end_state_not_flagged_final`) |
+| 10 | **The engine's self-transition quirk** | the engine reports a self-transition whose params change nothing as a *rejection* (`engine.ts:176-194`, `changed` is false) — engine write-path behaviour, not definition semantics | **reported** (`self_transition_written_as_success`) |
+| 11 | **A `final: true` state with outgoing transitions** | XState reaches a final state with `status: "done"` and then **ignores every event on it** (verified against xstate v5), so the declared transition is dead config; a document would take it | **refused** (`final_state_with_outgoing_transitions`): the definition contradicts itself and picking either answer would invent behaviour |
+| 12 | **Two constructs that slug to one document name** (`a-b` + `a bb` vs `a` + `b-bb`, or two events of one machine) | the name is the document's identity in `workflow_definitions`, so one would overwrite the other | **refused** (`document_name_collision`; the backfill plan reports it as a `collision` and plans only the first) |
+
+Rows 2 and 5–10 are `TranslationDifference`s in `report.differences` when they apply to a definition, and the parity
+harness carries that list in the same artifact as the table (§5). A migration that read only the table would know what
+survived; a reader of the list knows what did not. Rows 1, 3, 4, 11 and 12 never reach a document: they are either the
+embedding itself or a named refusal.
+
+### 2.3 The mapping, one row per source construct
+
+The short form of §3, for the reader checking that nothing was skipped:
+
+| Source construct | Target construct | Fidelity |
+|---|---|---|
+| `definition.name` | the document names' prefix (`<slug(name)>-…`) + `report.machine` | slugged; reported when it changes |
+| `definition.version` | pinned in `description` + `identity: <machine>/v<version>/<event>`; the **pin** itself is the run's `(definition_id, version)` — see §6 | preserved as a row, not as a document field (§6) |
+| `initial` | `report.initial`; it is an input `state` value, not a step | preserved |
+| a **state** `S` | a `dispatch` case (`when: { state: S }`) and the `effect_S` step | the state is a value, not a run position |
+| a **transition** `S --event--> T` | the `dispatch` case's `goto` chain: `effect_S` → `settle_T` | same target |
+| several transitions out of one state | **separate documents**, one per event | the run is per transition (§2.2 #1) |
+| a **guarded** transition | `guard_S` (effective params) → `check_S` (expression only) → `gate_S` (condition or fact) → `effect_S`; `gate_S`'s default → `rejected` | declared equivalence, `unproven` flagged (§4 D2) |
+| **guard params** + event params | `$merge([<canonical guard params>, input.params])` | the engine's exact precedence (§6) |
+| the transition's **context effect** (the engine's `assign`) | `effect_S`: `$merge([input.context, input.params])` | same merge, as a fact (§4 D4) |
+| **`actions` / `entry` / `exit`** | nothing — refused (`unsupported_state_actions`) | no execution path exists in either engine; there is no "send" to map an action onto, because an action is a bare name with no target |
+| a **`final: true` state** `T` | `settle_T` — one step per **target** state, shared by every transition that lands there — with `reason: "machine-final:T"` | classification preserved, in the reason (§4 D5) |
+| a **non-final** target `T` | `settle_T` with `reason: "machine-state:T"` | preserved |
+| an event **not declared** for the current state, or a **failed guard** | `rejected`: `$error(...)` → the run fails | the machine throws; both leave the state unchanged (§4 D3) |
+| a **`final` state with no outgoing transitions** | it only appears as a `settle_T` target; no document of its own | exact (nothing can leave it) |
+| the **instance** (`currentState`, `context`) | the run input's `state` / `context`; the merged context comes back as `effect_S` | the caller keeps the instance (§4 D7) |
+| `definition` status (draft/published) | RFC-005's lifecycle, one version per event document | unchanged governance |
+| an **unreachable** state, a **dead end that is not final**, a **final state with transitions** | reported, reported, refused | §2.2 #8/#9/#11 |
+
+## 3. The translation, precisely
+
+### 3.1 The emitted document (one per `(machine version, event)`)
+
+```
+name:        <slug(machine)>-<slug(event)>          e.g. "cart-payment-succeeded"
+description: 'Translated from machine definition "cart" v1 (initial: active) for event "PAYMENT_SUCCEEDED". …'
+trigger:     { event: <lower-cased event> }
+
+steps:
+  dispatch (switch)      one case per source state: { when: { state: S }, goto: edge_S }
+                         default                 → rejected
+  guard_S  (transform)   only when (S, event) is guarded: $merge([<guard params>, input.params])
+  check_S  (transform)   only when the declared equivalence is an expression: its boolean result
+  gate_S   (switch)      only when guarded: the declared condition, or { check_S: true }
+                         default                 → rejected
+  effect_S (transform)   $merge([input.context, input.params])   next → settle_T
+  settle_T (end)         reason: "machine-state:T" | "machine-final:T"
+  rejected (transform)   $error("Event <event> was rejected in state " & input.state)   next → end
+```
+
+**The two scopes, stated once, because conflating them is what round 3 fixed:**
+
+| Step | Scope the executor builds | A path in it looks like |
+|---|---|---|
+| `switch` (`dispatch`, `gate_S`) | `{ ...input, ...facts }` (`runner.ts` `executeSwitch`) | `state`, `context.amount`, `params.amount`, `guard_S.limit` (fact key) |
+| `transform` (`guard_S`, `check_S`, `effect_S`, `rejected`) | `{ facts, input }` | `input.context`, `input.params`, `facts.guard_S` |
+
+The emitted selector is therefore `state`, **not** `input.state`: the latter resolves to `input.input.state` and matches
+nothing, so every document would fall through to `rejected` (round 3's P0 — `translate-execution.test.ts` is the read
+that catches it).
+
+Step **order** carries no routing meaning: every step is addressed explicitly by `goto`/`next`. The three exceptions are
+the grammar's own and are deterministic here: a `switch`'s cases are evaluated in order (first match wins, default last —
+the translator emits them sorted), the dispatch's default is last, and a step with no `next`/`goto` falls through to the
+following step (the translator never relies on that: every step that continues names its successor).
+
+### 3.2 The input contract (documented, because it is the L29 caller's shape)
+
+```ts
+interface MachineTransitionInput {
+  state: string;                      // a state of the source definition (the dispatch's `state`)
+  params?: Record<string, unknown>;   // merged into the context; params win
+  context?: Record<string, unknown>;  // the instance's context
+}
+```
+
+Output: the merged context is the `effect_<state>` fact; the target state and its terminal classification are the
+`end` reason. A caller reads both from the run (`facts` + the `finished` event) — nothing else is needed. A failure is
+the machine's rejection: `run.status === "failed"` and `run.error` reads
+`transform: Event <event> was rejected in state <state>` (the runner surfaces a thrown value's `message`; round 3 fixed
+`messageOf`, which had rendered JSONata's plain-object throw as `[object Object]`).
+
+The machine's `revision` is **not** part of this contract: the document never reads it, and the pin/idempotency lives
+where it already does (§6).
+
+### 3.3 The rules that keep it honest
+
+- **No partial mode.** A definition with one unexpressible construct fails wholly (`MachineTranslationError` with a code
+  and `constructs` naming each offender); there is no "translate the rest".
+- **The translator validates its own output** with `validateWorkflowDocument` and treats a refusal as an internal error
+  (`invalid_document`), so it cannot emit a document the publish gate would reject — **and the documents are executed**
+  (`translate-execution.test.ts`), because a validator only proves a shape. The declared guard equivalences are validated
+  where they are declared (a condition through the published `workflowConditionSchema`; an expression through the runner's
+  own parser), so a typo is a named `invalid_guard_equivalence` rather than a late document error.
+- **Names are derived, not mangled.** A state name must be usable as a step id *and* a fact path
+  (`^[a-z][a-z0-9_]{0,55}$`); a name outside that set is refused by name, because a mangled state makes the document and
+  the definition disagree about the name an operator reads. Document names and events are normalised (lower-case,
+  `inventory_reservation` → `inventory-reservation`) and every normalisation is reported; a slug **collision** is refused.
+- **The order is the codepoint order, not the host's.** Every sorted collection (states, events, transitions, cases,
+  settle steps, refusal lists) uses `compareCodepoints`; `String#localeCompare` would make the same definition translate
+  into a different fingerprint under a different collation, and the fingerprint is the backfill's idempotency key.
+- **Guard params are preserved with the engine's precedence.** The engine calls a guard with
+  `{...guard.params, ...event.params}` (`engine.ts:460`); `guard_S` materialises exactly that merge so the declared
+  equivalence reads the parameters the predicate would have read — and the harness executes that merge rather than
+  trusting the string (§5).
+- **The effect is executed too.** Every `effect_S` is evaluated against two probes (`{...context, ...params}` with an
+  override, and the empty case); a merge that drops the params or inverts the precedence fails parity.
+
+## 4. Decisions
+
+Each decision lists the real options with **cost**, **blast radius** and **rollback**, the OSS precedent, and the one
+taken. The summary table is §5.
+
+### D1 — The unit of translation
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. One document per `(machine, event)`, input `{state, params, context}`** (chosen) | 13 documents for the cart; a caller resolves document-by-event; publishing is 13 governance acts per machine version | the workloads domain + the commerce caller | delete the documents (they are additive; nothing reads them until cutover) |
+| B. One document per machine, states as steps, transitions as `await` edges | **impossible**: a state with ≥2 outgoing events needs an "await any event" step that the grammar does not have; a state with one outgoing event works, so B "works" for the inventory machine and silently stops describing the cart | a model that is right for half the machines | — |
+| C. One document per machine that models the whole instance lifetime | needs the instance's lifetime to be a run: the same await-any gap, plus a run that never ends for a live cart | rewrites the runtime | — |
+| D. A new step type (`dispatch`/`transition`) added to the grammar | grammar + manifest + runner + builder + client + SDK regeneration | the published contract, for one consumer | grammar change is not reversible for issued documents |
+
+**Precedent.** AWS Step Functions: a state machine is a JSON definition and a callback resumes **one** waiting `Task`
+with a task token — a run's arrival point is named up front. Camunda 8: a BPMN process waits at an event-based gateway,
+which is a *modelling* construct that names its candidate events up front. Temporal: an execution **can** wait for several
+events (signals, and `condition()` loops over them), so the claim is *not* that a general engine cannot model a
+multi-event state. The claim is narrower and about **this** vocabulary: a data-defined process whose step *is* the arrival
+point (`await` names one event) cannot host a state whose outgoing events are a table. A code-first engine solves it in
+code, which is exactly the direction RFC-001 §9 refuses; a data-defined engine solves it with a named candidate set
+(Camunda) or not at all (us).
+
+**Decision: A.** It is the only option that is expressible for every machine in the repository (including the cart's
+13 events and its multi-event states) without adding a step type, and it keeps the target a *published* document that
+RFC-004's gate, RFC-005's lifecycle and the existing runner already handle. B is rejected by fact, C by blast radius, D
+by the rule that a vocabulary grows for a class of workflows, not for one migration.
+
+**Recorded cost:** the machine's identity is now 13 document names instead of one. §6 and §7 make the mapping explicit
+(`<machine>/v<version>/<event>`, plus the backfill plan), so "which documents are the cart" is a query, not a memory.
+
+### D2 — Guards: declared equivalence, never a silent rewrite
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. The caller declares one equivalence per guard (`condition` or pure JSONata `expression`); an undeclared guard refuses the definition** (chosen) | a per-guard declaration, owned by the vertical; `unproven: true` where it approximates | the workload's guard table; the harness compares the declaration, not the predicate | delete the declaration and the definition stops translating (loudly) |
+| B. The translator re-implements each guard in JSONata itself | the same second implementation, hidden inside the translator | a compiler that thinks it understands `normalizeCurrency` | — |
+| C. Drop the guard on an unguarded transition | 0 cost now | **silent semantic change**: `PAYMENT_SUCCEEDED` from `awaiting_payment` would mark any payment paid — the bug the guard exists to prevent (and `cart-definition.test.ts` pins that the guard is present) | — |
+| D. Add cross-field conditions to the grammar (`{ "$ref": … }`, functions) | grammar + validator + runner + manifest + client | the published condition language | not reversible for issued documents |
+
+**Precedent.** Camunda 7 → 8: expressions (JUEL) do **not** port; the migration guide says delegates and expressions
+must be re-implemented as job workers and FEEL expressions, and the migration tool maps *structure*, not semantics.
+AWS Step Functions `Choice` compares JSONPath against literals — like ours, it has no cross-field comparison, and the
+workaround in ASL is a `Pass` state that reshapes the input first (our `transform`, D4). Temporal: activities and
+signals are rewritten by the adopter; there is no predicate importer.
+
+**Decision: A**, with the honest split recorded in the artifact: the harness compares the gate against the declaration
+(`canonicalJson` equality for a condition; exact string equality for an expression, plus the gate fact it switches on) and
+the translator reports `guard_declared_not_proven` whenever the declaration is marked unproven. The cart's guard is
+exactly that case: it parses a checkout snapshot, normalises a currency and checks safe integers, so the shipped
+equivalence is an approximation — and the classes it **drops** are written down where the declaration lives
+(`translate-test-helpers.ts`: an unparsable snapshot, a non-safe-integer amount and snapshot-total precedence are all
+lost; currency normalisation is approximated by `$uppercase`). Three inputs prove the declaration *runs* (`true` on a
+match, `false` on an amount mismatch and on a currency mismatch); none of them proves it equals the predicate. **The
+vertical must own it beside the guard** — the declaration lives in `verticals/commerce` in L29, not in this lane's test
+helper.
+
+### D3 — How a rejected transition is expressed
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. A `transform` that raises `$error(...)` — the run fails** (chosen) | one step per document; the caller maps `failed` → the machine's thrown `ValidationError` | the caller's error mapping | change the step |
+| B. An `end` step with `reason: "rejected"` | cheaper | a rejected event becomes a **successful run** — the caller cannot tell "nothing happened" from "the cart moved"; the silent-no-op class the grammar exists to prevent | — |
+| C. Add a `fail` step to the grammar (`{ kind: "fail", params: { reason } }`) | grammar + manifest + runner + builder + client + SDK | the published vocabulary, for a construct only this migration needs today | not reversible for issued documents |
+
+**Precedent.** ASL has a first-class **`Fail` state** (`"Type": "Fail"`) and a `Succeed` state, precisely so a decision
+can end a process as a failure; Logic Apps has "Terminate" with a status; Camunda throws BPMN error end events. Every
+mature vocabulary has the construct. Ours does not, and inventing it here would couple a grammar change to a migration.
+
+**Decision: A for this lane, with C named as the follow-up.** The rejection expression is
+`$error("Event <event> was rejected in state " & input.state)` — the engine's own sentence, produced by the document,
+and a throwing transform is what the runner already turns into a failed run (`runner.ts` transform executor). The revisit
+trigger is in §11: if a second consumer needs "fail with a reason", `fail` is the right vocabulary addition, and this
+step becomes a mechanical substitution (one step per document).
+
+### D4 — The context effect
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. One `transform` per transition: `$merge([input.context, input.params])`** (chosen) | one step; the merged object is a fact under `effect_<state>` | the document; the caller persists the fact | change the expression |
+| B. A new `merge`/`assign` step type | grammar + manifest + runner + client | the vocabulary | not reversible |
+| C. Fold the merge into the caller (the document ignores the params) | 0 | the effect leaves the definition and lives in commerce's request path — the *definition* would no longer say what a transition does | — |
+
+**Precedent.** ASL `Pass` with `Parameters`/`ResultSelector`, Camunda input/output mappings, Step Functions `ResultPath`
+— every declarative engine expresses "reshape the data" as an explicit step, not as a hidden rule of the engine.
+
+**Decision: A.** It is the same merge the engine does, in the one pure evaluator the runner has, and it is the *same
+string* in every document — which the harness **executes** against two probes rather than comparing as a string (round 3:
+a string comparison moves both sides when the translator's constant changes). `$merge` is left-to-right and tolerates an
+absent `context`/`params`, matching a spread of `undefined`.
+
+### D5 — Terminal classification
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. Encode it in the `end` reason (`machine-final:<state>` / `machine-state:<state>`)** (chosen) | 0 new surface; a consumer parses a documented prefix | the caller reading the run | change the prefix (one constant) |
+| B. A fact (`facts.terminal = true`) written by a step before `end` | one extra step per document | the document | — |
+| C. A `final` flag on the document/run | schema + store + contract + client | the run model, for a label | — |
+
+**Precedent.** ASL's terminal states are `Succeed`/`Fail` states; BPMN's are end events with a type. Both make the
+*ending* carry the classification rather than an attribute on the process. Our `end` step is exactly that, and its
+`reason` is the only field it has.
+
+**Decision: A.** It keeps the document's step count minimal and the classification visible in the run timeline
+(`finished` event, `payload.reason`), and the constant is exported (`TRANSLATED_REASON_PREFIX`) so no consumer spells the
+prefix by hand.
+
+### D6 — Migration strategy: dual-write vs one-shot backfill
+
+Three real options for moving commerce off `domains/machines` **after** these documents exist. The unit of migration is a
+*machine definition version* + the *commerce call sites*; instances are not migrated (see D7).
+
+| | **A. One-shot backfill + cutover** | **B. Dual-write** | **C. Shadow, then one-shot (chosen)** |
+|---|---|---|---|
+| What runs during the window | the old engine | both engines **write** the state | the old engine writes; the inline workflow runs as a **shadow** and its outcome is compared, nothing else |
+| Cost | backfill (idempotent, §6) + one cutover deploy | double writes on every commerce request; a reconciliation job; two failure modes per request | C's shadow = one extra inline run per transition + a mismatch counter; then A. **Everything a run does is a write**: `createRun` plus a step/event row per executed step (~6–10 writes for a cart transition) and the whole cart context copied into `run.input`. Cheap against a request's existing writes, not free — a measured budget is a §7 prerequisite |
+| Blast radius | every machine at once; a semantic gap appears at cutover | every request for the whole window; **two sources of truth for state** — the exact failure the operating contract bans | the shadow writes a completed run row and reads nothing back; zero blast radius on state |
+| Rollback | revert the deploy (documents are additive and unread) | must unwind a window of writes and decide which engine's state is real | turn the shadow off; then A's rollback |
+| Evidence before cutover | the harness + staging walk | divergence counts, but only after writes happened | **field evidence**: real traffic, real contexts, mismatch count = 0 before cutover |
+| Precedent | ASL: a definition is imported as a *new* state machine; nothing is converted in place. Camunda 7 → 8: process-by-process, and running 7 instances must drain — there is no in-place upgrade of a live process model | the classic strangler-fig "dual write" phase — used when there is no other way to compare, and notorious for divergence | the strangler-fig **shadow/parallel-run** phase: run the new path read-only beside the old one, compare, then switch |
+
+**Decision: C, then A.** Dual-write (B) is rejected on the operating contract's own terms — a fix that leaves two
+sources of truth is not a fix, and commerce would have two writers of `cart.currentState` for the length of the window.
+Shadowing gets the property B was wanted for (evidence from real traffic) without a second writer, and it is cheap in
+*state* terms because the document never writes the instance — but it is not free in writes (above), so the cutover's
+prerequisite includes a measured cost: p95 latency and write amplification for one shadowed transition on the target
+deployment, against RFC-001 §6's load harness. The one-shot backfill (A) is safe because it is **idempotent by
+construction**: `planMachineBackfill` reuses a published version whose fingerprint matches, **publishes an authored-only
+version instead of re-authoring it** (author → publish is two writes, so a crash can leave v1 authored and unpublished),
+and plans a second pinned version as a `new-version` of the same document rather than a second `create` — so re-running it
+after a partial failure converges instead of duplicating (§6, §7).
+
+### D8 — What counts as "delivered" for a translator
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. Execution is the acceptance gate: every emitted document is advanced through `advance()` and compared to the definition** (chosen) | one test file + a memory store (17 runs, no I/O) | the lane's merge gate | nothing to roll back — it is a test |
+| B. Validation + structural parity only (rounds 1–2) | already paid | **shipped documents that matched nothing**: `when: { "input.state": S }` never matches the switch scope, and 49 green tests agreed | — |
+| C. A live browser walk | the coordinator's gate; slow, and it exercises commerce's wiring rather than the translation | the stack | — |
+
+**Precedent.** Every declarative engine's own test suite executes a definition (ASL's `TestState`, Camunda's process
+tests, Logic Apps' run history): a definition is a *program*, and a program that never ran is a draft. The repo's own rule
+(AGENT-OPERATING-CONTRACT §3: "every test added must fail on the parent") is the same principle one level up — a passing
+suite that cannot observe the failure is not evidence.
+
+**Decision: A.** The regression is recorded rather than tidied away: the validator checks shape, the parity harness checks
+structure, and only the runner checks *meaning*. A translation change is mergeable when all three are green.
+
+### D7 — What happens to live instances
+
+| Option | Cost | Blast radius | Rollback |
+|---|---|---|---|
+| **A. Instances stay where they are; only the engine changes** (chosen) | 0 data movement: the caller keeps writing `machine_instances.currentState`/`context`, and the document computes the next state | the engine swap only | revert the deploy |
+| B. Turn every live instance into a workflow run | a run per instance, a state store migration, a projection back into commerce's reads, a live-data window | every open cart/order; irreversible once reads move | cannot be undone cleanly |
+| C. Drain: cancel/complete live instances, start fresh on workflow runs | 0 migration code, but it discards or force-completes live carts | live orders | — |
+
+**Precedent.** Temporal: an in-flight execution keeps its build; adopting Temporal for an existing system is a
+per-use-case rewrite and old data is not imported. Camunda 8: has a *process instance migration* API inside Zeebe, but
+`7 → 8` instances are not migrated — 7 keeps running until its instances finish. Kubernetes: stored objects survive a
+version change; nothing rewrites them eagerly.
+
+**Decision: A.** The translation this RFC ships is a **transition function**, not a state-store migration, so it does not
+require one: `machine_instances` remains the system of record and only `engine.ts`'s implementation changes (the port
+`MachineEngine.transition` can be served by an inline run behind the same shape). Recorded consequence: "delete
+`domains/machines`" in the backlog is about the **engine** (`engine.ts`, `machine-config.ts`) and about moving the tables
+to whatever owns commerce; it is not about deleting live rows, and B remains a separate design with its own RFC.
+
+## 5. Decision summary
+
+| # | Decision | Chosen | Main loser, and why |
+|---|---|---|---|
+| D1 | unit of translation | one document per `(machine, event)`, input `{state, params, context}` | one document per machine: not expressible (no await-any) for the cart's 5-event state |
+| D2 | guards | caller-declared equivalence, `unproven` flagged, undeclared → refuse | dropping the guard: marks any payment paid; a translator-side re-implementation: a hidden second implementation |
+| D3 | a rejected transition | `transform` raising `$error` → failed run; `fail` step named as follow-up | `end` with a reason: a rejection that looks like a successful run |
+| D4 | the context effect | one `transform` with `$merge([input.context, input.params])` | a `merge` step type: vocabulary growth for one consumer |
+| D5 | terminal classification | `end.reason` prefix `machine-final:` / `machine-state:` | a `final` flag: run-model change for a label |
+| D6 | migration | shadow on live traffic, then idempotent one-shot backfill + cutover | dual-write: two writers of the state = the banned second source of truth |
+| D7 | live instances | instances stay; only the engine changes | run-per-instance migration: a data migration this translation does not need |
+| D8 | what "delivered" means | execution through `advance()` is the gate, beside shape and structure | validation + structural parity only: rounds 1–2 shipped documents that matched nothing |
+
+## 6. Version and idempotency fields the translator must preserve
+
+A migration that loses any of these is a different system pretending to be the same one. **Round 3 corrected this
+section**: the version is a *row*, not a document field, and "preserved" has to mean something a run can actually be
+started with.
+
+| Source field | Where it came from | How it is preserved — and the prerequisite that is still L29's |
+|---|---|---|
+| `MachineDefinition.version` | `machine_definition_versions`; an instance pins the version it started on (`engine-versioning.test.ts`) | **Not a document field.** A document is a `strictObject`, and the pin in the target model is the run's `(definition_id, version)` (RFC-005 §2). The version travels in (a) the document's `description` and `identity: <machine>/v<version>/<event>` — so a re-translation of a new version is **different content** and becomes a new workflow version — and (b) the backfill plan's `version` per document, which is the machine-version → workflow-version mapping of record. **Prerequisite (L29):** `startRun` resolves the *newest startable* version of a name, so a pinned start must name the definition id, not the name. That is a service seam, not a grammar change (§7 step 4). |
+| `published` / status | `machine_definitions` + the draft/published enum | RFC-005's lifecycle, unchanged: author → publish → pin → retire. The **crash window** between author and publish is covered: the backfill's `publish` action recognises a stored version with the right fingerprint that was never published (§7 step 2). |
+| `context` merge order | `assign({...context, ...event.params})` (`engine.ts:474-485`) | `effect_S`'s `$merge([input.context, input.params])`: left-to-right, params win — **executed** by the harness against two probes, not compared as a string (§5) |
+| guard params precedence | `{...guard.params, ...received.params}` (`engine.ts:460`) | `guard_S`'s `$merge([<canonical guard params>, input.params])`, also **executed** against an additive and an overriding probe |
+| `revision` (monotonic, per instance, unique) | optimistic concurrency (`engine.ts:157-161`) **and** the consumer dedupe key `(instanceId, revision)` on `machine_transitions` | **Stays in the machine store.** The document does not read it and no longer claims to (`MachineTransitionInput` has no `revision`; round 3 removed a field that was never read). The workflow analogue of the transition-log key is the **run id** — one run per transition occurrence — plus the per-step idempotency key `{runId}:{stepId}` that a `send`/`export` step already uses (RFC-004 D18). `facts[stepId]` is a *fact*, not a key. |
+| `params` of the event | `commitTransition` stores them on the log | `input.params`; the document never invents or drops a param |
+| the definition's content itself | `jsonb` document | `fingerprintOf(document)` — the value the backfill compares to answer "already translated?" (`translate-backfill.ts`) |
+| the machine's name | `machine_definitions.name` | `report.machine` + the identity; the document *name* is a slug (`inventory_reservation` → `inventory-reservation`) and the normalisation is reported |
+
+## 7. Migration order (the handoff to L29), and rollback
+
+Each step has an explicit owner, a gate and a way back. Steps 1–3 are prerequisites; 4 is the evidence step; 5 is the
+cutover; 6 is the deletion. Three of them were added in round 3 because the cutover as originally written could not run.
+
+1. **Move the guard equivalence beside the guard** — `verticals/commerce` (the shipped one is in `translate-test-helpers.ts`
+   and is marked `unproven`, with the classes it drops written down). Gate: the equivalence is a pure JSONata expression
+   that evaluates to a boolean on the three inputs the helper pins. Rollback: none needed (no consumer yet).
+2. **Dry-run the backfill** — `planMachineBackfill(sources, targets, { guards })` over every definition **version**
+   (not only the head: an instance pins its start version). Read the plan's `create` / `new-version` / `publish` / `reuse`
+   counts, its `refused` list and its `collisions` list. Gate: `refused === []`, `collisions === []`, and the parity
+   harness is green for every source. Rollback: it writes nothing (`dryRun: true` is the type). Re-run after a partial
+   author/publish failure: it converges (a `publish`, not a second version).
+3. **Measure the shadow's cost** — one shadowed transition on the target deployment: p95 latency and write amplification
+   (a run is ~6–10 writes plus the context in `run.input`; §4 D6). Gate: the numbers fit the request's budget and the load
+   harness (RFC-001 §6) shows no regression. Rollback: stop shadowing.
+4. **Publish the documents and shadow** — publish each document through RFC-005's lifecycle; on every commerce
+   transition, run the translated document **inline** with `{state, params, context}` and compare its outcome
+   (`effect_<state>` fact + `end` reason + `failed`/`error`) with the machine's actual result. Count mismatches; act on
+   none. Gate: zero mismatches over a bounded window.
+
+   **The shadow's start mechanism, named because the service's `startRun` cannot do it yet:** `StartRunInput` has no
+   version, and `startRun` requires a human/`workflow-token` actor holding `machines:define` — a storefront transition is
+   neither. The shadow therefore either (a) starts the run **directly** with `store.createRun` + `advance`, recording the
+   platform as the actor (exactly the path `translate-execution.test.ts` exercises: create the run with the translated
+   document's first step, call `advance`, read `facts` + the `finished` event), or (b) waits for the §7 step 5 actor seam
+   and uses `startRun`. (a) is what makes the shadow a *read-only experiment*: it needs no governance change and touches
+   no instance row; (b) is what the cutover needs.
+5. **Cut over.** Three named prerequisites, because "call the workflow instead" does not fit the service as it stands:
+   - **a pinned start.** `startRun` resolves the newest startable version by name and takes no version input, so a machine
+     instance pinned to v1 would execute v2. L29 adds an engine-facing start that names the `definition_id` (RFC-005
+     already reads definitions by id) and pins it on the run.
+   - **an engine actor.** `start` requires a `human` or `workflow-token` actor holding `machines:define` (RFC-005 §D5);
+     a storefront cart transition has no such actor. L29 names the internal seam (the platform as the actor, recorded on
+     `run_started`) — a **governance decision**, not a bypass: the shadow has already proven the documents, and the
+     actor rule stays for every externally initiated start.
+   - **the engine split.** `engine.ts` is not only a transition function: it also owns the rejection log, the CAS commit
+     and transition row, the event publish plus the relay marker, the post-commit projection pipeline (orders, audience,
+     analytics, notifications) and `replayPersistedTransition`. So "delete `engine.ts`" is two deliverables: the
+     **transition computer** (replaced by the inline document) and the **orchestrator** (kept, named, and moved with its
+     own gate — the projection/relay behaviour must survive the swap, and its tests are the gate).
+
+   With those, the caller keeps writing the instance and the document computes the transition. Gate: the shadow's
+   mismatch count was zero, the scoped tests are green, the orchestrator's projection/relay tests are green, and the
+   commerce surfaces pass the live walk (coordinator). Rollback: revert the deploy; the documents remain published and
+   unread (harmless), and no instance row was rewritten.
+6. **Delete the transition computer** — `engine.ts`'s XState path, `machine-config.ts`, the XState dependency from this
+   path, and the `domains/machines` bootstrap wiring; move the instance/storage code and the orchestrator to their new
+   owner. Gate: `rg "xstate"` has no engine hit, the machine HTTP routes still answer from the moved storage, the
+   orchestrator's gates are green, and the A5 row's "load harness" is run.
+
+**Why this order and not "backfill then flip in one deploy":** the shadow is what makes the cutover a decision rather
+than a hope, and it is affordable because the translation is a *pure transition function* — the shadow writes a run, not
+the instance. **What is expressible today, and what is not:** steps 1–2 are expressible in this lane's artifacts (move the
+guard equivalence; dry-run the plan); **step 3** needs a deployment — the load harness and a measured p95/write budget —
+and **step 4** needs the commerce call site (the shadow is started where a transition happens), both L29; **step 5** needs
+the three seams (pinned start, engine actor, engine split); step 6 is the deletion.
+
+**Rollback of this RFC's own artifacts:** nothing in this lane is read by production, so deleting the four modules and
+their tests restores `c7c6f7e8`'s behaviour exactly. No migration, no column, no table.
+
+## 8. What this RFC does not do (recorded, with triggers)
+
+| Not done | Why | Trigger to revisit |
+|---|---|---|
+| The commerce cutover, the shadow, the pinned start, the engine actor and the engine split/deletion | L29's scope (§7); this lane may not touch commerce, bootstrap or governance | the L29 dispatch |
+| A measured shadow cost (p95, write amplification) | needs a deployment and the load harness (RFC-001 §6), which this lane may not run | §7 step 3, before step 5 |
+| A `fail` step in the grammar | D3: a vocabulary change coupled to one migration would be a grammar change for a consumer, not a class | a second consumer needs "fail with a reason", or the `$error` step's `transform:` prefix confuses an operator |
+| Cross-field conditions in the grammar (so a guard like the cart's is declarative) | D2: a published-condition-language change, not a translation | a third guard needs a cross-field comparison, or the declared equivalence diverges in the shadow |
+| A guard/instance/`state` contract in `@noname/contracts` | the translator consumes `MachineDefinition` (already in the contracts package) and emits `WorkflowDocument`; the condition type now derives from the grammar (`workflowConditionSchema`), so there is no mirror to publish | a consumer outside the server needs the translated input shape |
+| Migrating live instances to runs | D7: the translation is a transition function; the instance store is untouched | a decision to make run state the system of record for carts |
+| A concrete backfill script with a database reader | this lane's constraint: no applied migration; the **plan** is pure and tested, and the reader is ~20 lines in L29 | L29 |
+| Moving the migration modules to `domains/workflows/migration/` | they are exported from the domain barrel today; a sub-folder is a rename with no behaviour change | the `domains/machines` deletion (§7 step 6), when the modules are deleted or moved with it |
+| An operator-facing "what changes" page | the plan and the parity table are the data; rendering them is client work | the migration is scheduled |
+| **Persisting the machine-version → workflow-version mapping** (P2-3, L29) | today the mapping of record is the plan a dry run prints (`PlannedDocument.version`); the documents are `strictObject`s, so the machine version cannot be a document field and must not be smuggled into one | the cutover (§7 step 5): persist the mapping beside the document identity (a definition-level label or a mapping row), so "which workflow version is cart v3" is a query rather than a re-translation |
+| **A differential guard gate** (P2-4, L29/vertical) | the declared equivalence is checked as *carried* and *executable*, never as *equal* to the predicate; the only honest test is running both over recorded inputs | a snapshot fixture set exists in the vertical, or the shadow reports a guard divergence (§11 trigger 2): run the predicate and the declaration over the same recorded contexts and diff the verdicts |
+| P3-class nits from the reviews (wording, naming, comment precision) | non-behavioural | folded where cheap in this lane; the remainder travel with the module move/delete at §7 step 6, so the diff for the cutover stays about behaviour |
+
+## 9. OSS precedent, collected
+
+| System | What it does | What we took | What we did not |
+|---|---|---|---|
+| **AWS Step Functions (ASL)** | a state machine is JSON; `Choice` branches on JSONPath vs literals; `Pass` reshapes data; terminal states are `Succeed`/`Fail`; a callback resumes one waiting `Task` | one document per process; the effect as an explicit reshape step (D4); terminal classification on the ending (D5); **a `Fail` state is the construct we lack** (D3) | ASL's `Task`/callback model: our `await` is one event per wait, which is exactly why D1's per-event unit is needed |
+| **Camunda 7 → 8** | a diagram converter maps *structure*; expressions (JUEL) and delegates do **not** port and must be re-implemented (FEEL, job workers); running 7 instances are not migrated — 7 keeps running until they drain | guards/expressions are declared per construct, never auto-ported (D2); no in-place instance migration (D7); process-by-process cutover (D6) | the "same vendor, two products, a migration tool" situation: we have one engine and a parity harness instead |
+| **Temporal** | code-first: adopting it for an existing system is a per-workflow rewrite; in-flight executions keep the build they started on (worker versioning); signals resume an execution | a run keeps the version it pinned (RFC-005), and a definition version is never retargeted under a run (§6) | no replay/history-patching: our definitions are data, which is the whole point |
+| **Strangler-fig (Fowler); parallel run** | run the new path beside the old one and compare outputs before switching; never two writers of the same state | the shadow phase of D6, and the refusal of dual-write | no long-lived dual write |
+| **Serverless Workflow / Open Workflow DSL** | `switch` + `end` + `wait` as first-class data primitives, close to our grammar | vocabulary sanity: our target shape is mainstream, not bespoke | — |
+
+## 10. Acceptance — the tests that prove each rule
+
+All in `packages/server/src/domains/workflows/`. The **operation** cases cannot exist on `c7c6f7e8` (the modules do not
+exist); the parent-failing case is the one that would have passed a publish gate on the parent.
+
+| Rule (RFC section) | Test |
+|---|---|
+| **the documents execute**: every emitted document of every seeded machine runs to the definition's own target, with the merged effect fact | `translate-execution.test.ts` → "cart: every document runs to the definition's own target", "inventory_reservation: every document…"; asserts `status === "done"`, the reason against the definition's target, and `facts.effect_<state>` against a JS-computed merge, and that **every transition row of the definition was executed** |
+| an unhandled state **fails** the run with the engine's sentence (and not `[object Object]`) | `translate-execution.test.ts` → "an unhandled state fails the run with the engine's sentence" (`run.error` contains `Event <event> was rejected in state <state>`; `runner.ts` `messageOf` reads a plain-object throw's `message`) |
+| the guard chain executes and **fails closed** | `translate-execution.test.ts` → "cart: the guarded transition passes on a matching payment and fails closed otherwise" (matching → `machine-state:paid`; wrong amount and wrong currency → failed; `facts.guard_awaiting_payment` and `facts.check_awaiting_payment` asserted) |
+| a **condition-shaped** guard is evaluated in the switch's scope (round 4) | `translate-execution.test.ts` → "a condition-shaped guard is evaluated in the switch's scope, and gates the run" (`context.amount` and the `guard_idle` fact drive a pass and a fail); `translate.test.ts` → "refuses a condition written in a transform's scope, because a switch can never match it" (`input.`/`facts.` prefixes refused by name; the correct spelling accepted) |
+| the emitted selector is the runner's switch scope (`state`, not `input.state`) (§3.1, round 3 P0) | `translate.test.ts` → "selects the state by its top-level path, which is the runner's switch scope"; `translate-parity.test.ts` → "throws when a dispatch case selects something other than `state`" |
+| the emitted shape is the documented one, exactly (§3.1) | `translate.test.ts` → "emits the documented document shape" |
+| determinism: key order cannot change the output; the order is codepoint, not collation (§3, §6) | `translate.test.ts` → "is deterministic and canonical: key order in the definition cannot change the documents", "orders by codepoint, not by the host's collation" |
+| the definition version survives in identity, description and report (§6) | `translate.test.ts` → "preserves the definition version in the identity, the description and the report" |
+| the effect is the engine's merge, executed (§D4) | `translate.test.ts` → "writes the machine's context merge as the one canonical effect expression" |
+| a rejected transition **fails** the run (§D3) | `translate.test.ts` → "fails the run on a rejected transition instead of ending it successfully" (evaluates the expression and expects it to throw) |
+| a guarded transition materialises the effective guard params and gates on the declared condition (§D2, §3.3) | `translate.test.ts` → "materialises the effective guard params and gates on the declared equivalence" |
+| an expression equivalence is evaluated by its own step and switched on (§D2) | `translate.test.ts` → "evaluates an expression equivalence in its own step and switches on the result" |
+| event renames and document-name normalisation are reported, not silent (§2.2 #6) | `translate.test.ts` → "renames events to the grammar's lower-case vocabulary, and says so", "normalises a machine name the grammar's document-name rule cannot carry" |
+| every document passes the **inline** driver's gate (§D1, the commerce target) | `translate.test.ts` → "produces documents both drivers accept, including the inline driver commerce will use" |
+| the model differences are reported once each (§2.2) | `translate.test.ts` → "reports every model difference it cannot erase" |
+| the naming rules are exported so a caller can predict a name (§3.3) | `translate.test.ts` → "names the naming rules it applies, so a caller can predict a document's name" |
+| one event can be translated on demand; an unknown event is refused (§7 step 2) | `translate.test.ts` → "translates one event on demand, and refuses an event the definition does not have" |
+| **every unexpressible construct is refused by name** (§2.2 #3/#4/#11/#12, §3.3) | `translate.test.ts` → **17 refusal cases**: entry/exit/transition actions, unknown target, two state-id shapes, unknown initial, undeclared guard, no transitions, an invalid event name, an event-name collision, a **document-name collision**, an over-long document name, an empty/duplicate guard declaration, an invalidity the **grammar or the expression parser** rejects (naming the guard), a **final state with outgoing transitions**, a switch wider than the grammar |
+| no partial translation exists (§3.3) | `translate.test.ts` → "never returns a partial result: one unexpressible construct fails the whole definition" |
+| **parity over every seeded machine** (§5 artefacts, §10 counts) | `translate-parity.test.ts` → cart **158 assertions**, inventory_reservation **54**, all **eight** rows `ok`, `differences: []`, plus the pinned declared-difference lists |
+| the parity table is the evidence a review reads (§5) | `translate-parity.test.ts` → "renders the evidence table a review reads" (asserts the table and the declared list) |
+| the declared guard equivalence is executable, not decoration (§D2) | `translate-parity.test.ts` (via `translate-execution.test.ts` on the real run; the helper's class table records what it drops) |
+| representative shapes the seeds lack: a guard with params, a self-transition, an unreachable state, a dead end (§2.2 #8/#9/#10) | `translate-parity.test.ts` → "holds for a guarded, self-transitioning machine with an unreachable state and a dead end", "keeps the guard's own params in the document, merged under the event's — and fails if they are dropped" |
+| a final state reachable only from an unreachable one is classified correctly (round 3 P1-2) | `translate-parity.test.ts` → "classifies a final state that is reachable only from an unreachable one" |
+| the executed checks catch a wrong merge and a dropped guard param (§D2, §D4) | `translate-parity.test.ts` → "catches a merge that drops the params and one that inverts the precedence"; "fails if they are dropped" (a document using `$merge([input.params])` no longer parities) |
+| an extra **valid** step cannot hide (§5) | `translate-parity.test.ts` → "reports a step no chain reaches, even though the document still validates" (`step_unexpected`) |
+| **the harness fails the naive translation** — valid documents, wrong meaning (the parent-failing case) | `translate-parity.test.ts` → "accepts the naive documents as well-formed, then rejects their meaning": **152 comparisons**, **4 failing rows** (`guards`, `effects`, `terminal_classification`, `rejection`) with **20 named mismatches, pinned exactly**; the naive documents **pass** `validateWorkflowDocument({driver:"inline"})` |
+| a single silently-wrong target is caught (§7 step 4) | `translate-parity.test.ts` → "rejects a translation whose target is silently wrong" (`transition_target`, naming event, state and both targets) |
+| the extractor refuses an unreadable document rather than returning an empty table (§5) | `translate-parity.test.ts` → "throws rather than returning an empty table", "throws when a dispatch case selects something other than `state`", "throws when two documents claim the same trigger" |
+| the backfill is a dry run and idempotent (§D6, §7 step 2) | `translate-backfill.test.ts` → "plans one document per machine event and never writes", "is idempotent: a re-run against the published results reuses everything" |
+| **two pinned versions of one machine are two versions of one document** (round 3 P1-1) | `translate-backfill.test.ts` → "plans two pinned versions of one machine as two versions of the same documents, not two creates" (13 create + 13 new-version; versions unique per name and ascending) |
+| **a crash between author and publish converges** (round 3 P1-3) | `translate-backfill.test.ts` → "publishes a version that was authored but never published" (17 `publish`, 0 `new-version`; planning twice is identical) |
+| a refusal and a collision are carried, never skipped (§7 step 2) | `translate-backfill.test.ts` → "refuses a definition it cannot express, with the code and the constructs", "reports two source constructs that would claim one document name, and plans only the first" |
+| the plan prints what an operator reads before anything is written | `translate-backfill.test.ts` → "prints a plan an operator can read before anything is written" |
+
+**Counts on `lane/L28` (round 4):** **66 new cases in four files** (34 translator + 16 parity + 10 backfill + 6 execution),
+**212 parity comparisons** over the two seeded machines (158 + 54), 18 refusal cases, 17 documents + 1 condition-guard machine
+executed through `advance()`, and the whole `domains/workflows` suite at **358 passed / 12 skipped** (the DB-only
+integration files skip without `DATABASE_URL`).
+
+## 11. Revisit triggers (one list, so this RFC can be re-opened honestly)
+
+1. **A second consumer needs "fail with a reason"** → D3 becomes a `fail` step and the `$error` transform is replaced
+   mechanically (one step per document).
+2. **The declared guard equivalence diverges in the shadow** → D2: the vertical's declaration is wrong; either fix the
+   declaration or add cross-field conditions to the grammar (a published-language change).
+3. **A third guard needs a cross-field comparison** → the same grammar question, with two more data points.
+4. **A machine with a state that has more than one outgoing event must be a *single* document** → D1 is wrong for that
+   consumer; the grammar needs an "await any of" step, which is a different project.
+5. **Instances must become runs** → D7 flips; that is a state-store migration with its own RFC, not a translator change.
+6. **The document count per machine version becomes an operational problem** (13 governance acts) → a name-level
+   publish verb, or a "set of documents" governance object; not a change to the translation.
+7. **`domains/machines` is deleted** → the guard equivalence must have moved to the vertical (step 1 of §7) and the
+   `MachineDefinition` import in `translate.ts` retargets to whatever owns the shape; the `@noname/contracts`
+   declaration is the reason this is one import.
+8. **The run model gains a terminal-reason field** → D5's prefix parsing can become a typed read; the constant is the
+   single place to change.
+9. **The start path gains a pinned-by-id start and an engine actor** (§7 step 5) → the cutover's last two prerequisites
+   disappear from the L29 brief; nothing in the translator or the documents changes.
+10. **A second migration target appears** (another legacy definition format) → the module is the shape to copy: a pure
+    `translate*` + a parity harness + an execution test; the harness and the execution pattern are reusable, the rules
+    are not.
+11. **`workflowConditionSchema` gains an operator or a cross-field reference** → the translator's declared guard
+   equivalences get strictly more expressive, and D2's "declared, not derived" split can be revisited per guard.
+
+---
+
+## Appendix — files
+
+```
+packages/server/src/domains/workflows/
+  translate.ts                # the pure translator: read → validate → documents + report; typed refusals
+  translate.test.ts           # 34 cases: the shape, the selector's scope, determinism, guards, effects, 18 refusals
+  translate-parity.ts         # machineTable / extractTranslatedTable / compareTranslation (async, executed) / formatParityReport
+  translate-parity.test.ts    # 16 cases: the seeded machines, representative shapes, executed checks, step shape, the naive failure
+  translate-backfill.ts       # planMachineBackfill / formatBackfillPlan: a dry run by construction, a running ledger
+  translate-backfill.test.ts  # 10 cases: create / new-version / publish / reuse / refused / collision / pinned versions
+  translate-execution.test.ts # 6 cases: every document through advance() + a condition guard — the read rounds 1–2 were missing
+  translate-test-helpers.ts   # the commerce guard equivalence (+ the predicate classes it drops) and a definition-row helper
+  index.ts                    # the domain barrel re-exports the migration surface
+```
+
+One change outside the migration modules: `runner.ts`'s `messageOf` now reads a thrown value's own `message`, so a failed
+step's `error` explains itself (`transform: [object Object]` was what a JSONata `$error` produced). It is in this RFC
+because the translator's rejection step depends on it, and it is asserted by `translate-execution.test.ts`.
+
+No new table, no column, no migration, no wire-contract change: a translated document is a `WorkflowDocument`, which is
+what RFC-004 already publishes and RFC-005 already governs. Two additive grammar exports (`workflowConditionSchema`,
+`WorkflowCondition`, `WorkflowConditionValue`) let the translator's condition type derive from the published grammar
+instead of mirroring it.
