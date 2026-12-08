@@ -422,3 +422,65 @@ export interface ExportExpiryOutcome {
 }
 
 export type ExportExpiryHandler = (request: ExportExpiryInput) => Promise<ExportExpiryOutcome>;
+
+/* -------------------------------------------------------------------------------------------------
+ * The machines domain's answer to "what does this retirement strand?" (round 2, P1-3)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Live machine instances pinned to one machine version.
+ *
+ * "Live" means "will still try to transition": `terminalStates` are the definition's `final` states, and an instance
+ * sitting in one of them is excluded. The count is a snapshot taken before the retirement's CAS, exactly like the workflow
+ * callers beside it — an instance created a millisecond later is not counted.
+ *
+ * Structural (not an import of the machines domain): `createMachineInstancePinnedCounter` in
+ * `domains/machines/adapters/postgres.ts` satisfies it, and this domain never learns the table's name.
+ */
+export interface MachineInstancePinnedCounts {
+  countPinnedTo(
+    orgId: string,
+    machineName: string,
+    version: number,
+    terminalStates: readonly string[],
+  ): Promise<number>;
+}
+
+/**
+ * One machine version a workflow version serves, and how many live instances are pinned to it.
+ *
+ * Under the cutover's one-run-per-transition, retiring the workflow version means each of these instances' **future**
+ * transitions is refused — a live cart cannot pay. That is the blast radius RFC-WORKFLOW-005 §D3b reports for workflow
+ * callers, applied to machine instances (RFC-005 §D3b amendment, L29 round 2).
+ */
+export interface MachineRetirementBlastRadius {
+  machine: string;
+  machineVersion: number;
+  documentName: string;
+  workflowVersion: number;
+  instances: number;
+}
+
+/**
+ * The retirement's machine-instance blast radius, injected by composition (it reads the machines tables, which this domain
+ * must not know).
+ *
+ * `forWorkflowVersion` answers for one workflow version, and its return type carries the distinction the answer needs
+ * (round 3, P1-2):
+ *
+ * - `MachineRetirementBlastRadius[]` — **measured**: this is the complete answer for that document version (possibly an
+ *   empty array: nothing is stranded);
+ * - `null` — **not measured**: the caller cannot claim completeness (a truncated version read, a refused definition, an
+ *   unreadable table). The answer must be `null` rather than a partial list, because a partial list reads as "nothing else
+ *   affected".
+ *
+ * A missing port is `null` for the same reason: "not measured" and "nothing affected" are different answers and an operator
+ * acts differently on each.
+ */
+export interface MachineRetirementBlastRadiusPort {
+  forWorkflowVersion(
+    orgId: string,
+    documentName: string,
+    version: number,
+  ): Promise<MachineRetirementBlastRadius[] | null>;
+}

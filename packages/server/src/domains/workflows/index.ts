@@ -14,6 +14,19 @@ import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps }
 import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
+export {
+  type BackfillGates,
+  type BackfillParityResult,
+  type BackfillReadDeps,
+  type BackfillReadResult,
+  formatBackfillReadResult,
+  type MachineVersionMappingEntry,
+  type MachineVersionSource,
+  machineVersionMapping,
+  parityForMachineVersion,
+  planBackfillOverStores,
+  type WorkflowDefinitionTargetSource,
+} from "./backfill-plan";
 export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
   WorkflowCapabilities,
@@ -96,7 +109,6 @@ export {
   WORKFLOW_READ_CAPABILITY,
   WORKFLOW_TRANSITIONS,
 } from "./lifecycle";
-
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
@@ -121,13 +133,19 @@ export type {
 export type { AdvanceDeps, ForeachCursor } from "./runner";
 export { advance, FOREACH_CURSOR_FACT, matchesCondition, publicRunFacts } from "./runner";
 export type {
+  EngineStartRunInput,
   RetireResult,
   StartRunInput,
   WorkflowOperation,
   WorkflowRunView,
   WorkflowService,
 } from "./service";
-export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
+export {
+  awaitsEvent,
+  createWorkflowService,
+  ENGINE_ACTOR,
+  WORKFLOW_SWEEP_LIMIT,
+} from "./service";
 export { createWorkflowPostgresStore, recordedPermissions } from "./store";
 export {
   isWorkflowToken,

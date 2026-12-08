@@ -22,6 +22,7 @@
     "db:check": "drizzle-kit check",
     "verify:comms-outbox": "tsx scripts/verify-comms-outbox.mts",
     "verify:bundle-offload": "tsx scripts/verify-bundle-offload.mts",
+    "plan:machine-backfill": "tsx scripts/plan-machine-backfill.mts",
     "replay:retention": "tsx scripts/replay-retention.mts",
     "check:private-bucket": "tsx scripts/check-private-bucket.mts",
     "prove:auth-provider-secrets": "tsx scripts/prove-auth-provider-secrets.mts"

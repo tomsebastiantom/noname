@@ -1,0 +1,61 @@
+#!/usr/bin/env tsx
+/**
+ * RFC-WORKFLOW-006 §7 step 2 — the **dry-run backfill plan over a real database**.
+ *
+ * The plan is pure (`planMachineBackfill`) and the read is a real table (`machine_definition_versions`, through
+ * `createMachineDefinitionVersionReader`). This script is the operator's half: it reads, plans, runs the parity harness, and
+ * prints the plan, the gates and the **machine-version → workflow-version mapping** — writing nothing.
+ *
+ * **Exit contract** (owned and tested in `domains/workflows/backfill-cli.ts`, not here):
+ *
+ * | code | meaning |
+ * |---|---|
+ * | `0` | a plan was produced and every gate passed (`refused === []`, `collisions === []`, parity green) |
+ * | `1` | a plan was produced and a gate failed — the cutover must not proceed |
+ * | `2` | no verdict was reached: missing `DATABASE_URL`, no org argument, or a read/plan failure |
+ *
+ * **This script always returns, and here is the mechanism.** `createDatabase` opens a `postgres` pool (`max: 10`); an open
+ * pool keeps Node's event loop alive, so a script that only calls `process.exit()` on its failure paths hangs on success.
+ * The first version of this file did exactly that (found by the coordinator's DB run: it printed `GATES OK` and never
+ * returned). `runBackfillCli` now awaits the pool close in a `finally` on every path, and this file exits once, explicitly,
+ * with the returned code — so neither a leaked handle nor a lazily-set `process.exitCode` decides when the command ends.
+ *
+ * Usage:
+ *   DATABASE_URL=postgres://… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…]
+ */
+import { createDatabase } from "../src/drizzle";
+import { createMachineDefinitionVersionReader } from "../src/domains/machines/adapters/postgres";
+import { parseBackfillCliArgs, runBackfillCli } from "../src/domains/workflows/backfill-cli";
+import { planBackfillOverStores } from "../src/domains/workflows/backfill-plan";
+import { createWorkflowPostgresStore } from "../src/domains/workflows/store";
+import { COMMERCE_GUARD_TRANSLATIONS } from "../src/machine-migration";
+
+const parsed = parseBackfillCliArgs(process.argv.slice(2), {
+  DATABASE_URL: process.env.DATABASE_URL,
+});
+if (!parsed.ok) {
+  console.error(parsed.message);
+  process.exit(parsed.exitCode);
+}
+
+const db = createDatabase(process.env.DATABASE_URL as string);
+const exitCode = await runBackfillCli({
+  request: parsed.request,
+  plan: (orgIds) =>
+    planBackfillOverStores(
+      {
+        sources: createMachineDefinitionVersionReader(db),
+        targets: createWorkflowPostgresStore(db),
+        guards: COMMERCE_GUARD_TRANSLATIONS,
+      },
+      orgIds,
+    ),
+  // The close that used to be missing. `$client` is the drizzle handle on the postgres pool; the timeout is the sibling
+  // scripts' idiom (`prove-document-history.mts`), so an unresponsive server cannot make the command hang either.
+  close: () => db.$client.end({ timeout: 5 }),
+  log: (line) => console.log(line),
+  logError: (line) => console.error(line),
+});
+
+// Explicit, once, after the pool is closed: the code is the gate, and the process does not wait for an empty event loop.
+process.exit(exitCode);

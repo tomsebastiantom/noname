@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError, ValidationError } from "../../../kernel/errors/domain-error";
 import type {
@@ -342,6 +342,42 @@ export function createPostgresMachineStorage(db: Database): MachineStorage {
   };
 }
 
+/**
+ * Count live machine instances pinned to one definition version (round 2, P1-3).
+ *
+ * The workflows domain's retirement answer needs this number and must not learn this table's name, so it satisfies the
+ * structural `MachineInstancePinnedCounts` port and is injected by composition.
+ *
+ * `terminalStates` are the definition's `final` states: an instance sitting in one of them will never transition again, so
+ * counting it as "stranded by a retirement" would be a false alarm on every completed order. The caller reads them from the
+ * definition version it already loaded (`machine-version-map.ts`), which is why this function does not parse definitions
+ * itself.
+ */
+export function createMachineInstancePinnedCounter(db: Database) {
+  return {
+    async countPinnedTo(
+      orgId: string,
+      machineName: string,
+      version: number,
+      terminalStates: readonly string[],
+    ): Promise<number> {
+      const predicates = [
+        eq(machineInstances.orgId, orgId),
+        eq(machineInstances.machineName, machineName),
+        eq(machineInstances.definitionVersion, version),
+      ];
+      if (terminalStates.length > 0) {
+        predicates.push(notInArray(machineInstances.currentState, [...terminalStates]));
+      }
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(machineInstances)
+        .where(and(...predicates));
+      return row?.count ?? 0;
+    },
+  };
+}
+
 function boundedLimit(value: number | undefined): number {
   if (value === undefined) return 50;
   if (!Number.isInteger(value) || value < 1 || value > MAX_SEARCH_LIMIT) {
@@ -376,6 +412,69 @@ function decodeCursor(value: string): { id: string } {
 function mapDefinition(row: typeof machineDefinitions.$inferSelect): MachineDefinition {
   const def = row.definition as MachineDefinition;
   return { name: row.name, initial: def.initial, states: def.states, version: row.version };
+}
+
+/**
+ * One definition **version** as the RFC-006 backfill needs it (RFC-WORKFLOW-006 §7 step 2).
+ *
+ * Structurally a `BackfillSource` (`domains/workflows/translate-backfill.ts`) and declared here without importing that
+ * module: the machines domain owns this table, the workflows domain consumes the shape, and neither should import the
+ * other's source to state a row. The workflows test asserts the assignability, which is what keeps the two spellings in
+ * step without a dependency (the same arrangement `contract-compat.ts` uses for the instance DTO).
+ */
+export interface MachineDefinitionVersionRowSource {
+  orgId: string;
+  name: string;
+  version: number;
+  definition: MachineDefinition;
+}
+
+/** How many definition versions one read may return. The backfill is a dry run over a tenant's history, not a scan of the world. */
+export const MACHINE_VERSION_READ_LIMIT = 1000;
+
+/**
+ * The **real read** the backfill plan runs over: `machine_definition_versions`, every version, ordered by name and then
+ * version ascending.
+ *
+ * The ordering is part of the contract, not a convenience: `planMachineBackfill` is a running ledger that decides v2
+ * against what it already decided for v1, and an instance pinned to v1 must be migrated before the head. The table is
+ * append-only and already unique on `(org_id, name, version)`, so repeating the read is safe at any point.
+ *
+ * `MACHINE_VERSION_READ_LIMIT` is a bound, not a page: exceeding it means the tenant's history is larger than a single
+ * dry run should summarise, and the count is returned so the caller can see it was truncated rather than silently plan
+ * for part of the estate.
+ */
+export function createMachineDefinitionVersionReader(db: Database) {
+  return {
+    async listDefinitionVersions(
+      orgId: string,
+      limit: number = MACHINE_VERSION_READ_LIMIT,
+    ): Promise<{ rows: MachineDefinitionVersionRowSource[]; truncated: boolean }> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > MACHINE_VERSION_READ_LIMIT) {
+        throw new ValidationError(
+          "limit",
+          `must be an integer between 1 and ${MACHINE_VERSION_READ_LIMIT}`,
+        );
+      }
+      const rows = await db
+        .select()
+        .from(machineDefinitionVersions)
+        .where(eq(machineDefinitionVersions.orgId, orgId))
+        .orderBy(machineDefinitionVersions.name, machineDefinitionVersions.version)
+        .limit(limit + 1);
+      const truncated = rows.length > limit;
+      const page = truncated ? rows.slice(0, limit) : rows;
+      return {
+        rows: page.map((row) => ({
+          orgId: row.orgId,
+          name: row.name,
+          version: row.version,
+          definition: mapDefinitionVersion(row),
+        })),
+        truncated,
+      };
+    },
+  };
 }
 
 function mapDefinitionVersion(

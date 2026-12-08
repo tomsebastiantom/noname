@@ -12,6 +12,7 @@ import {
   type WorkflowStepType,
 } from "./document";
 import { compileTransformExpression } from "./expressions";
+import type { WorkflowActor } from "./lifecycle";
 import type {
   AwaitedEvent,
   ExportExpiryHandler,
@@ -69,8 +70,13 @@ export interface AdvanceDeps {
    * because the newer version was retired (RFC-WORKFLOW-005 §D3's fallback). Recorded on the `run_started` event, because
    * a rollback the operator cannot see is a governance gap: the timeline is where "which version did this run execute and
    * why" must be answerable.
+   *
+   * `actor` is the other half of that note (RFC-WORKFLOW-006 §7 step 5): a run started by the **engine seam** records the
+   * platform as its actor, so "the machine called this, not a person" is readable from the timeline rather than inferred.
+   * Absent for every start reached through a credential — those already have a person or a token behind them. Typed as the
+   * domain's `WorkflowActor` (Standards P2-8), so the timeline cannot record a kind the lifecycle table does not define.
    */
-  start?: { fallbackFrom: number };
+  start?: { fallbackFrom?: number; actor?: WorkflowActor };
 }
 
 /** Drop a step's retry counter, so a later entry through a back-edge starts at attempt 1. */
@@ -392,6 +398,7 @@ export async function advance(
       ...(firstTick && deps.start?.fallbackFrom !== undefined
         ? { fallbackFrom: deps.start.fallbackFrom }
         : {}),
+      ...(firstTick && deps.start?.actor ? { actor: deps.start.actor } : {}),
     },
   });
 

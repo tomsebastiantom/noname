@@ -1,10 +1,12 @@
 import type { PermissionName } from "@noname/auth";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
+import { noteSwallowed } from "../../platform/swallowed";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
   decideStartTarget,
   isPublishableStatus,
+  isStartableStatus,
   isTerminalDefinitionStatus,
   mayPerform,
   type PublishedCallers,
@@ -18,6 +20,8 @@ import {
 import type {
   ExportExpiryHandler,
   ExportHandler,
+  MachineRetirementBlastRadius,
+  MachineRetirementBlastRadiusPort,
   SubWorkflowRequest,
   SubWorkflowResult,
   WorkflowDefinitionRow,
@@ -78,10 +82,49 @@ export interface StartRunInput {
   driver?: WorkflowDriver;
 }
 
-/** What a retirement answers: the retired version, and who calls it (so the operator sees the blast radius, not the logs). */
+/**
+ * The engine seam's start input (RFC-WORKFLOW-006 §7 step 5).
+ *
+ * Deliberately **pinned by `definitionId`**, not by name: `startRun` resolves the newest startable version, so a machine
+ * instance pinned to v1 would execute v2 after a publish. A caller that already knows which version it means — the
+ * cutover, which carries the instance's pinned version — names it, and nothing can move it.
+ */
+export interface EngineStartRunInput {
+  /** The exact `workflow_definitions.id` to pin. A later publish of the same name cannot move this run. */
+  definitionId: string;
+  input?: Record<string, unknown>;
+  driver?: WorkflowDriver;
+}
+
+/**
+ * The actor a run started by the engine records. One value, so two call sites cannot spell it differently — and **frozen**
+ * (round 2, Standards P2-5): it is an input to an authorization decision (`mayPerform("start", ENGINE_ACTOR)`), so a caller
+ * that mutated it would widen or break the engine's grant for the whole process.
+ */
+export const ENGINE_ACTOR: WorkflowActor = Object.freeze({ kind: "engine", id: "engine" });
+
+/**
+ * The shape of `workflow_definitions.id` (`uuid` in Postgres).
+ *
+ * Checked before the read (round 2, Standards P2-6): a malformed id reached the SQL comparison and surfaced as a 500 from the
+ * uuid cast. "That id is not a definition" is a 404, the same answer an unknown id gets — and the memory store, which has no
+ * cast, must agree with the SQL one, so the check is in the service rather than in one adapter.
+ */
+const DEFINITION_ID_SHAPE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** What a retirement answers: the retired version, who calls it, and what it strands (so the operator sees the blast radius, not the logs). */
 export interface RetireResult {
   definition: WorkflowDefinitionRow;
   callers: PublishedCallers;
+  /**
+   * The machine instances this retirement will strand **after the cutover** (RFC-005 §D3b amendment, round 2 P1-3): under
+   * one-run-per-transition, every future transition of an instance pinned to a listed machine version is refused.
+   *
+   * `null` means **not measured** — the composition did not wire the machines port — never "nothing affected". An empty
+   * array is the measured "nothing affected".
+   */
+  machineInstances: MachineRetirementBlastRadius[] | null;
 }
 
 /**
@@ -130,6 +173,19 @@ export interface WorkflowService {
      * without them can never export, so forgetting one is a caller bug rather than a silent default.
      */
     actorPermissions: readonly PermissionName[],
+  ): Promise<WorkflowOperation<WorkflowRunView>>;
+  /**
+   * **The engine seam** (RFC-WORKFLOW-006 §7 step 5): an internal start that names the exact definition version and
+   * records the platform as the actor, with no `machines:define` grant and no name resolution.
+   *
+   * It is the same `start` rule as `startRun` — `WORKFLOW_TRANSITIONS.start.actors` lists `engine` beside `human` and
+   * `workflow-token` — reached with a descriptor only an in-process caller can construct. The run carries no user
+   * permissions (so an `export` step inside it refuses, which is the correct authority boundary: the platform is not a
+   * tenant user). Retirement still applies: a pinned start on an archived version is refused exactly like a name start.
+   */
+  startEngineRun(
+    orgId: string,
+    input: EngineStartRunInput,
   ): Promise<WorkflowOperation<WorkflowRunView>>;
   /**
    * One run and a page of its timeline. `afterSeq`/`limit` page the events (the timeline route's poll); the run
@@ -183,6 +239,12 @@ export interface WorkflowServiceDeps {
   export?: ExportHandler;
   /** Injected by composition: the reports withdrawal seam a gate skip calls (REPORTS-001 §8 rule 3). */
   exportExpiry?: ExportExpiryHandler;
+  /**
+   * Injected by composition: how many live machine instances a retirement would strand after the cutover (RFC-005 §D3b
+   * amendment, round 2 P1-3). It reads the machines tables, so it is a composition dependency — absent, the retire answer
+   * says `null` ("not measured") rather than an empty list.
+   */
+  machineInstances?: MachineRetirementBlastRadiusPort;
 }
 
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
@@ -507,7 +569,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       signal?: AbortSignal;
       visited?: Set<string>;
       /** First tick only: the run pinned an older version because a newer one was retired. */
-      start?: { fallbackFrom: number };
+      start?: { fallbackFrom?: number; actor?: WorkflowActor };
     } = {},
   ): Promise<WorkflowRunView> {
     const { resume, signal, start } = options;
@@ -569,6 +631,73 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       code: WORKFLOW_LIFECYCLE_CODES.forbidden,
       error: `${article} ${actor.kind} identity may not ${action} (actor ${actor.id})`,
     };
+  }
+
+  /**
+   * Measure the machine-instance blast radius, **without giving it a veto** (round 3, P1-1).
+   *
+   * `null` is the answer for every "we could not measure it" case — no port, a failed read, or a port that reports its own
+   * data as partial (`null` from `forWorkflowVersion`, round 3 P1-2). The retirement proceeds in all of them: RFC-005 §D3b
+   * chose "retire anyway, answer the blast radius", and a read of another domain's tables is not the subject of the act.
+   */
+  async function measureMachineBlastRadius(
+    port: MachineRetirementBlastRadiusPort,
+    orgId: string,
+    documentName: string,
+    version: number,
+  ): Promise<MachineRetirementBlastRadius[] | null> {
+    try {
+      return await port.forWorkflowVersion(orgId, documentName, version);
+    } catch (cause) {
+      // Counted, never silent: a blast radius that is always "not measured" is a deployment bug an operator must be able
+      // to see, but it is not a reason to leave a bad version live.
+      noteSwallowed("workflows.retire.machine-blast-radius", cause);
+      return null;
+    }
+  }
+
+  /**
+   * Create a run from an **already resolved** definition version, claim it and take its first tick.
+   *
+   * The two start paths differ only in *how they got here*: `startRun` resolved the newest startable version by name,
+   * `startEngineRun` was handed the id. The pin, the driver validation, the durable create-before-advance and the
+   * first-tick lease are identical, so they live here — a second copy is exactly how "the engine start forgot to
+   * validate the inline driver" becomes a production bug.
+   */
+  async function beginRun(
+    orgId: string,
+    definition: WorkflowDefinitionRow,
+    input: { input?: Record<string, unknown>; driver?: WorkflowDriver },
+    actorPermissions: readonly PermissionName[],
+    start: { fallbackFrom?: number; actor?: WorkflowActor },
+  ): Promise<WorkflowOperation<WorkflowRunView>> {
+    const driver = input.driver ?? "durable";
+    // The inline driver cannot park; reject it before a run exists rather than parking silently.
+    const validated = validateWorkflowDocument(definition.document, { driver });
+    if (!validated.valid) {
+      return {
+        ok: false,
+        status: 422,
+        error: "Pinned definition cannot run with this driver",
+        issues: validated.issues,
+      };
+    }
+    const first = validated.document.steps[0];
+    if (!first) return { ok: false, status: 422, error: "Workflow has no steps" };
+    const created = await deps.store.createRun({
+      orgId,
+      actorPermissions,
+      definitionId: definition.id,
+      name: definition.name,
+      version: definition.version,
+      driver,
+      currentStep: first.id,
+      input: input.input ?? {},
+    });
+    // The first tick takes the lease: a crash inside it must leave a `running` row that `reclaimExpiredLeases` can take
+    // (and re-advance), not one with no lease that nothing can see.
+    const run = (await deps.store.claimRun(orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
+    return { ok: true, value: await advanceAndView(orgId, run, { start }) };
   }
 
   return {
@@ -684,6 +813,24 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // retryable. The self-name exclusion makes the pre-image count the post-image count: the version being retired
       // is never its own caller.
       const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), definition.name);
+      // The other half of the blast radius (round 2, P1-3): which machine versions this document serves and how many live
+      // instances are pinned to each.
+      //
+      // **Best-effort, deliberately** (round 3, P1-1): this read is *not* authoritative for the retirement — the machines
+      // tables are a different domain's, and RFC-005 §D3b chose "retire anyway, answer the blast radius" precisely because
+      // an incident must not be vetoed by something that is not the retirement's subject. Letting this read throw would
+      // hand exactly that veto back (the first version of this code did, by awaiting it before the CAS), so a failure is
+      // counted and the answer becomes `null` — "not measured" — while the retirement proceeds. The **workflow-store**
+      // reads above keep their veto: those are the subject's own data, and an unanswered retirement is worse than a
+      // delayed one.
+      const machineInstances = deps.machineInstances
+        ? await measureMachineBlastRadius(
+            deps.machineInstances,
+            orgId,
+            definition.name,
+            definition.version,
+          )
+        : null;
       // No second state check here: `retire.from` is exactly the non-terminal states, so "terminal" above is the whole
       // rule. The store's CAS (`RETIRABLE_DEFINITION_STATUSES`, derived from the same table) is what makes a race safe.
       const retired = await deps.store.markRetired(orgId, definitionId);
@@ -695,7 +842,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
-      return { ok: true, value: { definition: retired, callers } };
+      return { ok: true, value: { definition: retired, callers, machineInstances } };
     },
 
     listDefinitions(orgId) {
@@ -738,42 +885,60 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Version ${target.definition.version} of "${input.name}" changed while it was being resolved; retry`,
         };
       }
-      const driver = input.driver ?? "durable";
-      // The inline driver cannot park; reject it before a run exists rather than parking silently.
-      const validated = validateWorkflowDocument(definition.document, { driver });
-      if (!validated.valid) {
+      return beginRun(orgId, definition, input, actorPermissions, {
+        ...(target.fallbackFrom !== undefined ? { fallbackFrom: target.fallbackFrom } : {}),
+      });
+    },
+
+    /**
+     * The engine seam (RFC-WORKFLOW-006 §7 step 5). See {@link WorkflowService.startEngineRun}.
+     *
+     * Two things it deliberately does **not** do: resolve a name (a pinned instance must keep its version after a later
+     * publish, so the version is named, never discovered), and borrow a person's permissions (an engine-started run
+     * carries `[]`, so an `export` step inside it refuses — the platform is not a tenant user).
+     */
+    async startEngineRun(orgId, input) {
+      const refused = transitionRefusal("start", ENGINE_ACTOR, "start a workflow run");
+      if (refused) return refused;
+      // A malformed id is "no such definition version", not a database error: the SQL adapter's uuid cast would 500.
+      if (!DEFINITION_ID_SHAPE.test(input.definitionId)) {
         return {
           ok: false,
-          status: 422,
-          error: "Pinned definition cannot run with this driver",
-          issues: validated.issues,
+          status: 404,
+          error: `Workflow definition version ${input.definitionId} not found`,
         };
       }
-      const first = validated.document.steps[0];
-      if (!first) {
-        return { ok: false, status: 422, error: "Workflow has no steps" };
+      const definition = await deps.store.getDefinition(orgId, input.definitionId);
+      if (!definition) {
+        return {
+          ok: false,
+          status: 404,
+          error: `Workflow definition version ${input.definitionId} not found`,
+        };
       }
-      const created = await deps.store.createRun({
-        orgId,
-        actorPermissions,
-        definitionId: definition.id,
-        name: definition.name,
-        version: definition.version,
-        driver,
-        currentStep: first.id,
-        input: input.input ?? {},
+      // A pinned start is **not** a bypass: retirement still refuses new runs, and the refusal says which kind it was.
+      // Only the *resolution* differs (id, not name), never the rule about which states may be pinned.
+      if (!isStartableStatus(definition.status)) {
+        return definition.status === "archived"
+          ? {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.retired,
+              error: retiredRefusalMessage(
+                definition.name,
+                definition.version,
+                definition.publishedAt === null,
+              ),
+            }
+          : {
+              ok: false,
+              status: 409,
+              error: `Version ${definition.version} of "${definition.name}" is ${definition.status}; only a published version may be started`,
+            };
+      }
+      return beginRun(orgId, definition, input, [], {
+        actor: { kind: ENGINE_ACTOR.kind, id: ENGINE_ACTOR.id },
       });
-      // The first tick takes the lease: a crash inside it must leave a `running` row that `reclaimExpiredLeases` can take
-      // (and re-advance), not one with no lease that nothing can see.
-      const run = (await deps.store.claimRun(orgId, created.id, now(), RUN_LEASE_MS)) ?? created;
-      return {
-        ok: true,
-        value: await advanceAndView(
-          orgId,
-          run,
-          target.fallbackFrom !== undefined ? { start: { fallbackFrom: target.fallbackFrom } } : {},
-        ),
-      };
     },
 
     getRun(orgId, runId, options = {}) {
