@@ -95,6 +95,17 @@ spec:
       ports:
         - { protocol: TCP, port: 3000 }
 
+    # ── the API itself (one exception to "same dependency set") ────────────────────────────────────
+    # `executeEvalJob` is an API client (`EVAL_API_BASE`, set on the worker): it reads the tenant's routes and
+    # spec through the same public API a tenant would call, so the worker needs this hop or tier-2 fails on a
+    # connection refused. The selector grants it to the api pod as well, where it is a self-call over the
+    # Service — no additional reach, and splitting the policy would duplicate thirteen rules (see the header).
+    # The matching ingress peer lives in `30-api-ingress.yaml`; `scripts/check-deploy.mjs` asserts this edge.
+    - to:
+        - podSelector: { matchLabels: { app: api } }
+      ports:
+        - { protocol: TCP, port: 3000 }
+
     # ── the open internet (see the header) ────────────────────────────────────────────────────────
     # R2, email, webhooks, AI providers, the edge's slug cache. 80/443 only, and every private/link-local range
     # excluded so this rule cannot become a second path to the cluster's own services. Keep this list identical

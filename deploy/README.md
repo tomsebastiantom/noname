@@ -62,6 +62,7 @@ closed, and `scripts/check-deploy.mjs` asserts both sides for every required edg
 | api, worker | zitadel, keto | 8080, 4466/4467 | identity and permission checks |
 | api, worker | vault, nango, jaeger | 8200, 3003, 4318 | client secrets, integrations, traces |
 | api, worker | browser | 3000 | CDP: the API drives the pool |
+| worker | api | 3000 | the eval job is an API client (`EVAL_API_BASE`): it reads the tenant's routes and spec through the public API, not the database. Both sides stated — egress in `31-api-egress.yaml`, ingress in `30-api-ingress.yaml` |
 | zitadel, keto, nango | postgres | 5432 | their own databases |
 | KEDA operator (`keda` namespace) | dragonfly | 6379 | the warm pool's scaler polls the eval queue's waiting list — the one foreign principal allowed to reach a data service, and only that port (see §3) |
 | nango | dragonfly, internet:443 | 6379, 443 | queue state; third-party OAuth providers (private ranges excluded) |
@@ -121,17 +122,26 @@ documented in [`docs/2026-12-08/DECISION-WARM-POOL.md`](../docs/2026-12-08/DECIS
 - **Prerequisites:** KEDA for the production path (§6 step 0b), `metrics-server` for the HPA fallback. Without KEDA the
   prod overlay fails loudly at the API server (`no matches for kind ScaledObject`); the local overlay does not reference
   the object at all, so a laptop needs neither.
-- **Consumer prerequisite:** the worker reaches the pool through `EVAL_CDP_ENDPOINT` (from `secretRef: noname-env`;
-  `packages/server/src/domains/eval/job.ts:101`), and `docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15 still lists that
-  wiring as **pending**. Unset means no browser observer and the tier-2 checks report `skip`/unverified
-  (`packages/eval/src/checks/browser.ts`), so the pool would be sized but unused — visible in the result, not silently
-  green. Supplying the value is an environment/Secret action, not a manifest one.
+- **Consumer (wired in this tree):** `worker` is the only process that drains `{eval-runs}`, and
+  `executeEvalJob` creates a browser observer only when its endpoint is set (`packages/server/src/domains/eval/job.ts:101`).
+  `Deployment/worker` now carries it explicitly — `EVAL_CDP_ENDPOINT: ws://browser:3000/` plus `EVAL_API_BASE:
+  http://api:3000` (the eval job is an API client; the in-code default is loopback, which inside the pod is nothing).
+  Both are platform facts, not secrets, so they are `env` entries rather than `noname-env` keys; explicit `env` wins
+  over `envFrom`, so an environment that must differ patches the Deployment in its overlay. The validator enforces
+  both halves (`scaledobject-consumer`): `Service/browser` must exist, and some Deployment must name it in an env value.
+  `worker → api:3000` is a required network edge for the same reason (`netpol-api-worker-egress` + `netpol-api-ingress`);
+  before this it was granted on neither side.
+- **Consumer prerequisite that stays an environment value:** the *tenant site* origin. The eval job derives
+  `http://<slug>.localhost:5173` per tenant unless `EVAL_SITE_BASE` is set, and a single fixed base would point every
+  tenant at one site. In a real environment tenant pages live at the edge domain, which is environment identity (like
+  ZITADEL's issuer or the R2 host surface), so it is not a base manifest value. With the CDP endpoint wired and no
+  reachable site, tier 2 **fails** (an empty shell is a failure, not a skip) — which is the honest signal.
 - **Capacity vs concurrency:** busy browsers = `worker` replicas × `EVAL_WORKER_CONCURRENCY`. Today that is 1 × 1
-  (`deploy/base/app/api.yaml` worker `replicas: 1`; `domains/eval/worker.ts:38` defaults concurrency to 1; both numbers
-  come from `noname-env`, not from this tree), so a full backlog pins six warm Chromium pods (2 GiB + 2 GiB `/dev/shm`
-  each) while at most one can drive a page. The 1–6 range is warm-ahead capacity bought against the consumer growing;
-  when it grows, scale the **worker** on the same list and keep this pool at floor + 1 (that second target needs its own
-  PDB — the validator requires one for any `ScaledObject`).
+  (`deploy/base/app/api.yaml` worker `replicas: 1`; `domains/eval/worker.ts:38` defaults concurrency to 1; the
+  concurrency value comes from `noname-env`, not from this tree), so a full backlog pins six warm Chromium pods
+  (2 GiB + 2 GiB `/dev/shm` each) while at most one can drive a page. The 1–6 range is warm-ahead capacity bought
+  against the consumer growing; when it grows, scale the **worker** on the same list and keep this pool at floor + 1
+  (that second target needs its own PDB — the validator requires one for any `ScaledObject`).
 
 Not scaled by an HPA, on purpose: postgres/clickhouse/dragonfly (single writer on a ReadWriteOnce volume — that is a
 replication project, not autoscaling) and worker (its signal is queue depth; a CPU HPA on a polling consumer is the
@@ -189,12 +199,14 @@ evidence). Wiring an alert is part of the observability work, not of this contra
 ```bash
 node scripts/check-deploy.mjs               # exit 1 on any violation, prints rule: file: message
 node scripts/check-deploy.mjs --report      # print the derived edges + counts
-node --test scripts/check-deploy.test.mjs   # 75 cases; the main rules are each shown failing
+node --test scripts/check-deploy.test.mjs   # 84 cases; the main rules are each shown failing
 ```
 
 The validator is **offline**: it parses the manifests and never contacts a cluster. That is deliberate for the warm
-pool — a `ScaledObject` is checked for its floor, trigger, PDB, reach and ownership without requiring the KEDA CRD to
-exist in any cluster, so the gate runs on a laptop with no KEDA and in CI with no API server.
+pool — a `ScaledObject` is checked for its floor, trigger, consumer, PDB, reach and ownership without requiring the
+KEDA CRD to exist in any cluster, so the gate runs on a laptop with no KEDA and in CI with no API server. One thing it
+does **not** do is render kustomize: `kubectl kustomize deploy/overlays/prod` (§6 step 1) is a hand-run check, not a
+gate, so the delete patch and the overlay composition are proven by that command and by review, not by CI.
 
 The validator parses the manifests with a strict YAML-subset reader (it refuses constructs it does not implement
 rather than guessing), derives the topology, and fails on: a missing/empty `podSelector`; a namespace-wide allow
@@ -206,12 +218,15 @@ missing/undocumented backup; a prune that scrapes `aws s3 ls` or has no self-che
 that does not exist; a Postgres connection budget that does not add up; `s3` without its PVC, its digest or its
 security context; a production overlay that lost the R2 pin; a restore runbook whose role-password step uses
 `psql -c` with a psql variable (it cannot interpolate — the step that only runs when everything is already broken);
-**the warm pool** — no `ScaledObject`, a warm floor of 0 or an `idleReplicaCount`, no idle scale-down window, a trigger
-on the wrong list/queue instance, an eval-queue source whose literal cannot be read (`scaledobject-queue-source`), a
-renamed eval queue, a literal Redis credential, a target without requests/limits or a `spec.replicas`, a missing PDB, a
-`ScaledObject` and an HPA on the same Deployment (or a deletion patch naming the wrong apiVersion), no operator→queue
-ingress peer, any *other* `keda` peer written in either selector form (`matchLabels` or `matchExpressions`; the API
-first), or a queue door that outlives the scaler; a UTF-8 BOM on any `deploy/` manifest
+**the warm pool** — no `ScaledObject`, a warm floor of 0 or an `idleReplicaCount`, no idle scale-down window, no
+scale-up counterpart, a floor/ceiling/window that drifts from the fallback HPA, a polling interval over a minute, a
+trigger on the wrong list (or the `paused` state), wrong prefix, wrong queue instance, an unreadable or absent queue
+source (`scaledobject-queue-source`, `scaledobject-trigger-unverifiable`), a renamed eval queue, a literal Redis
+credential (and the `*FromEnv`-on-the-operator myth), a target without requests/limits or a `spec.replicas`, a missing
+PDB, a pool no Deployment is wired to or a missing `Service/browser` (`scaledobject-consumer`), a `ScaledObject` and an
+HPA on the same Deployment (or a deletion patch naming the wrong apiVersion), no operator→queue ingress peer, any
+*other* `keda` peer written in either selector form (`matchLabels` or `matchExpressions`; the API first), or a queue
+door that outlives the scaler; a UTF-8 BOM on any `deploy/` manifest
 or on a script this lane owns (`scripts/*.mjs`, which the scan includes because the rule exists for `node --check`
 rejecting a BOM before `#!`, and because a YAML comment after a BOM stops being a comment); and a manifest that no
 kustomization applies.
@@ -238,14 +253,30 @@ infrastructure authority.
 #     owner:
 helm repo add kedacore https://kedacore.github.io/charts
 helm repo update
-helm install keda kedacore/keda --namespace keda --create-namespace --version 2.17.2
+helm install keda kedacore/keda --namespace keda --create-namespace --version 2.17.2 \
+  --set permissions.operator.restrict.secret=true \
+  --set permissions.metricServer.restrict.secret=true \
+  --set watchNamespace=noname
 #      2.17.2 is the release whose ScaledObject fields these manifests were written against (minReplicaCount,
 #      advanced.horizontalPodAutoscalerConfig.behavior, the redis list scaler) — bump it deliberately, the way an
 #      image digest is bumped. The chart creates the CRDs (scaledobjects.keda.sh, triggerauthentications.keda.sh),
 #      the operator Deployment and metrics adapter in `keda`, and the operator's ClusterRole/ClusterRoleBindings.
-#      Nothing in this repo grants KEDA RBAC: the chart's operator is the only principal. `netpol-dragonfly` selects
-#      the namespace `keda` and the pod label app.kubernetes.io/name=keda-operator — install it elsewhere and you
-#      must update that peer and the validator together.
+#
+#      ⚠ Read the second half of the install as a security decision, not defaults. Without the two `restrict.secret`
+#      flags the operator's ClusterRole can get/list/watch **Secrets cluster-wide**; `restrict.secret=true` narrows
+#      reads to the release namespace and `namesAllowList` names exceptions (e.g. one scaler credential), while
+#      `watchNamespace=noname` limits what KEDA reconciles at all. None of that removes the ClusterRole for
+#      Deployments/HPAs/ScaledObjects — a compromised operator is still a cluster-scoped controller. `netpol-dragonfly`
+#      bounds the operator's reach *into this namespace* (queue port only); it does not bound its API-server authority.
+#      If an environment needs a scaler credential, create a `TriggerAuthentication` with `secretTargetRef` (a Secret in
+#      this namespace) and reference it from the ScaledObject — not `*FromEnv`, which reads the browser pod's env.
+#
+#      ⚠ `helm upgrade` does not upgrade CRDs (Helm never does). Upgrade the release CRDs explicitly with the chart
+#      version's `keda-<version>-crds.yaml` before upgrading the chart, or the operator and its CRDs drift.
+#
+#      ⚠ Identity: at 2.17 the scaler runs in the operator pod and the metrics adapter is a gRPC shim (`:9666`). The
+#      netpol peer selects `app.kubernetes.io/name=keda-operator`; installing elsewhere or with a different release
+#      name means updating that peer and `scripts/check-deploy.mjs` together.
 
 # 1. Validate without touching a cluster
 node scripts/check-deploy.mjs
@@ -282,11 +313,26 @@ kubectl apply -k deploy/overlays/local
 kubectl -n noname delete hpa browser --ignore-not-found
 kubectl apply -k deploy/overlays/prod
 
-# 4. Confirm the objects exist and the autoscalers can measure
+# 4. Confirm the objects exist, the autoscalers can measure, and the two failures this runbook exists for
 kubectl -n noname get netpol,hpa,pdb,cronjob
-kubectl -n noname get scaledobject                    # KEDA environments: READY must be True
+kubectl -n noname get scaledobject                    # READY must be True
 kubectl -n noname get pvc s3-data                    # Bound
 kubectl -n noname get hpa                            # TARGETS must not be <unknown>
+
+# 4a. The stale-HPA defect: the prod render deletes HPA/browser, but an apply does not prune a live one. If it is
+#     still there, two controllers write Deployment/browser's replica count and the count flickers. Must be NotFound.
+kubectl -n noname get hpa browser                    # expected: Error from server (NotFound)
+
+# 4b. A ScaledObject whose trigger cannot reach the queue still reports READY and sits at its floor — the pool looks
+#     healthy and never grows. Read the metric the generated HPA is actually receiving (expect a number, 0 with an
+#     empty queue; empty/NaN means no metric).
+kubectl -n noname get hpa keda-hpa-browser \
+  -o jsonpath='{.status.currentMetrics[0].external.current.averageValue}{"\n"}'
+kubectl -n noname describe scaledobject browser       # Status: Ready=True; no "error getting metric" Event
+
+# 4c. The consumer: the worker must actually carry the endpoint (the eval job creates no browser observer without it).
+kubectl -n noname get deploy worker -o jsonpath='{.spec.template.spec.containers[?(@.name=="worker")].env[?(@.name=="EVAL_CDP_ENDPOINT")].value}{"\n"}'
+#   expect ws://browser:3000/
 
 # 5. Prove the isolation (only means something on an enforcing CNI)
 kubectl -n noname exec deploy/browser -- bash -c 'timeout 3 bash -c "</dev/tcp/postgres/5432" && echo REACHABLE || echo BLOCKED'
@@ -307,6 +353,13 @@ acts (they mint identity / write demo data), applied explicitly —
 Parking a workload on a laptop: the HPA owns `spec.replicas`, so `kubectl scale` is reverted within seconds. Delete
 the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply when you want it back.
 
+Rolling the warm pool back to the CPU HPA (once KEDA owns it): `kubectl -n noname delete scaledobject browser` — KEDA
+deletes its generated `keda-hpa-browser` with it and the Deployment keeps its current replica count — then
+`kubectl apply -f deploy/base/autoscaling.yaml`. Re-apply the environment overlay if the render expects the HPA to be
+absent (the prod overlay deletes it, so remove that `$patch: delete` first or apply the local overlay). The
+`netpol-dragonfly` peer for the `keda` namespace becomes inert as soon as no operator pod runs; remove it when KEDA is
+uninstalled (the validator fails `scaler-network-orphan` if the peer outlives the `ScaledObject`).
+
 ## 7. What a laptop cannot prove
 
 | Property | Why not |
@@ -315,6 +368,7 @@ the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply whe
 | PDB behaviour | A PDB has no effect on a one-node cluster: there is nowhere to evict to. |
 | HPA scaling | A single node cannot grow, so the HPA can only move pods, not capacity; and without metrics-server it cannot even measure. |
 | KEDA scaling decisions | The ScaledObject needs the operator, a cluster and a real eval backlog. Nothing on a laptop reproduces the queue-depth decision, so the manifests are validated offline (`kubectl kustomize`, the validator) and the scaling itself is a production-class observation. |
+| Eval site reachability | The browser pod must resolve and reach the tenant site (`<slug>.<edge domain>` in a real environment). Locally the tenant pages are the host dev server, which the pod cannot reach at `<slug>.localhost` — tier 2 needs an environment site origin and an enforcing path, not just the CDP endpoint. |
 | IAM / pod identity | Vault's Kubernetes role binding, IRSA and instance profiles have no local equivalent. |
 | Volume snapshots, multi-AZ failover, TLS termination at the ingress | Cluster/storage-class properties. |
 | The nightly backup running *on schedule* | The CronJob only proves the schedule object exists; step 6 proves the dump works. |
@@ -340,9 +394,16 @@ the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply whe
   pool never reaches 0 — that is the V4 decision (a cold Chromium start is the latency being removed), not an
   oversight. Revisiting scale-to-zero needs a measured warm-up budget, not a config change.
 - **KEDA is a cluster prerequisite this repo does not ship.** The CRDs, operator and its RBAC are installed by the
-  operator (§6 step 0b); the manifests bound the operator's *network reach*, not its cluster-wide RBAC. A future
-  staging/prod split must carry the same prerequisite in its own runbook.
-- **The warm pool's ceiling is capacity, not concurrency, and its consumer is not wired yet** (§3): six warm browsers
-  against one busy browser today, and `EVAL_CDP_ENDPOINT` (a `noname-env` value, tracker step 15 pending) is what makes
-  the worker use the pool at all. Neither is a manifest gap — one is a sizing bet on the consumer, the other an
-  environment value — but neither may be read as "the pool is fully exercised".
+  operator (§6 step 0b); what `netpol-dragonfly` bounds is the operator's *network reach into this namespace*, not its
+  API-server authority. The chart's default ClusterRole can read Secrets cluster-wide; `restrict.secret`,
+  `namesAllowList` and `watchNamespace` are the install-time mitigations and they are a decision recorded in step 0b,
+  not a property of these manifests. A future staging/prod split must carry the same prerequisite and decision.
+- **A warm floor of 1 can be zero serving pods.** `PodDisruptionBudget/browser` is `maxUnavailable: 1`: a drain, a
+  node upgrade or a Deployment rollout can take the only pod, leaving no warm CDP endpoint for the ~30 s a replacement
+  needs. The fix is a floor of 2, which costs one always-on 4 GiB-footprint browser per cluster; that trade has not been
+  taken, so it is stated rather than implied (the validator cannot see a rolling update, only the budget's shape).
+- **The warm pool's ceiling is capacity, not concurrency, and the tenant site origin is environment identity** (§3):
+  six warm browsers against one busy browser today (`worker` replicas × `EVAL_WORKER_CONCURRENCY` = 1 × 1), and the
+  consumer's page origin (`<slug>.<domain>`) is not expressible in base. The pool is wired in the manifests
+  (`EVAL_CDP_ENDPOINT`/`EVAL_API_BASE` on the worker); what it cannot supply is the environment's tenant domain — with
+  the endpoint wired and no reachable site, tier 2 fails, which is the honest signal rather than a silent skip.

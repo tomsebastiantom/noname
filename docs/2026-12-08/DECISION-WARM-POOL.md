@@ -50,7 +50,7 @@ costs at 03:00.
 |---|---|
 | **Shape** | `keda.sh/v1alpha1 ScaledObject` targetting `Deployment/browser`; `redis` list scaler on `bull:{eval-runs}:wait`; `minReplicaCount: 1`, `maxReplicaCount: 6`; KEDA generates and owns an HPA, and `advanced.horizontalPodAutoscalerConfig.behavior.scaleDown` carries the pool's scale-down cadence. |
 | **Cost** | Cluster: the KEDA CRDs, the operator (2 pods, ~200 m / ~256 Mi) and its metrics adapter — a new cluster-scoped control plane component. Repo: one `ScaledObject` (`deploy/overlays/prod/warm-pool.yaml`), one overlay patch that deletes the HPA, the queue-ingress peer, validator rules and tests. |
-| **Blast radius** | The operator runs with **cluster-wide RBAC**; that is the real risk, not this object. It is bounded two ways: the ScaledObject lives in the production overlay only, and `netpol-dragonfly` lets the operator reach `dragonfly:6379` and *nothing else* (`scaler-network-forbidden` rejects any other `keda` peer, the API in particular — a Prometheus-triggered scaler would have needed `/metrics`, which is why the queue is the signal). A wrong trigger leaves the pool at its floor (visible, degraded), it cannot corrupt data. |
+| **Blast radius** | The operator runs with **cluster-wide RBAC**, and that is the real risk — not this object. Two things are true and must not be conflated: `netpol-dragonfly` bounds the operator's **network reach into this namespace** to `dragonfly:6379` (`scaler-network-forbidden` rejects any other `keda` peer, the API in particular), but a NetworkPolicy says nothing about its **API-server authority**. At the pinned chart version (2.17.2) the default ClusterRole can `get/list/watch` **Secrets cluster-wide**; the residual risk is therefore a cluster-scoped secret reader if the operator image or its credentials are compromised. Install-time mitigations are chart values, recorded as a decision in the runbook: `permissions.{operator,metricServer}.restrict.secret=true`, `namesAllowList`, and/or `watchNamespace=noname` (§4.5). A wrong trigger leaves the pool at its floor (visible, degraded); it cannot corrupt data. |
 | **Rollback** | `kubectl -n noname delete scaledobject browser` stops KEDA scaling and removes the generated HPA; re-apply `deploy/base/autoscaling.yaml` (or the overlay) to get the CPU HPA back. No data to lose, one command each way. The Deployment keeps its current replica count in the meantime. |
 
 ### Option B — HPA `minReplicas` warm floor (the incumbent)
@@ -131,8 +131,9 @@ PDB plus a `$patch: delete` of the HPA it does not have — not a change to the 
 | `idleReplicaCount` | **absent** | Only supported as 0, which means scale-to-zero. Idle size is the floor. |
 | `pollingInterval` | `15` | KEDA's queue read cadence; the generated HPA keeps the cluster's own sync period above the floor. |
 | `advanced…behavior.scaleDown` | 600 s window, 1 pod / 120 s | The **idle behaviour that actually executes** with a warm floor: above 1 the generated HPA owns scale-down, so `cooldownPeriod` (which only governs the last-active→0 transition this pool never takes) is deliberately not set. Same cadence as the fallback HPA. |
-| `triggers[0]` | `redis` list `bull:{eval-runs}:wait`, `listLength: "1"`, `address: dragonfly.noname.svc.cluster.local:6379` | The queue's waiting list is the backlog. The *queue* instance, not the evictable cache; the DNS name is namespaced because the operator lives in `keda`. |
-| credentials | none in the manifest | The queue has no password in this tree; if an environment adds one, use `passwordFromEnv`/`TriggerAuthentication`. A literal is a secret in git (`scaledobject-credentials`). |
+| `advanced…behavior.scaleUp` | 0 s window, Max, 2 pods / 60 s | The fallback HPA's scale-up policy, mirrored. The two mechanisms are the same policy on a different metric and the validator enforces the pair (`scaledobject-parity`) on floor, ceiling and both stabilization windows. |
+| `triggers[0]` | `redis` list `bull:{eval-runs}:wait`, `listLength: "1"`, `address: dragonfly.noname.svc.cluster.local:6379` | The queue's waiting list is the backlog. The *queue* instance, not the evictable cache; the DNS name is namespaced because the operator lives in `keda`. Prefix (`bull:`) and state (`:wait`) are asserted separately: `paused` and `delayed` are different keys, so those runs are temporarily invisible to `LLEN` (a paused queue or a backing-off retry reads as zero while work is outstanding). |
+| credentials | none in the manifest | The queue has no password in this tree; if an environment adds one, attach a `TriggerAuthentication` with `secretTargetRef` (a Secret in this namespace) and reference it with `authenticationRef`. `passwordFromEnv` is **not** the remedy: KEDA resolves it against the *scale target's* env (the browser pod), not the operator's (`scaledobject-credentials`). A literal is a secret in git. |
 
 **What 1–6 bounds is warm-ahead capacity, not concurrency.** The only browser consumer is the eval worker: each job
 holds at most one CDP context (one `createBrowserObserver` per job) and `packages/server/src/domains/eval/worker.ts:38`
@@ -145,12 +146,20 @@ ceiling is justified by the consumer growing (worker replicas or `EVAL_WORKER_CO
 When the consumer does grow, the honest shape is to scale the **worker** on the same list (`bull:{eval-runs}:wait`) and
 keep this pool at floor + 1; that second target must bring its own PDB (§4.1).
 
-Also a prerequisite of *using* the pool: the worker reaches it through `EVAL_CDP_ENDPOINT`
-(`packages/server/src/domains/eval/job.ts:101`), which comes from `secretRef: noname-env` and whose wiring is still
-**pending** in `docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15. Without it no browser observer is created and the
-tier-2 checks report `skip`/unverified (`packages/eval/src/checks/browser.ts`) — the pool is sized but unused, not
-silently green. Prerequisite or not, the sizing question above is unchanged; this note exists so "the pool exists" is
-never read as "the pool is in use".
+**The consumer is wired in this tree.** `Deployment/worker` (the only process that drains `{eval-runs}`) now carries
+`EVAL_CDP_ENDPOINT: ws://browser:3000/` and `EVAL_API_BASE: http://api:3000` as explicit `env` entries — platform facts,
+not secret values, so they survive `noname-env` being regenerated. Two consequences the earlier revision missed:
+- the eval job is an **API client**, so `worker → api:3000` is a required network edge (it was granted on neither side;
+  now both `netpol-api-worker-egress` and `netpol-api-ingress` state it, and the validator asserts it);
+- explicit `env` wins over `envFrom`, so an environment that must differ patches the Deployment in its overlay, not the
+  Secret.
+
+What remains environment identity is the **tenant site origin**: the job derives `http://<slug>.localhost:5173` per
+tenant unless `EVAL_SITE_BASE` is set, and a single fixed base would point every tenant at one site. In a real
+environment tenant pages live at the edge domain — like ZITADEL's issuer or the R2 host, it is not a base manifest
+value. With the endpoint wired and no reachable site, tier 2 **fails** (an empty shell is a failure, not a skip), which
+is the honest signal. The `kubectl get deploy worker … EVAL_CDP_ENDPOINT` check in README §6 step 4c is what makes
+"wired" observable.
 
 ### 4.3 One autoscaler per Deployment, per render
 
@@ -169,69 +178,104 @@ never read as "the pool is in use".
 - The PDB already exists (`deploy/base/disruption.yaml`: `maxUnavailable: 1`, `app: browser`) — this lane does not add a
   duplicate; it **ties** it to the scaler and makes the validator require it (`scaledobject-pdb`). The honest limit is
   unchanged and stated in the manifest: at a floor of 1, `maxUnavailable: 1` permits zero serving pods; the budget's job
-  is to stop a drain taking the whole pool at once, not to promise a survivor. The rule is unconditional on **any**
-  `ScaledObject` target, so a second scaler (the worker path in §4.2) arrives with its own PDB or the gate fails —
-  deliberately, because a scaler without a budget is a load trigger wired to a drainable pool.
+  is to stop a drain taking the whole pool at once, not to promise a survivor. **Concretely: a drain or a rolling update
+  can leave zero warm endpoints for the ~30 s a replacement needs.** The only real fix is a floor of 2, which costs one
+  always-on 4 GiB-footprint browser per cluster; that trade is recorded in §8, not taken. The rule is unconditional on
+  **any** `ScaledObject` target, so a second scaler (the worker path in §4.2) arrives with its own PDB or the gate fails.
 - `netpol-dragonfly` gains one ingress peer: `namespaceSelector {kubernetes.io/metadata.name: keda}` +
   `podSelector {app.kubernetes.io/name: keda-operator}`, port **6379 only**. It is inert where KEDA is absent (the
   namespace selector matches no pod), and the validator requires it while a `ScaledObject` exists (`scaler-network`) and
   rejects every other `keda` peer — including the API — plus any egress *to* the operator (`scaler-network-forbidden`).
+  **Identity and version:** at KEDA 2.17 the scaler executes in the operator pod; the metrics adapter is a gRPC shim
+  that calls it on `:9666` (chart value `operator.metricsServiceTargetPort`), which is why the peer selects
+  `app.kubernetes.io/name: keda-operator`. The validator also accepts an explicit
+  `app.kubernetes.io/name: keda-operator-metrics-apiserver` peer **with the same queue-port-only shape**, so a version
+  whose split differs does not force the rule to be loosened. A chart that changes the pod labels still requires
+  updating the peer and the validator together (README §6 step 0b).
 
-### 4.5 CRD and RBAC prerequisite (operator action, not a manifest)
+### 4.5 The operator's authority is not bounded by the NetworkPolicy
+
+This is the correction the review caught in the first accepted revision, which claimed the cluster-scoped RBAC risk was
+"bounded" by the queue-only netpol. It is not: a NetworkPolicy governs packets **into our pods**; it says nothing about
+what the operator can read from the API server with its own credentials.
+
+| Fact (KEDA 2.17.2 chart defaults) | Consequence |
+|---|---|
+| ClusterRole with `get/list/watch` on Secrets cluster-wide (`permissions.operator.restrict.secret: false`) | A compromised operator image/credential is a **cluster-scoped secret reader** — the most sensitive class in the cluster. |
+| `permissions.operator.restrict.secret=true` | Secret reads narrow to the release namespace (`keda`); `namesAllowList` names exceptions. |
+| `watchNamespace: noname` | KEDA reconciles only this namespace — less reach, not less authority. |
+| Chart + image pin (`--version 2.17.2`) | The supply-chain surface is one pinned artefact, upgraded deliberately. |
+| `netpol-dragonfly` queue-port peer | Bounds what the operator can **reach in `noname`** (the data tier), not what it can **read**. |
+
+**Decision:** accept a cluster-scoped secret reader for the production path, with the chart-level mitigations above
+applied at install (README §6 step 0b) and the residual risk recorded here. The alternative — a namespaced KEDA install
+with a hand-rolled ClusterRole — is a fork of the operator's RBAC that no one would maintain, and it was rejected for
+the same reason the CRDs are not vendored. This is an owner decision to revisit if the cluster ever hosts secrets
+beyond this platform.
+
+### 4.6 CRD and RBAC prerequisite (operator action, not a manifest)
 
 The lane does not install CRDs and does not touch the cluster. What has to exist before the production overlay applies:
 
 | Prerequisite | Created by | Why it cannot live in this tree |
 |---|---|---|
-| `scaledobjects.keda.sh`, `scaledjobs.keda.sh`, `triggerauthentications.keda.sh` CRDs | the KEDA release | A vendored CRD is a stale second copy of an upstream schema; the operator upgrades it with the chart. |
-| KEDA operator + metrics adapter in namespace `keda` (`app.kubernetes.io/name: keda-operator`) | the KEDA release | The network peer keys on that namespace/label; installing it elsewhere means changing the peer deliberately. |
-| the operator's ClusterRole/ClusterRoleBinding | the KEDA release | **No Role/RoleBinding is added here**: the chart-created operator is the only principal, and a second grant would be an unreviewed authority. Network reach is the compensating control. |
+| `scaledobjects.keda.sh`, `scaledjobs.keda.sh`, `triggerauthentications.keda.sh` CRDs | the KEDA release (chart 2.17.2, the version these fields were written against) | A vendored CRD is a stale second copy of an upstream schema; the operator's own release carries it. ⚠ `helm upgrade` **does not upgrade CRDs** (Helm never does) — apply the release's `keda-<version>-crds.yaml` explicitly, or operator and CRDs drift. |
+| KEDA operator + metrics adapter in namespace `keda` | the KEDA release | The network peer keys on that namespace and `app.kubernetes.io/name: keda-operator` (the scaler's identity at 2.17, §4.4); installing elsewhere means changing the peer deliberately. |
+| the operator's ClusterRole/ClusterRoleBinding | the KEDA release | **No Role/RoleBinding is added here**: the chart-created operator is the only principal, and a second grant would be an unreviewed authority. Its authority is analysed in §4.5 — the network does not bound it. |
 
-Exact commands: `deploy/README.md` §6 step 0b. Without KEDA the apply fails loudly (`no matches for kind ScaledObject`),
-which is the intended behaviour; `kubectl kustomize`, `--dry-run=client --validate=false` and
-`node scripts/check-deploy.mjs` all work without it, because none of them asks an API server whether the CRD exists.
+Exact commands, including the `restrict.secret`/`watchNamespace` hardening flags: `deploy/README.md` §6 step 0b. Without
+KEDA the apply fails loudly (`no matches for kind ScaledObject`), which is the intended behaviour; `kubectl kustomize`,
+`--dry-run=client --validate=false` and `node scripts/check-deploy.mjs` all work without it, because none of them asks an
+API server whether the CRD exists.
 
 ## 5. What changed
 
 `deploy/overlays/prod/warm-pool.yaml` (new — the ScaledObject) · `deploy/overlays/prod/kustomization.yaml` (resource +
-the `$patch: delete` of `HPA/browser` + the KEDA-prerequisite header) · `deploy/base/network/50-infra-data.yaml` (the
-operator→queue peer on `netpol-dragonfly`) · `deploy/base/autoscaling.yaml` (the browser HPA documented as the no-KEDA
-fallback) · `deploy/base/browser/deployment.yaml` and `deploy/base/disruption.yaml` (ownership and PDB/warm-pool
-comments) · `deploy/README.md` (operator procedure, scaling table, checks) · `scripts/check-deploy.mjs` +
-`scripts/check-deploy.test.mjs` (the new object class, 25 cases) · this document · `docs/progress/L26.md`.
+the `$patch: delete` of `HPA/browser` + the KEDA-prerequisite header) · `deploy/base/app/api.yaml` (the consumer wiring:
+`EVAL_CDP_ENDPOINT` + `EVAL_API_BASE` on the worker) · `deploy/base/network/30-api-ingress.yaml` and
+`31-api-egress.yaml` (the `worker → api:3000` edge, which did not exist) · `deploy/base/network/50-infra-data.yaml`
+(the operator→queue peer on `netpol-dragonfly`) · `deploy/base/autoscaling.yaml` (the browser HPA documented as the
+no-KEDA fallback) · `deploy/base/browser/deployment.yaml` and `deploy/base/disruption.yaml` (ownership and PDB/warm-pool
+comments) · `deploy/README.md` (operator procedure, scaling table, checks, wiring) · `scripts/check-deploy.mjs` +
+`scripts/check-deploy.test.mjs` (the new object class, 34 cases) · this document · `docs/progress/L26.md`.
 
 ## 6. Rollback
 
-1. **Stop the scaler:** `kubectl -n noname delete scaledobject browser` — KEDA deletes the generated HPA with it; the
-   Deployment keeps its current replica count.
+1. **Stop the scaler:** `kubectl -n noname delete scaledobject browser` — KEDA deletes the generated `keda-hpa-browser`
+   with it; the Deployment keeps its current replica count.
 2. **Restore the CPU HPA:** `kubectl apply -f deploy/base/autoscaling.yaml` (or re-apply the environment overlay, with
-   the prod overlay's delete patch removed first).
+   the prod overlay's delete patch removed first). Note the order: deleting the ScaledObject first stops KEDA writing
+   `spec.replicas`, so the re-applied HPA is the only owner.
 3. **Remove the door:** the `keda` peer in `netpol-dragonfly` becomes inert the moment no operator pod runs; remove it
    when KEDA is uninstalled (`scaler-network-orphan` will fail the gate if the peer outlives the `ScaledObject`).
 4. **Uninstall KEDA** (owner): `helm uninstall keda -n keda` — the CRDs are cluster-scoped and survive; delete them
-   deliberately if the whole mechanism is being abandoned.
+   deliberately if the whole mechanism is being abandoned. Remember step 0b: `helm upgrade` does not upgrade CRDs.
 
 ## 7. What this does not prove
 
 - **No cluster was touched and KEDA is not installed here.** No `ScaledObject` was applied, no scaling was observed, and
   no operator is running. The static evidence is `kubectl kustomize` over both overlays (recorded in
-  `docs/progress/L26.md`), the offline validator, and the 75-case suite.
-- **The pool has no consumer until `EVAL_CDP_ENDPOINT` is wired.** The eval job creates a browser observer only when
-  `EVAL_CDP_ENDPOINT` is set (`packages/server/src/domains/eval/job.ts:101`); the worker gets it from
-  `secretRef: noname-env`, and `docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15 still lists that wiring as **pending**.
-  Unset means the tier-2 checks report `skip`/unverified rather than a pass (`packages/eval/src/checks/browser.ts`), so
-  the failure is visible — but until the wiring lands, "the warm pool exists" does **not** mean "the warm pool is used".
-  It is an owner/environment action (a Secret value), not something these manifests can supply.
+  `docs/progress/L26.md`), the offline validator, and the 84-case suite. The render is a **hand-run check, not a gate**:
+  `check:deploy` parses the manifests and never invokes kustomize, so the overlay composition and the `$patch: delete`
+  are proven by that command and by review, not by CI.
+- **The consumer is wired but the tenant site origin is not.** `Deployment/worker` now carries `EVAL_CDP_ENDPOINT:
+  ws://browser:3000/` and `EVAL_API_BASE: http://api:3000` (README §6 step 4c reads them back), so the eval job creates
+  a browser observer. What no manifest in this tree can supply is the site the browser visits: the per-tenant default is
+  `<slug>.localhost:5173` and the real origin is the edge domain, which is environment identity. With the endpoint wired
+  and no reachable site, tier 2 **fails** (empty shell), not skips — visible, but not a working gate.
 - **The ceiling is warm-ahead capacity, not concurrency** (§4.2): one busy browser today, six warm ones at a full
   backlog, and the difference is paid for by the expectation that the consumer grows.
+- **A floor of 1 can be zero serving pods** (§4.4): a drain or rolling update may leave no warm endpoint for ~30 s. The
+  fix is a floor of 2 at an extra always-on 4 GiB footprint; not taken.
 - **`0 → 1` activation is not exercised** — and cannot be in this design: the floor is 1, so KEDA's activation path is
   never used. That is a property of the decision, not a gap.
 - **Queue-depth scaling under real load is unverified.** The falsification on a KEDA-enabled cluster: with an empty
   queue `kubectl -n noname get deploy browser` shows 1 replica; enqueue N eval runs and the pool grows above 1; drain the
-  queue and it returns to 1 after the 600 s window (never 0). Until that is run, this is a reviewed manifest, not a
-  measured scaling policy — the same limit `deploy/README.md` §7 states for HPAs.
-- **The HPA fallback and the ScaledObject are not proven equivalent** in behaviour; they share floor, ceiling and
-  scale-down cadence, but only one of them reads the queue.
+  queue and it returns to 1 after the 600 s window (never 0). Read the metric, not just READY (README §6 step 4b): a
+  trigger that cannot reach the queue reports healthy at the floor. Until that is run, this is a reviewed manifest, not
+  a measured scaling policy — the same limit `deploy/README.md` §7 states for HPAs.
+- **The HPA fallback and the ScaledObject are not proven equivalent** in behaviour; they share floor, ceiling and both
+  stabilization windows (the validator enforces the numbers), but only one of them reads the queue.
 
 ## 8. Falsification (what the gate catches now)
 
@@ -241,15 +285,22 @@ comments) · `deploy/README.md` (operator procedure, scaling table, checks) · `
 | The overlay's `$patch: delete` names the wrong apiVersion (so it deletes nothing) | `autoscaler-double-owner` |
 | Pool allowed to scale to zero (`minReplicaCount: 0`), or an `idleReplicaCount` | `scaledobject-warm-floor` |
 | No idle scale-down window (flaps on every quiet poll) | `scaledobject-idle-behaviour` |
+| Floor/ceiling/scale-up/scale-down drift from the fallback HPA | `scaledobject-parity` |
+| Polling interval over a minute (a pool that notices a sweep after it starts) | `scaledobject-bounds` |
 | Watches the wrong list, or the eval queue is renamed in code | `scaledobject-trigger` |
+| Wrong prefix (`bull:`) or the `paused`/`delayed` state instead of `:wait` | `scaledobject-trigger` |
 | The queue source exists but its `EVAL` literal cannot be read (the check would compare a guess) | `scaledobject-queue-source` |
+| The queue source is absent, so the queue identity cannot be verified | `scaledobject-trigger-unverifiable` |
 | Points at `dragonfly-cache` instead of the queue | `scaledobject-trigger` |
 | Literal Redis password in the trigger | `scaledobject-credentials` |
 | Target Deployment missing, or no requests/limits on it | `scaledobject-target`, `scaledobject-resources` |
 | Target declares `spec.replicas` | `scaledobject-replicas-owned` |
 | No PDB selecting the pool | `scaledobject-pdb` |
+| No Deployment wires the pool (or `Service/browser` is gone) | `scaledobject-consumer` |
 | Operator cannot reach the queue | `scaler-network` |
 | Operator given any other path (API first), in `matchLabels` **or** `matchExpressions` form | `scaler-network-forbidden` |
 | Queue door outlives the scaler | `scaler-network-orphan` |
 | No scaler at all in the tree | `missing-scaledobject` |
 | The overlay lists the ScaledObject under another spelling (`./warm-pool.yaml`) | accepted — coverage compares resolved paths |
+| An explicit metrics-apiserver peer with the queue-port-only shape | accepted — second scaler identity (§4.4) |
+| A floor-1 pool left with zero warm endpoints by a drain | **not** a gate: stated limit (§4.4/§7), fix is floor 2 |

@@ -36,3 +36,10 @@ spec:
             matchLabels: { batch.kubernetes.io/job-name: seed }
       ports:
         - { protocol: TCP, port: 3000 }
+    - from:
+        # The eval worker calls the API as a client (`EVAL_API_BASE`) — it reads the tenant's routes and spec
+        # through the public API, not the database. Both sides of the edge are stated: this peer, and the
+        # worker's egress in `31-api-egress.yaml`.
+        - podSelector: { matchLabels: { app: worker } }
+      ports:
+        - { protocol: TCP, port: 3000 }

@@ -21,10 +21,21 @@
 #      `kubectl apply -k` does not prune objects that left the render, so a previous base apply leaves the HPA
 #      behind; two controllers writing one Deployment's spec.replicas fight (validator rule autoscaler-double-owner).
 #
-# No RBAC object is added on purpose: the only principal is the KEDA operator, whose RBAC the chart creates. A
-# Role/RoleBinding here would be a second, unreviewed authority for the same action. The compensating control is
-# network reach — netpol-dragonfly lets the operator reach the queue port and nothing else, and the validator
-# rejects any other `keda` peer (rules scaler-network / scaler-network-forbidden).
+# No RBAC object is added on purpose: the only principal is the KEDA operator, whose RBAC the chart creates, and a
+# Role/RoleBinding here would be a second, unreviewed authority for the same action. What that RBAC *is* matters, and
+# the network does not bound it: at the pinned chart version (2.17.2) the operator's
+# default ClusterRole can get/list/watch Secrets cluster-wide, and netpol-dragonfly constrains inbound traffic to our
+# pods — it says nothing about the operator's API-server authority. The residual risk is therefore a cluster-scoped
+# secret reader; the install-time mitigations are chart values (`permissions.operator.restrict.secret=true`,
+# `namesAllowList`, `watchNamespace`) recorded with the install command in deploy/README.md §6 step 0b. Network reach
+# bounds the data tier — the operator may read the queue and nothing else, in or out, and the validator rejects any
+# other `keda` peer (rules scaler-network / scaler-network-forbidden).
+#
+# Identity and version: the scaler executes in the operator pod at 2.17 (the metrics adapter is a gRPC shim that
+# calls it on :9666, chart value `operator.metricsServiceTargetPort`), which is why the peer below selects
+# `app.kubernetes.io/name: keda-operator`. The validator also accepts an explicit
+# `app.kubernetes.io/name: keda-operator-metrics-apiserver` peer with the same queue-port-only shape, for a version
+# whose split differs.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -56,6 +67,14 @@ spec:
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
+        # Mirror of the fallback HPA's scale-up policy. The two mechanisms are documented as the same policy on a
+        # different metric, and the validator enforces the pair (scaledobject-parity): change the floor, ceiling or
+        # either stabilization window in both places or the environments silently diverge.
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          selectPolicy: Max
+          policies:
+            - { type: Pods, value: 2, periodSeconds: 60 }
         scaleDown:
           stabilizationWindowSeconds: 600
           policies:
@@ -72,5 +91,15 @@ spec:
         listName: "bull:{eval-runs}:wait"
         listLength: "1"
       # No literal `username`/`password` here: that is a credential in git. If an environment requires Redis auth,
-      # use `passwordFromEnv` on the operator or a TriggerAuthentication (validator rule
-      # scaledobject-credentials). This tree's queue instance has no password (deploy/base/infra/dragonfly.yaml).
+      # attach a `TriggerAuthentication` with `secretTargetRef` (a Secret in this namespace) and reference it from
+      # this trigger with `authenticationRef`. Do NOT reach for `passwordFromEnv`: KEDA resolves those variables
+      # against the *scale target's* env (the browser pod), not the operator's, so they cannot carry an
+      # operator-side credential (validator rule scaledobject-credentials).
+      #
+      # Three documented limits of this signal, so nobody reads a zero as "no work":
+      #   - a paused queue keeps jobs in `bull:{eval-runs}:paused`, and retries sit in `bull:{eval-runs}:delayed`
+      #     (the eval API uses attempts+backoff) — both are invisible to LLEN on the wait list while work is
+      #     outstanding, so they are temporarily under-counted;
+      #   - a job already picked up is in `active`, not `wait`, which is correct (its browser is already warm);
+      #   - the trigger reads one list, so a future change to the BullMQ prefix or the queue name in code must be
+      #     mirrored here — the validator fails the gate if this line drifts from `BULLMQ_QUEUES.EVAL`.

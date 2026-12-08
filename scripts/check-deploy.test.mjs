@@ -78,9 +78,10 @@ test("the committed tree is valid", () => {
   const result = validate(TREE);
   assert.deepEqual(result.errors, [], textOf(result));
   assert.ok(result.stats.networkPolicies >= 20, "the policy tree is present");
-  assert.equal(result.stats.requiredEdges, 54);
+  assert.equal(result.stats.requiredEdges, 55);
   assert.ok(result.edges.includes("api -> postgres:5432"));
   assert.ok(result.edges.includes("ingress-controller -> client:80"));
+  assert.ok(result.edges.includes("worker -> api:3000"), "the eval worker is an API client");
 });
 
 // ── absent objects ────────────────────────────────────────────────────────────────────────────────────────────
@@ -1028,6 +1029,115 @@ test("fails when the HPA deletion patch names the wrong apiVersion", () => {
     );
   });
   mustFail(result, "autoscaler-double-owner");
+});
+
+test("fails when the queue source is absent, so the scaler's queue identity is unverifiable", () => {
+  // The fallback `{eval-runs}` is a guess. A docs-only tree has no ScaledObject and no need for the file; a tree with
+  // a ScaledObject must be able to read the queue name, or the gate is comparing the manifest to a guess.
+  const result = mutate((files) =>
+    files.delete("packages/server/src/kernel/runtime/bullmq-queues.ts"),
+  );
+  mustFail(result, "scaledobject-trigger-unverifiable");
+  assert.match(textOf(result), /cannot be verified/);
+});
+
+test("fails when no Deployment wires the pool (the scaler would grow a pool nothing uses)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/app/api.yaml";
+    const content = files.get(file);
+    const line = '            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }\n';
+    assert.ok(content.includes(line), "the consumer env must exist to be removed");
+    files.set(file, content.replace(line, ""));
+  });
+  mustFail(result, "scaledobject-consumer");
+  assert.match(
+    textOf(result),
+    /no Deployment that runs background workers \(RUN_WORKERS=true\) sets an endpoint for Service\/browser:3000/,
+  );
+});
+
+test("fails when only the api (RUN_WORKERS=false) carries the pool endpoint", () => {
+  // An endpoint on a process that never drains `{eval-runs}` is not a consumer: it would create no eval job.
+  const result = mutate((files) => {
+    const file = "deploy/base/app/api.yaml";
+    let content = files.get(file);
+    const workerLine = '            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }\n';
+    assert.ok(content.includes(workerLine), "the worker env must exist to be moved");
+    content = content.replace(workerLine, "");
+    const apiFlag = '            - { name: RUN_WORKERS, value: "false" }\n';
+    assert.ok(content.includes(apiFlag), "the api RUN_WORKERS flag must exist");
+    files.set(
+      file,
+      content.replace(
+        apiFlag,
+        `${apiFlag}            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }\n`,
+      ),
+    );
+  });
+  mustFail(result, "scaledobject-consumer");
+});
+
+test("fails when the pool has no Service (the consumer's endpoint would not resolve)", () => {
+  const result = withoutDocument(
+    "deploy/base/browser/deployment.yaml",
+    (chunk) => chunk.includes("kind: Service") && chunk.includes("name: browser"),
+  );
+  mustFail(result, "scaledobject-consumer");
+  assert.match(textOf(result), /no Service\/browser/);
+});
+
+test("fails when the scaler's floor/ceiling/windows drift from the fallback HPA", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  maxReplicaCount: 6\n",
+    "  maxReplicaCount: 5\n",
+  );
+  mustFail(result, "scaledobject-parity");
+  assert.match(textOf(result), /same policy on a different metric/);
+});
+
+test("fails when the scaler polls too slowly to react to a queued sweep", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  pollingInterval: 15\n",
+    "  pollingInterval: 3600\n",
+  );
+  mustFail(result, "scaledobject-bounds");
+  assert.match(textOf(result), /pollingInterval/);
+});
+
+test("fails when the scaler watches the paused list instead of the waiting list", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    'listName: "bull:{eval-runs}:wait"',
+    'listName: "bull:{eval-runs}:paused"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /paused/);
+  assert.match(textOf(result), /delayed/);
+});
+
+test("accepts an explicit metrics-apiserver peer with the queue-port-only shape", () => {
+  // At KEDA 2.17 the scaler runs in the operator; the adapter identity is allowed as an explicit second principal
+  // so a version whose split differs does not require loosening the rule.
+  const result = replaceIn(
+    "deploy/base/network/50-infra-data.yaml",
+    "app.kubernetes.io/name: keda-operator",
+    "app.kubernetes.io/name: keda-operator-metrics-apiserver",
+  );
+  assert.deepEqual(result.errors, [], textOf(result));
+});
+
+test("fails when the worker's API edge loses its ingress side (the eval job calls the API)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/30-api-ingress.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("    - from:\n        # The eval worker calls the API");
+    assert.ok(start > 0, "the worker peer must exist to be removed");
+    files.set(file, content.slice(0, start));
+  });
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /worker -> api:3000 is not granted by api's ingress/);
 });
 
 test("fails when the queue allows the keda namespace but no ScaledObject exists", () => {

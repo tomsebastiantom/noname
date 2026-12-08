@@ -425,6 +425,10 @@ export const REQUIRED_EDGES = [
   ["api", "nango", 3003],
   ["api", "jaeger", 4318],
   ["api", "browser", 3000],
+  // The eval job inside the worker is an API client (`EVAL_API_BASE`): it reads the tenant's routes and spec
+  // through the public API, not the database. Without this hop, tier 2 fails on connection refused the moment the
+  // consumer is wired (`deploy/base/app/api.yaml`). Both sides are in `30-api-ingress.yaml` / `31-api-egress.yaml`.
+  ["worker", "api", 3000],
   // The worker runs the same image with RUN_WORKERS=true, so it has the *same* dependency set — enumerated edge by edge
   // rather than assumed, because a policy grants by pod set: if this list stops at five edges, the other seven are
   // still granted (`app in (api, worker)`) and nothing checks them. Granted must equal asserted.
@@ -509,8 +513,19 @@ const REQUIRED_PDBS = ["api", "browser", "client"];
  */
 const WARM_POOL_TARGET = "browser";
 const KEDA_NAMESPACE = "keda";
-const KEDA_OPERATOR_LABELS = { "app.kubernetes.io/name": "keda-operator" };
 const KEDA_OPERATOR_NAMESPACE_LABEL = "kubernetes.io/metadata.name";
+/**
+ * Pod identities that execute the scaler and therefore need the queue port. At KEDA 2.17 the operator runs the
+ * scalers and the metrics adapter is a thin gRPC shim (`keda-operator` ↔ `keda-operator-metrics-apiserver` on
+ * :9666, chart values `operator.metricsServiceTargetPort`), so the operator label is the one the chart produces.
+ * The adapter identity is accepted too, because the split has moved between versions and the security property is
+ * "only the queue port, only these identities" — not the name of the container that happens to hold the connection.
+ * A second, explicit adapter peer with the same queue-port-only shape is legitimate.
+ */
+const KEDA_SCALER_IDENTITIES = [
+  { "app.kubernetes.io/name": "keda-operator" },
+  { "app.kubernetes.io/name": "keda-operator-metrics-apiserver" },
+];
 
 const DNS_POLICY = "allow-dns-egress";
 const DENY_POLICY = "default-deny-all";
@@ -717,16 +732,19 @@ function rulePeers(rule, direction) {
 }
 
 /**
- * Is this peer the KEDA operator's namespace + pod identity?
+ * Is this peer a workload that executes the scaler — the KEDA operator (2.17) or, explicitly, its metrics adapter?
  *
- * The operator is the one principal outside this namespace that the warm pool's queue edge needs, and it is not a
- * workload in this tree — so it cannot be matched by `peerMatchesWorkload`, which deliberately resolves pod labels
- * inside `noname` only. A namespace selector without a pod selector is *not* a match here: that would be a
- * namespace-wide allow, the exact shape the policy tree exists to prevent.
+ * The scaler principal is outside this namespace and is not a workload in this tree, so it cannot be matched by
+ * `peerMatchesWorkload`, which deliberately resolves pod labels inside `noname` only. A namespace selector without
+ * a pod selector is *not* a match here: that would be a namespace-wide allow, the exact shape the policy tree
+ * exists to prevent.
  */
-function isKedaOperatorPeer(peer) {
+function isKedaQueueClientPeer(peer) {
   if (!isObject(peer) || !isObject(peer.podSelector)) return false;
-  return peerNamesKedaNamespace(peer) && selectorMatches(peer.podSelector, KEDA_OPERATOR_LABELS);
+  return (
+    peerNamesKedaNamespace(peer) &&
+    KEDA_SCALER_IDENTITIES.some((labels) => selectorMatches(peer.podSelector, labels))
+  );
 }
 
 /**
@@ -1440,10 +1458,18 @@ export function validate(files) {
   const queueSource = files.get(queueSourceFile);
   const evalQueueMatch = queueSource?.match(/\bEVAL:\s*["']([^"']+)["']/);
   const evalQueue = evalQueueMatch?.[1] ?? "{eval-runs}";
+  // The prefix is BullMQ's default (`new Queue(name, …)` in kernel/runtime/bullmq-queue.ts sets no custom prefix)
+  // and the state is the list a waiting job sits in. Both are asserted, not implied: `paused` and `delayed` are
+  // different keys, so a scaler watching them would read 0 while work backs up.
   const evalQueueWaitList = `bull:${evalQueue}:wait`;
   const queueAddress = "dragonfly.noname.svc.cluster.local:6379";
 
-  if (scaledObjects.length > 0 && queueSource !== undefined && !evalQueueMatch) {
+  if (scaledObjects.length > 0 && queueSource === undefined) {
+    err(
+      "scaledobject-trigger-unverifiable",
+      `${queueSourceFile} is not in the tree, so the scaler's queue identity cannot be verified — the check would compare the manifest against the guessed literal ${JSON.stringify(evalQueue)}. Validate from a full checkout (the file is optional only for a docs-only tree with no ScaledObject)`,
+    );
+  } else if (scaledObjects.length > 0 && !evalQueueMatch) {
     err(
       "scaledobject-queue-source",
       `${queueSourceFile} exists but its EVAL queue literal could not be read — the scaler's queue identity silently fell back to ${JSON.stringify(evalQueue)} and the trigger check would pass against a guess. Keep the \`EVAL: "…"\` form readable (or update this rule with the new one); the manifest, not the validator, must change when the queue is renamed`,
@@ -1492,6 +1518,50 @@ export function validate(files) {
         "scaledobject-bounds",
         `${where}: maxReplicaCount (${JSON.stringify(max)}) must be an integer greater than minReplicaCount (${JSON.stringify(min)})`,
       );
+    }
+    const polling = spec.pollingInterval;
+    if (!Number.isInteger(polling) || polling < 1 || polling > 60) {
+      err(
+        "scaledobject-bounds",
+        `${where}: pollingInterval must be an integer 1..60 seconds (found ${JSON.stringify(polling)}) — it is the only reaction time at the floor, so minutes-long polling is a pool that notices a sweep after it has started`,
+      );
+    }
+
+    // The fallback HPA is the same policy on a different metric, and that claim is only true if the numbers match.
+    // Compare the shapes a reader would notice: floor, ceiling, and both stabilization windows. A drift here is a
+    // silent behaviour change between the KEDA environment and every other one.
+    const fallback = hpas.find(
+      (hpa) =>
+        hpa.scope === "base" &&
+        hpa.data.spec?.scaleTargetRef?.kind === "Deployment" &&
+        hpa.data.spec?.scaleTargetRef?.name === targetName,
+    );
+    if (fallback) {
+      const fallbackSpec = fallback.data.spec ?? {};
+      const hpaScaleUp = fallbackSpec.behavior?.scaleUp ?? {};
+      const hpaScaleDown = fallbackSpec.behavior?.scaleDown ?? {};
+      const scalerBehavior = spec.advanced?.horizontalPodAutoscalerConfig?.behavior ?? {};
+      for (const [label, scalerValue, hpaValue] of [
+        ["minReplicas", min, fallbackSpec.minReplicas],
+        ["maxReplicas", max, fallbackSpec.maxReplicas],
+        [
+          "scaleUp.stabilizationWindowSeconds",
+          scalerBehavior.scaleUp?.stabilizationWindowSeconds,
+          hpaScaleUp.stabilizationWindowSeconds,
+        ],
+        [
+          "scaleDown.stabilizationWindowSeconds",
+          scalerBehavior.scaleDown?.stabilizationWindowSeconds,
+          hpaScaleDown.stabilizationWindowSeconds,
+        ],
+      ]) {
+        if (Number(scalerValue) !== Number(hpaValue)) {
+          err(
+            "scaledobject-parity",
+            `${where}: ${label} is ${JSON.stringify(scalerValue)} but the fallback ${fallback.file}: HorizontalPodAutoscaler/${fallback.name} uses ${JSON.stringify(hpaValue)} — the two mechanisms are documented as the same policy on a different metric, so change both (or change the claim)`,
+          );
+        }
+      }
     }
 
     if (targetName === WARM_POOL_TARGET) {
@@ -1544,10 +1614,34 @@ export function validate(files) {
       const metadata = isObject(trigger.metadata) ? trigger.metadata : {};
       // The queue identity is asserted for the warm pool. A future scaler on another workload may read a different
       // queue, but it may not read the wrong *instance*: the queue and the evictable cache are separate services.
-      if (targetName === WARM_POOL_TARGET && String(metadata.listName) !== evalQueueWaitList) {
+      const listName = String(metadata.listName ?? "");
+      if (targetName === WARM_POOL_TARGET && listName !== evalQueueWaitList) {
         err(
           "scaledobject-trigger",
           `${where} trigger[${index}]: listName must be "${evalQueueWaitList}" (the wait list of BullMQ queue ${JSON.stringify(evalQueue)}, read from packages/server/src/kernel/runtime/bullmq-queues.ts) — found ${JSON.stringify(metadata.listName)}`,
+        );
+      }
+      // Prefix and state are asserted separately from the exact key so the failure says which half is wrong.
+      // `new Queue(name, …)` sets no custom prefix (kernel/runtime/bullmq-queue.ts), so the key starts `bull:`.
+      if (targetName === WARM_POOL_TARGET && listName !== "" && !listName.startsWith("bull:")) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listName ${JSON.stringify(listName)} must use the BullMQ default prefix "bull:" (the app sets none) — another prefix watches a key that never receives a job, so the pool stays at its floor while runs queue`,
+        );
+      }
+      // The state matters: `paused` and `delayed` are different list keys. A scaler watching them reads 0 while work
+      // backs up — a documented limit of the waiting-list signal, not a size of zero.
+      if (targetName === WARM_POOL_TARGET && listName !== "" && !listName.endsWith(":wait")) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listName ${JSON.stringify(listName)} must watch the ":wait" state — BullMQ keeps paused jobs in "paused" and retries in "delayed", which LLEN does not see, so those runs are temporarily invisible to the scale signal`,
+        );
+      }
+      const listLength = Number(metadata.listLength);
+      if (!Number.isFinite(listLength) || listLength < 1 || listLength > 1000) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listLength must be a positive number <= 1000 (found ${JSON.stringify(metadata.listLength)}) — it is jobs-per-replica; a fractional or zero value divides by zero or pins the floor`,
         );
       }
       const address = String(metadata.address ?? "");
@@ -1557,13 +1651,14 @@ export function validate(files) {
           `${where} trigger[${index}]: address must be "${queueAddress}" — the queue instance, not the evictable cache instance (dragonfly-cache) and not a host outside this tree`,
         );
       }
-      // A literal credential in a manifest is a secret in git. The environment-variable forms and a
-      // TriggerAuthentication reference are the supported ways to authenticate; neither puts a value in the tree.
+      // A literal credential in a manifest is a secret in git. The only correct remedy is a TriggerAuthentication
+      // with `secretTargetRef` (the operator reads the referenced Secret); the `*FromEnv` variants are resolved
+      // against the *scale target's* env (the browser pod), which holds no credential and cannot be given one here.
       for (const key of ["username", "password"]) {
         if (metadata[key] !== undefined) {
           err(
             "scaledobject-credentials",
-            `${where} trigger[${index}]: literal ${key} in trigger metadata is a credential committed to git; use ${key}FromEnv on the operator or a TriggerAuthentication`,
+            `${where} trigger[${index}]: literal ${key} in trigger metadata is a credential committed to git; attach a TriggerAuthentication with secretTargetRef instead (a Secret in this namespace) — "${key}FromEnv" resolves against the scale target's env, not the operator's, so it cannot carry this credential`,
           );
         }
       }
@@ -1605,6 +1700,51 @@ export function validate(files) {
         "scaledobject-replicas-owned",
         `${target.file}: ${target.kind}/${target.name} declares spec.replicas while ScaledObject/${scaler.name} owns it — the losing owner's value reappears on the next apply`,
       );
+    }
+
+    // A scaler with no wired consumer is a pool nothing uses: the eval job creates a browser observer only when its
+    // endpoint is set (`packages/server/src/domains/eval/job.ts:101`). Two concrete halves are checked — the pool's
+    // Service exists, and some Deployment carries an env value pointing at it — so deleting either side fails here
+    // instead of being discovered as "the pool is warm and idle".
+    if (targetName) {
+      const poolService = find("Service", targetName);
+      if (!poolService) {
+        err(
+          "scaledobject-consumer",
+          `${where}: no Service/${targetName} — the pool has no stable endpoint, so no consumer can reach it; the Service is half of the wiring and the consumer's endpoint env is the other half`,
+        );
+      }
+      const poolPort = Number(asArray(poolService?.data?.spec?.ports)[0]?.port);
+      const endpoint = Number.isFinite(poolPort)
+        ? new RegExp(`(?:^|[/:])${targetName}:${poolPort}(?:[/:]|$)`)
+        : new RegExp(`(?:^|[/:])${targetName}(?:[/:]|$)`);
+      const hasEndpoint = (workload) =>
+        containersOf(workload.data).some((container) =>
+          asArray(container?.env).some(
+            (entry) =>
+              isObject(entry) && typeof entry.value === "string" && endpoint.test(entry.value),
+          ),
+        );
+      const deployments = workloads.filter(
+        (workload) => workload.kind === "Deployment" && workload.key !== targetName,
+      );
+      // The consumer that matters is a process that drains queues. `Deployment/worker` sets `RUN_WORKERS=true`; the
+      // api pod sets `false` and would never create an eval job, so an endpoint on the api alone is not wiring.
+      const queueDrainers = deployments.filter((workload) =>
+        containersOf(workload.data).some((container) =>
+          asArray(container?.env).some(
+            (entry) => entry?.name === "RUN_WORKERS" && String(entry?.value) === "true",
+          ),
+        ),
+      );
+      const candidates = queueDrainers.length > 0 ? queueDrainers : deployments;
+      const wiredBy = candidates.find(hasEndpoint);
+      if (!wiredBy) {
+        err(
+          "scaledobject-consumer",
+          `${where}: no Deployment that runs background workers (RUN_WORKERS=true) sets an endpoint for Service/${targetName}:${Number.isFinite(poolPort) ? poolPort : "?"} — the eval job creates no browser observer without EVAL_CDP_ENDPOINT (packages/server/src/domains/eval/job.ts:101), so this pool would be sized and never used. Wire the consumer (the worker's env) in the same change as the scaler`,
+        );
+      }
     }
 
     // A manifest nothing applies is a claim, not a control. base/ files are covered by the kustomization-coverage
@@ -1674,7 +1814,7 @@ export function validate(files) {
           rule.ports.length > 0 &&
           ports.length === rule.ports.length &&
           ports.every((port) => port === 6379);
-        if (!isKedaOperatorPeer(peer) || !selectsQueue || !onlyQueuePort) {
+        if (!isKedaQueueClientPeer(peer) || !selectsQueue || !onlyQueuePort) {
           err(
             "scaler-network-forbidden",
             `${policyName(policy)} ${`ingress[${index}]`}: grants the \`keda\` namespace ${JSON.stringify(peer)} — the operator may reach the queue (dragonfly:6379) and nothing else. It runs with cluster-wide RBAC; a namespace-wide peer, another port or another target (the API in particular) turns a scaler into a reachability path`,
@@ -1705,7 +1845,7 @@ export function validate(files) {
         policy.ingress.some(
           (rule) =>
             ruleGrantsPort(rule, 6379) &&
-            rulePeers(rule, "Ingress").some((peer) => isKedaOperatorPeer(peer)),
+            rulePeers(rule, "Ingress").some((peer) => isKedaQueueClientPeer(peer)),
         ),
     );
 
