@@ -541,10 +541,12 @@ their numbers so every reference to them in this RFC, in the lane ledger and in 
    mismatch count was zero, the scoped tests are green, the orchestrator's projection/relay tests are green, and the
    commerce surfaces pass the live walk (coordinator). Rollback: revert the deploy; the documents remain published and
    unread (harmless), and no instance row was rewritten.
-6. **Delete the transition computer** — `engine.ts`'s XState path, `machine-config.ts`, the XState dependency from this
-   path, and the `domains/machines` bootstrap wiring; move the instance/storage code and the orchestrator to their new
-   owner. Gate: `rg "xstate"` has no engine hit, the machine HTTP routes still answer from the moved storage, the
-   orchestrator's gates are green, and the A5 row's "load harness" is run.
+6. **Delete the transition computer** — the XState **implementation** (`transition-computer.ts`'s actor and
+   `xstateTransitionComputer`), the `xstate` dependency from this path, and the default-computer registration in
+   `domains/machines/index.ts`. **Not** the port, the guard registry, the normaliser, the orchestrator, the storage, the routes
+   or the tables — see the deletion order below and [DECISION-MACHINE-DOMAIN-END-STATE](DECISION-MACHINE-DOMAIN-END-STATE.md).
+   Gate: `rg "xstate"` has no engine hit, the machine HTTP routes still answer from the same storage, the orchestrator's
+   gates are green, and the last zero-mismatch shadow window is recorded (§13.4).
 
 **Why this order and not "backfill then flip in one deploy":** the shadow is what makes the cutover a decision rather
 than a hope, and it is affordable because the translation is a *pure transition function* — the shadow writes a run, not
@@ -561,30 +563,45 @@ their tests restores `c7c6f7e8`'s behaviour exactly. No migration, no column, no
 **Rollback of the deletion (§7 step 6), stated now so it is not improvised later.** The deletion is a commit, and reverting
 that commit restores the engine with its orchestrator intact: the instance rows were never rewritten (the cutover writes the
 same rows through the same CAS), and the published documents stay published and unread, so the revert redeploys a working
-machine path over consistent data. **That correctness is conditional on the shadow's zero-mismatch window** (§7 step 4): a
-revert after a cutover that changed outcomes would restore a path whose state was written by a computer that disagreed with
-it, and no revert repairs that. Recorded as: step 6 may be reverted **only** while the shadow's mismatch count is zero, and
-any post-cutover mismatch makes the deletion final instead of reversible.
+machine path over consistent data.
+
+**Round 2 corrected this rule, because the old version was unfalsifiable** (L30 review P1-10): it said step 6 may be reverted
+"only while the shadow's mismatch count is zero", but the cutover **removes the shadow in the same commit**, so after the
+cutover there is no count to read. The honest statement:
+
+- **Before the cutover**, the last zero-mismatch window is the evidence, and the revert is a revert of the *cutover* commit.
+- **After the cutover**, the cutover is **irreversible in practice**: the documents are the computation, and a revert restores
+  a computer over state that the document computer wrote. That is only sound if nothing diverged — which is exactly what the
+  last window measured, and nothing measures it afterwards.
+- A **reverse shadow** (XState computed beside the document after the cutover, for one deploy) would make the revert
+  falsifiable again; it is recorded as rejected for L31 because it keeps the XState dependency the deletion exists to remove.
+  A future migration can budget for it.
 
 **Deletion order and scope (§7 step 6), so step 6 is a list and not a hunt.** In this order, each with its own commit. The
-order is constrained by two survivals, not by taste: the **relay** goes with the orchestrator (it publishes the outbox the
-orchestrator fills), and the **definition-version read + the pinned-instance counter stay until step 6.7** — they are what
-the version map (RFC-006 §12.5) and the retirement blast radius (RFC-005 §D3b amendment) read, so the schema cannot be
-dropped before them (round 3, P2: the round-2 list deleted the schema at 5 while its reader survived at 6, which is
-self-contradictory).
+order is constrained by three survivals, not by taste: the **relay** goes with the orchestrator (it publishes the outbox the
+orchestrator fills); the **definition-version read + the pinned-instance counter stay until step 6.7** — they are what the
+version map (§12.5) and the retirement blast radius (RFC-005 §D3b amendment) read; and — round 2 — **step 0 first**, because
+the port, the guard registry and the normaliser lived inside the files step 6.1 used to delete, so "delete the transition
+computer" would have deleted its own survivors' dependencies (review P1-8).
 
-1. the **transition computer** (`transition-computer.ts`, `machine-config.ts`, the `xstate` dependency on this path) — the
-   orchestrator's tests are already the gate for everything that stays;
+0. **Extract the survivors** (done in L30, round 2): `transition-port.ts` (the port, `TransitionInput`, `ComputedTransition`,
+   `RejectionCause`, `transitionOccurrenceKey`) · `guard-registry.ts` (`registerGuard`, `ensureGuards`, the registry) ·
+   `machine-config.ts` (the normaliser `engine.ts` uses). Nothing in this step changes behaviour; it is what makes step 6.1 a
+   one-file deletion.
+1. the **XState implementation** (`transition-computer.ts`: the actor builder and `xstateTransitionComputer`) and the `xstate`
+   dependency on this path, plus the default-computer registration in `domains/machines/index.ts` — **not** the port, the
+   registry, the normaliser or the orchestrator; the orchestrator's tests are already the gate for everything that stays;
 2. the **machine HTTP routes + the projection hook composition** (`domains/machines/http/**`, the `createTransitionHook`
-   wiring in `bootstrap.ts`/`routes/machines.ts`) — after the orchestrator has moved to its new owner, so the routes answer
-   from the moved storage;
+   wiring in `bootstrap.ts`/`routes/machines.ts`) — after the instance store has a named owner for the routes to answer from
+   ([DECISION](DECISION-MACHINE-DOMAIN-END-STATE.md): the same domain, reduced), so the routes answer from the same storage;
 3. the **agent-tool normalizer** that speaks the machine definition shape;
 4. the **`machine.definition.*` domain events** and their subscribers;
 5. `domains/machines/adapters/postgres.ts` **except** `createMachineDefinitionVersionReader` and
    `createMachineInstancePinnedCounter`, and except the instance/transition write paths the orchestrator owns;
-6. the **`machine_instances` / `machine_transitions` / `machine_definitions` schema and the orchestrator's storage** once the
-   instance store is the system of record elsewhere (L30's decision, not this RFC's) — the instance and transition rows are
-   live data, not just code;
+6. the **`machine_instances` / `machine_transitions` / `machine_definitions` schema and the instance storage — only per
+   [DECISION-MACHINE-DOMAIN-END-STATE](DECISION-MACHINE-DOMAIN-END-STATE.md), which decided they SURVIVE the cutover** and move
+   as a separate deliverable (A5c: instance-store ownership, or the D7 flip with a data migration). This step is therefore
+   **not part of L31**; the round-2 text replacing "L30's decision, not this RFC's" is that decision.
 7. **last, and only when the map stops reading them:** `machine_definition_versions` and its reader + the pinned-instance
    counter. Step 6 does **not** delete them; they go when the machine→workflow mapping becomes a stored row (the §8
    trigger), because until then they are the mapping of record.
@@ -596,7 +613,8 @@ that changes a consumer-visible event name is out of scope for the deletion.
 | Not done | Why | Trigger to revisit |
 |---|---|---|
 | **The commerce cutover and the `domains/machines` deletion** | §7 steps 5–6: the prerequisites are built (L29) and the shadow is built, published and measured (L30, §13); cutting over is a product decision gated on a zero-mismatch **live** window | L31, after §13.4's DB-backed window and flag smoke |
-| A **DB-backed** shadow cost (the deployment's p95, write amplification) | §13.3 measures in-process (in-memory ports, the real engine and documents): p95 11.7–15.2 ms, 14.8 rows+events/transition. The deployment's numbers need the Postgres store and a running stack, which a lane may not start | §13.4: the harness takes its store as a dependency, so it is a one-file variant with `createWorkflowPostgresStore(db)`; the budget to judge it against is already a value (`SHADOW_MEASURE_BUDGET`) |
+| A **DB-backed** shadow cost (the deployment's p95, write amplification) | §13.3 measures in-process over **all 18 declared edges** (in-memory ports, the real engine and documents): shadow p95 21 ms, ratio 31.6×, 13.8–14.8 rows+events/transition, 0 mismatches. The deployment's numbers need the Postgres store and a running stack, which a lane may not start | §13.4: the harness takes its store as a dependency, so it is a one-file variant with `createWorkflowPostgresStore(db)`, judged against `deploymentCeilingMs(measuredWriteCostMs)` |
+
 | A `fail` step in the grammar | D3: a vocabulary change coupled to one migration would be a grammar change for a consumer, not a class | a second consumer needs "fail with a reason", or the `$error` step's `transform:` prefix confuses an operator |
 | Cross-field conditions in the grammar (so a guard like the cart's is declarative) | D2: a published-condition-language change, not a translation | a third guard needs a cross-field comparison, or the declared equivalence diverges in the shadow |
 | A guard/instance/`state` contract in `@noname/contracts` | the translator consumes `MachineDefinition` (already in the contracts package) and emits `WorkflowDocument`; the condition type now derives from the grammar (`workflowConditionSchema`), so there is no mirror to publish | a consumer outside the server needs the translated input shape |
@@ -896,34 +914,50 @@ difference` classification, **no effects**, the **occurrence gate** and its stal
 every cart target executed, the pin per definition version, the rejection-vs-failure marker, no effect port, one run per
 compute).
 
-### 13.3 The measurement (step 4b) — numbers
+### 13.3 The measurement (step 4b) — numbers (round 2)
 
 `domains/workflows/shadow-measure.ts` + `pnpm --dir packages/server measure:machine-shadow` (no database: in-memory ports,
-the real engine, real translated documents) drives the money path `checkout_reserving → checkout_started →
-PAYMENT_SUCCEEDED → REFUND_ORDER → REFUND_CONFIRMED` and reports the budget as a value
-(`SHADOW_MEASURE_BUDGET` = mismatch 0 · p95 ≤ 25 ms · ≤ 16 rows+events/transition · one run per occurrence):
+the real engine, real translated documents) drives an **edge sweep over every declared `(state, event)` transition of both
+seeded machines** (18: 13 cart + 4 inventory — `machineTable`'s own enumeration, each on an instance seeded in its source
+state) plus the money path `checkout_reserving → checkout_started → PAYMENT_SUCCEEDED → REFUND_ORDER → REFUND_CONFIRMED`
+with its terminal state (`refunded`) asserted per repetition. Budget as a value (`SHADOW_MEASURE_BUDGET`):
 
-| Run | transitions | shadow p50 / p95 / max | live p50 / p95 | writes/transition | mismatch |
-|---|---|---|---|---|---|
-| single-flight, 20 reps | 100 | 5.472 / **11.73** / 19.94 ms | 0.250 / 0.524 ms | **14.8** | **0** |
-| single-flight, 50 reps | 250 | 6.78 / **15.224** / 24.96 ms | 0.256 / 0.593 ms | **14.8** | **0** |
-| contended (`SHADOW_SETTLE=end`) | 100 | 36.789 / 198.151 / 224.96 ms | 0.353 / 0.708 ms | 14.8 | 0 |
+```
+transitions 460 · coverage 18/18 edges · shadow runs 460 · distinct occurrences 460 · live rejections 0
+shadow p50 9.702 / p95 20.992 / max 46.814 ms · live p50 0.327 / p95 0.665 ms
+latency ratio p95 31.567× (ceiling 120×) · absolute ceiling 70 ms   [second run: p95 13.615 ms, ratio 26.284×]
+writes 13.783/transition = 460 createRun + 460 claim + 1960 saveRun + 3460 appendEvent (budget 16)
+mismatch 0 · known difference 0 · shadow failure 0 · dropped 0 · exit 0
+```
 
-`14.8 = 1 createRun + 1 claimRun + 4.6 saveRun + 8.2 appendEvent` per transition — **the RFC's "~6–10 writes" estimate was
-low**, and the budget now states the measured shape. The contended figure is why the shadow is detached and why the
-cutover's capacity is a deployment question. Across five independent runs the gated figures ranged p50 5.27–7.29 ms, p95
-9.32–15.61 ms (wall clock — the measurement is not deterministic, the write/mismatch/occurrence counts are: they did not
-vary at all).
+**Round 2 replaced three things the review found invalid** (L30 review P1-1/2/3):
+
+| Was | Now |
+|---|---|
+| an absolute 25 ms p95 ceiling — a clean machine missed it at 31.3 ms while the same code measured 9–16 ms here | **`p95(shadow)/p95(live)` ratio** (measured 31.567×, ceiling 120×) with a **70 ms** absolute sanity bound (≥2× the worst observation on the reference class: laptop-class dev machine, Node 24, in-memory stores, quiet process). The docs no longer claim the number is "reproducible anywhere"; only the ratio travels |
+| the 25 ms figure derived from `~3 ms × ~8 writes` — the *estimated* write count — while the same file measured 14.8 | the deployment ceiling is a function of the deployment's **measured** write cost: `2 × 14.8 × measuredWriteCostMs` (`deploymentCeilingMs`), stated once in the module; the in-process gate is the ratio |
+| 5 of 18 documents (no inventory, no self-transitions, one version) | **all 18 edges**, gated as `exercised === enumerated` with the missing ones named; the money path asserts `refunded` ×20 and counts live refusals (=0) |
+
+`14.8` is the money-path transition (1 `createRun` + 1 `claimRun` + 4.6 `saveRun` + 8.2 `appendEvent`, 100-transition round-1
+run); over the whole 460-transition sweep the average is **13.783** (the short edge documents have fewer steps). **RFC-006 §4
+D6's "~6–10 writes" estimate was low by ~50%**, recorded as corrected rather than silently kept. The contended figure (a
+detached backlog sharing one event loop: p95 ≈198 ms) is why the shadow is never awaited and why the cutover's capacity stays a
+deployment question.
+
+**This is not RFC-001 §6's load harness, and §13.3 does not claim it is:** no checkout load harness exists in this repository,
+and a lane may not start a stack. It is an in-process cost measurement over the real runner and the real documents; the
+deployment form is §13.4's item 3.
 
 ### 13.4 What is still owed to a deployment
 
 1. Publish + converge against the real database (`plan:machine-backfill` dry run → `--apply --operator` → dry run again;
    exit 0 each time, every row `reuse`).
-2. The DB-gated backfill read test (5 skipped cases in this lane).
-3. A **Postgres-backed** measurement: the same `measureMachineShadow` with `store: createWorkflowPostgresStore(db)`.
+2. The DB-gated tests: `backfill-read.integration.test.ts` (5) and `backfill-apply.integration.test.ts` (1, new in round 2).
+3. A **Postgres-backed** measurement: the same `measureMachineShadow` with `store: createWorkflowPostgresStore(db)`, judged
+   against `deploymentCeilingMs(measuredWriteCostMs)`.
 4. A live smoke with `MACHINE_TRANSITION_SHADOW=1`: one cart through `checkout`, then
    `noname_machine_shadow_observations_total{outcome="agreement"}` = 1 and a `noname_machine_shadow_duration_seconds`
-   observation.
+   observation — then a bounded **zero-mismatch window**, which is the cutover's evidence of record.
 
 ### 13.5 Two defects the shadow found, fixed at root cause
 
@@ -932,7 +966,9 @@ vary at all).
    called `registerGuard`; the computer reads an absent guard as `false`, so every guarded transition was refused as "not
    allowed" and the cart could not be paid for — silently, because a refusal is a legal answer. The shadow found it by
    disagreeing with the document on `PAYMENT_SUCCEEDED`. Fix: the domain registers the guards of the contribution it is
-   already handed (`machines/index.ts`); `guard-registration.test.ts` fails on the parent.
+   already handed (`machines/index.ts`); `guard-registration.test.ts` fails on the parent. **Round 2 made that registration
+   idempotent and additive** (`guard-registry.ts`): a second `createMachineDomain` in one process skips claimed names instead of
+   throwing, and a caller's additions are merged over the contribution's rather than replacing them.
 2. **Every transform step re-compiled its JSONata expression.** Measured cost: p50 7.03 → 5.85 ms, p95 13.28 → 12.19 ms for
    one shadowed transition. Fixed with a bounded compiled-expression cache (`expressions.ts`, 500 entries, no shared state
    between evaluations); `expressions.test.ts` locks it.
@@ -942,8 +978,33 @@ vary at all).
 Cut over with `createMachineDomain({ computer: createDocumentTransitionComputer({ store, resolver }) })` — the orchestrator,
 relay, routes, storage and projection tests stay the gate for the half that survives — and **remove the shadow in the same
 commit**. Pin every start from the map (`buildMachineVersionMap` → `indexMachineVersionMap` → `entry.definitionId` →
-`startEngineRun`; never resolve by name). Then delete in §7 step 6's order (1–7), one commit each. The revert rule is
-unchanged and now has a number attached: a cutover revert is correct **only while the shadow's mismatch count is zero**.
+`startEngineRun`; the map resolves **published versions only**, so a draft cannot be pinned). Then delete in §7's repaired
+order: **step 0 (already done in L30) → 6.1 the XState implementation → 6.2 routes/hook wiring → 6.3 agent-tool normalizer →
+6.4 `machine.definition.*` events → 6.5 adapters except the version reader and pinned counter → 6.6 the instance tables,
+**which [DECISION-MACHINE-DOMAIN-END-STATE](DECISION-MACHINE-DOMAIN-END-STATE.md) decided survive the cutover** and move as
+A5c → 6.7 the version table last, when the map stops reading it.
+
+**The revert rule is corrected:** the cutover removes the shadow, so "revert while the mismatch count is zero" was
+unfalsifiable after the cutover. The last zero-mismatch window is the evidence of record; after the cutover the change is
+**irreversible in practice**, and a reverse shadow (XState beside the document for one deploy) is recorded as rejected for L31
+because it keeps the dependency the deletion exists to remove (§7's rollback paragraph).
+
+### 13.7 Round 2 — what the dual review changed
+
+| Finding | What changed |
+|---|---|
+| **The latency gate was not reproducible** (P1-1) | ratio gate `p95(shadow)/p95(live)` (120×) + a 70 ms absolute sanity bound, a stated reference class, and the "reproducible anywhere" claim removed from the docs |
+| **The ceiling contradicted the measured writes** (P1-2) | `deploymentCeilingMs = 2 × 14.8 × the deployment's measured write cost`, stated once in the module; the in-process gate is the ratio |
+| **Coverage was 5 of 18 documents** (P1-3) | the edge sweep drives every `machineTable` edge (`exercised === enumerated` gate), asserts `refunded`, counts live refusals, and the RFC-001 §6 substitution is named |
+| **The shadow executed unpublished drafts** (P1-4) | `buildMachineVersionMap` fills `definitionId` only for `published` rows, and `document-computer.ts` refuses a non-published pin (`NoTranslatedDocumentError`); test: stored-unpublished ⇒ `no_document`, visible on publish |
+| **The P0 fix was not idempotent** (P1-5) | `ensureGuards` skips names already claimed (logging once); test: two `createMachineDomain` calls in one process do not throw |
+| **`guards` replaced the whole set** (P1-6) | renamed `guardAdditions` and **merged** over the contribution's; test: an addition does not unregister commerce's guard |
+| **`known_difference` was classified by shape** (P1-7) | `RejectionCause` on the rejected arm (`unhandled`/`guard`/`self_transition`), derived by both computers from the declaration; the shadow excuses a self-edge only when the cause says so |
+| **The deletion deleted the survivors' dependencies** (P1-8) | step 0: `transition-port.ts`, `guard-registry.ts` extracted; §7 step 6.1 reduced to the XState implementation |
+| **The end state was undecided** (P1-9) | [DECISION-MACHINE-DOMAIN-END-STATE](DECISION-MACHINE-DOMAIN-END-STATE.md): the tables survive, A5c owns the move; A5's wording restated |
+| **The revert rule was unfalsifiable** (P1-10) | stated as irreversible, with the last zero-mismatch window as the evidence and the reverse-shadow option recorded as rejected |
+| **A shadow window polluted the run ledger** (P1-12) | runs stamped (`__shadow`), excluded from the due queue/claim/lease reclaim, purged by `purgeShadowRuns` on their own schedule (`workflows-shadow-retention`, `SHADOW_RUN_RETENTION_DAYS` default 7) |
+| Cheap correctness P2s | the in-flight cap holds the slot until the underlying work settles (bounded `flush`); the vacuous gate (`repetitions ≤ 0`/`NaN`, `transitions > 0`) is refused; the CR-corrupted comment and the two plain `throw new Error` in the document computer are typed errors; `--retire`, operator-id validation and the apply-CLI expansion were **cut by the owner** (cancellation is a one-off operator action on the database, not a product surface) |
 
 ## Appendix — files
 
@@ -966,7 +1027,10 @@ packages/server/src/domains/workflows/
   backfill-apply.test.ts      # L30: refusal before write, non-human actor, the crash window, convergence, the text
   document-computer.ts        # L30: the TransitionComputer that executes the pinned document (shadow today, cutover in L31)
   document-computer.test.ts   # L30: every cart target, the version pin, rejection-vs-failure by step identity, no effects
-  shadow-measure.ts           # L30: the harness (p95, write amplification, mismatch count) and its budget as a value
+  shadow-measure.ts           # L30: the harness (edge sweep + money path, p95/ratio, write amplification, mismatch) + budget
+  shadow-measure.test?        # (its gates live in machine-shadow.test.ts: coverage, ratio, vacancy, terminal state)
+  backfill-apply.integration.test.ts # L30 round 2 (DB-gated): publish + converge over the real store
+  shadow-run.test.ts          # L30 round 2: the shadow stamp — sweep/claim/reclaim exclusion + purgeShadowRuns
   expressions.ts              # L30: the bounded compiled-JSONata cache (measured p50 7.03 -> 5.85 ms per shadowed transition)
   expressions.test.ts         # L30: the cache's identity, statelessness and bound
   backfill-read.integration.test.ts # L29 (DB-gated): every version read, planned, parity-green, instance counts
@@ -975,7 +1039,10 @@ packages/server/src/domains/workflows/
   retirement-blast-radius.test.ts   # L29 round 2: the retire answer (null vs [], before the CAS) + audit metadata
   cart-guard-expression.test.ts     # L29: the shipped JSONata string vs the declaration and the predicate, and its totality
 packages/server/src/domains/machines/
-  transition-computer.ts      # L29: the pure computation (the half the cutover deletes)
+  transition-port.ts          # L30 round 2 (step 6.0): the port, the occurrence key, RejectionCause — SURVIVES the deletion
+  guard-registry.ts           # L30 round 2 (step 6.0): registerGuard/ensureGuards + the registry — SURVIVES the deletion
+  machine-config.ts           # L29: the normaliser the orchestrator uses — SURVIVES the deletion
+  transition-computer.ts      # L29: the XState implementation of the port — the file step 6.1 deletes
   engine.ts                   # L29: the orchestrator (the half the cutover keeps), computer injected as a port; L30: observes the shadow
   engine-split.test.ts        # L29: the orchestrator driven by a fake computer + the computer alone
   transition-shadow.ts        # L30: the detached comparison — verdicts, mismatch classes, cap, timeout, recorder
@@ -985,6 +1052,9 @@ packages/server/src/domains/machines/
 packages/server/scripts/
   plan-machine-backfill.mts   # L29 dry run; L30: --apply --operator publishes and re-plans to convergence
   measure-machine-shadow.mts  # L30: the shadow measurement over an in-memory stack (exit code = the budget gate)
+packages/server/src/
+  machine-shadow.ts           # L30 round 2: the flag + wiring as a testable composition module
+  machine-shadow.test.ts      # L30 round 2: flag spellings, the wiring builds a working shadow, runs are stamped
 packages/verticals/src/commerce/machines/
   guard-equivalence.ts        # L29: the declaration, the named divergence classes, the corpus
   guard-equivalence.test.ts   # L29: the differential test against the real predicate

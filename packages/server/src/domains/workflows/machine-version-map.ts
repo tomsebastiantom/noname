@@ -97,10 +97,13 @@ export async function buildMachineVersionMap(
     deps.guards ? { guards: deps.guards } : {},
   );
 
-  // The id for (name, version), when that row exists. The plan says which version the identity resolves to; the store
-  // says whether it is there yet.
+  // The id for (name, version), **only when that row is published** (round 2, P1-4). The plan says which version the identity
+  // resolves to; the store says whether it is there — and "there as a draft" is not "startable". A definitionId filled for a
+  // draft let the shadow (and, before the cutover, the document computer) execute a version the service refuses to start
+  // (RFC-005 §D3: only `published` is pinnable), so the measurement would have proven documents production cannot run.
   const idByVersion = new Map<string, string>();
   for (const definition of definitions) {
+    if (definition.status !== "published") continue;
     idByVersion.set(`${definition.name}\u0000${definition.version}`, definition.id);
   }
 
@@ -235,14 +238,21 @@ export interface ResolvedMachineDocument {
 }
 
 export interface MachineDocumentResolver {
-  /** The document that serves this machine version + event, or `null` when none is published/authored yet. */
+  /** The document that serves this machine version + event, or `null` when none is **published**. */
   resolve(input: {
     orgId: string;
     machine: string;
     machineVersion: number;
     event: string;
   }): Promise<ResolvedMachineDocument | null>;
-  /** Drop one tenant's cache (a publish/retire can call it; tests use it for determinism). */
+  /**
+   * Drop one tenant's cache now, instead of waiting for the TTL.
+   *
+   * The TTL is the production staleness bound (30 s) and the miss-refresh is what makes a freshly published document visible
+   * without this call, so nothing *must* call it — it exists for two callers that want it exact (round 2, P2: the method had
+   * no caller, so this is the decision, not an accident): a test proving publish-then-shadow without waiting, and a future
+   * composition that publishes inside the process and would rather invalidate than wait one window.
+   */
   invalidate(orgId: string): void;
 }
 
@@ -251,6 +261,13 @@ export interface MachineDocumentResolverOptions extends MachineVersionMapDeps {
   ttlMs?: number;
   /** Minimum spacing between refreshes triggered by a miss, per tenant. Default 1_000 ms. */
   missRefreshMs?: number;
+  /**
+   * How many tenants' maps are kept. Default 64.
+   *
+   * The cache is per tenant and a process serves many; unbounded it would keep one built map (two table reads' worth of rows)
+   * per tenant forever. Insertion order is the eviction order, the same rule the compiled-expression cache uses.
+   */
+  maxTenants?: number;
   now?: () => number;
 }
 
@@ -259,6 +276,7 @@ export function createMachineDocumentResolver(
 ): MachineDocumentResolver {
   const ttlMs = options.ttlMs ?? 30_000;
   const missRefreshMs = options.missRefreshMs ?? 1_000;
+  const maxTenants = options.maxTenants ?? 64;
   const now = options.now ?? (() => Date.now());
   const cache = new Map<
     string,
@@ -282,7 +300,14 @@ export function createMachineDocumentResolver(
       // is "not known", never "not a translated machine".
       complete: !built.truncated && built.refused === 0,
     };
+    // Refresh the tenant's insertion order, then evict the oldest beyond the bound.
+    cache.delete(orgId);
     cache.set(orgId, entry);
+    while (cache.size > maxTenants) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
     return entry;
   }
 

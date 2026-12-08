@@ -1,10 +1,11 @@
-import type {
-  ComputedStart,
-  ComputedTransition,
-  StartInput,
-  TransitionComputer,
-  TransitionInput,
-} from "../machines/transition-computer";
+import {
+  type ComputedStart,
+  type ComputedTransition,
+  rejectionCauseFor,
+  type StartInput,
+  type TransitionComputer,
+  type TransitionInput,
+} from "../machines/transition-port";
 import type { MachineDocumentResolver } from "./machine-version-map";
 import type { WorkflowRunEventRow, WorkflowRunStore } from "./ports";
 import { advance } from "./runner";
@@ -47,7 +48,7 @@ import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate"
  * the runner's own `<kind>: ` label removed so it is the machine's sentence word for word (§D3).
  */
 
-/** The document for this transition is not published/authored yet — the shadow's named `no_document` case. */
+/** The document for this transition is not **published** for this pin — the shadow's named `no_document` case. */
 export class NoTranslatedDocumentError extends Error {
   readonly code = "translated_document_missing";
   constructor(message: string) {
@@ -56,10 +57,42 @@ export class NoTranslatedDocumentError extends Error {
   }
 }
 
+/**
+ * The map and the store disagree about which row a `(name, version)` is — a stale mapping, **not** a transition.
+ *
+ * Named rather than a bare `Error` so the shadow classifies it and an operator can search for it (round 2, P2: the computer's
+ * wiring failures were `throw new Error`).
+ */
+export class StaleMachineDocumentMappingError extends Error {
+  readonly code = "translated_document_mapping_stale";
+  constructor(message: string) {
+    super(message);
+    this.name = "StaleMachineDocumentMappingError";
+  }
+}
+
+/** A pinned document the runner cannot execute (no steps, or not a translated document at all). Same reasoning as above. */
+export class MalformedTranslatedDocumentError extends Error {
+  readonly code = "translated_document_malformed";
+  constructor(message: string) {
+    super(message);
+    this.name = "MalformedTranslatedDocumentError";
+  }
+}
+
 export interface DocumentComputerDeps {
   store: WorkflowRunStore;
   /** The pinned `(machine, version, event)` → document lookup (`createMachineDocumentResolver`). */
   resolver: MachineDocumentResolver;
+  /**
+   * Extra run-input fields every run this computer creates carries — the **shadow stamp** in the shadow wiring
+   * (`{[SHADOW_RUN_MARKER]: "machine-shadow"}`), nothing at the cutover.
+   *
+   * The marker is what makes the shadow's ~14.8 rows+events per transition a *measurable, purgeable, sweep-excluded* cost
+   * instead of an unbounded ledger mixed into production history (round 2, P1-12). It must not be added here by default:
+   * the cutover's runs **are** production history.
+   */
+  stamp?: Record<string, unknown>;
   now?: () => Date;
 }
 
@@ -102,17 +135,26 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           `translated document ${resolved.documentName} v${resolved.workflowVersion} (${resolved.definitionId}) is mapped for ${input.definition.name} v${machineVersion} event "${input.event}" but is not stored`,
         );
       }
+      // **A pin resolves to a published version or to nothing** (round 2, P1-4). The resolver already filters by status, and
+      // this check is the second door: a draft executed by a transition would bypass the service's published-only rule
+      // (RFC-005 §D3) while looking exactly like a cut-over run, and the shadow would "prove" documents that production can
+      // never start.
+      if (definition.status !== "published") {
+        throw new NoTranslatedDocumentError(
+          `translated document ${definition.name} v${definition.version} is ${definition.status}, not published; a transition may only execute a published version`,
+        );
+      }
       if (
         definition.name !== resolved.documentName ||
         definition.version !== resolved.workflowVersion
       ) {
-        throw new Error(
+        throw new StaleMachineDocumentMappingError(
           `stale machine→workflow mapping: ${resolved.identity} resolves to ${resolved.documentName} v${resolved.workflowVersion}, but ${resolved.definitionId} is ${definition.name} v${definition.version}`,
         );
       }
       const firstStep = definition.document.steps[0];
       if (!firstStep) {
-        throw new Error(
+        throw new MalformedTranslatedDocumentError(
           `translated document ${definition.name} v${definition.version} has no steps`,
         );
       }
@@ -134,6 +176,7 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           occurrenceKey: input.occurrenceKey,
           machine: input.definition.name,
           machineVersion,
+          ...(deps.stamp ?? {}),
         },
       });
       const claimed =
@@ -189,6 +232,9 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
             status: "rejected",
             fromState,
             reason: stripStepLabel(error, rejectedStep?.kind),
+            // Same three causes as the XState computer, read from the **definition** (`rejectionCauseFor`): a comparison of
+            // two refusals must compare like with like, and the shadow's known-difference gate keys on this field.
+            cause: rejectionCauseFor(input.definition, fromState, input.event),
           };
         }
         return {

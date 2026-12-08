@@ -16,6 +16,7 @@ import type {
   WorkflowRunStatus,
   WorkflowRunStore,
 } from "./ports";
+import { SHADOW_RUN_MARKER } from "./ports";
 import { SUBFLOW_LINK_FACT } from "./runner";
 import { workflowDefinitions, workflowRunEvents, workflowRuns } from "./schema";
 
@@ -241,7 +242,15 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       const rows = await db
         .select()
         .from(workflowRuns)
-        .where(and(eq(workflowRuns.status, "waiting"), lte(workflowRuns.nextStepAt, now)))
+        .where(
+          and(
+            eq(workflowRuns.status, "waiting"),
+            lte(workflowRuns.nextStepAt, now),
+            // A shadow run is never driven by the sweep: it is the machine→workflow shadow's own read-only comparison
+            // (RFC-006 §7 step 4), and re-advancing one through production ports would let a comparison fire effects.
+            sql`(${workflowRuns.input}->>${SHADOW_RUN_MARKER}) is null`,
+          ),
+        )
         .orderBy(asc(workflowRuns.nextStepAt))
         .limit(limit);
       return rows.map(toRun);
@@ -263,6 +272,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         where id in (
           select id from workflow_runs
           where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+            and (input->>${SHADOW_RUN_MARKER}) is null
             and id in (
               select id from (
                 select id,
@@ -271,6 +281,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
                        ) as tenant_rank
                 from workflow_runs
                 where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+                  and (input->>${SHADOW_RUN_MARKER}) is null
               ) ranked
               where ranked.tenant_rank <= ${perTenantCap}
             )
@@ -345,6 +356,9 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         -- A running row with no lease is held by nobody: every entry point claims before advancing, so it is a row
         -- left by a crash between creation and the first tick (or by an older deploy). Reclaim it too.
         where status = 'running' and (lease_expires_at is null or lease_expires_at < ${nowIso})
+          -- Except a shadow run: it is a comparison, not work. Its writer was the machine transition that already returned;
+          -- reclaiming it would re-advance it through production ports, which must never happen from a measurement.
+          and (input->>${SHADOW_RUN_MARKER}) is null
       `);
       return result.count ?? 0;
     },
@@ -395,6 +409,34 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
             select ctid from workflow_runs
             where status in (${sql.raw(quotedTerminalStatuses())})
               and finished_at is not null and finished_at < ${cutoffIso}
+            order by finished_at asc
+            limit ${limit}
+          )
+        `);
+        return { runs: runs.count ?? 0, events: events.count ?? 0 };
+      });
+    },
+
+    async purgeShadowRuns(cutoff, limit) {
+      const cutoffIso = cutoff.toISOString();
+      return db.transaction(async (tx) => {
+        const events = await tx.execute(sql`
+          delete from workflow_run_events where run_id in (
+            select id from workflow_runs
+            where status in (${sql.raw(quotedTerminalStatuses())})
+              and finished_at is not null and finished_at < ${cutoffIso}
+              and (input->>${SHADOW_RUN_MARKER}) is not null
+            order by finished_at asc
+            limit ${limit}
+          )
+        `);
+        const runs = await tx.execute(sql`
+          delete from workflow_runs
+          where ctid in (
+            select ctid from workflow_runs
+            where status in (${sql.raw(quotedTerminalStatuses())})
+              and finished_at is not null and finished_at < ${cutoffIso}
+              and (input->>${SHADOW_RUN_MARKER}) is not null
             order by finished_at asc
             limit ${limit}
           )

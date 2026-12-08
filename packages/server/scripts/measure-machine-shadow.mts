@@ -87,16 +87,32 @@ const resolver = createMachineDocumentResolver({
 const storage = createMemoryMachineStorage();
 await seedMachineDefinitions(storage, ORG, definitions);
 
-const summary = await measureMachineShadow({
-  orgId: ORG,
-  store,
-  resolver,
-  createEngine: (shadow) => createMachineEngine(storage, {}, { shadow }),
-  repetitions: Number(process.env.SHADOW_REPETITIONS ?? "20"),
-  // The gated number is the cost a cutover adds to one request (one comparison in flight). `SHADOW_SETTLE=end` measures the
-  // detached backlog instead — reported for context, never gated.
-  settleEachTransition: process.env.SHADOW_SETTLE !== "end",
-});
+let summary: Awaited<ReturnType<typeof measureMachineShadow>>;
+try {
+  summary = await measureMachineShadow({
+    orgId: ORG,
+    store,
+    resolver,
+    createEngine: (shadow) => createMachineEngine(storage, {}, { shadow }),
+    machines: definitions,
+    // The edge sweep needs instances **in each source state** (an unhandled-event row is only reachable by seeding it), so the
+    // harness takes one insert rather than a walk that the definitions may not allow.
+    seedInstance: async (machine, state, context) => {
+      const definition = definitions.find((entry) => entry.name === machine);
+      if (!definition) throw new Error(`no machine definition named "${machine}" in the harness fixture`);
+      return storage.createInstance(ORG, machine, state, context, definition.version ?? 1);
+    },
+    repetitions: Number(process.env.SHADOW_REPETITIONS ?? "20"),
+    // The gated number is the cost a cutover adds to one request (one comparison in flight). `SHADOW_SETTLE=end` measures the
+    // detached backlog instead — reported for context, never gated.
+    settleEachTransition: process.env.SHADOW_SETTLE !== "end",
+  });
+} catch (error) {
+  // A bad `SHADOW_REPETITIONS` is a usage error, not a failing budget: exit 2 so a CI that branches on the gate cannot read
+  // "the harness refused to run" as "the migration is over budget".
+  console.error(`No measurement: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(2);
+}
 
 for (const line of formatShadowMeasure(summary).split("\n")) console.log(line);
 process.exit(summary.gates.ok ? 0 : 1);

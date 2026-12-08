@@ -23,9 +23,12 @@ import type { WorkflowRunStore } from "./ports";
 import { createWorkflowService } from "./service";
 import {
   COMMERCE_SHADOW_SEQUENCE,
+  COMMERCE_SHADOW_TERMINAL_STATE,
   evaluateShadowBudget,
   measureMachineShadow,
+  SHADOW_MEASURE_BUDGET,
 } from "./shadow-measure";
+import { machineTable } from "./translate-parity";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
 /**
@@ -363,7 +366,17 @@ describe("the occurrence gate under the shadow", () => {
 });
 
 describe("the measurement harness over the same path", () => {
-  it("reports p95 latency, write amplification and zero mismatches", async () => {
+  function seedInto(storage: MachineStorage) {
+    return async (machine: string, state: string, context: Record<string, unknown>) => {
+      const definition = [cartMachineDefinition, inventoryMachineDefinition].find(
+        (entry) => entry.name === machine,
+      );
+      if (!definition) throw new Error(`no fixture definition named "${machine}"`);
+      return storage.createInstance(ORG, machine, state, context, definition.version ?? 1);
+    };
+  }
+
+  it("sweeps every declared edge, drives the money path, and reports the numbers", async () => {
     const { store, resolver } = await publishedCommerce();
     const storage = await machineStorage();
     const summary = await measureMachineShadow({
@@ -371,26 +384,69 @@ describe("the measurement harness over the same path", () => {
       store,
       resolver,
       createEngine: (shadow) => createMachineEngine(storage, {}, { shadow }),
-      repetitions: 5,
-      // The **latency** ceiling is deliberately loose here. This test runs inside the whole suite, in parallel with dozens
-      // of files; wall-clock latency under that load is not a measurement, and a strict ceiling here would be a flaky gate
-      // (a flake is a defect). The ceiling is gated by `pnpm --dir packages/server measure:machine-shadow` on a quiet
-      // process, and `evaluateShadowBudget` is exercised directly below.
-      budget: { maxMismatches: 0, p95LatencyMs: 1_000, maxWritesPerTransition: 16 },
+      machines: [cartMachineDefinition, inventoryMachineDefinition],
+      seedInstance: seedInto(storage),
+      repetitions: 3,
+      // The **absolute** latency bound is deliberately loose here. This test runs inside the whole suite, in parallel with
+      // dozens of files; wall-clock latency under that load is not a measurement, and a strict bound here would be a flaky
+      // gate (a flake is a defect). The machine-relative ratio and the absolute ceiling are gated by
+      // `pnpm --dir packages/server measure:machine-shadow` on a quiet process, and `evaluateShadowBudget` is exercised
+      // directly below.
+      budget: { ...SHADOW_MEASURE_BUDGET, maxP95LatencyMs: 5_000 },
     });
 
-    expect(summary.transitions).toBe(5 * COMMERCE_SHADOW_SEQUENCE.length);
+    // Coverage is a count, not a claim: every `(state, event)` edge of both machines, three times, plus the money path.
+    const edges =
+      machineTable(cartMachineDefinition).transitions.length +
+      machineTable(inventoryMachineDefinition).transitions.length;
+    expect(summary.coverage.enumerated).toBe(edges);
+    expect(summary.coverage.exercised).toBe(edges);
+    expect(summary.coverage.complete).toBe(true);
+    expect(summary.coverage.missing).toEqual([]);
+    expect(summary.transitions).toBe(3 * (edges + COMMERCE_SHADOW_SEQUENCE.length));
+
     expect(summary.observations).toBe(summary.transitions);
     expect(summary.counters.mismatch).toBe(0);
     expect(summary.counters.shadowFailure).toBe(0);
     expect(summary.shadowRuns).toBe(summary.transitions);
     expect(summary.distinctOccurrences).toBe(summary.transitions);
+    expect(summary.liveRejections).toBe(0);
+    // The money path really finished, every time — the terminal state is asserted, not assumed.
+    expect(summary.sequenceTerminalStates).toEqual({ [COMMERCE_SHADOW_TERMINAL_STATE]: 3 });
     expect(summary.gates.ok).toBe(true);
     expect(summary.writes.perTransition).toBeGreaterThan(0);
     expect(summary.writes.perTransition).toBeLessThanOrEqual(summary.budget.maxWritesPerTransition);
     // The numbers are reported whether or not they fit a ceiling: a summary without them is a claim.
     expect(summary.shadowLatencyMs.p95).toBeGreaterThan(0);
     expect(summary.liveLatencyMs.p95).toBeGreaterThan(0);
+    expect(summary.latencyRatio).toBeGreaterThan(0);
+  });
+
+  it("refuses a run that could pass vacuously (zero repetitions)", async () => {
+    const { store, resolver } = await publishedCommerce();
+    const storage = await machineStorage();
+    await expect(
+      measureMachineShadow({
+        orgId: ORG,
+        store,
+        resolver,
+        createEngine: (shadow) => createMachineEngine(storage, {}, { shadow }),
+        machines: [cartMachineDefinition],
+        seedInstance: seedInto(storage),
+        repetitions: 0,
+      }),
+    ).rejects.toThrow(/positive integer/);
+    await expect(
+      measureMachineShadow({
+        orgId: ORG,
+        store,
+        resolver,
+        createEngine: (shadow) => createMachineEngine(storage, {}, { shadow }),
+        machines: [cartMachineDefinition],
+        seedInstance: seedInto(storage),
+        repetitions: Number.NaN,
+      }),
+    ).rejects.toThrow(/positive integer/);
   });
 
   it("judges each gate independently, so a failure says which one", () => {
@@ -408,10 +464,14 @@ describe("the measurement harness over the same path", () => {
         notAgreeing: 0,
       },
       shadowLatencyMs: { p50: 5, p95: 9, max: 12 },
+      liveLatencyMs: { p50: 0.2, p95: 0.4, max: 0.6 },
       writes: { perTransition: 14.8 },
-      budget: { maxMismatches: 0, p95LatencyMs: 25, maxWritesPerTransition: 16 },
+      coverage: { enumerated: 17, exercised: 17, complete: true, missing: [] },
+      liveRejections: 0,
+      budget: SHADOW_MEASURE_BUDGET,
     };
     expect(evaluateShadowBudget(base).gates.ok).toBe(true);
+    expect(evaluateShadowBudget(base).latencyRatio).toBe(22.5); // 9 / 0.4
 
     const mismatch = evaluateShadowBudget({
       ...base,
@@ -420,12 +480,23 @@ describe("the measurement harness over the same path", () => {
     expect(mismatch.gates).toMatchObject({ mismatchesZero: false, ok: false });
     expect(mismatch.problems.join("\n")).toContain("1 transition(s) did not agree");
 
-    const slow = evaluateShadowBudget({
+    // The ratio gate is the portable one: a slow host raises both figures, a slow *shadow* does not.
+    const slowShadow = evaluateShadowBudget({
       ...base,
-      shadowLatencyMs: { p50: 30, p95: 40, max: 50 },
+      shadowLatencyMs: { p50: 300, p95: 400, max: 500 },
     });
-    expect(slow.gates.latencyWithinCeiling).toBe(false);
-    expect(slow.problems.join("\n")).toContain("p95 40 ms exceeds the ceiling of 25 ms");
+    expect(slowShadow.gates.latencyRatioWithin).toBe(false);
+    expect(slowShadow.gates.latencyAbsoluteWithin).toBe(false);
+    expect(slowShadow.problems.join("\n")).toContain("ratio 1000 exceeds 120");
+
+    // A slow *host* fails neither the ratio nor (below the sanity bound) the gate.
+    const slowHost = evaluateShadowBudget({
+      ...base,
+      shadowLatencyMs: { p50: 60, p95: 70, max: 80 },
+      liveLatencyMs: { p50: 2, p95: 3, max: 4 },
+    });
+    expect(slowHost.gates.latencyRatioWithin).toBe(true);
+    expect(slowHost.gates.latencyAbsoluteWithin).toBe(true);
 
     const expensive = evaluateShadowBudget({ ...base, writes: { perTransition: 20 } });
     expect(expensive.gates.writesWithinBudget).toBe(false);
@@ -435,6 +506,31 @@ describe("the measurement harness over the same path", () => {
     expect(duplicated.problems.join("\n")).toContain(
       "11 shadow run(s) and 9 distinct occurrence(s)",
     );
+
+    const partial = evaluateShadowBudget({
+      ...base,
+      coverage: {
+        enumerated: 17,
+        exercised: 12,
+        complete: false,
+        missing: ["cart/paid/CANCEL_ORDER"],
+      },
+    });
+    expect(partial.gates.coverageComplete).toBe(false);
+    expect(partial.problems.join("\n")).toContain("coverage: 12/17 edges");
+
+    const refused = evaluateShadowBudget({ ...base, liveRejections: 2 });
+    expect(refused.gates.liveRejectionsWithin).toBe(false);
+
+    const empty = evaluateShadowBudget({
+      ...base,
+      transitions: 0,
+      shadowRuns: 0,
+      distinctOccurrences: 0,
+      counters: { ...base.counters, compared: 0, agreement: 0 },
+    });
+    expect(empty.gates.transitionsPositive).toBe(false);
+    expect(empty.problems.join("\n")).toContain("a run must drive at least 1");
   });
 });
 
@@ -477,31 +573,45 @@ describe("the comparator, as a value", () => {
 
   it("classes one side moving and the other refusing as `rejection`", () => {
     expect(
-      compareTransition({ status: "rejected", fromState: "active", reason: "no" }, moved, before),
+      compareTransition(
+        { status: "rejected", fromState: "active", reason: "no", cause: "unhandled" },
+        moved,
+        before,
+      ),
     ).toEqual({ verdict: "mismatch", classes: ["rejection"] });
     // Both refusing is agreement: the class is what the caller branches on, not the sentence's author.
     expect(
       compareTransition(
-        { status: "rejected", fromState: "active", reason: "a" },
-        { status: "rejected", fromState: "active", reason: "b" },
+        { status: "rejected", fromState: "active", reason: "a", cause: "guard" },
+        { status: "rejected", fromState: "active", reason: "b", cause: "unhandled" },
         before,
       ).verdict,
     ).toBe("agreement");
   });
 
-  it("only calls the engine's self-transition quirk a known difference when the context really did not change", () => {
+  it("only calls the engine's self-transition quirk a known difference when the *cause* says so (P1-7)", () => {
     expect(
       compareTransition(
-        { status: "rejected", fromState: "active", reason: "no" },
+        { status: "rejected", fromState: "active", reason: "no", cause: "self_transition" },
         { status: "transitioned", fromState: "active", toState: "active", context: { total: 1 } },
         before,
       ),
     ).toEqual({ verdict: "known_difference", classes: [], knownDifference: "self_transition" });
-    // The same self-edge with a changed context is NOT the quirk: the engine would have committed that, so a rejection on
-    // one side and a transition on the other is a real disagreement.
+
+    // Same shape, different cause: a **guard** refusal on a self-edge. The document took the edge the guard refused, which is
+    // a real divergence a cutover would change — not the recorded engine quirk. Classifying by shape would excuse it.
     expect(
       compareTransition(
-        { status: "rejected", fromState: "active", reason: "no" },
+        { status: "rejected", fromState: "active", reason: "no", cause: "guard" },
+        { status: "transitioned", fromState: "active", toState: "active", context: { total: 1 } },
+        before,
+      ),
+    ).toEqual({ verdict: "mismatch", classes: ["rejection"] });
+
+    // And the recorded quirk with a changed context is not the quirk either: the engine would have committed that.
+    expect(
+      compareTransition(
+        { status: "rejected", fromState: "active", reason: "no", cause: "self_transition" },
         { status: "transitioned", fromState: "active", toState: "active", context: { total: 9 } },
         before,
       ).classes,

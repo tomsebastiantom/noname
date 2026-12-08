@@ -64,7 +64,11 @@ describe("the transition shadow is bounded and cannot outlive its caller", () =>
       timeoutMs: 5,
     });
     shadow.observe(input, live, 0);
-    await shadow.flush();
+    // The slot stays held for the abandoned work (the cap bounds work, not verdicts), so `flush` times out — bounded, and
+    // it says how much is still in flight instead of hanging.
+    const flushed = await shadow.flush({ timeoutMs: 100 });
+    expect(flushed.settled).toBe(false);
+    expect(flushed.pending).toBe(1);
     const observation = shadow.observations()[0];
     expect(observation?.outcome).toBe("shadow_failure");
     expect(observation?.shadowStatus).toBe("timeout");
@@ -73,21 +77,21 @@ describe("the transition shadow is bounded and cannot outlive its caller", () =>
 
   it("waits for every in-flight comparison on flush, and records the occurrence each one belongs to", async () => {
     const recorder = createShadowRecorder();
-    let resolveCompute: ((value: ComputedTransition) => void) | undefined;
+    // The gate exists before the comparison starts: the shadow defers the computer call by a microtask (so a synchronous
+    // throw is a rejection, not an exception from `observe`), which means a resolver assigned inside `compute` would not be
+    // set yet at the moment the test releases it.
+    let release: ((value: ComputedTransition) => void) | undefined;
+    const gate = new Promise<ComputedTransition>((resolve) => {
+      release = resolve;
+    });
     const shadow = createTransitionShadow({
-      computer: {
-        start: () => ({ state: "a", context: {} }),
-        compute: () =>
-          new Promise<ComputedTransition>((resolve) => {
-            resolveCompute = resolve;
-          }),
-      },
+      computer: { start: () => ({ state: "a", context: {} }), compute: () => gate },
       recorder,
     });
     shadow.observe(input, live, 0);
     expect(shadow.observations()).toHaveLength(0);
-    resolveCompute?.(live);
-    await shadow.flush();
+    release?.(live);
+    await expect(shadow.flush()).resolves.toEqual({ settled: true, pending: 0 });
     expect(shadow.observations()).toHaveLength(1);
     expect(shadow.observations()[0]?.occurrenceKey).toBe(input.occurrenceKey);
     expect(shadow.counters()).toMatchObject({ compared: 1, agreement: 1, notAgreeing: 0 });

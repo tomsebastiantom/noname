@@ -163,6 +163,55 @@ describe("the document computer executes the translated document", () => {
     // The engine's sentence, word for word (RFC-006 §D3), with the runner's step label removed.
     expect(computed.reason).toBe("Event addToCart was rejected in state paid");
     expect(computed.reason).not.toContain("transform:");
+    // The **cause** comes from the declaration, not the sentence (round 2, P1-7): `paid` declares no `addToCart` edge.
+    expect(computed.cause).toBe("unhandled");
+  });
+
+  it("reports a guard refusal with cause `guard`, so a self-edge divergence cannot be excused (P1-7)", async () => {
+    const { computer } = await cartComputer();
+    // `awaiting_payment` declares PAYMENT_SUCCEEDED with the payment guard; a mismatched amount fails it. The XState computer
+    // and the document computer must agree on *why*, and both must say `guard` rather than the generic refusal.
+    const computed = await computer.compute(
+      inputOf({
+        currentState: "awaiting_payment",
+        event: "PAYMENT_SUCCEEDED",
+        context: { checkoutAmount: 1000, checkoutCurrency: "CAD" },
+        params: { amount: 2000, currency: "CAD" },
+      }),
+    );
+    expect(computed.status).toBe("rejected");
+    if (computed.status !== "rejected") return;
+    expect(computed.cause).toBe("guard");
+  });
+
+  it("refuses a **draft** version: a pin resolves to a published document or to nothing (P1-4)", async () => {
+    const { store, translated } = await cartComputer({ published: false });
+    const document = translated.documents.find((entry) => entry.event === "addToCart");
+    if (!document) throw new Error("the cart must translate addToCart");
+    // Stored, but a draft: the service would refuse to start it (RFC-005 §D3), so a transition must not execute it either —
+    // otherwise the shadow would "prove" documents production can never run.
+    const draft = await store.createDefinition({
+      orgId: ORG,
+      name: document.document.name,
+      version: 1,
+      document: document.document,
+      createdBy: "l30-test",
+    });
+    const resolver = createMachineDocumentResolver({
+      sources: sourcesOf([{ name: "cart", version: 1, definition: cartMachineDefinition }]),
+      workflowDefinitions: store,
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+    const computer = createDocumentTransitionComputer({ store, resolver, now: () => T0 });
+    await expect(computer.compute(inputOf())).rejects.toBeInstanceOf(NoTranslatedDocumentError);
+
+    // And the same version becomes usable the moment it is published: one publish, no restart.
+    await store.markPublished(ORG, draft.id, T0);
+    resolver.invalidate(ORG);
+    const computed = await computer.compute(inputOf());
+    expect(computed.status).toBe("transitioned");
   });
 
   it("reports a failure at any other step as a failure, never as a rejection", async () => {

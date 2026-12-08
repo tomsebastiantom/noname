@@ -8,6 +8,7 @@ import {
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
 import { MachineEvents } from "./events";
+import { registerGuard } from "./guard-registry";
 import { normalizeMachineDefinition } from "./machine-config";
 import type {
   MachineDefinition,
@@ -17,13 +18,12 @@ import type {
   MachineStorage,
   TransitionResult,
 } from "./ports";
+import { xstateTransitionComputer } from "./transition-computer";
 import {
-  registerGuard,
   type TransitionComputer,
   type TransitionInput,
   transitionOccurrenceKey,
-  xstateTransitionComputer,
-} from "./transition-computer";
+} from "./transition-port";
 import type { TransitionShadow } from "./transition-shadow";
 
 /**
@@ -485,8 +485,8 @@ export function createMachineEngine(
 
 /**
  * Re-exported so `domains/machines/index.ts` and the composition root keep one import site for the guard
- * registry. The guards themselves evaluate inside the computer — the registry is the computer's input, not the
- * orchestrator's.
+ * registry (`guard-registry.ts`). The guards themselves evaluate inside the computer — the registry is the computer's input,
+ * not the orchestrator's.
  */
 export { registerGuard };
 

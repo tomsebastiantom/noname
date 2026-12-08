@@ -1,9 +1,5 @@
 import { machineShadowDuration, machineShadowObservations } from "../../kernel/runtime/metrics";
-import type {
-  ComputedTransition,
-  TransitionComputer,
-  TransitionInput,
-} from "./transition-computer";
+import type { ComputedTransition, TransitionComputer, TransitionInput } from "./transition-port";
 
 /**
  * The **transition shadow** — RFC-WORKFLOW-006 §7 step 4 (L30), the strangler-fig *parallel run*.
@@ -49,11 +45,15 @@ export type ShadowMismatchClass = "state" | "context" | "rejection";
  * A disagreement the migration has **already explained** — counted, never silently dropped.
  *
  * The one class today is RFC-006 §2.2 #10: the engine reports a self-transition whose params change nothing as a
- * *rejection* (`transition-computer.ts`: `toState === fromState && sameContext`), while the document takes the declared
- * edge and reports a successful run. That is engine write-path behaviour, not definition semantics, and the translator
- * already reports it (`self_transition_written_as_success`). Treating it as a mismatch would make "mismatch 0" a gate no
- * real cart can pass (`addToCart` with no params is exactly this shape); treating it as silence would hide it. So it is a
- * third verdict: visible in the counters, not counted against the cutover.
+ * *rejection*, while the document takes the declared edge and reports a successful run. That is engine write-path behaviour,
+ * not definition semantics, and the translator already reports it (`self_transition_written_as_success`). Treating it as a
+ * mismatch would make "mismatch 0" a gate no real cart can pass (`addToCart` with no params is exactly this shape); treating
+ * it as silence would hide it. So it is a third verdict: visible in the counters, not counted against the cutover.
+ *
+ * **It is gated on the cause, not the shape** (round 2, P1-7). The engine emits one sentence for all three refusals, so
+ * "rejected + the document moved to the previous state" also describes a **guard divergence on a self-edge** — a real change
+ * the cutover would make. The comparison therefore requires `cause === "self_transition"` from the live computer, which is a
+ * field of the rejection (`RejectionCause` in `transition-port.ts`) rather than a re-derivation from the answer's shape.
  */
 export type ShadowKnownDifference = "self_transition";
 
@@ -173,8 +173,15 @@ export interface TransitionShadowOptions {
 export interface TransitionShadow {
   /** Compare one transition. **Synchronous and non-blocking**: the live path never waits for it. */
   observe(input: TransitionInput, live: ComputedTransition, liveDurationMs: number): void;
-  /** Wait for every in-flight comparison — the harness's (and a test's) quiescence point. */
-  flush(): Promise<void>;
+  /**
+   * Wait for in-flight comparisons — the harness's and a test's quiescence point.
+   *
+   * **Bounded**, and that is deliberate: with the in-flight slot held until the underlying work settles (the fix that makes
+   * the cap bound real work rather than verdicts), an abandoned computation that never settles would make an unbounded
+   * `flush` hang forever. It waits at most `timeoutMs` and then answers `{settled: false, pending}` — the caller decides
+   * whether an unsettled shadow is a failure (the harness treats it as one) or something to log.
+   */
+  flush(options?: { timeoutMs?: number }): Promise<{ settled: boolean; pending: number }>;
   counters(): ShadowCounters;
   observations(): readonly ShadowObservation[];
 }
@@ -199,20 +206,20 @@ export interface ShadowComparison {
  * rejection class is what the caller branches on (a `ValidationError`), and RFC-006 §D3 requires the sentence, not the
  * identity of its producer. Likewise failed-vs-failed: both sides could not decide.
  *
- * The one **explained** disagreement is checked before the classes: the engine refuses a self-transition that changes
- * nothing (`transition-computer.ts`), the document takes the edge (RFC-006 §2.2 #10). It requires the input's own state and
- * context, which is why the comparison takes them — a shadow that guessed "was this a no-op?" from the two answers alone
- * would classify a genuine restart-style rejection as explained.
+ * The one **explained** disagreement is checked before the classes, and only when the live computer says *why* it refused.
+ * The engine refuses three things with one sentence (`transition-port.ts` `RejectionCause`): an unhandled event, a failed
+ * guard, and a self-transition that changed nothing. Only the last is the recorded quirk (RFC-006 §2.2 #10); a guard refusal
+ * whose document takes the self-edge is a real divergence and must be counted as one.
  */
 export function compareTransition(
   live: ComputedTransition,
   shadow: ComputedTransition,
   before: { state: string; context: Record<string, unknown> },
 ): ShadowComparison {
-  // RFC-006 §2.2 #10, the recorded engine quirk: nothing moved and nothing changed, so the engine rejects and the document
-  // reports the self-edge. Explained, counted, outside the gate.
+  // RFC-006 §2.2 #10, the recorded engine quirk: nothing moved and nothing changed **and the engine says that is why**.
   if (
     live.status === "rejected" &&
+    live.cause === "self_transition" &&
     shadow.status === "transitioned" &&
     shadow.toState === before.state &&
     sameContext(shadow.context, before.context)
@@ -322,16 +329,21 @@ export function createTransitionShadow(options: TransitionShadowOptions): Transi
         (async () => {
           const started = clock();
           let timer: ReturnType<typeof setTimeout> | undefined;
+          // The **underlying** computation is awaited separately from the verdict race. A timed-out comparison that was
+          // abandoned while still running would free its in-flight slot and let the next transition start, so the cap would
+          // bound verdicts instead of work and a slow computer could pile up unbounded runs (round 2, P2). Keeping the slot
+          // until the work settles is what makes `maxInFlight` a real bound; the abort is cooperative only because the
+          // document computer's runner has no signal to give.
+          const underlying = Promise.resolve().then(() => options.computer.compute(input));
           try {
-            const computed = options.computer.compute(input);
             const shadowed = await Promise.race([
-              Promise.resolve(computed),
-              new Promise<"timeout">((resolve) => {
-                timer = setTimeout(() => resolve("timeout"), timeoutMs);
+              underlying.then((value) => ({ kind: "value" as const, value })),
+              new Promise<{ kind: "timeout" }>((resolve) => {
+                timer = setTimeout(() => resolve({ kind: "timeout" }), timeoutMs);
               }),
             ]);
             const durationMs = clock() - started;
-            if (shadowed === "timeout") {
+            if (shadowed.kind === "timeout") {
               record({
                 ...base(input, live, liveDurationMs),
                 outcome: "shadow_failure",
@@ -343,9 +355,11 @@ export function createTransitionShadow(options: TransitionShadowOptions): Transi
                   message: `shadow computation exceeded ${timeoutMs} ms; the live transition was not affected`,
                 },
               });
+              // Still inside the slot: a timed-out run is a run, and the cap must account for it.
+              await underlying.catch(() => undefined);
               return;
             }
-            const comparison = compareTransition(live, shadowed, {
+            const comparison = compareTransition(live, shadowed.value, {
               state: input.currentState,
               context: input.context,
             });
@@ -356,7 +370,7 @@ export function createTransitionShadow(options: TransitionShadowOptions): Transi
               ...(comparison.knownDifference
                 ? { knownDifference: comparison.knownDifference }
                 : {}),
-              shadowStatus: shadowed.status,
+              shadowStatus: shadowed.value.status,
               durationMs,
             });
           } catch (error) {
@@ -381,12 +395,19 @@ export function createTransitionShadow(options: TransitionShadowOptions): Transi
       );
     },
 
-    async flush() {
-      // A comparison may itself be the thing that records (no nested work), so one pass over the live set is enough —
-      // `Promise.all` over a snapshot, repeated while work was added during the wait.
+    async flush(options = {}) {
+      const timeoutMs = options.timeoutMs ?? 30_000;
+      const deadline = Date.now() + timeoutMs;
       while (pending.size > 0) {
-        await Promise.all([...pending]);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return { settled: false, pending: pending.size };
+        // `Promise.race` against a short tick, so a comparison that never settles cannot hold this loop past the deadline.
+        await Promise.race([
+          Promise.all([...pending]),
+          new Promise((resolve) => setTimeout(resolve, Math.min(remaining, 50))),
+        ]);
       }
+      return { settled: true, pending: 0 };
     },
 
     counters() {
@@ -400,11 +421,18 @@ export function createTransitionShadow(options: TransitionShadowOptions): Transi
 }
 
 /** The counters as the line an operator reads (metrics are the live view; this is the human one). */
-export function formatShadowCounters(counters: ShadowCounters): string {
+export function formatShadowCounters(
+  counters: ShadowCounters,
+  classes: Record<string, number> = {},
+): string {
+  const breakdown = Object.entries(classes)
+    .map(([name, count]) => `${name} ${count}`)
+    .join(" · ");
   return (
     `shadow: ${counters.compared} compared · ${counters.agreement} agreement · ` +
-    `${counters.knownDifference} known difference (${"self_transition"}) · ${counters.mismatch} mismatch · ` +
+    `${counters.knownDifference} known difference · ${counters.mismatch} mismatch · ` +
     `${counters.shadowFailure} shadow failures (${counters.dropped} dropped) · ` +
-    `NOT AGREEING ${counters.notAgreeing}`
+    `NOT AGREEING ${counters.notAgreeing}` +
+    (breakdown ? ` · classes: ${breakdown}` : "")
   );
 }

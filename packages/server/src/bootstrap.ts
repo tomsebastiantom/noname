@@ -60,7 +60,6 @@ import {
   createPostgresMachineStorage,
 } from "./domains/machines/adapters/postgres";
 
-import { createShadowRecorder, createTransitionShadow } from "./domains/machines/transition-shadow";
 import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
@@ -99,9 +98,7 @@ import {
   createWorkflowTokenService,
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
-import { createDocumentTransitionComputer } from "./domains/workflows/document-computer";
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
-import { createMachineDocumentResolver } from "./domains/workflows/machine-version-map";
 import { createWorkflowNotifyPort } from "./domains/workflows/notify-port";
 import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
@@ -118,6 +115,7 @@ import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelAdminPat } from "./kernel/runtime/zitadel-credentials";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./machine-migration";
+import { machineShadowFromEnv } from "./machine-shadow";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { orgMiddleware } from "./platform/org";
@@ -441,41 +439,18 @@ export async function createApp(): Promise<Hono> {
   });
   evidenceAudit = evidence.service;
   promoteAudit = (input) => evidence.service.audit(input);
-  /**
-   * The machine→workflow **shadow** (RFC-WORKFLOW-006 §7 step 4, L30): **off unless `MACHINE_TRANSITION_SHADOW=1`**.
-   *
-   * Composition, not the domain, because a domain may not read the environment — and `createMachineDomain` only forwards it.
-   * With the flag on, every transition is also computed through the **published** translated document, compared with the
-   * XState answer, counted (`noname_machine_shadow_observations_total`, `noname_machine_shadow_duration_seconds`) and
-   * ignored: it is never awaited and never writes the instance. The documents must be published first — that is the apply
-   * path (`pnpm --dir packages/server plan:machine-backfill -- <orgId> --apply --operator <id>`); an unpublished document
-   * makes the shadow fail with `no_document`, counted, never a live error.
-   *
-   * A second workflow store instance is built here on purpose: `createWorkflowPostgresStore` is a stateless factory over the
-   * same pool, and the workflows domain is constructed later in this function. Sharing the row set is what makes the shadow
-   * see the documents the apply path published.
-   */
-  const machineShadow =
-    process.env.MACHINE_TRANSITION_SHADOW === "1"
-      ? (() => {
-          const shadowStore = createWorkflowPostgresStore(db);
-          const shadow = createTransitionShadow({
-            computer: createDocumentTransitionComputer({
-              store: shadowStore,
-              resolver: createMachineDocumentResolver({
-                sources: createMachineDefinitionVersionReader(db),
-                workflowDefinitions: shadowStore,
-                guards: COMMERCE_GUARD_TRANSLATIONS,
-              }),
-            }),
-            recorder: createShadowRecorder(),
-          });
-          console.warn(
-            "[machines] transition shadow ON (MACHINE_TRANSITION_SHADOW=1): every transition is also computed through its published workflow document; mismatches are counted, nothing is acted on",
-          );
-          return shadow;
-        })()
-      : undefined;
+  const machineShadow = machineShadowFromEnv(
+    { MACHINE_TRANSITION_SHADOW: process.env.MACHINE_TRANSITION_SHADOW },
+    {
+      // A second store instance on purpose: `createWorkflowPostgresStore` is a stateless factory over the same pool, and the
+      // workflows domain is constructed later in this function. Sharing the row set is what lets the shadow see the documents
+      // the apply path published.
+      store: createWorkflowPostgresStore(db),
+      sources: createMachineDefinitionVersionReader(db),
+      workflowDefinitions: createWorkflowPostgresStore(db),
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    },
+  );
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,

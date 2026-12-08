@@ -10,16 +10,23 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
+import { SHADOW_RUN_MARKER } from "./ports";
 import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
 
 /**
  * In-memory store for runner/service tests. It mirrors the Postgres adapter's contract, including the
  * two behaviours the engine depends on: events get a monotonic `seq`, and a terminal run is immutable.
+ *
+ * It also mirrors the **shadow-run** rules (L30 round 2, P1-12): a run stamped with {@link SHADOW_RUN_MARKER} is never
+ * reclaimed, never due, and is purged by `purgeShadowRuns`, exactly like the SQL predicates. A double that disagreed with the
+ * adapter on this would let the suite prove effects could not fire from a shadow while production's recovery path did it.
  */
 export function createMemoryWorkflowStore(): WorkflowRunStore {
   const definitions: WorkflowDefinitionRow[] = [];
   const runs: WorkflowRunRow[] = [];
   const events: WorkflowRunEventRow[] = [];
+
+  const isShadow = (run: WorkflowRunRow): boolean => SHADOW_RUN_MARKER in run.input;
 
   return {
     async nextVersion(orgId, name) {
@@ -184,7 +191,11 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return runs
         .filter(
           (entry) =>
-            entry.status === "waiting" && entry.nextStepAt !== null && entry.nextStepAt <= now,
+            entry.status === "waiting" &&
+            entry.nextStepAt !== null &&
+            entry.nextStepAt <= now &&
+            // A shadow run is a comparison, not work: the sweep never drives one (the SQL predicate's mirror).
+            !isShadow(entry),
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);
@@ -198,6 +209,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         if (entry.status !== "waiting" || entry.nextStepAt === null || entry.nextStepAt > now) {
           continue;
         }
+        if (isShadow(entry)) continue;
         const taken = perOrg.get(entry.orgId) ?? 0;
         if (taken >= perTenantCap) continue;
         perOrg.set(entry.orgId, taken + 1);
@@ -255,7 +267,10 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         // entry point claims before advancing now, so an unleased `running` row is not being worked on and is reclaimed.
         if (
           entry.status === "running" &&
-          (entry.leaseExpiresAt === null || entry.leaseExpiresAt < now)
+          (entry.leaseExpiresAt === null || entry.leaseExpiresAt < now) &&
+          // A crashed shadow run is dead weight, not work: reclaiming it would re-advance a comparison through production
+          // ports (the SQL predicate's mirror).
+          !isShadow(entry)
         ) {
           entry.status = "waiting";
           entry.leaseToken = null;
@@ -303,6 +318,34 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
               entry.status === "cancelled") &&
             entry.finishedAt !== null &&
             entry.finishedAt < cutoff,
+        )
+        .slice(0, limit);
+      const ids = new Set(removable.map((entry) => entry.id));
+      let removedEvents = 0;
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index];
+        if (event && ids.has(event.runId)) {
+          events.splice(index, 1);
+          removedEvents += 1;
+        }
+      }
+      for (let index = runs.length - 1; index >= 0; index -= 1) {
+        const entry = runs[index];
+        if (entry && ids.has(entry.id)) runs.splice(index, 1);
+      }
+      return { runs: removable.length, events: removedEvents };
+    },
+
+    async purgeShadowRuns(cutoff, limit) {
+      const removable = runs
+        .filter(
+          (entry) =>
+            (entry.status === "done" ||
+              entry.status === "failed" ||
+              entry.status === "cancelled") &&
+            entry.finishedAt !== null &&
+            entry.finishedAt < cutoff &&
+            isShadow(entry),
         )
         .slice(0, limit);
       const ids = new Set(removable.map((entry) => entry.id));
