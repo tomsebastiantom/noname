@@ -726,13 +726,22 @@ function rulePeers(rule, direction) {
  */
 function isKedaOperatorPeer(peer) {
   if (!isObject(peer) || !isObject(peer.podSelector)) return false;
-  const namespace = peerNamespace(peer);
-  return namespace === KEDA_NAMESPACE && selectorMatches(peer.podSelector, KEDA_OPERATOR_LABELS);
+  return peerNamesKedaNamespace(peer) && selectorMatches(peer.podSelector, KEDA_OPERATOR_LABELS);
 }
 
-/** Namespaces a peer names (used to catch a `keda` peer that is not the operator itself). */
-function peerNamespace(peer) {
-  return peer?.namespaceSelector?.matchLabels?.[KEDA_OPERATOR_NAMESPACE_LABEL];
+/**
+ * Does this peer's `namespaceSelector` *name* the KEDA namespace?
+ *
+ * Resolved through `selectorMatches` rather than a `matchLabels` lookup, because the `matchExpressions` form
+ * (`{key: kubernetes.io/metadata.name, operator: In, values: [keda]}`) grants exactly the same traffic and a
+ * validator that read only `matchLabels` would let it through. An absent selector means "same namespace" (keda is
+ * not that), and an empty `{}` means *every* namespace — rejected by the generic no-namespace-wide-allow rule, not
+ * answered here as if it were a deliberate keda door.
+ */
+function peerNamesKedaNamespace(peer) {
+  const selector = peer?.namespaceSelector;
+  if (!isObject(selector) || Object.keys(selector).length === 0) return false;
+  return selectorMatches(selector, { [KEDA_OPERATOR_NAMESPACE_LABEL]: KEDA_NAMESPACE });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1407,21 +1416,39 @@ export function validate(files) {
       if (typeof patchText !== "string") continue;
       for (const document of parseDocuments(patchText, `${file}#patch`)) {
         if (isObject(document.data) && document.data.$patch === "delete") {
-          deletions.push({ kind: document.data.kind, name: document.data.metadata?.name });
+          deletions.push({
+            apiVersion: document.data.apiVersion,
+            kind: document.data.kind,
+            name: document.data.metadata?.name,
+          });
         }
       }
     }
     overlayDeletions.set(dir, deletions);
   }
-  const deletesObject = (dir, kind, name) =>
-    (overlayDeletions.get(dir) ?? []).some((entry) => entry.kind === kind && entry.name === name);
+  // The deletion is trusted only for the exact object it names: same apiVersion, kind and name. A `$patch: delete`
+  // written against `autoscaling/v1` does not remove an `autoscaling/v2` HPA (kustomize fails the render, but the
+  // validator's "this overlay replaces that scaler" check must not believe it either).
+  const deletesObject = (dir, apiVersion, kind, name) =>
+    (overlayDeletions.get(dir) ?? []).some(
+      (entry) => entry.apiVersion === apiVersion && entry.kind === kind && entry.name === name,
+    );
 
   // One file owns the queue name; the scaler has to match it, or a rename detaches the scaler silently. The same
   // reason the connection-budget rule reads the pool size from packages/server/src/drizzle.ts instead of restating it.
-  const queueSource = files.get("packages/server/src/kernel/runtime/bullmq-queues.ts");
-  const evalQueue = queueSource?.match(/\bEVAL:\s*"([^"]+)"/)?.[1] ?? "{eval-runs}";
+  const queueSourceFile = "packages/server/src/kernel/runtime/bullmq-queues.ts";
+  const queueSource = files.get(queueSourceFile);
+  const evalQueueMatch = queueSource?.match(/\bEVAL:\s*["']([^"']+)["']/);
+  const evalQueue = evalQueueMatch?.[1] ?? "{eval-runs}";
   const evalQueueWaitList = `bull:${evalQueue}:wait`;
   const queueAddress = "dragonfly.noname.svc.cluster.local:6379";
+
+  if (scaledObjects.length > 0 && queueSource !== undefined && !evalQueueMatch) {
+    err(
+      "scaledobject-queue-source",
+      `${queueSourceFile} exists but its EVAL queue literal could not be read — the scaler's queue identity silently fell back to ${JSON.stringify(evalQueue)} and the trigger check would pass against a guess. Keep the \`EVAL: "…"\` form readable (or update this rule with the new one); the manifest, not the validator, must change when the queue is renamed`,
+    );
+  }
 
   if (scaledObjects.length === 0) {
     err(
@@ -1586,12 +1613,18 @@ export function validate(files) {
     if (scaler.scope === "overlay") {
       const overlayKustomization = `${path.posix.dirname(scaler.file)}/kustomization.yaml`;
       const overlaySource = files.get(overlayKustomization);
+      // Kustomize accepts `- warm-pool.yaml`, `- ./warm-pool.yaml` and `- sub/../warm-pool.yaml` as the same
+      // resource; resolve each entry against the overlay directory so a spelling change is not reported as an
+      // unapplied manifest.
       const overlayResources = overlaySource
         ? asArray(parseDocuments(overlaySource, overlayKustomization)[0]?.data?.resources).map(
-            String,
+            (resource) =>
+              path.posix.normalize(
+                path.posix.join(path.posix.dirname(scaler.file), String(resource)),
+              ),
           )
         : [];
-      if (!overlayResources.includes(path.posix.basename(scaler.file))) {
+      if (!overlayResources.includes(path.posix.normalize(scaler.file))) {
         err(
           "kustomization-coverage",
           `${scaler.file} is not listed in ${overlayKustomization} — a ScaledObject nothing applies is a claim, not a control`,
@@ -1611,7 +1644,7 @@ export function validate(files) {
     for (const hpa of inheritedHpas) {
       if (
         scaler.scope === "base" ||
-        !deletesObject(scalerScope, "HorizontalPodAutoscaler", hpa.name)
+        !deletesObject(scalerScope, hpa.data.apiVersion, "HorizontalPodAutoscaler", hpa.name)
       ) {
         err(
           "autoscaler-double-owner",
@@ -1630,7 +1663,7 @@ export function validate(files) {
     if (!isObject(policy.spec.podSelector)) continue;
     for (const [index, rule] of policy.ingress.entries()) {
       for (const peer of rulePeers(rule, "Ingress")) {
-        if (peerNamespace(peer) !== KEDA_NAMESPACE) continue;
+        if (!peerNamesKedaNamespace(peer)) continue;
         kedaIngressPeers.push({ policy, rule, peer, index });
         const queuePod = workloadByKey.get("dragonfly");
         const selectsQueue =
@@ -1652,7 +1685,7 @@ export function validate(files) {
     // Nothing in this namespace needs to call *into* the operator: it is a client of the queue, not a service.
     for (const rule of policy.egress) {
       for (const peer of rulePeers(rule, "Egress")) {
-        if (peerNamespace(peer) !== KEDA_NAMESPACE) continue;
+        if (!peerNamesKedaNamespace(peer)) continue;
         err(
           "scaler-network-forbidden",
           `${policyName(policy)}: egress grants the \`keda\` namespace ${JSON.stringify(peer)} — nothing in noname talks to the scaler; the dependency points the other way`,

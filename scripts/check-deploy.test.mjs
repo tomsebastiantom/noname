@@ -978,6 +978,58 @@ test("fails when the ScaledObject exists but the production overlay does not app
   assert.match(textOf(result), /ScaledObject nothing applies is a claim/);
 });
 
+test("fails when the eval queue literal cannot be read from its source (the check would compare a guess)", () => {
+  // The fallback `{eval-runs}` is a guess. If the source file changes shape (a renamed key, an unquoted value), the
+  // trigger check must fail rather than validate the manifest against a name nobody owns.
+  const result = replaceIn(
+    "packages/server/src/kernel/runtime/bullmq-queues.ts",
+    'EVAL: "{eval-runs}"',
+    'EVAL_RUNS: "{eval-runs}"',
+  );
+  mustFail(result, "scaledobject-queue-source");
+  assert.match(textOf(result), /silently fell back/);
+});
+
+test("fails when a keda peer is written with namespaceSelector.matchExpressions", () => {
+  // The same grant in the other YAML form: reading only `matchLabels` would let a keda door through, so the peer
+  // resolution goes through the selector matcher (matchLabels and matchExpressions alike).
+  const result = mutate((files) => {
+    const file = "deploy/base/network/30-api-ingress.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - from:\n        - namespaceSelector:\n            matchExpressions:\n              - { key: kubernetes.io/metadata.name, operator: In, values: [keda] }\n          podSelector:\n            matchLabels: { app.kubernetes.io/name: keda-operator }\n      ports:\n        - { protocol: TCP, port: 3000 }\n`,
+    );
+  });
+  mustFail(result, "scaler-network-forbidden");
+});
+
+test("accepts a `./`-prefixed overlay resource entry (same manifest, different spelling)", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/kustomization.yaml",
+    "  - warm-pool.yaml\n",
+    "  - ./warm-pool.yaml\n",
+  );
+  assert.ok(!rulesOf(result).includes("kustomization-coverage"), textOf(result));
+  assert.deepEqual(result.errors, [], textOf(result));
+});
+
+test("fails when the HPA deletion patch names the wrong apiVersion", () => {
+  // `$patch: delete` removes the object it *exactly* identifies. A patch against autoscaling/v1 does not delete the
+  // autoscaling/v2 HPA, so the pair would coexist in the render — the validator must not trust the intent alone.
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("      apiVersion: autoscaling/v2");
+    assert.ok(start > 0, "the deletion patch must exist to be changed");
+    files.set(
+      file,
+      `${content.slice(0, start)}      apiVersion: autoscaling/v1${content.slice(start + "      apiVersion: autoscaling/v2".length)}`,
+    );
+  });
+  mustFail(result, "autoscaler-double-owner");
+});
+
 test("fails when the queue allows the keda namespace but no ScaledObject exists", () => {
   const result = mutate((files) => {
     files.delete("deploy/overlays/prod/warm-pool.yaml");

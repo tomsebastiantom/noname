@@ -95,7 +95,7 @@ instead.
 |---|---|---|
 | api | HPA 2–6, CPU 70% | stateless, and this Deployment does not consume queue jobs (`RUN_WORKERS=false`) |
 | client | HPA 2–4, CPU 70% | static nginx; replicas are independent connections |
-| browser | **KEDA `ScaledObject` 1–6 on the eval queue** (production); HPA 1–6, CPU 70% (no-KEDA fallback) | one Chromium pool per replica; floor 1 is the warm CDP endpoint the RFC asks for. The pool's signal is the eval backlog, not CPU: a warm idle Chromium is ~0 % CPU and queued eval runs are invisible until a render saturates a core. Production therefore scales a `ScaledObject` on `bull:{eval-runs}:wait`; a cluster without KEDA keeps the CPU HPA. The two never run together — see below. |
+| browser | **KEDA `ScaledObject` 1–6 on the eval queue** (production); HPA 1–6, CPU 70% (no-KEDA fallback) | one Chromium pool per replica; floor 1 is the warm CDP endpoint the RFC asks for. The pool's signal is the eval backlog, not CPU: a warm idle Chromium is ~0 % CPU and queued eval runs are invisible until a render saturates a core. The 1–6 range bounds **warm-ahead capacity**, not concurrency: busy browsers = `worker` replicas × `EVAL_WORKER_CONCURRENCY` (1 × 1 today, both from `noname-env`), so six warm pods at a full backlog is a bet on the consumer growing. Production therefore scales a `ScaledObject` on `bull:{eval-runs}:wait`; a cluster without KEDA keeps the CPU HPA. The two never run together — see below. |
 
 The warm pool (E3/V4) is `Deployment/browser` + `ScaledObject/browser` + `PodDisruptionBudget/browser`, decided and
 documented in [`docs/2026-12-08/DECISION-WARM-POOL.md`](../docs/2026-12-08/DECISION-WARM-POOL.md):
@@ -121,6 +121,17 @@ documented in [`docs/2026-12-08/DECISION-WARM-POOL.md`](../docs/2026-12-08/DECIS
 - **Prerequisites:** KEDA for the production path (§6 step 0b), `metrics-server` for the HPA fallback. Without KEDA the
   prod overlay fails loudly at the API server (`no matches for kind ScaledObject`); the local overlay does not reference
   the object at all, so a laptop needs neither.
+- **Consumer prerequisite:** the worker reaches the pool through `EVAL_CDP_ENDPOINT` (from `secretRef: noname-env`;
+  `packages/server/src/domains/eval/job.ts:101`), and `docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15 still lists that
+  wiring as **pending**. Unset means no browser observer and the tier-2 checks report `skip`/unverified
+  (`packages/eval/src/checks/browser.ts`), so the pool would be sized but unused — visible in the result, not silently
+  green. Supplying the value is an environment/Secret action, not a manifest one.
+- **Capacity vs concurrency:** busy browsers = `worker` replicas × `EVAL_WORKER_CONCURRENCY`. Today that is 1 × 1
+  (`deploy/base/app/api.yaml` worker `replicas: 1`; `domains/eval/worker.ts:38` defaults concurrency to 1; both numbers
+  come from `noname-env`, not from this tree), so a full backlog pins six warm Chromium pods (2 GiB + 2 GiB `/dev/shm`
+  each) while at most one can drive a page. The 1–6 range is warm-ahead capacity bought against the consumer growing;
+  when it grows, scale the **worker** on the same list and keep this pool at floor + 1 (that second target needs its own
+  PDB — the validator requires one for any `ScaledObject`).
 
 Not scaled by an HPA, on purpose: postgres/clickhouse/dragonfly (single writer on a ReadWriteOnce volume — that is a
 replication project, not autoscaling) and worker (its signal is queue depth; a CPU HPA on a polling consumer is the
@@ -178,7 +189,7 @@ evidence). Wiring an alert is part of the observability work, not of this contra
 ```bash
 node scripts/check-deploy.mjs               # exit 1 on any violation, prints rule: file: message
 node scripts/check-deploy.mjs --report      # print the derived edges + counts
-node --test scripts/check-deploy.test.mjs   # 71 cases; the main rules are each shown failing
+node --test scripts/check-deploy.test.mjs   # 75 cases; the main rules are each shown failing
 ```
 
 The validator is **offline**: it parses the manifests and never contacts a cluster. That is deliberate for the warm
@@ -196,9 +207,11 @@ that does not exist; a Postgres connection budget that does not add up; `s3` wit
 security context; a production overlay that lost the R2 pin; a restore runbook whose role-password step uses
 `psql -c` with a psql variable (it cannot interpolate — the step that only runs when everything is already broken);
 **the warm pool** — no `ScaledObject`, a warm floor of 0 or an `idleReplicaCount`, no idle scale-down window, a trigger
-on the wrong list/queue instance or a renamed eval queue, a literal Redis credential, a target without requests/limits
-or a `spec.replicas`, a missing PDB, a `ScaledObject` and an HPA on the same Deployment, no operator→queue ingress peer,
-any *other* `keda` peer (the API first), or a queue door that outlives the scaler; a UTF-8 BOM on any `deploy/` manifest
+on the wrong list/queue instance, an eval-queue source whose literal cannot be read (`scaledobject-queue-source`), a
+renamed eval queue, a literal Redis credential, a target without requests/limits or a `spec.replicas`, a missing PDB, a
+`ScaledObject` and an HPA on the same Deployment (or a deletion patch naming the wrong apiVersion), no operator→queue
+ingress peer, any *other* `keda` peer written in either selector form (`matchLabels` or `matchExpressions`; the API
+first), or a queue door that outlives the scaler; a UTF-8 BOM on any `deploy/` manifest
 or on a script this lane owns (`scripts/*.mjs`, which the scan includes because the rule exists for `node --check`
 rejecting a BOM before `#!`, and because a YAML comment after a BOM stops being a comment); and a manifest that no
 kustomization applies.
@@ -329,3 +342,7 @@ the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply whe
 - **KEDA is a cluster prerequisite this repo does not ship.** The CRDs, operator and its RBAC are installed by the
   operator (§6 step 0b); the manifests bound the operator's *network reach*, not its cluster-wide RBAC. A future
   staging/prod split must carry the same prerequisite in its own runbook.
+- **The warm pool's ceiling is capacity, not concurrency, and its consumer is not wired yet** (§3): six warm browsers
+  against one busy browser today, and `EVAL_CDP_ENDPOINT` (a `noname-env` value, tracker step 15 pending) is what makes
+  the worker use the pool at all. Neither is a manifest gap — one is a sizing bet on the consumer, the other an
+  environment value — but neither may be read as "the pool is fully exercised".

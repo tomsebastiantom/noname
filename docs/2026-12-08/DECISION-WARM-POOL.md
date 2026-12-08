@@ -116,8 +116,9 @@ endpoint whose cold start a user-visible gate waits on.
 
 Not the warm pool, deliberately: **`worker`**. It is a queue consumer with `replicas: 1`, not a pool of warm endpoints;
 its queue-depth scaling is a separate object on a separate signal (`README` §3 already says so). The validator's
-`ScaledObject` rules are target-generic, so adding a worker scaler later is a manifest plus a `$patch: delete` of the
-nothing it has today — not a validator change.
+`ScaledObject` rules are target-generic but **not free**: every target must carry requests/limits and a matching
+PodDisruptionBudget (`scaledobject-resources`, `scaledobject-pdb`), so a worker scaler later is a manifest plus a worker
+PDB plus a `$patch: delete` of the HPA it does not have — not a change to the rules, and not a free second target.
 
 ### 4.2 The object (production)
 
@@ -132,6 +133,24 @@ nothing it has today — not a validator change.
 | `advanced…behavior.scaleDown` | 600 s window, 1 pod / 120 s | The **idle behaviour that actually executes** with a warm floor: above 1 the generated HPA owns scale-down, so `cooldownPeriod` (which only governs the last-active→0 transition this pool never takes) is deliberately not set. Same cadence as the fallback HPA. |
 | `triggers[0]` | `redis` list `bull:{eval-runs}:wait`, `listLength: "1"`, `address: dragonfly.noname.svc.cluster.local:6379` | The queue's waiting list is the backlog. The *queue* instance, not the evictable cache; the DNS name is namespaced because the operator lives in `keda`. |
 | credentials | none in the manifest | The queue has no password in this tree; if an environment adds one, use `passwordFromEnv`/`TriggerAuthentication`. A literal is a secret in git (`scaledobject-credentials`). |
+
+**What 1–6 bounds is warm-ahead capacity, not concurrency.** The only browser consumer is the eval worker: each job
+holds at most one CDP context (one `createBrowserObserver` per job) and `packages/server/src/domains/eval/worker.ts:38`
+runs `workerConcurrency("EVAL_WORKER_CONCURRENCY", 1)`, while `Deployment/worker` declares `replicas: 1`. So busy
+browsers = `worker replicas × EVAL_WORKER_CONCURRENCY` = **1** today, and both numbers are owner-supplied through
+`noname-env` — neither is a manifest value in this tree. A backlog of six or more therefore pins six warm Chromium pods
+(2 GiB memory + 2 GiB `/dev/shm` each) while at most one can be driving a page: the same "paying for capacity nothing can
+use" objection this document raises against Option C, applied to this object. It is accepted as a **bounded bet** — the
+ceiling is justified by the consumer growing (worker replicas or `EVAL_WORKER_CONCURRENCY`), not by today's consumer.
+When the consumer does grow, the honest shape is to scale the **worker** on the same list (`bull:{eval-runs}:wait`) and
+keep this pool at floor + 1; that second target must bring its own PDB (§4.1).
+
+Also a prerequisite of *using* the pool: the worker reaches it through `EVAL_CDP_ENDPOINT`
+(`packages/server/src/domains/eval/job.ts:101`), which comes from `secretRef: noname-env` and whose wiring is still
+**pending** in `docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15. Without it no browser observer is created and the
+tier-2 checks report `skip`/unverified (`packages/eval/src/checks/browser.ts`) — the pool is sized but unused, not
+silently green. Prerequisite or not, the sizing question above is unchanged; this note exists so "the pool exists" is
+never read as "the pool is in use".
 
 ### 4.3 One autoscaler per Deployment, per render
 
@@ -150,7 +169,9 @@ nothing it has today — not a validator change.
 - The PDB already exists (`deploy/base/disruption.yaml`: `maxUnavailable: 1`, `app: browser`) — this lane does not add a
   duplicate; it **ties** it to the scaler and makes the validator require it (`scaledobject-pdb`). The honest limit is
   unchanged and stated in the manifest: at a floor of 1, `maxUnavailable: 1` permits zero serving pods; the budget's job
-  is to stop a drain taking the whole pool at once, not to promise a survivor.
+  is to stop a drain taking the whole pool at once, not to promise a survivor. The rule is unconditional on **any**
+  `ScaledObject` target, so a second scaler (the worker path in §4.2) arrives with its own PDB or the gate fails —
+  deliberately, because a scaler without a budget is a load trigger wired to a drainable pool.
 - `netpol-dragonfly` gains one ingress peer: `namespaceSelector {kubernetes.io/metadata.name: keda}` +
   `podSelector {app.kubernetes.io/name: keda-operator}`, port **6379 only**. It is inert where KEDA is absent (the
   namespace selector matches no pod), and the validator requires it while a `ScaledObject` exists (`scaler-network`) and
@@ -177,7 +198,7 @@ the `$patch: delete` of `HPA/browser` + the KEDA-prerequisite header) · `deploy
 operator→queue peer on `netpol-dragonfly`) · `deploy/base/autoscaling.yaml` (the browser HPA documented as the no-KEDA
 fallback) · `deploy/base/browser/deployment.yaml` and `deploy/base/disruption.yaml` (ownership and PDB/warm-pool
 comments) · `deploy/README.md` (operator procedure, scaling table, checks) · `scripts/check-deploy.mjs` +
-`scripts/check-deploy.test.mjs` (the new object class, 21 new cases) · this document · `docs/progress/L26.md`.
+`scripts/check-deploy.test.mjs` (the new object class, 25 cases) · this document · `docs/progress/L26.md`.
 
 ## 6. Rollback
 
@@ -194,7 +215,15 @@ comments) · `deploy/README.md` (operator procedure, scaling table, checks) · `
 
 - **No cluster was touched and KEDA is not installed here.** No `ScaledObject` was applied, no scaling was observed, and
   no operator is running. The static evidence is `kubectl kustomize` over both overlays (recorded in
-  `docs/progress/L26.md`), the offline validator, and the 70-case suite.
+  `docs/progress/L26.md`), the offline validator, and the 75-case suite.
+- **The pool has no consumer until `EVAL_CDP_ENDPOINT` is wired.** The eval job creates a browser observer only when
+  `EVAL_CDP_ENDPOINT` is set (`packages/server/src/domains/eval/job.ts:101`); the worker gets it from
+  `secretRef: noname-env`, and `docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15 still lists that wiring as **pending**.
+  Unset means the tier-2 checks report `skip`/unverified rather than a pass (`packages/eval/src/checks/browser.ts`), so
+  the failure is visible — but until the wiring lands, "the warm pool exists" does **not** mean "the warm pool is used".
+  It is an owner/environment action (a Secret value), not something these manifests can supply.
+- **The ceiling is warm-ahead capacity, not concurrency** (§4.2): one busy browser today, six warm ones at a full
+  backlog, and the difference is paid for by the expectation that the consumer grows.
 - **`0 → 1` activation is not exercised** — and cannot be in this design: the floor is 1, so KEDA's activation path is
   never used. That is a property of the decision, not a gap.
 - **Queue-depth scaling under real load is unverified.** The falsification on a KEDA-enabled cluster: with an empty
@@ -209,15 +238,18 @@ comments) · `deploy/README.md` (operator procedure, scaling table, checks) · `
 | Break | Rule |
 |---|---|
 | Production render keeps `HPA/browser` beside the `ScaledObject` | `autoscaler-double-owner` |
+| The overlay's `$patch: delete` names the wrong apiVersion (so it deletes nothing) | `autoscaler-double-owner` |
 | Pool allowed to scale to zero (`minReplicaCount: 0`), or an `idleReplicaCount` | `scaledobject-warm-floor` |
 | No idle scale-down window (flaps on every quiet poll) | `scaledobject-idle-behaviour` |
 | Watches the wrong list, or the eval queue is renamed in code | `scaledobject-trigger` |
+| The queue source exists but its `EVAL` literal cannot be read (the check would compare a guess) | `scaledobject-queue-source` |
 | Points at `dragonfly-cache` instead of the queue | `scaledobject-trigger` |
 | Literal Redis password in the trigger | `scaledobject-credentials` |
 | Target Deployment missing, or no requests/limits on it | `scaledobject-target`, `scaledobject-resources` |
 | Target declares `spec.replicas` | `scaledobject-replicas-owned` |
 | No PDB selecting the pool | `scaledobject-pdb` |
 | Operator cannot reach the queue | `scaler-network` |
-| Operator given any other path (API first) | `scaler-network-forbidden` |
+| Operator given any other path (API first), in `matchLabels` **or** `matchExpressions` form | `scaler-network-forbidden` |
 | Queue door outlives the scaler | `scaler-network-orphan` |
 | No scaler at all in the tree | `missing-scaledobject` |
+| The overlay lists the ScaledObject under another spelling (`./warm-pool.yaml`) | accepted — coverage compares resolved paths |
