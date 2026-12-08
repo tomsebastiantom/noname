@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  WORKFLOW_RESERVED_FACT_KEYS,
+  WORKFLOW_TOKEN_ERROR_CODES,
+  WORKFLOW_TOKEN_SCOPES,
+  workflowBacklogDtoSchema,
   workflowCapabilitiesDtoSchema,
   workflowDefinitionDtoSchema,
   workflowDefinitionsDtoSchema,
+  workflowDeliverEventBodySchema,
   workflowPath,
   workflowRouteTable,
+  workflowRunEventsDtoSchema,
+  workflowRunEventsQuerySchema,
   workflowRunsDtoSchema,
   workflowRunViewDtoSchema,
+  workflowTokenDtoSchema,
+  workflowTokenMintBodySchema,
+  workflowTokensDtoSchema,
   workflowValidationDtoSchema,
 } from "./workflows";
 
@@ -191,5 +201,205 @@ describe("workflow wire contract", () => {
       "/api/workflows/definitions/def-1/publish",
     );
     expect(workflowPath(workflowRouteTable.definitions)).toBe("/api/workflows/definitions");
+  });
+});
+
+/**
+ * A3: the external API's additions to the wire contract.
+ *
+ * The projections are the point of the first group: `facts` is a free-form record, so nothing structural stops the
+ * runner's reserved keys from travelling in it. The contract refuses them, which turns a projection bug into a
+ * CONTRACT_VIOLATION at the boundary instead of a quiet leak on the wire.
+ */
+describe("workflow API contract (A3)", () => {
+  const run = {
+    id: "run-1",
+    orgId: "org-1",
+    definitionId: "def-1",
+    name: "order-thanks",
+    version: 1,
+    driver: "durable" as const,
+    status: "waiting" as const,
+    currentStep: "wait",
+    facts: { ask: { skipped: false } },
+    input: {},
+    nextStepAt: null,
+    awaitedEvent: null,
+    attempt: 1,
+    stepCount: 1,
+    parentRunId: null,
+    parentStepId: null,
+    startedAt: "2026-12-05T10:00:00.000Z",
+    finishedAt: null,
+    error: null,
+  };
+
+  it("publishes a run's own facts and its lineage", () => {
+    const parsed = workflowRunViewDtoSchema.parse({ run, events: [] });
+    expect(parsed.run.facts.ask).toEqual({ skipped: false });
+    expect(parsed.run.parentRunId).toBeNull();
+  });
+
+  it("refuses every reserved fact key the runner keeps", () => {
+    for (const key of WORKFLOW_RESERVED_FACT_KEYS) {
+      const verdict = workflowRunViewDtoSchema.safeParse({
+        run: { ...run, facts: { [key]: { anything: true } } },
+        events: [],
+      });
+      expect(verdict.success, `${key} must not be publishable`).toBe(false);
+    }
+  });
+
+  it("parses a timeline page with its hasMore flag, and refuses one without it", () => {
+    const page = {
+      runId: "run-1",
+      events: [
+        {
+          id: "evt-1",
+          runId: "run-1",
+          seq: 1,
+          stepId: "wait",
+          type: "parked",
+          payload: {},
+          createdAt: "2026-12-05T10:00:01.000Z",
+        },
+      ],
+    };
+    expect(workflowRunEventsDtoSchema.safeParse(page).success).toBe(false);
+    const parsed = workflowRunEventsDtoSchema.parse({ ...page, hasMore: true });
+    expect(parsed.runId).toBe("run-1");
+    expect(parsed.events[0]?.seq).toBe(1);
+    // A truncated page must say so; that is the whole point of the flag.
+    expect(parsed.hasMore).toBe(true);
+  });
+
+  it("bounds and defaults the timeline page query", () => {
+    expect(workflowRunEventsQuerySchema.parse({})).toEqual({ limit: 200 });
+    expect(workflowRunEventsQuerySchema.parse({ afterSeq: "3", limit: "10" })).toEqual({
+      afterSeq: 3,
+      limit: 10,
+    });
+    expect(workflowRunEventsQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(workflowRunEventsQuerySchema.safeParse({ limit: "501" }).success).toBe(false);
+  });
+
+  it("publishes A4's parkedOnChild in the backlog (a field the contract used to strip)", () => {
+    const parsed = workflowBacklogDtoSchema.parse({
+      waiting: 2,
+      due: 1,
+      oldestWaitingAt: null,
+      parkedOnChild: 1,
+    });
+    expect(parsed.parkedOnChild).toBe(1);
+    expect(
+      workflowBacklogDtoSchema.safeParse({ waiting: 0, due: 0, oldestWaitingAt: null }).success,
+    ).toBe(false);
+  });
+
+  it("scopes the reserved-fact refusal to facts, not to an event's payload", () => {
+    // An event payload is the caller's data. A key that *looks* reserved is still payload and must survive: the
+    // refusal exists for the runner's bookkeeping in `facts`, and widening it to payloads would reject legitimate
+    // tenant data.
+    const parsed = workflowRunEventsDtoSchema.parse({
+      runId: "run-1",
+      hasMore: false,
+      events: [
+        {
+          id: "evt-1",
+          runId: "run-1",
+          seq: 1,
+          stepId: "paid",
+          type: "event_received",
+          payload: { [WORKFLOW_RESERVED_FACT_KEYS[0]]: { anything: true } },
+          createdAt: "2026-12-05T10:00:01.000Z",
+        },
+      ],
+    });
+    expect(parsed.events[0]?.payload).toHaveProperty(WORKFLOW_RESERVED_FACT_KEYS[0]);
+  });
+
+  it("parses the event delivery body and refuses an invalid event name", () => {
+    expect(workflowDeliverEventBodySchema.parse({ event: "payment.succeeded" }).event).toBe(
+      "payment.succeeded",
+    );
+    expect(workflowDeliverEventBodySchema.safeParse({ event: "Payment Succeeded" }).success).toBe(
+      false,
+    );
+  });
+
+  it("parses the mint request, its defaults-by-omission, and refuses an empty workflow", () => {
+    const parsed = workflowTokenMintBodySchema.parse({ workflow: "order-thanks" });
+    expect(parsed.workflow).toBe("order-thanks");
+    // Omitted scopes means the server's default set; the body does not carry a second default list.
+    expect(parsed.scopes).toBeUndefined();
+    expect(workflowTokenMintBodySchema.safeParse({ workflow: "" }).success).toBe(false);
+    expect(
+      workflowTokenMintBodySchema.safeParse({ workflow: "order-thanks", scopes: ["publish"] })
+        .success,
+    ).toBe(false);
+  });
+
+  it("parses the minted credential once and the list without it", () => {
+    const minted = workflowTokenDtoSchema.parse({
+      id: "tok-1",
+      orgId: "org-1",
+      workflow: "order-thanks",
+      scopes: [...WORKFLOW_TOKEN_SCOPES],
+      token: "nnwf_abc.def",
+      createdAt: "2026-12-05T10:00:00.000Z",
+      expiresAt: "2026-12-12T10:00:00.000Z",
+    });
+    expect(minted.token).toBe("nnwf_abc.def");
+
+    const list = workflowTokensDtoSchema.parse({
+      tokens: [
+        {
+          id: "tok-1",
+          orgId: "org-1",
+          workflow: "order-thanks",
+          scopes: ["start"],
+          createdBy: "admin-1",
+          createdAt: "2026-12-05T10:00:00.000Z",
+          expiresAt: "2026-12-12T10:00:00.000Z",
+          revokedAt: null,
+        },
+      ],
+    });
+    // The summary has no `token` field at all: a list read cannot hand out a working credential.
+    expect(list.tokens[0]).not.toHaveProperty("token");
+  });
+
+  it("declares every refusal a token caller may have to branch on", () => {
+    expect(WORKFLOW_TOKEN_ERROR_CODES).toContain("WORKFLOW_TOKEN_REVOKED");
+    expect(WORKFLOW_TOKEN_ERROR_CODES).toContain("WORKFLOW_TENANT_MISMATCH");
+    expect(WORKFLOW_TOKEN_ERROR_CODES).toContain("WORKFLOW_WORKFLOW_MISMATCH");
+    expect(new Set(WORKFLOW_TOKEN_ERROR_CODES).size).toBe(WORKFLOW_TOKEN_ERROR_CODES.length);
+  });
+
+  it("describes requests in the same table as responses, and says which credential each route takes", () => {
+    // The SDK is generated from these two facts, so a route with no body descriptor is a call the client cannot
+    // type and a route with no auth descriptor is one whose credential is a guess.
+    expect(workflowRouteTable.startRun.body).toBeDefined();
+    expect(workflowRouteTable.runs.query).toBeDefined();
+    expect(workflowRouteTable.runEvents.query).toBeDefined();
+    for (const [operation, route] of Object.entries(workflowRouteTable)) {
+      expect(["session", "either"], `${operation} auth`).toContain(route.auth);
+      expect(route.path.startsWith("/api/workflows/"), `${operation} path`).toBe(true);
+    }
+    // The token management surface is session-only: a credential that can mint credentials is not scoped.
+    expect(workflowRouteTable.mintToken.auth).toBe("session");
+    expect(workflowRouteTable.startRun.auth).toBe("either");
+    // Every token-accepting route declares the verb it needs, and no session route declares one: the map is data,
+    // so a new `either` route cannot be added without a verb and the SDK/matrix test can read it.
+    for (const [operation, route] of Object.entries(workflowRouteTable)) {
+      // Structural read: the table is a union, and a session entry has no `tokenScope` key at all (which is what
+      // this asserts).
+      const tokenScope = (route as { tokenScope?: string }).tokenScope;
+      if (route.auth === "either") {
+        expect(tokenScope, `${operation} needs a tokenScope`).toBeDefined();
+      } else {
+        expect(tokenScope, `${operation} must not declare a tokenScope`).toBeUndefined();
+      }
+    }
   });
 });

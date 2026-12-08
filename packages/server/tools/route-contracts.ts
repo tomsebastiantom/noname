@@ -216,6 +216,10 @@ export const CONTRACTED_DOMAINS = [
   // responder, so they are outside this census by construction; the payment-settlement subscriber is registered in
   // the domain, not as an HTTP route.
   "packages/server/src/domains/forms/http",
+  // Workflows (L24/A3, 2026-12-08): every JSON responder validates against its `workflowRouteTable` descriptor —
+  // the same table the typed SDK is generated from — and every route is a projection of the row rather than the row
+  // itself. A route added here without a descriptor now fails this list before it fails a client.
+  "packages/server/src/domains/workflows/http",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

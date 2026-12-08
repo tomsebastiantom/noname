@@ -36,6 +36,13 @@ export type WorkflowOperation<T> =
 export interface WorkflowRunView {
   run: WorkflowRunRow;
   events: WorkflowRunEventRow[];
+  /**
+   * Whether the run's timeline continues past `events`.
+   *
+   * Only the timeline route pages (`GET /runs/:id/events`, `afterSeq`/`limit`); the run read answers the page the
+   * caller asked for, so a run view over a long history says whether it is complete rather than implying it is.
+   */
+  hasMoreEvents: boolean;
 }
 
 export interface StartRunInput {
@@ -71,16 +78,30 @@ export interface WorkflowService {
      */
     actorPermissions: readonly PermissionName[],
   ): Promise<WorkflowOperation<WorkflowRunView>>;
-  getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
+  /**
+   * One run and a page of its timeline. `afterSeq`/`limit` page the events (the timeline route's poll); the run
+   * itself is always the same read. `hasMoreEvents` says whether the timeline continues past the page.
+   */
+  getRun(
+    orgId: string,
+    runId: string,
+    options?: { afterSeq?: number; limit?: number },
+  ): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
   resumeDue(limit?: number, concurrency?: number): Promise<{ resumed: number; failed: number }>;
-  /** Resolve every waiting run parked on this event (event intake; bounded per call). */
+  /**
+   * Resolve every waiting run parked on this event (event intake; bounded per call).
+   *
+   * `workflow` narrows the delivery to one definition name — the scoped-token path (A3). A session's delivery leaves
+   * it null and stays tenant-wide, which is the pre-existing behaviour.
+   */
   deliverEvent(
     orgId: string,
     event: string,
     payload: unknown,
     correlationKey?: string | null,
     limit?: number,
+    workflow?: string | null,
   ): Promise<{ delivered: number; failed: number }>;
   /** Delete terminal runs (and their timeline) older than `olderThanDays`. Bounded per call. */
   purgeHistory(
@@ -198,12 +219,25 @@ export function decideChildRun(
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
 
-  async function runView(orgId: string, run: WorkflowRunRow): Promise<WorkflowRunView> {
+  async function runView(
+    orgId: string,
+    run: WorkflowRunRow,
+    options: { afterSeq?: number; limit?: number } = {},
+  ): Promise<WorkflowRunView> {
+    // One row past the page is what makes `hasMore` a fact rather than a guess (the run-list trick).
+    const limit = options.limit;
+    const rows = await deps.store.listEvents(
+      orgId,
+      run.id,
+      limit === undefined ? options : { ...options, limit: limit + 1 },
+    );
+    const events = limit === undefined ? rows : rows.slice(0, limit);
     return {
       // The cursor and any future runner bookkeeping is not part of what the run *recorded*; `GET /runs/:id` shows facts,
       // not the engine's state. The timeline already explains a park (`parked.foreach`, `parked.subWorkflow`).
       run: { ...run, facts: publicRunFacts(run.facts) },
-      events: await deps.store.listEvents(orgId, run.id),
+      events,
+      hasMoreEvents: limit !== undefined && rows.length > limit,
     };
   }
 
@@ -506,10 +540,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { ok: true, value: await advanceAndView(orgId, run) };
     },
 
-    getRun(orgId, runId) {
+    getRun(orgId, runId, options = {}) {
       return (async () => {
         const run = await deps.store.getRun(orgId, runId);
-        return run ? runView(orgId, run) : null;
+        return run ? runView(orgId, run, options) : null;
       })();
     },
 
@@ -643,10 +677,16 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { resumed, failed };
     },
 
-    async deliverEvent(orgId, event, payload, correlationKey = null, limit = 50) {
+    async deliverEvent(orgId, event, payload, correlationKey = null, limit = 50, workflow = null) {
       // A keyed wait is never resolved by an unkeyed event, and vice versa: that is the difference
-      // between "this customer paid" and "someone paid".
-      const waiting = await deps.store.listWaitingForEvent(orgId, event, correlationKey, limit);
+      // between "this customer paid" and "someone paid". `workflow` is the scoped credential's narrowing (A3).
+      const waiting = await deps.store.listWaitingForEvent(
+        orgId,
+        event,
+        correlationKey,
+        limit,
+        workflow,
+      );
       let delivered = 0;
       let failed = 0;
       for (const candidate of waiting) {

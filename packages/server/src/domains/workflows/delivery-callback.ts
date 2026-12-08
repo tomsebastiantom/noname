@@ -61,6 +61,8 @@ export function startWorkflowDeliveryCallback(deps: WorkflowDeliveryCallbackDeps
       // The delivery id is the correlation key: a run awaiting *this* delivery is resolved, and an unkeyed wait is not
       // resolved by another customer's callback (the same rule as every other awaited event, RFC-004 D14).
       correlationKey: payload.deliveryId,
+      // A provider callback carries no workflow scope: it is the platform's own event, delivered tenant-wide.
+      workflow: null,
     });
   });
 }

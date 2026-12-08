@@ -9,6 +9,14 @@ export interface WorkflowAdvanceJob extends Record<string, unknown> {
   event: string;
   payload: unknown;
   correlationKey: string | null;
+  /**
+   * The single workflow this delivery may advance, or null for a tenant-wide delivery.
+   *
+   * A **scoped token** delivery sets it (A3): the credential is for one workflow, so the wait list the worker reads
+   * must be narrowed by it. It is carried in the job rather than re-derived in the worker because the worker has no
+   * request and therefore no credential; the route is the last place the scope is known.
+   */
+  workflow: string | null;
 }
 
 /** The job payload: the event plus the trace carrier, so the worker's span continues the caller's trace (SRV-C-09). */
@@ -37,9 +45,15 @@ export function getWorkflowAdvanceQueue() {
   });
 }
 
-/** Job id derived from the event identity, so a caller that retries the POST does not deliver the same event twice. */
+/**
+ * Job id derived from the event identity, so a caller that retries the POST does not deliver the same event twice.
+ *
+ * The **workflow scope is part of the identity**: two deliveries of the same event in the same tenant — one
+ * tenant-wide from a session, one scoped to a workflow by a token — are different jobs, and BullMQ's `jobId`
+ * deduplication would otherwise drop the second as a duplicate of the first (a delivery silently lost).
+ */
 export function workflowAdvanceJobId(job: WorkflowAdvanceJob): string {
-  return `wf_advance_${job.orgId}_${job.event}_${job.correlationKey ?? "_unkeyed"}_${hashPayload(job.payload)}`.replaceAll(
+  return `wf_advance_${job.orgId}_${job.workflow ?? "_all"}_${job.event}_${job.correlationKey ?? "_unkeyed"}_${hashPayload(job.payload)}`.replaceAll(
     ":",
     "_",
   );

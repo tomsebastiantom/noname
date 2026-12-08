@@ -14,6 +14,7 @@
     "format": "biome format --write",
     "check": "biome check",
     "check:contracts": "tsx scripts/check-contracts.mts",
+    "generate:workflow-sdk": "tsx scripts/generate-workflow-sdk.mts",
     "check:deploy": "node scripts/check-deploy.mjs",
     "test:deploy": "node --test scripts/check-deploy.test.mjs",
     "check:surface": "node scripts/check-import-surface.mjs",

@@ -292,14 +292,15 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return { runs: removable.length, events: removedEvents };
     },
 
-    async listWaitingForEvent(orgId, event, correlationKey, limit) {
+    async listWaitingForEvent(orgId, event, correlationKey, limit, workflow = null) {
       return runs
         .filter(
           (entry) =>
             entry.orgId === orgId &&
             entry.status === "waiting" &&
             entry.awaitedEvent?.event === event &&
-            (entry.awaitedEvent?.correlationKey ?? null) === correlationKey,
+            (entry.awaitedEvent?.correlationKey ?? null) === correlationKey &&
+            (workflow === null || entry.name === workflow),
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);
@@ -364,10 +365,14 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       });
     },
 
-    async listEvents(orgId, runId) {
+    async listEvents(orgId, runId, options = {}) {
       const exists = runs.some((entry) => entry.orgId === orgId && entry.id === runId);
       if (!exists) return [];
-      return events.filter((entry) => entry.runId === runId).sort((a, b) => a.seq - b.seq);
+      const afterSeq = options.afterSeq ?? 0;
+      const matching = events
+        .filter((entry) => entry.runId === runId && entry.seq > afterSeq)
+        .sort((a, b) => a.seq - b.seq);
+      return options.limit === undefined ? matching : matching.slice(0, options.limit);
     },
   };
 }

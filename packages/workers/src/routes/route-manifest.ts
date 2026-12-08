@@ -338,6 +338,83 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     forwardSessionId: false,
   },
 
+  // --- workflow API (A3): the external surface. Anonymous-capable, the caller's credential forwarded so the
+  //     origin is the only authority — a session JWT it verifies itself, or a scoped workflow token it verifies
+  //     against its own key and revocation row. The edge must **not** parse the credential (an `nnwf_` value is not
+  //     a JWT) and must **not** strip it: `public: true, optionalAuth: false` is that combination, the same shape the
+  //     MCP endpoint uses for the same reason. Only the seven operations whose `auth` is `either` are listed; the
+  //     authoring and token-management routes stay behind the JWT gate (their callers are the admin panel).
+  {
+    method: GET,
+    pattern: /^\/api\/workflows\/runs$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/workflows\/runs$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/workflows\/runs\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/workflows\/runs\/[^/]+\/events$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/workflows\/runs\/[^/]+\/resume$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/workflows\/runs\/[^/]+\/cancel$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/workflows\/events$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
   // --- render attribution (authenticated; forwards the session id) --------------------------------
   {
     method: POST,

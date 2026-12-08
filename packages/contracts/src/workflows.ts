@@ -49,6 +49,38 @@ const jsonObjectSchema = z.record(z.string(), z.unknown());
 const isoDateSchema = z.string();
 
 /* -------------------------------------------------------------------------------------------------
+ * Projections — what a client may read, enforced rather than intended
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Facts the **runner** keeps in `facts` and no client may ever see.
+ *
+ * A211: `__foreachCursor` is a loop's resume position and `__subWorkflow` is a parent's link to the child run
+ * it is parked on. Both are engine bookkeeping written into the same jsonb column a step's own output uses,
+ * so "the run's facts" is not automatically "the facts a caller may read". The server strips them
+ * (`publicRunFacts`) and this list makes the *contract* refuse a leaked one: a projection bug becomes a
+ * CONTRACT_VIOLATION at the boundary instead of a quiet leak on the wire.
+ *
+ * The reserved names are declared in the server's runner (`FOREACH_CURSOR_FACT`, `SUBFLOW_LINK_FACT`), which
+ * this package cannot import; `domains/workflows/http/projection.test.ts` pins the two lists together so this
+ * is a mirror with a test, not a second source of truth.
+ */
+export const WORKFLOW_RESERVED_FACT_KEYS = ["__foreachCursor", "__subWorkflow"] as const;
+
+/** The facts a run read published: free-form, minus the engine's reserved keys. */
+export const workflowPublicFactsSchema = jsonObjectSchema.superRefine((facts, ctx) => {
+  for (const key of WORKFLOW_RESERVED_FACT_KEYS) {
+    if (key in facts) {
+      ctx.addIssue({
+        code: "custom",
+        path: [key],
+        message: `"${key}" is runner bookkeeping, not a fact a client may read`,
+      });
+    }
+  }
+});
+
+/* -------------------------------------------------------------------------------------------------
  * Definitions
  * ---------------------------------------------------------------------------------------------- */
 
@@ -101,7 +133,7 @@ export const workflowRunDtoSchema = z.object({
   driver: workflowDriverSchema,
   status: workflowRunStatusSchema,
   currentStep: z.string().nullable(),
-  facts: jsonObjectSchema,
+  facts: workflowPublicFactsSchema,
   input: jsonObjectSchema,
   nextStepAt: isoDateSchema.nullable(),
   awaitedEvent: workflowAwaitedEventDtoSchema.nullable(),
@@ -188,14 +220,184 @@ export const workflowRunsDtoSchema = z.object({
 
 export type WorkflowRunsDto = z.infer<typeof workflowRunsDtoSchema>;
 
-/** Waiting-run backlog (already mounted): the numbers an operator alarms on before adding workers. */
+/**
+ * Waiting-run backlog (already mounted): the numbers an operator alarms on before adding workers.
+ *
+ * `parkedOnChild` is L23's (A4) field and is required here because the route answers this schema now: a run parked
+ * on a sub-workflow has **no deadline**, so it never appears in `due`, and dropping the counter from the response
+ * would hide a stuck parent behind a healthy-looking queue (it is the one number that distinguishes "nothing is
+ * due" from "the executor is not moving children").
+ */
 export const workflowBacklogDtoSchema = z.object({
   waiting: z.number().int().nonnegative(),
   due: z.number().int().nonnegative(),
   oldestWaitingAt: isoDateSchema.nullable(),
+  /** Waiting runs parked on a child run (no deadline; the child's terminal state moves them). */
+  parkedOnChild: z.number().int().nonnegative(),
 });
 
 export type WorkflowBacklogDto = z.infer<typeof workflowBacklogDtoSchema>;
+
+/* -------------------------------------------------------------------------------------------------
+ * Run timeline on its own — the external caller's poll target
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * `GET /api/workflows/runs/:id/events` — the timeline without re-reading the run.
+ *
+ * An external caller that started a run polls this: `?afterSeq=` makes the timeline incremental, so a poll returns
+ * only what happened since the last one and the client keeps its own cursor. `hasMore` is what makes the poll
+ * honest: the server reads a **bounded page** (`?limit=`, default 200, max 500) ordered by `seq`, and a caller that
+ * sees `hasMore: true` asks again from the last `seq` it received instead of assuming it has the whole story.
+ * `runId` is echoed because a timeline read by id must say which run it describes.
+ */
+export const workflowRunEventsDtoSchema = z.object({
+  runId: z.string(),
+  events: z.array(workflowRunEventDtoSchema),
+  /** Whether more events exist after the last one in this page. */
+  hasMore: z.boolean(),
+});
+
+export type WorkflowRunEventsDto = z.infer<typeof workflowRunEventsDtoSchema>;
+
+/** Query string of the timeline read. Coerced so a client may pass a number and a URL may carry a string. */
+export const workflowRunEventsQuerySchema = z.object({
+  afterSeq: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+
+export type WorkflowRunEventsQuery = z.infer<typeof workflowRunEventsQuerySchema>;
+
+/** Query string of the run list (the panel's filters, as the server parses them). */
+export const workflowRunListQuerySchema = z.object({
+  name: z.string().min(1).max(64).optional(),
+  status: workflowRunStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type WorkflowRunListQuery = z.infer<typeof workflowRunListQuerySchema>;
+
+/* -------------------------------------------------------------------------------------------------
+ * Scoped workflow tokens — a credential for one tenant + one workflow, no human session
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * What a token may do. Three verbs, because those are the three things the external API offers that act on a
+ * workflow: start a run, deliver an event into its waits, read its runs. Publishing a definition is *not* a
+ * token scope — a credential that can rewrite the definition it is allowed to run is not scoped.
+ */
+export const WORKFLOW_TOKEN_SCOPES = ["start", "deliver", "read"] as const;
+
+export const workflowTokenScopeSchema = z.enum(WORKFLOW_TOKEN_SCOPES);
+
+export type WorkflowTokenScope = z.infer<typeof workflowTokenScopeSchema>;
+
+/** Every scope, in the order a mint defaults to. */
+export const WORKFLOW_TOKEN_DEFAULT_SCOPES: readonly WorkflowTokenScope[] = WORKFLOW_TOKEN_SCOPES;
+
+/**
+ * The refusal codes the token surface adds to the envelope's `code`.
+ *
+ * Explicit rather than message-matched (CON-04): a caller's retry or alerting logic branches on these, and a
+ * `FORBIDDEN` that could mean four different things is not a contract. The rest of the API's codes stay
+ * status-derived (`BAD_REQUEST`, `NOT_FOUND`, `CONTRACT_VIOLATION`, …) — this list is only what a token adds.
+ */
+export const WORKFLOW_TOKEN_ERROR_CODES = [
+  /** Not a workflow token, or its signature does not verify. */
+  "WORKFLOW_TOKEN_INVALID",
+  /** The credential expired (envelope or row — whichever expired first). */
+  "WORKFLOW_TOKEN_EXPIRED",
+  /** The credential was revoked after it was minted. */
+  "WORKFLOW_TOKEN_REVOKED",
+  /** Valid credential, wrong verb: the token does not hold the scope this route needs. */
+  "WORKFLOW_SCOPE_DENIED",
+  /** Valid credential for another workflow: the run/definition it names is not the one it may act on. */
+  "WORKFLOW_WORKFLOW_MISMATCH",
+  /** Valid credential for another tenant, or the edge-asserted tenant disagrees with the token's. */
+  "WORKFLOW_TENANT_MISMATCH",
+  /** The deployment has no token store, so it cannot check revocation — fail closed, do not skip the check. */
+  "WORKFLOW_TOKEN_STORE_UNAVAILABLE",
+] as const;
+
+export type WorkflowTokenErrorCode = (typeof WORKFLOW_TOKEN_ERROR_CODES)[number];
+
+/**
+ * The mint request. `workflow` is the definition **name** (`order-thanks`), because that is what the start body
+ * carries and what a run records; a definition id would be a second identity for the same thing.
+ *
+ * `ttlMinutes` is bounded at both ends: a five-minute token cannot complete a start-then-poll cycle, and one
+ * longer than thirty days outlives the retention window of the runs it starts.
+ */
+export const workflowTokenMintBodySchema = z.strictObject({
+  workflow: z.string().min(1).max(64),
+  scopes: z.array(workflowTokenScopeSchema).min(1).max(WORKFLOW_TOKEN_SCOPES.length).optional(),
+  ttlMinutes: z.number().int().min(5).max(43_200).optional(),
+});
+
+export type WorkflowTokenMintBody = z.infer<typeof workflowTokenMintBodySchema>;
+
+/**
+ * The mint response: the credential **once**, and what it is.
+ *
+ * The token is returned by the mint and by nothing else — the list route serves summaries, so a leaked list
+ * read does not hand out working credentials.
+ */
+export const workflowTokenDtoSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  workflow: z.string(),
+  scopes: z.array(workflowTokenScopeSchema),
+  token: z.string(),
+  createdAt: isoDateSchema,
+  expiresAt: isoDateSchema,
+});
+
+export type WorkflowTokenDto = z.infer<typeof workflowTokenDtoSchema>;
+
+/** A token as the management surface lists it: never the credential itself. */
+export const workflowTokenSummaryDtoSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  workflow: z.string(),
+  scopes: z.array(workflowTokenScopeSchema),
+  createdBy: z.string(),
+  createdAt: isoDateSchema,
+  expiresAt: isoDateSchema,
+  revokedAt: isoDateSchema.nullable(),
+});
+
+export type WorkflowTokenSummaryDto = z.infer<typeof workflowTokenSummaryDtoSchema>;
+
+export const workflowTokensDtoSchema = z.object({
+  tokens: z.array(workflowTokenSummaryDtoSchema),
+});
+
+export type WorkflowTokensDto = z.infer<typeof workflowTokensDtoSchema>;
+
+/**
+ * The event-name grammar, mirrored here so a client (and the SDK's typed body) refuses an invalid name before a
+ * round trip. The **server is still the judge**: its `EVENT_NAME_PATTERN` in `domains/workflows/document.ts` is
+ * what the runner and the validator use, and `workflows/http/projection.test.ts` pins the two patterns to the
+ * same source string, so a client-side check cannot drift into a different grammar.
+ */
+export const WORKFLOW_EVENT_NAME_PATTERN = /^[a-z][a-z0-9_.-]{1,127}$/;
+
+/** The event intake body (external delivery and the existing server-to-server route share it). */
+export const workflowDeliverEventBodySchema = z.strictObject({
+  event: z.string().regex(WORKFLOW_EVENT_NAME_PATTERN),
+  correlationKey: z.string().min(1).max(256).optional(),
+  payload: z.unknown().optional(),
+});
+
+export type WorkflowDeliverEventBody = z.infer<typeof workflowDeliverEventBodySchema>;
+
+/** The delivery receipt: accepted, not delivered — the worker resolves and retries (SRV-EX-12). */
+export const workflowEventAcceptedDtoSchema = z.object({
+  accepted: z.literal(true),
+});
+
+export type WorkflowEventAcceptedDto = z.infer<typeof workflowEventAcceptedDtoSchema>;
 
 /* -------------------------------------------------------------------------------------------------
  * Capability manifest + validation
@@ -283,7 +485,7 @@ export const workflowValidationDtoSchema = z.object({
 export type WorkflowValidationDto = z.infer<typeof workflowValidationDtoSchema>;
 
 /** The exact body the builder sends to the publish gate. */
-export const workflowValidateBodySchema = z.object({
+export const workflowValidateBodySchema = z.strictObject({
   document: jsonObjectSchema,
   driver: workflowDriverSchema.optional(),
 });
@@ -291,13 +493,20 @@ export const workflowValidateBodySchema = z.object({
 export type WorkflowValidateBody = z.infer<typeof workflowValidateBodySchema>;
 
 /** The exact body of `POST /api/workflows/runs` (kept here so the panel cannot invent a fourth field). */
-export const workflowStartRunBodySchema = z.object({
+export const workflowStartRunBodySchema = z.strictObject({
   name: z.string().min(1).max(64),
   input: jsonObjectSchema.optional(),
   driver: workflowDriverSchema.optional(),
 });
 
 export type WorkflowStartRunBody = z.infer<typeof workflowStartRunBodySchema>;
+
+/** The exact body of `POST /api/workflows/definitions` (the draft's document, opaque here — see the file comment). */
+export const workflowCreateDefinitionBodySchema = z.strictObject({
+  document: jsonObjectSchema,
+});
+
+export type WorkflowCreateDefinitionBody = z.infer<typeof workflowCreateDefinitionBodySchema>;
 
 /* -------------------------------------------------------------------------------------------------
  * Routes
@@ -306,65 +515,139 @@ export type WorkflowStartRunBody = z.infer<typeof workflowStartRunBodySchema>;
 /**
  * The workflows API, as descriptors (CON-03).
  *
- * `runs` is the declared handoff (see `workflowRunSummaryDtoSchema`); it is in the table because the contract is
- * written before the route, and because the client's path literals must come from one place — but the server must
- * mount it before the run list works. Every other route exists at `13b0ca44`.
+ * One table, four consumers, and that is why it is singular:
+ *
+ * - the server parses every response through the entry's `response` schema (`parseWire`), so a route cannot answer a
+ *   shape the contract does not describe;
+ * - requests: `body` and `query` say what a route accepts, in the same place and in the same type;
+ * - the SDK (`@noname/contracts/workflows-sdk`) is **generated** from this table — method, path, path parameters,
+ *   body type and response type — so it cannot be a second hand-written copy;
+ * - the mount check (`domains/workflows/http/api-contract.test.ts`) requests every entry against the mounted routes,
+ *   so a table entry with no route (the "hand-derived map spelled a different base path, every call 404'd" bug) fails
+ *   a test instead of a client.
+ *
+ * A path parameter is spelled `:name` in `path`; the generator derives the parameter names from it, which is why
+ * there is no separate `params` field to keep in sync.
  */
 export const workflowRouteTable = {
   capabilities: {
     method: "GET",
+    auth: "session",
     path: "/api/workflows/capabilities",
     response: workflowCapabilitiesDtoSchema,
   },
   validate: {
     method: "POST",
+    auth: "session",
     path: "/api/workflows/validate",
+    body: workflowValidateBodySchema,
     response: workflowValidationDtoSchema,
   },
   definitions: {
     method: "GET",
+    auth: "session",
     path: "/api/workflows/definitions",
     response: workflowDefinitionsDtoSchema,
   },
   createDefinition: {
     method: "POST",
+    auth: "session",
     path: "/api/workflows/definitions",
+    body: workflowCreateDefinitionBodySchema,
     response: workflowDefinitionDtoSchema,
   },
   publishDefinition: {
     method: "POST",
+    auth: "session",
     path: "/api/workflows/definitions/:id/publish",
     response: workflowDefinitionDtoSchema,
   },
   runs: {
     method: "GET",
+    auth: "either",
+    tokenScope: "read",
     path: "/api/workflows/runs",
+    query: workflowRunListQuerySchema,
     response: workflowRunsDtoSchema,
   },
   startRun: {
     method: "POST",
+    auth: "either",
+    tokenScope: "start",
     path: "/api/workflows/runs",
+    body: workflowStartRunBodySchema,
     response: workflowRunViewDtoSchema,
   },
   run: {
     method: "GET",
+    auth: "either",
+    tokenScope: "read",
     path: "/api/workflows/runs/:id",
     response: workflowRunViewDtoSchema,
   },
+  /**
+   * The timeline alone. Added by A3 (the external API): a machine caller polls this between deliveries instead of
+   * re-reading the run row, and `?afterSeq=` makes the poll incremental.
+   */
+  runEvents: {
+    method: "GET",
+    auth: "either",
+    tokenScope: "read",
+    path: "/api/workflows/runs/:id/events",
+    query: workflowRunEventsQuerySchema,
+    response: workflowRunEventsDtoSchema,
+  },
   resumeRun: {
     method: "POST",
+    auth: "either",
+    tokenScope: "deliver",
     path: "/api/workflows/runs/:id/resume",
     response: workflowRunViewDtoSchema,
   },
   cancelRun: {
     method: "POST",
+    auth: "either",
+    tokenScope: "start",
     path: "/api/workflows/runs/:id/cancel",
     response: workflowRunViewDtoSchema,
   },
+  deliverEvent: {
+    method: "POST",
+    auth: "either",
+    tokenScope: "deliver",
+    path: "/api/workflows/events",
+    body: workflowDeliverEventBodySchema,
+    response: workflowEventAcceptedDtoSchema,
+  },
   backlog: {
     method: "GET",
+    auth: "session",
     path: "/api/workflows/backlog",
     response: workflowBacklogDtoSchema,
+  },
+  /**
+   * The token management surface. Minting and revoking are **human** actions — a credential that can mint
+   * credentials is not scoped to one workflow — so these two entries are the only ones a workflow token cannot call,
+   * and the SDK marks them `requiresHumanSession`.
+   */
+  mintToken: {
+    method: "POST",
+    auth: "session",
+    path: "/api/workflows/tokens",
+    body: workflowTokenMintBodySchema,
+    response: workflowTokenDtoSchema,
+  },
+  tokens: {
+    method: "GET",
+    auth: "session",
+    path: "/api/workflows/tokens",
+    response: workflowTokensDtoSchema,
+  },
+  revokeToken: {
+    method: "DELETE",
+    auth: "session",
+    path: "/api/workflows/tokens/:id",
+    response: workflowTokenSummaryDtoSchema,
   },
 } as const satisfies Record<
   string,
@@ -372,8 +655,26 @@ export const workflowRouteTable = {
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     path: string;
     response: z.ZodTypeAny;
+    /**
+     * Which credential may call the route: `session` is a signed-in human only, `either` also accepts a scoped
+     * workflow token. It lives here because the SDK is generated from this table and must tell a caller which
+     * operations need a session — and because a test can then assert the routes behave as the table says.
+     */
+    auth: "session" | "either";
+    /**
+     * The verb a workflow token must hold to call the route — present exactly when `auth` is `either`, which a test
+     * enforces (a new token-accepting route cannot skip its guard, and the SDK can tell a caller what a token needs).
+     */
+    tokenScope?: WorkflowTokenScope;
+    /** Request body, when the route takes one. Optional by kind, so a body-less route says so by omission. */
+    body?: z.ZodTypeAny;
+    /** Query string, when the route takes filters. */
+    query?: z.ZodTypeAny;
   }
 >;
+
+/** The operation keys of the table, as a type. */
+export type WorkflowRouteOperation = keyof typeof workflowRouteTable;
 
 /**
  * Fill a workflow path's parameters, encoding each.
