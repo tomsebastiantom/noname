@@ -36,8 +36,12 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 950 -> 961 on 2026-12-05: B4's AI authoring mount plus its checkout-availability capability probe. Folded
  * into the same extraction debt (D-012); target remains <=861.
  * Raised 961 -> 965 on 2026-12-05: the bulk-submission audit sink (B3 residual). Same extraction debt.
+ *
+ * Raised 965 -> 980 on 2026-12-08: A3's scoped workflow token composition (the token service over the documents row
+ * store, plus the evidence audit sink for mint/revoke). Real wiring, not a route: the token routes were 503 without it.
+ * The extraction owed is `composition/workflows.ts`; that commit returns this to <=965 (D-012).
  */
-const MAX_LINES = 965;
+const MAX_LINES = 980;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter

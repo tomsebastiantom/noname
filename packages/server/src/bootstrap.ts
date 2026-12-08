@@ -86,8 +86,11 @@ import { createSiteDomainService, type SiteDomainService } from "./domains/tenan
 import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import {
+  createDocumentWorkflowTokenStore,
+  createEvidenceWorkflowTokenAudit,
   createWorkflowPostgresStore,
   createWorkflowsDomain,
+  createWorkflowTokenService,
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
@@ -237,6 +240,16 @@ export async function createApp(): Promise<Hono> {
     );
   }
   const storage = createPostgresDocumentStorage(db);
+  // A3: the scoped workflow token. The documents row (no migration) is the revocation authority; the HMAC envelope
+  // only makes the id unforgeable, and every verify is followed by a row read (fail-closed when the store is absent).
+  const workflowTokens = createWorkflowTokenService({
+    store: createDocumentWorkflowTokenStore(storage),
+  });
+  const workflowTokenAudit = createEvidenceWorkflowTokenAudit((input) => {
+    // Mint/revoke are identity-adjacent acts; the evidence chain owns the attribution, like capability writes.
+    if (!evidenceAudit) return Promise.resolve(undefined);
+    return evidenceAudit.audit(input);
+  });
 
   // Wired after the auth domain is built (it depends on documents); a publish that arrives before then
   // used to be dropped silently. The late-bound handler throws instead.
@@ -856,6 +869,8 @@ export async function createApp(): Promise<Hono> {
     // C2: a gate-skipped send withdraws the file it carried; the callback subscriber resolves `await` on a delivery.
     exportExpiry: reportsExportExpiry,
     subscribe: eventBus.subscribe,
+    tokens: workflowTokens,
+    tokenAudit: workflowTokenAudit,
   });
   app.route("/api/workflows", workflows.routes);
 
