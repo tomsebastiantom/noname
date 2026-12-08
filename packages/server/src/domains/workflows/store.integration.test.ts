@@ -77,13 +77,15 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
   }
 
   it("returns a parent whose linked child is terminal", async () => {
-    const child = await waitingRun({ name: "child", currentStep: "done" });
-    await store.saveRun({ ...child, status: "done", currentStep: null, finishedAt: T0 });
-    const parent = await waitingRun({
-      name: "parent",
-      currentStep: "call",
-      facts: parkedParent(child),
+    const parent = await waitingRun({ name: "parent", currentStep: "call" });
+    const child = await waitingRun({
+      name: "child",
+      currentStep: "done",
+      parentRunId: parent.id,
+      parentStepId: "call",
     });
+    await store.saveRun({ ...child, status: "done", currentStep: null, finishedAt: T0 });
+    await store.saveRun({ ...parent, facts: parkedParent(child) });
 
     const found = await store.listParkedParentsOfTerminalChildren(100);
     expect(found.map((run) => run.id)).toContain(parent.id);
@@ -103,16 +105,15 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
   });
 
   it("does not return a parent whose child is still active", async () => {
+    const parent = await waitingRun({ name: "parent-live-child", currentStep: "call" });
     const child = await waitingRun({
       name: "child-live",
       currentStep: "paid",
       nextStepAt: new Date(T0.getTime() + 3_600_000),
+      parentRunId: parent.id,
+      parentStepId: "call",
     });
-    const parent = await waitingRun({
-      name: "parent-live-child",
-      currentStep: "call",
-      facts: parkedParent(child),
-    });
+    await store.saveRun({ ...parent, facts: parkedParent(child) });
 
     const found = await store.listParkedParentsOfTerminalChildren(100);
     expect(found.map((run) => run.id)).not.toContain(parent.id);
