@@ -87,6 +87,7 @@ import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/ad
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import {
   createDocumentWorkflowTokenStore,
+  createEvidenceWorkflowDefinitionAudit,
   createEvidenceWorkflowTokenAudit,
   createWorkflowPostgresStore,
   createWorkflowsDomain,
@@ -247,6 +248,11 @@ export async function createApp(): Promise<Hono> {
   });
   const workflowTokenAudit = createEvidenceWorkflowTokenAudit((input) => {
     // Mint/revoke are identity-adjacent acts; the evidence chain owns the attribution, like capability writes.
+    if (!evidenceAudit) return Promise.resolve(undefined);
+    return evidenceAudit.audit(input);
+  });
+  // A5a: publish and retire are lifecycle acts on a version. Same evidence-chain seam, its own subject.
+  const workflowDefinitionAudit = createEvidenceWorkflowDefinitionAudit((input) => {
     if (!evidenceAudit) return Promise.resolve(undefined);
     return evidenceAudit.audit(input);
   });
@@ -871,6 +877,7 @@ export async function createApp(): Promise<Hono> {
     subscribe: eventBus.subscribe,
     tokens: workflowTokens,
     tokenAudit: workflowTokenAudit,
+    definitionAudit: workflowDefinitionAudit,
   });
   app.route("/api/workflows", workflows.routes);
 
