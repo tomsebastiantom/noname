@@ -1,6 +1,6 @@
 # Coordinator — progress
 
-**State:** wave-8 (L23/A4 merged; verify 0, regression 6/6) — next build A3
+**State:** wave-8 (L23/A4 merged; L24/A3 building; verify 0, regression 6/6)
 **Branch / SHA:** `main` @ `1088abb9`; tags through `l19-merged`
 **Coordinator:** generation 1, round 47
 **Updated:** 2026-12-08T00:35:00-05:00
@@ -47,6 +47,7 @@
 
 ## In flight
 
+- **L24 `workflow-api-sdk` (A3)** — building on `1922b3bc`: a stable external workflow API (start/read events/deliver/resume/cancel, contract-parsed), a typed SDK generated from the manifest (one source), and a scoped tenant+workflow token with revocation and cross-tenant refusal; engine internals stay hidden.
 - **L23 returned** (`229b1edc`, 164 workflow tests): a parking callee parks the parent (`waiting`,
 `next_step_at: null`, link in `facts.__subWorkflow`) and the child terminal state drives the parent exactly once
   (CAS claim; push/double-push/sweep/recovery single winner), done/failed/cancelled mapping, cancel cascade both
