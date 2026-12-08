@@ -69,6 +69,7 @@ product-capable slice, not a micro-patch: build the slice, then verify it (contr
 | **6** | **L16** `forms-ai` | B | B4 | `domains/ai-generation/**`, forms paths, contracts `forms` file | AI target + forms; no client registry | 3–5 d |
 | **6** | **L17** `collab-dedupe` | D | D6 | `client/src/editor/collab/**`, `server/domains/collab/**`, `packages/auth` (token helper) | deletes a duplicate; the two paths are otherwise frozen | 2–4 d |
 | **6** | **L18** `signup` | G | G3 | `tenant-registry/**`, `client/src/signup/**` (new), contracts `tenant` file, migration **0066–0069** | last wave; depends on L9 | 1–2 wk |
+| **9** | **L25** `workflow-governance` | A | A5a | `domains/workflows/**`, contracts `workflows` + sdk | no bootstrap/client/deploy/migration; A5b stays L10 | ~1 wk |
 | **queue** | — | — | E6, E7, F3, F4, G4, A6, H1–H4 | — | start on trigger or owner action | — |
 
 **Order rationale.**
@@ -79,7 +80,8 @@ product-capable slice, not a micro-patch: build the slice, then verify it (contr
 - **E1 early** because release-gate change detection is small, independent, and every later release round reads it.
 - **A1 before A2** is the build sequence's own rule: the client must render flows that already run.
 - **L10 last of the automation chain** — deleting `machines` is the one irreversible step; it needs A1 (consumer),
-  A2 (operator) and A3 (SDK) evidence, plus a load harness.
+  A2 (operator) and A3 (SDK) evidence, plus a load harness. **A5 was split 2026-12-08:** A5a governance is L25
+  (merged, no migration); L10 keeps A5b (translator, commerce inline driver, machines deletion) and the 0063–0065 range.
 - **Never two client lanes, never two migration lanes, never two catalogue lanes in a wave.**
 
 ---

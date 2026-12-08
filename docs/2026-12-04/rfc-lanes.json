@@ -3,15 +3,29 @@
   "generatedAt": "2026-12-04",
   "base": "e1dc1d11",
   "headObservedAtWrite": "74443891",
-  "note": "A concurrent writer was active on main and on packages/client/src/components/rich-text during planning. Re-read HEAD and git status before dispatch; those paths are not lane-owned.",
+  "note": "A concurrent writer was active on main and on packages/client/src/components/rich-text during planning. Re-read HEAD and git status before dispatch; those paths are not lane-owned. L25 (A5a governance) registered 2026-12-08; L10 remains A5b (translator + machines deletion).",
   "source": "docs/2026-12-04/RFC-BACKLOG-VERIFIED.md",
   "plan": "docs/2026-12-04/LANE-PLAN.md",
   "operatingContract": "docs/AGENT-OPERATING-CONTRACT.md",
   "continuity": "docs/2026-12-04/COORDINATOR-CONTINUITY.md",
   "progressDir": "docs/progress/",
   "rules": {
-    "integratorOnly": ["main", "register", "generatedDocs", "hotFiles", "packageManifests", "gitPush"],
-    "laneNever": ["git push", "merge", "edit main", "write register", "add scripts", "edit hot files"],
+    "integratorOnly": [
+      "main",
+      "register",
+      "generatedDocs",
+      "hotFiles",
+      "packageManifests",
+      "gitPush"
+    ],
+    "laneNever": [
+      "git push",
+      "merge",
+      "edit main",
+      "write register",
+      "add scripts",
+      "edit hot files"
+    ],
     "oneClientLanePerWave": true,
     "oneCatalogueLanePerWave": true,
     "oneMigrationLanePerWave": true,
@@ -26,78 +40,430 @@
     "queueOrder": "wave -> merge order -> FIFO",
     "leaseMinutes": 30,
     "resources": [
-      { "key": "stack", "owner": "coordinator", "laneSafe": "fake the port in a test; never start a dev server" },
-      { "key": "full-suite", "owner": "coordinator", "laneSafe": "the lane's own test files only" },
-      { "key": "browser", "owner": "coordinator", "laneSafe": "none: describe the walk, the coordinator performs it" },
-      { "key": "contracts-writer", "owner": "lane then coordinator", "laneSafe": "none" },
-      { "key": "migration", "owner": "the wave's migration lane", "laneSafe": "none" },
-      { "key": "register", "owner": "coordinator", "laneSafe": "none" },
-      { "key": "main", "owner": "coordinator", "laneSafe": "none" },
-      { "key": "cluster", "owner": "coordinator", "laneSafe": "kubectl kustomize without apply" }
+      {
+        "key": "stack",
+        "owner": "coordinator",
+        "laneSafe": "fake the port in a test; never start a dev server"
+      },
+      {
+        "key": "full-suite",
+        "owner": "coordinator",
+        "laneSafe": "the lane's own test files only"
+      },
+      {
+        "key": "browser",
+        "owner": "coordinator",
+        "laneSafe": "none: describe the walk, the coordinator performs it"
+      },
+      {
+        "key": "contracts-writer",
+        "owner": "lane then coordinator",
+        "laneSafe": "none"
+      },
+      {
+        "key": "migration",
+        "owner": "the wave's migration lane",
+        "laneSafe": "none"
+      },
+      {
+        "key": "register",
+        "owner": "coordinator",
+        "laneSafe": "none"
+      },
+      {
+        "key": "main",
+        "owner": "coordinator",
+        "laneSafe": "none"
+      },
+      {
+        "key": "cluster",
+        "owner": "coordinator",
+        "laneSafe": "kubectl kustomize without apply"
+      }
     ],
-    "requestFields": ["lane", "branch", "sha", "wanted", "why", "alreadyRan", "walkNeeded"],
-    "resultFields": ["request", "sha", "stackGeneration", "verdict", "counts", "failures", "evidence"],
+    "requestFields": [
+      "lane",
+      "branch",
+      "sha",
+      "wanted",
+      "why",
+      "alreadyRan",
+      "walkNeeded"
+    ],
+    "resultFields": [
+      "request",
+      "sha",
+      "stackGeneration",
+      "verdict",
+      "counts",
+      "failures",
+      "evidence"
+    ],
     "laneMust": "never start a server, edge, client, browser, full suite or live walk; return a gate request",
-    "coordinatorInvalidatesStackOn": ["boot", "composition", "edge", "worker", "env"]
+    "coordinatorInvalidatesStackOn": [
+      "boot",
+      "composition",
+      "edge",
+      "worker",
+      "env"
+    ]
   },
   "hotFiles": [
-    { "path": "packages/server/src/bootstrap.ts", "why": "composition root, 753-line ratchet", "owner": "integrator" },
-    { "path": "docs/2026-11-28/AUDIT-STATUS.json", "why": "single register", "owner": "integrator" },
-    { "path": "packages/contracts/src/index.ts", "why": "single barrel; additive", "owner": "integrator" },
-    { "path": "packages/client/src/platform/registry.ts", "why": "route/surface registry", "owner": "client lane then integrator" },
-    { "path": "packages/client/src/platform/admin-registry.ts", "why": "admin surface registry", "owner": "client lane then integrator" },
-    { "path": "packages/catalog/src/admin-components.ts", "why": "single catalogue", "owner": "catalogue lane then integrator" },
-    { "path": "packages/server/drizzle/_journal.json", "why": "sequential migration journal", "owner": "migration lane then integrator" },
-    { "path": "package.json", "why": "installs affect every lane", "owner": "integrator" },
-    { "path": "pnpm-lock.yaml", "why": "same", "owner": "integrator" }
+    {
+      "path": "packages/server/src/bootstrap.ts",
+      "why": "composition root, 753-line ratchet",
+      "owner": "integrator"
+    },
+    {
+      "path": "docs/2026-11-28/AUDIT-STATUS.json",
+      "why": "single register",
+      "owner": "integrator"
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "why": "single barrel; additive",
+      "owner": "integrator"
+    },
+    {
+      "path": "packages/client/src/platform/registry.ts",
+      "why": "route/surface registry",
+      "owner": "client lane then integrator"
+    },
+    {
+      "path": "packages/client/src/platform/admin-registry.ts",
+      "why": "admin surface registry",
+      "owner": "client lane then integrator"
+    },
+    {
+      "path": "packages/catalog/src/admin-components.ts",
+      "why": "single catalogue",
+      "owner": "catalogue lane then integrator"
+    },
+    {
+      "path": "packages/server/drizzle/_journal.json",
+      "why": "sequential migration journal",
+      "owner": "migration lane then integrator"
+    },
+    {
+      "path": "package.json",
+      "why": "installs affect every lane",
+      "owner": "integrator"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "why": "same",
+      "owner": "integrator"
+    }
   ],
   "migrationRanges": [
-    { "range": "0049-0052", "lane": "L1" },
-    { "range": "0053-0056", "lane": "L5" },
-    { "range": "0057-0059", "lane": "L8" },
-    { "range": "0060-0062", "lane": "L11" },
-    { "range": "0063-0065", "lane": "L10" },
-    { "range": "0066-0069", "lane": "L18" }
+    {
+      "range": "0049-0052",
+      "lane": "L1"
+    },
+    {
+      "range": "0053-0056",
+      "lane": "L5"
+    },
+    {
+      "range": "0057-0059",
+      "lane": "L8"
+    },
+    {
+      "range": "0060-0062",
+      "lane": "L11"
+    },
+    {
+      "range": "0063-0065",
+      "lane": "L10"
+    },
+    {
+      "range": "0066-0069",
+      "lane": "L18"
+    }
   ],
   "workstreams": [
-    { "id": "A1", "club": "automation", "doc": "docs/2026-11-25/RFC-COMMS-005-WORKFLOWS.md", "state": "SPEC-ONLY", "lane": "L4", "sizeDays": 5 },
-    { "id": "A2", "club": "automation", "doc": "docs/2026-11-25/WORKFLOW-BUILD-SEQUENCE.md", "state": "NOT-STARTED", "lane": "L7", "sizeDays": 10 },
-    { "id": "A3", "club": "automation", "doc": "docs/2026-11-25/WORKFLOW-BUILD-SEQUENCE.md", "state": "NOT-STARTED", "lane": "L13", "sizeDays": 7 },
-    { "id": "A4", "club": "automation", "doc": "docs/2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md", "state": "RECORDED-GAP", "lane": "L4", "sizeDays": 2 },
-    { "id": "A5", "club": "automation", "doc": "docs/2026-11-25/EPIC-WORKFLOW-ENGINE.md", "state": "NOT-WRITTEN", "lane": "L10", "sizeDays": 5 },
-    { "id": "A6", "club": "automation", "doc": "docs/2026-11-25/RFC-WORKFLOW-002-RUNNER.md", "state": "OPS", "lane": null, "sizeDays": 0.5 },
-    { "id": "B1", "club": "forms", "doc": "docs/2026-11-23/RFC-FORM-002-LOGIC-AND-COMPUTE.md", "state": "SPEC-ONLY", "lane": "L1", "sizeDays": 11 },
-    { "id": "B2", "club": "forms", "doc": "docs/2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md", "state": "PARTIAL", "lane": "L5", "sizeDays": 8 },
-    { "id": "B3", "club": "forms", "doc": "docs/2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md", "state": "NOT-STARTED", "lane": "L11", "sizeDays": 8 },
-    { "id": "B4", "club": "forms", "doc": "docs/2026-11-23/RFC-FORM-004-AI-AUTHORING.md", "state": "SPEC-ONLY", "lane": "L16", "sizeDays": 4 },
-    { "id": "C1", "club": "reports", "doc": "docs/2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md", "state": "PARTIAL", "lane": "L2", "sizeDays": 4 },
-    { "id": "C2", "club": "reports", "doc": "docs/2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md", "state": "OPEN", "lane": "L2", "sizeDays": 1.5 },
-    { "id": "C3", "club": "reports", "doc": "docs/2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md", "state": "OPS", "lane": null, "sizeDays": 0 },
-    { "id": "D1", "club": "preview", "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md", "state": "NOT-STARTED", "lane": "L6", "sizeDays": 2 },
-    { "id": "D2", "club": "preview", "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md", "state": "NOT-STARTED", "lane": "L6", "sizeDays": 5 },
-    { "id": "D3", "club": "preview", "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md", "state": "NOT-STARTED", "lane": "L14", "sizeDays": 5 },
-    { "id": "D4", "club": "preview", "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md", "state": "NOT-STARTED", "lane": "L14", "sizeDays": 2 },
-    { "id": "D5", "club": "preview", "doc": "docs/2026-11-26/RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md", "state": "PARTIAL", "lane": "L6", "sizeDays": 0.5 },
-    { "id": "D6", "club": "preview", "doc": "docs/2026-11-27/TECH-DEBT-ASSESSMENT.md", "state": "OPEN", "lane": "L17", "sizeDays": 3 },
-    { "id": "E1", "club": "release", "doc": "docs/2026-11-07/RFC-RELEASE-GATE.md", "state": "NOT-STARTED", "lane": "L3", "sizeDays": 2.5 },
-    { "id": "E2", "club": "release", "doc": "docs/2026-11-07/RFC-RELEASE-GATE.md", "state": "NOT-STARTED", "lane": "L12", "sizeDays": 5 },
-    { "id": "E3", "club": "release", "doc": "docs/2026-10-24/RFC-PROGRESSIVE-DELIVERY.md", "state": "PARTIAL", "lane": "L15", "sizeDays": 8 },
-    { "id": "E4", "club": "release", "doc": "docs/2026-10-24/RFC-DEPLOYMENT-TOPOLOGY.md", "state": "PARTIAL", "lane": "L12", "sizeDays": 2 },
-    { "id": "E5", "club": "release", "doc": "docs/2026-10-24/RFC-EVAL-SERVICE.md", "state": "PARTIAL", "lane": "L15", "sizeDays": 8 },
-    { "id": "E6", "club": "release", "doc": "docs/2026-11-20/RFC-RELEASE-RECORD-VERIFIER.md", "state": "GATED", "lane": null, "sizeDays": 5 },
-    { "id": "E7", "club": "release", "doc": "docs/2026-11-26/RFC-PACK-001-TRUST-MODEL.md", "state": "GATED", "lane": null, "sizeDays": 15 },
-    { "id": "F1", "club": "agent", "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md", "state": "NOT-STARTED", "lane": "L8", "sizeDays": 8 },
-    { "id": "F2", "club": "agent", "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md", "state": "NOT-STARTED", "lane": "L8", "sizeDays": 2 },
-    { "id": "F3", "club": "agent", "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md", "state": "NOT-STARTED", "lane": null, "sizeDays": 5 },
-    { "id": "F4", "club": "agent", "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md", "state": "NOT-SCHEDULED", "lane": null, "sizeDays": 40 },
-    { "id": "G1", "club": "tenant", "doc": "docs/2026-11-29/REMAINING-WORK.md", "state": "NOT-STARTED", "lane": "L9", "sizeDays": 4 },
-    { "id": "G2", "club": "tenant", "doc": "docs/2026-11-29/REMAINING-WORK.md", "state": "NOT-STARTED", "lane": "L9", "sizeDays": 2.5 },
-    { "id": "G3", "club": "tenant", "doc": "docs/2026-11-12/TENANT-PROVISIONING-RFC.md", "state": "NOT-STARTED", "lane": "L18", "sizeDays": 8 },
-    { "id": "G4", "club": "tenant", "doc": "docs/2026-11-29/REMAINING-WORK.md", "state": "NOT-SCHEDULED", "lane": null, "sizeDays": 5 }
+    {
+      "id": "A1",
+      "club": "automation",
+      "doc": "docs/2026-11-25/RFC-COMMS-005-WORKFLOWS.md",
+      "state": "SPEC-ONLY",
+      "lane": "L4",
+      "sizeDays": 5
+    },
+    {
+      "id": "A2",
+      "club": "automation",
+      "doc": "docs/2026-11-25/WORKFLOW-BUILD-SEQUENCE.md",
+      "state": "NOT-STARTED",
+      "lane": "L7",
+      "sizeDays": 10
+    },
+    {
+      "id": "A3",
+      "club": "automation",
+      "doc": "docs/2026-11-25/WORKFLOW-BUILD-SEQUENCE.md",
+      "state": "NOT-STARTED",
+      "lane": "L13",
+      "sizeDays": 7
+    },
+    {
+      "id": "A4",
+      "club": "automation",
+      "doc": "docs/2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md",
+      "state": "RECORDED-GAP",
+      "lane": "L4",
+      "sizeDays": 2
+    },
+    {
+      "id": "A5",
+      "club": "automation",
+      "doc": "docs/2026-11-25/EPIC-WORKFLOW-ENGINE.md",
+      "state": "NOT-WRITTEN",
+      "lane": "L10",
+      "sizeDays": 5
+    },
+    {
+      "id": "A6",
+      "club": "automation",
+      "doc": "docs/2026-11-25/RFC-WORKFLOW-002-RUNNER.md",
+      "state": "OPS",
+      "lane": null,
+      "sizeDays": 0.5
+    },
+    {
+      "id": "B1",
+      "club": "forms",
+      "doc": "docs/2026-11-23/RFC-FORM-002-LOGIC-AND-COMPUTE.md",
+      "state": "SPEC-ONLY",
+      "lane": "L1",
+      "sizeDays": 11
+    },
+    {
+      "id": "B2",
+      "club": "forms",
+      "doc": "docs/2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md",
+      "state": "PARTIAL",
+      "lane": "L5",
+      "sizeDays": 8
+    },
+    {
+      "id": "B3",
+      "club": "forms",
+      "doc": "docs/2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md",
+      "state": "NOT-STARTED",
+      "lane": "L11",
+      "sizeDays": 8
+    },
+    {
+      "id": "B4",
+      "club": "forms",
+      "doc": "docs/2026-11-23/RFC-FORM-004-AI-AUTHORING.md",
+      "state": "SPEC-ONLY",
+      "lane": "L16",
+      "sizeDays": 4
+    },
+    {
+      "id": "C1",
+      "club": "reports",
+      "doc": "docs/2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md",
+      "state": "PARTIAL",
+      "lane": "L2",
+      "sizeDays": 4
+    },
+    {
+      "id": "C2",
+      "club": "reports",
+      "doc": "docs/2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md",
+      "state": "OPEN",
+      "lane": "L2",
+      "sizeDays": 1.5
+    },
+    {
+      "id": "C3",
+      "club": "reports",
+      "doc": "docs/2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md",
+      "state": "OPS",
+      "lane": null,
+      "sizeDays": 0
+    },
+    {
+      "id": "D1",
+      "club": "preview",
+      "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md",
+      "state": "NOT-STARTED",
+      "lane": "L6",
+      "sizeDays": 2
+    },
+    {
+      "id": "D2",
+      "club": "preview",
+      "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md",
+      "state": "NOT-STARTED",
+      "lane": "L6",
+      "sizeDays": 5
+    },
+    {
+      "id": "D3",
+      "club": "preview",
+      "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md",
+      "state": "NOT-STARTED",
+      "lane": "L14",
+      "sizeDays": 5
+    },
+    {
+      "id": "D4",
+      "club": "preview",
+      "doc": "docs/2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md",
+      "state": "NOT-STARTED",
+      "lane": "L14",
+      "sizeDays": 2
+    },
+    {
+      "id": "D5",
+      "club": "preview",
+      "doc": "docs/2026-11-26/RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md",
+      "state": "PARTIAL",
+      "lane": "L6",
+      "sizeDays": 0.5
+    },
+    {
+      "id": "D6",
+      "club": "preview",
+      "doc": "docs/2026-11-27/TECH-DEBT-ASSESSMENT.md",
+      "state": "OPEN",
+      "lane": "L17",
+      "sizeDays": 3
+    },
+    {
+      "id": "E1",
+      "club": "release",
+      "doc": "docs/2026-11-07/RFC-RELEASE-GATE.md",
+      "state": "NOT-STARTED",
+      "lane": "L3",
+      "sizeDays": 2.5
+    },
+    {
+      "id": "E2",
+      "club": "release",
+      "doc": "docs/2026-11-07/RFC-RELEASE-GATE.md",
+      "state": "NOT-STARTED",
+      "lane": "L12",
+      "sizeDays": 5
+    },
+    {
+      "id": "E3",
+      "club": "release",
+      "doc": "docs/2026-10-24/RFC-PROGRESSIVE-DELIVERY.md",
+      "state": "PARTIAL",
+      "lane": "L15",
+      "sizeDays": 8
+    },
+    {
+      "id": "E4",
+      "club": "release",
+      "doc": "docs/2026-10-24/RFC-DEPLOYMENT-TOPOLOGY.md",
+      "state": "PARTIAL",
+      "lane": "L12",
+      "sizeDays": 2
+    },
+    {
+      "id": "E5",
+      "club": "release",
+      "doc": "docs/2026-10-24/RFC-EVAL-SERVICE.md",
+      "state": "PARTIAL",
+      "lane": "L15",
+      "sizeDays": 8
+    },
+    {
+      "id": "E6",
+      "club": "release",
+      "doc": "docs/2026-11-20/RFC-RELEASE-RECORD-VERIFIER.md",
+      "state": "GATED",
+      "lane": null,
+      "sizeDays": 5
+    },
+    {
+      "id": "E7",
+      "club": "release",
+      "doc": "docs/2026-11-26/RFC-PACK-001-TRUST-MODEL.md",
+      "state": "GATED",
+      "lane": null,
+      "sizeDays": 15
+    },
+    {
+      "id": "F1",
+      "club": "agent",
+      "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md",
+      "state": "NOT-STARTED",
+      "lane": "L8",
+      "sizeDays": 8
+    },
+    {
+      "id": "F2",
+      "club": "agent",
+      "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md",
+      "state": "NOT-STARTED",
+      "lane": "L8",
+      "sizeDays": 2
+    },
+    {
+      "id": "F3",
+      "club": "agent",
+      "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md",
+      "state": "NOT-STARTED",
+      "lane": null,
+      "sizeDays": 5
+    },
+    {
+      "id": "F4",
+      "club": "agent",
+      "doc": "docs/2026-11-23/RFC-AGENTIC-OPERATING-LAYER.md",
+      "state": "NOT-SCHEDULED",
+      "lane": null,
+      "sizeDays": 40
+    },
+    {
+      "id": "G1",
+      "club": "tenant",
+      "doc": "docs/2026-11-29/REMAINING-WORK.md",
+      "state": "NOT-STARTED",
+      "lane": "L9",
+      "sizeDays": 4
+    },
+    {
+      "id": "G2",
+      "club": "tenant",
+      "doc": "docs/2026-11-29/REMAINING-WORK.md",
+      "state": "NOT-STARTED",
+      "lane": "L9",
+      "sizeDays": 2.5
+    },
+    {
+      "id": "G3",
+      "club": "tenant",
+      "doc": "docs/2026-11-12/TENANT-PROVISIONING-RFC.md",
+      "state": "NOT-STARTED",
+      "lane": "L18",
+      "sizeDays": 8
+    },
+    {
+      "id": "G4",
+      "club": "tenant",
+      "doc": "docs/2026-11-29/REMAINING-WORK.md",
+      "state": "NOT-SCHEDULED",
+      "lane": null,
+      "sizeDays": 5
+    }
   ],
   "lanes": [
     {
-      "id": "L1", "wave": 1, "name": "forms-logic", "club": "forms", "workstreams": ["B1"],
+      "id": "L1",
+      "wave": 1,
+      "name": "forms-logic",
+      "club": "forms",
+      "workstreams": [
+        "B1"
+      ],
       "owns": [
         "packages/documents/src/forms.ts",
         "packages/documents/src/form-logic.ts",
@@ -108,14 +474,40 @@
         "packages/contracts/src/forms.ts",
         "packages/server/drizzle/0049-0052"
       ],
-      "mustNotTouch": ["packages/catalog/", "packages/client/src/platform/registry.ts", "packages/server/src/bootstrap.ts", "package.json"],
+      "mustNotTouch": [
+        "packages/catalog/",
+        "packages/client/src/platform/registry.ts",
+        "packages/server/src/bootstrap.ts",
+        "package.json"
+      ],
       "migration": "0049-0052",
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["conditional field: visible branch accepted", "hidden-field answer rejected", "renderer agrees with submit"],
-      "exit": ["evaluateForm shared by submit and renderer", "required-when-visible", "forward-ref rejected at publish", "steps/endings/piping", "tests fail on the parent, named individually"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "conditional field: visible branch accepted",
+        "hidden-field answer rejected",
+        "renderer agrees with submit"
+      ],
+      "exit": [
+        "evaluateForm shared by submit and renderer",
+        "required-when-visible",
+        "forward-ref rejected at publish",
+        "steps/endings/piping",
+        "tests fail on the parent, named individually"
+      ]
     },
     {
-      "id": "L2", "wave": 1, "name": "reports-datasets", "club": "reports", "workstreams": ["C1", "C2"],
+      "id": "L2",
+      "wave": 1,
+      "name": "reports-datasets",
+      "club": "reports",
+      "workstreams": [
+        "C1",
+        "C2"
+      ],
       "owns": [
         "packages/server/src/domains/reports/",
         "packages/server/src/domains/commerce/read-*.ts",
@@ -123,167 +515,650 @@
         "packages/server/src/domains/notifications/read-*.ts",
         "packages/contracts/src/reports.ts"
       ],
-      "mustNotTouch": ["packages/server/src/domains/forms/", "packages/server/src/bootstrap.ts", "deploy/"],
+      "mustNotTouch": [
+        "packages/server/src/domains/forms/",
+        "packages/server/src/bootstrap.ts",
+        "deploy/"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["export each new dataset", "CSV headers and row count match the source"],
-      "exit": ["3 datasets registered with permission/PII/cap/filters", "run-time permission check", "gate-skip expiry shortening", "one row-shape + cap test per dataset"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "export each new dataset",
+        "CSV headers and row count match the source"
+      ],
+      "exit": [
+        "3 datasets registered with permission/PII/cap/filters",
+        "run-time permission check",
+        "gate-skip expiry shortening",
+        "one row-shape + cap test per dataset"
+      ]
     },
     {
-      "id": "L3", "wave": 1, "name": "release-detection", "club": "release", "workstreams": ["E1"],
-      "owns": ["packages/server/src/domains/release/", "packages/contracts/src/release.ts"],
-      "mustNotTouch": ["deploy/", "packages/eval/", "packages/server/src/bootstrap.ts"],
+      "id": "L3",
+      "wave": 1,
+      "name": "release-detection",
+      "club": "release",
+      "workstreams": [
+        "E1"
+      ],
+      "owns": [
+        "packages/server/src/domains/release/",
+        "packages/contracts/src/release.ts"
+      ],
+      "mustNotTouch": [
+        "deploy/",
+        "packages/eval/",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["promote with one changed and one unchanged gate", "unchanged gate shows skipped with a reason"],
-      "exit": ["change detection", "skip keys", "verdict never upgrades skip to pass", "changed/unchanged/unknown tests"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "promote with one changed and one unchanged gate",
+        "unchanged gate shows skipped with a reason"
+      ],
+      "exit": [
+        "change detection",
+        "skip keys",
+        "verdict never upgrades skip to pass",
+        "changed/unchanged/unknown tests"
+      ]
     },
     {
-      "id": "L4", "wave": 2, "name": "workflow-consumer", "club": "automation", "workstreams": ["A1", "A4"],
-      "owns": ["packages/server/src/domains/workflows/", "packages/server/src/domains/notifications/", "packages/seeding/src/profiles/", "packages/contracts/src/workflows.ts"],
-      "mustNotTouch": ["packages/server/src/bootstrap.ts", "packages/server/drizzle/_journal.json"],
+      "id": "L4",
+      "wave": 2,
+      "name": "workflow-consumer",
+      "club": "automation",
+      "workstreams": [
+        "A1",
+        "A4"
+      ],
+      "owns": [
+        "packages/server/src/domains/workflows/",
+        "packages/server/src/domains/notifications/",
+        "packages/seeding/src/profiles/",
+        "packages/contracts/src/workflows.ts"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/bootstrap.ts",
+        "packages/server/drizzle/_journal.json"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["run a seeded send->wait->switch flow", "timeline shows the skip reason", "consent/suppression honoured"],
-      "exit": ["send via the gate", "await delivery callback", "resolve/switch on an audience", "one tenant flow live"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "run a seeded send->wait->switch flow",
+        "timeline shows the skip reason",
+        "consent/suppression honoured"
+      ],
+      "exit": [
+        "send via the gate",
+        "await delivery callback",
+        "resolve/switch on an audience",
+        "one tenant flow live"
+      ]
     },
     {
-      "id": "L5", "wave": 2, "name": "forms-capture", "club": "forms", "workstreams": ["B2"],
-      "owns": ["packages/documents/src/forms.ts", "packages/server/src/domains/forms/", "packages/client/src/core/components/forms/", "packages/contracts/src/forms.ts", "packages/server/drizzle/0053-0056"],
-      "mustNotTouch": ["packages/catalog/", "packages/server/src/bootstrap.ts"],
+      "id": "L5",
+      "wave": 2,
+      "name": "forms-capture",
+      "club": "forms",
+      "workstreams": [
+        "B2"
+      ],
+      "owns": [
+        "packages/documents/src/forms.ts",
+        "packages/server/src/domains/forms/",
+        "packages/client/src/core/components/forms/",
+        "packages/contracts/src/forms.ts",
+        "packages/server/drizzle/0053-0056"
+      ],
+      "mustNotTouch": [
+        "packages/catalog/",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": "0053-0056",
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["upload a file through a ticket", "pay through commerce.checkout", "partial row completes on resume"],
-      "exit": ["single-use upload ticket -> R2 reference", "FieldPayment via commerce.checkout", "partial capture behind a legal-review flag", "spam stack", "double opt-in writes unsubscribe+suppression"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "upload a file through a ticket",
+        "pay through commerce.checkout",
+        "partial row completes on resume"
+      ],
+      "exit": [
+        "single-use upload ticket -> R2 reference",
+        "FieldPayment via commerce.checkout",
+        "partial capture behind a legal-review flag",
+        "spam stack",
+        "double opt-in writes unsubscribe+suppression"
+      ]
     },
     {
-      "id": "L6", "wave": 2, "name": "preview-toolbar", "club": "preview", "workstreams": ["D1", "D2", "D5"],
-      "owns": ["packages/client/src/editor/", "packages/server/src/domains/preview/", "packages/contracts/src/edge.ts"],
-      "mustNotTouch": ["packages/catalog/", "packages/client/src/platform/registry.ts", "packages/server/src/bootstrap.ts"],
+      "id": "L6",
+      "wave": 2,
+      "name": "preview-toolbar",
+      "club": "preview",
+      "workstreams": [
+        "D1",
+        "D2",
+        "D5"
+      ],
+      "owns": [
+        "packages/client/src/editor/",
+        "packages/server/src/domains/preview/",
+        "packages/contracts/src/edge.ts"
+      ],
+      "mustNotTouch": [
+        "packages/catalog/",
+        "packages/client/src/platform/registry.ts",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["switch locale/segment/revision in the preview bar", "share link opens without a session, then requires approval"],
-      "exit": ["three selectors wired to the session", "share link + approval", "S4 five-check script recorded"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "switch locale/segment/revision in the preview bar",
+        "share link opens without a session, then requires approval"
+      ],
+      "exit": [
+        "three selectors wired to the session",
+        "share link + approval",
+        "S4 five-check script recorded"
+      ]
     },
     {
-      "id": "L7", "wave": 3, "name": "workflow-builder", "club": "automation", "workstreams": ["A2"],
-      "owns": ["packages/client/src/admin/components/workflows/", "packages/catalog/src/workflow/", "packages/layout-defaults/src/", "packages/contracts/src/workflows.ts"],
-      "mustNotTouch": ["packages/server/src/domains/forms/", "packages/server/src/bootstrap.ts"],
+      "id": "L7",
+      "wave": 3,
+      "name": "workflow-builder",
+      "club": "automation",
+      "workstreams": [
+        "A2"
+      ],
+      "owns": [
+        "packages/client/src/admin/components/workflows/",
+        "packages/catalog/src/workflow/",
+        "packages/layout-defaults/src/",
+        "packages/contracts/src/workflows.ts"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/domains/forms/",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["author send->wait->switch without JSON", "run history answers the four questions"],
-      "exit": ["step-list builder via the spec pipeline", "inline validation", "audience picker", "template preview", "why-skipped history"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "author send->wait->switch without JSON",
+        "run history answers the four questions"
+      ],
+      "exit": [
+        "step-list builder via the spec pipeline",
+        "inline validation",
+        "audience picker",
+        "template preview",
+        "why-skipped history"
+      ]
     },
     {
-      "id": "L8", "wave": 3, "name": "agentic-drafts", "club": "agent", "workstreams": ["F1", "F2"],
-      "owns": ["packages/server/src/domains/agent/", "packages/client/src/admin/components/agents/", "packages/contracts/src/agent.ts", "packages/server/drizzle/0057-0059"],
-      "mustNotTouch": ["packages/catalog/src/admin-components.ts", "packages/server/src/bootstrap.ts"],
+      "id": "L8",
+      "wave": 3,
+      "name": "agentic-drafts",
+      "club": "agent",
+      "workstreams": [
+        "F1",
+        "F2"
+      ],
+      "owns": [
+        "packages/server/src/domains/agent/",
+        "packages/client/src/admin/components/agents/",
+        "packages/contracts/src/agent.ts",
+        "packages/server/drizzle/0057-0059"
+      ],
+      "mustNotTouch": [
+        "packages/catalog/src/admin-components.ts",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": "0057-0059",
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["agent produces a draft", "operator sees the diff and applies it", "kill switch stops the next step"],
-      "exit": ["agent_drafts + review/apply", "per-tenant/per-agent kill switch", "audit records the stop"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "agent produces a draft",
+        "operator sees the diff and applies it",
+        "kill switch stops the next step"
+      ],
+      "exit": [
+        "agent_drafts + review/apply",
+        "per-tenant/per-agent kill switch",
+        "audit records the stop"
+      ]
     },
     {
-      "id": "L9", "wave": 3, "name": "tenant-surface", "club": "tenant", "workstreams": ["G1", "G2"],
-      "owns": ["packages/server/src/domains/tenant/", "packages/server/src/domains/tenant-registry/", "packages/client/src/admin/components/settings/", "packages/contracts/src/tenant.ts"],
-      "mustNotTouch": ["packages/server/src/bootstrap.ts", "packages/client/src/platform/registry.ts"],
+      "id": "L9",
+      "wave": 3,
+      "name": "tenant-surface",
+      "club": "tenant",
+      "workstreams": [
+        "G1",
+        "G2"
+      ],
+      "owns": [
+        "packages/server/src/domains/tenant/",
+        "packages/server/src/domains/tenant-registry/",
+        "packages/client/src/admin/components/settings/",
+        "packages/contracts/src/tenant.ts"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/bootstrap.ts",
+        "packages/client/src/platform/registry.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["change the slug in admin", "old/new edge KV keys purged", "one boot request after consolidation"],
-      "exit": ["slug admin + platform override", "KV purge on change", "boot absorbs resolve + edge schema"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "change the slug in admin",
+        "old/new edge KV keys purged",
+        "one boot request after consolidation"
+      ],
+      "exit": [
+        "slug admin + platform override",
+        "KV purge on change",
+        "boot absorbs resolve + edge schema"
+      ]
     },
     {
-      "id": "L10", "wave": 5, "name": "machine-retirement", "club": "automation", "workstreams": ["A5"],
-      "owns": ["packages/server/src/domains/machines/", "packages/server/src/domains/workflows/", "packages/verticals/src/commerce/", "packages/server/drizzle/0060-0062", "scripts/workflow-load*"],
-      "mustNotTouch": ["packages/client/", "packages/catalog/"],
+      "id": "L10",
+      "wave": 5,
+      "name": "machine-retirement",
+      "club": "automation",
+      "workstreams": [
+        "A5"
+      ],
+      "owns": [
+        "packages/server/src/domains/machines/",
+        "packages/server/src/domains/workflows/",
+        "packages/verticals/src/commerce/",
+        "packages/server/drizzle/0060-0062",
+        "scripts/workflow-load*"
+      ],
+      "mustNotTouch": [
+        "packages/client/",
+        "packages/catalog/"
+      ],
       "migration": "0063-0065",
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["checkout on the inline driver", "p95 recorded against the pre-change number", "no machine row written"],
-      "exit": ["machine -> workflow translator", "commerce on the inline driver", "domains/machines deleted", "load harness gate green"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "checkout on the inline driver",
+        "p95 recorded against the pre-change number",
+        "no machine row written"
+      ],
+      "exit": [
+        "machine -> workflow translator",
+        "commerce on the inline driver",
+        "domains/machines deleted",
+        "load harness gate green"
+      ]
     },
     {
-      "id": "L11", "wave": 4, "name": "forms-distribution", "club": "forms", "workstreams": ["B3"],
-      "owns": ["packages/server/src/domains/forms/", "packages/documents/src/forms.ts", "packages/catalog/src/forms*", "packages/client/src/core/components/forms/", "packages/server/drizzle/0063-0064"],
-      "mustNotTouch": ["packages/catalog/src/admin-components.ts", "packages/server/src/bootstrap.ts"],
+      "id": "L11",
+      "wave": 4,
+      "name": "forms-distribution",
+      "club": "forms",
+      "workstreams": [
+        "B3"
+      ],
+      "owns": [
+        "packages/server/src/domains/forms/",
+        "packages/documents/src/forms.ts",
+        "packages/catalog/src/forms*",
+        "packages/client/src/core/components/forms/",
+        "packages/server/drizzle/0063-0064"
+      ],
+      "mustNotTouch": [
+        "packages/catalog/src/admin-components.ts",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": "0060-0062",
-      "reviews": ["standards", "spec"],
-      "live": ["iframe embed submits", "a closed form refuses with the stored message", "ops panel filters by status"],
-      "exit": ["distribution entry points", "close rules enforced", "export presets", "ops panel incl. retention/quota"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "iframe embed submits",
+        "a closed form refuses with the stored message",
+        "ops panel filters by status"
+      ],
+      "exit": [
+        "distribution entry points",
+        "close rules enforced",
+        "export presets",
+        "ops panel incl. retention/quota"
+      ]
     },
     {
-      "id": "L12", "wave": 4, "name": "release-diff-topology", "club": "release", "workstreams": ["E2", "E4"],
-      "owns": ["packages/server/src/domains/release/", "deploy/", "packages/contracts/src/release.ts"],
-      "mustNotTouch": ["packages/eval/", "packages/server/src/bootstrap.ts"],
+      "id": "L12",
+      "wave": 4,
+      "name": "release-diff-topology",
+      "club": "release",
+      "workstreams": [
+        "E2",
+        "E4"
+      ],
+      "owns": [
+        "packages/server/src/domains/release/",
+        "deploy/",
+        "packages/contracts/src/release.ts"
+      ],
+      "mustNotTouch": [
+        "packages/eval/",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["kustomize build + apply in the local overlay", "a differential verdict shows DiffSummary"],
-      "exit": ["DiffSummary/ContractResult/DataCheckResult/ConformanceResult", "NetworkPolicy + HPA in deploy/"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "kustomize build + apply in the local overlay",
+        "a differential verdict shows DiffSummary"
+      ],
+      "exit": [
+        "DiffSummary/ContractResult/DataCheckResult/ConformanceResult",
+        "NetworkPolicy + HPA in deploy/"
+      ]
     },
     {
-      "id": "L13", "wave": 4, "name": "workflow-sdk", "club": "automation", "workstreams": ["A3"],
-      "owns": ["packages/workflow-sdk/", "packages/contracts/src/workflows.ts", "packages/cli/src/"],
-      "mustNotTouch": ["packages/server/src/domains/workflows/"],
+      "id": "L13",
+      "wave": 4,
+      "name": "workflow-sdk",
+      "club": "automation",
+      "workstreams": [
+        "A3"
+      ],
+      "owns": [
+        "packages/workflow-sdk/",
+        "packages/contracts/src/workflows.ts",
+        "packages/cli/src/"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/domains/workflows/"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["one capability call end-to-end with a scoped token"],
-      "exit": ["client generated from the manifest", "no hand-written types", "scope enforcement"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "one capability call end-to-end with a scoped token"
+      ],
+      "exit": [
+        "client generated from the manifest",
+        "no hand-written types",
+        "scope enforcement"
+      ]
     },
     {
-      "id": "L14", "wave": 5, "name": "preview-review", "club": "preview", "workstreams": ["D3", "D4"],
-      "owns": ["packages/client/src/editor/", "packages/server/src/domains/preview/", "packages/contracts/src/edge.ts"],
-      "mustNotTouch": ["packages/catalog/", "packages/server/src/bootstrap.ts"],
+      "id": "L14",
+      "wave": 5,
+      "name": "preview-review",
+      "club": "preview",
+      "workstreams": [
+        "D3",
+        "D4"
+      ],
+      "owns": [
+        "packages/client/src/editor/",
+        "packages/server/src/domains/preview/",
+        "packages/contracts/src/edge.ts"
+      ],
+      "mustNotTouch": [
+        "packages/catalog/",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["leave a comment on a section", "open the decision trace for a visitor"],
-      "exit": ["per-section comments", "decision trace"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "leave a comment on a section",
+        "open the decision trace for a visitor"
+      ],
+      "exit": [
+        "per-section comments",
+        "decision trace"
+      ]
     },
     {
-      "id": "L15", "wave": 5, "name": "progressive-eval", "club": "release", "workstreams": ["E3", "E5"],
-      "owns": ["packages/server/src/domains/release/", "packages/eval/", "deploy/"],
-      "mustNotTouch": ["packages/server/src/bootstrap.ts"],
+      "id": "L15",
+      "wave": 5,
+      "name": "progressive-eval",
+      "club": "release",
+      "workstreams": [
+        "E3",
+        "E5"
+      ],
+      "owns": [
+        "packages/server/src/domains/release/",
+        "packages/eval/",
+        "deploy/"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["bundle pointer promotes a versioned bundle", "eval worker scales under load (or the limit is recorded)"],
-      "exit": ["V4 versioned bundles + pointer", "warm pool/KEDA", "model-judged review path or a recorded refusal"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "bundle pointer promotes a versioned bundle",
+        "eval worker scales under load (or the limit is recorded)"
+      ],
+      "exit": [
+        "V4 versioned bundles + pointer",
+        "warm pool/KEDA",
+        "model-judged review path or a recorded refusal"
+      ]
     },
     {
-      "id": "L16", "wave": 6, "name": "forms-ai", "club": "forms", "workstreams": ["B4"],
-      "owns": ["packages/server/src/domains/ai-generation/", "packages/server/src/domains/forms/", "packages/contracts/src/forms.ts"],
-      "mustNotTouch": ["packages/server/src/bootstrap.ts"],
+      "id": "L16",
+      "wave": 6,
+      "name": "forms-ai",
+      "club": "forms",
+      "workstreams": [
+        "B4"
+      ],
+      "owns": [
+        "packages/server/src/domains/ai-generation/",
+        "packages/server/src/domains/forms/",
+        "packages/contracts/src/forms.ts"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["one sentence -> draft form -> publish gate"],
-      "exit": ["generateForm target", "validate + one retry", "field-level diff", "templates fallback"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "one sentence -> draft form -> publish gate"
+      ],
+      "exit": [
+        "generateForm target",
+        "validate + one retry",
+        "field-level diff",
+        "templates fallback"
+      ]
     },
     {
-      "id": "L17", "wave": 6, "name": "collab-dedupe", "club": "preview", "workstreams": ["D6"],
-      "owns": ["packages/client/src/editor/collab/", "packages/server/src/domains/collab/", "packages/contracts/src/collab.ts", "packages/auth/src/service-account.ts"],
-      "mustNotTouch": ["packages/eval/"],
+      "id": "L17",
+      "wave": 6,
+      "name": "collab-dedupe",
+      "club": "preview",
+      "workstreams": [
+        "D6"
+      ],
+      "owns": [
+        "packages/client/src/editor/collab/",
+        "packages/server/src/domains/collab/",
+        "packages/contracts/src/collab.ts",
+        "packages/auth/src/service-account.ts"
+      ],
+      "mustNotTouch": [
+        "packages/eval/"
+      ],
       "migration": null,
-      "reviews": ["standards", "spec"],
-      "live": ["two tabs collaborate in the editor", "admin content form still opens no room"],
-      "exit": ["one collab protocol definition", "service-account token helper in auth", "no stale import path"]
+      "reviews": [
+        "standards",
+        "spec"
+      ],
+      "live": [
+        "two tabs collaborate in the editor",
+        "admin content form still opens no room"
+      ],
+      "exit": [
+        "one collab protocol definition",
+        "service-account token helper in auth",
+        "no stale import path"
+      ]
     },
     {
-      "id": "L18", "wave": 6, "name": "signup", "club": "tenant", "workstreams": ["G3"],
-      "owns": ["packages/server/src/domains/tenant-registry/", "packages/client/src/signup/", "packages/contracts/src/tenant.ts", "packages/server/drizzle/0065-0068"],
-      "mustNotTouch": ["packages/catalog/", "packages/server/src/bootstrap.ts"],
+      "id": "L18",
+      "wave": 6,
+      "name": "signup",
+      "club": "tenant",
+      "workstreams": [
+        "G3"
+      ],
+      "owns": [
+        "packages/server/src/domains/tenant-registry/",
+        "packages/client/src/signup/",
+        "packages/contracts/src/tenant.ts",
+        "packages/server/drizzle/0065-0068"
+      ],
+      "mustNotTouch": [
+        "packages/catalog/",
+        "packages/server/src/bootstrap.ts"
+      ],
       "migration": "0066-0069",
-      "reviews": ["standards", "spec", "ddd"],
-      "live": ["sign up -> provision -> first login -> storefront"],
-      "exit": ["signup route", "provisioning flow", "first tenant end-to-end"]
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "sign up -> provision -> first login -> storefront"
+      ],
+      "exit": [
+        "signup route",
+        "provisioning flow",
+        "first tenant end-to-end"
+      ]
+    },
+    {
+      "id": "L25",
+      "wave": 9,
+      "name": "workflow-governance",
+      "club": "workflow",
+      "workstreams": [
+        "A5a"
+      ],
+      "owns": [
+        "packages/server/src/domains/workflows/",
+        "packages/contracts/src/workflows.ts",
+        "packages/contracts/src/workflows-sdk/"
+      ],
+      "mustNotTouch": [
+        "packages/server/src/bootstrap.ts",
+        "packages/client/",
+        "deploy/",
+        "packages/server/drizzle/"
+      ],
+      "migration": "none",
+      "reviews": [
+        "standards",
+        "spec",
+        "ddd"
+      ],
+      "live": [
+        "publish -> second publish refused -> edit creates v2 draft -> start pins v1 -> publish v2 -> retired head falls back -> retire v1 -> start refused -> parked run settles -> callers count -> fallbackFrom recorded"
+      ],
+      "exit": [
+        "RFC-005 governance written",
+        "draft/publish/pin/retire implemented",
+        "pinned runs settle after retirement",
+        "by-id definition read"
+      ]
     }
   ],
   "queue": [
-    { "id": "E6", "reason": "deferred by decision" },
-    { "id": "E7", "reason": "gated on pack trust G1 decision" },
-    { "id": "F3", "reason": "follows F1 drafts" },
-    { "id": "F4", "reason": "product decision" },
-    { "id": "G4", "reason": "marketplace decision" },
-    { "id": "A6", "reason": "operator config" },
-    { "id": "H1", "reason": "owner: production bucket policy" },
-    { "id": "H2", "reason": "owner: bucket credentials" },
-    { "id": "H3", "reason": "owner: external OAuth IdP" },
-    { "id": "H4", "reason": "owner: credential rotation" }
+    {
+      "id": "E6",
+      "reason": "deferred by decision"
+    },
+    {
+      "id": "E7",
+      "reason": "gated on pack trust G1 decision"
+    },
+    {
+      "id": "F3",
+      "reason": "follows F1 drafts"
+    },
+    {
+      "id": "F4",
+      "reason": "product decision"
+    },
+    {
+      "id": "G4",
+      "reason": "marketplace decision"
+    },
+    {
+      "id": "A6",
+      "reason": "operator config"
+    },
+    {
+      "id": "H1",
+      "reason": "owner: production bucket policy"
+    },
+    {
+      "id": "H2",
+      "reason": "owner: bucket credentials"
+    },
+    {
+      "id": "H3",
+      "reason": "owner: external OAuth IdP"
+    },
+    {
+      "id": "H4",
+      "reason": "owner: credential rotation"
+    }
   ]
 }
