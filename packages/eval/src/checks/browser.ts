@@ -1,3 +1,4 @@
+import { NAVIGATION_FAILED_PREFIX } from "../page-visit";
 import type { CartFlow, Check, CheckResult, EgressProbe, PageVisit } from "../types";
 
 /**
@@ -14,23 +15,38 @@ import type { CartFlow, Check, CheckResult, EgressProbe, PageVisit } from "../ty
 /** Failure text a page renders instead of content. Kept short on purpose: it is a signal, not a scraper. */
 const ERROR_MARKERS = /^(error|http \d{3}|something went wrong|failed to load)/i;
 
-/** The observer prefixes a failed navigation's message with this (kept on the sample for older observers). */
-const NAVIGATION_FAILED_PREFIX = "navigation failed:";
+/** A visit the check cannot judge: the kind decides how the reason is worded, not whether it fails. */
+type VisitFailure = { kind: "navigation" | "observation"; reason: string };
 
 /**
  * Why this visit is not evidence of a rendered page, or `null` when it is.
  *
- * `navigationError` is the browser observer's explicit record that `page.goto` threw; the sample prefix is the
- * same fact in prose, for an observer built before the field existed; and `status === 0` means the browser got
- * no HTTP response at all. Each is a **failure with its reason**, never a skip: "the page never loaded" is not
- * "we could not look", it is the reason there is nothing to judge.
+ * Two facts, one judgement. `navigationError` means `page.goto` threw — there is no document at all.
+ * `observationError` means the page loaded (a real HTTP status is present) but a read after that failed — the
+ * observation is incomplete. `status === 0` is the no-response signal for observers that predate the field, and
+ * the sample prefix is the same fact in prose. Each is a **failure with its reason**, never a skip: a page that
+ * did not finish loading, or that could not be read, cannot be verified as rendered.
  */
-function navigationFailure(visit: PageVisit): string | null {
-  if (visit.navigationError) return `${NAVIGATION_FAILED_PREFIX} ${visit.navigationError}`;
-  if (visit.sample.startsWith(NAVIGATION_FAILED_PREFIX)) return visit.sample;
+function visitFailure(visit: PageVisit): VisitFailure | null {
+  if (visit.navigationError)
+    return { kind: "navigation", reason: `${NAVIGATION_FAILED_PREFIX} ${visit.navigationError}` };
+  if (visit.sample.startsWith(NAVIGATION_FAILED_PREFIX))
+    return { kind: "navigation", reason: visit.sample };
   if (visit.status === 0)
-    return `${NAVIGATION_FAILED_PREFIX} the browser got no HTTP response from ${visit.url}`;
+    return {
+      kind: "navigation",
+      reason: `${NAVIGATION_FAILED_PREFIX} the browser got no HTTP response from ${visit.url}`,
+    };
+  if (visit.observationError)
+    return { kind: "observation", reason: `page observation failed: ${visit.observationError}` };
   return null;
+}
+
+/** One sentence for a failed visit, shaped by what actually went wrong. */
+function unverified(kind: VisitFailure["kind"]): string {
+  return kind === "navigation"
+    ? "the storefront did not finish loading, so it cannot be verified as rendered"
+    : "the page loaded but could not be read, so it cannot be verified as rendered";
 }
 
 function skip(id: string, level: "error" | "warn", reason: string): CheckResult {
@@ -55,14 +71,14 @@ const render: Check = {
     }
     const visit = await ctx.browser.visit("/");
     // A page that never loaded is not "an empty shell": it is a failed eval, with the browser's own reason.
-    const unreached = navigationFailure(visit);
-    if (unreached) {
+    const failure = visitFailure(visit);
+    if (failure) {
       return [
         {
           id: "B1.render",
           status: "fail",
           level: "error",
-          detail: `${unreached} — the storefront never loaded, so nothing rendered`,
+          detail: `${failure.reason} — ${unverified(failure.kind)}`,
           subject: "/",
         },
       ];
@@ -165,16 +181,16 @@ const structure: Check = {
     }
 
     const visit = await ctx.browser.visit("/");
-    // A comparison of a spec against a DOM that was never rendered is not a pass, even when the spec is empty.
-    const unreached = navigationFailure(visit);
-    if (unreached) {
+    // A comparison of a spec against a DOM that was never rendered — or could not be read — is not a pass.
+    const failure = visitFailure(visit);
+    if (failure) {
       return [
         {
           id: "B1.structure",
           status: "fail",
           level: "error",
           subject: "/",
-          detail: `${unreached} — the DOM was never rendered, so it cannot match the spec`,
+          detail: `${failure.reason} — the DOM could not be read, so it cannot match the spec`,
         },
       ];
     }
@@ -366,15 +382,15 @@ const content: Check = {
     }
 
     const visit = await ctx.browser.visit("/");
-    const unreached = navigationFailure(visit);
-    if (unreached) {
+    const failure = visitFailure(visit);
+    if (failure) {
       return [
         {
           id: "B4.content",
           status: "fail",
           level: "error",
           subject: "/",
-          detail: `${unreached} — no content was rendered, so nothing could be compared`,
+          detail: `${failure.reason} — the page content could not be read, so nothing could be compared`,
         },
       ];
     }
@@ -659,16 +675,16 @@ const consoleClean: Check = {
       return [skip("B2.console", "warn", "no browser endpoint supplied — tier 2 not evaluated")];
     }
     const visit = await ctx.browser.visit("/");
-    // No page ran, so "no console errors" is an absence of observation, not a clean console.
-    const unreached = navigationFailure(visit);
-    if (unreached) {
+    // No page ran, or its console could not be read, so "no console errors" is an absence of observation.
+    const failure = visitFailure(visit);
+    if (failure) {
       return [
         {
           id: "B2.console",
           status: "fail",
           level: "warn",
           subject: "/",
-          detail: `${unreached} — the page never ran, so console errors were not observed`,
+          detail: `${failure.reason} — the page console was not observed`,
         },
       ];
     }

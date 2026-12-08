@@ -222,6 +222,12 @@ export type PageVisit = {
    * `status === 0` alone also means no HTTP response, and the sample keeps the human sentence.
    */
   navigationError?: string;
+  /**
+   * Set when the browser navigated (a real HTTP status is present) but a read after that failed — e.g. the
+   * execution context was destroyed before the title could be read. The observation is incomplete, so no check
+   * may pass it: checks fail with the reason, exactly as they do for `navigationError`.
+   */
+  observationError?: string;
   title: string;
   /** Viewport width used for this visit. */
   width: number;

@@ -2,6 +2,7 @@ import "../checks/test-timeout";
 import { describe, expect, it } from "vitest";
 import { browserChecks } from "../checks/browser";
 import { evaluateChecks } from "../index";
+import { NAVIGATION_FAILED_PREFIX } from "../page-visit";
 import type { EvalClient } from "../types";
 import { createBrowserObserver } from "./browser";
 
@@ -11,20 +12,23 @@ import { createBrowserObserver } from "./browser";
  *
  * This exercises the production path — `EVAL_CDP_ENDPOINT` → `createBrowserObserver` → `B1.render` — with
  * the real `page.goto` error instead of the faked transport the unit tests use. It starts no server and
- * no site: the target is a port nothing listens on, so navigation is refused.
+ * no site: the target is a high port nothing listens on, so navigation is refused.
+ *
+ * The port is deliberately high: Chromium refuses a connection to its **unsafe-port** list (port 1 among
+ * them) with `net::ERR_UNSAFE_PORT` before any network attempt, which is a different failure and makes an
+ * errno-specific assertion meaningless. A high unbound port yields a real connection failure.
  *
  * Skipped unless a Playwright server is configured. Coordinator run:
  *
- *   $env:EVAL_CDP_ENDPOINT="ws://127.0.0.1:9222/"
+ *   $env:EVAL_CDP_ENDPOINT="ws://127.0.0.1:3000/"
  *   pnpm exec vitest run packages/eval/src/observers/browser.integration.test.ts
  *
- * Expected: 1 passed — `B1.render` fails with `navigation failed … net::ERR_CONNECTION_REFUSED`.
- * NOT run by lane L27 (no browser endpoint in the lane); the unit tests cover the same shape.
+ * Expected: 1 passed — `B1.render` fails with `navigation failed: page.goto: net::ERR_…` and `passed: false`.
  */
 const wsEndpoint = process.env.EVAL_CDP_ENDPOINT?.trim();
 
-/** Nothing listens on port 1: the browser reports `net::ERR_CONNECTION_REFUSED`. */
-const STOPPED_SITE = "http://127.0.0.1:1";
+/** A high port with nothing listening: a real connection failure, not Chromium's unsafe-port refusal. */
+const STOPPED_SITE = "http://127.0.0.1:59999";
 
 const unusedClient: EvalClient = {
   async getJson() {
@@ -44,8 +48,9 @@ describe.skipIf(!wsEndpoint)("browser observer against a stopped site (real brow
     try {
       const visit = await browser.visit("/");
       expect(visit.status).toBe(0);
-      expect(visit.navigationError).toContain("net::ERR_CONNECTION_REFUSED");
-      expect(visit.sample.startsWith("navigation failed:")).toBe(true);
+      // The errno is the browser's business; the fact under test is that the failure was recorded as data.
+      expect(visit.navigationError).toMatch(/net::ERR_/);
+      expect(visit.sample.startsWith(NAVIGATION_FAILED_PREFIX)).toBe(true);
 
       const result = await evaluateChecks(renderCheck, {
         client: unusedClient,
@@ -59,8 +64,8 @@ describe.skipIf(!wsEndpoint)("browser observer against a stopped site (real brow
 
       expect(result.passed).toBe(false);
       expect(result.checks[0]).toMatchObject({ id: "B1.render", status: "fail", level: "error" });
-      expect(result.checks[0]?.detail).toContain("navigation failed");
-      expect(result.checks[0]?.detail).toContain("net::ERR_CONNECTION_REFUSED");
+      expect(result.checks[0]?.detail).toContain(NAVIGATION_FAILED_PREFIX);
+      expect(result.checks[0]?.detail).toMatch(/net::ERR_/);
     } finally {
       await browser.close();
     }

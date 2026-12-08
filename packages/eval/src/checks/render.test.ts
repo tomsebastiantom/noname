@@ -166,6 +166,31 @@ describe("B1.render navigation failures", () => {
     expect(result.checks[0]?.detail).toContain("no HTTP response");
   });
 
+  it("fails a page that loaded but could not be read", async () => {
+    // A throw after a successful navigation (here: the title read) used to leave a 200-status visit with ~98
+    // characters of "page read failed: …" text — the old heuristics passed it.
+    const message = "Execution context was destroyed, most likely because of a navigation";
+    const text = `page read failed: ${message}`;
+    const result = await run(
+      renderCheck,
+      unusedClient,
+      observerReturning(
+        renderedVisit({
+          title: "",
+          observationError: message,
+          text,
+          textLength: text.length,
+          sample: text,
+        }),
+      ),
+    );
+
+    expect(result.passed).toBe(false);
+    expect(result.checks[0]).toMatchObject({ id: "B1.render", status: "fail", level: "error" });
+    expect(result.checks[0]?.detail).toContain("page observation failed");
+    expect(result.checks[0]?.detail).toContain("could not be read");
+  });
+
   it("still fails an HTTP error page with its status", async () => {
     const result = await run(
       renderCheck,
@@ -233,6 +258,33 @@ describe("tier 2 against a site that never loaded", () => {
       const check = result.checks.find((candidate) => candidate.id === id);
       expect(check, id).toMatchObject({ status: "fail" });
       expect(check?.detail, id).toContain("navigation failed");
+    }
+    expect(result.checks.some((check) => check.status === "pass")).toBe(false);
+  });
+
+  it("leaves no pass when the page loaded but could not be read", async () => {
+    const message = "Execution context was destroyed, most likely because of a navigation";
+    const text = `page read failed: ${message}`;
+    const result = await run(
+      browserChecks,
+      clientWithSpec({}),
+      observerReturning(
+        renderedVisit({
+          title: "",
+          observationError: message,
+          text,
+          textLength: text.length,
+          sample: text,
+          nodesByType: {},
+        }),
+      ),
+    );
+
+    expect(result.passed).toBe(false);
+    for (const id of ["B1.render", "B1.structure", "B4.content", "B2.console"]) {
+      const check = result.checks.find((candidate) => candidate.id === id);
+      expect(check, id).toMatchObject({ status: "fail" });
+      expect(check?.detail, id).toContain("page observation failed");
     }
     expect(result.checks.some((check) => check.status === "pass")).toBe(false);
   });
