@@ -20,6 +20,14 @@ type ScheduleWorkflows = {
   service: {
     resumeDue(): Promise<{ resumed: number; failed: number }>;
     purgeHistory(days: number, limit: number): Promise<{ runs: number }>;
+    /**
+     * The **shadow's** runs, on their own schedule (L30 round 2, P1-12).
+     *
+     * They are the machine→workflow comparison's cost — ≈14.8 rows+events per transition while the flag is on — and they are
+     * nobody's history. Separate from `purgeHistory` so a shadow window cannot silently inflate or be confused with the
+     * production retention figure, and so the shadow can be drained with a shorter window (`SHADOW_RUN_RETENTION_DAYS`).
+     */
+    purgeShadowRuns(days: number, limit: number): Promise<{ runs: number }>;
   };
 };
 
@@ -173,6 +181,17 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
         if (dryRun) return { items: 0, dryRun };
         const days = Number(process.env.WORKFLOW_RUN_RETENTION_DAYS ?? "90");
         const purged = await deps.workflows.service.purgeHistory(days, 500);
+        return { items: purged.runs, dryRun };
+      },
+      /**
+       * The shadow's runs, drained on their own (shorter) window — the measured cost of a shadow window is meant to be
+       * measured, then removed, not kept forever (L30 round 2, P1-12). `SHADOW_RUN_RETENTION_DAYS` defaults to 7; the bound
+       * per call is higher than history retention's because these rows are numerous and nobody reads them.
+       */
+      "workflows-shadow-retention": async ({ dryRun }) => {
+        if (dryRun) return { items: 0, dryRun };
+        const days = Number(process.env.SHADOW_RUN_RETENTION_DAYS ?? "7");
+        const purged = await deps.workflows.service.purgeShadowRuns(days, 5_000);
         return { items: purged.runs, dryRun };
       },
     },

@@ -8,6 +8,7 @@ import {
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
 import { MachineEvents } from "./events";
+import { registerGuard } from "./guard-registry";
 import { normalizeMachineDefinition } from "./machine-config";
 import type {
   MachineDefinition,
@@ -17,12 +18,13 @@ import type {
   MachineStorage,
   TransitionResult,
 } from "./ports";
+import { xstateTransitionComputer } from "./transition-computer";
 import {
-  registerGuard,
   type TransitionComputer,
+  type TransitionInput,
   transitionOccurrenceKey,
-  xstateTransitionComputer,
-} from "./transition-computer";
+} from "./transition-port";
+import type { TransitionShadow } from "./transition-shadow";
 
 /**
  * The **transition orchestrator** — the other half of the engine split (RFC-WORKFLOW-006 §7 step 5, L29).
@@ -63,6 +65,16 @@ export interface MachineEngineHooks {
 /** Which computer computes transitions. Defaults to the XState one; the cutover substitutes a document computer. */
 export interface MachineEngineOptions {
   computer?: TransitionComputer;
+  /**
+   * The **shadow** (RFC-WORKFLOW-006 §7 step 4): a second computer whose answer is compared with the live one and never
+   * used. Absent means no shadow — the same code path, one fewer branch.
+   *
+   * It is an option of the engine rather than a hook the caller installs, because the comparison needs the *input* the
+   * computer received (state, context, params, the occurrence key) and the *live answer*; a post-transition hook sees only
+   * the committed result. It is deliberately not the `computer` option: shifting the live computation into the shadow
+   * would be the cutover, which this flag must not be.
+   */
+  shadow?: TransitionShadow;
 }
 
 type TransitionHookContext = Parameters<NonNullable<MachineEngineHooks["onTransitionComplete"]>>[0];
@@ -113,6 +125,7 @@ export function createMachineEngine(
   options: MachineEngineOptions = {},
 ): MachineEngine {
   const computer = options.computer ?? xstateTransitionComputer;
+  const shadow = options.shadow;
 
   const ensureDefinition = async (
     orgId: string,
@@ -177,7 +190,7 @@ export function createMachineEngine(
         instance.definitionVersion,
       );
       const expectedVersion = instance.revision ?? 1;
-      const computed = await computer.compute({
+      const input: TransitionInput = {
         orgId,
         instanceId: instance.id,
         expectedRevision: expectedVersion,
@@ -188,7 +201,13 @@ export function createMachineEngine(
         params,
         // P1-5: the occurrence the computer must claim before it runs any effect step.
         occurrenceKey: transitionOccurrenceKey(instance.id, expectedVersion),
-      });
+      };
+      const computedAt = performance.now();
+      const computed = await computer.compute(input);
+      // The shadow (RFC-006 §7 step 4). Synchronous and non-blocking by contract: it starts a comparison and returns, so
+      // nothing below — the rejection log, the CAS commit, the publish, the projection — can be delayed or failed by it.
+      // It is observed for every outcome, not only commits: a rejection is one of the three things the cutover can change.
+      shadow?.observe(input, computed, performance.now() - computedAt);
       const fromState = computed.fromState;
 
       // The computer may be the XState engine or a document executor, so the orchestrator checks the **shape** of what it
@@ -466,8 +485,8 @@ export function createMachineEngine(
 
 /**
  * Re-exported so `domains/machines/index.ts` and the composition root keep one import site for the guard
- * registry. The guards themselves evaluate inside the computer — the registry is the computer's input, not the
- * orchestrator's.
+ * registry (`guard-registry.ts`). The guards themselves evaluate inside the computer — the registry is the computer's input,
+ * not the orchestrator's.
  */
 export { registerGuard };
 

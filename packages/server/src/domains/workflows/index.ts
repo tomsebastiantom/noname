@@ -15,6 +15,16 @@ import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
 export {
+  applyBackfillPlan,
+  type BackfillAppliedDocument,
+  type BackfillApplyAction,
+  type BackfillApplyDeps,
+  type BackfillApplyResult,
+  convergenceVerdict,
+  formatBackfillApplyResult,
+  gateRefusal,
+} from "./backfill-apply";
+export {
   type BackfillGates,
   type BackfillParityResult,
   type BackfillReadDeps,
@@ -77,6 +87,12 @@ export {
   workflowStepSchema,
   workflowStepVariant,
 } from "./document";
+export {
+  createDocumentTransitionComputer,
+  type DocumentComputerDeps,
+  NoTranslatedDocumentError,
+  translatedTarget,
+} from "./document-computer";
 export { createWorkflowExportHandler, workflowExportGrant } from "./export-handler";
 export type {
   PublishedCallers,
@@ -109,6 +125,12 @@ export {
   WORKFLOW_READ_CAPABILITY,
   WORKFLOW_TRANSITIONS,
 } from "./lifecycle";
+export {
+  createMachineDocumentResolver,
+  type MachineDocumentResolver,
+  type MachineDocumentResolverOptions,
+  type ResolvedMachineDocument,
+} from "./machine-version-map";
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {

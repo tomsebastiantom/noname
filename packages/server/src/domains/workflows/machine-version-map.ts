@@ -97,10 +97,13 @@ export async function buildMachineVersionMap(
     deps.guards ? { guards: deps.guards } : {},
   );
 
-  // The id for (name, version), when that row exists. The plan says which version the identity resolves to; the store
-  // says whether it is there yet.
+  // The id for (name, version), **only when that row is published** (round 2, P1-4). The plan says which version the identity
+  // resolves to; the store says whether it is there — and "there as a draft" is not "startable". A definitionId filled for a
+  // draft let the shadow (and, before the cutover, the document computer) execute a version the service refuses to start
+  // (RFC-005 §D3: only `published` is pinnable), so the measurement would have proven documents production cannot run.
   const idByVersion = new Map<string, string>();
   for (const definition of definitions) {
+    if (definition.status !== "published") continue;
     idByVersion.set(`${definition.name}\u0000${definition.version}`, definition.id);
   }
 
@@ -199,6 +202,149 @@ export function createMachineRetirementBlastRadius(
           }),
         ),
       );
+    },
+  };
+}
+
+/**
+ * The **per-transition lookup** the shadow and the cutover call (RFC-WORKFLOW-006 §7 step 4/5, L30).
+ *
+ * A map is built from two reads and a plan, so it cannot be rebuilt inside a transition: a storefront cart transition
+ * would pay two table reads plus a parity run per event. This resolver builds it per tenant and caches it, and the cache
+ * is the interesting decision:
+ *
+ * - **It expires** (`ttlMs`, default 30 s). Round 3 removed a permanent per-process cache from the retirement blast
+ *   radius for exactly this reason: a version published after the first lookup was invisible for the life of the process,
+ *   and an invisible document answers "no such mapping", which reads as "nothing to migrate". A bounded TTL keeps a
+ *   freshly published document visible within one window without a read per transition.
+ * - **A miss refreshes**, subject to `missRefreshMs` (default 1 s per tenant) so a genuinely missing document cannot turn
+ *   every transition into two reads. That is what makes "publish, then shadow" work without a restart: the first shadowed
+ *   transition after the publish sees the document at the cost of one rebuild.
+ * - **Ambiguity is not guessed.** The resolver answers exactly one entry per `(machine, version, event)`; a truncated read
+ *   or a refused definition means the map is *not* complete, so the resolver answers `null` (a shadow failure, a named
+ *   cutover failure) rather than a plausible-looking wrong document.
+ *
+ * `definitionId` is required, not optional, and that is the pin: `WorkflowService.startEngineRun` names an id, so a
+ * document that is planned but not authored/published has no id and cannot be started. The resolver therefore never lets a
+ * caller fall back to resolving by name (the bug the pinned start exists to prevent).
+ */
+export interface ResolvedMachineDocument {
+  /** `<machine>/v<machineVersion>/<event>` — the plan's identity, carried for the run's provenance. */
+  identity: string;
+  documentName: string;
+  workflowVersion: number;
+  /** The pinned `workflow_definitions.id`. Never null: the resolver refuses instead. */
+  definitionId: string;
+}
+
+export interface MachineDocumentResolver {
+  /** The document that serves this machine version + event, or `null` when none is **published**. */
+  resolve(input: {
+    orgId: string;
+    machine: string;
+    machineVersion: number;
+    event: string;
+  }): Promise<ResolvedMachineDocument | null>;
+  /**
+   * Drop one tenant's cache now, instead of waiting for the TTL.
+   *
+   * The TTL is the production staleness bound (30 s) and the miss-refresh is what makes a freshly published document visible
+   * without this call, so nothing *must* call it — it exists for two callers that want it exact (round 2, P2: the method had
+   * no caller, so this is the decision, not an accident): a test proving publish-then-shadow without waiting, and a future
+   * composition that publishes inside the process and would rather invalidate than wait one window.
+   */
+  invalidate(orgId: string): void;
+}
+
+export interface MachineDocumentResolverOptions extends MachineVersionMapDeps {
+  /** How long a tenant's map stays valid. Default 30_000 ms. */
+  ttlMs?: number;
+  /** Minimum spacing between refreshes triggered by a miss, per tenant. Default 1_000 ms. */
+  missRefreshMs?: number;
+  /**
+   * How many tenants' maps are kept. Default 64.
+   *
+   * The cache is per tenant and a process serves many; unbounded it would keep one built map (two table reads' worth of rows)
+   * per tenant forever. Insertion order is the eviction order, the same rule the compiled-expression cache uses.
+   */
+  maxTenants?: number;
+  now?: () => number;
+}
+
+export function createMachineDocumentResolver(
+  options: MachineDocumentResolverOptions,
+): MachineDocumentResolver {
+  const ttlMs = options.ttlMs ?? 30_000;
+  const missRefreshMs = options.missRefreshMs ?? 1_000;
+  const maxTenants = options.maxTenants ?? 64;
+  const now = options.now ?? (() => Date.now());
+  const cache = new Map<
+    string,
+    { index: ReturnType<typeof indexMachineVersionMap>; builtAt: number; complete: boolean }
+  >();
+
+  async function build(orgId: string): Promise<{
+    index: ReturnType<typeof indexMachineVersionMap>;
+    builtAt: number;
+    complete: boolean;
+  }> {
+    const built = await buildMachineVersionMap(orgId, {
+      sources: options.sources,
+      workflowDefinitions: options.workflowDefinitions,
+      ...(options.guards ? { guards: options.guards } : {}),
+    });
+    const entry = {
+      index: indexMachineVersionMap(built.entries),
+      builtAt: now(),
+      // A truncated read or a refused definition means the map covers part of the estate: "no entry" for such a tenant
+      // is "not known", never "not a translated machine".
+      complete: !built.truncated && built.refused === 0,
+    };
+    // Refresh the tenant's insertion order, then evict the oldest beyond the bound.
+    cache.delete(orgId);
+    cache.set(orgId, entry);
+    while (cache.size > maxTenants) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+    return entry;
+  }
+
+  function lookup(
+    index: ReturnType<typeof indexMachineVersionMap>,
+    machine: string,
+    machineVersion: number,
+    event: string,
+  ): ResolvedMachineDocument | null {
+    const entry = index
+      .forMachineVersion(machine, machineVersion)
+      .find((candidate) => candidate.event === event);
+    if (!entry || entry.definitionId === null) return null;
+    return {
+      identity: entry.identity,
+      documentName: entry.documentName,
+      workflowVersion: entry.workflowVersion,
+      definitionId: entry.definitionId,
+    };
+  }
+
+  return {
+    async resolve({ orgId, machine, machineVersion, event }) {
+      let entry = cache.get(orgId);
+      if (!entry || now() - entry.builtAt >= ttlMs) entry = await build(orgId);
+      const found = lookup(entry.index, machine, machineVersion, event);
+      if (found) return found;
+      if (!entry.complete) return null;
+      // The document may have been published after this map was built; one rebuild per `missRefreshMs` makes that visible
+      // without a read per transition.
+      if (now() - entry.builtAt < missRefreshMs) return null;
+      const rebuilt = await build(orgId);
+      return lookup(rebuilt.index, machine, machineVersion, event);
+    },
+
+    invalidate(orgId) {
+      cache.delete(orgId);
     },
   };
 }

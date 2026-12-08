@@ -1,0 +1,447 @@
+import type { MachineDefinition } from "@noname/contracts";
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import { describe, expect, it } from "vitest";
+import type { TransitionInput } from "../machines/transition-computer";
+import type { WorkflowDocument } from "./document";
+import {
+  createDocumentTransitionComputer,
+  NoTranslatedDocumentError,
+  translatedTarget,
+} from "./document-computer";
+import { createMachineDocumentResolver } from "./machine-version-map";
+import { createMemoryWorkflowStore } from "./memory-store";
+import type { WorkflowRunEventRow, WorkflowRunRow, WorkflowRunStore } from "./ports";
+import { advance } from "./runner";
+import { translateMachineDefinition } from "./translate";
+import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
+
+/**
+ * RFC-WORKFLOW-006 §7 step 4 — **the document computer**, the implementation the shadow runs today and the cutover installs
+ * later (L31).
+ *
+ * These cases are about the *seam*, not the translation (which `translate-execution.test.ts` already proves executes): what
+ * the computer answers for the three outcomes, that the run carries the occurrence, that the version is **pinned**, that a
+ * missing document is a named refusal rather than a quiet "no transition", and that **no effect can fire** through it.
+ */
+
+const ORG = "org-doc-computer";
+const T0 = new Date("2026-12-08T12:00:00.000Z");
+
+/** A definition row published into a memory store — the store's own lifecycle, not a hand-built row. */
+async function publish(
+  store: WorkflowRunStore,
+  document: WorkflowDocument,
+  version = 1,
+): Promise<string> {
+  const row = await store.createDefinition({
+    orgId: ORG,
+    name: document.name,
+    version,
+    document,
+    createdBy: "l30-test",
+  });
+  await store.markPublished(ORG, row.id, T0);
+  return row.id;
+}
+
+function sourcesOf(
+  rows: readonly { name: string; version: number; definition: MachineDefinition }[],
+) {
+  return {
+    async listDefinitionVersions() {
+      return {
+        rows: rows.map((row) => ({ orgId: ORG, ...row })),
+        truncated: false,
+      };
+    },
+  };
+}
+
+/** The cart's documents, published, with the resolver that pins `(machine, version, event)`. */
+async function cartComputer(options: { published?: boolean } = {}) {
+  const store = createMemoryWorkflowStore();
+  const translated = translateMachineDefinition(cartMachineDefinition, {
+    guards: COMMERCE_GUARD_TRANSLATIONS,
+  });
+  if (options.published !== false) {
+    for (const document of translated.documents) await publish(store, document.document);
+  }
+  const resolver = createMachineDocumentResolver({
+    sources: sourcesOf([{ name: "cart", version: 1, definition: cartMachineDefinition }]),
+    workflowDefinitions: store,
+    guards: COMMERCE_GUARD_TRANSLATIONS,
+    ttlMs: 0,
+    missRefreshMs: 0,
+  });
+  return {
+    store,
+    translated,
+    resolver,
+    computer: createDocumentTransitionComputer({ store, resolver, now: () => T0 }),
+  };
+}
+
+interface InputOverrides {
+  currentState?: string;
+  event?: string;
+  params?: Record<string, unknown>;
+  context?: Record<string, unknown>;
+  definition?: MachineDefinition;
+  expectedRevision?: number;
+}
+
+function inputOf(overrides: InputOverrides = {}): TransitionInput {
+  const expectedRevision = overrides.expectedRevision ?? 3;
+  return {
+    orgId: ORG,
+    instanceId: "11111111-1111-4111-8111-111111111111",
+    expectedRevision,
+    definition: overrides.definition ?? cartMachineDefinition,
+    currentState: overrides.currentState ?? "active",
+    context: overrides.context ?? { ownerUserId: "user-1", total: 10 },
+    event: overrides.event ?? "addToCart",
+    params: overrides.params ?? { itemId: "sku-1", quantity: 2 },
+    occurrenceKey: `11111111-1111-4111-8111-111111111111:${expectedRevision}`,
+  };
+}
+
+async function runsOf(store: WorkflowRunStore) {
+  return store.listRuns(ORG, { limit: 200, offset: 0 });
+}
+
+async function eventsOf(
+  store: WorkflowRunStore,
+  run: WorkflowRunRow,
+): Promise<WorkflowRunEventRow[]> {
+  return store.listEvents(ORG, run.id);
+}
+
+describe("the document computer executes the translated document", () => {
+  it("computes every cart transition to the definition's own target, with the engine's context merge", async () => {
+    const { computer } = await cartComputer();
+    const rows: { state: string; event: string; target: string }[] = [];
+    for (const [state, node] of Object.entries(cartMachineDefinition.states)) {
+      for (const [event, transition] of Object.entries(node.on ?? {})) {
+        rows.push({ state, event, target: transition.target });
+      }
+    }
+    expect(rows.length).toBeGreaterThan(0);
+
+    for (const row of rows) {
+      // Params that change the context, so the engine's "a self-transition that changed nothing is a rejection" rule cannot
+      // hide a real target behind a rejection (that quirk has its own case in `transition-shadow.test.ts`).
+      const params =
+        row.state === "awaiting_payment" && row.event === "PAYMENT_SUCCEEDED"
+          ? { amount: 10, currency: "CAD" }
+          : { marker: `${row.state}:${row.event}` };
+      const context =
+        row.state === "awaiting_payment"
+          ? { checkoutAmount: 10, checkoutCurrency: "CAD" }
+          : { total: 10 };
+      const computed = await computer.compute(
+        inputOf({ currentState: row.state, event: row.event, params, context }),
+      );
+      expect(computed, `${row.event}@${row.state}`).toMatchObject({
+        status: "transitioned",
+        fromState: row.state,
+        toState: row.target,
+      });
+      if (computed.status === "transitioned") {
+        // The engine's public rule: event params are context updates, and the params win.
+        expect(computed.context).toEqual({ ...context, ...params });
+      }
+    }
+  });
+
+  it("reports a rejection as a rejection — from the document's rejection step, not from the English sentence", async () => {
+    const { computer } = await cartComputer();
+    const computed = await computer.compute(
+      inputOf({ currentState: "paid", event: "addToCart", params: { itemId: "x" } }),
+    );
+    expect(computed.status).toBe("rejected");
+    if (computed.status !== "rejected") return;
+    // The engine's sentence, word for word (RFC-006 §D3), with the runner's step label removed.
+    expect(computed.reason).toBe("Event addToCart was rejected in state paid");
+    expect(computed.reason).not.toContain("transform:");
+    // The **cause** comes from the declaration, not the sentence (round 2, P1-7): `paid` declares no `addToCart` edge.
+    expect(computed.cause).toBe("unhandled");
+  });
+
+  it("reports a guard refusal with cause `guard`, so a self-edge divergence cannot be excused (P1-7)", async () => {
+    const { computer } = await cartComputer();
+    // `awaiting_payment` declares PAYMENT_SUCCEEDED with the payment guard; a mismatched amount fails it. The XState computer
+    // and the document computer must agree on *why*, and both must say `guard` rather than the generic refusal.
+    const computed = await computer.compute(
+      inputOf({
+        currentState: "awaiting_payment",
+        event: "PAYMENT_SUCCEEDED",
+        context: { checkoutAmount: 1000, checkoutCurrency: "CAD" },
+        params: { amount: 2000, currency: "CAD" },
+      }),
+    );
+    expect(computed.status).toBe("rejected");
+    if (computed.status !== "rejected") return;
+    expect(computed.cause).toBe("guard");
+  });
+
+  it("refuses a **draft** version: a pin resolves to a published document or to nothing (P1-4)", async () => {
+    const { store, translated } = await cartComputer({ published: false });
+    const document = translated.documents.find((entry) => entry.event === "addToCart");
+    if (!document) throw new Error("the cart must translate addToCart");
+    // Stored, but a draft: the service would refuse to start it (RFC-005 §D3), so a transition must not execute it either —
+    // otherwise the shadow would "prove" documents production can never run.
+    const draft = await store.createDefinition({
+      orgId: ORG,
+      name: document.document.name,
+      version: 1,
+      document: document.document,
+      createdBy: "l30-test",
+    });
+    const resolver = createMachineDocumentResolver({
+      sources: sourcesOf([{ name: "cart", version: 1, definition: cartMachineDefinition }]),
+      workflowDefinitions: store,
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+    const computer = createDocumentTransitionComputer({ store, resolver, now: () => T0 });
+    await expect(computer.compute(inputOf())).rejects.toBeInstanceOf(NoTranslatedDocumentError);
+
+    // And the same version becomes usable the moment it is published: one publish, no restart.
+    await store.markPublished(ORG, draft.id, T0);
+    resolver.invalidate(ORG);
+    const computed = await computer.compute(inputOf());
+    expect(computed.status).toBe("transitioned");
+  });
+
+  it("reports a failure at any other step as a failure, never as a rejection", async () => {
+    // A hand-written document (not the translator's output): a transform that throws at a step that is not `rejected`.
+    // This is the distinguishing read — the step's identity, never the message.
+    const store = createMemoryWorkflowStore();
+    const definitionId = await publish(store, {
+      name: "broken-machine-go",
+      trigger: { event: "go" },
+      steps: [
+        {
+          id: "explode",
+          kind: "transform",
+          params: { expr: '$error("the upstream said no")' },
+          next: "done",
+        },
+        { id: "done", kind: "end", params: { reason: "machine-state:done" } },
+      ],
+    } as unknown as WorkflowDocument);
+    const computer = createDocumentTransitionComputer({
+      store,
+      resolver: {
+        resolve: async () => ({
+          identity: "broken-machine/v1/go",
+          documentName: "broken-machine-go",
+          workflowVersion: 1,
+          definitionId,
+        }),
+        invalidate: () => undefined,
+      },
+      now: () => T0,
+    });
+
+    const computed = await computer.compute(
+      inputOf({
+        event: "go",
+        definition: {
+          name: "broken-machine",
+          initial: "start",
+          states: { start: { on: { go: { target: "done" } } }, done: { final: true } },
+        },
+        currentState: "start",
+        params: {},
+      }),
+    );
+    expect(computed.status).toBe("failed");
+    if (computed.status !== "failed") return;
+    expect(computed.error).toContain('failed at step "explode"');
+    expect(computed.error).toContain("the upstream said no");
+  });
+
+  it("refuses by name when the document is not published, and sees it as soon as it is", async () => {
+    const { computer, store, translated } = await cartComputer({ published: false });
+    await expect(computer.compute(inputOf())).rejects.toBeInstanceOf(NoTranslatedDocumentError);
+    // The same computer, after the publish: no restart, no second wiring. This is what makes "publish, then shadow" a
+    // sequence an operator can actually run.
+    const first = translated.documents.find((entry) => entry.event === "addToCart");
+    if (!first) throw new Error("the cart must translate addToCart");
+    await publish(store, first.document);
+    const computed = await computer.compute(inputOf());
+    expect(computed.status).toBe("transitioned");
+  });
+
+  it("pins the definition version: an instance on v2 executes v2's document, not the newest by name", async () => {
+    const store = createMemoryWorkflowStore();
+    const v1 = translateMachineDefinition(cartMachineDefinition, {
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    });
+    const v2Definition: MachineDefinition = {
+      ...cartMachineDefinition,
+      version: 2,
+      states: {
+        ...cartMachineDefinition.states,
+        active: { on: { addToCart: { target: "awaiting_payment" } } },
+      },
+    };
+    const v2 = translateMachineDefinition(v2Definition, { guards: COMMERCE_GUARD_TRANSLATIONS });
+    for (const document of v1.documents) await publish(store, document.document, 1);
+    // v2's documents are the same names at version 2 — the plan's `new-version` decision, made explicit here.
+    for (const document of v2.documents) await publish(store, document.document, 2);
+    const resolver = createMachineDocumentResolver({
+      sources: sourcesOf([
+        { name: "cart", version: 1, definition: cartMachineDefinition },
+        { name: "cart", version: 2, definition: v2Definition },
+      ]),
+      workflowDefinitions: store,
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+    const computer = createDocumentTransitionComputer({ store, resolver, now: () => T0 });
+
+    const onV1 = await computer.compute(
+      inputOf({ definition: { ...cartMachineDefinition, version: 1 }, params: { itemId: "a" } }),
+    );
+    expect(onV1).toMatchObject({ status: "transitioned", toState: "active" });
+    // v2: the same event moves the cart to awaiting_payment. A name-resolving lookup would have answered v2 for v1.
+    const onV2 = await computer.compute(
+      inputOf({ definition: v2Definition, params: { itemId: "a" } }),
+    );
+    expect(onV2).toMatchObject({ status: "transitioned", toState: "awaiting_payment" });
+  });
+
+  it("starts from the definition's initial state, and runs nothing to do it", async () => {
+    const { computer, store } = await cartComputer();
+    const started = await computer.start({
+      orgId: ORG,
+      machineName: "cart",
+      definition: cartMachineDefinition,
+      context: { ownerUserId: "user-1" },
+    });
+    expect(started).toEqual({ state: "active", context: { ownerUserId: "user-1" } });
+    expect((await runsOf(store)).total).toBe(0);
+  });
+});
+
+describe("the document computer's runs", () => {
+  it("creates exactly one run per computation, carrying the occurrence and recording the engine as the actor", async () => {
+    const { computer, store } = await cartComputer();
+    const computed = await computer.compute(inputOf());
+    expect(computed.status).toBe("transitioned");
+
+    const runs = await runsOf(store);
+    expect(runs.total).toBe(1);
+    const run = runs.runs[0];
+    if (!run) throw new Error("the computation must have created a run");
+    const full = await store.getRun(ORG, run.id);
+    if (!full) throw new Error("the run must be readable");
+    expect(full.input).toMatchObject({
+      state: "active",
+      params: { itemId: "sku-1", quantity: 2 },
+      context: { ownerUserId: "user-1", total: 10 },
+      // The occurrence identity (RFC-006 §6): "which occurrence is this run" is answerable from the run itself.
+      occurrenceKey: "11111111-1111-4111-8111-111111111111:3",
+      machine: "cart",
+      machineVersion: 1,
+    });
+    expect(full.driver).toBe("inline");
+    const started = (await eventsOf(store, full)).find((event) => event.type === "run_started");
+    expect(started?.payload.actor).toEqual({ kind: "engine", id: "engine" });
+  });
+
+  it("cannot fire an effect: a document with a send step fails the step instead of reaching a port", async () => {
+    const store = createMemoryWorkflowStore();
+    const definitionId = await publish(store, {
+      name: "effectful-go",
+      trigger: { event: "go" },
+      steps: [
+        {
+          id: "notify",
+          kind: "send",
+          params: { channel: "email", to: "user@example.test", template: "hello" },
+          next: "done",
+        },
+        { id: "done", kind: "end", params: { reason: "machine-state:done" } },
+      ],
+    } as unknown as WorkflowDocument);
+    const computer = createDocumentTransitionComputer({
+      store,
+      resolver: {
+        resolve: async () => ({
+          identity: "effectful/v1/go",
+          documentName: "effectful-go",
+          workflowVersion: 1,
+          definitionId,
+        }),
+        invalidate: () => undefined,
+      },
+      now: () => T0,
+    });
+
+    const computed = await computer.compute(
+      inputOf({
+        event: "go",
+        definition: {
+          name: "effectful",
+          initial: "start",
+          states: { start: { on: { go: { target: "done" } } }, done: { final: true } },
+        },
+        currentState: "start",
+        params: {},
+      }),
+    );
+    // No ports are wired, so the step fails — the boundary that makes a shadowed run cost writes and produce no effects.
+    expect(computed.status).toBe("failed");
+    if (computed.status !== "failed") return;
+    expect(computed.error).toMatch(/port/i);
+  });
+
+  it("reads the target out of the translator's own reason prefixes, and nothing else", () => {
+    expect(translatedTarget("machine-final:paid")).toBe("paid");
+    expect(translatedTarget("machine-state:refund_pending")).toBe("refund_pending");
+    expect(translatedTarget("machine-final:")).toBeNull();
+    expect(translatedTarget("done")).toBeNull();
+    expect(translatedTarget(null)).toBeNull();
+  });
+});
+
+describe("the computer's answer agrees with the document run by hand", () => {
+  it("matches running the same document through advance() directly", async () => {
+    // The independent read: build the run by hand (the `translate-execution.test.ts` path) and compare, so the computer
+    // cannot be "correct" only relative to itself.
+    const { store, translated, computer } = await cartComputer();
+    const document = translated.documents.find((entry) => entry.event === "checkout");
+    if (!document) throw new Error("the cart must translate checkout");
+    const row = (await store.listDefinitions(ORG)).find(
+      (entry) => entry.name === document.document.name,
+    );
+    if (!row) throw new Error("the document must be stored");
+    const context = { total: 10 };
+    const params = { email: "a@b.test" };
+    const run = await store.createRun({
+      orgId: ORG,
+      definitionId: row.id,
+      name: row.name,
+      version: row.version,
+      driver: "inline",
+      currentStep: row.document.steps[0]?.id ?? null,
+      input: { state: "active", context, params },
+    });
+    const advanced = await advance(run, row, { store, ports: {}, now: () => T0 });
+
+    const computed = await computer.compute(
+      inputOf({ event: "checkout", currentState: "active", params, context }),
+    );
+    expect(advanced.status).toBe("done");
+    expect(computed).toMatchObject({
+      status: "transitioned",
+      toState: "awaiting_payment",
+      context: { ...context, ...params },
+    });
+  });
+});

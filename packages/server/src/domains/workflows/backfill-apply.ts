@@ -1,0 +1,296 @@
+import type { BackfillReadResult } from "./backfill-plan";
+import { mayPerform, WORKFLOW_LIFECYCLE_CODES, type WorkflowActor } from "./lifecycle";
+import type { WorkflowDefinitionRow } from "./ports";
+import type { WorkflowOperation, WorkflowService } from "./service";
+import type { BackfillAction, BackfillPlan, PlannedDocument } from "./translate-backfill";
+
+/**
+ * RFC-WORKFLOW-006 §7 step 3 — **publish the documents**, through the normal definition service, under a named operator.
+ *
+ * The dry run (step 2) answers "what would this publish?"; this module is the only thing in the repo that answers "publish
+ * it" — and it is careful about the three properties the migration order depends on.
+ *
+ * 1. **It goes through RFC-005's lifecycle, not around it.** Every document is `createDraft` then `publish` (or just
+ *    `publish` for a version the plan says already carries the right content). Publishing stays **human-only** — the
+ *    lifecycle table lists `human` for `author`/`publish`, and the engine's kind cannot reach it — so the caller must pass a
+ *    named human operator, and this module refuses before writing anything when it is not one. There is no bypass flag and
+ *    no "system" actor: a migration that could publish without a person would be the governance hole RFC-005 exists to
+ *    close.
+ * 2. **It refuses on any gate failure, before writing.** `refused`, `collisions`, `parity` and `estateComplete` are gates
+ *    (L29 made the last two real). An apply over a plan with a refused definition or a truncated read would publish part of
+ *    an estate and leave the rest silently un-migrated, which is precisely the failure the gates were added for.
+ * 3. **It converges.** The plan is the running ledger: `create`/`new-version` → author then publish, `publish` → publish
+ *    the stored version (the crash window between author and publish), `reuse` → nothing. So a run that dies halfway, or a
+ *    second run of the same command, re-plans to `publish`/`reuse` and finishes the job instead of authoring duplicates.
+ *    The CLI then re-plans and requires the converged answer (`reuse` for every document, same identity→version mapping) —
+ *    the gate RFC §7 step 3 states, as a value.
+ */
+
+/** What an apply did to one document. `unchanged` is a verdict, not an omission: a re-run is mostly this. */
+export type BackfillApplyAction = BackfillAction | "unchanged";
+
+export interface BackfillAppliedDocument {
+  orgId: string;
+  identity: string;
+  documentName: string;
+  /** The workflow version the document ended at. */
+  version: number;
+  action: BackfillApplyAction;
+  /** The `workflow_definitions.id` the document ended at, when the plan's version existed or was created. */
+  definitionId: string | null;
+}
+
+export type BackfillApplyResult =
+  | {
+      ok: true;
+      applied: BackfillAppliedDocument[];
+      counts: { authored: number; published: number; unchanged: number };
+    }
+  | {
+      ok: false;
+      /** Why the apply stopped or never started — one sentence an operator can act on. */
+      reason: string;
+      /** What was written before it stopped (empty when a gate refused it up front). */
+      applied: BackfillAppliedDocument[];
+      counts: { authored: number; published: number; unchanged: number };
+    };
+
+export interface BackfillApplyDeps {
+  /** The read + plan the operator just reviewed. An apply is always **after** a dry run, never instead of one. */
+  result: BackfillReadResult;
+  /** The definition service — the same one the HTTP surface calls (RFC-005's lifecycle, not a writer beside it). */
+  service: Pick<WorkflowService, "createDraft" | "publish">;
+  /** The named human operator. `publish` stays human-only; this is refused, not coerced, for any other kind. */
+  actor: WorkflowActor;
+  log?: (line: string) => void;
+}
+
+/** The gates as the refusal text, or `null` when every one passed. */
+export function gateRefusal(result: BackfillReadResult): string | null {
+  const gates = result.gates;
+  if (gates.ok) return null;
+  const failed: string[] = [];
+  if (!gates.refusedEmpty) failed.push(`refused ${result.plan.refused.length}`);
+  if (!gates.collisionsEmpty) failed.push(`collisions ${result.plan.collisions.length}`);
+  if (!gates.parityGreen) failed.push("parity RED");
+  if (!gates.estateComplete) failed.push(`estate TRUNCATED (${result.truncatedOrgs.join(", ")})`);
+  return `refusing to publish: the plan's gates failed (${failed.join(", ")})`;
+}
+
+export async function applyBackfillPlan(deps: BackfillApplyDeps): Promise<BackfillApplyResult> {
+  const log = deps.log ?? (() => undefined);
+  const applied: BackfillAppliedDocument[] = [];
+  const counts = { authored: 0, published: 0, unchanged: 0 };
+
+  // The actor gate comes first: an actor that may not publish learns nothing about the plan (the service's own order).
+  if (!mayPerform("author", deps.actor) || !mayPerform("publish", deps.actor)) {
+    return {
+      ok: false,
+      reason:
+        `publishing documents is a human act (RFC-005 §D5): actor ${deps.actor.kind}:${deps.actor.id} ` +
+        "may not author or publish a workflow version",
+      applied,
+      counts,
+    };
+  }
+
+  const gate = gateRefusal(deps.result);
+  if (gate) return { ok: false, reason: gate, applied, counts };
+  if (deps.result.plan.documents.length === 0) {
+    return {
+      ok: false,
+      reason: "the plan contains no documents to publish (is the machine estate empty?)",
+      applied,
+      counts,
+    };
+  }
+
+  const byIdentity = new Map<string, WorkflowDefinitionRow>();
+  for (const definition of deps.result.definitions) {
+    byIdentity.set(
+      `${definition.orgId}\u0000${definition.name}\u0000${definition.version}`,
+      definition,
+    );
+  }
+
+  for (const document of deps.result.plan.documents) {
+    const step = await applyOne(document, deps, byIdentity, counts);
+    if (!step.ok) {
+      return { ok: false, reason: step.reason, applied, counts };
+    }
+    if (step.value) applied.push(step.value);
+    log(describeApplied(document, step.value));
+  }
+
+  return { ok: true, applied, counts };
+}
+
+async function applyOne(
+  document: PlannedDocument,
+  deps: BackfillApplyDeps,
+  byIdentity: Map<string, WorkflowDefinitionRow>,
+  counts: { authored: number; published: number; unchanged: number },
+): Promise<{ ok: true; value: BackfillAppliedDocument | null } | { ok: false; reason: string }> {
+  const base = {
+    orgId: document.orgId,
+    identity: document.identity,
+    documentName: document.documentName,
+    version: document.version,
+  };
+
+  if (document.action === "reuse") {
+    // Nothing to write: a published version already carries this exact document. Counted so a re-run reads as "converged",
+    // not as "did nothing".
+    counts.unchanged += 1;
+    const existing = byIdentity.get(
+      `${document.orgId}\u0000${document.documentName}\u0000${document.version}`,
+    );
+    return {
+      ok: true,
+      value: { ...base, action: "unchanged", definitionId: existing?.id ?? null },
+    };
+  }
+
+  if (document.action === "publish") {
+    // The crash window: the content is already stored at this version, only its lifecycle is missing. Publishing it is the
+    // converging move — authoring a new version would mint v(next) for content already at v(n) on every re-run.
+    const existing = byIdentity.get(
+      `${document.orgId}\u0000${document.documentName}\u0000${document.version}`,
+    );
+    if (!existing) {
+      return {
+        ok: false,
+        reason: `the plan says to publish ${document.documentName} v${document.version} (${document.identity}), but that version is not stored; re-run the plan`,
+      };
+    }
+    const published = await deps.service.publish(document.orgId, deps.actor, existing.id);
+    if (!published.ok) return { ok: false, reason: publishRefusal(published, document) };
+    counts.published += 1;
+    // The row is not read back: `publish` answers the published version, so the id is the one we just published.
+    return {
+      ok: true,
+      value: { ...base, action: "publish", definitionId: published.value.id },
+    };
+  }
+
+  // `create` / `new-version`: author the document, then publish it. Two writes, deliberately (RFC-005 §D2): a version is
+  // authored as a draft and publishing freezes it, which is what makes the crash window above a case the plan must handle.
+  if (!document.document) {
+    return {
+      ok: false,
+      reason: `the plan says to author ${document.documentName} v${document.version} (${document.identity}) but carries no document; the plan is inconsistent`,
+    };
+  }
+  const drafted = await deps.service.createDraft(document.orgId, deps.actor, document.document);
+  if (!drafted.ok) {
+    return {
+      ok: false,
+      reason: `authoring ${document.documentName} v${document.version} failed (${drafted.status}): ${drafted.error}`,
+    };
+  }
+  if (drafted.value.name !== document.documentName || drafted.value.version !== document.version) {
+    return {
+      ok: false,
+      reason:
+        `authoring ${document.documentName} v${document.version} produced ${drafted.value.name} ` +
+        `v${drafted.value.version}; something else wrote between the plan and the apply — re-run the plan`,
+    };
+  }
+  counts.authored += 1;
+
+  const published = await deps.service.publish(document.orgId, deps.actor, drafted.value.id);
+  if (!published.ok) return { ok: false, reason: publishRefusal(published, document) };
+  counts.published += 1;
+  return {
+    ok: true,
+    value: { ...base, action: document.action, definitionId: published.value.id },
+  };
+}
+
+function publishRefusal(
+  published: Extract<WorkflowOperation<WorkflowDefinitionRow>, { ok: false }>,
+  document: PlannedDocument,
+): string {
+  // An "already published" refusal is the one case that is not a failure of the apply: another writer (or a re-run that
+  // raced) got there first, and the plan re-run will say `reuse`. It is still reported — a silent success would hide that
+  // two operators are publishing at once.
+  if (published.code === WORKFLOW_LIFECYCLE_CODES.alreadyPublished) {
+    return `publishing ${document.documentName} v${document.version} failed: it was published concurrently; re-run the plan to confirm convergence`;
+  }
+  return `publishing ${document.documentName} v${document.version} failed (${published.status}): ${published.error}`;
+}
+
+function describeApplied(document: PlannedDocument, value: BackfillAppliedDocument | null): string {
+  if (!value) return `- ${document.identity} → ${document.documentName} v${document.version}`;
+  return `- [${document.orgId}] ${document.identity} → ${document.documentName} v${document.version}: ${verbOf(value.action)}`;
+}
+
+/** The verb, spelled once, so the streaming log and the summary cannot describe the same write differently. */
+function verbOf(action: BackfillApplyAction): string {
+  if (action === "unchanged") return "unchanged (already published)";
+  if (action === "publish") return "published the stored version";
+  return "authored and published";
+}
+
+/** The apply as the text an operator reads: what changed, what did not, and the totals. */
+export function formatBackfillApplyResult(result: BackfillApplyResult, plan: BackfillPlan): string {
+  const lines = [
+    result.ok
+      ? `Backfill apply — PUBLISHED (authored ${result.counts.authored} · published ${result.counts.published} · unchanged ${result.counts.unchanged})`
+      : `Backfill apply — REFUSED: ${result.reason}`,
+  ];
+  if (result.applied.length > 0) {
+    lines.push("", "Changed:", "");
+    for (const document of result.applied) {
+      lines.push(
+        `- [${document.orgId}] ${document.identity} → ${document.documentName} v${document.version}: ${verbOf(document.action)}`,
+      );
+    }
+  }
+  if (result.ok) {
+    lines.push(
+      "",
+      `Planned documents: ${plan.documents.length} (the re-plan below must show every one as \`reuse\`).`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The convergence verdict: re-run the plan after the apply and require **every** document to say `reuse` at the same
+ * version the first plan left in place.
+ *
+ * This is RFC §7 step 3's gate ("the plan's identity→version mapping is unchanged by the publish (re-run the plan:
+ * `reuse`)") expressed as a function, so the CLI, its tests and the L31 handoff cannot disagree about what "converged"
+ * means. A document that re-plans as `new-version` means the store holds different content under the same name — an apply
+ * that published the wrong thing — and is a failure, never a warning.
+ */
+export function convergenceVerdict(
+  before: BackfillPlan,
+  after: BackfillPlan,
+): { converged: boolean; problems: string[] } {
+  const problems: string[] = [];
+  const beforeByIdentity = new Map(before.documents.map((entry) => [entry.identity, entry]));
+  for (const document of after.documents) {
+    if (document.action !== "reuse") {
+      problems.push(`${document.identity} re-planned as \`${document.action}\`, not \`reuse\``);
+    }
+    const planned = beforeByIdentity.get(document.identity);
+    if (!planned) {
+      problems.push(`${document.identity} appears in the re-plan but not in the plan`);
+      continue;
+    }
+    if (planned.documentName !== document.documentName || planned.version !== document.version) {
+      problems.push(
+        `${document.identity} resolved to ${document.documentName} v${document.version}, but the plan left ` +
+          `${planned.documentName} v${planned.version}`,
+      );
+    }
+  }
+  if (after.documents.length !== before.documents.length) {
+    problems.push(
+      `the re-plan covers ${after.documents.length} documents, the plan ${before.documents.length}`,
+    );
+  }
+  return { converged: problems.length === 0, problems };
+}

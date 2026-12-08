@@ -9,6 +9,7 @@ import {
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { createMachineEngine } from "./engine";
 import { MachineEvents } from "./events";
+import { registerGuard } from "./guard-registry";
 import { createMachineDomain, type MachineDomainDeps } from "./index";
 import type {
   MachineDefinition,
@@ -17,14 +18,12 @@ import type {
   TransitionRecord,
   TransitionResult,
 } from "./ports";
+import { type ComputedTransition, createXStateTransitionComputer } from "./transition-computer";
 import {
-  type ComputedTransition,
-  createXStateTransitionComputer,
-  registerGuard,
   type TransitionComputer,
   type TransitionInput,
   transitionOccurrenceKey,
-} from "./transition-computer";
+} from "./transition-port";
 
 /**
  * The engine split (RFC-WORKFLOW-006 §7 step 5) proven from both sides, and the **port the cutover's document computer
@@ -166,6 +165,7 @@ function fakeComputer(
         status: "rejected",
         fromState: input.currentState,
         reason: `Event ${input.event} was rejected in state ${input.currentState}`,
+        cause: "unhandled",
       };
     }
     return {
@@ -571,6 +571,7 @@ describe("the pure transition computer, with no storage in scope", () => {
       status: "rejected",
       fromState: "a",
       reason: "Event unknown was rejected in state a",
+      cause: "unhandled",
     });
   });
 

@@ -55,7 +55,11 @@ import {
   unconfiguredFormUploadStorage,
 } from "./domains/forms/adapters/r2-uploads";
 import { createMachineDomain } from "./domains/machines";
-import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
+import {
+  createMachineDefinitionVersionReader,
+  createPostgresMachineStorage,
+} from "./domains/machines/adapters/postgres";
+
 import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
@@ -110,6 +114,8 @@ import { r2ConfigFromEnv } from "./kernel/runtime/r2";
 import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelAdminPat } from "./kernel/runtime/zitadel-credentials";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
+import { COMMERCE_GUARD_TRANSLATIONS } from "./machine-migration";
+import { machineShadowFromEnv } from "./machine-shadow";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { orgMiddleware } from "./platform/org";
@@ -433,10 +439,23 @@ export async function createApp(): Promise<Hono> {
   });
   evidenceAudit = evidence.service;
   promoteAudit = (input) => evidence.service.audit(input);
+  const machineShadow = machineShadowFromEnv(
+    { MACHINE_TRANSITION_SHADOW: process.env.MACHINE_TRANSITION_SHADOW },
+    {
+      // A second store instance on purpose: `createWorkflowPostgresStore` is a stateless factory over the same pool, and the
+      // workflows domain is constructed later in this function. Sharing the row set is what lets the shadow see the documents
+      // the apply path published.
+      store: createWorkflowPostgresStore(db),
+      sources: createMachineDefinitionVersionReader(db),
+      workflowDefinitions: createWorkflowPostgresStore(db),
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    },
+  );
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
     commerce: commerceStatic,
+    ...(machineShadow ? { shadow: machineShadow } : {}),
     hooks: {
       onTransitionComplete: createTransitionHook({
         commerceOrderProjector,
