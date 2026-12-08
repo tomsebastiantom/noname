@@ -194,10 +194,10 @@ export const workflowRetrySchema = z.strictObject({
 /**
  * `foreach` runs a bounded list of linear nested steps.
  *
- * **A nested `wait` is allowed** (RFC-004 §7 follow-up, closed here): the runner parks the run on the enclosing loop and
+ * **A nested `wait` is allowed** (RFC-004 §7 follow-up, closed by L4): the runner parks the run on the enclosing loop and
  * records a per-item cursor — which item, which nested step — in the run's facts, so no schema change is needed. The
- * other RFC-004 §7 gap (a sub-workflow that parks) is *not* closed by this and stays refused: it needs a
- * parent-resume-on-child-finish transition, which is a run-state design rather than a cursor.
+ * other RFC-004 §7 gap (a sub-workflow that parks) is closed by L23 with the same shape in the other direction: the
+ * `workflow` step parks on its child run with a link in the run's facts, and the child's terminal state moves the parent.
  *
  * The nested union is the nestable tier declared below, so the allowed kinds are a shape, not a second list.
  */
@@ -217,9 +217,10 @@ const foreachParameters = z.strictObject({
 
 /**
  * A sub-workflow call. The callee's **published version is pinned onto the child run** at call time,
- * so a later publish cannot change a parent in flight. Blocking callees (anything that parks) are
- * refused at call time in v1 — see the runner's explicit failure — because a parent that must wait
- * on a child is a run-state design this phase does not claim.
+ * so a later publish cannot change a parent in flight. The parent parks if the callee parks (the
+ * child's terminal state resumes it), so a `workflow` step is not `blocking` by itself: whether it
+ * can park depends on the *callee's* document, which the caller's grammar cannot see. An inline run
+ * therefore refuses a parking callee at call time, where the callee is known.
  */
 const workflowParameters = z.strictObject({
   name: z.string().regex(DOC_NAME_RE),
@@ -367,7 +368,7 @@ const STEP_VARIANTS = [
   }),
   defineStep("workflow", workflowParameters, stepBase, {
     summary:
-      "Call another published workflow; its version is pinned onto a child run. v1 requires a callee that does not wait.",
+      "Call another published workflow; its version is pinned onto a child run. If the callee parks, the parent parks too and the child's terminal state resumes, fails or cancels the parent.",
     blocking: false,
     allowsNext: true,
   }),

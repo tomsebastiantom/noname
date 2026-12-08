@@ -12,6 +12,20 @@ describe("decideChildRun", () => {
     expect(decideChildRun(run("done"))).toMatchObject({ kind: "reuse" });
   });
 
+  it("reuses a parked child instead of starting a second one", () => {
+    // A parent that parked on a child re-enters the step on resume; "one child per step" means it settles that child.
+    expect(decideChildRun(run("waiting"))).toMatchObject({ kind: "reuse" });
+  });
+
+  it("reuses a cancelled child so the cancellation reaches the parent", () => {
+    expect(decideChildRun(run("cancelled"))).toMatchObject({ kind: "reuse" });
+  });
+
+  it("reuses a child that was created but never advanced", () => {
+    // The caller advances it: parking the parent on a run nothing drives would strand both.
+    expect(decideChildRun(run("pending"))).toMatchObject({ kind: "reuse" });
+  });
+
   it("refuses to duplicate a child that is still running", () => {
     expect(decideChildRun(run("running"))).toEqual({ kind: "refuse" });
   });

@@ -188,6 +188,16 @@ export interface WorkflowRunStore {
     correlationKey: string | null,
     limit: number,
   ): Promise<WorkflowRunRow[]>;
+  /**
+   * Waiting runs parked on a child run that is already terminal — or gone (RFC-004 §7).
+   *
+   * A parent parked on a `workflow` step has **no deadline** (`next_step_at` null), so the due-run scanner will never
+   * see it: the child's terminal transition advances the parent (the push path). This query is the crash-recovery half
+   * — the window between the child's terminal write and the parent's advance — and every settlement it finds is still
+   * claimed with the same CAS, so it cannot double-advance a parent the push path already took. A linked child that no
+   * longer exists is returned too: the parent must fail with a named reason, not wait forever.
+   */
+  listParkedParentsOfTerminalChildren(limit: number): Promise<WorkflowRunRow[]>;
 
   /** Appends one event, assigning the next sequence number for the run inside the store. */
   appendEvent(
@@ -267,6 +277,13 @@ export interface SubWorkflowRequest {
   input: Record<string, unknown>;
   parentRunId: string;
   parentStepId: string;
+  /**
+   * `start` calls the callee (or continues a call a crashed tick already started); `settle` reports the state of the
+   * child this parked step is linked to and **never** creates one, so a re-entered parent cannot start a second child.
+   */
+  mode: "start" | "settle";
+  /** Set with `mode: "settle"`: the exact child run the parked step's link points at. */
+  childRunId?: string;
 }
 
 export interface SubWorkflowResult {

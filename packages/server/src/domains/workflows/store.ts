@@ -306,7 +306,10 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         update workflow_runs set
           status = 'waiting',
           lease_token = null,
-          lease_expires_at = null
+          lease_expires_at = null,
+          -- A claimed run has next_step_at cleared; without a deadline it would never be due again, so a crashed worker
+          -- would strand it forever. Reclaiming makes it immediately due (the same rule as the memory adapter).
+          next_step_at = coalesce(next_step_at, ${nowIso})
         where status = 'running' and lease_expires_at is not null and lease_expires_at < ${nowIso}
       `);
       return result.count ?? 0;
@@ -375,6 +378,29 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         .orderBy(asc(workflowRuns.nextStepAt))
         .limit(limit);
       return rows.map(toRun);
+    },
+
+    async listParkedParentsOfTerminalChildren(limit) {
+      // The child link is the parent's reserved `__subWorkflow[stepId].childRunId` fact; the join starts from the child's
+      // indexed `parent_run_id`, and the text comparison avoids a malformed jsonb pointer failing the whole sweep. The
+      // LEFT JOIN keeps a parent whose child row is **gone** (purged/deleted) discoverable: it must fail with a named
+      // reason rather than wait forever on a run that no longer exists.
+      const result = await db.execute(sql`
+        select p.* from workflow_runs p
+        left join workflow_runs c
+          on c.parent_run_id = p.id
+         and c.parent_step_id = p.current_step
+         and c.id::text = p.facts->'__subWorkflow'->p.current_step->>'childRunId'
+        where p.status = 'waiting'
+          and p.next_step_at is null
+          and p.awaited_event is null
+          and p.current_step is not null
+          and jsonb_exists(p.facts, '__subWorkflow')
+          and (c.id is null or c.status in (${sql.raw(quotedTerminalStatuses())}))
+        order by p.started_at asc
+        limit ${limit}
+      `);
+      return rawRows(result).map(toRunFromRaw);
     },
 
     async appendEvent(runId, event) {

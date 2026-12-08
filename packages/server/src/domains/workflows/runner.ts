@@ -60,9 +60,10 @@ export interface AdvanceDeps {
   signal?: AbortSignal;
   /**
    * Why a parked run is advancing. `event` completes the `await` with an external fact and follows its
-   * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`.
+   * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`; `child` means the
+   * `workflow` step's callee reached a terminal state and the parent is being settled from it.
    */
-  resume?: { reason: "deadline" | "event"; payload?: unknown };
+  resume?: { reason: "deadline" | "event" | "child"; payload?: unknown };
 }
 
 /** Drop a step's retry counter, so a later entry through a back-edge starts at attempt 1. */
@@ -91,7 +92,11 @@ type StepResult =
     }
   | {
       kind: "park";
-      nextStepAt: Date;
+      /**
+       * When a deadline resumes the run, or `null` for a park nothing polls: a `workflow` step whose callee has not
+       * finished is resumed by that child's terminal transition, not by the due-run scanner (RFC-004 §7).
+       */
+      nextStepAt: Date | null;
       awaitedEvent: AwaitedEvent | null;
       /** The step the run continues with once the deadline fires — a wait completes by elapsing. */
       nextStepId: string | null;
@@ -99,8 +104,11 @@ type StepResult =
       holdStep?: boolean;
       /** A `foreach` that parked inside its body: where to continue (item + nested step). */
       cursor?: ForeachCursor;
+      /** A `workflow` step waiting on a non-terminal child: the parent → child pointer recorded in facts. */
+      link?: SubWorkflowLink;
     }
   | { kind: "finish"; reason?: string }
+  | { kind: "cancel"; reason: string; childRunId?: string }
   | { kind: "fail"; error: string };
 
 /**
@@ -210,14 +218,109 @@ function withCursor(
 }
 
 /**
+ * A `workflow` step whose callee has not finished parks the parent with an explicit pointer to the child run it is waiting
+ * for, under the same reserved-facts style as the foreach cursor (`{ <stepId>: { childRunId, name } }`).
+ *
+ * This is the **parent → child** half of the link: the child already carries `parent_run_id` / `parent_step_id` (child →
+ * parent), which is what lets the child's terminal transition find the parent. No schema migration is needed for either
+ * direction, and the key cannot collide with a step id (ids match `^[a-z][a-z0-9_-]*$`). It is stripped from every read
+ * view by `publicRunFacts`, and the timeline's `parked` event carries the same pair, so an operator sees the link.
+ */
+export const SUBFLOW_LINK_FACT = "__subWorkflow";
+
+export interface SubWorkflowLink {
+  childRunId: string;
+  name: string;
+}
+
+/**
+ * The three states of a saved child link, told apart for the same reason a cursor is: a link that cannot be read must fail
+ * the step, because treating it as absent would start a second child for a step that already has one.
+ */
+type LinkRead =
+  | { state: "absent" }
+  | { state: "corrupt"; raw: unknown }
+  | { state: "ok"; link: SubWorkflowLink };
+
+export function readSubWorkflowLink(facts: Record<string, unknown>, stepId: string): LinkRead {
+  const all = facts[SUBFLOW_LINK_FACT];
+  if (typeof all !== "object" || all === null) return { state: "absent" };
+  const link = (all as Record<string, unknown>)[stepId];
+  if (link === undefined) return { state: "absent" };
+  if (typeof link !== "object" || link === null) return { state: "corrupt", raw: link };
+  const value = link as Partial<SubWorkflowLink>;
+  if (
+    typeof value.childRunId !== "string" ||
+    value.childRunId === "" ||
+    typeof value.name !== "string" ||
+    value.name === ""
+  ) {
+    return { state: "corrupt", raw: link };
+  }
+  return { state: "ok", link: { childRunId: value.childRunId, name: value.name } };
+}
+
+/** Every readable child link a run holds — normally one (the step it is parked on). */
+export function subWorkflowLinks(
+  facts: Record<string, unknown>,
+): Array<{ stepId: string; link: SubWorkflowLink }> {
+  const all = facts[SUBFLOW_LINK_FACT];
+  if (typeof all !== "object" || all === null) return [];
+  const links: Array<{ stepId: string; link: SubWorkflowLink }> = [];
+  for (const stepId of Object.keys(all as Record<string, unknown>)) {
+    const read = readSubWorkflowLink(facts, stepId);
+    if (read.state === "ok") links.push({ stepId, link: read.link });
+  }
+  return links;
+}
+
+function withSubWorkflowLink(
+  facts: Record<string, unknown>,
+  stepId: string,
+  link: SubWorkflowLink,
+): Record<string, unknown> {
+  const all = facts[SUBFLOW_LINK_FACT];
+  const existing = typeof all === "object" && all !== null ? (all as Record<string, unknown>) : {};
+  return { ...facts, [SUBFLOW_LINK_FACT]: { ...existing, [stepId]: link } };
+}
+
+/** Drop the link for `stepId` — the step consumed it (a retry then starts a fresh call, not a replay). */
+function dropSubWorkflowLink(
+  facts: Record<string, unknown>,
+  stepId: string,
+): Record<string, unknown> {
+  const all = facts[SUBFLOW_LINK_FACT];
+  if (typeof all !== "object" || all === null) return facts;
+  const { [stepId]: _removed, ...rest } = all as Record<string, unknown>;
+  if (Object.keys(rest).length === 0) {
+    const { [SUBFLOW_LINK_FACT]: _gone, ...withoutKey } = facts;
+    return withoutKey;
+  }
+  return { ...facts, [SUBFLOW_LINK_FACT]: rest };
+}
+
+/** The facts a park records: its foreach cursor (if any) and its child-run link (if any). */
+function parkFacts(
+  facts: Record<string, unknown>,
+  stepId: string,
+  cursor: ForeachCursor | undefined,
+  link: SubWorkflowLink | undefined,
+): Record<string, unknown> {
+  let next = facts;
+  if (cursor) next = withCursor(next, stepId, cursor);
+  if (link) next = withSubWorkflowLink(next, stepId, link);
+  return next;
+}
+
+/**
  * The run's facts as anyone outside the runner may see them: reserved bookkeeping is not part of what a run recorded.
  *
  * Used for a nested step's scope and for the read view (`GET /runs/:id`), so a cursor can neither leak into an API nor be
  * mistaken for a fact an operator wrote.
  */
 export function publicRunFacts(facts: Record<string, unknown>): Record<string, unknown> {
-  if (!(FOREACH_CURSOR_FACT in facts)) return facts;
-  const { [FOREACH_CURSOR_FACT]: _cursor, ...rest } = facts;
+  if (!(FOREACH_CURSOR_FACT in facts) && !(SUBFLOW_LINK_FACT in facts)) return facts;
+  const { [FOREACH_CURSOR_FACT]: _cursor, [SUBFLOW_LINK_FACT]: _link, ...rest } = facts;
   return rest;
 }
 
@@ -256,7 +359,7 @@ export async function advance(
 
   /** Captured before the running transition clears it: this is what the resume is completing. */
   const awaited = run.awaitedEvent;
-  const resumeReason: "deadline" | "event" | null = awaited
+  const resumeReason: "deadline" | "event" | "child" | null = awaited
     ? (deps.resume?.reason ?? "deadline")
     : null;
 
@@ -272,7 +375,11 @@ export async function advance(
   await deps.store.appendEvent(run.id, {
     type: started && run.attempt === 1 ? "run_started" : "resumed",
     stepId: run.currentStep,
-    payload: { attempt: run.attempt, driver: run.driver },
+    payload: {
+      attempt: run.attempt,
+      driver: run.driver,
+      ...(deps.resume ? { reason: deps.resume.reason } : {}),
+    },
   });
 
   // Explicitly nullable: under a tsconfig without `noUncheckedIndexedAccess` the `?? null` tail is
@@ -362,6 +469,13 @@ export async function advance(
     const attempts = priorRetries + 1;
     const result = await executeStep(step, stepContext);
 
+    // A child-run link is the *park's* pointer. Once the step produced an outcome the link is spent, so it is dropped here
+    // — before the retry/catch branches — rather than only on success: a retried `workflow` step must start a fresh call
+    // instead of replaying a settled child forever, and `catch` must see a step that can be re-entered.
+    if (result.kind !== "park") {
+      run = { ...run, facts: dropSubWorkflowLink(run.facts, step.id) };
+    }
+
     if (result.kind === "fail" && attempts < maxAttempts && maxAttempts > 1) {
       const delayMs = retryDelayMs(retryPolicy, attempts + 1);
       const parkedAt = new Date(now.getTime() + delayMs);
@@ -425,6 +539,29 @@ export async function advance(
 
     if (result.kind === "fail") return fail(run, deps, result.error);
 
+    if (result.kind === "cancel") {
+      // The callee was cancelled: a cancellation is not a failure, so the parent is cancelled too and the timeline says why
+      // (RFC-004 §7 — the child's terminal state drives the parent).
+      const cancelled: WorkflowRunRow = {
+        ...run,
+        status: "cancelled",
+        currentStep: null,
+        nextStepAt: null,
+        awaitedEvent: null,
+        finishedAt: now,
+      };
+      await deps.store.appendEvent(cancelled.id, {
+        type: "cancelled",
+        stepId: step.id,
+        payload: {
+          reason: result.reason,
+          ...(result.childRunId ? { childRunId: result.childRunId } : {}),
+        },
+      });
+      await deps.store.saveRun(cancelled);
+      return cancelled;
+    }
+
     if (result.kind === "finish") {
       const done: WorkflowRunRow = {
         ...run,
@@ -447,17 +584,20 @@ export async function advance(
         status: "waiting",
         // A `wait` completes by elapsing, so the run continues at the following step; an `await`
         // stays on itself until an event or its deadline resolves the park. A `foreach` that parked
-        // inside its body holds its own step and carries the cursor in facts.
+        // inside its body holds its own step and carries the cursor in facts, and a `workflow` step
+        // waiting on a child holds itself and carries the parent → child link.
         currentStep: result.holdStep ? step.id : result.nextStepId,
         nextStepAt: result.nextStepAt,
         awaitedEvent: result.awaitedEvent,
-        ...(result.cursor ? { facts: withCursor(run.facts, step.id, result.cursor) } : {}),
+        ...(result.cursor || result.link
+          ? { facts: parkFacts(run.facts, step.id, result.cursor, result.link) }
+          : {}),
       };
       await deps.store.appendEvent(waiting.id, {
         type: "parked",
         stepId: step.id,
         payload: {
-          nextStepAt: result.nextStepAt.toISOString(),
+          nextStepAt: result.nextStepAt?.toISOString() ?? null,
           nextStepId: result.nextStepId,
           ...(result.awaitedEvent ? { await: result.awaitedEvent } : {}),
           // RFC-004 §7: the cursor is the explanation of where a loop stopped, so the timeline says it too.
@@ -469,6 +609,10 @@ export async function advance(
                   nextNestedStep: result.cursor.next,
                 },
               }
+            : {}),
+          // The explicit link an operator (and the child's own terminal transition) uses to find the child run.
+          ...(result.link
+            ? { subWorkflow: { runId: result.link.childRunId, name: result.link.name } }
             : {}),
         },
       });
@@ -609,6 +753,17 @@ const EXECUTORS = {
         error: "workflow: sub-workflows are not configured on this deployment",
       };
     }
+    // A saved link means this step already has a child: the parent is re-entering to *settle* it, never to start a
+    // second one. An unreadable link fails instead of being read as "no child" for exactly that reason.
+    const saved = readSubWorkflowLink(context.facts, step.id);
+    if (saved.state === "corrupt") {
+      return {
+        kind: "fail",
+        error: `workflow: the saved child link for "${step.id}" is unreadable (${JSON.stringify(
+          saved.raw,
+        )}); refusing to start a second child`,
+      };
+    }
     try {
       const result = await context.subWorkflow({
         orgId: context.orgId,
@@ -616,6 +771,9 @@ const EXECUTORS = {
         input: step.params.input ?? {},
         parentRunId: context.runId,
         parentStepId: step.id,
+        ...(saved.state === "ok"
+          ? { mode: "settle" as const, childRunId: saved.link.childRunId }
+          : { mode: "start" as const }),
       });
       if (result.status === "done") {
         return {
@@ -627,16 +785,29 @@ const EXECUTORS = {
           details: { childRunId: result.runId, childStatus: result.status },
         };
       }
-      if (result.status === "waiting") {
-        // Honest refusal: a parent that must wait on a child is a run-state design not in v1.
+      if (result.status === "failed") {
+        // The child's own reason is the parent's failure: a parent cannot claim a different explanation for a callee.
         return {
           kind: "fail",
-          error: `workflow: "${step.params.name}" parks; a blocking sub-workflow is not supported yet`,
+          error: `workflow: "${step.params.name}" failed${result.error ? `: ${result.error}` : ""}`,
         };
       }
+      if (result.status === "cancelled") {
+        return {
+          kind: "cancel",
+          reason: `sub-workflow "${step.params.name}" was cancelled`,
+          childRunId: result.runId,
+        };
+      }
+      // pending / running / waiting: the callee is not terminal yet. Park the parent on it with **no deadline** — the
+      // child's terminal transition is the only thing that moves the parent, so nothing polls and nothing is missed.
       return {
-        kind: "fail",
-        error: `workflow: "${step.params.name}" ${result.status}${result.error ? `: ${result.error}` : ""}`,
+        kind: "park",
+        nextStepAt: null,
+        awaitedEvent: null,
+        nextStepId: null,
+        holdStep: true,
+        link: { childRunId: result.runId, name: step.params.name },
       };
     } catch (cause) {
       return { kind: "fail", error: `workflow: ${messageOf(cause)}` };

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
 import type {
   CreateDefinitionInput,
@@ -8,6 +9,12 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
+import { readSubWorkflowLink } from "./runner";
+
+/** Whether a workflow status means "this run has finished" (the mirror of the store's SQL terminal list). */
+function isTerminalStatus(status: WorkflowRunRow["status"]): boolean {
+  return (WORKFLOW_TERMINAL_STATUSES as readonly string[]).includes(status);
+}
 
 /**
  * In-memory store for runner/service tests. It mirrors the Postgres adapter's contract, including the
@@ -225,6 +232,9 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
           entry.status = "waiting";
           entry.leaseToken = null;
           entry.leaseExpiresAt = null;
+          // A run claimed mid-advance has `next_step_at` cleared; without a deadline it would never be due again, so a
+          // crashed worker would strand it forever. Reclaiming makes it immediately due (the crash-recovery rule).
+          entry.nextStepAt = entry.nextStepAt ?? now;
           reclaimed += 1;
         }
       }
@@ -279,6 +289,25 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);
+    },
+
+    async listParkedParentsOfTerminalChildren(limit) {
+      const parked: WorkflowRunRow[] = [];
+      for (const parent of runs) {
+        if (parked.length >= limit) break;
+        // A parent parked on a child has no deadline and no awaited event: those two facts are what make it invisible to
+        // the due-run scanner, so the recovery query has to name it by its link instead.
+        if (parent.status !== "waiting" || parent.nextStepAt !== null) continue;
+        if (!parent.currentStep || parent.awaitedEvent !== null) continue;
+        const read = readSubWorkflowLink(parent.facts, parent.currentStep);
+        if (read.state !== "ok") continue;
+        const child = runs.find(
+          (candidate) => candidate.orgId === parent.orgId && candidate.id === read.link.childRunId,
+        );
+        // A purged/deleted child is included too: the parent must fail with a named reason, not wait forever.
+        if (!child || isTerminalStatus(child.status)) parked.push(parent);
+      }
+      return parked;
     },
 
     async appendEvent(runId, event) {
