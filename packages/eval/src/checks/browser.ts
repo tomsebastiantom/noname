@@ -1,4 +1,5 @@
-import type { CartFlow, Check, CheckResult, EgressProbe } from "../types";
+import { NAVIGATION_FAILED_PREFIX } from "../page-visit";
+import type { CartFlow, Check, CheckResult, EgressProbe, PageVisit } from "../types";
 
 /**
  * Tier 2 — browser checks. These are the reason a browser fleet exists, and the reason tier 1 is not enough.
@@ -13,6 +14,40 @@ import type { CartFlow, Check, CheckResult, EgressProbe } from "../types";
 
 /** Failure text a page renders instead of content. Kept short on purpose: it is a signal, not a scraper. */
 const ERROR_MARKERS = /^(error|http \d{3}|something went wrong|failed to load)/i;
+
+/** A visit the check cannot judge: the kind decides how the reason is worded, not whether it fails. */
+type VisitFailure = { kind: "navigation" | "observation"; reason: string };
+
+/**
+ * Why this visit is not evidence of a rendered page, or `null` when it is.
+ *
+ * Two facts, one judgement. `navigationError` means `page.goto` threw — there is no document at all.
+ * `observationError` means the page loaded (a real HTTP status is present) but a read after that failed — the
+ * observation is incomplete. `status === 0` is the no-response signal for observers that predate the field, and
+ * the sample prefix is the same fact in prose. Each is a **failure with its reason**, never a skip: a page that
+ * did not finish loading, or that could not be read, cannot be verified as rendered.
+ */
+function visitFailure(visit: PageVisit): VisitFailure | null {
+  if (visit.navigationError)
+    return { kind: "navigation", reason: `${NAVIGATION_FAILED_PREFIX} ${visit.navigationError}` };
+  if (visit.sample.startsWith(NAVIGATION_FAILED_PREFIX))
+    return { kind: "navigation", reason: visit.sample };
+  if (visit.status === 0)
+    return {
+      kind: "navigation",
+      reason: `${NAVIGATION_FAILED_PREFIX} the browser got no HTTP response from ${visit.url}`,
+    };
+  if (visit.observationError)
+    return { kind: "observation", reason: `page observation failed: ${visit.observationError}` };
+  return null;
+}
+
+/** One sentence for a failed visit, shaped by what actually went wrong. */
+function unverified(kind: VisitFailure["kind"]): string {
+  return kind === "navigation"
+    ? "the storefront did not finish loading, so it cannot be verified as rendered"
+    : "the page loaded but could not be read, so it cannot be verified as rendered";
+}
 
 function skip(id: string, level: "error" | "warn", reason: string): CheckResult {
   return { id, status: "skip", level, detail: reason };
@@ -35,6 +70,19 @@ const render: Check = {
       return [skip("B1.render", "error", "no browser endpoint supplied — tier 2 not evaluated")];
     }
     const visit = await ctx.browser.visit("/");
+    // A page that never loaded is not "an empty shell": it is a failed eval, with the browser's own reason.
+    const failure = visitFailure(visit);
+    if (failure) {
+      return [
+        {
+          id: "B1.render",
+          status: "fail",
+          level: "error",
+          detail: `${failure.reason} — ${unverified(failure.kind)}`,
+          subject: "/",
+        },
+      ];
+    }
     if (visit.status >= 400) {
       return [
         {
@@ -133,6 +181,19 @@ const structure: Check = {
     }
 
     const visit = await ctx.browser.visit("/");
+    // A comparison of a spec against a DOM that was never rendered — or could not be read — is not a pass.
+    const failure = visitFailure(visit);
+    if (failure) {
+      return [
+        {
+          id: "B1.structure",
+          status: "fail",
+          level: "error",
+          subject: "/",
+          detail: `${failure.reason} — the DOM could not be read, so it cannot match the spec`,
+        },
+      ];
+    }
     const actual = visit.nodesByType;
     const types = new Set([...Object.keys(expected), ...Object.keys(actual)]);
     const problems: string[] = [];
@@ -321,6 +382,18 @@ const content: Check = {
     }
 
     const visit = await ctx.browser.visit("/");
+    const failure = visitFailure(visit);
+    if (failure) {
+      return [
+        {
+          id: "B4.content",
+          status: "fail",
+          level: "error",
+          subject: "/",
+          detail: `${failure.reason} — the page content could not be read, so nothing could be compared`,
+        },
+      ];
+    }
     const normalise = (value: string) => value.replace(/\s+/g, " ").trim();
 
     if (!normalise(visit.title)) {
@@ -602,6 +675,19 @@ const consoleClean: Check = {
       return [skip("B2.console", "warn", "no browser endpoint supplied — tier 2 not evaluated")];
     }
     const visit = await ctx.browser.visit("/");
+    // No page ran, or its console could not be read, so "no console errors" is an absence of observation.
+    const failure = visitFailure(visit);
+    if (failure) {
+      return [
+        {
+          id: "B2.console",
+          status: "fail",
+          level: "warn",
+          subject: "/",
+          detail: `${failure.reason} — the page console was not observed`,
+        },
+      ];
+    }
     if (visit.consoleErrors.length === 0) {
       return [
         {

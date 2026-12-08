@@ -214,6 +214,20 @@ export type Check = {
 export type PageVisit = {
   url: string;
   status: number;
+  /**
+   * Set when the browser could not navigate to the URL at all: `status` is 0 and there is no document.
+   *
+   * This is data, not prose, precisely so a check cannot mistake "we never loaded the page" for "the
+   * page rendered little text". Checks report it as a failure with the reason (see `checks/browser.ts`);
+   * `status === 0` alone also means no HTTP response, and the sample keeps the human sentence.
+   */
+  navigationError?: string;
+  /**
+   * Set when the browser navigated (a real HTTP status is present) but a read after that failed — e.g. the
+   * execution context was destroyed before the title could be read. The observation is incomplete, so no check
+   * may pass it: checks fail with the reason, exactly as they do for `navigationError`.
+   */
+  observationError?: string;
   title: string;
   /** Viewport width used for this visit. */
   width: number;

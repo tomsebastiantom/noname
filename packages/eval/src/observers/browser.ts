@@ -1,5 +1,6 @@
 import axe from "axe-core";
 import { type Browser, type BrowserContext, chromium } from "playwright-core";
+import { NAVIGATION_FAILED_PREFIX } from "../page-visit";
 import type { BrowserObserver, CartFlow, EgressProbe, PageVisit } from "../types";
 
 /**
@@ -14,8 +15,23 @@ import type { BrowserObserver, CartFlow, EgressProbe, PageVisit } from "../types
  * browsers are provided, pooled and resource-limited by the platform, and an eval that spawns its own Chromium
  * would bypass exactly the thing worth testing.
  */
+
+/** Playwright colours its call log with ANSI escapes (ESC[2m … ESC[22m); a failure reason must be plain text. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching the ANSI ESC byte is the point
+const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
+
+/**
+ * Playwright errors are several lines (reason + call log). The check turns this into its failure reason, which
+ * must be one plain sentence — so strip the escapes, collapse whitespace and bound the length here, where the
+ * transport detail is known.
+ */
+function failureMessage(cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  return raw.replace(ANSI_ESCAPE, "").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
 export function createBrowserObserver(options: {
-  /** `ws://browser:3000/` in-cluster, `ws://127.0.0.1:9222/` through a port-forward. */
+  /** `ws://browser:3000/` in-cluster, `ws://127.0.0.1:3000/` through a port-forward. */
   wsEndpoint: string;
   /** Base URL for relative paths, e.g. `http://yogastore.localhost:5173`. */
   origin: string;
@@ -45,18 +61,22 @@ export function createBrowserObserver(options: {
 
       const url = /^https?:\/\//.test(path) ? path : `${options.origin.replace(/\/$/, "")}${path}`;
       let status = 0;
+      let navigationError: string | undefined;
+      let observationError: string | undefined;
       let title = "";
       let bodyText = "";
       let nodesByType: Record<string, number> = {};
       let overflow: { scrollWidth: number; clientWidth: number } | undefined;
       let a11y: PageVisit["a11y"];
       let contrast: PageVisit["contrast"];
+      let navigated = false;
 
       try {
         const response = await page.goto(url, {
           waitUntil: "domcontentloaded",
           timeout: visitOptions?.timeoutMs ?? timeoutMs,
         });
+        navigated = true;
         status = response?.status() ?? 0;
         // The SPA hydrates after DOMContentLoaded; without waiting the text is an empty shell and the check would
         // "pass" on a blank page — the exact false positive this tier exists to catch. Wait for the hydration fetches
@@ -164,7 +184,17 @@ export function createBrowserObserver(options: {
             .catch(() => undefined);
         }
       } catch (cause) {
-        bodyText = `navigation failed: ${cause instanceof Error ? cause.message : String(cause)}`;
+        const message = failureMessage(cause);
+        if (navigated) {
+          // The page did load; a read after that failed. Keep what did render, and record the incomplete
+          // observation: a page whose title/body could not be read must not be judged as rendered.
+          observationError = message;
+          if (!bodyText) bodyText = `page read failed: ${message}`;
+        } else {
+          // No response, no document: the only honest record is that the page was never reached.
+          navigationError = message;
+          bodyText = `${NAVIGATION_FAILED_PREFIX} ${message}`;
+        }
       } finally {
         await page.close().catch(() => {});
       }
@@ -172,6 +202,8 @@ export function createBrowserObserver(options: {
       const visit: PageVisit = {
         url,
         status,
+        navigationError,
+        observationError,
         title,
         width,
         overflow,
