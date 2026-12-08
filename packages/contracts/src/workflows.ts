@@ -32,10 +32,33 @@ export const WORKFLOW_RUN_STATUSES = [
 
 export const workflowRunStatusSchema = z.enum(WORKFLOW_RUN_STATUSES);
 
-/** A definition's publication state; a run pins the published version it started on. */
+/**
+ * A definition's publication state; a run pins the published version it started on.
+ *
+ * `archived` is **retirement** (RFC-WORKFLOW-005): the version keeps serving the runs that already pinned it and refuses
+ * new ones. It is not a soft delete and not an unpublish — publishing is one-way, which is what makes a pinned version
+ * an audit fact rather than a guess.
+ */
 export const WORKFLOW_DEFINITION_STATUSES = ["draft", "published", "archived"] as const;
 
 export const workflowDefinitionStatusSchema = z.enum(WORKFLOW_DEFINITION_STATUSES);
+
+/**
+ * The coded refusals the definition lifecycle answers with (CON-04, RFC-WORKFLOW-005 §2).
+ *
+ * They live here, beside the wire shapes, because they **are** part of the wire: the envelope's `code` is what a client
+ * branches on, and literals duplicated in the browser and the SDK would drift from the server's. The server's
+ * `lifecycle.ts` re-exports these values, so the domain is still the one place where the rule is applied.
+ */
+export const WORKFLOW_DEFINITION_ERROR_CODES = {
+  /** A version was retired (or withdrawn): it refuses new starts and refuses to be a `workflow` step's callee. */
+  retired: "WORKFLOW_RETIRED",
+  /** Publishing is one-way: the transition needs a draft and the version is already published. */
+  alreadyPublished: "WORKFLOW_ALREADY_PUBLISHED",
+} as const;
+
+export type WorkflowDefinitionErrorCode =
+  (typeof WORKFLOW_DEFINITION_ERROR_CODES)[keyof typeof WORKFLOW_DEFINITION_ERROR_CODES];
 
 /** The two drivers the server accepts. `inline` cannot park, so it refuses wait/await. */
 export const WORKFLOW_DRIVER_IDS = ["inline", "durable"] as const;
@@ -104,6 +127,23 @@ export const workflowDefinitionsDtoSchema = z.object({
 });
 
 export type WorkflowDefinitionsDto = z.infer<typeof workflowDefinitionsDtoSchema>;
+
+/**
+ * A retirement's answer (RFC-WORKFLOW-005 §D3): the retired version and its **blast radius**.
+ *
+ * `callers.published` is the number of distinct published workflows whose document calls this one by name — they
+ * re-resolve it at their next `workflow` step (to an older published version via the fallback, or to a failed step).
+ * Answering it here makes retirement's consequence visible before the next parent run discovers it.
+ */
+export const workflowRetireResultDtoSchema = z.object({
+  definition: workflowDefinitionDtoSchema,
+  callers: z.object({
+    published: z.number().int().nonnegative(),
+    names: z.array(z.string()),
+  }),
+});
+
+export type WorkflowRetireResultDto = z.infer<typeof workflowRetireResultDtoSchema>;
 
 /* -------------------------------------------------------------------------------------------------
  * Runs
@@ -556,11 +596,29 @@ export const workflowRouteTable = {
     body: workflowCreateDefinitionBodySchema,
     response: workflowDefinitionDtoSchema,
   },
+  /** One version by id: the read a caller needs after a publish or a retire (the list is not a lookup). */
+  definition: {
+    method: "GET",
+    auth: "session",
+    path: "/api/workflows/definitions/:id",
+    response: workflowDefinitionDtoSchema,
+  },
   publishDefinition: {
     method: "POST",
     auth: "session",
     path: "/api/workflows/definitions/:id/publish",
     response: workflowDefinitionDtoSchema,
+  },
+  /**
+   * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
+   * never be published again. It answers the version (lifecycle state `status: "archived"`, which the client already
+   * renders) **and the blast radius**: the published workflows whose document calls this one by name.
+   */
+  retireDefinition: {
+    method: "POST",
+    auth: "session",
+    path: "/api/workflows/definitions/:id/retire",
+    response: workflowRetireResultDtoSchema,
   },
   runs: {
     method: "GET",

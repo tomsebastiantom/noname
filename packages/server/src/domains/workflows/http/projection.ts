@@ -47,6 +47,23 @@ export function projectDefinitions(rows: readonly WorkflowDefinitionRow[]) {
 }
 
 /**
+ * A retirement's answer: the version, projected, plus its **blast radius** — the published workflows that call it by
+ * name and will therefore re-resolve it at their next `workflow` step (RFC-WORKFLOW-005 §D3).
+ *
+ * The count is part of the response rather than a log line because it is the operator's decision input: "retire the bad
+ * v2" is easy to say and has consequences in another workflow's next run.
+ */
+export function projectRetireResult(result: {
+  definition: WorkflowDefinitionRow;
+  callers: { published: number; names: string[] };
+}) {
+  return {
+    definition: projectDefinition(result.definition),
+    callers: { published: result.callers.published, names: result.callers.names },
+  };
+}
+
+/**
  * A run read: the lifecycle, the current step, the caller's own `input`, the public `facts`, and the wait it is
  * parked on. `parentRunId`/`parentStepId` are published because a sub-workflow's parent is part of the answer to
  * "what is this run" — it is not engine state, it is the run's lineage.

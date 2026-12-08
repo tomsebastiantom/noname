@@ -109,9 +109,21 @@ export const SDK_OPERATIONS = {
     params: [],
     auth: "session",
   },
+  definition: {
+    method: "GET",
+    path: "/api/workflows/definitions/:id",
+    params: ["id"],
+    auth: "session",
+  },
   publishDefinition: {
     method: "POST",
     path: "/api/workflows/definitions/:id/publish",
+    params: ["id"],
+    auth: "session",
+  },
+  retireDefinition: {
+    method: "POST",
+    path: "/api/workflows/definitions/:id/retire",
     params: ["id"],
     auth: "session",
   },
@@ -202,7 +214,9 @@ export type SdkResponses = {
   validate: z.infer<typeof workflowRouteTable.validate.response>;
   definitions: z.infer<typeof workflowRouteTable.definitions.response>;
   createDefinition: z.infer<typeof workflowRouteTable.createDefinition.response>;
+  definition: z.infer<typeof workflowRouteTable.definition.response>;
   publishDefinition: z.infer<typeof workflowRouteTable.publishDefinition.response>;
+  retireDefinition: z.infer<typeof workflowRouteTable.retireDefinition.response>;
   runs: z.infer<typeof workflowRouteTable.runs.response>;
   startRun: z.infer<typeof workflowRouteTable.startRun.response>;
   run: z.infer<typeof workflowRouteTable.run.response>;
@@ -224,7 +238,9 @@ export const SDK_RESPONSE_SCHEMAS = {
   validate: workflowRouteTable.validate.response,
   definitions: workflowRouteTable.definitions.response,
   createDefinition: workflowRouteTable.createDefinition.response,
+  definition: workflowRouteTable.definition.response,
   publishDefinition: workflowRouteTable.publishDefinition.response,
+  retireDefinition: workflowRouteTable.retireDefinition.response,
   runs: workflowRouteTable.runs.response,
   startRun: workflowRouteTable.startRun.response,
   run: workflowRouteTable.run.response,
@@ -247,7 +263,9 @@ export type SdkCallInputMap = {
   validate: { body: z.input<typeof workflowRouteTable.validate.body> };
   definitions: never;
   createDefinition: { body: z.input<typeof workflowRouteTable.createDefinition.body> };
+  definition: { params: { id: string } };
   publishDefinition: { params: { id: string } };
+  retireDefinition: { params: { id: string } };
   runs: { query?: z.input<typeof workflowRouteTable.runs.query> };
   startRun: { body: z.input<typeof workflowRouteTable.startRun.body> };
   run: { params: { id: string } };

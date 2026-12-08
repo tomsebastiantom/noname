@@ -1,9 +1,14 @@
-import { PERMISSIONS, type PermissionName } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { WORKFLOW_TOKEN_ERROR_CODES, type WorkflowTokenScope } from "@noname/contracts/workflows";
 import type { Context } from "hono";
 import { error } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { bearerToken, requireActorPermission } from "../../auth/http/middleware";
+import {
+  WORKFLOW_DEFINE_CAPABILITY,
+  WORKFLOW_READ_CAPABILITY,
+  type WorkflowActor,
+} from "../lifecycle";
 import { isWorkflowToken } from "../token";
 import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../token-service";
 
@@ -14,8 +19,10 @@ import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../
  * so the difference between a browser and a machine cannot be a second surface that drifts from the first. It is
  * one function choosing how the caller proved who it is:
  *
- * - **session (JWT)** — unchanged: `machines:read` to read, `machines:define` **and** a human actor to write. An
- *   agent/machine token never starts a run, which is pre-existing behaviour and stays;
+ * - **session (JWT)** — `machines:read` to read; `machines:define` + a human identity to write (author, publish, retire,
+ *   start, resume, cancel). The capability names come from the domain's lifecycle table (`lifecycle.ts`) rather than
+ *   from this file, so "who may publish" has one declaration — and the service enforces the same table again, because an
+ *   in-process caller never crosses this edge;
  * - **workflow token** (`nnwf_…`) — `token.ts` + `token-service.ts` decide; the credential carries its tenant, its
  *   one workflow and its verbs, so the route gets an org and a workflow to compare against instead of a permission.
  *
@@ -26,9 +33,19 @@ import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../
 
 export type WorkflowCaller =
   | {
-      kind: "human";
+      /**
+       * `session`, not `human`: this arm is "a signed-in principal", and a **service account** resolves here too
+       * (`guards.ts:221-227`). The *actor* below carries the human/agent distinction the transitions care about.
+       */
+      kind: "session";
       orgId: string;
       userId: string;
+      /**
+       * Who is acting, for the domain's own gate (`mayPerform`, RFC-WORKFLOW-005 §D5). `"human"` here means **not an agent
+       * identity**: a service account resolves through the kernel's human arm (`guards.ts:221-227`), and the kernel's grain
+       * is that the capability is checked rather than the principal's kind beyond agentness.
+       */
+      actor: WorkflowActor;
       /** Kernel and vertical permissions, as the actor guard resolved them. */
       permissions: PermissionName[];
     }
@@ -39,11 +56,26 @@ export type WorkflowCaller =
       workflow: string;
       tokenId: string;
       scopes: WorkflowTokenScope[];
+      /** A token is a credential, not a person: the domain's transitions see `kind: "workflow-token"`. */
+      actor: WorkflowActor;
     };
 
+/**
+ * What a **session** caller must hold, and whether it must be a person:
+ *
+ * - `reader` — `machines:read`, any actor type (a service reads the tenant's runs today);
+ * - `writer` — `machines:define` + a human: author, publish, retire, start, resume, cancel. An agent holding the same
+ *   permission is not an accountable actor for a transition that changes what every new run executes.
+ *
+ * There is no `drafter` mode. RFC-WORKFLOW-005 §D7 records why: a draft-only widening ("an agent may propose, a human
+ * publishes") needs an agent-holdable capability, and `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) has
+ * none — so the widening would be unreachable, and a mode no real authorization path can reach is a lie in the type.
+ */
+export type WorkflowSessionMode = "reader" | "writer";
+
 export interface WorkflowCallerOptions {
-  /** What a **session** caller must hold: `reader` is `machines:read`, `writer` is `machines:define` + a human. */
-  session: "reader" | "writer";
+  /** What a **session** caller must hold — see {@link WorkflowSessionMode}. */
+  session: WorkflowSessionMode;
   /** What a **token** caller must hold. `null` means the route is not token-authorizable at all. */
   scope: WorkflowTokenScope | null;
   tokens?: WorkflowTokenService;
@@ -74,24 +106,39 @@ export async function resolveWorkflowCaller(
   }
 
   const required =
-    options.session === "writer" ? PERMISSIONS.MACHINES_DEFINE : PERMISSIONS.MACHINES_READ;
+    options.session === "reader" ? WORKFLOW_READ_CAPABILITY : WORKFLOW_DEFINE_CAPABILITY;
   const auth = await requireActorPermission(c, required);
   if (auth instanceof Response) return auth;
-  // A run is started by a person: an agent or a service principal is a writer in the kernel sense but must not
-  // start a tenant process (its own token cannot hold `machines:define` today; the explicit check is what makes
-  // that a rule rather than a coincidence of the grant table).
+  // Authoring, publishing, retiring and starting are human acts, so an **agent** identity is refused here even when the
+  // guard would hand it the capability. The check is explicit rather than implied by the grant table:
+  // `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) contains no `machines:define` today, so an agent is
+  // usually stopped by `requireActorPermission` above — but a future grant change must not silently widen the lifecycle,
+  // and an in-process caller never reaches this edge at all (the service checks `mayPerform` itself, RFC-005 §D5).
   if (options.session === "writer" && auth.type !== "human") {
     return error(c, "Forbidden", 403, "FORBIDDEN");
   }
   const orgId = getOrgId(c);
   if (!orgId) return error(c, "org id required", 400, "BAD_REQUEST");
+  // A service principal is *not* an agent identity: it arrives through the kernel's human arm (`requireActorPermission`
+  // resolves machine tokens there, `guards.ts:221-227`), so it is admitted wherever a human is — which is the kernel's
+  // existing grain. Only `type: "agent"` maps to the agent kind.
+  const actorKind = auth.type === "agent" ? "agent" : "human";
   return {
-    kind: "human",
+    kind: "session",
     orgId,
     // The actor id is only *used* by the writer arm (a run's actor and a token's `createdBy`), and a writer is a
     // human by the check above; the other arms still get a stable id rather than an empty string.
     userId:
       auth.type === "human" ? auth.userId : auth.type === "agent" ? auth.agentSlug : auth.serviceId,
+    actor: {
+      kind: actorKind,
+      id:
+        auth.type === "human"
+          ? auth.userId
+          : auth.type === "agent"
+            ? auth.agentSlug
+            : auth.serviceId,
+    },
     permissions: [...auth.permissions, ...(auth.verticalPermissions ?? [])],
   };
 }
@@ -124,6 +171,7 @@ async function resolveTokenCaller(
     workflow: authorized.claims.workflow,
     tokenId: authorized.claims.id,
     scopes: authorized.claims.scopes,
+    actor: { kind: "workflow-token", id: authorized.claims.id },
   };
 }
 
@@ -131,7 +179,8 @@ async function resolveTokenCaller(
  * Refuse a token caller on a route that is session-only (publishing a definition, minting or revoking a token).
  *
  * Called after {@link resolveWorkflowCaller} returned a caller, so the route keeps the session checks it already
- * had and only *adds* the token refusal. Returns a Response to return, or null when the caller is a human.
+ * had and only *adds* the token refusal. Returns a Response to return, or null when the caller is a session (a human
+ * or a service account).
  */
 export function denyTokenCaller(c: Context, caller: WorkflowCaller): Response | null {
   return caller.kind === "token"

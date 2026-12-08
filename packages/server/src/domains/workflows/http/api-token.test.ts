@@ -104,7 +104,7 @@ describe("scoped workflow token accepted", () => {
     expect(response.status).toBe(200);
     expect(service.startRun).toHaveBeenCalledWith(
       "org-1",
-      `workflow-token:${record.id}`,
+      { kind: "workflow-token", id: record.id },
       expect.objectContaining({ name: "order-thanks" }),
       // A scoped credential carries no tenant permissions, so a run it starts can never export.
       [],
@@ -177,7 +177,7 @@ describe("scoped workflow token accepted", () => {
     expect(cancelled.status).toBe(200);
     expect(service.cancelRun).toHaveBeenCalledWith(
       "org-1",
-      `workflow-token:${startToken.record.id}`,
+      { kind: "workflow-token", id: startToken.record.id },
       "run-1",
     );
 
@@ -548,5 +548,24 @@ describe("mint refuses a workflow that does not exist", () => {
     const body = (await response.json()) as { code: string; error: string };
     expect(body.code).toBe("UNPROCESSABLE");
     expect(body.error).toContain("no-such-flow");
+  });
+
+  it("mints for a fully retired name, and says what that credential can still do", async () => {
+    // Recorded consequence (RFC-WORKFLOW-005 §7): a token is not only a start verb. A token for a retired workflow can
+    // still read its runs and deliver the events its **parked** runs await — exactly what an operator needs after
+    // retiring one. Its `start` verb is refused by the *service* with WORKFLOW_RETIRED (governance.test.ts), so refusing
+    // the mint here would remove a legitimate capability to prevent a refusal that already exists.
+    const { routes, service } = harness();
+    (service.listDefinitions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      definitionRow({ status: "archived" }),
+    ]);
+
+    const response = await post(routes, "/api/workflows/tokens", { workflow: "order-thanks" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { workflow: string; scopes: string[] } };
+    expect(body.data.workflow).toBe("order-thanks");
+    // The mint does not silently narrow the credential: the caller asked for `start`, and the refusal happens where the
+    // decision is (the service), with a code the caller can branch on.
+    expect(body.data.scopes).toContain("start");
   });
 });

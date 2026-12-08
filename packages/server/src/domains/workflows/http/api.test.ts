@@ -168,6 +168,14 @@ describe("workflow definitions and runs (P1)", () => {
   const service = {
     createDraft: vi.fn(async () => ({ ok: true, value: definitionRow() })),
     publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    retire: vi.fn(async () => ({
+      ok: true,
+      value: {
+        definition: definitionRow({ status: "archived" }),
+        callers: { published: 0, names: [] },
+      },
+    })),
+    getDefinition: vi.fn(async () => definitionRow()),
     listDefinitions: vi.fn(async () => [definitionRow()]),
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
@@ -200,7 +208,11 @@ describe("workflow definitions and runs (P1)", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(service.createDraft).toHaveBeenCalledWith("org-1", "admin-1", validDocument);
+    expect(service.createDraft).toHaveBeenCalledWith(
+      "org-1",
+      { kind: "human", id: "admin-1" },
+      validDocument,
+    );
   });
 
   it("lists runs with filters and rejects an out-of-range limit", async () => {
@@ -225,7 +237,7 @@ describe("workflow definitions and runs (P1)", () => {
     expect(start.status).toBe(200);
     expect(service.startRun).toHaveBeenCalledWith(
       "org-1",
-      "admin-1",
+      { kind: "human", id: "admin-1" },
       expect.objectContaining({ name: "order-thanks" }),
       // The actor permissions ride onto the run so a later export step can be authorised (SRV-DO-05).
       expect.any(Array),
@@ -255,7 +267,7 @@ describe("workflow definitions and runs (P1)", () => {
     expect(response.status).toBe(200);
     expect(service.startRun).toHaveBeenCalledWith(
       "org-1",
-      "admin-1",
+      { kind: "human", id: "admin-1" },
       expect.objectContaining({ name: "welcome-series" }),
       ["machines:define", "commerce:orders_view"],
     );

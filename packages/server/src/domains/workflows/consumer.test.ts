@@ -15,6 +15,7 @@ import { createWorkflowService } from "./service";
  * could reach `deliverEvent`.
  */
 const ORG = "org-1";
+const ACTOR = { kind: "human" as const, id: "admin" };
 const T0 = new Date("2026-12-05T12:00:00.000Z");
 
 function definition(document: WorkflowDocument): WorkflowDefinitionRow {
@@ -240,11 +241,11 @@ describe("A1: an await resolves on a provider delivery callback", () => {
         { id: "done", kind: "end", params: { reason: "delivered" } },
       ],
     };
-    const draft = await service.createDraft(ORG, "admin", document);
+    const draft = await service.createDraft(ORG, ACTOR, document);
     if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-    await service.publish(ORG, "admin", draft.value.id);
+    await service.publish(ORG, ACTOR, draft.value.id);
 
-    const started = await service.startRun(ORG, "admin", {
+    const started = await service.startRun(ORG, ACTOR, {
       name: document.name,
       input: { to: "buyer@example.com" },
     });
@@ -321,10 +322,10 @@ describe("A1: an await resolves on a provider delivery callback", () => {
         { id: "done", kind: "end", params: {} },
       ],
     };
-    const draft = await service.createDraft(ORG, "admin", document);
+    const draft = await service.createDraft(ORG, ACTOR, document);
     if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-    await service.publish(ORG, "admin", draft.value.id);
-    const started = await service.startRun(ORG, "admin", {
+    await service.publish(ORG, ACTOR, draft.value.id);
+    const started = await service.startRun(ORG, ACTOR, {
       name: document.name,
       input: { to: "buyer@example.com" },
     });
