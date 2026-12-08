@@ -306,6 +306,19 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   }, [execute]);
 
   useEffect(() => {
+    // Probe the first chunk of every session in the open visitor row, so a recording whose blobs are gone is shown
+    // as unavailable instead of offering Play and then failing chunk by chunk. One HEAD per session, on demand.
+    if (!expandedVisitor) return;
+    const visitor = visitors.find((entry) => entry.visitorKey === expandedVisitor);
+    for (const session of visitor?.sessions ?? []) {
+      const key = session.storageKeys[0];
+      if (key && !blobProbes[key]) {
+        void execute({ action: "probeReplayBlob", params: { storageKey: key } });
+      }
+    }
+  }, [expandedVisitor, visitors, blobProbes, execute]);
+
+  useEffect(() => {
     if (!retention) return;
     setRetentionDaysDraft(String(retention.policy.retentionDays));
     setRetentionBytesDraft(String(Math.round((retention.policy.maxBytes / 1024 ** 3) * 10) / 10));
@@ -590,9 +603,20 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                         <span className="text-xs text-amber-700">{expiredLabel}</span>
                       ) : null}
                       {session.storageKeys.length > 0 ? (
-                        <Button type="button" size="sm" onClick={() => playSession(session)}>
-                          {labels.playSessionLabel}
-                        </Button>
+                        blobProbes[session.storageKeys[0] ?? ""] === "missing" ? (
+                          <span className="text-xs text-destructive" role="status">
+                            Recording unavailable — its stored chunks are gone.
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={blobProbes[session.storageKeys[0] ?? ""] === "checking"}
+                            onClick={() => playSession(session)}
+                          >
+                            {labels.playSessionLabel}
+                          </Button>
+                        )
                       ) : (
                         <span className="text-xs text-muted-foreground">
                           {labels.noChunksLabel}
