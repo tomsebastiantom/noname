@@ -358,3 +358,22 @@ before every return, and treat a stale file as a stale handoff ([AGENT-OPERATING
    same size, visible surface, still no hot file.
 5. **Ops items** (H1–H4) need the owner: bucket policy, bucket credentials, an external OAuth IdP, credential
    rotation. No lane can close them.
+
+---
+
+## 12. Worktree reuse (owner instruction 2026-12-08)
+
+A lane **reuses an existing merged-lane worktree** instead of creating a new folder. Creating a worktree costs a full
+node_modules install, and every abandoned folder is expensive to delete on Windows. The retarget sequence:
+
+`powershell
+cd C:\Workspace\noname-lane-<pool>
+git fetch origin
+git checkout -B lane/L<N> origin/main
+git reset --hard origin/main
+git status
+`
+
+Rules: only reuse a worktree whose branch is already merged (tag lN-merged); create a new one only when no reusable
+worktree is free; keep at most 3 lane directories; delete merged worktrees only when no lane is running and never delete
+an active one (L31/L32 today). The cleanup script skips any directory whose registered branch is lane/L31 or lane/L32.
