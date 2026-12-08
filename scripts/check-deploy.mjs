@@ -762,6 +762,35 @@ function peerNamesKedaNamespace(peer) {
   return selectorMatches(selector, { [KEDA_OPERATOR_NAMESPACE_LABEL]: KEDA_NAMESPACE });
 }
 
+/**
+ * Canonical, order-independent form of an HPA behaviour policy list (`type:value:periodSeconds`). Used by
+ * `scaledobject-parity`: the mirrored scale-up/scale-down policies are part of "the same policy on a different
+ * metric", and a bare window comparison would miss a policy that drifted.
+ */
+function policySignature(behavior) {
+  return asArray(behavior?.policies)
+    .map((policy) => `${policy?.type}:${policy?.value}:${policy?.periodSeconds}`)
+    .sort()
+    .join(",");
+}
+
+/**
+ * Parse `host[:port]` out of an environment endpoint value: a bare `host:port`, or any `scheme://host:port/…` URL.
+ * Used by the pool-consumer rule, which must accept both the short Service name (`browser`) and the FQDN form the
+ * ScaledObject itself uses for the queue (`browser.noname.svc.cluster.local`) — a rule that only matched one spelling
+ * would reject a correct manifest.
+ */
+function parseEndpoint(value) {
+  const match = String(value ?? "").match(
+    /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^/?#:\s]+)(?::(\d{1,5}))?(?:[/?#]|$)/i,
+  );
+  if (!match) return null;
+  return {
+    host: match[1].toLowerCase().replace(/\.$/, ""),
+    port: match[2] === undefined ? null : Number(match[2]),
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Validation
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1408,6 +1437,31 @@ export function validate(files) {
     }
   }
 
+  // ── the queue drainer's role ────────────────────────────────────────────────────────────────────────────────
+  // `Deployment/worker` is the only Deployment that sets RUN_WORKERS="true", i.e. the only process that starts the
+  // BullMQ workers (`platform/worker-runtime.ts`) and therefore the only one that can create an eval job. The warm
+  // pool's consumer rule depends on that fact, so it is asserted here rather than inferred from the manifest's name:
+  // a worker that silently ran as an api (the default is off) would leave every queue undrained.
+  const workerDoc = find("Deployment", "worker");
+  if (!workerDoc) {
+    err(
+      "worker-role",
+      "no Deployment/worker — the queue drainer and the warm pool's only consumer is missing",
+    );
+  } else {
+    const drainsQueues = containersOf(workerDoc.data).some((container) =>
+      asArray(container?.env).some(
+        (entry) => entry?.name === "RUN_WORKERS" && String(entry?.value) === "true",
+      ),
+    );
+    if (!drainsQueues) {
+      err(
+        "worker-role",
+        `Deployment/worker must set RUN_WORKERS="true" on a container — it is the only Deployment that drains queues (and therefore the only process that can create an eval job); the api sets "false", and a worker left at the default is an api that never drains anything`,
+      );
+    }
+  }
+
   // ── the warm pool (E3 / progressive delivery V4) ──────────────────────────────────────────────────────────
   // The browser (Chromium/CDP) fleet is the platform's warm pool: a cold Chromium start is ~30 s (browser boot +
   // first page), so the eval gate for a newly pointed bundle must find a warm endpoint. Production scales it on the
@@ -1541,6 +1595,7 @@ export function validate(files) {
       const hpaScaleUp = fallbackSpec.behavior?.scaleUp ?? {};
       const hpaScaleDown = fallbackSpec.behavior?.scaleDown ?? {};
       const scalerBehavior = spec.advanced?.horizontalPodAutoscalerConfig?.behavior ?? {};
+      // Numbers and policy lists, compared as strings so a policy-string pair and a numeric pair share one loop.
       for (const [label, scalerValue, hpaValue] of [
         ["minReplicas", min, fallbackSpec.minReplicas],
         ["maxReplicas", max, fallbackSpec.maxReplicas],
@@ -1554,8 +1609,15 @@ export function validate(files) {
           scalerBehavior.scaleDown?.stabilizationWindowSeconds,
           hpaScaleDown.stabilizationWindowSeconds,
         ],
+        ["scaleUp.selectPolicy", scalerBehavior.scaleUp?.selectPolicy, hpaScaleUp.selectPolicy],
+        ["scaleUp.policies", policySignature(scalerBehavior.scaleUp), policySignature(hpaScaleUp)],
+        [
+          "scaleDown.policies",
+          policySignature(scalerBehavior.scaleDown),
+          policySignature(hpaScaleDown),
+        ],
       ]) {
-        if (Number(scalerValue) !== Number(hpaValue)) {
+        if (String(scalerValue) !== String(hpaValue)) {
           err(
             "scaledobject-parity",
             `${where}: ${label} is ${JSON.stringify(scalerValue)} but the fallback ${fallback.file}: HorizontalPodAutoscaler/${fallback.name} uses ${JSON.stringify(hpaValue)} — the two mechanisms are documented as the same policy on a different metric, so change both (or change the claim)`,
@@ -1715,21 +1777,28 @@ export function validate(files) {
         );
       }
       const poolPort = Number(asArray(poolService?.data?.spec?.ports)[0]?.port);
-      const endpoint = Number.isFinite(poolPort)
-        ? new RegExp(`(?:^|[/:])${targetName}:${poolPort}(?:[/:]|$)`)
-        : new RegExp(`(?:^|[/:])${targetName}(?:[/:]|$)`);
+      // Which names mean "this pool": the Service's short name, `name.namespace`, and the cluster FQDN. The
+      // ScaledObject itself uses the FQDN form for the queue, so the consumer check must accept it too.
+      const poolHosts = new Set(
+        [targetName, `${targetName}.noname`, `${targetName}.noname.svc.cluster.local`].map((host) =>
+          host.toLowerCase(),
+        ),
+      );
       const hasEndpoint = (workload) =>
         containersOf(workload.data).some((container) =>
-          asArray(container?.env).some(
-            (entry) =>
-              isObject(entry) && typeof entry.value === "string" && endpoint.test(entry.value),
-          ),
+          asArray(container?.env).some((entry) => {
+            if (!isObject(entry) || typeof entry.value !== "string") return false;
+            const parsed = parseEndpoint(entry.value);
+            if (!parsed || !poolHosts.has(parsed.host)) return false;
+            return !Number.isFinite(poolPort) || parsed.port === poolPort;
+          }),
         );
       const deployments = workloads.filter(
         (workload) => workload.kind === "Deployment" && workload.key !== targetName,
       );
-      // The consumer that matters is a process that drains queues. `Deployment/worker` sets `RUN_WORKERS=true`; the
-      // api pod sets `false` and would never create an eval job, so an endpoint on the api alone is not wiring.
+      // The consumer that matters is a process that drains queues, and only `RUN_WORKERS=true` does
+      // (`platform/worker-runtime.ts`): the api pod sets `false` and never creates an eval job, so an endpoint there
+      // is not wiring. No fallback to "any Deployment" — that fallback is exactly what let the decoy pass.
       const queueDrainers = deployments.filter((workload) =>
         containersOf(workload.data).some((container) =>
           asArray(container?.env).some(
@@ -1737,12 +1806,16 @@ export function validate(files) {
           ),
         ),
       );
-      const candidates = queueDrainers.length > 0 ? queueDrainers : deployments;
-      const wiredBy = candidates.find(hasEndpoint);
-      if (!wiredBy) {
+      const wiredBy = queueDrainers.find(hasEndpoint);
+      if (queueDrainers.length === 0) {
         err(
           "scaledobject-consumer",
-          `${where}: no Deployment that runs background workers (RUN_WORKERS=true) sets an endpoint for Service/${targetName}:${Number.isFinite(poolPort) ? poolPort : "?"} — the eval job creates no browser observer without EVAL_CDP_ENDPOINT (packages/server/src/domains/eval/job.ts:101), so this pool would be sized and never used. Wire the consumer (the worker's env) in the same change as the scaler`,
+          `${where}: no Deployment declares RUN_WORKERS="true", so there is no queue drainer to wire the pool to — the api sets "false" and never creates an eval job`,
+        );
+      } else if (!wiredBy) {
+        err(
+          "scaledobject-consumer",
+          `${where}: no Deployment that runs background workers (RUN_WORKERS=true) sets a literal \`env\` value for Service/${targetName}:${Number.isFinite(poolPort) ? poolPort : "?"} (host accepted as "${targetName}" or "${targetName}.noname.svc.cluster.local"; a valueFrom reference is not followed by design) — the eval job creates no browser observer without EVAL_CDP_ENDPOINT (packages/server/src/domains/eval/job.ts:101), so this pool would be sized and never used. Wire the consumer (the worker's env) in the same change as the scaler`,
         );
       }
     }

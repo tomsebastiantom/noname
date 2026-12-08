@@ -27,7 +27,8 @@
 # default ClusterRole can get/list/watch Secrets cluster-wide, and netpol-dragonfly constrains inbound traffic to our
 # pods — it says nothing about the operator's API-server authority. The residual risk is therefore a cluster-scoped
 # secret reader; the install-time mitigations are chart values (`permissions.operator.restrict.secret=true`,
-# `namesAllowList`, `watchNamespace`) recorded with the install command in deploy/README.md §6 step 0b. Network reach
+# `permissions.operator.restrict.namesAllowList`, `watchNamespace`) recorded with the install command in
+# deploy/README.md §6 step 0b. Network reach
 # bounds the data tier — the operator may read the queue and nothing else, in or out, and the validator rejects any
 # other `keda` peer (rules scaler-network / scaler-network-forbidden).
 #
@@ -91,10 +92,13 @@ spec:
         listName: "bull:{eval-runs}:wait"
         listLength: "1"
       # No literal `username`/`password` here: that is a credential in git. If an environment requires Redis auth,
-      # attach a `TriggerAuthentication` with `secretTargetRef` (a Secret in this namespace) and reference it from
-      # this trigger with `authenticationRef`. Do NOT reach for `passwordFromEnv`: KEDA resolves those variables
-      # against the *scale target's* env (the browser pod), not the operator's, so they cannot carry an
-      # operator-side credential (validator rule scaledobject-credentials).
+      # attach a `TriggerAuthentication` with `secretTargetRef` and reference it from this trigger with
+      # `authenticationRef`. Two caveats: `*FromEnv` resolves against the *scale target's* env (the browser pod), not
+      # the operator's, so it cannot carry an operator-side credential; and with
+      # `permissions.operator.restrict.secret=true` (README §6 step 0b) the operator can only read Secrets in its own
+      # release namespace (`keda`) — a Secret in `noname` must be allowlisted with
+      # `permissions.operator.restrict.namesAllowList=[<secret-name>]` (full chart path) or KEDA must be installed in
+      # `noname`. Validator rule scaledobject-credentials.
       #
       # Three documented limits of this signal, so nobody reads a zero as "no work":
       #   - a paused queue keeps jobs in `bull:{eval-runs}:paused`, and retries sit in `bull:{eval-runs}:delayed`

@@ -50,7 +50,7 @@ costs at 03:00.
 |---|---|
 | **Shape** | `keda.sh/v1alpha1 ScaledObject` targetting `Deployment/browser`; `redis` list scaler on `bull:{eval-runs}:wait`; `minReplicaCount: 1`, `maxReplicaCount: 6`; KEDA generates and owns an HPA, and `advanced.horizontalPodAutoscalerConfig.behavior.scaleDown` carries the pool's scale-down cadence. |
 | **Cost** | Cluster: the KEDA CRDs, the operator (2 pods, ~200 m / ~256 Mi) and its metrics adapter — a new cluster-scoped control plane component. Repo: one `ScaledObject` (`deploy/overlays/prod/warm-pool.yaml`), one overlay patch that deletes the HPA, the queue-ingress peer, validator rules and tests. |
-| **Blast radius** | The operator runs with **cluster-wide RBAC**, and that is the real risk — not this object. Two things are true and must not be conflated: `netpol-dragonfly` bounds the operator's **network reach into this namespace** to `dragonfly:6379` (`scaler-network-forbidden` rejects any other `keda` peer, the API in particular), but a NetworkPolicy says nothing about its **API-server authority**. At the pinned chart version (2.17.2) the default ClusterRole can `get/list/watch` **Secrets cluster-wide**; the residual risk is therefore a cluster-scoped secret reader if the operator image or its credentials are compromised. Install-time mitigations are chart values, recorded as a decision in the runbook: `permissions.{operator,metricServer}.restrict.secret=true`, `namesAllowList`, and/or `watchNamespace=noname` (§4.5). A wrong trigger leaves the pool at its floor (visible, degraded); it cannot corrupt data. |
+| **Blast radius** | The operator runs with **cluster-wide RBAC**, and that is the real risk — not this object. Two things are true and must not be conflated: `netpol-dragonfly` bounds the operator's **network reach into this namespace** to `dragonfly:6379` (`scaler-network-forbidden` rejects any other `keda` peer, the API in particular), but a NetworkPolicy says nothing about its **API-server authority**. At the pinned chart version (2.17.2) the default ClusterRole can `get/list/watch` **Secrets cluster-wide**; the residual risk is therefore a cluster-scoped secret reader if the operator image or its credentials are compromised. Install-time mitigations are chart values, recorded as a decision in the runbook: `permissions.{operator,metricServer}.restrict.secret=true`, `permissions.operator.restrict.namesAllowList`, and/or `watchNamespace=noname` (§4.5). A wrong trigger leaves the pool at its floor (visible, degraded); it cannot corrupt data. |
 | **Rollback** | `kubectl -n noname delete scaledobject browser` stops KEDA scaling and removes the generated HPA; re-apply `deploy/base/autoscaling.yaml` (or the overlay) to get the CPU HPA back. No data to lose, one command each way. The Deployment keeps its current replica count in the meantime. |
 
 ### Option B — HPA `minReplicas` warm floor (the incumbent)
@@ -133,7 +133,7 @@ PDB plus a `$patch: delete` of the HPA it does not have — not a change to the 
 | `advanced…behavior.scaleDown` | 600 s window, 1 pod / 120 s | The **idle behaviour that actually executes** with a warm floor: above 1 the generated HPA owns scale-down, so `cooldownPeriod` (which only governs the last-active→0 transition this pool never takes) is deliberately not set. Same cadence as the fallback HPA. |
 | `advanced…behavior.scaleUp` | 0 s window, Max, 2 pods / 60 s | The fallback HPA's scale-up policy, mirrored. The two mechanisms are the same policy on a different metric and the validator enforces the pair (`scaledobject-parity`) on floor, ceiling and both stabilization windows. |
 | `triggers[0]` | `redis` list `bull:{eval-runs}:wait`, `listLength: "1"`, `address: dragonfly.noname.svc.cluster.local:6379` | The queue's waiting list is the backlog. The *queue* instance, not the evictable cache; the DNS name is namespaced because the operator lives in `keda`. Prefix (`bull:`) and state (`:wait`) are asserted separately: `paused` and `delayed` are different keys, so those runs are temporarily invisible to `LLEN` (a paused queue or a backing-off retry reads as zero while work is outstanding). |
-| credentials | none in the manifest | The queue has no password in this tree; if an environment adds one, attach a `TriggerAuthentication` with `secretTargetRef` (a Secret in this namespace) and reference it with `authenticationRef`. `passwordFromEnv` is **not** the remedy: KEDA resolves it against the *scale target's* env (the browser pod), not the operator's (`scaledobject-credentials`). A literal is a secret in git. |
+| credentials | none in the manifest | The queue has no password in this tree; if an environment adds one, attach a `TriggerAuthentication` with `secretTargetRef` and reference it with `authenticationRef`. `passwordFromEnv` is **not** the remedy: KEDA resolves it against the *scale target's* env (the browser pod), not the operator's (`scaledobject-credentials`). And with `permissions.operator.restrict.secret=true` (§4.5) a `noname` Secret must be allowlisted via `permissions.operator.restrict.namesAllowList=[<name>]` (full chart path) or KEDA must be installed in `noname` — otherwise the reference fails closed. A literal is a secret in git. |
 
 **What 1–6 bounds is warm-ahead capacity, not concurrency.** The only browser consumer is the eval worker: each job
 holds at most one CDP context (one `createBrowserObserver` per job) and `packages/server/src/domains/eval/worker.ts:38`
@@ -202,7 +202,7 @@ what the operator can read from the API server with its own credentials.
 | Fact (KEDA 2.17.2 chart defaults) | Consequence |
 |---|---|
 | ClusterRole with `get/list/watch` on Secrets cluster-wide (`permissions.operator.restrict.secret: false`) | A compromised operator image/credential is a **cluster-scoped secret reader** — the most sensitive class in the cluster. |
-| `permissions.operator.restrict.secret=true` | Secret reads narrow to the release namespace (`keda`); `namesAllowList` names exceptions. |
+| `permissions.operator.restrict.secret=true` | Secret reads narrow to the release namespace (`keda`), so a Secret in `noname` is **not** readable by default; `permissions.operator.restrict.namesAllowList` (full chart path) names the exceptions. |
 | `watchNamespace: noname` | KEDA reconciles only this namespace — less reach, not less authority. |
 | Chart + image pin (`--version 2.17.2`) | The supply-chain surface is one pinned artefact, upgraded deliberately. |
 | `netpol-dragonfly` queue-port peer | Bounds what the operator can **reach in `noname`** (the data tier), not what it can **read**. |
@@ -223,6 +223,12 @@ The lane does not install CRDs and does not touch the cluster. What has to exist
 | KEDA operator + metrics adapter in namespace `keda` | the KEDA release | The network peer keys on that namespace and `app.kubernetes.io/name: keda-operator` (the scaler's identity at 2.17, §4.4); installing elsewhere means changing the peer deliberately. |
 | the operator's ClusterRole/ClusterRoleBinding | the KEDA release | **No Role/RoleBinding is added here**: the chart-created operator is the only principal, and a second grant would be an unreviewed authority. Its authority is analysed in §4.5 — the network does not bound it. |
 
+Two halves of one instruction, and they must be read together: `restrict.secret=true` makes the operator unable to
+read a Secret in `noname`, so the TriggerAuthentication advice in §4.2 is only executable with
+`permissions.operator.restrict.namesAllowList=[<secret-name>]` (full chart path), KEDA installed in `noname`, or
+`restrict.secret=false` knowingly accepted. An install that follows one half and not the other fails closed at the
+first missing metric.
+
 Exact commands, including the `restrict.secret`/`watchNamespace` hardening flags: `deploy/README.md` §6 step 0b. Without
 KEDA the apply fails loudly (`no matches for kind ScaledObject`), which is the intended behaviour; `kubectl kustomize`,
 `--dry-run=client --validate=false` and `node scripts/check-deploy.mjs` all work without it, because none of them asks an
@@ -237,7 +243,7 @@ the `$patch: delete` of `HPA/browser` + the KEDA-prerequisite header) · `deploy
 (the operator→queue peer on `netpol-dragonfly`) · `deploy/base/autoscaling.yaml` (the browser HPA documented as the
 no-KEDA fallback) · `deploy/base/browser/deployment.yaml` and `deploy/base/disruption.yaml` (ownership and PDB/warm-pool
 comments) · `deploy/README.md` (operator procedure, scaling table, checks, wiring) · `scripts/check-deploy.mjs` +
-`scripts/check-deploy.test.mjs` (the new object class, 34 cases) · this document · `docs/progress/L26.md`.
+`scripts/check-deploy.test.mjs` (the new object class, 40 cases) · this document · `docs/progress/L26.md`.
 
 ## 6. Rollback
 
@@ -255,14 +261,16 @@ comments) · `deploy/README.md` (operator procedure, scaling table, checks, wiri
 
 - **No cluster was touched and KEDA is not installed here.** No `ScaledObject` was applied, no scaling was observed, and
   no operator is running. The static evidence is `kubectl kustomize` over both overlays (recorded in
-  `docs/progress/L26.md`), the offline validator, and the 84-case suite. The render is a **hand-run check, not a gate**:
+  `docs/progress/L26.md`), the offline validator, and the 90-case suite. The render is a **hand-run check, not a gate**:
   `check:deploy` parses the manifests and never invokes kustomize, so the overlay composition and the `$patch: delete`
   are proven by that command and by review, not by CI.
 - **The consumer is wired but the tenant site origin is not.** `Deployment/worker` now carries `EVAL_CDP_ENDPOINT:
   ws://browser:3000/` and `EVAL_API_BASE: http://api:3000` (README §6 step 4c reads them back), so the eval job creates
   a browser observer. What no manifest in this tree can supply is the site the browser visits: the per-tenant default is
   `<slug>.localhost:5173` and the real origin is the edge domain, which is environment identity. With the endpoint wired
-  and no reachable site, tier 2 **fails** (empty shell), not skips — visible, but not a working gate.
+  and no reachable site, tier 2 **fails** (empty shell), not skips — visible, but not a working gate. The tracker row
+  (`docs/2026-10-31/K8S-MIGRATION-STATUS.md` step 15) still says *pending*; the manifest half of it is done by this
+  lane, and the row itself is the coordinator's to update (that dated doc is not this lane's path).
 - **The ceiling is warm-ahead capacity, not concurrency** (§4.2): one busy browser today, six warm ones at a full
   backlog, and the difference is paid for by the expectation that the consumer grows.
 - **A floor of 1 can be zero serving pods** (§4.4): a drain or rolling update may leave no warm endpoint for ~30 s. The

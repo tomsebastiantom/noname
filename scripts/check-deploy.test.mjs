@@ -1052,7 +1052,7 @@ test("fails when no Deployment wires the pool (the scaler would grow a pool noth
   mustFail(result, "scaledobject-consumer");
   assert.match(
     textOf(result),
-    /no Deployment that runs background workers \(RUN_WORKERS=true\) sets an endpoint for Service\/browser:3000/,
+    /no Deployment that runs background workers \(RUN_WORKERS=true\) sets a literal `env` value for Service\/browser:3000/,
   );
 });
 
@@ -1138,6 +1138,66 @@ test("fails when the worker's API edge loses its ingress side (the eval job call
   });
   mustFail(result, "edge-missing");
   assert.match(textOf(result), /worker -> api:3000 is not granted by api's ingress/);
+});
+
+test("accepts the FQDN form of the pool endpoint (the ScaledObject uses the same form for the queue)", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    'value: "ws://browser:3000/"',
+    'value: "ws://browser.noname.svc.cluster.local:3000/"',
+  );
+  assert.ok(!rulesOf(result).includes("scaledobject-consumer"), textOf(result));
+  assert.deepEqual(result.errors, [], textOf(result));
+});
+
+test("fails when the endpoint names a different host", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    'value: "ws://browser:3000/"',
+    'value: "ws://browser-cache:3000/"',
+  );
+  mustFail(result, "scaledobject-consumer");
+});
+
+test("fails when no Deployment declares RUN_WORKERS=true (no queue drainer to wire)", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    '            - { name: RUN_WORKERS, value: "true" }\n',
+    '            - { name: RUN_WORKERS, value: "false" }\n',
+  );
+  mustFail(result, "worker-role");
+  mustFail(result, "scaledobject-consumer");
+  assert.match(textOf(result), /no queue drainer/);
+});
+
+test("fails when listLength is zero (jobs-per-replica would divide by zero and pin the floor)", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    '        listLength: "1"\n',
+    '        listLength: "0"\n',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /listLength/);
+});
+
+test("fails when the trigger uses a non-BullMQ key prefix", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    'listName: "bull:{eval-runs}:wait"',
+    'listName: "jobs:{eval-runs}:wait"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /BullMQ default prefix/);
+});
+
+test("fails when the mirrored scale-up policy drifts from the fallback HPA", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "            - { type: Pods, value: 2, periodSeconds: 60 }",
+    "            - { type: Pods, value: 3, periodSeconds: 60 }",
+  );
+  mustFail(result, "scaledobject-parity");
+  assert.match(textOf(result), /scaleUp\.policies/);
 });
 
 test("fails when the queue allows the keda namespace but no ScaledObject exists", () => {

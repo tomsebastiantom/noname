@@ -61,7 +61,7 @@ closed, and `scripts/check-deploy.mjs` asserts both sides for every required edg
 | api, worker | postgres, dragonfly, dragonfly-cache, clickhouse, s3 | 5432, 6379, 6379, 9000/8123, 9000 | the data plane |
 | api, worker | zitadel, keto | 8080, 4466/4467 | identity and permission checks |
 | api, worker | vault, nango, jaeger | 8200, 3003, 4318 | client secrets, integrations, traces |
-| api, worker | browser | 3000 | CDP: the API drives the pool |
+| worker (the `RUN_WORKERS=true` process) | browser | 3000 | CDP: the eval job drives the pool. `api` shares the egress selector (one rule set for two entrypoints) but never creates an eval job (`RUN_WORKERS=false`), so its half is inert — stated rather than implied |
 | worker | api | 3000 | the eval job is an API client (`EVAL_API_BASE`): it reads the tenant's routes and spec through the public API, not the database. Both sides stated — egress in `31-api-egress.yaml`, ingress in `30-api-ingress.yaml` |
 | zitadel, keto, nango | postgres | 5432 | their own databases |
 | KEDA operator (`keda` namespace) | dragonfly | 6379 | the warm pool's scaler polls the eval queue's waiting list — the one foreign principal allowed to reach a data service, and only that port (see §3) |
@@ -199,7 +199,7 @@ evidence). Wiring an alert is part of the observability work, not of this contra
 ```bash
 node scripts/check-deploy.mjs               # exit 1 on any violation, prints rule: file: message
 node scripts/check-deploy.mjs --report      # print the derived edges + counts
-node --test scripts/check-deploy.test.mjs   # 84 cases; the main rules are each shown failing
+node --test scripts/check-deploy.test.mjs   # 90 cases; the main rules are each shown failing
 ```
 
 The validator is **offline**: it parses the manifests and never contacts a cluster. That is deliberate for the warm
@@ -262,17 +262,23 @@ helm install keda kedacore/keda --namespace keda --create-namespace --version 2.
 #      image digest is bumped. The chart creates the CRDs (scaledobjects.keda.sh, triggerauthentications.keda.sh),
 #      the operator Deployment and metrics adapter in `keda`, and the operator's ClusterRole/ClusterRoleBindings.
 #
-#      ⚠ Read the second half of the install as a security decision, not defaults. Without the two `restrict.secret`
-#      flags the operator's ClusterRole can get/list/watch **Secrets cluster-wide**; `restrict.secret=true` narrows
-#      reads to the release namespace and `namesAllowList` names exceptions (e.g. one scaler credential), while
-#      `watchNamespace=noname` limits what KEDA reconciles at all. None of that removes the ClusterRole for
-#      Deployments/HPAs/ScaledObjects — a compromised operator is still a cluster-scoped controller. `netpol-dragonfly`
-#      bounds the operator's reach *into this namespace* (queue port only); it does not bound its API-server authority.
-#      If an environment needs a scaler credential, create a `TriggerAuthentication` with `secretTargetRef` (a Secret in
-#      this namespace) and reference it from the ScaledObject — not `*FromEnv`, which reads the browser pod's env.
+#      ⚠ Read the install as a security decision, not defaults. Without the two `restrict.secret` flags the
+#      operator's ClusterRole can get/list/watch **Secrets cluster-wide**; `restrict.secret=true` narrows reads to
+#      Secrets in the release namespace (`keda`) and `permissions.operator.restrict.namesAllowList` names the
+#      exceptions (full chart path — a bare `namesAllowList` is not a value), while `watchNamespace=noname` limits
+#      what KEDA reconciles at all. None of that removes the ClusterRole for Deployments/HPAs/ScaledObjects.
+#      `netpol-dragonfly` bounds the operator's reach *into this namespace* (queue port only); it does not bound its
+#      API-server authority.
 #
-#      ⚠ `helm upgrade` does not upgrade CRDs (Helm never does). Upgrade the release CRDs explicitly with the chart
-#      version's `keda-<version>-crds.yaml` before upgrading the chart, or the operator and its CRDs drift.
+#      ⚠ If an environment needs a scaler credential, those settings matter: with `restrict.secret=true` the operator
+#      cannot read a Secret in `noname` by default, so a `TriggerAuthentication`/`secretTargetRef` pointing at one
+#      fails closed. Three consistent options: allowlist that secret
+#      (`--set permissions.operator.restrict.namesAllowList={noname-scaler-auth}`), install KEDA in `noname` (changes
+#      the netpol peer namespace and the watch scope), or leave `restrict.secret=false` and accept the cluster-wide
+#      reader. `*FromEnv` is not an option: KEDA resolves it against the browser pod's env, not the operator's.
+#
+#      ⚠ `helm upgrade` does not upgrade CRDs (Helm never does). Apply the chart version's `keda-<version>-crds.yaml`
+#      explicitly before upgrading the release, or the operator and its CRDs drift.
 #
 #      ⚠ Identity: at 2.17 the scaler runs in the operator pod and the metrics adapter is a gRPC shim (`:9666`). The
 #      netpol peer selects `app.kubernetes.io/name=keda-operator`; installing elsewhere or with a different release
@@ -396,8 +402,9 @@ uninstalled (the validator fails `scaler-network-orphan` if the peer outlives th
 - **KEDA is a cluster prerequisite this repo does not ship.** The CRDs, operator and its RBAC are installed by the
   operator (§6 step 0b); what `netpol-dragonfly` bounds is the operator's *network reach into this namespace*, not its
   API-server authority. The chart's default ClusterRole can read Secrets cluster-wide; `restrict.secret`,
-  `namesAllowList` and `watchNamespace` are the install-time mitigations and they are a decision recorded in step 0b,
-  not a property of these manifests. A future staging/prod split must carry the same prerequisite and decision.
+  `permissions.operator.restrict.namesAllowList` (full chart path) and `watchNamespace` are the install-time
+  mitigations and they are a decision recorded in step 0b, not a property of these manifests. A future staging/prod
+  split must carry the same prerequisite and decision.
 - **A warm floor of 1 can be zero serving pods.** `PodDisruptionBudget/browser` is `maxUnavailable: 1`: a drain, a
   node upgrade or a Deployment rollout can take the only pod, leaving no warm CDP endpoint for the ~30 s a replacement
   needs. The fix is a floor of 2, which costs one always-on 4 GiB-footprint browser per cluster; that trade has not been
