@@ -1,4 +1,5 @@
 import type { MachineDefinition } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { MachineEngine } from "../machines/ports";
 import {
   createShadowRecorder,
@@ -510,8 +511,9 @@ export async function measureMachineShadow(deps: ShadowMeasureDeps): Promise<Sha
   const drive = async (instanceId: string, event: string, params: Record<string, unknown>) => {
     try {
       await engine.transition(deps.orgId, instanceId, event, params);
-    } catch {
+    } catch (cause) {
       // Counted and gated (a refusal here means the fixture asked for a transition the definition forbids).
+      noteSwallowed("workflows.shadow-measure.live-rejection", cause);
       liveRejections += 1;
     }
     transitions += 1;

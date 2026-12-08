@@ -39,10 +39,11 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  *
  * Raised 965 -> 980 on 2026-12-08: A3's scoped workflow token composition (the token service over the documents row
  * store, plus the evidence audit sink for mint/revoke). Real wiring, not a route: the token routes were 503 without it.
- * Raised 980 -> 987 on 2026-12-08: A5a's definition-lifecycle audit (publish/retire -> evidence chain), the same seam
- * one domain over. The extraction owed stays `composition/workflows.ts`; that commit returns this to <=965 (D-012).
+ * Raised 987 -> 1006 on 2026-12-08: A5b's shadow composition — the flag, its two store factories and the definition
+ * reader have to be built before the workflows domain exists, so they cannot live in `src/machine-shadow.ts` alone.
+ * Extraction owed: a `composition/machines.ts` that returns shadow + machine deps; that commit returns this to <=987.
  */
-const MAX_LINES = 987;
+const MAX_LINES = 1006;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter

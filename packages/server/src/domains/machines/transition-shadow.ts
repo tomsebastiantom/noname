@@ -1,4 +1,5 @@
 import { machineShadowDuration, machineShadowObservations } from "../../kernel/runtime/metrics";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { ComputedTransition, TransitionComputer, TransitionInput } from "./transition-port";
 
 /**
@@ -356,7 +357,12 @@ export function createTransitionShadow(options: TransitionShadowOptions): Transi
                 },
               });
               // Still inside the slot: a timed-out run is a run, and the cap must account for it.
-              await underlying.catch(() => undefined);
+              try {
+                await underlying;
+              } catch (cause) {
+                // The comparison already recorded the timeout; the abandoned work settling later is counted, not lost.
+                noteSwallowed("machines.transition-shadow.settle", cause);
+              }
               return;
             }
             const comparison = compareTransition(live, shadowed.value, {

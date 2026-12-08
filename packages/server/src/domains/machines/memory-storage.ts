@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ConflictError } from "../../kernel/errors/domain-error";
+import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import type {
   MachineDefinition,
   MachineInstanceDTO,
@@ -102,7 +102,7 @@ export function createMemoryMachineStorage(
 
     async commitTransition(instance, expectedRevision, event, result, params) {
       const current = instances.get(instance.id);
-      if (!current) throw new Error(`machine instance ${instance.id} is not stored`);
+      if (!current) throw new NotFoundError("machine instance", instance.id);
       if ((current.revision ?? 1) !== expectedRevision) {
         // The CAS the occurrence gate rests on: a second computation for the same occurrence cannot commit.
         throw new ConflictError("Machine instance revision is stale", {
