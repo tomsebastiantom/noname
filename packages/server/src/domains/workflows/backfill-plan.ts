@@ -113,8 +113,12 @@ export function backfillTargets(definitions: readonly WorkflowDefinitionRow[]): 
 /**
  * Read, plan, and judge — the whole dry run over real stores.
  *
- * Per tenant the plan is computed over that tenant's own rows: document names are namespaced by org in the planner
- * (`planKey`), and a cross-tenant read would be a tenancy bug wearing a migration's clothes.
+ * Tenancy comes from **keying plus one read per tenant**, not from structure: the planner keys every decision by
+ * `(orgId, documentName)` (`planKey`), and this function calls the reader once per org instead of filtering one
+ * cross-tenant read. So "two tenants' carts are two plans" is true because each row carries its org and each read is
+ * scoped — not because the shape prevents a mixed input. A caller that handed rows from two tenants' readers would get a
+ * plan whose entries still carry the right org, but whose *reads* were not isolated; that is why the org list is a
+ * parameter here rather than something derived from the rows.
  */
 export async function planBackfillOverStores(
   deps: BackfillReadDeps,

@@ -169,26 +169,19 @@ export function indexMachineVersionMap(
 export function createMachineRetirementBlastRadius(
   deps: MachineVersionMapDeps & { instances: MachineInstancePinnedCounts },
 ): MachineRetirementBlastRadiusPort {
-  /**
-   * One read per tenant per process: the map **and** the definitions' final states come from the same version rows, so a
-   * blast radius does not re-read a tenant's history once per entry.
-   */
-  const cache = new Map<string, Promise<BlastRadiusIndex>>();
-
-  function indexFor(orgId: string): Promise<BlastRadiusIndex> {
-    const cached = cache.get(orgId);
-    if (cached) return cached;
-    const built = buildIndex(orgId, deps);
-    cache.set(orgId, built);
-    // A failed build must not be cached: a transient read failure would otherwise disable the blast radius for the whole
-    // process lifetime, which is the "silently unaudited" failure this seam exists to avoid.
-    built.catch(() => cache.delete(orgId));
-    return built;
-  }
-
   return {
+    /**
+     * No per-process cache (round 3, P1-2). The round-2 version cached the map for the life of the process, so a version
+     * defined or published *after* the first retirement was invisible to every later one — and an invisible version
+     * produces `[]`, which reads as "nothing affected". RFC-005 already budgets one version read per retirement (it is a
+     * rare, human act), so the fix is to read every time and let the answer be honest.
+     *
+     * Truncation and refusals are first-class: the map cannot be complete over a bounded read or over a definition the
+     * translator cannot express, so the answer is `null` — "not measured" — rather than a partial list (round 3, P1-2).
+     */
     async forWorkflowVersion(orgId, documentName, version) {
-      const index = await indexFor(orgId);
+      const index = await buildIndex(orgId, deps);
+      if (index.truncated || index.refused > 0) return null;
       const entries = index.map.forWorkflowVersion(documentName, version);
       return Promise.all(
         entries.map(
@@ -214,6 +207,10 @@ interface BlastRadiusIndex {
   map: MachineVersionMap;
   /** The definition's `final` states per `machine\0version` — an instance there will never transition again. */
   terminalStates: Map<string, string[]>;
+  /** True when the version read hit its bound: the map covers part of the estate, so no answer can claim completeness. */
+  truncated: boolean;
+  /** Definitions the target model cannot express: their machine versions are absent from the map. */
+  refused: number;
 }
 
 async function buildIndex(orgId: string, deps: MachineVersionMapDeps): Promise<BlastRadiusIndex> {
@@ -232,5 +229,10 @@ async function buildIndex(orgId: string, deps: MachineVersionMapDeps): Promise<B
         .map(([name]) => name),
     );
   }
-  return { map: indexMachineVersionMap(built.entries), terminalStates };
+  return {
+    map: indexMachineVersionMap(built.entries),
+    terminalStates,
+    truncated: built.truncated,
+    refused: built.refused,
+  };
 }

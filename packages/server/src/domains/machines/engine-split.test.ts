@@ -401,9 +401,10 @@ describe("transition orchestrator, driven by a fake computer", () => {
     const engine = createMachineEngine(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-from", fakeStateDefinition.name, {});
-    await expect(
-      engine.transition("org-orchestrator-from", started.id, "jump"),
-    ).rejects.toBeInstanceOf(ContractError);
+    const attempt = engine.transition("org-orchestrator-from", started.id, "jump");
+    await expect(attempt).rejects.toBeInstanceOf(ContractError);
+    // CON-03: a contract violation is a server bug, so it must not reach the caller as a 400.
+    await expect(attempt).rejects.toMatchObject({ httpStatus: 500 });
 
     expect(storage.committed).toEqual([]);
     expect(storage.logged).toEqual([]);
@@ -417,9 +418,9 @@ describe("transition orchestrator, driven by a fake computer", () => {
     const engine = createMachineEngine(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-target", fakeStateDefinition.name, {});
-    await expect(
-      engine.transition("org-orchestrator-target", started.id, "jump"),
-    ).rejects.toBeInstanceOf(ContractError);
+    const attempt = engine.transition("org-orchestrator-target", started.id, "jump");
+    await expect(attempt).rejects.toBeInstanceOf(ContractError);
+    await expect(attempt).rejects.toMatchObject({ httpStatus: 500 });
 
     expect(storage.committed).toEqual([]);
     expect(storage.logged).toEqual([]);

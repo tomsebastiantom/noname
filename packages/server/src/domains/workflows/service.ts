@@ -1,6 +1,7 @@
 import type { PermissionName } from "@noname/auth";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
+import { noteSwallowed } from "../../platform/swallowed";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
   decideStartTarget,
@@ -633,6 +634,29 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   }
 
   /**
+   * Measure the machine-instance blast radius, **without giving it a veto** (round 3, P1-1).
+   *
+   * `null` is the answer for every "we could not measure it" case — no port, a failed read, or a port that reports its own
+   * data as partial (`null` from `forWorkflowVersion`, round 3 P1-2). The retirement proceeds in all of them: RFC-005 §D3b
+   * chose "retire anyway, answer the blast radius", and a read of another domain's tables is not the subject of the act.
+   */
+  async function measureMachineBlastRadius(
+    port: MachineRetirementBlastRadiusPort,
+    orgId: string,
+    documentName: string,
+    version: number,
+  ): Promise<MachineRetirementBlastRadius[] | null> {
+    try {
+      return await port.forWorkflowVersion(orgId, documentName, version);
+    } catch (cause) {
+      // Counted, never silent: a blast radius that is always "not measured" is a deployment bug an operator must be able
+      // to see, but it is not a reason to leave a bad version live.
+      noteSwallowed("workflows.retire.machine-blast-radius", cause);
+      return null;
+    }
+  }
+
+  /**
    * Create a run from an **already resolved** definition version, claim it and take its first tick.
    *
    * The two start paths differ only in *how they got here*: `startRun` resolved the newest startable version by name,
@@ -790,11 +814,22 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // is never its own caller.
       const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), definition.name);
       // The other half of the blast radius (round 2, P1-3): which machine versions this document serves and how many live
-      // instances are pinned to each. Computed before the CAS for the same reason as `callers` — a read failure must not
-      // leave a retired version that was never answered and whose audit row was never written. A missing port is `null`,
-      // not `[]`: "not measured" and "nothing affected" are different answers and an operator acts differently on each.
+      // instances are pinned to each.
+      //
+      // **Best-effort, deliberately** (round 3, P1-1): this read is *not* authoritative for the retirement — the machines
+      // tables are a different domain's, and RFC-005 §D3b chose "retire anyway, answer the blast radius" precisely because
+      // an incident must not be vetoed by something that is not the retirement's subject. Letting this read throw would
+      // hand exactly that veto back (the first version of this code did, by awaiting it before the CAS), so a failure is
+      // counted and the answer becomes `null` — "not measured" — while the retirement proceeds. The **workflow-store**
+      // reads above keep their veto: those are the subject's own data, and an unanswered retirement is worse than a
+      // delayed one.
       const machineInstances = deps.machineInstances
-        ? await deps.machineInstances.forWorkflowVersion(orgId, definition.name, definition.version)
+        ? await measureMachineBlastRadius(
+            deps.machineInstances,
+            orgId,
+            definition.name,
+            definition.version,
+          )
         : null;
       // No second state check here: `retire.from` is exactly the non-terminal states, so "terminal" above is the whole
       // rule. The store's CAS (`RETIRABLE_DEFINITION_STATUSES`, derived from the same table) is what makes a race safe.

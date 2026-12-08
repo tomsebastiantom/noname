@@ -242,7 +242,9 @@ export function createMachineEngine(
         );
       }
 
-      if (!(computed.toState in definition.states)) {
+      // `Object.hasOwn`, not `in`: a state name that happens to match a prototype key (`toString`, `constructor`) is not
+      // a declared state, and `in` would accept it.
+      if (!Object.hasOwn(definition.states, computed.toState)) {
         throw new ContractError("machine transition target", [
           `computer moved "${event}" in "${fromState}" to "${computed.toState}", which "${definition.name}" does not declare`,
         ]);

@@ -1,6 +1,6 @@
 import type { MachineDefinition } from "@noname/contracts";
 import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   buildMachineVersionMap,
   createMachineRetirementBlastRadius,
@@ -52,7 +52,16 @@ const cartV2: BackfillSource = {
   definition: v2Definition,
 };
 
-/** The document the translator emits for cart v1 / PAYMENT_SUCCEEDED — what a published row would actually hold. */
+/** The document the translator emits for one `(definition, event)` — what a published row would actually hold. */
+function translatedEvent(definition: MachineDefinition, event: string) {
+  const translated = translateMachineDefinition(definition, {
+    guards: COMMERCE_GUARD_TRANSLATIONS,
+  });
+  const entry = translated.documents.find((document) => document.event === event);
+  if (!entry) throw new Error(`the translation lost ${event}`);
+  return entry.document;
+}
+
 const paidDocument = (() => {
   const translated = translateMachineDefinition(cartMachineDefinition, {
     guards: COMMERCE_GUARD_TRANSLATIONS,
@@ -196,10 +205,114 @@ describe("the retirement blast radius port (P1-3)", () => {
     ]);
   });
 
-  it("builds the map once per tenant, and does not cache a failed build", async () => {
-    const shared = deps();
+  it("reads every time, so a version published after an earlier retirement is not invisible (round 3, P1-2)", async () => {
+    // The round-2 port cached the map for the process lifetime: a version defined or published after the first
+    // retirement was invisible to every later one, and an invisible version answers `[]` — which reads as "nothing
+    // affected". RFC-005 budgets one version read per retirement, so the port reads every time.
+    let rows: BackfillSource[] = [cartV1];
+    let definitions: WorkflowDefinitionRow[] = [
+      definitionRow("cart-payment-succeeded", 1, "definition-paid-v1"),
+    ];
     const port = createMachineRetirementBlastRadius({
-      ...shared,
+      sources: {
+        async listDefinitionVersions() {
+          return { rows, truncated: false };
+        },
+      },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return definitions;
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      instances: {
+        async countPinnedTo() {
+          return 4;
+        },
+      },
+    });
+
+    const first = await port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1);
+    expect(first).toHaveLength(1);
+
+    // A new version of the machine arrives (the schema is append-only; a migration adds rows while the process runs) and
+    // its document is published. The next retirement must see it.
+    rows = [cartV1, cartV2];
+    definitions = [
+      ...definitions,
+      // The v2 *document*: a stored row must carry the content the v2 definition translates to, or the plan sees new
+      // content and plans a v3.
+      definitionRow(
+        "cart-payment-succeeded",
+        2,
+        "definition-paid-v2",
+        "published",
+        translatedEvent(v2Definition, "PAYMENT_SUCCEEDED"),
+      ),
+    ];
+    const second = await port.forWorkflowVersion("org-1", "cart-payment-succeeded", 2);
+    expect(second).toEqual([
+      {
+        machine: "cart",
+        machineVersion: 2,
+        documentName: "cart-payment-succeeded",
+        workflowVersion: 2,
+        instances: 4,
+      },
+    ]);
+  });
+
+  it("answers `null` — not a partial list — when the version read was truncated (round 3, P1-2)", async () => {
+    const port = createMachineRetirementBlastRadius({
+      sources: {
+        async listDefinitionVersions() {
+          return { rows: [cartV1], truncated: true };
+        },
+      },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return [definitionRow("cart-payment-succeeded", 1, "definition-paid-v1")];
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      instances: {
+        async countPinnedTo() {
+          return 9;
+        },
+      },
+    });
+
+    // A truncated estate could hide the very machine version the document serves; `[]` would claim "nothing affected".
+    await expect(port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).resolves.toBeNull();
+  });
+
+  it("answers `null` when a definition in the estate cannot be translated (round 3, P1-2)", async () => {
+    const unexpressible: BackfillSource = {
+      orgId: "org-1",
+      name: "has-actions",
+      version: 1,
+      definition: {
+        name: "has-actions",
+        initial: "a",
+        states: {
+          a: { entry: ["notify"], on: { GO: { target: "b" } } },
+          b: { final: true },
+        },
+      } as MachineDefinition["states"] extends never ? never : MachineDefinition,
+    };
+    const port = createMachineRetirementBlastRadius({
+      sources: {
+        async listDefinitionVersions() {
+          // `refused > 0`: a machine version is absent from the map, so the map cannot answer for it either.
+          return { rows: [cartV1, unexpressible], truncated: false };
+        },
+      },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return [definitionRow("cart-payment-succeeded", 1, "definition-paid-v1")];
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
       instances: {
         async countPinnedTo() {
           return 1;
@@ -207,41 +320,8 @@ describe("the retirement blast radius port (P1-3)", () => {
       },
     });
 
-    await port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1);
-    await port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1);
-    // Two calls, one read: a retire is rare, and the rows are deterministic.
-    expect(shared.sourceReads()).toBe(1); // one build per tenant: the map and the final states come from one read
-
-    let fail = true;
-    const flakyRead = vi.fn(async () => {
-      if (fail) throw new Error("read failed");
-      return { rows: [cartV1], truncated: false };
-    });
-    const flaky = createMachineRetirementBlastRadius({
-      ...shared,
-      sources: { listDefinitionVersions: flakyRead },
-      instances: {
-        async countPinnedTo() {
-          return 0;
-        },
-      },
-    });
-    await expect(flaky.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).rejects.toThrow(
-      "read failed",
-    );
-    fail = false;
-    // A transient failure must not disable the blast radius for the process lifetime: the retry builds again and answers.
-    await expect(flaky.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).resolves.toEqual([
-      {
-        machine: "cart",
-        machineVersion: 1,
-        documentName: "cart-payment-succeeded",
-        workflowVersion: 1,
-        instances: 0,
-      },
-    ]);
+    await expect(port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).resolves.toBeNull();
   });
-
   it("answers nothing for a document that serves no machine version", async () => {
     const port = createMachineRetirementBlastRadius({
       ...deps(),

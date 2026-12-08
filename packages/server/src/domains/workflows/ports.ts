@@ -463,13 +463,24 @@ export interface MachineRetirementBlastRadius {
 
 /**
  * The retirement's machine-instance blast radius, injected by composition (it reads the machines tables, which this domain
- * must not know). `forWorkflowVersion` answers for one workflow version; absent, the service reports `null` — "not
- * measured" — never an empty list that would read as "nothing affected".
+ * must not know).
+ *
+ * `forWorkflowVersion` answers for one workflow version, and its return type carries the distinction the answer needs
+ * (round 3, P1-2):
+ *
+ * - `MachineRetirementBlastRadius[]` — **measured**: this is the complete answer for that document version (possibly an
+ *   empty array: nothing is stranded);
+ * - `null` — **not measured**: the caller cannot claim completeness (a truncated version read, a refused definition, an
+ *   unreadable table). The answer must be `null` rather than a partial list, because a partial list reads as "nothing else
+ *   affected".
+ *
+ * A missing port is `null` for the same reason: "not measured" and "nothing affected" are different answers and an operator
+ * acts differently on each.
  */
 export interface MachineRetirementBlastRadiusPort {
   forWorkflowVersion(
     orgId: string,
     documentName: string,
     version: number,
-  ): Promise<MachineRetirementBlastRadius[]>;
+  ): Promise<MachineRetirementBlastRadius[] | null>;
 }

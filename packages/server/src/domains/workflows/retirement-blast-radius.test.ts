@@ -115,7 +115,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     expect(result.value.machineInstances).toBeNull();
   });
 
-  it("refuses before the CAS when the blast-radius read fails, so nothing is retired unanswered", async () => {
+  it("still retires when the blast-radius read fails — another domain's read has no veto (round 3, P1-1)", async () => {
     const store = createMemoryWorkflowStore();
     const service = createWorkflowService({
       store,
@@ -129,19 +129,60 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     });
     const version = await published(service);
 
-    await expect(service.retire(ORG, ACTOR, version.id)).rejects.toThrow(
-      "machines tables unreachable",
+    const result = await service.retire(ORG, ACTOR, version.id);
+
+    // RFC-005 §D3b chose "retire anyway, answer the blast radius": an emergency retire must not be vetoed by a read of the
+    // machines tables. The answer says `null` — not measured — and the retirement happened.
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.machineInstances).toBeNull();
+    expect((await service.getDefinition(ORG, version.id))?.status).toBe("archived");
+  });
+
+  it("answers `null` when the port reports its own measurement as partial (round 3, P1-2)", async () => {
+    const store = createMemoryWorkflowStore();
+    const service = createWorkflowService({
+      store,
+      ports: ports(),
+      now: () => T0,
+      // A truncated version read or a refused definition makes the port answer `null`; the service must pass that through
+      // rather than turn it into "nothing affected".
+      machineInstances: {
+        async forWorkflowVersion() {
+          return null;
+        },
+      },
+    });
+    const version = await published(service);
+
+    const result = await service.retire(ORG, ACTOR, version.id);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.machineInstances).toBeNull();
+  });
+
+  it("keeps the veto where it belongs: the workflow store's own reads still refuse before the CAS", async () => {
+    const store = createMemoryWorkflowStore();
+    const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
+    const version = await published(service);
+    // The retirement's *subject* is this domain's data; a failed read there means no unanswered retirement (the round-1
+    // comment on `callers`), so it keeps the veto the machines read lost.
+    const failing = createWorkflowService({
+      store: {
+        ...store,
+        async listDefinitions() {
+          throw new Error("workflow definitions unreachable");
+        },
+      },
+      ports: ports(),
+      now: () => T0,
+    });
+
+    await expect(failing.retire(ORG, ACTOR, version.id)).rejects.toThrow(
+      "workflow definitions unreachable",
     );
-    // Still startable: the fail-safe direction is "not retired", which a retry can answer.
-    const reread = await service.getDefinition(ORG, version.id);
-    expect(reread?.status).toBe("published");
-    const start = await service.startRun(
-      ORG,
-      ACTOR,
-      { name: "cart-paid", input: { to: "a@b.c" } },
-      [],
-    );
-    expect(start.ok).toBe(true);
+    expect((await service.getDefinition(ORG, version.id))?.status).toBe("published");
   });
 });
 
