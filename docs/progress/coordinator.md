@@ -47,7 +47,11 @@
 
 ## In flight
 
-- **L23 subworkflow-park (A4)** — building: a workflow step whose callee parks must park the parent with an explicit child link, and resume/fail/cancel exactly once when the child is terminal (CAS, depth 5, pinned version). Base 7e98d60.
+- **L23 returned** (`229b1edc`, 164 workflow tests): a parking callee parks the parent (`waiting`,
+`next_step_at: null`, link in `facts.__subWorkflow`) and the child terminal state drives the parent exactly once
+  (CAS claim; push/double-push/sweep/recovery single winner), done/failed/cancelled mapping, cancel cascade both
+  ways, one child per step via `mode start|settle`, no migration, no wiring. `reclaimExpiredLeases` also coalesces
+  `next_step_at` (latent stranding fix). **Dual review running.**
 Nothing. Wave 7 is closed: **L18** (E4 deploy, tag `l18-merged`), **L19** (B3 residuals, tag `l19-merged`),
 **L21** (replay I1–I3) are merged. Gates on `1088abb9`: `pnpm verify` **0** (contracts + biome + typecheck +
 deploy 50 tests + full vitest), `pnpm -r build` **0**, regression **6/6**. No lane, review or dispatch is running.
