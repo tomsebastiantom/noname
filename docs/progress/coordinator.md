@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-7-closed (L18/L19/L21 merged; verify 0, build 0, regression 6/6) — verification walks remain
+**State:** wave-8 (L23/A4 merged; verify 0, regression 6/6) — next build A3
 **Branch / SHA:** `main` @ `1088abb9`; tags through `l19-merged`
-**Coordinator:** generation 1, round 45 (stopping per owner; see Resume here)
-**Updated:** 2026-12-06T00:50:00-05:00
+**Coordinator:** generation 1, round 47
+**Updated:** 2026-12-08T00:35:00-05:00
 **Updated:** 2026-12-05T21:10:00-05:00
 
 ## Done
@@ -51,7 +51,7 @@
 `next_step_at: null`, link in `facts.__subWorkflow`) and the child terminal state drives the parent exactly once
   (CAS claim; push/double-push/sweep/recovery single winner), done/failed/cancelled mapping, cancel cascade both
   ways, one child per step via `mode start|settle`, no migration, no wiring. `reclaimExpiredLeases` also coalesces
-  `next_step_at` (latent stranding fix). **Standards found 2 P1s:** the "10/13 fail on base" row is not reproducible (the test imports lane-only helpers, so base runs 0 tests), and the corrupt-link recovery is untested while the memory store drops corrupt links that SQL includes. P2s: document the re-armed wait deadline, test settle guards, fix `stepId: null` in the cancel cascade, unify `cancelled` payloads, reuse the kernel terminal-status guard, settle an already-terminal child on manual resume, add a two-level chain test. **Spec adds:** the crash-recovery SQL is untested (needs a Postgres integration test); a crash between child create and first save leaves an unleased running child that strands the parent (reclaim must treat running+no-lease as recoverable); the settle advance drops the abort signal; the SQL hard-codes the reserved facts key; the recovery join can treat a foreign link as purged and start a second child; the operator panel cannot show the child; acklog()/dry-run do not count parked parents. **Round 2 in flight; A4 stays BUILT (walk owed).**
+  `next_step_at` (latent stranding fix). **Standards found 2 P1s:** the "10/13 fail on base" row is not reproducible (the test imports lane-only helpers, so base runs 0 tests), and the corrupt-link recovery is untested while the memory store drops corrupt links that SQL includes. P2s: document the re-armed wait deadline, test settle guards, fix `stepId: null` in the cancel cascade, unify `cancelled` payloads, reuse the kernel terminal-status guard, settle an already-terminal child on manual resume, add a two-level chain test. **Spec adds:** the crash-recovery SQL is untested (needs a Postgres integration test); a crash between child create and first save leaves an unleased running child that strands the parent (reclaim must treat running+no-lease as recoverable); the settle advance drops the abort signal; the SQL hard-codes the reserved facts key; the recovery join can treat a foreign link as purged and start a second child; the operator panel cannot show the child; acklog()/dry-run do not count parked parents. **Round 2 done `6db5a39b` + fixture `ec8fb4e0`: evidence re-run (19/22 fail on base with helper shim), memory=SQL recovery parity, corrupt/foreign-link tests, a Postgres recovery suite (7/7 when run alone; 3 timeouts under full parallel load are the cluster/pool), lease-less running child recoverable, signal threaded, reserved key interpolated, `parkedOnChild` in backlog + dry-run, cascade `stepId` fixed, kernel terminal predicate reused, RFC counts fixed. **Merged `9f3c0f6e`, tag `l23-merged`; A4 = BUILT (walk owed).**
 Nothing. Wave 7 is closed: **L18** (E4 deploy, tag `l18-merged`), **L19** (B3 residuals, tag `l19-merged`),
 **L21** (replay I1–I3) are merged. Gates on `1088abb9`: `pnpm verify` **0** (contracts + biome + typecheck +
 deploy 50 tests + full vitest), `pnpm -r build` **0**, regression **6/6**. No lane, review or dispatch is running.
