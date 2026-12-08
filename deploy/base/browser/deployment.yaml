@@ -18,7 +18,10 @@ metadata:
   namespace: noname
   labels: { app: browser, component: eval }
 spec:
-  # Replica count is owned by HorizontalPodAutoscaler/browser (deploy/base/autoscaling.yaml).
+  # Replica count is owned by an autoscaler, never by this Deployment: HorizontalPodAutoscaler/browser
+  # (deploy/base/autoscaling.yaml) is the no-KEDA fallback, and the production overlay replaces it with the KEDA
+  # ScaledObject (deploy/overlays/prod/warm-pool.yaml). Declaring `replicas` here would be a third owner and the
+  # validator rejects it (hpa-replicas-owned / scaledobject-replicas-owned).
   selector:
     matchLabels: { app: browser }
   template:

@@ -1,11 +1,13 @@
 # api — who may call it. (Its dependencies are in the matching `*-egress` policy: one policy per pod set per
 # direction, so no flow is written down twice and there is no second place to forget.)
 #
-# Two callers, both intentional:
+# Three callers, all intentional:
 #   1. the ingress controller — the edge Worker (Cloudflare) is outside the cluster and reaches the API through
 #      the same ingress it exposes publicly, so "edge → api" is "ingress → api" inside the cluster. There is no
 #      `edge` pod to select: it was removed from `deploy/` when the edge moved to Cloudflare (EDGE.md).
 #   2. the seed Job — it is an HTTP client of the API by design (deploy/base/jobs/seed.yaml), not a DB script.
+#   3. the eval worker — `executeEvalJob` is an API client (`EVAL_API_BASE`): it reads the tenant's routes and spec
+#      through the public API, not the database. Stated on both sides (its egress is in `31-api-egress.yaml`).
 #
 # Nothing else. The browser pool in particular cannot reach it: that is the SSRF property S1.no_internal_egress
 # asserts from the app side and `netpol-browser` enforces from the network side.
@@ -34,5 +36,12 @@ spec:
         # creation (`kubectl apply` of a changed template fails instead of rolling).
         - podSelector:
             matchLabels: { batch.kubernetes.io/job-name: seed }
+      ports:
+        - { protocol: TCP, port: 3000 }
+    - from:
+        # The eval worker calls the API as a client (`EVAL_API_BASE`) — it reads the tenant's routes and spec
+        # through the public API, not the database. Both sides of the edge are stated: this peer, and the
+        # worker's egress in `31-api-egress.yaml`.
+        - podSelector: { matchLabels: { app: worker } }
       ports:
         - { protocol: TCP, port: 3000 }

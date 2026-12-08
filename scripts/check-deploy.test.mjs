@@ -78,9 +78,10 @@ test("the committed tree is valid", () => {
   const result = validate(TREE);
   assert.deepEqual(result.errors, [], textOf(result));
   assert.ok(result.stats.networkPolicies >= 20, "the policy tree is present");
-  assert.equal(result.stats.requiredEdges, 54);
+  assert.equal(result.stats.requiredEdges, 55);
   assert.ok(result.edges.includes("api -> postgres:5432"));
   assert.ok(result.edges.includes("ingress-controller -> client:80"));
+  assert.ok(result.edges.includes("worker -> api:3000"), "the eval worker is an API client");
 });
 
 // ── absent objects ────────────────────────────────────────────────────────────────────────────────────────────
@@ -753,6 +754,460 @@ test("fails on a UTF-8 BOM in a manifest or in a script this lane owns", () => {
   });
   mustFail(result, "utf8-bom");
   assert.match(textOf(result), /starts with a UTF-8 BOM/);
+});
+
+// ── the warm pool: KEDA ScaledObject, warm floor, queue trigger, PDB, reach ─────────────────────────────────
+
+test("the warm pool is one KEDA ScaledObject and the laptop overlay stays KEDA-free", () => {
+  const result = validate(TREE);
+  assert.deepEqual(result.errors, [], textOf(result));
+  assert.equal(result.stats.scaledObjects, 1, "one scaler, in the production overlay");
+  assert.ok(
+    result.edges.includes("keda-operator -> dragonfly:6379"),
+    "the scaler's queue edge is derived and reported",
+  );
+  const local = TREE.get("deploy/overlays/local/kustomization.yaml");
+  assert.ok(local, "the laptop overlay must exist");
+  assert.ok(
+    !local.includes("warm-pool.yaml"),
+    "the laptop overlay must not require the ScaledObject CRD — KEDA is not installed there",
+  );
+  const prod = TREE.get("deploy/overlays/prod/kustomization.yaml");
+  assert.ok(prod.includes("warm-pool.yaml"), "the production overlay applies the ScaledObject");
+  assert.match(
+    TREE.get("deploy/base/autoscaling.yaml"),
+    /name: browser[\s\S]*?minReplicas: 1/,
+    "base keeps the no-KEDA browser HPA fallback, or the laptop pool has no scaler at all",
+  );
+});
+
+test("accepts a ScaledObject without any KEDA CRD in the tree (validation is offline)", () => {
+  // The point: the validator never asks a cluster whether the CRD exists. `kubectl kustomize` parses the object and
+  // `--dry-run=client --validate=false` needs no CRD either; only a real `kubectl apply` does, which is the operator's
+  // step (deploy/README.md §6 step 0b). A tree that vendored the CRD would be a second, stale copy of KEDA's schema.
+  const crds = [...TREE.entries()].filter(
+    ([file, content]) =>
+      file.startsWith("deploy/") && content.includes("kind: CustomResourceDefinition"),
+  );
+  assert.equal(crds.length, 0, "the deploy tree must not vendor the KEDA CRD");
+  assert.ok(!rulesOf(validate(TREE)).includes("manifest-parse"));
+});
+
+test("fails when the warm pool has no ScaledObject at all", () => {
+  const result = mutate((files) => files.delete("deploy/overlays/prod/warm-pool.yaml"));
+  mustFail(result, "missing-scaledobject");
+  assert.match(textOf(result), /warm pool's production scaler/);
+});
+
+test("fails when the production overlay keeps the browser HPA next to the ScaledObject", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("  - patch: |-\n      apiVersion: autoscaling/v2");
+    const marker = "$patch: delete";
+    const end = content.indexOf(marker, start) + marker.length;
+    assert.ok(start > 0 && end > marker.length, "the HPA deletion patch must exist to be removed");
+    files.set(file, content.slice(0, start) + content.slice(end));
+  });
+  mustFail(result, "autoscaler-double-owner");
+  assert.match(textOf(result), /two controllers/);
+});
+
+test("fails when the warm pool is allowed to scale to zero", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  minReplicaCount: 1\n",
+    "  minReplicaCount: 0\n",
+  );
+  mustFail(result, "scaledobject-warm-floor");
+  assert.match(textOf(result), /scale-to-zero/);
+});
+
+test("fails when an idleReplicaCount empties the pool below its warm floor", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  maxReplicaCount: 6\n",
+    "  maxReplicaCount: 6\n  idleReplicaCount: 0\n",
+  );
+  mustFail(result, "scaledobject-warm-floor");
+  assert.match(textOf(result), /idleReplicaCount/);
+});
+
+test("fails when the pool has no idle scale-down window (it would flap on every quiet poll)", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "          stabilizationWindowSeconds: 600\n",
+    "          stabilizationWindowSeconds: 0\n",
+  );
+  mustFail(result, "scaledobject-idle-behaviour");
+});
+
+test("fails when the scaler watches the wrong BullMQ list", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    'listName: "bull:{eval-runs}:wait"',
+    'listName: "bull:{eval-runs}:active"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /listName must be/);
+});
+
+test("fails when the eval queue is renamed in code (the scaler would watch a list nothing writes)", () => {
+  const result = replaceIn(
+    "packages/server/src/kernel/runtime/bullmq-queues.ts",
+    'EVAL: "{eval-runs}"',
+    'EVAL: "{eval-runs-v2}"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /eval-runs-v2/);
+});
+
+test("fails when the scaler points at the cache instance instead of the queue", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "address: dragonfly.noname.svc.cluster.local:6379",
+    "address: dragonfly-cache.noname.svc.cluster.local:6379",
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /not the evictable cache/);
+});
+
+test("fails when the trigger embeds a literal Redis password", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    '        listLength: "1"\n',
+    '        listLength: "1"\n        password: hunter2\n',
+  );
+  mustFail(result, "scaledobject-credentials");
+});
+
+test("fails when the scaler targets a Deployment that does not exist", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "    kind: Deployment\n    name: browser\n",
+    "    kind: Deployment\n    name: chromium-pool\n",
+  );
+  mustFail(result, "scaledobject-target");
+});
+
+test("fails when the scaler's ceiling is not above its floor", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  maxReplicaCount: 6\n",
+    "  maxReplicaCount: 1\n",
+  );
+  mustFail(result, "scaledobject-bounds");
+});
+
+test("fails when the pool loses its disruption budget (a drain can take the whole pool)", () => {
+  const result = withoutDocument(
+    "deploy/base/disruption.yaml",
+    (chunk) => chunk.includes("kind: PodDisruptionBudget") && chunk.includes("name: browser"),
+  );
+  mustFail(result, "missing-pdb");
+  mustFail(result, "scaledobject-pdb");
+});
+
+test("fails when the pool's container has no memory limit (a BestEffort browser is evicted first)", () => {
+  const result = replaceIn(
+    "deploy/base/browser/deployment.yaml",
+    '            limits: { cpu: "2", memory: 2Gi }\n',
+    '            limits: { cpu: "2" }\n',
+  );
+  mustFail(result, "resources");
+  mustFail(result, "scaledobject-resources");
+});
+
+test("fails when the browser Deployment declares spec.replicas while the scaler owns it", () => {
+  const result = replaceIn(
+    "deploy/base/browser/deployment.yaml",
+    "  selector:\n    matchLabels: { app: browser }",
+    "  replicas: 2\n  selector:\n    matchLabels: { app: browser }",
+  );
+  mustFail(result, "scaledobject-replicas-owned");
+});
+
+test("fails when the scaler cannot reach the queue (the pool freezes at its floor)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/50-infra-data.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("        # The warm pool's scaler: KEDA's operator");
+    assert.ok(start > 0, "the KEDA peer must exist to be removed");
+    const end = content.indexOf("      ports:", start);
+    files.set(file, content.slice(0, start) + content.slice(end));
+  });
+  mustFail(result, "scaler-network");
+  assert.match(textOf(result), /never grows past its floor/);
+});
+
+test("fails when the scaler is given a path to the API", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/30-api-ingress.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - from:\n        - namespaceSelector:\n            matchLabels: { kubernetes.io/metadata.name: keda }\n          podSelector:\n            matchLabels: { app.kubernetes.io/name: keda-operator }\n      ports:\n        - { protocol: TCP, port: 3000 }\n`,
+    );
+  });
+  mustFail(result, "scaler-network-forbidden");
+  assert.match(textOf(result), /grants the `keda` namespace/);
+});
+
+test("fails when the keda namespace is granted without the operator's pod selector", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/50-infra-data.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - from:\n        - namespaceSelector:\n            matchLabels: { kubernetes.io/metadata.name: keda }\n      ports:\n        - { protocol: TCP, port: 6379 }\n`,
+    );
+  });
+  mustFail(result, "scaler-network-forbidden");
+});
+
+test("fails when the ScaledObject exists but the production overlay does not apply it", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    assert.ok(
+      content.includes("  - warm-pool.yaml\n"),
+      "the resource entry must exist to be removed",
+    );
+    files.set(file, content.replace("  - warm-pool.yaml\n", ""));
+  });
+  mustFail(result, "kustomization-coverage");
+  assert.match(textOf(result), /ScaledObject nothing applies is a claim/);
+});
+
+test("fails when the eval queue literal cannot be read from its source (the check would compare a guess)", () => {
+  // The fallback `{eval-runs}` is a guess. If the source file changes shape (a renamed key, an unquoted value), the
+  // trigger check must fail rather than validate the manifest against a name nobody owns.
+  const result = replaceIn(
+    "packages/server/src/kernel/runtime/bullmq-queues.ts",
+    'EVAL: "{eval-runs}"',
+    'EVAL_RUNS: "{eval-runs}"',
+  );
+  mustFail(result, "scaledobject-queue-source");
+  assert.match(textOf(result), /silently fell back/);
+});
+
+test("fails when a keda peer is written with namespaceSelector.matchExpressions", () => {
+  // The same grant in the other YAML form: reading only `matchLabels` would let a keda door through, so the peer
+  // resolution goes through the selector matcher (matchLabels and matchExpressions alike).
+  const result = mutate((files) => {
+    const file = "deploy/base/network/30-api-ingress.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - from:\n        - namespaceSelector:\n            matchExpressions:\n              - { key: kubernetes.io/metadata.name, operator: In, values: [keda] }\n          podSelector:\n            matchLabels: { app.kubernetes.io/name: keda-operator }\n      ports:\n        - { protocol: TCP, port: 3000 }\n`,
+    );
+  });
+  mustFail(result, "scaler-network-forbidden");
+});
+
+test("accepts a `./`-prefixed overlay resource entry (same manifest, different spelling)", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/kustomization.yaml",
+    "  - warm-pool.yaml\n",
+    "  - ./warm-pool.yaml\n",
+  );
+  assert.ok(!rulesOf(result).includes("kustomization-coverage"), textOf(result));
+  assert.deepEqual(result.errors, [], textOf(result));
+});
+
+test("fails when the HPA deletion patch names the wrong apiVersion", () => {
+  // `$patch: delete` removes the object it *exactly* identifies. A patch against autoscaling/v1 does not delete the
+  // autoscaling/v2 HPA, so the pair would coexist in the render — the validator must not trust the intent alone.
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("      apiVersion: autoscaling/v2");
+    assert.ok(start > 0, "the deletion patch must exist to be changed");
+    files.set(
+      file,
+      `${content.slice(0, start)}      apiVersion: autoscaling/v1${content.slice(start + "      apiVersion: autoscaling/v2".length)}`,
+    );
+  });
+  mustFail(result, "autoscaler-double-owner");
+});
+
+test("fails when the queue source is absent, so the scaler's queue identity is unverifiable", () => {
+  // The fallback `{eval-runs}` is a guess. A docs-only tree has no ScaledObject and no need for the file; a tree with
+  // a ScaledObject must be able to read the queue name, or the gate is comparing the manifest to a guess.
+  const result = mutate((files) =>
+    files.delete("packages/server/src/kernel/runtime/bullmq-queues.ts"),
+  );
+  mustFail(result, "scaledobject-trigger-unverifiable");
+  assert.match(textOf(result), /cannot be verified/);
+});
+
+test("fails when no Deployment wires the pool (the scaler would grow a pool nothing uses)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/app/api.yaml";
+    const content = files.get(file);
+    const line = '            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }\n';
+    assert.ok(content.includes(line), "the consumer env must exist to be removed");
+    files.set(file, content.replace(line, ""));
+  });
+  mustFail(result, "scaledobject-consumer");
+  assert.match(
+    textOf(result),
+    /no Deployment that runs background workers \(RUN_WORKERS=true\) sets a literal `env` value for Service\/browser:3000/,
+  );
+});
+
+test("fails when only the api (RUN_WORKERS=false) carries the pool endpoint", () => {
+  // An endpoint on a process that never drains `{eval-runs}` is not a consumer: it would create no eval job.
+  const result = mutate((files) => {
+    const file = "deploy/base/app/api.yaml";
+    let content = files.get(file);
+    const workerLine = '            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }\n';
+    assert.ok(content.includes(workerLine), "the worker env must exist to be moved");
+    content = content.replace(workerLine, "");
+    const apiFlag = '            - { name: RUN_WORKERS, value: "false" }\n';
+    assert.ok(content.includes(apiFlag), "the api RUN_WORKERS flag must exist");
+    files.set(
+      file,
+      content.replace(
+        apiFlag,
+        `${apiFlag}            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }\n`,
+      ),
+    );
+  });
+  mustFail(result, "scaledobject-consumer");
+});
+
+test("fails when the pool has no Service (the consumer's endpoint would not resolve)", () => {
+  const result = withoutDocument(
+    "deploy/base/browser/deployment.yaml",
+    (chunk) => chunk.includes("kind: Service") && chunk.includes("name: browser"),
+  );
+  mustFail(result, "scaledobject-consumer");
+  assert.match(textOf(result), /no Service\/browser/);
+});
+
+test("fails when the scaler's floor/ceiling/windows drift from the fallback HPA", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  maxReplicaCount: 6\n",
+    "  maxReplicaCount: 5\n",
+  );
+  mustFail(result, "scaledobject-parity");
+  assert.match(textOf(result), /same policy on a different metric/);
+});
+
+test("fails when the scaler polls too slowly to react to a queued sweep", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "  pollingInterval: 15\n",
+    "  pollingInterval: 3600\n",
+  );
+  mustFail(result, "scaledobject-bounds");
+  assert.match(textOf(result), /pollingInterval/);
+});
+
+test("fails when the scaler watches the paused list instead of the waiting list", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    'listName: "bull:{eval-runs}:wait"',
+    'listName: "bull:{eval-runs}:paused"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /paused/);
+  assert.match(textOf(result), /delayed/);
+});
+
+test("accepts an explicit metrics-apiserver peer with the queue-port-only shape", () => {
+  // At KEDA 2.17 the scaler runs in the operator; the adapter identity is allowed as an explicit second principal
+  // so a version whose split differs does not require loosening the rule.
+  const result = replaceIn(
+    "deploy/base/network/50-infra-data.yaml",
+    "app.kubernetes.io/name: keda-operator",
+    "app.kubernetes.io/name: keda-operator-metrics-apiserver",
+  );
+  assert.deepEqual(result.errors, [], textOf(result));
+});
+
+test("fails when the worker's API edge loses its ingress side (the eval job calls the API)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/30-api-ingress.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("    - from:\n        # The eval worker calls the API");
+    assert.ok(start > 0, "the worker peer must exist to be removed");
+    files.set(file, content.slice(0, start));
+  });
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /worker -> api:3000 is not granted by api's ingress/);
+});
+
+test("accepts the FQDN form of the pool endpoint (the ScaledObject uses the same form for the queue)", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    'value: "ws://browser:3000/"',
+    'value: "ws://browser.noname.svc.cluster.local:3000/"',
+  );
+  assert.ok(!rulesOf(result).includes("scaledobject-consumer"), textOf(result));
+  assert.deepEqual(result.errors, [], textOf(result));
+});
+
+test("fails when the endpoint names a different host", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    'value: "ws://browser:3000/"',
+    'value: "ws://browser-cache:3000/"',
+  );
+  mustFail(result, "scaledobject-consumer");
+});
+
+test("fails when no Deployment declares RUN_WORKERS=true (no queue drainer to wire)", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    '            - { name: RUN_WORKERS, value: "true" }\n',
+    '            - { name: RUN_WORKERS, value: "false" }\n',
+  );
+  mustFail(result, "worker-role");
+  mustFail(result, "scaledobject-consumer");
+  assert.match(textOf(result), /no queue drainer/);
+});
+
+test("fails when listLength is zero (jobs-per-replica would divide by zero and pin the floor)", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    '        listLength: "1"\n',
+    '        listLength: "0"\n',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /listLength/);
+});
+
+test("fails when the trigger uses a non-BullMQ key prefix", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    'listName: "bull:{eval-runs}:wait"',
+    'listName: "jobs:{eval-runs}:wait"',
+  );
+  mustFail(result, "scaledobject-trigger");
+  assert.match(textOf(result), /BullMQ default prefix/);
+});
+
+test("fails when the mirrored scale-up policy drifts from the fallback HPA", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/warm-pool.yaml",
+    "            - { type: Pods, value: 2, periodSeconds: 60 }",
+    "            - { type: Pods, value: 3, periodSeconds: 60 }",
+  );
+  mustFail(result, "scaledobject-parity");
+  assert.match(textOf(result), /scaleUp\.policies/);
+});
+
+test("fails when the queue allows the keda namespace but no ScaledObject exists", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/overlays/prod/warm-pool.yaml");
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    files.set(file, files.get(file).replace("  - warm-pool.yaml\n", ""));
+  });
+  mustFail(result, "missing-scaledobject");
+  mustFail(result, "scaler-network-orphan");
 });
 
 // ── parser behaviour the rules depend on ────────────────────────────────────────────────────────────────────

@@ -1,8 +1,8 @@
 # api + worker egress — the dependency list, by construction.
 #
 # The two Deployments run the same image with different entrypoints (`index.ts` / `worker.ts`) and therefore
-# have the same dependency set: one rule set, one place to review. Splitting them would duplicate thirteen rules
-# and guarantee they drift.
+# share one dependency list — with one exception, the API itself (below): the eval job in the worker is an API
+# client. One rule set, one place to review; splitting them would duplicate thirteen rules and guarantee they drift.
 #
 # Every hop the processes actually make at runtime is here and nothing else is reachable. If a new dependency
 # appears, the policy has to be edited in the same change — which is the point: "what can this pod reach?" is a
@@ -92,6 +92,19 @@ spec:
     # reach the API.
     - to:
         - podSelector: { matchLabels: { app: browser } }
+      ports:
+        - { protocol: TCP, port: 3000 }
+
+    # ── the API itself (one exception to "same dependency set") ────────────────────────────────────
+    # `executeEvalJob` is an API client (`EVAL_API_BASE`, set on the worker): it reads the tenant's routes and
+    # spec through the same public API a tenant would call, so the worker needs this hop or tier-2 fails on a
+    # connection refused. This selector also grants it to the api pod, but that half is **inert**: the target's
+    # ingress (`30-api-ingress.yaml`) admits only the ingress controller, the seed Job and the worker, so an
+    # api-to-api packet is dropped by the target side. It is kept rather than split because separating api and
+    # worker egress would duplicate thirteen rules and guarantee they drift (see the header). The matching
+    # ingress peer lives in `30-api-ingress.yaml`; `scripts/check-deploy.mjs` asserts this edge.
+    - to:
+        - podSelector: { matchLabels: { app: api } }
       ports:
         - { protocol: TCP, port: 3000 }
 

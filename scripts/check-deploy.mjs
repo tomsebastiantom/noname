@@ -18,7 +18,9 @@
  *   3. asserts the topology: every workload has a policy, every required edge is granted on *both* sides, every
  *      forbidden edge is denied, no policy is a namespace-wide allow, every HPA/PDB has one owner and sane bounds,
  *      every container has requests/limits, the probes exist, the backup exists (or the ClickHouse decision does),
- *      and every manifest in the tree is actually applied by a kustomization.
+ *      the warm pool has one autoscaler per rendered environment (a KEDA ScaledObject whose warm floor, queue
+ *      trigger, PDB and only network peer are stated), and every manifest in the tree is actually applied by a
+ *      kustomization.
  *
  * Usage:
  *   node scripts/check-deploy.mjs                 # validate deploy/, exit 1 on any error
@@ -423,6 +425,10 @@ export const REQUIRED_EDGES = [
   ["api", "nango", 3003],
   ["api", "jaeger", 4318],
   ["api", "browser", 3000],
+  // The eval job inside the worker is an API client (`EVAL_API_BASE`): it reads the tenant's routes and spec
+  // through the public API, not the database. Without this hop, tier 2 fails on connection refused the moment the
+  // consumer is wired (`deploy/base/app/api.yaml`). Both sides are in `30-api-ingress.yaml` / `31-api-egress.yaml`.
+  ["worker", "api", 3000],
   // The worker runs the same image with RUN_WORKERS=true, so it has the *same* dependency set — enumerated edge by edge
   // rather than assumed, because a policy grants by pod set: if this list stops at five edges, the other seven are
   // still granted (`app in (api, worker)`) and nothing checks them. Granted must equal asserted.
@@ -498,6 +504,28 @@ export const FORBIDDEN_EDGES = [
 
 const REQUIRED_HPAS = ["api", "client", "browser"];
 const REQUIRED_PDBS = ["api", "browser", "client"];
+
+/**
+ * The warm pool (E3/V4): the browser (Chromium/CDP) fleet, whose production scaler is a KEDA ScaledObject over the
+ * eval queue. The constants below are the facts the rules check against — not a second copy of the manifest: the
+ * queue name is read from the source of truth (`bullmq-queues.ts`) the way the Postgres pool size is read from
+ * `drizzle.ts`, so renaming the eval queue fails the gate instead of silently detaching the scaler.
+ */
+const WARM_POOL_TARGET = "browser";
+const KEDA_NAMESPACE = "keda";
+const KEDA_OPERATOR_NAMESPACE_LABEL = "kubernetes.io/metadata.name";
+/**
+ * Pod identities that execute the scaler and therefore need the queue port. At KEDA 2.17 the operator runs the
+ * scalers and the metrics adapter is a thin gRPC shim (`keda-operator` ↔ `keda-operator-metrics-apiserver` on
+ * :9666, chart values `operator.metricsServiceTargetPort`), so the operator label is the one the chart produces.
+ * The adapter identity is accepted too, because the split has moved between versions and the security property is
+ * "only the queue port, only these identities" — not the name of the container that happens to hold the connection.
+ * A second, explicit adapter peer with the same queue-port-only shape is legitimate.
+ */
+const KEDA_SCALER_IDENTITIES = [
+  { "app.kubernetes.io/name": "keda-operator" },
+  { "app.kubernetes.io/name": "keda-operator-metrics-apiserver" },
+];
 
 const DNS_POLICY = "allow-dns-egress";
 const DENY_POLICY = "default-deny-all";
@@ -701,6 +729,66 @@ function ruleAdmitsWorkload(rule, direction, target, { ingressController = false
 
 function rulePeers(rule, direction) {
   return asArray(direction === "Ingress" ? rule?.from : rule?.to);
+}
+
+/**
+ * Is this peer a workload that executes the scaler — the KEDA operator (2.17) or, explicitly, its metrics adapter?
+ *
+ * The scaler principal is outside this namespace and is not a workload in this tree, so it cannot be matched by
+ * `peerMatchesWorkload`, which deliberately resolves pod labels inside `noname` only. A namespace selector without
+ * a pod selector is *not* a match here: that would be a namespace-wide allow, the exact shape the policy tree
+ * exists to prevent.
+ */
+function isKedaQueueClientPeer(peer) {
+  if (!isObject(peer) || !isObject(peer.podSelector)) return false;
+  return (
+    peerNamesKedaNamespace(peer) &&
+    KEDA_SCALER_IDENTITIES.some((labels) => selectorMatches(peer.podSelector, labels))
+  );
+}
+
+/**
+ * Does this peer's `namespaceSelector` *name* the KEDA namespace?
+ *
+ * Resolved through `selectorMatches` rather than a `matchLabels` lookup, because the `matchExpressions` form
+ * (`{key: kubernetes.io/metadata.name, operator: In, values: [keda]}`) grants exactly the same traffic and a
+ * validator that read only `matchLabels` would let it through. An absent selector means "same namespace" (keda is
+ * not that), and an empty `{}` means *every* namespace — rejected by the generic no-namespace-wide-allow rule, not
+ * answered here as if it were a deliberate keda door.
+ */
+function peerNamesKedaNamespace(peer) {
+  const selector = peer?.namespaceSelector;
+  if (!isObject(selector) || Object.keys(selector).length === 0) return false;
+  return selectorMatches(selector, { [KEDA_OPERATOR_NAMESPACE_LABEL]: KEDA_NAMESPACE });
+}
+
+/**
+ * Canonical, order-independent form of an HPA behaviour policy list (`type:value:periodSeconds`). Used by
+ * `scaledobject-parity`: the mirrored scale-up/scale-down policies are part of "the same policy on a different
+ * metric", and a bare window comparison would miss a policy that drifted.
+ */
+function policySignature(behavior) {
+  return asArray(behavior?.policies)
+    .map((policy) => `${policy?.type}:${policy?.value}:${policy?.periodSeconds}`)
+    .sort()
+    .join(",");
+}
+
+/**
+ * Parse `host[:port]` out of an environment endpoint value: a bare `host:port`, or any `scheme://host:port/…` URL.
+ * Used by the pool-consumer rule, which must accept both the short Service name (`browser`) and the FQDN form the
+ * ScaledObject itself uses for the queue (`browser.noname.svc.cluster.local`) — a rule that only matched one spelling
+ * would reject a correct manifest.
+ */
+function parseEndpoint(value) {
+  const match = String(value ?? "").match(
+    /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^/?#:\s]+)(?::(\d{1,5}))?(?:[/?#]|$)/i,
+  );
+  if (!match) return null;
+  return {
+    host: match[1].toLowerCase().replace(/\.$/, ""),
+    port: match[2] === undefined ? null : Number(match[2]),
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1349,6 +1437,507 @@ export function validate(files) {
     }
   }
 
+  // ── the queue drainer's role ────────────────────────────────────────────────────────────────────────────────
+  // `Deployment/worker` is the only Deployment that sets RUN_WORKERS="true", i.e. the only process that starts the
+  // BullMQ workers (`platform/worker-runtime.ts`) and therefore the only one that can create an eval job. The warm
+  // pool's consumer rule depends on that fact, so it is asserted here rather than inferred from the manifest's name:
+  // a worker that silently ran as an api (the default is off) would leave every queue undrained.
+  const workerDoc = find("Deployment", "worker");
+  if (!workerDoc) {
+    err(
+      "worker-role",
+      "no Deployment/worker — the queue drainer and the warm pool's only consumer is missing",
+    );
+  } else {
+    const drainsQueues = containersOf(workerDoc.data).some((container) =>
+      asArray(container?.env).some(
+        (entry) => entry?.name === "RUN_WORKERS" && String(entry?.value) === "true",
+      ),
+    );
+    if (!drainsQueues) {
+      err(
+        "worker-role",
+        `Deployment/worker must set RUN_WORKERS="true" on a container — it is the only Deployment that drains queues (and therefore the only process that can create an eval job); the api sets "false", and a worker left at the default is an api that never drains anything`,
+      );
+    }
+  }
+
+  // ── the warm pool (E3 / progressive delivery V4) ──────────────────────────────────────────────────────────
+  // The browser (Chromium/CDP) fleet is the platform's warm pool: a cold Chromium start is ~30 s (browser boot +
+  // first page), so the eval gate for a newly pointed bundle must find a warm endpoint. Production scales it on the
+  // eval queue with a KEDA ScaledObject (deploy/overlays/prod/warm-pool.yaml); base carries the CPU HPA as the
+  // no-KEDA fallback, and every rendered environment must have exactly one of the two. The rules below are about
+  // the relationships — warm floor, queue trigger, PDB, network reach, single ownership — because each of those is
+  // valid YAML when it is wrong, and the failure shows up as a cold start or a flapping replica count, not as an
+  // apply error.
+  const scaledObjects = docs.filter((doc) => doc.kind === "ScaledObject");
+
+  // `$patch: delete` is how a kustomize overlay removes an object it inherits from base. It is not a manifest
+  // (nothing applies it), so the validator reads it as the statement of intent it is: *this render does not contain
+  // that object*. Without this the double-owner check would have to assume every overlay inherits every base object.
+  const overlayDeletions = new Map();
+  for (const [file, content] of files) {
+    if (!/^deploy\/overlays\/[^/]+\/kustomization\.ya?ml$/.test(file)) continue;
+    const dir = path.posix.dirname(file);
+    const parsed = parseDocuments(content, file)[0]?.data ?? {};
+    const deletions = [];
+    for (const entry of asArray(parsed.patches)) {
+      if (!isObject(entry)) continue;
+      const patchText =
+        typeof entry.path === "string" ? files.get(path.posix.join(dir, entry.path)) : entry.patch;
+      if (typeof patchText !== "string") continue;
+      for (const document of parseDocuments(patchText, `${file}#patch`)) {
+        if (isObject(document.data) && document.data.$patch === "delete") {
+          deletions.push({
+            apiVersion: document.data.apiVersion,
+            kind: document.data.kind,
+            name: document.data.metadata?.name,
+          });
+        }
+      }
+    }
+    overlayDeletions.set(dir, deletions);
+  }
+  // The deletion is trusted only for the exact object it names: same apiVersion, kind and name. A `$patch: delete`
+  // written against `autoscaling/v1` does not remove an `autoscaling/v2` HPA (kustomize fails the render, but the
+  // validator's "this overlay replaces that scaler" check must not believe it either).
+  const deletesObject = (dir, apiVersion, kind, name) =>
+    (overlayDeletions.get(dir) ?? []).some(
+      (entry) => entry.apiVersion === apiVersion && entry.kind === kind && entry.name === name,
+    );
+
+  // One file owns the queue name; the scaler has to match it, or a rename detaches the scaler silently. The same
+  // reason the connection-budget rule reads the pool size from packages/server/src/drizzle.ts instead of restating it.
+  const queueSourceFile = "packages/server/src/kernel/runtime/bullmq-queues.ts";
+  const queueSource = files.get(queueSourceFile);
+  const evalQueueMatch = queueSource?.match(/\bEVAL:\s*["']([^"']+)["']/);
+  const evalQueue = evalQueueMatch?.[1] ?? "{eval-runs}";
+  // The prefix is BullMQ's default (`new Queue(name, …)` in kernel/runtime/bullmq-queue.ts sets no custom prefix)
+  // and the state is the list a waiting job sits in. Both are asserted, not implied: `paused` and `delayed` are
+  // different keys, so a scaler watching them would read 0 while work backs up.
+  const evalQueueWaitList = `bull:${evalQueue}:wait`;
+  const queueAddress = "dragonfly.noname.svc.cluster.local:6379";
+
+  if (scaledObjects.length > 0 && queueSource === undefined) {
+    err(
+      "scaledobject-trigger-unverifiable",
+      `${queueSourceFile} is not in the tree, so the scaler's queue identity cannot be verified — the check would compare the manifest against the guessed literal ${JSON.stringify(evalQueue)}. Validate from a full checkout (the file is optional only for a docs-only tree with no ScaledObject)`,
+    );
+  } else if (scaledObjects.length > 0 && !evalQueueMatch) {
+    err(
+      "scaledobject-queue-source",
+      `${queueSourceFile} exists but its EVAL queue literal could not be read — the scaler's queue identity silently fell back to ${JSON.stringify(evalQueue)} and the trigger check would pass against a guess. Keep the \`EVAL: "…"\` form readable (or update this rule with the new one); the manifest, not the validator, must change when the queue is renamed`,
+    );
+  }
+
+  if (scaledObjects.length === 0) {
+    err(
+      "missing-scaledobject",
+      "no ScaledObject in the tree — the browser warm pool's production scaler (deploy/overlays/prod/warm-pool.yaml) is missing, so a production render keeps the CPU HPA whose signal cannot see the eval backlog",
+    );
+  }
+
+  for (const scaler of scaledObjects) {
+    const where = `${scaler.file}: ScaledObject/${scaler.name}`;
+    const spec = scaler.data.spec ?? {};
+    const targetRef = spec.scaleTargetRef;
+    const targetName = targetRef?.name;
+    const target = targetName ? workloadByKey.get(targetName) : undefined;
+    if (
+      !isObject(targetRef) ||
+      targetRef.apiVersion !== "apps/v1" ||
+      targetRef.kind !== "Deployment"
+    ) {
+      err(
+        "scaledobject-target",
+        `${where}: scaleTargetRef must be apiVersion apps/v1 / kind Deployment with a name in this tree (found ${JSON.stringify(targetRef)}) — a scaler pointed at the wrong object is a silent no-op`,
+      );
+    } else if (!target) {
+      err(
+        "scaledobject-target",
+        `${where}: scaleTargetRef Deployment/${targetName} does not exist in this tree — the scaler would never find a pod to grow`,
+      );
+    }
+
+    const min = spec.minReplicaCount;
+    const max = spec.maxReplicaCount;
+    if (!Number.isInteger(min) || min < 0) {
+      err(
+        "scaledobject-bounds",
+        `${where}: minReplicaCount must be an integer >= 0 (found ${JSON.stringify(min)}) — KEDA rejects a fractional floor`,
+      );
+    }
+    if (!Number.isInteger(max) || !Number.isInteger(min) || max <= min) {
+      err(
+        "scaledobject-bounds",
+        `${where}: maxReplicaCount (${JSON.stringify(max)}) must be an integer greater than minReplicaCount (${JSON.stringify(min)})`,
+      );
+    }
+    const polling = spec.pollingInterval;
+    if (!Number.isInteger(polling) || polling < 1 || polling > 60) {
+      err(
+        "scaledobject-bounds",
+        `${where}: pollingInterval must be an integer 1..60 seconds (found ${JSON.stringify(polling)}) — it is the only reaction time at the floor, so minutes-long polling is a pool that notices a sweep after it has started`,
+      );
+    }
+
+    // The fallback HPA is the same policy on a different metric, and that claim is only true if the numbers match.
+    // Compare the shapes a reader would notice: floor, ceiling, and both stabilization windows. A drift here is a
+    // silent behaviour change between the KEDA environment and every other one.
+    const fallback = hpas.find(
+      (hpa) =>
+        hpa.scope === "base" &&
+        hpa.data.spec?.scaleTargetRef?.kind === "Deployment" &&
+        hpa.data.spec?.scaleTargetRef?.name === targetName,
+    );
+    if (fallback) {
+      const fallbackSpec = fallback.data.spec ?? {};
+      const hpaScaleUp = fallbackSpec.behavior?.scaleUp ?? {};
+      const hpaScaleDown = fallbackSpec.behavior?.scaleDown ?? {};
+      const scalerBehavior = spec.advanced?.horizontalPodAutoscalerConfig?.behavior ?? {};
+      // Numbers and policy lists, compared as strings so a policy-string pair and a numeric pair share one loop.
+      for (const [label, scalerValue, hpaValue] of [
+        ["minReplicas", min, fallbackSpec.minReplicas],
+        ["maxReplicas", max, fallbackSpec.maxReplicas],
+        [
+          "scaleUp.stabilizationWindowSeconds",
+          scalerBehavior.scaleUp?.stabilizationWindowSeconds,
+          hpaScaleUp.stabilizationWindowSeconds,
+        ],
+        [
+          "scaleDown.stabilizationWindowSeconds",
+          scalerBehavior.scaleDown?.stabilizationWindowSeconds,
+          hpaScaleDown.stabilizationWindowSeconds,
+        ],
+        ["scaleUp.selectPolicy", scalerBehavior.scaleUp?.selectPolicy, hpaScaleUp.selectPolicy],
+        ["scaleUp.policies", policySignature(scalerBehavior.scaleUp), policySignature(hpaScaleUp)],
+        [
+          "scaleDown.policies",
+          policySignature(scalerBehavior.scaleDown),
+          policySignature(hpaScaleDown),
+        ],
+      ]) {
+        if (String(scalerValue) !== String(hpaValue)) {
+          err(
+            "scaledobject-parity",
+            `${where}: ${label} is ${JSON.stringify(scalerValue)} but the fallback ${fallback.file}: HorizontalPodAutoscaler/${fallback.name} uses ${JSON.stringify(hpaValue)} — the two mechanisms are documented as the same policy on a different metric, so change both (or change the claim)`,
+          );
+        }
+      }
+    }
+
+    if (targetName === WARM_POOL_TARGET) {
+      if (!Number.isInteger(min) || min < 1) {
+        err(
+          "scaledobject-warm-floor",
+          `${where}: the warm pool's minReplicaCount must be >= 1 — minReplicaCount 0 is scale-to-zero, which hands the first eval after a bundle pointer move a cold Chromium start, exactly the latency V4 removes`,
+        );
+      }
+      if (spec.idleReplicaCount !== undefined) {
+        err(
+          "scaledobject-warm-floor",
+          `${where}: idleReplicaCount ${JSON.stringify(spec.idleReplicaCount)} scales the pool below its warm floor whenever the queue is quiet; remove it — the HPA scale-down window sizes the idle pool, it does not empty it`,
+        );
+      }
+    }
+
+    // Above the floor the generated HPA owns 1..N, so the idle behaviour is its scale-down window. KEDA's own
+    // cooldownPeriod only governs the last-active→0 transition, which a warm-floor pool never takes; a scaler that
+    // sets it and nothing else has stated an idle policy that is never executed. A scale-to-zero scaler (min 0) is
+    // governed by cooldownPeriod instead, so the window is required only where the floor is >= 1.
+    const isWarmFloorPool = Number.isInteger(min) && min >= 1;
+    const scaleDown = spec.advanced?.horizontalPodAutoscalerConfig?.behavior?.scaleDown;
+    const idleWindow = Number(scaleDown?.stabilizationWindowSeconds);
+    if (isWarmFloorPool && (!Number.isFinite(idleWindow) || idleWindow < 300)) {
+      err(
+        "scaledobject-idle-behaviour",
+        `${where}: advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.stabilizationWindowSeconds must be >= 300 (found ${JSON.stringify(scaleDown?.stabilizationWindowSeconds)}) — with a warm floor the generated HPA owns scale-down, so this window is the only idle behaviour that exists`,
+      );
+    }
+
+    const triggers = asArray(spec.triggers);
+    if (triggers.length === 0) {
+      err(
+        "scaledobject-trigger",
+        `${where}: no triggers — a ScaledObject without a trigger never scales`,
+      );
+    }
+    for (const [index, trigger] of triggers.entries()) {
+      if (!isObject(trigger)) {
+        err("scaledobject-trigger", `${where} trigger[${index}]: trigger is not a mapping`);
+        continue;
+      }
+      if (trigger.type !== "redis") {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: type ${JSON.stringify(trigger.type)} — the pool's signal is the eval queue (BullMQ on Dragonfly), so the redis list scaler is the trigger; a cpu/memory trigger is the HPA fallback's job, and a prometheus trigger would need the scaler to reach /metrics (forbidden below)`,
+        );
+      }
+      const metadata = isObject(trigger.metadata) ? trigger.metadata : {};
+      // The queue identity is asserted for the warm pool. A future scaler on another workload may read a different
+      // queue, but it may not read the wrong *instance*: the queue and the evictable cache are separate services.
+      const listName = String(metadata.listName ?? "");
+      if (targetName === WARM_POOL_TARGET && listName !== evalQueueWaitList) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listName must be "${evalQueueWaitList}" (the wait list of BullMQ queue ${JSON.stringify(evalQueue)}, read from packages/server/src/kernel/runtime/bullmq-queues.ts) — found ${JSON.stringify(metadata.listName)}`,
+        );
+      }
+      // Prefix and state are asserted separately from the exact key so the failure says which half is wrong.
+      // `new Queue(name, …)` sets no custom prefix (kernel/runtime/bullmq-queue.ts), so the key starts `bull:`.
+      if (targetName === WARM_POOL_TARGET && listName !== "" && !listName.startsWith("bull:")) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listName ${JSON.stringify(listName)} must use the BullMQ default prefix "bull:" (the app sets none) — another prefix watches a key that never receives a job, so the pool stays at its floor while runs queue`,
+        );
+      }
+      // The state matters: `paused` and `delayed` are different list keys. A scaler watching them reads 0 while work
+      // backs up — a documented limit of the waiting-list signal, not a size of zero.
+      if (targetName === WARM_POOL_TARGET && listName !== "" && !listName.endsWith(":wait")) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listName ${JSON.stringify(listName)} must watch the ":wait" state — BullMQ keeps paused jobs in "paused" and retries in "delayed", which LLEN does not see, so those runs are temporarily invisible to the scale signal`,
+        );
+      }
+      const listLength = Number(metadata.listLength);
+      if (!Number.isFinite(listLength) || listLength < 1 || listLength > 1000) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: listLength must be a positive number <= 1000 (found ${JSON.stringify(metadata.listLength)}) — it is jobs-per-replica; a fractional or zero value divides by zero or pins the floor`,
+        );
+      }
+      const address = String(metadata.address ?? "");
+      if (targetName === WARM_POOL_TARGET && address !== queueAddress) {
+        err(
+          "scaledobject-trigger",
+          `${where} trigger[${index}]: address must be "${queueAddress}" — the queue instance, not the evictable cache instance (dragonfly-cache) and not a host outside this tree`,
+        );
+      }
+      // A literal credential in a manifest is a secret in git. The only correct remedy is a TriggerAuthentication
+      // with `secretTargetRef` (the operator reads the referenced Secret); the `*FromEnv` variants are resolved
+      // against the *scale target's* env (the browser pod), which holds no credential and cannot be given one here.
+      for (const key of ["username", "password"]) {
+        if (metadata[key] !== undefined) {
+          err(
+            "scaledobject-credentials",
+            `${where} trigger[${index}]: literal ${key} in trigger metadata is a credential committed to git; attach a TriggerAuthentication with secretTargetRef instead (a Secret in this namespace) — "${key}FromEnv" resolves against the scale target's env, not the operator's, so it cannot carry this credential`,
+          );
+        }
+      }
+    }
+
+    if (target) {
+      const missing = [];
+      for (const container of containersOf(target.data)) {
+        const name = container?.name ?? "<unnamed>";
+        if (container?.resources?.requests?.cpu === undefined) missing.push(`${name}.requests.cpu`);
+        if (container?.resources?.requests?.memory === undefined)
+          missing.push(`${name}.requests.memory`);
+        if (container?.resources?.limits?.memory === undefined)
+          missing.push(`${name}.limits.memory`);
+      }
+      if (missing.length > 0) {
+        err(
+          "scaledobject-resources",
+          `${where}: the pool's container(s) must declare requests.cpu, requests.memory and limits.memory (missing ${missing.join(", ")}) — a BestEffort browser is the first pod evicted under node pressure, and the memory ceiling is what makes the replica ceiling a capacity decision`,
+        );
+      }
+    }
+
+    const poolPdb = find("PodDisruptionBudget", targetName);
+    if (!poolPdb) {
+      err(
+        "scaledobject-pdb",
+        `${where}: no PodDisruptionBudget/${targetName} — the scaler decides how many pods exist and a drain decides how many may leave; with a floor of 1 and no budget a drain can take the whole pool`,
+      );
+    } else if (target && !selectorMatches(poolPdb.data.spec?.selector, target.labels)) {
+      err(
+        "scaledobject-pdb",
+        `${where}: PodDisruptionBudget/${targetName} does not select the pool's pods, so it budgets nothing`,
+      );
+    }
+
+    if (target && target.data.spec?.replicas !== undefined) {
+      err(
+        "scaledobject-replicas-owned",
+        `${target.file}: ${target.kind}/${target.name} declares spec.replicas while ScaledObject/${scaler.name} owns it — the losing owner's value reappears on the next apply`,
+      );
+    }
+
+    // A scaler with no wired consumer is a pool nothing uses: the eval job creates a browser observer only when its
+    // endpoint is set (`packages/server/src/domains/eval/job.ts:101`). Two concrete halves are checked — the pool's
+    // Service exists, and some Deployment carries an env value pointing at it — so deleting either side fails here
+    // instead of being discovered as "the pool is warm and idle".
+    if (targetName) {
+      const poolService = find("Service", targetName);
+      if (!poolService) {
+        err(
+          "scaledobject-consumer",
+          `${where}: no Service/${targetName} — the pool has no stable endpoint, so no consumer can reach it; the Service is half of the wiring and the consumer's endpoint env is the other half`,
+        );
+      }
+      const poolPort = Number(asArray(poolService?.data?.spec?.ports)[0]?.port);
+      // Which names mean "this pool": the Service's short name, `name.namespace`, and the cluster FQDN. The
+      // ScaledObject itself uses the FQDN form for the queue, so the consumer check must accept it too.
+      const poolHosts = new Set(
+        [targetName, `${targetName}.noname`, `${targetName}.noname.svc.cluster.local`].map((host) =>
+          host.toLowerCase(),
+        ),
+      );
+      const hasEndpoint = (workload) =>
+        containersOf(workload.data).some((container) =>
+          asArray(container?.env).some((entry) => {
+            if (!isObject(entry) || typeof entry.value !== "string") return false;
+            const parsed = parseEndpoint(entry.value);
+            if (!parsed || !poolHosts.has(parsed.host)) return false;
+            return !Number.isFinite(poolPort) || parsed.port === poolPort;
+          }),
+        );
+      const deployments = workloads.filter(
+        (workload) => workload.kind === "Deployment" && workload.key !== targetName,
+      );
+      // The consumer that matters is a process that drains queues, and only `RUN_WORKERS=true` does
+      // (`platform/worker-runtime.ts`): the api pod sets `false` and never creates an eval job, so an endpoint there
+      // is not wiring. No fallback to "any Deployment" — that fallback is exactly what let the decoy pass.
+      const queueDrainers = deployments.filter((workload) =>
+        containersOf(workload.data).some((container) =>
+          asArray(container?.env).some(
+            (entry) => entry?.name === "RUN_WORKERS" && String(entry?.value) === "true",
+          ),
+        ),
+      );
+      const wiredBy = queueDrainers.find(hasEndpoint);
+      if (queueDrainers.length === 0) {
+        err(
+          "scaledobject-consumer",
+          `${where}: no Deployment declares RUN_WORKERS="true", so there is no queue drainer to wire the pool to — the api sets "false" and never creates an eval job`,
+        );
+      } else if (!wiredBy) {
+        err(
+          "scaledobject-consumer",
+          `${where}: no Deployment that runs background workers (RUN_WORKERS=true) sets a literal \`env\` value for Service/${targetName}:${Number.isFinite(poolPort) ? poolPort : "?"} (host accepted as "${targetName}" or "${targetName}.noname.svc.cluster.local"; a valueFrom reference is not followed by design) — the eval job creates no browser observer without EVAL_CDP_ENDPOINT (packages/server/src/domains/eval/job.ts:101), so this pool would be sized and never used. Wire the consumer (the worker's env) in the same change as the scaler`,
+        );
+      }
+    }
+
+    // A manifest nothing applies is a claim, not a control. base/ files are covered by the kustomization-coverage
+    // rule below; an overlay's own resources are not, and the warm pool's scaler is exactly the kind of object that
+    // would be validated while never being applied (it lives only in the production overlay).
+    if (scaler.scope === "overlay") {
+      const overlayKustomization = `${path.posix.dirname(scaler.file)}/kustomization.yaml`;
+      const overlaySource = files.get(overlayKustomization);
+      // Kustomize accepts `- warm-pool.yaml`, `- ./warm-pool.yaml` and `- sub/../warm-pool.yaml` as the same
+      // resource; resolve each entry against the overlay directory so a spelling change is not reported as an
+      // unapplied manifest.
+      const overlayResources = overlaySource
+        ? asArray(parseDocuments(overlaySource, overlayKustomization)[0]?.data?.resources).map(
+            (resource) =>
+              path.posix.normalize(
+                path.posix.join(path.posix.dirname(scaler.file), String(resource)),
+              ),
+          )
+        : [];
+      if (!overlayResources.includes(path.posix.normalize(scaler.file))) {
+        err(
+          "kustomization-coverage",
+          `${scaler.file} is not listed in ${overlayKustomization} — a ScaledObject nothing applies is a claim, not a control`,
+        );
+      }
+    }
+
+    // One Deployment, one controller for spec.replicas. Base carries the fallback HPA; an overlay that adds a
+    // ScaledObject must delete that HPA in the same overlay, or a production render runs both and the replica count
+    // flickers between them. This is the machine-checked form of "whoever adds it must delete the corresponding HPA".
+    const scalerScope = path.posix.dirname(scaler.file);
+    const inheritedHpas = hpas.filter(
+      (hpa) =>
+        hpa.data.spec?.scaleTargetRef?.kind === "Deployment" &&
+        hpa.data.spec?.scaleTargetRef?.name === targetName,
+    );
+    for (const hpa of inheritedHpas) {
+      if (
+        scaler.scope === "base" ||
+        !deletesObject(scalerScope, hpa.data.apiVersion, "HorizontalPodAutoscaler", hpa.name)
+      ) {
+        err(
+          "autoscaler-double-owner",
+          `${where}: ${hpa.file}: HorizontalPodAutoscaler/${hpa.name} also targets Deployment/${targetName} — one Deployment's spec.replicas would have two controllers. The HPA is the no-KEDA fallback; the overlay that adds the ScaledObject must delete it with a \`$patch: delete\` patch`,
+        );
+      }
+    }
+  }
+
+  // ── the scaler's network reach ─────────────────────────────────────────────────────────────────────────────
+  // The KEDA operator holds cluster-wide RBAC, so its network reach is the control that bounds it: it may read the
+  // queue (that is the scale signal) and nothing else. A prometheus-triggered scaler would have needed the API's
+  // /metrics; that is why the queue is the signal and why the API edge is forbidden rather than merely unused.
+  const kedaIngressPeers = [];
+  for (const policy of policies) {
+    if (!isObject(policy.spec.podSelector)) continue;
+    for (const [index, rule] of policy.ingress.entries()) {
+      for (const peer of rulePeers(rule, "Ingress")) {
+        if (!peerNamesKedaNamespace(peer)) continue;
+        kedaIngressPeers.push({ policy, rule, peer, index });
+        const queuePod = workloadByKey.get("dragonfly");
+        const selectsQueue =
+          queuePod !== undefined && selectorMatches(policy.spec.podSelector, queuePod.labels);
+        const ports = rulePorts(rule);
+        const onlyQueuePort =
+          Array.isArray(rule.ports) &&
+          rule.ports.length > 0 &&
+          ports.length === rule.ports.length &&
+          ports.every((port) => port === 6379);
+        if (!isKedaQueueClientPeer(peer) || !selectsQueue || !onlyQueuePort) {
+          err(
+            "scaler-network-forbidden",
+            `${policyName(policy)} ${`ingress[${index}]`}: grants the \`keda\` namespace ${JSON.stringify(peer)} — the operator may reach the queue (dragonfly:6379) and nothing else. It runs with cluster-wide RBAC; a namespace-wide peer, another port or another target (the API in particular) turns a scaler into a reachability path`,
+          );
+        }
+      }
+    }
+    // Nothing in this namespace needs to call *into* the operator: it is a client of the queue, not a service.
+    for (const rule of policy.egress) {
+      for (const peer of rulePeers(rule, "Egress")) {
+        if (!peerNamesKedaNamespace(peer)) continue;
+        err(
+          "scaler-network-forbidden",
+          `${policyName(policy)}: egress grants the \`keda\` namespace ${JSON.stringify(peer)} — nothing in noname talks to the scaler; the dependency points the other way`,
+        );
+      }
+    }
+  }
+
+  const queueWorkload = workloadByKey.get("dragonfly");
+  const scalerEdgeGranted =
+    queueWorkload !== undefined &&
+    policies.some(
+      (policy) =>
+        policy.scope === "base" &&
+        isObject(policy.spec.podSelector) &&
+        selectorMatches(policy.spec.podSelector, queueWorkload.labels) &&
+        policy.ingress.some(
+          (rule) =>
+            ruleGrantsPort(rule, 6379) &&
+            rulePeers(rule, "Ingress").some((peer) => isKedaQueueClientPeer(peer)),
+        ),
+    );
+
+  if (scaledObjects.length > 0) {
+    if (!scalerEdgeGranted) {
+      err(
+        "scaler-network",
+        "the KEDA operator cannot reach the eval queue: NetworkPolicy/netpol-dragonfly must allow an ingress peer with namespaceSelector {kubernetes.io/metadata.name: keda} + podSelector {app.kubernetes.io/name: keda-operator} on port 6379 — without it the scaler reports no metrics and the pool never grows past its floor",
+      );
+    } else {
+      reportedEdges.push("keda-operator -> dragonfly:6379");
+    }
+  } else if (kedaIngressPeers.length > 0) {
+    err(
+      "scaler-network-orphan",
+      `${kedaIngressPeers.map((entry) => policyName(entry.policy)).join(", ")} allows the \`keda\` namespace, but the tree has no ScaledObject — the edge outlived the object that justified it`,
+    );
+  }
+
   // ── resources ────────────────────────────────────────────────────────────────────────────────────────────
   for (const workload of workloads) {
     for (const container of containersOf(workload.data)) {
@@ -1918,6 +2507,7 @@ export function validate(files) {
     manifests: [...files.keys()].filter((file) => /\.ya?ml$/.test(file)).length,
     networkPolicies: policies.length,
     hpAs: hpas.length,
+    scaledObjects: scaledObjects.length,
     pdbs: byKind("PodDisruptionBudget").length,
     cronJobs: byKind("CronJob").length,
     containers: workloads.reduce(
@@ -1981,6 +2571,23 @@ export function loadTree(root = process.cwd()) {
   if (fs.existsSync(poolSource)) {
     files.set("packages/server/src/drizzle.ts", fs.readFileSync(poolSource, "utf8"));
   }
+  // Same reasoning for the warm pool's trigger: the queue name is code (`BULLMQ_QUEUES.EVAL`), not a manifest, and a
+  // scaler watching a list that no worker writes is a pool that never grows. Optional for the same reason.
+  const queuesSource = path.join(
+    root,
+    "packages",
+    "server",
+    "src",
+    "kernel",
+    "runtime",
+    "bullmq-queues.ts",
+  );
+  if (fs.existsSync(queuesSource)) {
+    files.set(
+      "packages/server/src/kernel/runtime/bullmq-queues.ts",
+      fs.readFileSync(queuesSource, "utf8"),
+    );
+  }
   return files;
 }
 
@@ -2005,7 +2612,8 @@ function main() {
   }
   console.log(
     `deploy ok — ${stats.networkPolicies} NetworkPolicies (${stats.requiredEdges} required edges, ` +
-      `${stats.forbiddenEdges} forbidden), ${stats.hpAs} HPAs, ${stats.pdbs} PDBs, ${stats.cronJobs} CronJobs, ` +
+      `${stats.forbiddenEdges} forbidden), ${stats.hpAs} HPAs, ${stats.scaledObjects} ScaledObject(s), ` +
+      `${stats.pdbs} PDBs, ${stats.cronJobs} CronJobs, ` +
       `${stats.containers} containers with requests/limits, ${stats.manifests} manifests`,
   );
 }

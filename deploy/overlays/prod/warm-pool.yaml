@@ -1,0 +1,109 @@
+# The warm pool — KEDA ScaledObject for the browser (Chromium/CDP) fleet, scaled on the eval queue.
+#
+# Why this is in the production overlay and not in base/: the *mechanism* is not environment-neutral. KEDA is a
+# cluster prerequisite (CRDs + operator + their RBAC), while a laptop cluster has none and must keep the CPU HPA
+# `deploy/base/autoscaling.yaml` documents as the fallback. Deployment/PDB/NetworkPolicy stay in base; only the
+# scaler that replaces the browser HPA lives here. The decision, the three options and the OSS precedent are in
+# docs/2026-12-08/DECISION-WARM-POOL.md.
+#
+# What this object buys (RFC-PROGRESSIVE-DELIVERY V4's runtime half): after a bundle pointer move the first eval run
+# must not pay a cold Chromium start (~30 s: browser boot + first page). One warm CDP endpoint is kept at all times,
+# and the pool grows on the eval *backlog* — the only honest signal for this workload. CPU is not: a warm-but-idle
+# Chromium sits near 0 % CPU, and forty queued eval runs are invisible until the first page render saturates a core.
+#
+# Prerequisites, both operator actions (this lane does not install CRDs and does not touch a cluster):
+#   1. KEDA installed in namespace `keda` — CRDs `scaledobjects.keda.sh` / `triggerauthentications.keda.sh` plus the
+#      operator Deployment/ClusterRole the chart creates. Without them `kubectl apply` fails with "no matches for
+#      kind ScaledObject"; `kubectl kustomize` and `--dry-run=client --validate=false` still parse this file, and
+#      `node scripts/check-deploy.mjs` never contacts a cluster (it validates the manifests offline).
+#      Commands and version pin: deploy/README.md §6 step 0b.
+#   2. If the browser HPA already exists in the cluster, delete it **once** — `kubectl -n noname delete hpa browser`.
+#      `kubectl apply -k` does not prune objects that left the render, so a previous base apply leaves the HPA
+#      behind; two controllers writing one Deployment's spec.replicas fight (validator rule autoscaler-double-owner).
+#
+# No RBAC object is added on purpose: the only principal is the KEDA operator, whose RBAC the chart creates, and a
+# Role/RoleBinding here would be a second, unreviewed authority for the same action. What that RBAC *is* matters, and
+# the network does not bound it: at the pinned chart version (2.17.2) the operator's
+# default ClusterRole can get/list/watch Secrets cluster-wide, and netpol-dragonfly constrains inbound traffic to our
+# pods — it says nothing about the operator's API-server authority. The residual risk is therefore a cluster-scoped
+# secret reader; the install-time mitigations are chart values (`permissions.operator.restrict.secret=true`,
+# `permissions.operator.restrict.namesAllowList`, `watchNamespace`) recorded with the install command in
+# deploy/README.md §6 step 0b. Network reach
+# bounds the data tier — the operator may read the queue and nothing else, in or out, and the validator rejects any
+# other `keda` peer (rules scaler-network / scaler-network-forbidden).
+#
+# Identity and version: the scaler executes in the operator pod at 2.17 (the metrics adapter is a gRPC shim that
+# calls it on :9666, chart value `operator.metricsServiceTargetPort`), which is why the peer below selects
+# `app.kubernetes.io/name: keda-operator`. The validator also accepts an explicit
+# `app.kubernetes.io/name: keda-operator-metrics-apiserver` peer with the same queue-port-only shape, for a version
+# whose split differs.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: browser
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: warm-pool
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: browser
+    # The browser image reads no credentials for the scaler, but naming the container keeps KEDA's env-source
+    # resolution explicit instead of "whichever container is first in a future pod shape".
+    envSourceContainerName: chromium
+  # Warm floor. 1, not 0: the pool is the latency-critical surface this object exists for, and the base HPA used the
+  # same floor. `minReplicaCount: 0` + `idleReplicaCount: 0` would be scale-to-zero — the cold start V4 removes —
+  # so neither is configured (validator rule scaledobject-warm-floor).
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  # Poll the queue on KEDA's own cadence; the HPA the operator generates keeps the kube-controller-manager's
+  # default sync period while the pool is above the floor.
+  pollingInterval: 15
+  # Idle behaviour is the HPA behaviour below, not `cooldownPeriod`: cooldownPeriod only governs the last-active→0
+  # transition, and this pool never goes to 0. Above the floor the generated HPA owns 1..N, so the scale-down window
+  # is what keeps an idle pool warm for ten minutes and then drops one pod per two minutes — the same shape the CPU
+  # HPA documented (a sweep is a burst, not a load trend; re-warming Chromium costs more than the replica saves).
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        # Mirror of the fallback HPA's scale-up policy. The two mechanisms are documented as the same policy on a
+        # different metric, and the validator enforces the pair (scaledobject-parity): change the floor, ceiling or
+        # either stabilization window in both places or the environments silently diverge.
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          selectPolicy: Max
+          policies:
+            - { type: Pods, value: 2, periodSeconds: 60 }
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - { type: Pods, value: 1, periodSeconds: 120 }
+  triggers:
+    # The eval queue, not the evictable cache instance. `BULLMQ_QUEUES.EVAL = "{eval-runs}"`
+    # (packages/server/src/kernel/runtime/bullmq-queues.ts); BullMQ keys are `bull:<queue>:<state>`, so the backlog
+    # is the `wait` list. `listLength: "1"` means one pool member per waiting eval run; KEDA's activation knob is
+    # deliberately absent — with minReplicaCount >= 1 the scaler is always active and the activation value is
+    # ignored, so writing one would be a comment that looks like a control.
+    - type: redis
+      metadata:
+        address: dragonfly.noname.svc.cluster.local:6379
+        listName: "bull:{eval-runs}:wait"
+        listLength: "1"
+      # No literal `username`/`password` here: that is a credential in git. If an environment requires Redis auth,
+      # attach a `TriggerAuthentication` with `secretTargetRef` and reference it from this trigger with
+      # `authenticationRef`. Two caveats: `*FromEnv` resolves against the *scale target's* env (the browser pod), not
+      # the operator's, so it cannot carry an operator-side credential; and with
+      # `permissions.operator.restrict.secret=true` (README §6 step 0b) the operator can only read Secrets in its own
+      # release namespace (`keda`) — a Secret in `noname` must be allowlisted with
+      # `permissions.operator.restrict.namesAllowList=[<secret-name>]` (full chart path) or KEDA must be installed in
+      # `noname`. Validator rule scaledobject-credentials.
+      #
+      # Three documented limits of this signal, so nobody reads a zero as "no work":
+      #   - a paused queue keeps jobs in `bull:{eval-runs}:paused`, and retries sit in `bull:{eval-runs}:delayed`
+      #     (the eval API uses attempts+backoff) — both are invisible to LLEN on the wait list while work is
+      #     outstanding, so they are temporarily under-counted;
+      #   - a job already picked up is in `active`, not `wait`, which is correct (its browser is already warm);
+      #   - the trigger reads one list, so a future change to the BullMQ prefix or the queue name in code must be
+      #     mirrored here — the validator fails the gate if this line drifts from `BULLMQ_QUEUES.EVAL`.

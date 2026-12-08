@@ -44,6 +44,12 @@ spec:
 # Browser: the pool is memory-heavy and its pods take ~30s to become useful again (Chromium boot + warm page), so one
 # at a time is the drain cadence that does not fail several in-flight eval tier-2 runs at once. See the header for why
 # this budget cannot promise a serving pod at the floor of 1.
+#
+# This budget is the warm pool's second half (deploy/overlays/prod/warm-pool.yaml states the first: a warm floor of 1
+# and a ceiling of 6 on the eval queue). The scaler decides how many pods exist; the PDB decides how many a drain may
+# take. With a floor of 1 the honest promise is "a drain evicts at most one pod", not "one keeps serving" — a floor of
+# 1 and `maxUnavailable: 1` permit zero serving pods, which is why the two objects are reviewed together. The
+# validator requires a matching PDB for the scaler's target (scaledobject-pdb) and that its selector covers the pool.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

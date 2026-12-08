@@ -133,6 +133,25 @@ spec:
             - { name: RUN_WORKERS, value: "true" }
             - { name: NODE_ENV, value: development }
             - { name: CACHE_REDIS_URL, value: "redis://dragonfly-cache:6379" }
+            # The warm pool's consumer wiring (E3/V4). `worker` is the only process that drains `{eval-runs}`, and
+            # `executeEvalJob` creates a browser observer only when this endpoint is set
+            # (packages/server/src/domains/eval/job.ts:101) — without it the tier-2 checks report skip/unverified and
+            # the pool is sized but unused. In-cluster DNS, same namespace; the browser Service exposes CDP on 3000.
+            #
+            # These are explicit `env` entries, not `noname-env` keys: they are platform facts (a Service name), not
+            # environment or secret values, and they must survive the Secret being regenerated. Precedence is worth
+            # knowing before "overriding" them: explicit `env` wins over `envFrom`, so an environment with a different
+            # endpoint patches this Deployment in its overlay, not the Secret.
+            #
+            # EVAL_API_BASE is required for the same reason: the eval job is an API client and the in-code default is
+            # loopback (`127.0.0.1:3000`), which inside this pod is nothing. It pairs with an explicit network edge
+            # (netpol-api-worker-egress → api:3000, netpol-api-ingress ← worker).
+            - { name: EVAL_CDP_ENDPOINT, value: "ws://browser:3000/" }
+            - { name: EVAL_API_BASE, value: "http://api:3000" }
+            # EVAL_SITE_BASE is deliberately NOT set here: tenant pages live at `<slug>.<edge domain>` (the default
+            # derives `<slug>.localhost:5173` per job), so the origin is an environment value like the edge host — a
+            # single fixed value would evaluate every tenant against one site. Setting the CDP endpoint without a
+            # reachable site makes tier 2 FAIL (empty shell), which is the correct signal; see deploy/README.md §8.
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { memory: 2Gi }
