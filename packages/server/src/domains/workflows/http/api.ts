@@ -25,7 +25,12 @@ import type { WorkflowRunView, WorkflowService } from "../service";
 import { isWorkflowToken, WORKFLOW_TOKEN_MAX_TTL_MS, WORKFLOW_TOKEN_MIN_TTL_MS } from "../token";
 import { recordWorkflowTokenAudit, type WorkflowTokenAudit } from "../token-audit";
 import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../token-service";
-import { denyTokenCaller, resolveWorkflowCaller, type WorkflowCaller } from "./caller";
+import {
+  denyTokenCaller,
+  resolveWorkflowCaller,
+  type WorkflowCaller,
+  type WorkflowSessionMode,
+} from "./caller";
 import {
   projectBacklog,
   projectDefinition,
@@ -135,13 +140,17 @@ export function createWorkflowsRoutes(
   /**
    * A service refusal: its status and message, with the contract's code and — for a validation refusal — the
    * issue list the builder puts beside the step it belongs to.
+   *
+   * A refusal that carries its own `code` keeps it: the lifecycle's refusals (`WORKFLOW_RETIRED`,
+   * `WORKFLOW_ALREADY_PUBLISHED`) are discriminators a caller branches on, and deriving `CONFLICT` from the status
+   * would erase exactly the distinction they exist for (CON-04).
    */
   function respondFailure(
     c: Context,
-    failure: { status: number; error: string; issues?: unknown[] },
+    failure: { status: number; error: string; code?: string; issues?: unknown[] },
   ): Response {
     const status = failure.status as ContentfulStatusCode;
-    const code = errorCodeForStatus(status);
+    const code = failure.code ?? errorCodeForStatus(status);
     // `issues` is domain detail on top of the envelope: `error` and `code` are present either way, and a client
     // that parsed the envelope still sees them (the schema is non-strict).
     if (failure.issues && failure.issues.length > 0) {
@@ -169,7 +178,7 @@ export function createWorkflowsRoutes(
    */
   async function sessionCaller(
     c: Context,
-    mode: "reader" | "writer",
+    mode: WorkflowSessionMode,
   ): Promise<Extract<WorkflowCaller, { kind: "human" }> | Response> {
     const caller = await resolveWorkflowCaller(c, { session: mode, scope: null, tokens });
     if (caller instanceof Response) return caller;
@@ -246,7 +255,9 @@ export function createWorkflowsRoutes(
 
   routes.post("/definitions", async (c) => {
     if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "writer");
+    // `drafter`, not `writer`: saving a draft runs nothing, so an agent may propose the version a person then publishes.
+    // Publishing and retiring below stay `writer` — a human session (RFC-WORKFLOW-005 §D5).
+    const caller = await sessionCaller(c, "drafter");
     if (caller instanceof Response) return caller;
     // The body is parsed with the route table's own descriptor — the same one the SDK types its call from.
     const parsed = workflowCreateDefinitionBodySchema.safeParse(
@@ -276,6 +287,24 @@ export function createWorkflowsRoutes(
     const result = await service.publish(caller.orgId, caller.userId, c.req.param("id"));
     if (!result.ok) return respondFailure(c, result);
     return answer(c, "publishDefinition", projectDefinition(result.value));
+  });
+
+  /**
+   * Retire a version (RFC-WORKFLOW-005 §4).
+   *
+   * The route exists because *retirement is how a definition stops being startable*: without it the only way to stop a
+   * workflow is to un-publish it (there is no un-publish — publishing is one-way) or to delete rows (there is no
+   * delete), so an operator's only lever was to leave a bad version live. It answers the definition, projected: the
+   * lifecycle state is `status: "archived"`, which the client already renders, so no new field and no new read surface.
+   */
+  routes.post("/definitions/:id/retire", async (c) => {
+    if (!service) return unavailable(c);
+    // Human only: retiring changes what every new run may execute.
+    const caller = await sessionCaller(c, "writer");
+    if (caller instanceof Response) return caller;
+    const result = await service.retire(caller.orgId, caller.userId, c.req.param("id"));
+    if (!result.ok) return respondFailure(c, result);
+    return answer(c, "retireDefinition", projectDefinition(result.value));
   });
 
   /* -----------------------------------------------------------------------------------------------

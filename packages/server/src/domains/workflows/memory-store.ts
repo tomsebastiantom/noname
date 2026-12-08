@@ -62,13 +62,21 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return row;
     },
 
-    async findPublishedByName(orgId, name) {
-      const rows = definitions
-        .filter(
-          (entry) => entry.orgId === orgId && entry.name === name && entry.status === "published",
-        )
-        .sort((a, b) => b.version - a.version);
-      return rows[0] ?? null;
+    async listDefinitionsByName(orgId, name) {
+      return definitions
+        .filter((entry) => entry.orgId === orgId && entry.name === name)
+        .sort((a, b) => b.version - a.version)
+        .map((entry) => ({ ...entry }));
+    },
+
+    async markRetired(orgId, id) {
+      const row = definitions.find(
+        (entry) => entry.orgId === orgId && entry.id === id && entry.status !== "archived",
+      );
+      if (!row) return null;
+      // Status only, exactly like the SQL: the document is not touched (RFC-WORKFLOW-005 §D2).
+      row.status = "archived";
+      return { ...row };
     },
 
     async createRun(input: CreateRunInput) {

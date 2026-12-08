@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isPermissionKey, type PermissionName } from "@noname/auth";
-import { and, asc, desc, eq, gt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
 import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
@@ -100,19 +100,31 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return row ? toDefinition(row) : null;
     },
 
-    async findPublishedByName(orgId, name) {
-      const [row] = await db
+    async listDefinitionsByName(orgId, name) {
+      const rows = await db
         .select()
         .from(workflowDefinitions)
+        .where(and(eq(workflowDefinitions.orgId, orgId), eq(workflowDefinitions.name, name)))
+        .orderBy(desc(workflowDefinitions.version));
+      return rows.map(toDefinition);
+    },
+
+    async markRetired(orgId, id) {
+      // A retire touches the **status only**. The document is not read and not written: a published version's bytes are
+      // immutable (RFC-WORKFLOW-005 §D2), and a statement that never names the column cannot break that by accident.
+      const [row] = await db
+        .update(workflowDefinitions)
+        .set({ status: "archived" })
         .where(
           and(
             eq(workflowDefinitions.orgId, orgId),
-            eq(workflowDefinitions.name, name),
-            eq(workflowDefinitions.status, "published"),
+            eq(workflowDefinitions.id, id),
+            // The CAS: only a live (draft or published) version can be retired, so a second retire is a no-op rather
+            // than a silent re-archive of an old row.
+            ne(workflowDefinitions.status, "archived"),
           ),
         )
-        .orderBy(desc(workflowDefinitions.version))
-        .limit(1);
+        .returning();
       return row ? toDefinition(row) : null;
     },
 

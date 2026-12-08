@@ -32,7 +32,13 @@ export const WORKFLOW_RUN_STATUSES = [
 
 export const workflowRunStatusSchema = z.enum(WORKFLOW_RUN_STATUSES);
 
-/** A definition's publication state; a run pins the published version it started on. */
+/**
+ * A definition's publication state; a run pins the published version it started on.
+ *
+ * `archived` is **retirement** (RFC-WORKFLOW-005): the version keeps serving the runs that already pinned it and refuses
+ * new ones. It is not a soft delete and not an unpublish — publishing is one-way, which is what makes a pinned version
+ * an audit fact rather than a guess.
+ */
 export const WORKFLOW_DEFINITION_STATUSES = ["draft", "published", "archived"] as const;
 
 export const workflowDefinitionStatusSchema = z.enum(WORKFLOW_DEFINITION_STATUSES);
@@ -560,6 +566,17 @@ export const workflowRouteTable = {
     method: "POST",
     auth: "session",
     path: "/api/workflows/definitions/:id/publish",
+    response: workflowDefinitionDtoSchema,
+  },
+  /**
+   * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
+   * never be published again. It answers the definition, so the lifecycle state is the `status: "archived"` the client
+   * already renders — no new DTO, no second read surface.
+   */
+  retireDefinition: {
+    method: "POST",
+    auth: "session",
+    path: "/api/workflows/definitions/:id/retire",
     response: workflowDefinitionDtoSchema,
   },
   runs: {

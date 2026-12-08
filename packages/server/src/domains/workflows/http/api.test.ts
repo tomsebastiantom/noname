@@ -168,6 +168,7 @@ describe("workflow definitions and runs (P1)", () => {
   const service = {
     createDraft: vi.fn(async () => ({ ok: true, value: definitionRow() })),
     publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    retire: vi.fn(async () => ({ ok: true, value: definitionRow({ status: "archived" }) })),
     listDefinitions: vi.fn(async () => [definitionRow()]),
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),

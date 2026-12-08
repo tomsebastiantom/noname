@@ -51,6 +51,29 @@ export {
   workflowStepVariant,
 } from "./document";
 export { createWorkflowExportHandler, workflowExportGrant } from "./export-handler";
+export type {
+  StartTarget,
+  WorkflowTransition,
+  WorkflowTransitionActor,
+  WorkflowTransitionRule,
+} from "./lifecycle";
+export {
+  canTransitionDefinition,
+  decideStartTarget,
+  EDITABLE_DEFINITION_STATUSES,
+  isDefinitionEditable,
+  isStartableStatus,
+  isTerminalDefinitionStatus,
+  nextDefinitionStatuses,
+  retiredCalleeMessage,
+  retiredRefusalMessage,
+  STARTABLE_DEFINITION_STATUSES,
+  WORKFLOW_DEFINE_CAPABILITY,
+  WORKFLOW_LIFECYCLE_CODES,
+  WORKFLOW_READ_CAPABILITY,
+  WORKFLOW_TRANSITIONS,
+} from "./lifecycle";
+
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {

@@ -36,6 +36,7 @@ function harness() {
   const service = {
     createDraft: vi.fn(async () => ({ ok: true, value: definitionRow() })),
     publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    retire: vi.fn(async () => ({ ok: true, value: definitionRow({ status: "archived" }) })),
     listDefinitions: vi.fn(async () => [definitionRow()]),
     listRuns: vi.fn(async () => ({ runs: [], total: 0 })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),

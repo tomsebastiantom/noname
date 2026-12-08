@@ -2,6 +2,14 @@ import type { PermissionName } from "@noname/auth";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
+import {
+  canTransitionDefinition,
+  decideStartTarget,
+  isTerminalDefinitionStatus,
+  retiredCalleeMessage,
+  retiredRefusalMessage,
+  WORKFLOW_LIFECYCLE_CODES,
+} from "./lifecycle";
 import type {
   ExportExpiryHandler,
   ExportHandler,
@@ -22,16 +30,30 @@ import { advance, publicRunFacts, readSubWorkflowLink, subWorkflowLinks } from "
  *
  * Three rules shape it:
  *
- * 1. **A run pins a published version.** `startRun` resolves the latest published definition and copies
- *    its version onto the run; a later publish cannot change a run in flight.
+ * 1. **A run pins a published version.** `startRun` resolves the newest *startable* version (published and not retired,
+ *    RFC-WORKFLOW-005) and copies it onto the run; a later publish or retirement cannot change a run in flight, and a
+ *    run that already pinned a version keeps reading it after that version is retired.
  * 2. **Publishing validates with the same function the route exposes.** There is no second gate.
  * 3. **A run is started by creating it, then advancing it.** The create is what makes it durable; the
  *    advance is what makes it useful.
+ *
+ * The lifecycle itself — states, transitions, capabilities, which states a start may pin — is `lifecycle.ts`, so this
+ * file calls rules instead of re-stating them.
  */
 
 export type WorkflowOperation<T> =
   | { ok: true; value: T }
-  | { ok: false; status: number; error: string; issues?: WorkflowIssue[] };
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      /**
+       * A discriminator for a refusal a caller must branch on (CON-04). Present only where the reason changes what the
+       * caller does — a retirement is not a "not found" — and absent otherwise, where the status-derived code is right.
+       */
+      code?: string;
+      issues?: WorkflowIssue[];
+    };
 
 export interface WorkflowRunView {
   run: WorkflowRunRow;
@@ -58,6 +80,15 @@ export interface WorkflowService {
     document: unknown,
   ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
   publish(
+    orgId: string,
+    actorId: string,
+    definitionId: string,
+  ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
+  /**
+   * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
+   * never be published again. A draft is retired by withdrawal — the same state, the same rule.
+   */
+  retire(
     orgId: string,
     actorId: string,
     definitionId: string,
@@ -254,10 +285,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   /**
    * A `workflow` step asks for this twice in a run's life.
    *
-   * `start` resolves the callee's latest **published** version, pins it onto a child run linked to the parent, and advances
-   * it inline (the child may therefore finish in the same tick). `settle` reports the state of the child a parked parent is
-   * already linked to — it never creates, resolves or validates anything, which is what makes "one child per step" hold
-   * even when a parent is resumed twice.
+   * `start` resolves the callee's newest **startable** version (published and not retired, RFC-WORKFLOW-005), pins it
+   * onto a child run linked to the parent, and advances it inline (the child may therefore finish in the same tick). A
+   * retired callee is refused with its reason: a step cannot pin a version that refuses new runs. `settle` reports the
+   * state of the child a parked parent is already linked to — it never creates, resolves or validates anything, which is
+   * what makes "one child per step" hold even when a parent is resumed twice.
    *
    * The **child** is the unit that parks. A durable parent's child may contain a `wait`/`await`: the child parks, the
    * parent parks on the child (no deadline), and the child's terminal transition settles the parent (RFC-004 §7).
@@ -291,8 +323,20 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       );
     }
 
-    const callee = await deps.store.findPublishedByName(request.orgId, request.name);
-    if (!callee) throw new NotFoundError("Published workflow", request.name);
+    const calleeTarget = decideStartTarget(
+      await deps.store.listDefinitionsByName(request.orgId, request.name),
+    );
+    // A retired callee is not a missing one: the step is refused with the reason, which lands on the run's timeline.
+    if (calleeTarget.kind === "retired") {
+      throw new ValidationError(
+        "workflow",
+        retiredCalleeMessage(request.name, calleeTarget.version),
+      );
+    }
+    if (calleeTarget.kind !== "startable") {
+      throw new NotFoundError("Published workflow", request.name);
+    }
+    const callee = calleeTarget.definition;
 
     // A child of an **inline** parent must finish inside the parent's tick, so it refuses a parking callee at call time.
     // A durable parent's child may park and is then resumed by the same machinery as any other durable run.
@@ -420,6 +464,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     signal?: AbortSignal,
     visited: Set<string> = new Set([run.id]),
   ): Promise<WorkflowRunView> {
+    // The pin is by **row id**, and the lifecycle state is deliberately not consulted (RFC-WORKFLOW-005 §D4): a run that
+    // started on a version finishes on that version whatever happened to it afterwards — including retirement. Consulting
+    // `status` here is the one change that would turn retirement into a data-loss event.
     const definition = await deps.store.getDefinition(orgId, run.definitionId);
     if (!definition) {
       const failed: WorkflowRunRow = {
@@ -462,6 +509,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         };
       }
       const name = validated.document.name;
+      // **Every save is a new version.** There is no in-place edit anywhere in this service, which is how "a persisted
+      // version is immutable" is true by construction rather than by a check someone could forget (RFC-WORKFLOW-005 §D2).
+      // Because `nextVersion` counts versions of the name — not of the draft — the save after a publish lands on
+      // `published.version + 1`, so "edit after publish creates a new draft" is the only thing this can do.
       const version = await deps.store.nextVersion(orgId, name);
       const created = await deps.store.createDefinition({
         orgId,
@@ -476,8 +527,22 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async publish(orgId, _actorId, definitionId) {
       const definition = await deps.store.getDefinition(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
-      if (definition.status !== "draft") {
-        return { ok: false, status: 409, error: `Definition is ${definition.status}` };
+      // Publishing is one-way and only out of a draft: the transition table is the judge (`lifecycle.ts`), so a new
+      // state cannot be published by accident just because nobody updated this method.
+      if (!canTransitionDefinition(definition.status, "published")) {
+        return definition.status === "archived"
+          ? {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.retired,
+              error: `Version ${definition.version} of "${definition.name}" is retired; a retired version cannot be published again`,
+            }
+          : {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.alreadyPublished,
+              error: `Version ${definition.version} of "${definition.name}" is already published; save the edit as a new draft instead`,
+            };
       }
       // Re-validate the pinned document: this is the same gate as `POST /validate`, not a second one.
       const validated = validateWorkflowDocument(definition.document, { driver: "durable" });
@@ -491,9 +556,49 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       }
       const published = await deps.store.markPublished(orgId, definitionId, now());
       if (!published) {
-        return { ok: false, status: 409, error: "Definition was published concurrently" };
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.alreadyPublished,
+          error: "Definition was published concurrently",
+        };
       }
       return { ok: true, value: published };
+    },
+
+    async retire(orgId, _actorId, definitionId) {
+      // `_actorId` is deliberately not stored: the version row is not a log (RFC-WORKFLOW-005 §D6). The actor is the
+      // authenticated request; per-transition attribution is the platform evidence chain's job, and the revisit trigger
+      // for adding it is recorded in the RFC.
+      const definition = await deps.store.getDefinition(orgId, definitionId);
+      if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
+      // `archived` is terminal: retiring twice is not an error in the world, but it is not this call's outcome either.
+      if (isTerminalDefinitionStatus(definition.status)) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.retired,
+          error: `Version ${definition.version} of "${definition.name}" is already retired`,
+        };
+      }
+      if (!canTransitionDefinition(definition.status, "archived")) {
+        return {
+          ok: false,
+          status: 409,
+          error: `Version ${definition.version} of "${definition.name}" cannot be retired from ${definition.status}`,
+        };
+      }
+      // Status only — the mark does not touch the document, and the CAS makes a concurrent second retire a no-op.
+      const retired = await deps.store.markRetired(orgId, definitionId);
+      if (!retired) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.retired,
+          error: "Definition was retired concurrently",
+        };
+      }
+      return { ok: true, value: retired };
     },
 
     listDefinitions(orgId) {
@@ -505,10 +610,23 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     },
 
     async startRun(orgId, _actorId, input, actorPermissions) {
-      const definition = await deps.store.findPublishedByName(orgId, input.name);
-      if (!definition) {
+      const target = decideStartTarget(await deps.store.listDefinitionsByName(orgId, input.name));
+      // The refusal that matters: a retired workflow is **not** a 404. "It existed and you retired it" sends an operator
+      // to the retirement; "no such workflow" sends them to the name (RFC-WORKFLOW-005 §D3).
+      if (target.kind === "retired") {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.retired,
+          error: retiredRefusalMessage(input.name, target.version),
+        };
+      }
+      if (target.kind !== "startable") {
         return { ok: false, status: 404, error: `No published workflow named "${input.name}"` };
       }
+      // The pin, taken from the resolved target: id **and** version are copied onto the run (below), which is what makes
+      // a later publish or retirement unable to change this run.
+      const definition = target.definition;
       const driver = input.driver ?? "durable";
       // The inline driver cannot park; reject it before a run exists rather than parking silently.
       const validated = validateWorkflowDocument(definition.document, { driver });

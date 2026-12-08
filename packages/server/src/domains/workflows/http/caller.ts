@@ -1,9 +1,10 @@
-import { PERMISSIONS, type PermissionName } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { WORKFLOW_TOKEN_ERROR_CODES, type WorkflowTokenScope } from "@noname/contracts/workflows";
 import type { Context } from "hono";
 import { error } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { bearerToken, requireActorPermission } from "../../auth/http/middleware";
+import { WORKFLOW_DEFINE_CAPABILITY, WORKFLOW_READ_CAPABILITY } from "../lifecycle";
 import { isWorkflowToken } from "../token";
 import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../token-service";
 
@@ -14,8 +15,10 @@ import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../
  * so the difference between a browser and a machine cannot be a second surface that drifts from the first. It is
  * one function choosing how the caller proved who it is:
  *
- * - **session (JWT)** — unchanged: `machines:read` to read, `machines:define` **and** a human actor to write. An
- *   agent/machine token never starts a run, which is pre-existing behaviour and stays;
+ * - **session (JWT)** — `machines:read` to read; `machines:define` to write, where *write* is three different promises:
+ *   authoring a draft (`drafter`, an agent may do it), changing the lifecycle (`writer`, human only), and starting,
+ *   resuming or cancelling a run (`writer`, human only). The capability names come from the domain's lifecycle table
+ *   (`lifecycle.ts`) rather than from this file, so "who may publish" has one declaration;
  * - **workflow token** (`nnwf_…`) — `token.ts` + `token-service.ts` decide; the credential carries its tenant, its
  *   one workflow and its verbs, so the route gets an org and a workflow to compare against instead of a permission.
  *
@@ -41,9 +44,21 @@ export type WorkflowCaller =
       scopes: WorkflowTokenScope[];
     };
 
+/**
+ * What a **session** caller must hold, and whether it must be a person:
+ *
+ * - `reader` — `machines:read`, any actor type (a service reads the tenant's runs today);
+ * - `drafter` — `machines:define`, any actor type: writing a **draft** runs nothing, and the epic's governance model
+ *   says an agent proposes the version a person publishes (EPIC-WORKFLOW-ENGINE 005 "agent drafts"). Refusing agents
+ *   here made the agent-draft half of that model unrepresentable;
+ * - `writer` — `machines:define` + a human: publish, retire, start, resume, cancel. An agent holding the same
+ *   permission is not an accountable actor for a transition that changes what every new run executes.
+ */
+export type WorkflowSessionMode = "reader" | "drafter" | "writer";
+
 export interface WorkflowCallerOptions {
-  /** What a **session** caller must hold: `reader` is `machines:read`, `writer` is `machines:define` + a human. */
-  session: "reader" | "writer";
+  /** What a **session** caller must hold — see {@link WorkflowSessionMode}. */
+  session: WorkflowSessionMode;
   /** What a **token** caller must hold. `null` means the route is not token-authorizable at all. */
   scope: WorkflowTokenScope | null;
   tokens?: WorkflowTokenService;
@@ -74,12 +89,12 @@ export async function resolveWorkflowCaller(
   }
 
   const required =
-    options.session === "writer" ? PERMISSIONS.MACHINES_DEFINE : PERMISSIONS.MACHINES_READ;
+    options.session === "reader" ? WORKFLOW_READ_CAPABILITY : WORKFLOW_DEFINE_CAPABILITY;
   const auth = await requireActorPermission(c, required);
   if (auth instanceof Response) return auth;
-  // A run is started by a person: an agent or a service principal is a writer in the kernel sense but must not
-  // start a tenant process (its own token cannot hold `machines:define` today; the explicit check is what makes
-  // that a rule rather than a coincidence of the grant table).
+  // A run is started by a person: an agent or a service principal is a drafter in the kernel sense but must not start a
+  // tenant process (its own token cannot hold `machines:define` today; the explicit check is what makes that a rule
+  // rather than a coincidence of the grant table). Authoring a draft (`drafter`) deliberately does not take this branch.
   if (options.session === "writer" && auth.type !== "human") {
     return error(c, "Forbidden", 403, "FORBIDDEN");
   }

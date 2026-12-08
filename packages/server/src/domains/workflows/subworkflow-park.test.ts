@@ -758,8 +758,12 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     const harness = setup();
     await publish(harness.service, childAwaiting);
     await publish(harness.service, parentCalling("child-await"));
-    const parentDefinition = await harness.store.findPublishedByName(ORG, "parent-flow");
-    const childDefinition = await harness.store.findPublishedByName(ORG, "child-await");
+    const parentDefinition = (await harness.store.listDefinitionsByName(ORG, "parent-flow")).find(
+      (definition) => definition.status === "published",
+    );
+    const childDefinition = (await harness.store.listDefinitionsByName(ORG, "child-await")).find(
+      (definition) => definition.status === "published",
+    );
     if (!parentDefinition || !childDefinition) throw new Error("expected both definitions");
 
     const parent = await harness.store.createRun({
