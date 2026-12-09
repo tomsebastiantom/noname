@@ -28,18 +28,6 @@ export interface ComputedStart {
   context: Record<string, unknown>;
 }
 
-/**
- * Why the machine refused an event. The **cause** is a field rather than a re-derivation from the rejected shape because two
- * of the three are indistinguishable from outside (round 2, P1-7): the engine emits one sentence for all of them, and a
- * comparison that had to guess would excuse a guard divergence on a self-edge as "the self-transition quirk".
- *
- * - `unhandled` — the state declares no transition for this event;
- * - `guard` — the transition exists and its named guard returned false (or was not registered: fail closed);
- * - `self_transition` — the declared edge moves the state to itself with no context change, which the engine reports as a
- *   rejection (RFC-006 §2.2 #10; the translator reports it as `self_transition_written_as_success`).
- */
-export type RejectionCause = "unhandled" | "guard" | "self_transition";
-
 /** What one event does to one instance. Three outcomes, because two would conflate a refusal with a failure. */
 export type ComputedTransition =
   | {
@@ -56,10 +44,15 @@ export type ComputedTransition =
       fromState: string;
       /**
        * The sentence the engine reports. It is the computer's because only the computer saw the state it refused in; the
-       * cutover's document computes the same sentence (RFC-006 §D3 requires it word for word).
+       * document computes the same sentence the machine did (RFC-006 §D3 requires it word for word).
+       *
+       * A rejection used to carry a **cause** (`unhandled` / `guard` / `self_transition`) as well. Its only reader was the
+       * shadow's `known_difference` gate, which the cutover deleted (L31 round 2, review P2): the field was written by the
+       * document computer, never persisted and never read, so it is gone rather than kept "for observability". If a
+       * consumer ever needs to tell the three refusals apart, the definition answers it — `states[state].on[event]` is the
+       * declaration — and that is where the cause used to be derived from.
        */
       reason: string;
-      cause: RejectionCause;
     }
   | {
       status: "failed";
@@ -106,23 +99,4 @@ export interface TransitionComputer {
    * synchronously.
    */
   compute(input: TransitionInput): ComputedTransition | Promise<ComputedTransition>;
-}
-
-/**
- * The **cause of a rejection**, read from the definition rather than from the answer's shape.
- *
- * The document computer derives it, so the engine's sentence and the cause stay consistent, and a consumer can tell "the
- * state declares no such edge" from "the guard refused" from the recorded self-transition quirk (RFC-006 §2.2 #10) without
- * parsing prose. A computer may only answer `self_transition` for a definition that declares an unguarded move to the same
- * state.
- */
-export function rejectionCauseFor(
-  definition: MachineDefinition,
-  state: string,
-  event: string,
-): RejectionCause {
-  const declared = definition.states[state]?.on?.[event];
-  if (!declared) return "unhandled";
-  if (declared.guard) return "guard";
-  return "self_transition";
 }

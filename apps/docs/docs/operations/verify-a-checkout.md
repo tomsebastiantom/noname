@@ -29,7 +29,7 @@ cart
   → signed callback ingress
   → provider receipt
   → worker event processing
-  → XState transition
+  → document-computed transition
   → paid
   → order/payment Evidence projection
 ```

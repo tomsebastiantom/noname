@@ -1,10 +1,9 @@
-import {
-  type ComputedStart,
-  type ComputedTransition,
-  rejectionCauseFor,
-  type StartInput,
-  type TransitionComputer,
-  type TransitionInput,
+import type {
+  ComputedStart,
+  ComputedTransition,
+  StartInput,
+  TransitionComputer,
+  TransitionInput,
 } from "../machines/transition-port";
 import type { MachineDocumentResolver } from "./machine-version-map";
 import type { WorkflowRunEventRow, WorkflowRunStore } from "./ports";
@@ -220,9 +219,6 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
             status: "rejected",
             fromState,
             reason: stripStepLabel(error, rejectedStep?.kind),
-            // Same three causes as the definition declares (read by `rejectionCauseFor`), so a refusal is comparable across
-            // computers and the engine's sentence stays the same.
-            cause: rejectionCauseFor(input.definition, fromState, input.event),
           };
         }
         return {

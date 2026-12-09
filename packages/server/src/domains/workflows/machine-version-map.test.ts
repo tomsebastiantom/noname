@@ -3,6 +3,7 @@ import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
 import {
   buildMachineVersionMap,
+  createMachineDocumentResolver,
   createMachineRetirementBlastRadius,
   indexMachineVersionMap,
   type MachineVersionMapDeps,
@@ -332,5 +333,99 @@ describe("the retirement blast radius port (P1-3)", () => {
       },
     });
     await expect(port.forWorkflowVersion("org-1", "hand-written", 1)).resolves.toEqual([]);
+  });
+});
+
+/**
+ * The **start pin** (L31 round 2, review P1-4): the resolver answers "which version may a new instance start on" from the
+ * same cached map, and only for a version whose **every** translated event is published.
+ */
+describe("the map's start answer (P1-4)", () => {
+  /** Every document the translator emits for one definition, as stored rows in the given status. */
+  function rowsFor(
+    source: BackfillSource,
+    status: WorkflowDefinitionRow["status"],
+    idPrefix: string,
+  ): WorkflowDefinitionRow[] {
+    const translated = translateMachineDefinition(source.definition, {
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    });
+    return translated.documents.map((entry) =>
+      definitionRow(
+        entry.document.name,
+        source.version,
+        `${idPrefix}-${entry.event}`,
+        status,
+        entry.document,
+      ),
+    );
+  }
+
+  function resolverWith(
+    definitions: readonly WorkflowDefinitionRow[],
+    sources: MachineVersionMapDeps["sources"] = {
+      async listDefinitionVersions() {
+        return { rows: [cartV1, cartV2], truncated: false };
+      },
+    },
+  ) {
+    return createMachineDocumentResolver({
+      sources,
+      workflowDefinitions: {
+        async listDefinitions() {
+          return definitions;
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+  }
+
+  it("answers the newest version whose every event is published", async () => {
+    // v1 fully published; v2 authored but still drafts — the state `define` + a half-run apply leaves behind.
+    const resolver = resolverWith([
+      ...rowsFor(cartV1, "published", "v1"),
+      ...rowsFor(cartV2, "draft", "v2"),
+    ]);
+    await expect(resolver.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBe(1);
+  });
+
+  it("moves to the newest version once every one of its events is published", async () => {
+    const resolver = resolverWith([
+      ...rowsFor(cartV1, "published", "v1"),
+      ...rowsFor(cartV2, "published", "v2"),
+    ]);
+    await expect(resolver.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBe(2);
+  });
+
+  it("answers null — never a guess — when the estate read is truncated or the machine has no documents", async () => {
+    const truncated = createMachineDocumentResolver({
+      sources: {
+        async listDefinitionVersions() {
+          return { rows: [cartV1], truncated: true };
+        },
+      },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return rowsFor(cartV1, "published", "v1");
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+    await expect(
+      truncated.startableVersion({ orgId: "org-1", machine: "cart" }),
+    ).resolves.toBeNull();
+
+    const nothingPublished = resolverWith(rowsFor(cartV1, "draft", "v1"));
+    await expect(
+      nothingPublished.startableVersion({ orgId: "org-1", machine: "cart" }),
+    ).resolves.toBeNull();
+    // A machine the tenant does not have is not startable either.
+    await expect(
+      nothingPublished.startableVersion({ orgId: "org-1", machine: "inventory_reservation" }),
+    ).resolves.toBeNull();
   });
 });

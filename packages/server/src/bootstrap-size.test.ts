@@ -42,11 +42,13 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 987 -> 1006 on 2026-12-08: A5b's shadow composition — the flag, its two store factories and the definition
  * reader have to be built before the workflows domain exists, so they cannot live in `src/machine-shadow.ts` alone.
  * Extraction owed: a `composition/machines.ts` that returns shadow + machine deps; that commit returns this to <=987.
- * **Lowered 1006 -> 987 on 2026-12-08 (L31): the shadow is deleted; its flag block is now the cutover's three explicit
- * factories (one shared store, the pinned resolver, the document computer), and the `composition/machines.ts` extraction
- * that the raise owed still has ~19 lines of headroom to land in.**
+ * **Lowered 1006 -> 992 on 2026-12-08 (L31 round 2): the owed extraction landed.** `composition/machines.ts` now owns the
+ * cutover's wiring (one workflow store, the pinned map that answers the transition and start pins, the document computer,
+ * the retirement blast radius), so bootstrap pays one composition call plus one variable instead of thirteen lines of
+ * factories — measured at 992 by `text.split("\n").length` on the commit that landed it. The reduce-workflows-domain
+ * extraction the 987 target was reserved for remains open; that commit returns this to <=980.
  */
-const MAX_LINES = 1006;
+const MAX_LINES = 992;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter

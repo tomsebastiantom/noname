@@ -160,7 +160,6 @@ function fakeComputer(
         status: "rejected",
         fromState: input.currentState,
         reason: `Event ${input.event} was rejected in state ${input.currentState}`,
-        cause: "unhandled",
       };
     }
     return {

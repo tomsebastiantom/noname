@@ -11,9 +11,9 @@ import type { GuardDefinition, MachineDefinition, MachineState } from "./ports";
  * directly and would otherwise trust unvalidated JSON:
  *
  * 1. `engine.ts` — `Object.hasOwn(definition.states, computed.toState)` is the contract check that stops a computer from
- *    committing a state nothing can leave (CON-03);
- * 2. `document-computer.ts` — the initial state (`start`), the `(name, version)` pin and the guard declaration
- *    (`rejectionCauseFor`) all read the definition;
+ *    committing a state nothing can leave (CON-03), and `start` reads the initial state of the version the start pin chose;
+ * 2. `document-computer.ts` — the initial state (when a computer answers `start`), the `(name, version)` pin and the effect
+ *    fact's `effect_<fromState>` name all read the definition;
  * 3. the translation pipeline — `translate.ts` refuses constructs this model cannot express, and a malformed definition
  *    (`initial` not in `states`, a target that does not exist) is not one the version map can plan around.
  *

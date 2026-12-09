@@ -315,19 +315,60 @@ describe("the money path over the real HTTP routes, on the document computer", (
     expect((await test.stack.engine.getInstance(ORG, id))?.currentState).toBe("awaiting_payment");
   });
 
+  it("treats a no-op self-transition as a success — the recorded API change from the cutover", async () => {
+    // **RFC-006 §2.2 #10, now a caller-visible change** (L31 round 2, P1-6). The XState engine answered a self-edge with no
+    // context change as a *rejection* (400 "Event addToCart was rejected in state active"); the document takes the edge, so
+    // the same request is a 200 that commits a revision. It is recorded, not hidden: a client that relied on the 400 sees a
+    // success, and the projection hook runs. Both shapes are asserted so the change cannot drift silently in either
+    // direction.
+    const start = await send<{ data: { id: string; revision: number } }>(
+      test.app,
+      "/api/machines/cart/start",
+      { context: { items: [] } },
+    );
+    expect(start.status).toBe(201);
+    const id = start.body.data.id;
+
+    const first = await send<{ data: { revision: number } }>(
+      test.app,
+      `/api/machines/cart/${id}/addToCart`,
+      { expectedRevision: 1, items: [{ productId: "p1", quantity: 1 }] },
+    );
+    expect(first.status).toBe(200);
+
+    // The identical mutation again: same params, so the merged context does not change — the case that used to be refused.
+    const second = await send<{ data: { revision: number } }>(
+      test.app,
+      `/api/machines/cart/${id}/addToCart`,
+      {
+        expectedRevision: first.body.data.revision,
+        items: [{ productId: "p1", quantity: 1 }],
+      },
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.data.revision).toBe(first.body.data.revision + 1);
+    // …and `clear` on a cart that has nothing to clear is the other instance of the same rule.
+    const cleared = await send(test.app, `/api/machines/cart/${id}/clear`, {
+      expectedRevision: second.body.data.revision,
+    });
+    expect(cleared.status).toBe(200);
+
+    // Each attempt is a run: two `addToCart` mutations and one `clear` wrote three.
+    const runs = await test.stack.workflowStore.listRuns(ORG, { limit: 20, offset: 0 });
+    expect(runs.total).toBe(3);
+  });
+
   it("has no fallback: with the documents unpublished the same HTTP transition fails instead of computing", async () => {
     const unpublished = await createMoneyPathApp({ publish: false });
-    const start = await send(unpublished.app, "/api/machines/cart/start", { context: {} });
-    // Starting an instance is a value of the definition (not a document), so start still works — and the *transition* is
-    // where the missing document must surface.
-    expect(start.status).toBe(201);
-    const id = (start.body as { data: { id: string } }).data.id;
-
-    const refused = await send(unpublished.app, `/api/machines/cart/${id}/addToCart`, {
-      expectedRevision: 1,
-      items: [{ productId: "p1", quantity: 1 }],
-    });
-    expect(refused.status).toBe(500);
-    expect(JSON.stringify(refused.body)).toContain("no published translated document");
+    // The start pin refuses before an instance exists (review P1-4): a fresh tenant with no published documents gets a named
+    // 400 that names the operator action, not a cart id whose every event would fail.
+    const start = await send<{ error: string; code: string }>(
+      unpublished.app,
+      "/api/machines/cart/start",
+      { context: {} },
+    );
+    expect(start.status).toBe(400);
+    expect(start.body.error).toContain("no published translated document set");
+    expect(start.body.error).toContain("plan:machine-backfill --apply");
   });
 });

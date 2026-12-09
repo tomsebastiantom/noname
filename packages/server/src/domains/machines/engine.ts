@@ -17,6 +17,7 @@ import type {
   MachineStorage,
   TransitionResult,
 } from "./ports";
+import { type MachineStartPin, MachineStartRefusedError } from "./start-pin";
 import {
   type TransitionComputer,
   type TransitionInput,
@@ -61,9 +62,15 @@ export interface MachineEngineHooks {
   }) => Promise<void>;
 }
 
-/** Which computer computes transitions. **Required**: the cutover's document computer, injected by composition. */
+/** Which computer computes transitions, and (optionally) which version a new instance may start on. */
 export interface MachineEngineOptions {
   computer: TransitionComputer;
+  /**
+   * The **start pin** (L31 round 2, P1-4): the version a new instance may be pinned to, answered by composition from the
+   * published estate. Absent means "start on the head definition row" — the pre-cutover behaviour, kept only for test
+   * doubles; production always passes it (`composition/machines.ts`).
+   */
+  startPin?: MachineStartPin;
 }
 
 type TransitionHookContext = Parameters<NonNullable<MachineEngineHooks["onTransitionComplete"]>>[0];
@@ -114,6 +121,7 @@ export function createMachineEngine(
   options: MachineEngineOptions,
 ): MachineEngine {
   const computer = options.computer;
+  const startPin = options.startPin;
 
   const ensureDefinition = async (
     orgId: string,
@@ -149,14 +157,25 @@ export function createMachineEngine(
     },
 
     async start(orgId, machineName, context) {
-      const definition = await ensureDefinition(orgId, machineName);
+      // **The pin, before the instance exists** (L31 round 2, P1-4). `define` writes a definition row and nothing else — no
+      // document, no publish — so "newest row" is not "startable". Starting on the newest row pinned instances whose next
+      // event threw `NoTranslatedDocumentError`; the refusal belongs here, where the caller learns a cart was never created.
+      // Composition answers from the same map the transition path uses; absent (a test double), the engine keeps the
+      // historical behaviour of starting on the head row.
+      const version = startPin ? await startPin.versionFor(orgId, machineName) : null;
+      if (startPin && version === null) throw new MachineStartRefusedError(orgId, machineName);
+      const definition = await ensureDefinition(
+        orgId,
+        machineName,
+        startPin && version !== null ? version : undefined,
+      );
       const snapshot = await computer.start({ orgId, machineName, definition, context });
       const instance = await storage.createInstance(
         orgId,
         machineName,
         snapshot.state,
         snapshot.context,
-        definition.version ?? 1,
+        definition.version ?? version ?? 1,
       );
       eventBus.publish(MachineEvents.STARTED, { orgId, instanceId: instance.id, machineName });
       return instance;

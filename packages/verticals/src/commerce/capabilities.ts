@@ -231,7 +231,6 @@ export interface VerticalManifest {
   id: string;
   capabilities: Record<CommerceCapabilityName, CapabilityDescriptor>;
   machines: readonly MachineDefinition[];
-  guards: ReturnType<typeof createCommerceMachineGuards>;
   providerMappings: readonly ProviderEventMapping[];
   activityTypes: readonly CommerceRegisteredActivityType[];
   /** The evidence record types this vertical writes — from `commerceEvidencePermissions`, which the evidence domain already merges. */
@@ -249,8 +248,14 @@ export interface VerticalManifest {
 /**
  * The vertical's contribution without the engine-dependent half.
  *
- * The machines domain needs the guards, and the capabilities need the machines domain, so a single factory cannot serve both without a cycle. This is the part that has no
- * dependency on either: definitions, guards, provider mappings and activity types.
+ * The capabilities need the machines domain, so a single factory cannot serve both without a cycle. This is the part that has
+ * no dependency on it: definitions, provider mappings and activity types.
+ *
+ * **The `guards` field is gone** (L31 round 2, review P2). It was the process-global guard map's input, and the registry it
+ * fed is deleted: the guard a transition evaluates is a condition inside the published document, and the predicate it was
+ * declared equal to is reached through `createCommerceMachineGuards()` (exported below) by the equivalence oracle — the
+ * differential test and the shipped-expression test — not through the manifest. Leaving the field would have kept a
+ * "one source of truth" claim half-true: a value manufactured at composition that nothing read.
  */
 export type CommerceStaticContribution = Omit<
   VerticalManifest,
@@ -261,7 +266,6 @@ export function createCommerceStaticContribution(): CommerceStaticContribution {
   return {
     id: "commerce",
     machines: commerceMachineDefinitions,
-    guards: createCommerceMachineGuards(),
     providerMappings: createCommerceProviderEventMappings(),
     activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
     evidenceTypes: Object.keys(commerceEvidencePermissions.recordTypes),

@@ -12,6 +12,7 @@ import { createMachineDomain } from ".";
 import type { MachineEngineHooks } from "./engine";
 import { createMemoryMachineStorage } from "./memory-storage";
 import type { MachineEngine, MachineStorage } from "./ports";
+import { createMachineStartPin } from "./start-pin";
 
 /**
  * **The cutover's composition, in memory** — the harness the machine path's tests drive (L31, RFC-WORKFLOW-006 §7 step 5).
@@ -37,6 +38,14 @@ export interface CutoverTestStackOptions {
    * proves a transition cannot execute an unpublished pin (and that there is no XState fallback behind it).
    */
   publish?: boolean;
+  /**
+   * Publish only these definition versions' documents (default: every version when `publish` is not `false`).
+   *
+   * The half-published estate is a real state — `define` bumps a definition version, and the documents for it exist as
+   * drafts until an operator runs the apply path — so the harness has to be able to build it: that is what makes
+   * "a version with some documents is not startable" testable.
+   */
+  publishVersions?: readonly number[];
   commerce?: CommerceStaticContribution;
   hooks?: MachineEngineHooks;
   now?: () => Date;
@@ -80,7 +89,10 @@ export async function createCutoverTestStack(
         document: entry.document,
         createdBy: "l31-cutover-harness",
       });
-      if (publish) {
+      const versionPublished =
+        publish &&
+        (options.publishVersions === undefined || options.publishVersions.includes(version));
+      if (versionPublished) {
         await workflowStore.markPublished(options.orgId, row.id, now());
         documents.set(`${entry.document.name}\u0000${version}`, row.id);
       }
@@ -115,6 +127,8 @@ export async function createCutoverTestStack(
   const domain = createMachineDomain({
     storage,
     computer: createDocumentTransitionComputer({ store: workflowStore, resolver, now }),
+    // The production start pin: the same map, so a start and its next event cannot disagree (review P1-4).
+    startPin: createMachineStartPin(resolver),
     commerce: options.commerce ?? createCommerceStaticContribution(),
     tenantSettings: { get: async () => ({ publishableKey: "store-key" }) } as never,
     ...(options.hooks ? { hooks: options.hooks } : {}),

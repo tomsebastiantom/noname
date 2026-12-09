@@ -53,7 +53,7 @@ export const AI_GENERATION_TARGET_REGISTRY: Record<
     }),
   },
   machine: {
-    systemPrompt: `${BASE}Generate XState machine definitions as JSON. Required fields: id (string), initial (string), states (object). Each state has: on (object mapping event names to { target: stateName }). Use states like: idle, active, pending, completed, failed, cancelled.`,
+    systemPrompt: `${BASE}Generate machine definitions as JSON (they are translated to workflow documents; the platform no longer executes them with XState). Required fields: id (string), initial (string), states (object). Each state has: on (object mapping event names to { target: stateName }). Use states like: idle, active, pending, completed, failed, cancelled.`,
     devResponse: (prompt) => ({
       id: crypto.randomUUID(),
       name: prompt.split(" ").slice(0, 3).join("_"),

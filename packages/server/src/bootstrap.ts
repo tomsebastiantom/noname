@@ -2,6 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
+import { createMachineComposition } from "./composition/machines";
 import { createSecretStore } from "./composition/secrets";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
@@ -54,11 +55,6 @@ import {
   createR2FormUploadStorage,
   unconfiguredFormUploadStorage,
 } from "./domains/forms/adapters/r2-uploads";
-import { createMachineDomain } from "./domains/machines";
-import {
-  createMachineDefinitionVersionReader,
-  createPostgresMachineStorage,
-} from "./domains/machines/adapters/postgres";
 
 import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
@@ -93,14 +89,11 @@ import {
   createDocumentWorkflowTokenStore,
   createEvidenceWorkflowDefinitionAudit,
   createEvidenceWorkflowTokenAudit,
-  createWorkflowPostgresStore,
   createWorkflowsDomain,
   createWorkflowTokenService,
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
-import { createDocumentTransitionComputer } from "./domains/workflows/document-computer";
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
-import { createMachineDocumentResolver } from "./domains/workflows/machine-version-map";
 import { createWorkflowNotifyPort } from "./domains/workflows/notify-port";
 import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
@@ -116,7 +109,6 @@ import { r2ConfigFromEnv } from "./kernel/runtime/r2";
 import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelAdminPat } from "./kernel/runtime/zitadel-credentials";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
-import { COMMERCE_GUARD_TRANSLATIONS } from "./machine-migration";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { orgMiddleware } from "./platform/org";
@@ -440,31 +432,22 @@ export async function createApp(): Promise<Hono> {
   });
   evidenceAudit = evidence.service;
   promoteAudit = (input) => evidence.service.audit(input);
-  // **The cutover** (RFC-WORKFLOW-006 §7 step 5, L31): a transition is computed by the instance's pinned
-  // `(machine, version, event)` document. One shared store (a stateless factory over one pool), the pinned lookup over
-  // `machine_definition_versions` (the mapping of record; published versions only), and the document computer over both.
-  // `createMachineDomain` has no default computer now: forgetting it is a compile error, not a silent return to XState.
-  const workflowStore = createWorkflowPostgresStore(db);
-  const machineMap = createMachineDocumentResolver({
-    sources: createMachineDefinitionVersionReader(db),
-    workflowDefinitions: workflowStore,
-    guards: COMMERCE_GUARD_TRANSLATIONS,
-  });
-  const machines = createMachineDomain({
-    storage: createPostgresMachineStorage(db),
+  // **The cutover** (RFC-WORKFLOW-006 §7 step 5, L31), out of this file (D-012 extraction): one shared workflow store, the
+  // pinned `(machine, version, event)` map that answers both the transition pin and the start pin, the document computer,
+  // and the machines half of a retire's blast radius. A transition here is a published workflow document's execution.
+  const machineComposition = createMachineComposition({
+    db,
     tenantSettings: docs.service.tenantSettings,
     commerce: commerceStatic,
-    computer: createDocumentTransitionComputer({ store: workflowStore, resolver: machineMap }),
-    hooks: {
-      onTransitionComplete: createTransitionHook({
-        commerceOrderProjector,
-        commerceAudienceActivityProjector,
-        audiences,
-        analytics,
-        notifications,
-      }),
-    },
+    onTransitionComplete: createTransitionHook({
+      commerceOrderProjector,
+      commerceAudienceActivityProjector,
+      audiences,
+      analytics,
+      notifications,
+    }),
   });
+  const machines = machineComposition.machines;
 
   startMachineTransitionRelay({ relay: machines.relay, registerShutdownTask });
 
@@ -881,7 +864,10 @@ export async function createApp(): Promise<Hono> {
   // effects a step may have are injected here — the runner never imports comms or audiences.
   const workflows = createWorkflowsDomain({
     // The same store the document computer writes through: one row set, one pool, two readers.
-    store: workflowStore,
+    store: machineComposition.workflowStore,
+    // A retire now answers what it strands: the machine versions a document serves and how many live carts are pinned to
+    // each (review P1-5 — archiving a document that live instances still need is otherwise a silent outage).
+    machineInstances: machineComposition.machineInstances,
     ports: {
       notify: createWorkflowNotifyPort(notifications.service.notify),
       audienceMemberships: async (orgId, userId) => {

@@ -49,7 +49,7 @@ Commerce cart UI
   → signed callback
   → provider receipt
   → BullMQ worker
-  → XState transition
+  → document-computed transition
   → payment/order Evidence
   → Orders admin read
 ```

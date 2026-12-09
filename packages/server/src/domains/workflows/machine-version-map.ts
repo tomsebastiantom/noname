@@ -246,6 +246,18 @@ export interface MachineDocumentResolver {
     event: string;
   }): Promise<ResolvedMachineDocument | null>;
   /**
+   * The version a **new instance** of this machine may start on (L31 round 2, review P1-4).
+   *
+   * The highest version whose **every** translated event resolves to a published document. `null` when the tenant has no
+   * startable version (no documents, some documents missing, a truncated read, or a refused definition) — the caller must
+   * refuse the start rather than invent a version, because an instance pinned to a half-published version strands on its
+   * first missing event.
+   *
+   * It uses the same cached index as {@link resolve} — one map read per tenant per TTL, not a second source — and the same
+   * miss-refresh rule, so publishing the estate makes a start possible without a restart.
+   */
+  startableVersion(input: { orgId: string; machine: string }): Promise<number | null>;
+  /**
    * Drop one tenant's cache now, instead of waiting for the TTL.
    *
    * The TTL is the production staleness bound (30 s) and the miss-refresh is what makes a freshly published document visible
@@ -343,10 +355,51 @@ export function createMachineDocumentResolver(
       return lookup(rebuilt.index, machine, machineVersion, event);
     },
 
+    async startableVersion({ orgId, machine }) {
+      let entry = cache.get(orgId);
+      if (!entry || now() - entry.builtAt >= ttlMs) entry = await build(orgId);
+      // **An incomplete map cannot answer this question** (review P1-4): the answer is "the highest startable version", and a
+      // truncated read or a refused definition means a *higher* version may exist beyond what was read. Answering from the
+      // partial set would pin a new instance to an older version than the estate can serve — the very drift this pin exists
+      // to prevent — so the honest answer is `null` (refuse the start), never a guess.
+      if (!entry.complete) return null;
+      const found = startableVersionIn(entry.index, machine);
+      if (found !== null) return found;
+      // Same miss-refresh as `resolve`: a publish that just happened must make a start possible without a restart.
+      if (now() - entry.builtAt < missRefreshMs) return null;
+      const rebuilt = await build(orgId);
+      return rebuilt.complete ? startableVersionIn(rebuilt.index, machine) : null;
+    },
+
     invalidate(orgId) {
       cache.delete(orgId);
     },
   };
+}
+
+/**
+ * The highest version whose **every** mapped event has a published `definitionId`, or `null`.
+ *
+ * "Every" is the point (review P1-4): a version with only some documents resolves each missing event to `null` and would
+ * strand an instance on it, so it is not startable. A version with no mapped event at all (a refused definition, or a
+ * version the plan never saw) is not startable either.
+ */
+function startableVersionIn(
+  index: ReturnType<typeof indexMachineVersionMap>,
+  machine: string,
+): number | null {
+  const byVersion = new Map<number, boolean>();
+  for (const entry of index.entries) {
+    if (entry.machine !== machine) continue;
+    const published = entry.definitionId !== null;
+    byVersion.set(entry.machineVersion, (byVersion.get(entry.machineVersion) ?? true) && published);
+  }
+  let best: number | null = null;
+  for (const [version, allPublished] of byVersion) {
+    if (!allPublished) continue;
+    if (best === null || version > best) best = version;
+  }
+  return best;
 }
 
 interface BlastRadiusIndex {

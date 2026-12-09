@@ -75,7 +75,8 @@ export function defineTools(getExecutor: () => AgentExecutor): Record<string, Ag
     },
     generateMachine: {
       name: "generateMachine",
-      description: "Generate an XState machine definition from a description",
+      description:
+        "Generate a machine definition draft from a description (translated to a workflow document before it can run)",
       schema: {
         type: "object",
         properties: {

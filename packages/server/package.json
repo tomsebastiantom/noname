@@ -23,6 +23,7 @@
     "verify:comms-outbox": "tsx scripts/verify-comms-outbox.mts",
     "verify:bundle-offload": "tsx scripts/verify-bundle-offload.mts",
     "plan:machine-backfill": "tsx scripts/plan-machine-backfill.mts",
+    "measure:machine-shadow-pg": "tsx scripts/measure-machine-shadow-pg.mts",
     "replay:retention": "tsx scripts/replay-retention.mts",
     "check:private-bucket": "tsx scripts/check-private-bucket.mts",
     "prove:auth-provider-secrets": "tsx scripts/prove-auth-provider-secrets.mts"

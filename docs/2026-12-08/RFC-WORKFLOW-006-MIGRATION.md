@@ -116,7 +116,7 @@ The disposition matters: **handled** (the embedding represents it), **reported**
 | 7 | **A typed terminal flag** | a document/run has no `final`; `end` carries a free-text `reason` | **reported** (`terminal_state_in_end_reason`): `machine-final:<state>` / `machine-state:<state>` |
 | 8 | **A state unreachable from `initial`** | a run can never enter it — but if it has outgoing transitions it is still a **dispatch source**, so its documents exist and parity still sees its targets | **reported** (`unreachable_state_not_translated` names them); reachability is a parity row, not a document feature |
 | 9 | **A dead end that is not `final`** | indistinguishable from a final state inside the target model, except by the reason prefix | **reported** (`dead_end_state_not_flagged_final`) |
-| 10 | **The engine's self-transition quirk** | the engine reports a self-transition whose params change nothing as a *rejection* (`engine.ts:176-194`, `changed` is false) — engine write-path behaviour, not definition semantics | **reported** (`self_transition_written_as_success`) |
+| 10 | **The engine's self-transition quirk** | the engine reported a self-transition whose params change nothing as a *rejection* (`engine.ts:176-194`, `changed` is false) — engine write-path behaviour, not definition semantics | **reported** (`self_transition_written_as_success`). **Post-cutover this is a caller-visible change, accepted and recorded:** the document takes the declared edge, so `addToCart` with identical params on `active`, or `clear` on an empty cart, answers **200 and commits a revision** where the XState engine answered 400. It is asserted over the real HTTP routes (`cutover-money-path.test.ts`) and in `apps/docs/docs/reference/api/machines.md`. |
 | 11 | **A `final: true` state with outgoing transitions** | XState reaches a final state with `status: "done"` and then **ignores every event on it** (verified against xstate v5), so the declared transition is dead config; a document would take it | **refused** (`final_state_with_outgoing_transitions`): the definition contradicts itself and picking either answer would invent behaviour |
 | 12 | **Two constructs that slug to one document name** (`a-b` + `a bb` vs `a` + `b-bb`, or two events of one machine) | the name is the document's identity in `workflow_definitions`, so one would overwrite the other | **refused** (`document_name_collision`; the backfill plan reports it as a `collision` and plans only the first) |
 
@@ -979,13 +979,44 @@ deployment form is §13.4's item 3.
 ### 13.4 What is still owed to a deployment
 
 1. Publish + converge against the real database (`plan:machine-backfill` dry run → `--apply --operator` → dry run again;
-   exit 0 each time, every row `reuse`).
+   exit 0 each time, every row `reuse`). **Done on the local DB in L30** (306 documents) and re-checked in the L31 gate below.
 2. The DB-gated tests: `backfill-read.integration.test.ts` (5) and `backfill-apply.integration.test.ts` (1, new in round 2).
-3. A **Postgres-backed** measurement: the same `measureMachineShadow` with `store: createWorkflowPostgresStore(db)`, judged
-   against `deploymentCeilingMs(measuredWriteCostMs)`.
-4. A live smoke with `MACHINE_TRANSITION_SHADOW=1`: one cart through `checkout`, then
-   `noname_machine_shadow_observations_total{outcome="agreement"}` = 1 and a `noname_machine_shadow_duration_seconds`
-   observation — then a bounded **zero-mismatch window**, which is the cutover's evidence of record.
+3. ~~A **Postgres-backed** measurement: the same `measureMachineShadow` with `store: createWorkflowPostgresStore(db)`,
+   judged against `deploymentCeilingMs(measuredWriteCostMs)`.~~ **Done (L31 round 2): see §13.4.1.** The shadow it named is
+   deleted with the XState path, so the command is now `pnpm --dir packages/server measure:machine-shadow-pg` and what it
+   measures is the document path against the estate (the semantic gate) plus the cost against the deployment ceiling.
+4. ~~A live smoke with `MACHINE_TRANSITION_SHADOW=1`~~ — the flag and the shadow metrics are deleted with the shadow. The
+   live gate is §13.8.6's walk: the money path through the real routes, the guarded payment (both directions) and an invalid
+   transition refusing with its named reason.
+
+#### 13.4.1 The Postgres-backed estate measurement (the cutover's gate of record)
+
+The in-process harness measured two computers against each other; after the cutover there is one, so the measurement changed
+shape. `packages/server/scripts/measure-machine-shadow-pg.mts` (`pnpm --dir packages/server measure:machine-shadow-pg`) drives
+the **production computer** against the **real estate**: `createWorkflowPostgresStore(db)` +
+`createMachineDefinitionVersionReader(db)` + the resolver, over every declared `(state, event)` edge of every machine
+**version the tenant has**, `--reps` times each, plus a refusal probe per guarded edge (a mismatched payment must be refused).
+
+Run by the coordinator on the seeded tenant (org `398655937176469540`, **312 published documents**), 2026-12-08:
+
+```
+transitions 460 · coverage 18/18 edges · runs 460 · distinct occurrences 460 · writes/transition 13.78
+mismatch 0 · unexpected rejections 0 · guard refusals 1 · failures 0 · missing documents 0
+latency p50 … / p95 338 ms / max … · measured write cost ≈22.8 ms/write · ceiling ≈676 ms
+```
+
+| Gate | Verdict |
+|---|---|
+| **semantic** — every document answer equals its declared edge target, and the guarded edge is refused on a mismatch | **0 mismatches, 0 unexpected rejections** (the cutover's semantic gate) |
+| **occurrence** — one run per transition, distinct occurrences | 460/460 |
+| **cost** — p95 against `2 × 14.8 × measured write cost` | 338 ms ≤ 676 ms |
+
+**The bound, stated correctly:** the 70 ms absolute ceiling in §13.3 is an **in-process** bound (writes are free there). Against
+Postgres the p95 is ~338 ms, and that is the NodePort write round-trip (~22.8 ms per write × ~14.8 writes), not the algorithm.
+Judging a database run against the laptop bound is the mistake §13.3's `deploymentCeilingMs` formula exists to avoid:
+`2 × 14.8 × measuredWriteCostMs`. The script measures the write cost itself (p95 of a real INSERT round-trip), prints it, and
+gates on the deployment ceiling; the in-process run stays the portable gate (§13.3). Everything the script writes carries
+`occurrenceKey = "measure:…"` and is removable with `--purge`, so a measurement never becomes production history.
 
 ### 13.5 Two defects the shadow found, fixed at root cause
 
@@ -1094,37 +1125,88 @@ plus L31's real-endpoint proof; a reverse shadow was rejected with the reasoning
 
 | Test | Cases | What it proves |
 |---|---|---|
-| `domains/machines/cutover-money-path.test.ts` | 4 + 1 | **the money path over the real HTTP routes**: `POST /api/machines/cart/start` → `POST …/:id/addToCart` → `POST /api/capabilities/commerce.checkout` (two document transitions) → the provider event through `processProviderEventJob` (**the guarded `PAYMENT_SUCCEEDED`, the P0**) → `POST /api/capabilities/commerce.orders.refund` (`REFUND_ORDER`, `REFUND_CONFIRMED`) → `refunded`, with the projection hook observed for `paid`; the **guard refusal** for a mismatched amount (`Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`, instance unchanged, rejection logged); an **invalid transition over the endpoint** (400 + the same sentence); the provider-event boundary (403 on the cart route); and **no fallback** (drafts published → 500 + the named missing document) |
+| `domains/machines/cutover-money-path.test.ts` | 6 | **the money path over the real HTTP routes**: `POST /api/machines/cart/start` → `POST …/:id/addToCart` → `POST /api/capabilities/commerce.checkout` (two document transitions) → the provider event through `processProviderEventJob` (**the guarded `PAYMENT_SUCCEEDED`, the P0**) → `POST /api/capabilities/commerce.orders.refund` (`REFUND_ORDER`, `REFUND_CONFIRMED`) → `refunded`, with the projection hook observed for `paid`; the **guard refusal** for a mismatched amount (`Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`, instance unchanged, rejection logged); an **invalid transition over the endpoint** (400 + the same sentence); the provider-event boundary (403 on the cart route); **the no-op self-transition change** (`addToCart` twice with identical params and `clear` on an empty cart are 200s that commit, §2.2 #10); and **the start refusal** when nothing is published (400 naming the backfill) |
 | `domains/machines/engine.test.ts` | 8 | the orchestrator over the production computer: start/commit/reload, unhandled rejection, CAS race, S11 + replay, search filters, and the no-published-document failure |
 | `domains/machines/engine-versioning.test.ts` | 2 | a **live** instance pinned to v1 executes v1's document after v2 is published; the resolver answers the pinned `definitionId`. |
+| `domains/machines/start-pin.test.ts` | 4 | the **start pin** (review P1-4): a new instance pins the newest *fully published* version, not the newest definition row; a later publish moves the pin without a restart; a tenant with nothing published gets the named refusal; a half-published version is not startable |
+| `domains/machines/cutover-attempts.test.ts` | 3 | **what an attempt costs** (review P1-7): a race writes two runs for one `occurrenceKey` and commits once; a stale attempt costs no run; a refused attempt writes one run + one log row and changes nothing |
+| `domains/machines/machine-definition.test.ts` | 8 | the shape check that replaced the XState normaliser: missing initial, undeclared target, malformed guard, entry/exit/transition actions refused, non-array action list, and **prototype keys are not states** (`Object.hasOwn`) |
+| `domains/machines/cutover-boundary.test.ts` | 2 | the deletion stays deleted: no `xstate` dependency in `packages/server/package.json`, no `xstate` import anywhere in its `src/` or `scripts/` |
 | `domains/integrations/provider-event-worker.test.ts` | 6 | the worker against the real machine path (delayed settlement, unpaid session, amount mismatch) + the three recovery cases |
-| `domains/machines/cutover-test-stack.ts` | — | the in-memory twin of `bootstrap.ts`'s composition (one store, one resolver, one domain) every test above drives |
+| `domains/machines/cutover-test-stack.ts` | — | the in-memory twin of the production composition (one store, one resolver, one start pin, one domain) every test above drives |
 | deleted | — | `machine-config.test.ts`, `machine-actions.test.ts`, `guard-registration.test.ts`, `transition-shadow.test.ts`, `machine-shadow.test.ts` (×2), `shadow-run.test.ts`; `engine-split.test.ts` lost its XState section; `registry-ownership.test.ts` lost its guard half |
 
 ### 13.8.5 Gates run in-lane (commands → exit)
 
 ```
-pnpm --dir packages/server typecheck                  → 0   (tsc --noEmit; no XState type can be reached)
-pnpm --dir packages/server biome check src scripts    → 0   (3 pre-existing warnings in forms/logic.test.ts, untouched here)
+pnpm check (root biome check)                         → 0   (7 pre-existing warnings, none in a file this lane touched;
+                                                             packages/server/package.json keeps its trailing newline)
+pnpm --dir packages/server typecheck (tsc --noEmit)   → 0   (no XState type can be reached; the `@ts-expect-error` gate in
+                                                             domains/machines/index.ts fails this if a default computer returns)
 pnpm check:contracts                                  → 0   (331 routes / 311 responders / 18 wire-named interfaces, unchanged)
-vitest packages/server packages/verticals packages/contracts → see the lane ledger (527 files, 0 failures)
+vitest packages/server packages/verticals packages/contracts → see the lane ledger (551 files, 0 failures)
 ```
 
 ### 13.8.6 The live walk the coordinator must run (after merge, from the merged SHA)
 
-1. `pnpm --dir packages/server plan:machine-backfill` → exit **0** (`GATES OK`, every row `reuse`): the estate is still published and converged.
-2. Restart the stack from the merged SHA. Boot must log **no** `MACHINE_TRANSITION_SHADOW` decision and `/metrics` must no longer expose `noname_machine_shadow_*`; `noname_machine_post_commit_hook_failures_total` must exist.
-3. Open the storefront in the DSH browser, start a cart, add an item, run checkout. DB: `select current_state from machine_instances where …` = `awaiting_payment`; `select count(*) from workflow_runs where input->>'occurrenceKey' = '<instanceId>:<revision>'` ≥ 1 — **the transition is a run**, which is the cutover's visible signature.
-4. Deliver the provider's payment event (the same payload the test uses: `checkout.session.completed`, `payment_status: paid`, `amount_total` = the snapshot's `totalMinor`, the cart id in `client_reference_id`). Expect: instance `paid`; the order appears in Orders (the projection hook fired); `machine_transitions` has one `PAYMENT_SUCCEEDED` success row and the run exists. **This is the P0's live proof.**
-5. Deliver the same event with a different amount. Expect: HTTP/worker refusal, instance still `awaiting_payment`, one `PAYMENT_SUCCEEDED` failure row whose `error` is `Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`.
-6. Refund the order through the Orders admin (or `POST /api/capabilities/commerce.orders.refund` with an `Idempotency-Key`): the order reaches `refunded` and the refund's evidence records appear.
-7. `POST /api/machines/cart/<id>/addToCart` on the now-`refunded` cart → **400** `Validation failed for transition: Event addToCart was rejected in state refunded` (an invalid transition refusing with its named reason, over the real endpoint).
+Run it against the seeded tenant used for §13.4.1, **org `398655937176469540`** (a bare host has no org context; every step
+below is scoped to it).
+
+1. `pnpm --dir packages/server plan:machine-backfill -- --org 398655937176469540` → exit **0** (`GATES OK`, every row
+   `reuse`): the estate is still published and converged.
+2. Restart the stack from the merged SHA. Boot must log **no** `MACHINE_TRANSITION_SHADOW` decision; `/metrics` must expose
+   no `noname_machine_shadow_*` series and must still expose `noname_machine_post_commit_hook_failures_total`.
+3. Open the storefront in the DSH browser, start a cart, add an item, run checkout. In the DB, for that instance:
+   `select current_state, revision, definition_version from machine_instances where id = '<id>'` = `awaiting_payment`;
+   `select id, status, input->>'occurrenceKey' from workflow_runs where org_id = '398655937176469540' and input->>'occurrenceKey' = '<id>:<revision>';`
+   → at least one run; and for it
+   `select name, version from workflow_definitions where id = (select definition_id from workflow_runs where id = '<run>')`
+   → `cart-translate…` name with the **same version as `machine_instances.definition_version`** (the pin, not the newest).
+   Also `select count(*) from workflow_runs where org_id = '398655937176469540' and input ? '__shadow'` → **0** (the shadow
+   left no rows behind; the stamp is deleted).
+4. Deliver the provider's payment event **exactly as the test does**: `checkout.session.completed` with
+   `payment_status: "paid"`, `amount_total` = the checkout snapshot's `totalMinor`, the cart id in `client_reference_id`, and
+   `payment_intent` set — through the signed provider ingress (Nango forwarding), not the cart route (which answers 403).
+   Expect: instance `paid`; the order visible in Orders (projection hook fired); one successful `PAYMENT_SUCCEEDED` row in
+   `machine_transitions`; `workflow_runs.input->>'machineVersion'` on that run equals the instance's `definition_version`.
+   **This is the P0's live proof.**
+5. Deliver the same event with a different `amount_total`. Expect: the worker/ingress answers a failure, the instance stays
+   `awaiting_payment`, and there is one failed `PAYMENT_SUCCEEDED` row whose `error` is
+   `Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`. **A retry of the same event is safe** — the receipt is
+   left retryable and re-delivering it repeats the refusal without touching the instance (the amplification rule in §13.8.7).
+6. Refund the order through the Orders admin (or `POST /api/capabilities/commerce.orders.refund` with an `Idempotency-Key`):
+   the order reaches `refunded` and the refund's evidence records appear.
+7. `POST /api/machines/cart/<id>/addToCart` on the now-`refunded` cart → **400**
+   `Validation failed for transition: Event addToCart was rejected in state refunded` (an invalid transition refusing with its
+   named reason, over the real endpoint).
 8. Regression `node scripts/verify-ui.mjs` → **6/6**.
 
-**Rollback (state it before running):** the cutover is **irreversible in practice** — the commit removing the shadow is the
-one with no comparison to consult. The revert restores a computer over state documents wrote, sound only because the last
-window measured zero divergence. If it must be reverted, revert the whole commit (composition + deletion) together; the
-instance rows are consistent because the same CAS wrote them.
+**Rollback (state it before running):** the cutover is **irreversible in practice**, and the wording is now the same in both
+documents (`A5b-PUBLISH-SHADOW-MEASURE.md` §6.4 carries the identical rule): the commit that removed the shadow is the one
+with no comparison left to consult, so the last zero-mismatch window (§13.4.1's semantic gate: 0 mismatches over 18/18 edges
+on the real estate) is the evidence of record. If it must be reverted, revert composition + deletion **together**; the
+instance rows are consistent because the same CAS wrote them. `plan:machine-backfill --rollback` is not a revert — it is a
+no-op by design (the CLI prints that a published estate has no rollback; retiring versions is an operator action).
+
+### 13.8.7 Round 2 — the dual review's findings, closed
+
+The cutover's first round was accepted with no code P0; six merge-blocking items and a P2 list followed. What changed:
+
+| Finding | What changed |
+|---|---|
+| **Start pinned the head definition row, not a published document** (P1-4) | `engine.start` now asks a **start pin** (`domains/machines/start-pin.ts`, `composition/machines.ts` wires it from the same version map), which answers the highest version whose **every** declared event resolves to a published document. Nothing startable → `MachineStartRefusedError` (a 400 naming `plan:machine-backfill --apply`), so a fresh tenant fails at the start instead of stranding a cart on its first event. A definition row added by `define` therefore changes nothing for new instances until its documents are published — the published estate is the system of record. Tests: `start-pin.test.ts` (4) and the start-refusal case in `cutover-money-path.test.ts`. |
+| **The retirement blast radius was built but not wired** (P1-5) | `createWorkflowsDomain` forwards `machineInstances` to the service, and `composition/machines.ts` supplies `createMachineRetirementBlastRadius({ sources, workflowDefinitions, guards, instances: createMachineInstancePinnedCounter(db) })`. A retire now answers which machine versions the document serves and how many live instances are pinned to each, instead of `null` ("not measured") while archiving a document that carts still need. Runbook sentence added to §13.8.6. |
+| **No-op self-transitions changed 400 → 200** (P1-6) | Accepted as an **API change**, recorded in §2.2 #10 and in `apps/docs/docs/reference/api/machines.md`, and asserted both ways over the real routes (`cutover-money-path.test.ts`): the doc takes the edge, the revision advances, the hook runs. The alternative (reject the no-op in the document) was refused: the document cannot know that the merged context equals the old one without a condition the translator would have to invent, and inventing it would make the translation lossy again. |
+| **Refusals pay the full run cost, and a CAS loser leaves a second run** (P1-7) | Recorded as a rule with tests (`cutover-attempts.test.ts`): an occurrence is **one commit**, a run is an **attempt** (2 runs for a raced occurrence, 1 commit); a stale attempt costs nothing (the CAS is checked before the computer); a refused attempt costs one run + one log row (~14 rows+events in total, guest-reachable), and the mitigation — a short-circuit for a declared refusal — is recorded as deliberately undone until an effect step exists. The future effect **claim key is `(instanceId, revision)`**, stated here and in RFC §6's obligation. |
+| **Root `pnpm check` red / ratchet comment false** | `packages/server/package.json` trailing newline restored (root `pnpm check` → 0). The bootstrap ratchet comment stated a lowering nobody measured; it now states the measurement taken (`1006 -> 992`) and the extraction that produced it: **`composition/machines.ts` landed**, which is what the A5b note owed (D-012). |
+| **`machine-definition.ts` had no tests** | `machine-definition.test.ts` (8 cases) ports the deleted normaliser/action suites (missing initial, undeclared target, malformed guard, entry/exit/transition actions, non-array actions) and adds the prototype-key case `Object.hasOwn` exists for. |
+| **Docs still said XState was the authority** (P2) | `apps/docs` ADR-0005 marked **superseded** with the superseding change named; the machines concept page rewritten (same path, so links resolve); the machines API reference, system overview, building-blocks, platform-capability map, data-flow, trace-a-feature and verify-a-checkout updated; root `package.json` description, `domains/agent/tools.ts`'s tool description and the `ai-generation` machine prompt re-worded; `CONTEXT.md`'s machines row corrected. A5b's deleted `measure:machine-shadow` command now points at `measure:machine-shadow-pg` (§13.4.1). |
+| **The dead `guards` field** (P2) | Removed from `CommerceStaticContribution`/`VerticalManifest` and from `createCommerceStaticContribution`. The predicate survives as the equivalence oracle (`createCommerceMachineGuards()` + `guard-equivalence.test.ts`), which is the only consumer — so "one source of truth" is now true by construction, not by assertion. |
+| **`RejectionCause` had no consumer** (P2) | Deleted from the port, the document computer and the two tests that asserted it; a rejection now carries the sentence the caller sees and nothing else. |
+| **Misc P2s** | The phantom `transition-port.test.ts` reference is gone; the ledger/RFC counts are corrected (44 files, 7 suites deleted, 551 files in the scoped run); "`rg xstate` → 0" now reads "no import or dependency" (the lockfile keeps `xstate` only as `@automerge/automerge-repo`'s transitive client dependency); the rollback wording is identical in this RFC and A5b §6.4; `plan:machine-backfill --rollback` is described as the no-op it is. Two new gates keep the deletion from growing back: `cutover-boundary.test.ts` (no `xstate` dependency or import) and the `// @ts-expect-error` call to `createMachineDomain` without `computer` in `domains/machines/index.ts` (a restored default fails `pnpm typecheck`). |
+
+The measurement this round produced is §13.4.1 — the P0-1 gate: **0 mismatches over 18/18 edges on the real estate**, with the
+latency judged against the deployment ceiling rather than the laptop bound.
 
 ## Appendix — files
 
@@ -1159,17 +1241,21 @@ packages/server/src/domains/workflows/
   retirement-blast-radius.test.ts   # L29 round 2: the retire answer (null vs [], before the CAS) + audit metadata
   cart-guard-expression.test.ts     # L29: the shipped JSONata string vs the declaration and the predicate, and its totality
 packages/server/src/domains/machines/
-  transition-port.ts          # L30 round 2 (step 6.0): the port, the occurrence key, RejectionCause — SURVIVES; L31: the only port
+  transition-port.ts          # L30 round 2 (step 6.0): the port, the occurrence key — SURVIVES; L31: the only port (no RejectionCause)
   machine-definition.ts       # L31: the shape validation the orchestrator and the document computer consume (replaces the normaliser)
-  index.ts                    # L31: `createMachineDomain({ computer })` — computer REQUIRED, no default, no shadow, no guard map
+  start-pin.ts                # L31 round 2: the start pin port + `MachineStartRefusedError` (P1-4)
+  index.ts                    # L31: `createMachineDomain({ computer, startPin })` — computer REQUIRED (ts-expect-error gate), no shadow
   engine.test.ts              # L31: the orchestrator over the production computer (was "XState execution")
   engine-versioning.test.ts   # L31: a live v1 instance executes v1's document after v2 is published
-  cutover-test-stack.ts       # L31: the in-memory twin of bootstrap's composition (one store, one resolver, one domain)
-  cutover-money-path.test.ts  # L31: the money path over the real HTTP routes — guarded payment, refusal, refund, no fallback
+  start-pin.test.ts           # L31 round 2: newest fully published version, publish-moves-the-pin, the named refusal, half-published
+  cutover-attempts.test.ts    # L31 round 2: one occurrence/one commit under a race, stale costs nothing, the cost of a refusal (P1-7)
+  cutover-boundary.test.ts    # L31 round 2: no xstate dependency or import in packages/server
+  cutover-test-stack.ts       # L31: the in-memory twin of the production composition (store, resolver, start pin, domain)
+  cutover-money-path.test.ts  # L31: the money path over the real HTTP routes — guarded payment, refusal, refund, no-op self-edge, start refusal
   guard-registry.ts           # L30 round 2 (step 6.0) — DELETED in L31 (§13.8.3: it had no production reader)
   machine-config.ts           # L29 normaliser — DELETED in L31, replaced by machine-definition.ts
   transition-computer.ts      # L29 XState implementation — DELETED in L31 (step 6.1)
-  engine.ts                   # L29: the orchestrator (the half the cutover keeps), computer injected as a port; L31: computer REQUIRED, no shadow
+  engine.ts                   # L29: the orchestrator, computer injected as a port; L31: computer + startPin REQUIRED, no shadow
   engine-split.test.ts        # L29: the orchestrator driven by a fake computer (its XState section was deleted in L31)
   transition-shadow.ts        # L30 comparison — DELETED in L31 (§13.8.2)
   transition-shadow.test.ts   # L30 primitives — DELETED in L31
@@ -1177,8 +1263,10 @@ packages/server/src/domains/machines/
   guard-registration.test.ts  # L30 P0 test — DELETED in L31; the P0 is now proven through the document (cutover-money-path.test.ts)
 packages/server/scripts/
   plan-machine-backfill.mts   # L29 dry run; L30: --apply --operator publishes and re-plans to convergence
+  measure-machine-shadow-pg.mts # L31 round 2: the Postgres-backed estate measurement (§13.4.1); `--purge` removes its rows
   measure-machine-shadow.mts  # L30 shadow measurement — DELETED in L31 (§13.8.2)
 packages/server/src/
+  composition/machines.ts     # L31 round 2: the machines composition (store + map + start pin + document computer + blast radius)
   machine-shadow.ts           # L30 round 2 flag + wiring — DELETED in L31
   machine-shadow.test.ts      # L30 round 2 — DELETED in L31
 packages/verticals/src/commerce/machines/
