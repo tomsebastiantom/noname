@@ -2,6 +2,9 @@ import { AGENT_CATALOGUE, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import { resolveActiveTools } from "../guards";
 import { expectedToolIdsFor, fixtureToolDeps, fixtureToolScope } from "./agents/fixtures";
+// Register the per-agent modules exactly as an entry point does; the catalogue reachability test is about the composed
+// registry, and a lane's module is only visible after the aggregator has run (L43).
+import "./modules";
 import {
   AGENT_TOOL_IMPLEMENTATIONS,
   agentModule,
@@ -50,8 +53,6 @@ describe("agent tool modules", () => {
     for (const entry of AGENT_CATALOGUE) {
       const available = toolIdsForAgentType(entry.type);
       for (const tool of entry.tools) {
-        // `readExternalSite` is L43's; the registration drift test owns that exception.
-        if (tool === "readExternalSite") continue;
         expect(available, `${entry.type} cannot reach ${tool}`).toContain(tool);
       }
     }
