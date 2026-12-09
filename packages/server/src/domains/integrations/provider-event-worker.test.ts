@@ -104,7 +104,9 @@ function stripeCheckoutEvent(
       payment_status: "paid",
       amount_total: 2500,
       currency: "cad",
-      metadata: {},
+      // The checkout capability's correlation metadata — what actually names the cart (the provider's own
+      // `client_reference_id` is never read as an aggregate id; walk-d DEF-WD-1).
+      metadata: { aggregateInstanceId },
       ...payload,
     },
   };
@@ -321,5 +323,165 @@ describe("provider event worker post-persistence recovery", () => {
       }),
     ).rejects.toThrow("rejected");
     expect(runtime.replayPersistedTransition).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * walk-d DEF-WD-1, the second half: a provider event that names no aggregate must be a **completed no-op**.
+ *
+ * A paid form checkout is the real shape of this. `forms/adapters/integration-checkout.ts` opens the session through
+ * `checkout.create`, so its `client_reference_id` is the **submission** id and its metadata names the form — never an
+ * aggregate instance. Before the fix the commerce mapping adopted the client reference, the transition threw
+ * `AggregateInstance not found: <submissionId>`, the receipt was marked `failed`, and BullMQ retried the delivery,
+ * republishing `commerce.checkout.paid` once per attempt (walk-d saw 4×).
+ */
+const FORM_SUBMISSION_ID = "18ae8044-9040-4fdf-a4aa-0f0c5fe1437f";
+
+/** The event Nango forwards for a paid form session, in the shape ingest hands the worker (the session object). */
+function formCheckoutEvent(): ProviderForwardedEvent {
+  return {
+    orgId: "tenant-a",
+    integrationId: "stripe",
+    connectionId: "connection-1",
+    providerEventId: "evt-form-checkout",
+    eventType: "checkout.session.completed",
+    occurredAt: "2026-12-09T07:20:21.582Z",
+    payload: {
+      id: "cs_test_form",
+      payment_status: "paid",
+      amount_total: 2500,
+      currency: "usd",
+      // The provider's own reference — the submission row, not a cart.
+      client_reference_id: FORM_SUBMISSION_ID,
+      // Everything the checkout.create binding stamped: the aggregate-event marker is present (it is set for every
+      // session), yet no `aggregateInstanceId` metadata exists, so nothing names an aggregate instance.
+      metadata: {
+        aggregateEvent: "PAYMENT_SUCCEEDED",
+        orderRef: FORM_SUBMISSION_ID,
+        source: "form",
+        formId: "eef693c0-2169-4863-93e6-d4ebf1040359",
+        formVersion: "1",
+        submissionId: FORM_SUBMISSION_ID,
+      },
+    },
+  };
+}
+
+/**
+ * The receipt store with the one behaviour the retry question turns on: `complete` is visible to the next `status`
+ * call, exactly as the SQL store's `completed` row is (`provider-event-receipts.ts`).
+ */
+function retryAwareReceiptStore() {
+  const statuses = new Map<string, "processing" | "completed" | "failed">();
+  const keyOf = (event: ProviderForwardedEvent) =>
+    `${event.connectionId}:${event.providerEventId ?? event.deliveryId ?? event.eventType}`;
+  return {
+    status: vi.fn(async (event: ProviderForwardedEvent) => statuses.get(keyOf(event)) ?? null),
+    claim: vi.fn(async () => "claimed" as const),
+    complete: vi.fn(async (event: ProviderForwardedEvent) => {
+      statuses.set(keyOf(event), "completed");
+    }),
+    fail: vi.fn(async (event: ProviderForwardedEvent, _message: string) => {
+      statuses.set(keyOf(event), "failed");
+    }),
+    deleteOlderThan: vi.fn(async () => 0),
+  };
+}
+
+describe("a provider event that names no aggregate", () => {
+  beforeEach(() => {
+    publish.mockClear();
+  });
+
+  it("completes its receipt once, drives no transition and announces the payment exactly once", async () => {
+    const receipts = retryAwareReceiptStore();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const runtime = {
+      // The defect's exact failure: a transition on the submission id can only throw.
+      transition: vi.fn(async () => {
+        throw new Error(`AggregateInstance not found: ${FORM_SUBMISSION_ID}`);
+      }),
+      getInstance: vi.fn(async () => null),
+      replayPersistedTransition: vi.fn(async () => false),
+    };
+    const deps = {
+      runtime,
+      mappings: createCommerceProviderEventMappings(),
+      receipts,
+      cart: CART,
+    };
+
+    await processProviderEventJob(formCheckoutEvent(), deps);
+    // BullMQ delivers the same job again after a failed attempt. The first attempt completed the receipt, so the
+    // retry finds it `completed` and returns before publishing anything a second time.
+    await processProviderEventJob(formCheckoutEvent(), deps);
+
+    expect(runtime.transition).not.toHaveBeenCalled();
+    expect(runtime.getInstance).not.toHaveBeenCalled();
+    expect(receipts.fail).not.toHaveBeenCalled();
+    expect(receipts.complete).toHaveBeenCalledTimes(1);
+
+    const published = publish.mock.calls.map(([name]) => String(name));
+    expect(published.filter((name) => name === "commerce.checkout.paid")).toHaveLength(1);
+    // No normalized event reached the bus: there is no aggregate to transition.
+    expect(published).not.toContain("provider.event.normalized");
+    // The paid fact still reached its subscribers — forms settles from it.
+    const paid = publish.mock.calls.find(([name]) => name === "commerce.checkout.paid")?.[1];
+    expect(paid).toMatchObject({
+      orgId: "tenant-a",
+      checkoutId: "cs_test_form",
+      provider: "stripe",
+      amountMinor: 2500,
+      currency: "usd",
+      paidAt: "2026-12-09T07:20:21.582Z",
+    });
+
+    // And the no-op is explained in the log rather than being silent.
+    const noop = log.mock.calls
+      .map(([line]) => String(line))
+      .find((line) => line.includes("provider.event.no_aggregate"));
+    expect(noop).toBeDefined();
+    expect(JSON.parse(noop as string)).toMatchObject({
+      level: "info",
+      message: "provider.event.no_aggregate",
+      integrationId: "stripe",
+      connectionId: "connection-1",
+      eventType: "checkout.session.completed",
+      providerEventId: "evt-form-checkout",
+      checkoutId: "cs_test_form",
+    });
+    log.mockRestore();
+  });
+
+  it("still transitions a cart event that carries the aggregate metadata", async () => {
+    // The other half of the same fixture set: removing the fallback must not remove the cart path.
+    const receipts = retryAwareReceiptStore();
+    const transition = vi.fn(async () => paidCart());
+    const runtime = {
+      transition,
+      getInstance: vi.fn(async () => paidCart()),
+      replayPersistedTransition: vi.fn(async () => false),
+    };
+
+    await processProviderEventJob(stripeCheckoutEvent("cart-1", "checkout.session.completed", {}), {
+      runtime,
+      mappings: createCommerceProviderEventMappings(),
+      receipts,
+      cart: CART,
+    });
+
+    expect(transition).toHaveBeenCalledWith(
+      "tenant-a",
+      "cart-1",
+      "PAYMENT_SUCCEEDED",
+      expect.objectContaining({
+        paymentRef: "pi-commerce-integration",
+        amount: 2500,
+        currency: "cad",
+        paidAt: new Date(1_786_000_000 * 1000).toISOString(),
+      }),
+    );
+    expect(receipts.complete).toHaveBeenCalledTimes(1);
+    expect(receipts.fail).not.toHaveBeenCalled();
   });
 });

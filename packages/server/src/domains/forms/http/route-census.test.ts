@@ -13,7 +13,7 @@ import { census } from "../../../../tools/route-contracts";
  *
  * **The ceiling is a load allowance, not "no timeout"** — the same reasoning as the global `testTimeout` in
  * `vitest.config.ts`, and measured rather than guessed: one `census()` call is a scan of the whole repository, ~1.4 s
- * with an idle machine but **13–19 s** while the rest of this directory's files are being transformed in parallel.
+ * with an idle CPU but **13–19 s** while the rest of this directory's files are being transformed in parallel.
  * Against the global 15 s it failed as `Test timed out in 15000ms` (lane L45, 2026-12-09) while passing alone, which
  * is a false alarm about the census numbers and costs a lane a re-run to disprove. The assertion is unchanged; only
  * the time the scan is allowed to take.

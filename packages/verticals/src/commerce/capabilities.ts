@@ -575,8 +575,17 @@ export function createCommerceProviderEventMappings(
       payload.metadata && typeof payload.metadata === "object"
         ? (payload.metadata as Record<string, unknown>)
         : {};
+    /**
+     * The cart this event belongs to is the one **we** named in the session's metadata at checkout, and nothing else.
+     *
+     * `client_reference_id` is the provider's own reference for the session — Stripe documents it as a place to put
+     * "an identifier" — and a hosted checkout that is not a cart (a form submission) puts its row id there. Reading it as
+     * an aggregate id made every paid form look like a cart event: the worker transitioned an instance that does not
+     * exist, the receipt failed, and BullMQ retried the whole delivery, republishing `commerce.checkout.paid` each time
+     * (walk-d DEF-WD-1). An aggregate is named by explicit correlation metadata or the event drives no transition at all.
+     */
     const aggregateInstanceId = readString(
-      metadata.aggregateInstanceId ?? metadata.aggregate_instance_id ?? payload.client_reference_id,
+      metadata.aggregateInstanceId ?? metadata.aggregate_instance_id,
     );
     if (!aggregateInstanceId) return null;
     return {

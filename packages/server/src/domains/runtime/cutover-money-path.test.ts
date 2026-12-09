@@ -180,7 +180,9 @@ function paidCheckoutEvent(instanceId: string, amountTotal = PRICE_MINOR): Provi
       payment_status: "paid",
       amount_total: amountTotal,
       currency: "usd",
-      metadata: {},
+      // The checkout capability names the cart through this metadata; `client_reference_id` is only the provider's
+      // own reference and is never read as an aggregate id (walk-d DEF-WD-1).
+      metadata: { aggregateInstanceId: instanceId },
     },
   } as ProviderForwardedEvent;
 }
