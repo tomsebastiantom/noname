@@ -24,6 +24,7 @@ import {
   draftChangeCounts,
   draftDiffRows,
   draftDriftState,
+  draftListDriftState,
 } from "./agent-draft-model";
 
 type BadgeVariant = "default" | "secondary" | "outline" | "success" | "muted";
@@ -100,7 +101,7 @@ export function AgentDraftsAdmin({ props }: ComponentCtx<AgentDraftsAdminLabels>
         key: "drift",
         header: labels.driftColumnHeader,
         cell: (row: AgentDraft) => {
-          const drift = draftDriftState(row.diff);
+          const drift = draftListDriftState(row);
           const driftLabel = {
             new: labels.driftNewLabel,
             current: labels.driftCurrentLabel,

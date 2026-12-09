@@ -124,6 +124,13 @@ describe("document asset wire shapes", () => {
     });
     expect(pageRouteTable.mainTree.path).toBe("/api/documents/page_tree/main");
     expect(pageRouteTable.routingPage.path).toBe("/api/documents/routing/pages/:pageKey");
+    // DEF-WALKH-1: `page` is a content type, so the page-tree upsert may not sit at `PUT /page/:pageKey` — that is
+    // `contentRouteTable.update` for type `page`, and the first-match registration lost the content edit.
+    expect(pageRouteTable.upsertPage).toMatchObject({
+      method: "PUT",
+      path: "/api/documents/routing/pages/:pageKey",
+    });
+    expect(pageRouteTable.upsertPage.path).not.toBe("/api/documents/page/:pageKey");
   });
 
   it("accepts a layout document and a resolved layout", () => {

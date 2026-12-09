@@ -6,6 +6,7 @@ import {
   draftChangeCounts,
   draftDiffRows,
   draftDriftState,
+  draftListDriftState,
   formatDiffValue,
 } from "./agent-draft-model";
 
@@ -60,6 +61,27 @@ describe("draftDriftState", () => {
     expect(draftDriftState(diff({ hasBase: false, baseHash: null }))).toBe("new");
     expect(draftDriftState(diff())).toBe("current");
     expect(draftDriftState(diff({ drifted: true, currentHash: "moved" }))).toBe("drifted");
+  });
+});
+
+describe("draftListDriftState (the queue row)", () => {
+  it("knows a create from the list row: a null baseHash means there is no live value to drift from", () => {
+    expect(draftListDriftState(draft({ baseHash: null }))).toBe("new");
+  });
+
+  it("does not claim a drift state the list read cannot compute", () => {
+    // DEF-WALKH-2: the list DTO carries no diff, so a row with a base hash can only say "open to inspect".
+    expect(draftListDriftState(draft({ baseHash: "base-hash" }))).toBe("unknown");
+  });
+
+  it("uses the detail diff when the row carries one, so the same function cannot contradict the review panel", () => {
+    expect(draftListDriftState(draft({ baseHash: "base-hash", diff: diff() }))).toBe("current");
+    expect(
+      draftListDriftState(draft({ baseHash: "base-hash", diff: diff({ drifted: true }) })),
+    ).toBe("drifted");
+    expect(draftListDriftState(draft({ baseHash: null, diff: diff({ hasBase: false }) }))).toBe(
+      "new",
+    );
   });
 });
 

@@ -17,6 +17,19 @@ export function draftDriftState(diff: AgentDraftDiff | null | undefined): DraftD
 }
 
 /**
+ * The drift state a **queue row** can honestly show.
+ *
+ * The list read (`GET /drafts?status=…`) carries no `diff` — comparing the base hash to live state is the detail
+ * read's job — so the queue cannot name `current`/`drifted` without opening the draft. It can still tell a create
+ * from an update: a row whose `baseHash` is null has no live value to drift from (`new`); every other row is
+ * `unknown`, which the panel labels as "open to inspect" rather than claiming a state it did not read.
+ */
+export function draftListDriftState(draft: Pick<AgentDraft, "diff" | "baseHash">): DraftDriftState {
+  if (draft.diff) return draftDriftState(draft.diff);
+  return draft.baseHash === null ? "new" : "unknown";
+}
+
+/**
  * One diff value as the reviewer reads it.
  *
  * Strings stay unquoted (they are the common payload: titles, keys, locales); everything else is JSON so a nested spec

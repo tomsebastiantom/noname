@@ -37,6 +37,10 @@ export function createDocumentsRoutes(
   // Before the generic content routes: `/redirect/main` must answer as the map, not as a content entry whose type is
   // `redirect` and whose id is `main`. Registration order is the routing rule in Hono.
   registerRedirectRoutes(routes, deps);
+  // Last on purpose. `/:type/:id` is the generic content-entry shape and `page` is a registered content type, so a
+  // concrete route that also claims a two-segment `/<type>/<id>` path is unreachable (or shadows the content one, as
+  // `PUT /page/:pageKey` did — DEF-WALKH-1). Concrete resources must own a distinct path; this last registration is
+  // the guard that keeps the remaining ones honest.
   registerContentRoutes(routes, deps);
 
   return routes;

@@ -54,7 +54,11 @@ export function registerPageRoutes(routes: Hono, deps: DocumentsRouteDeps): void
     );
   });
 
-  routes.put("/page/:pageKey", async (c) => {
+  // A routing row is its own resource (`GET /routing/pages/:pageKey` beside it), not a content entry: `page` is a
+  // registered content type, so `PUT /page/:pageKey` would be the generic content update's shape. It used to be
+  // registered as exactly that and shadowed the content update (DEF-WALKH-1); the distinct path is the fix, and the
+  // content routes stay last in `api.ts` so a concrete route still may not claim `/:type/:id`.
+  routes.put("/routing/pages/:pageKey", async (c) => {
     const orgId = getOrgId(c);
     const pageKey = c.req.param("pageKey");
     const existing = await pages.getRoutingPage(orgId, pageKey);
