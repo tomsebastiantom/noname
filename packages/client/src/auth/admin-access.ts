@@ -88,6 +88,37 @@ export function useAdminSession(): {
   return { loading, session };
 }
 
+/** The admin session, plus one route's affordance — one read, so a panel that needs both does not fetch twice. */
+export interface AdminRouteSession {
+  /** True until the session read settles (8 s bound); the session is not knowable yet. */
+  loading: boolean;
+  /** The session, or `null` when the read failed or timed out — "unknown", not "no permissions". */
+  session: AuthSessionStatus | null;
+  /** Whether the route's controls may be used; `null` while loading. */
+  access: boolean | null;
+}
+
+/**
+ * The session and one route's affordance from a **single** session read.
+ *
+ * A panel that decides more than "may I use this route" — the replay panel also needs `tenant:manage` for its write
+ * controls — must read the session through this hook rather than fetching its own copy. A private copy is what
+ * DEF-WE-2 was: a one-shot effect whose `loadedRef`/`cancelled` pair dropped a *successful* read whenever
+ * `useActions()` returned a new identity, so a granted admin saw the read-only card forever.
+ */
+export function useAdminRouteSession(routeId: AdminRouteId): AdminRouteSession {
+  const { loading, session } = useAdminSession();
+  if (loading) return { loading, session: null, access: null };
+  // An unknown session (the read failed or timed out) is not a denial: the server projected this panel for the
+  // caller, and every write stays permission-checked server-side. Denying here produced a false "no access" screen
+  // whenever the session endpoint was slow or the IdP was unreachable.
+  const access =
+    session === null
+      ? true
+      : matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[routeId], new Set(session.permissions ?? []));
+  return { loading, session, access };
+}
+
 /**
  * Whether the session may *use* a route's controls — `null` while the session is still loading.
  *
@@ -95,16 +126,7 @@ export function useAdminSession(): {
  * rule in the shared table is treated as public (the server's default for core surfaces).
  */
 export function useAdminRouteAccess(routeId: AdminRouteId): boolean | null {
-  const { loading, session } = useAdminSession();
-  if (loading) return null;
-  // An unknown session (the read failed or timed out) is not a denial: the server projected this panel for the
-  // caller, and every write stays permission-checked server-side. Denying here produced a false "no access" screen
-  // whenever the session endpoint was slow or the IdP was unreachable.
-  if (session === null) return true;
-  return matchesPermissionRule(
-    ADMIN_ROUTE_PERMISSIONS[routeId],
-    new Set(session?.permissions ?? []),
-  );
+  return useAdminRouteSession(routeId).access;
 }
 
 /**

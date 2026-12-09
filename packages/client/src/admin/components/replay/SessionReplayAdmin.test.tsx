@@ -1,0 +1,228 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthSessionStatus } from "../../../auth/team-users";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { SessionReplayAdmin } from "./SessionReplayAdmin";
+
+/**
+ * DEF-WE-2 — the replay panel's retention controls must render for a `tenant:manage` admin.
+ *
+ * The defect: the panel kept its own copy of the session in the same mount effect that dispatches its two loads,
+ * with `loadedRef` guarding re-runs and a `cancelled` flag on the fetch. `useActions()` hands out a **new**
+ * `execute` on every dispatch (json-render memoises its action context over `loadingActions`), so mounting the panel
+ * re-ran the effect, the cleanup cancelled the fetch it had just started, and the `loadedRef` early return meant no
+ * second fetch was ever issued. A read that *succeeded* was dropped, `session` stayed `null`, and the card rendered
+ * "Changing retention needs the tenant administrator role." for an admin holding `tenant:manage` (walk-e W14).
+ *
+ * These tests pin the behaviour, not the implementation: the panel reads the shared admin session, so a granted
+ * session that lands **after** a re-render still produces the write controls, and a caller without `tenant:manage`
+ * still gets the read-only card.
+ */
+
+const hoisted = vi.hoisted(() => ({
+  /** json-render state, read by the panel through `useStateValue`. */
+  state: {} as Record<string, unknown>,
+  /** The actions the panel dispatched, in order. */
+  dispatches: [] as string[],
+  /** Session reads the shared hook started; the test decides when each settles. */
+  sessionReads: [] as { resolve: (status: AuthSessionStatus) => void }[],
+}));
+
+vi.mock("@json-render/react", () => ({
+  // The real provider's context value is a `useMemo` over `loadingActions`, so every dispatch changes `execute`
+  // identity. Building a fresh object per render reproduces exactly that churn — the condition the defect needs.
+  useActions: () => ({
+    execute: async (binding: { action: string }) => {
+      hoisted.dispatches.push(binding.action);
+    },
+  }),
+  useStateValue: (path: string) => hoisted.state[path],
+}));
+
+vi.mock("../../../auth/team-users", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/team-users")>();
+  return {
+    ...actual,
+    // Deferred on purpose: the test re-renders the panel while the read is still in flight, which is what a
+    // json-render state update did on mount.
+    fetchAuthSessionStatus: () =>
+      new Promise<AuthSessionStatus>((resolve) => {
+        hoisted.sessionReads.push({ resolve });
+      }),
+  };
+});
+
+const LABELS = {
+  title: "Session replay",
+  description: null,
+  loadingLabel: "Loading replay sessions…",
+  empty: "No recordings",
+  sessionColumnHeader: "Session",
+  chunksColumnHeader: "Chunks",
+  lastSeenColumnHeader: "Last activity",
+  previewTitle: "Preview",
+  previewLoadingLabel: "Loading replay…",
+  loadChunkLabel: "Load chunk",
+  playSessionLabel: "Play session",
+  playerLoadingLabel: "Loading replay player…",
+  forbiddenLabel: "You do not have access to session replay.",
+  noChunksLabel: "No stored chunks",
+};
+
+/** The session `GET /api/auth/<org>/session` returns for the walk's admin (26 permissions, `tenant:manage` among them). */
+const GRANTED: AuthSessionStatus = {
+  userId: "398655937177124900",
+  requireMfaForAdmin: false,
+  mfaEnrolled: true,
+  roles: ["admin"],
+  permissions: ["session:replay", "tenant:manage"],
+  teamRole: "admin",
+};
+
+/** A replay viewer: may open the panel, may not change the budget. */
+const VIEWER: AuthSessionStatus = {
+  ...GRANTED,
+  roles: ["replay_viewer"],
+  permissions: ["session:replay"],
+  teamRole: "replay_viewer",
+};
+
+const RETENTION = {
+  policy: {
+    retentionDays: 90,
+    maxBytes: 10 * 1024 ** 3,
+    source: "tenant",
+    state: "ok",
+    updatedAt: "2026-12-09T04:39:29.478Z",
+  },
+  usage: {
+    sessions: 27,
+    chunks: 147,
+    bytes: 611_249_964,
+    unknownSizeChunks: 40,
+    expiredSessions: 0,
+    overCap: false,
+  },
+  storage: { configured: true, endpoint: "http://127.0.0.1:30900" },
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  sessionStorage.setItem("noname:access_token", "walk-e-token");
+  hoisted.state = {
+    [ADMIN_STATE.replay.sessions]: [],
+    [ADMIN_STATE.replay.loading]: false,
+    [ADMIN_STATE.replay.error]: null,
+    [ADMIN_STATE.replay.storage]: null,
+    [ADMIN_STATE.replay.retention]: RETENTION,
+    [ADMIN_STATE.replay.retentionLoading]: false,
+    [ADMIN_STATE.replay.retentionSaving]: false,
+    [ADMIN_STATE.replay.retentionSaved]: false,
+    [ADMIN_STATE.replay.retentionError]: null,
+    [ADMIN_STATE.replay.retentionApplied]: null,
+    [ADMIN_STATE.replay.selectedSessionId]: null,
+    [ADMIN_STATE.replay.chunkPreview]: null,
+    [ADMIN_STATE.replay.chunkLoading]: false,
+    [ADMIN_STATE.replay.playback]: null,
+    [ADMIN_STATE.replay.blobProbes]: {},
+  };
+  hoisted.dispatches = [];
+  hoisted.sessionReads = [];
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  sessionStorage.clear();
+});
+
+/** One render of the panel, as the spec renderer would mount it. */
+function renderPanel(): Promise<void> {
+  return act(async () => {
+    root.render(<SessionReplayAdmin props={LABELS} emit={() => {}} />);
+  });
+}
+
+function buttons(): string[] {
+  return [...container.querySelectorAll("button")].map(
+    (button) => button.textContent?.trim() ?? "",
+  );
+}
+
+function numberInputs(): HTMLInputElement[] {
+  return [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+}
+
+describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
+  it("renders the save and apply controls once a granted session lands, even though the panel re-rendered first", async () => {
+    await renderPanel();
+    // The mount effect dispatched its two loads; the changed `execute` identity re-rendered the panel while the
+    // session read was still in flight. On the parent this discarded the read for good.
+    await renderPanel();
+    expect(buttons()).not.toContain("Save");
+
+    await act(async () => {
+      for (const read of hoisted.sessionReads) read.resolve(GRANTED);
+      await Promise.resolve();
+    });
+
+    expect(hoisted.sessionReads.length).toBeGreaterThan(0);
+    expect(buttons()).toContain("Save");
+    expect(buttons()).toContain("Apply retention now");
+    // The inputs are editable: the card is not read-only for this caller.
+    expect(numberInputs().map((input) => input.disabled)).toEqual([false, false]);
+    expect(numberInputs().map((input) => input.value)).toEqual(["90", "10"]);
+    expect(container.textContent).not.toContain("needs the tenant administrator role");
+  });
+
+  it("keeps the write controls after a later re-render of the same granted session", async () => {
+    await renderPanel();
+    await act(async () => {
+      for (const read of hoisted.sessionReads) read.resolve(GRANTED);
+      await Promise.resolve();
+    });
+    expect(buttons()).toContain("Save");
+
+    // A later render (any json-render state update does this) must not lose the verified session.
+    await renderPanel();
+
+    expect(buttons()).toContain("Apply retention now");
+    expect(numberInputs().map((input) => input.disabled)).toEqual([false, false]);
+  });
+
+  it("keeps the card read-only for a replay viewer without tenant:manage", async () => {
+    await renderPanel();
+    await act(async () => {
+      for (const read of hoisted.sessionReads) read.resolve(VIEWER);
+      await Promise.resolve();
+    });
+
+    expect(buttons()).not.toContain("Save");
+    expect(buttons()).not.toContain("Apply retention now");
+    expect(numberInputs().map((input) => input.disabled)).toEqual([true, true]);
+    expect(container.textContent).toContain(
+      "Changing retention needs the tenant administrator role.",
+    );
+  });
+
+  it("says the session could not be verified instead of claiming the role is missing", async () => {
+    await renderPanel();
+    // The shared hook settles an unanswered read as "unknown" after its 8 s bound; then the controls stay read-only
+    // but the copy must not tell an admin they lack a role they hold.
+    await act(async () => {
+      for (const read of hoisted.sessionReads) read.resolve(null as unknown as AuthSessionStatus);
+      await Promise.resolve();
+    });
+
+    expect(buttons()).not.toContain("Save");
+    expect(container.textContent).toContain("this session could not be verified");
+  });
+});

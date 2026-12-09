@@ -57,10 +57,16 @@ export const AI_GENERATION_TARGET_REGISTRY: Record<
   },
   content: {
     systemPrompt: `${BASE}Generate content entries as JSON objects. Fields depend on content type. Common fields: title (string), body (string), slug (string), image (string), tags (string array).`,
+    /**
+     * A content entry is proposed as the values the **write path** takes (flat per-field values plus the locale the
+     * caller asked for), not as the stored representation: localizable fields are stored as locale maps, but a draft
+     * is written through `prepareContentWrite`, which builds that map from the flat value and refuses a bare map
+     * ("write with ?locale="). The double used to add a `slug` the seeded `page` type does not declare — review would
+     * show a field the write then drops — so it answers exactly the fields of that type (OBS-WE-1).
+     */
     devResponse: (prompt) => ({
-      title: "Generated Content",
+      title: "Generated content",
       body: prompt.slice(0, 200),
-      slug: prompt.toLowerCase().replace(/\s+/g, "-").slice(0, 50),
     }),
   },
   aggregate_type: {

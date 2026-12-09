@@ -1,12 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { useEffect, useRef, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
-import {
-  type AuthSessionStatus,
-  fetchAuthSessionStatus,
-  PERMISSIONS,
-  sessionHasPermission,
-} from "../../../auth/team-users";
+import { useAdminRouteSession } from "../../../auth/admin-access";
+import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -185,10 +180,20 @@ function ChunkOutcome({
 export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>) {
   const labels = props as SessionReplayLabels & ExtendedReplayLabels;
   const playerLabels = DEFAULT_REPLAY_PLAYER_LABELS;
-  const canViewReplay = useAdminRouteAccess("replay");
-  const [session, setSession] = useState<AuthSessionStatus | null>(null);
+  // One session read for both decisions: may this caller open the panel, and may they change retention. The panel
+  // used to keep a second, private copy of the session in a one-shot mount effect; `useActions()` hands back a new
+  // `execute` identity on every dispatch (json-render memoises its action context over `loadingActions`), so the
+  // effect's cleanup cancelled the fetch it had just started and the `loadedRef` early return meant it was never
+  // re-issued — a session read that **succeeded** was dropped and the retention controls never rendered (DEF-WE-2).
+  const {
+    loading: sessionLoading,
+    session,
+    access: canViewReplay,
+  } = useAdminRouteSession("replay");
   // Retention writes need tenant:manage (the route enforces it); the panel is read-only for a replay viewer.
   const canManageRetention = sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE);
+  // A settled-but-unknown session (the read failed or timed out) is not "you lack the role"; say so instead.
+  const sessionUnverified = !sessionLoading && session === null;
   const { execute } = useActions();
   /** The mount effect must dispatch once: a changed `execute` identity is not a new screen. */
   const loadedRef = useRef(false);
@@ -288,23 +293,12 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   useEffect(() => {
     // One load per mount. The panel is the owner: the spec used to mount a second `listReplaySessions`, and a
     // re-created `execute` identity made this effect re-dispatch on every state update — the page stayed on
-    // "Loading replay sessions…" and the renderer eventually died.
+    // "Loading replay sessions…" and the renderer eventually died. Nothing here is cancellable: the dispatches are
+    // fire-and-forget, so a re-run on a new `execute` identity must not discard a result (that is DEF-WE-2's shape).
     if (loadedRef.current) return;
     loadedRef.current = true;
     void execute({ action: "listReplaySessions", params: {} });
     void execute({ action: "loadReplayRetention", params: {} });
-    let cancelled = false;
-    void fetchAuthSessionStatus()
-      .then((status) => {
-        if (!cancelled) setSession(status);
-      })
-      .catch(() => {
-        // No session status means no write controls; the read-only panel is still the useful view.
-        if (!cancelled) setSession(null);
-      });
-    return () => {
-      cancelled = true;
-    };
   }, [execute]);
 
   useEffect(() => {
@@ -804,9 +798,12 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     </Button>
                   </>
                 ) : (
-                  // A replay viewer may read the policy; changing it needs tenant:manage, which is what the route enforces.
+                  // A replay viewer may read the policy; changing it needs tenant:manage, which is what the route
+                  // enforces. When the session read itself failed, do not claim the caller lacks a role they may hold.
                   <p className="pb-2 text-xs text-muted-foreground">
-                    Changing retention needs the tenant administrator role.
+                    {sessionUnverified
+                      ? "Changing retention needs the tenant administrator role — this session could not be verified, so the controls stay read-only."
+                      : "Changing retention needs the tenant administrator role."}
                   </p>
                 )}
               </div>
