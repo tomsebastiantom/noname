@@ -1,4 +1,4 @@
-import { type AgentToolModule, agentModule } from "../registry";
+import { agentModule } from "../registry";
 import { expectedToolIdsFor } from "./fixtures";
 
 /**
@@ -20,31 +20,11 @@ import { expectedToolIdsFor } from "./fixtures";
  * Note the brief's "seven read tools": L36 builds seven, but the analyst entry names six — `readDeliveries`,
  * `readContentInventory` and `readActivityTypes` are not part of this agent's job. The module must not declare them, or
  * `module.ids === expectedToolIdsFor("analyst")` would be false.
- */
-
-/** The catalogue type this module serves. One type per module file; the seam gives the module to no other run. */
-const ANALYST_AGENT_TYPES = ["analyst"] as const;
-
-/** The catalogue line, read from the contract through L36's fixture — the declaration. */
-const ANALYST_TOOL_IDS = expectedToolIdsFor("analyst");
-
-/**
- * Why `tools()` builds through `agentModule` instead of snapshotting it here — a seam limitation, worked around in this
- * file rather than in the seam (L38 does not own `registry.ts`).
  *
- * `agentModule` validates its ids against `AGENT_TOOL_IMPLEMENTATIONS`, a `const` in `registry.ts`. A per-agent module is
- * imported **by** `registry.ts` (its one array entry), so this file's body runs before that const is initialised: calling
- * `agentModule(...)` at module scope throws `ReferenceError: Cannot access 'AGENT_TOOL_IMPLEMENTATIONS' before
- * initialization`. Deferring the call to `tools()` keeps the declaration (`forAgentTypes`, `ids`) literal and keeps one
- * construction path — the built tools are still derived from the declared ids by `agentModule`, never hand-assembled.
- * Recorded in `docs/progress/L38.md` as the seam problem every other agent lane hits; the integrator's fix is to make
- * `agentModule`'s backing catalogue initialise before the modules it imports (or to build the per-agent modules inside
- * `registry.ts` from imported id lists).
+ * **Where this file is registered:** `tools/modules.ts` imports it and calls `registerAgentModule(analystModule)` — the
+ * entry point imports that aggregator for the side effect. This file must never be imported by `registry.ts`: that
+ * closes the cycle `registry → analyst → registry` and `agentModule()` then throws `ReferenceError: Cannot access
+ * 'AGENT_TOOL_IMPLEMENTATIONS' before initialization`, the TDZ L38 found on the first typed agent (fixed on `main` in
+ * `90709b04`). `analyst.test.ts` guards the registration, and the aggregator's import order, from coming back.
  */
-export const analystModule: AgentToolModule = {
-  forAgentTypes: ANALYST_AGENT_TYPES,
-  ids: ANALYST_TOOL_IDS,
-  tools(deps, scope) {
-    return agentModule(ANALYST_AGENT_TYPES, ANALYST_TOOL_IDS).tools(deps, scope);
-  },
-};
+export const analystModule = agentModule(["analyst"], expectedToolIdsFor("analyst"));

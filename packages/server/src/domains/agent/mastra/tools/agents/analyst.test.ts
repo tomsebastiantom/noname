@@ -7,6 +7,7 @@ import { runMockOrchestrate, scriptForCatalogueType } from "../../mock-orchestra
 import { parseOrchestrateOutput } from "../../orchestrate-output";
 import type { AgentToolScope } from "../registry";
 import { AGENT_TOOL_MODULES, buildRunTools, moduleServes, toolIdsForAgentType } from "../registry";
+import "../modules";
 import { analystModule } from "./analyst";
 import {
   expectedDraftKindsFor,
@@ -22,15 +23,17 @@ import { AGENT_READ_ROW_CAP, MAX_READ_WINDOW_DAYS } from "./read-tools";
  * The analyst agent (F4 §11, lane L38): the zero-risk demo, and the proof that "read-only" is structural.
  *
  * L36 built the seam, the seven shared read tools and the deterministic per-type mock script; this lane's file is its
- * catalogue line plus the instructions that make the read-only job explicit. Four properties are asserted here, in the
+ * catalogue line plus the instructions that make the read-only job explicit. Five properties are asserted here, in the
  * order the plan's §11.7 asks for them:
  *
  * 1. **The module is its catalogue line** — `module.ids` equals `expectedToolIdsFor("analyst")`, exactly one module
  *    serves the type, and it builds exactly those tools.
- * 2. **Read-only by construction** — no live-write tool, no propose tool, no approval-guarded tool in the module; the
+ * 2. **It is registered by `tools/modules`** — importing the aggregator registers the module and the registered ids
+ *    equal the catalogue line; this is the guard against the `registry → module` import cycle coming back.
+ * 3. **Read-only by construction** — no live-write tool, no propose tool, no approval-guarded tool in the module; the
  *    ceiling narrows an analyst run to the six reads even when everything is "approved".
- * 3. **The per-type mock script runs the real tools** — the walk fixture, not a stub (§5.7).
- * 4. **It refuses what it may not read** — a window beyond the tools' bound and a read the delegator's grant does not
+ * 4. **The per-type mock script runs the real tools** — the walk fixture, not a stub (§5.7).
+ * 5. **It refuses what it may not read** — a window beyond the tools' bound and a read the delegator's grant does not
  *    cover; a refusal is an answer, and the instructions say so.
  */
 
@@ -78,15 +81,6 @@ describe("the analyst module is its catalogue line", () => {
     expect(moduleServes(analystModule, null)).toBe(false);
   });
 
-  it("is the single array entry that serves the analyst type", () => {
-    expect(AGENT_TOOL_MODULES).toContain(analystModule);
-    expect(
-      AGENT_TOOL_MODULES.filter((module) => module.forAgentTypes.includes("analyst")),
-    ).toHaveLength(1);
-    // The module's ids reach the seam a run is built from.
-    expect(toolIdsForAgentType("analyst")).toEqual(expect.arrayContaining(ANALYST_TOOLS));
-  });
-
   it("builds exactly the tools it declares", () => {
     const built = analystModule.tools(
       fixtureToolDeps(),
@@ -100,6 +94,35 @@ describe("the analyst module is its catalogue line", () => {
       "analyst",
     );
     for (const id of ANALYST_TOOLS) expect(runTools).toHaveProperty(id);
+  });
+});
+
+describe("registration through the tools/modules aggregator (the cycle guard)", () => {
+  it("registers the analyst module when the aggregator is imported", () => {
+    // The `import "../modules"` at the top of this file **is** the mechanism under test: the entry point imports the
+    // aggregator for its registration side effect, and `registerAgentModule` appends to `AGENT_TOOL_MODULES`.
+    expect(AGENT_TOOL_MODULES).toContain(analystModule);
+    // Exactly one registration serves the type: two would mean the same module was wired twice.
+    expect(
+      AGENT_TOOL_MODULES.filter((module) => module.forAgentTypes.includes("analyst")),
+    ).toHaveLength(1);
+  });
+
+  it("registers the catalogue line, and the seam reaches it", () => {
+    const registered = AGENT_TOOL_MODULES.filter((module) =>
+      module.forAgentTypes.includes("analyst"),
+    );
+    // The registration line *is* the catalogue line — this is the equality the lane's contract is about. (It is
+    // asserted on the registered modules, not on `toolIdsForAgentType`, because that function returns the **generous
+    // union** of every module serving the type — the shared `*` modules included — and the catalogue ceiling is what
+    // narrows a run afterwards, asserted in "read-only by construction".)
+    expect(registered.flatMap((module) => [...module.ids]).sort()).toEqual(
+      expectedToolIdsFor("analyst"),
+    );
+    // And the seam a run is built from reaches those ids.
+    expect(toolIdsForAgentType("analyst")).toEqual(
+      expect.arrayContaining(expectedToolIdsFor("analyst")),
+    );
   });
 });
 
