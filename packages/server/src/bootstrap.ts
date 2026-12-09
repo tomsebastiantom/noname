@@ -764,6 +764,7 @@ export async function createApp(): Promise<Hono> {
   mountSignupRoutes(app, {
     db,
     provisioning: tenantProvisioning.service,
+    enqueue: enqueueProvisioning,
     notifications: notifications.service,
     findBySlug: (slug) => tenantDirectoryStore.findBySlug(slug),
   });

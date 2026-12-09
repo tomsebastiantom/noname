@@ -111,7 +111,9 @@ describe("signup error labels", () => {
     expect(errorLabelFor("SIGNUP_SLUG_RESERVED", views)).toBe(views.request.fields.slugReserved);
     expect(errorLabelFor("SIGNUP_INVALID_EMAIL", views)).toBe(views.request.fields.invalidEmail);
     expect(errorLabelFor("SIGNUP_INVALID_SLUG", views)).toBe(views.request.fields.invalidSlug);
-    // A rate limit is not a generic failure: telling somebody to wait is the actionable message.
-    expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).toBe(views.request.fields.genericError);
+    // A rate limit is not a generic failure: "wait a minute" is actionable, "we could not start your site" reads like
+    // an outage and invites the retry that makes the window worse.
+    expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).toBe(views.request.fields.rateLimited);
+    expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).not.toBe(views.request.fields.genericError);
   });
 });

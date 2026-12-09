@@ -6,26 +6,35 @@ import type {
   SignupProvisioningPort,
   SignupRow,
   SignupStore,
+  SignupSweepResult,
 } from "./ports";
-import { createSignupService, SIGNUP_LIMITS } from "./service";
+import { createSignupService } from "./service";
 
 /**
  * The signup flow's decisions, on an in-memory store.
  *
- * The database-shaped guarantees (partial unique indexes, the single-use CAS, the atomic counter) live in
- * `adapters/postgres.integration.test.ts`; this file is about the **flow's** rules, which are the ones a later
- * edit can quietly break: one response regardless of whether the email exists, a token that cannot be replayed,
- * a tenant created once, and a rate limit that runs before validation.
+ * The database-shaped guarantees (partial unique indexes, the single-use/expiry CAS, the atomic counter, the jsonb
+ * step merge) live in `flow.integration.test.ts`; this file is about the **flow's** rules, which are the ones a
+ * later edit can quietly break:
+ *
+ *  - one response regardless of whether the email exists;
+ *  - a token that cannot be replayed **or used after its 24 h window**;
+ *  - a tenant created once, and a retry that actually resumes;
+ *  - limits that are per address, shared only when there is no address, and per token for polling.
  */
 
 type Row = SignupRow;
 
-function memoryStore(): SignupStore & { rows: Map<string, Row>; expired: number } {
+function memoryStore(): SignupStore & {
+  rows: Map<string, Row>;
+  sweeps: SignupSweepResult;
+} {
   const rows = new Map<string, Row>();
   const reserving = (row: Row) => row.status !== "failed" && row.status !== "expired";
-  const store: SignupStore & { rows: Map<string, Row>; expired: number } = {
+  const sweeps: SignupSweepResult = { expired: 0, purged: 0, statusTokensCleared: 0 };
+  return {
     rows,
-    expired: 0,
+    sweeps,
     async create(input: CreateSignupInput) {
       for (const row of rows.values()) {
         if (reserving(row) && row.email === input.email) throw new Error("duplicate email");
@@ -38,6 +47,7 @@ function memoryStore(): SignupStore & { rows: Map<string, Row>; expired: number 
         status: "pending_email",
         verificationTokenHash: input.verificationTokenHash,
         verificationExpiresAt: input.verificationExpiresAt,
+        verificationSentAt: input.now,
         verifiedAt: null,
         verificationConsumedAt: null,
         statusTokenHash: null,
@@ -72,45 +82,52 @@ function memoryStore(): SignupStore & { rows: Map<string, Row>; expired: number 
       rows.set(id, next);
       return next;
     },
+    /** Mirrors the adapter: unspent **and** unexpired, re-establishing the reservation in the same write. */
     async consumeVerification({ tokenHash, statusTokenHash, now }) {
       const row = [...rows.values()].find(
         (candidate) => candidate.verificationTokenHash === tokenHash,
       );
       if (!row || row.verificationConsumedAt) return null;
+      if (!row.verificationExpiresAt || row.verificationExpiresAt <= now) return null;
       const next: Row = {
         ...row,
         verificationConsumedAt: now,
         verifiedAt: row.verifiedAt ?? now,
-        status: row.status === "pending_email" ? "verified" : row.status,
+        status: row.orgId ? row.status : "verified",
         statusTokenHash,
       };
       rows.set(row.id, next);
       return next;
     },
-    async expireStale(now) {
-      let count = 0;
+    async sweep(now) {
+      const result: SignupSweepResult = { expired: 0, purged: 0, statusTokensCleared: 0 };
       for (const [id, row] of rows) {
         if (
           row.status === "pending_email" &&
           row.verificationExpiresAt &&
           row.verificationExpiresAt < now
         ) {
-          rows.set(id, { ...row, status: "failed", failureCode: "verification_expired" });
-          count += 1;
+          rows.set(id, {
+            ...row,
+            status: "failed",
+            failureCode: "verification_expired",
+            verificationTokenHash: null,
+          });
+          result.expired += 1;
         }
       }
-      (store as { expired: number }).expired = count;
-      return count;
+      Object.assign(sweeps, result);
+      return result;
     },
   };
-  return store;
 }
 
-/** A fixed-window limiter with the adapter's contract, so the numbers in `SIGNUP_LIMITS` are what is tested. */
+/** The adapter's fixed-window contract, so the buckets the service names are what get tested. */
 function memoryLimiter() {
   const windows = new Map<string, { count: number; expiresAt: number }>();
   return {
     windows,
+    keys: () => [...windows.keys()],
     async hit(input: { key: string; limit: number; windowMs: number; now: Date }) {
       const windowIndex = Math.floor(input.now.getTime() / input.windowMs);
       const key = `${input.key}:${windowIndex}`;
@@ -133,6 +150,7 @@ function harness(
     provisioning?: Partial<SignupProvisioningPort>;
     tenantSlugs?: string[];
     store?: ReturnType<typeof memoryStore>;
+    now?: Date;
   } = {},
 ) {
   const store = overrides.store ?? memoryStore();
@@ -141,6 +159,7 @@ function harness(
   const sent: Array<{ to: string; url?: string; loginUrl?: string }> = [];
   const provisioning: SignupProvisioningPort = {
     start: vi.fn(async () => ({ orgId: "org-signup-1", created: true })),
+    resume: vi.fn(async () => undefined),
     invite: vi.fn(async () => undefined),
     get: vi.fn(async () => ({
       state: "in_progress" as const,
@@ -148,6 +167,7 @@ function harness(
     })),
     ...overrides.provisioning,
   };
+  const clock = { at: overrides.now ?? new Date("2026-12-08T12:00:00Z") };
   const service = createSignupService({
     store,
     limiter,
@@ -176,9 +196,9 @@ function harness(
       let n = 0;
       return () => `secret-${++n}`;
     })(),
-    now: () => new Date("2026-12-08T12:00:00Z"),
+    now: () => clock.at,
   });
-  return { service, store, limiter, sent, provisioning, tenantSlugs };
+  return { service, store, limiter, sent, provisioning, tenantSlugs, clock };
 }
 
 /** The token a request mailed, recovered from the URL the fake transport recorded. */
@@ -193,7 +213,7 @@ describe("signup request", () => {
     const fresh = await h.service.request({
       email: "New@Example.test ",
       slug: "my-site",
-      ip: "203.0.113.5",
+      address: "203.0.113.5",
     });
     expect(fresh).toEqual({ status: "pending_email" });
 
@@ -201,7 +221,7 @@ describe("signup request", () => {
     const repeat = await h.service.request({
       email: "new@example.test",
       slug: "my-site",
-      ip: "203.0.113.5",
+      address: "203.0.113.5",
     });
     expect(repeat).toEqual({ status: "pending_email" });
     expect(h.store.rows.size).toBe(1);
@@ -210,10 +230,12 @@ describe("signup request", () => {
     h.store.rows.forEach((row) => {
       h.store.rows.set(row.id, { ...row, status: "ready", orgId: "org-existing" });
     });
+    // A real tenant is ready long after the signup mail, so the mail cooldown has elapsed.
+    h.clock.at = new Date("2026-12-08T12:30:00Z");
     const existing = await h.service.request({
       email: "new@example.test",
       slug: "another-site",
-      ip: "203.0.113.5",
+      address: "203.0.113.5",
     });
     expect(existing).toEqual({ status: "pending_email" });
     expect(h.sent.at(-1)?.loginUrl).toBe("https://my-site.example.test/login");
@@ -222,13 +244,13 @@ describe("signup request", () => {
   it("rejects an invalid email and an invalid slug with their own codes", async () => {
     const h = harness();
     await expect(
-      h.service.request({ email: "not-an-email", slug: "my-site", ip: "1.1.1.1" }),
+      h.service.request({ email: "not-an-email", slug: "my-site", address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_INVALID_EMAIL" });
     await expect(
-      h.service.request({ email: "a@b.test", slug: "Has_Uppercase", ip: "1.1.1.1" }),
+      h.service.request({ email: "a@b.test", slug: "Has_Uppercase", address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_INVALID_SLUG" });
     await expect(
-      h.service.request({ email: "a@b.test", slug: "double--dash", ip: "1.1.1.1" }),
+      h.service.request({ email: "a@b.test", slug: "double--dash", address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_INVALID_SLUG" });
   });
 
@@ -236,76 +258,135 @@ describe("signup request", () => {
     const h = harness();
     for (const slug of ["admin", "api", "preview", "platform"]) {
       await expect(
-        h.service.request({ email: `a-${slug}@b.test`, slug, ip: "1.1.1.1" }),
+        h.service.request({ email: `a-${slug}@b.test`, slug, address: "1.1.1.1" }),
       ).rejects.toMatchObject({ code: "SIGNUP_SLUG_RESERVED" });
     }
   });
 
   it("refuses a slug another signup holds, and a live tenant's hostname", async () => {
     const taken = harness();
-    await taken.service.request({ email: "a@b.test", slug: "claimed", ip: "1.1.1.1" });
+    await taken.service.request({ email: "a@b.test", slug: "claimed", address: "1.1.1.1" });
     await expect(
-      taken.service.request({ email: "c@d.test", slug: "claimed", ip: "1.1.1.1" }),
+      taken.service.request({ email: "c@d.test", slug: "claimed", address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_SLUG_TAKEN" });
 
     const tenant = harness({ tenantSlugs: ["yogastore"] });
     await expect(
-      tenant.service.request({ email: "a@b.test", slug: "yogastore", ip: "1.1.1.1" }),
+      tenant.service.request({ email: "a@b.test", slug: "yogastore", address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_SLUG_TAKEN" });
   });
 
-  it("rate limits per IP and per email before validating the input", async () => {
+  /**
+   * The P0 this replaced: behind the edge every caller had no address and shared one bucket, so ten requests from
+   * one stranger closed signup for the platform. These three cases are that defect's regression test.
+   */
+  it("limits per address, so a fresh address is never throttled by another address's window", async () => {
     const h = harness();
-    // Ten accepted requests from one address exhaust the IP bucket (limits are per address, not global).
-    for (let index = 0; index < SIGNUP_LIMITS.requestPerIp.limit; index += 1) {
+    for (let index = 0; index < 10; index += 1) {
       await h.service.request({
         email: `user${index}@b.test`,
         slug: `site-${index}`,
-        ip: "9.9.9.9",
+        address: `198.51.100.${index}`,
       });
     }
+    // Ten different addresses have each used one attempt; an eleventh address is untouched by their windows.
     await expect(
-      h.service.request({ email: "one-more@b.test", slug: "one-more", ip: "9.9.9.9" }),
-    ).rejects.toMatchObject({ code: "SIGNUP_RATE_LIMITED" });
-    // The limit is a bucket, not a ban: a different address is unaffected.
-    await expect(
-      h.service.request({ email: "elsewhere@b.test", slug: "elsewhere", ip: "8.8.8.8" }),
+      h.service.request({ email: "eleventh@b.test", slug: "eleventh", address: "198.51.100.200" }),
     ).resolves.toEqual({ status: "pending_email" });
 
-    // Per-email: a third request inside the window (four attempts total) is refused even from a fresh IP — this is
-    // what stops the endpoint being used to mailbomb one inbox.
-    const mail = harness();
-    for (let attempt = 0; attempt < SIGNUP_LIMITS.requestPerEmail.limit; attempt += 1) {
-      await mail.service.request({
-        email: "target@b.test",
-        slug: "target",
-        ip: `10.0.0.${attempt}`,
+    // And one of those addresses cannot spend another address's budget: its own eleventh attempt is refused.
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      await h.service.request({
+        email: `again-${attempt}@b.test`,
+        slug: `again-${attempt}`,
+        address: "198.51.100.0",
       });
     }
     await expect(
-      mail.service.request({ email: "target@b.test", slug: "target", ip: "10.0.0.99" }),
+      h.service.request({ email: "overflow@b.test", slug: "overflow", address: "198.51.100.0" }),
     ).rejects.toMatchObject({ code: "SIGNUP_RATE_LIMITED" });
   });
 
-  it("releases a slug whose verification window closed", async () => {
+  it("bounds callers with no address through a separate shared bucket", async () => {
     const h = harness();
-    await h.service.request({ email: "slow@b.test", slug: "slow", ip: "1.1.1.1" });
-    // Wind the row's window into the past, as a day of silence would.
-    for (const [id, row] of h.store.rows) {
-      h.store.rows.set(id, { ...row, verificationExpiresAt: new Date("2026-12-01T00:00:00Z") });
+    // Ten unaddressed requests fit the shared minute; the eleventh is refused — a bound, not an open door.
+    for (let index = 0; index < 10; index += 1) {
+      await expect(
+        h.service.request({ email: `anon${index}@b.test`, slug: `anon-${index}`, address: null }),
+      ).resolves.toEqual({ status: "pending_email" });
     }
-    await h.service.request({ email: "new@b.test", slug: "slow", ip: "2.2.2.2" });
-    expect([...h.store.rows.values()].filter((row) => row.slug === "slow")).toHaveLength(2);
+    await expect(
+      h.service.request({ email: "anon-one-more@b.test", slug: "anon-one-more", address: null }),
+    ).rejects.toMatchObject({ code: "SIGNUP_RATE_LIMITED" });
+
+    // The shared bucket is not the address buckets: an addressed caller is unaffected by it.
+    await expect(
+      h.service.request({ email: "addressed@b.test", slug: "addressed", address: "203.0.113.77" }),
+    ).resolves.toEqual({ status: "pending_email" });
+    // The shared bucket is its own key, not the literal "unknown" address: an address called "unknown" gets its own.
+    expect(h.limiter.keys().some((key) => key.startsWith("signup:request:shared"))).toBe(true);
+    expect(h.limiter.keys().some((key) => key.includes("h:unknown"))).toBe(false);
+  });
+
+  it("rate limits per email before any decision that could reveal the address exists", async () => {
+    const h = harness();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await h.service.request({
+        email: "target@b.test",
+        slug: "target",
+        address: `10.0.0.${attempt}`,
+      });
+    }
+    await expect(
+      h.service.request({ email: "target@b.test", slug: "target", address: "10.0.0.99" }),
+    ).rejects.toMatchObject({ code: "SIGNUP_RATE_LIMITED" });
+  });
+
+  it("does not re-send inside the cooldown, on the verification path or the already-registered one", async () => {
+    const h = harness();
+    await h.service.request({ email: "owner@b.test", slug: "one", address: "1.1.1.1" });
+    await h.service.request({ email: "owner@b.test", slug: "one", address: "1.1.1.1" });
+    expect(h.sent).toHaveLength(1);
+
+    // Same for an address that already owns a site: the "you already have a site" mail is throttled too, or the
+    // branch becomes an unbounded way to post to one inbox. (Wind past the cooldown *and* the email window: a real
+    // tenant is ready hours later, and this is still the same request as far as the mail is concerned.)
+    h.clock.at = new Date("2026-12-08T12:30:00Z");
+    h.store.rows.forEach((row) => {
+      h.store.rows.set(row.id, { ...row, status: "ready", orgId: "org-1" });
+    });
+    await h.service.request({ email: "owner@b.test", slug: "one", address: "1.1.1.1" });
+    expect(h.sent).toHaveLength(2);
+    await h.service.request({ email: "owner@b.test", slug: "one", address: "1.1.1.1" });
+    expect(h.sent).toHaveLength(2);
+  });
+
+  it("releases a slug whose verification window closed, and forgets its hash", async () => {
+    const h = harness();
+    await h.service.request({ email: "slow@b.test", slug: "slow", address: "1.1.1.1" });
+    const [row] = [...h.store.rows.values()];
+    // Wind the row's window into the past, as a day and a half of silence would.
+    h.store.rows.set(row.id, {
+      ...row,
+      verificationExpiresAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    h.clock.at = new Date("2026-12-08T12:00:00Z");
+    await h.service.request({ email: "new@b.test", slug: "slow", address: "2.2.2.2" });
+
+    const old = h.store.rows.get(row.id);
+    expect(old?.status).toBe("failed");
+    expect(old?.verificationTokenHash).toBeNull();
+    expect([...h.store.rows.values()].filter((entry) => entry.slug === "slow")).toHaveLength(2);
   });
 });
 
 describe("signup verification", () => {
   it("verifies once, creates the tenant with the pipeline, and invites the owner", async () => {
     const h = harness();
-    await h.service.request({ email: "Owner@B.test", slug: "acme", ip: "1.1.1.1" });
+    await h.service.request({ email: "Owner@B.test", slug: "acme", address: "1.1.1.1" });
     const token = mailedToken(h.sent);
 
-    const verified = await h.service.verify({ token, ip: "1.1.1.1" });
+    const verified = await h.service.verify({ token, address: "1.1.1.1" });
     expect(verified).toMatchObject({
       status: "provisioning",
       slug: "acme",
@@ -323,16 +404,46 @@ describe("signup verification", () => {
 
   it("spends the link: a replayed token cannot create a second tenant", async () => {
     const h = harness();
-    await h.service.request({ email: "a@b.test", slug: "acme", ip: "1.1.1.1" });
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
     const token = mailedToken(h.sent);
-    await h.service.verify({ token, ip: "1.1.1.1" });
+    await h.service.verify({ token, address: "1.1.1.1" });
 
-    await expect(h.service.verify({ token, ip: "1.1.1.1" })).rejects.toMatchObject({
+    await expect(h.service.verify({ token, address: "1.1.1.1" })).rejects.toMatchObject({
       code: "SIGNUP_INVALID_TOKEN",
     });
-    // Exactly one tenant, however many times the link was followed.
     expect(h.provisioning.start).toHaveBeenCalledTimes(1);
     expect([...h.store.rows.values()]).toHaveLength(1);
+  });
+
+  /** P1-1: the 24 h the email promises is the CAS's predicate, not a sentence in a template. */
+  it("refuses a link past its 24 h window, and creates no org", async () => {
+    const h = harness();
+    await h.service.request({ email: "slow@b.test", slug: "acme", address: "1.1.1.1" });
+    const token = mailedToken(h.sent);
+    h.clock.at = new Date("2026-12-09T12:00:01Z"); // 24 h + 1 s later
+
+    await expect(h.service.verify({ token, address: "1.1.1.1" })).rejects.toMatchObject({
+      code: "SIGNUP_INVALID_TOKEN",
+    });
+    expect(h.provisioning.start).not.toHaveBeenCalled();
+    expect(h.provisioning.invite).not.toHaveBeenCalled();
+  });
+
+  /** P1-1: a stale link followed after a new request is a coded refusal, not a 500 with an orphan org. */
+  it("refuses a superseded link with a code and still creates no org", async () => {
+    const h = harness();
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const staleToken = mailedToken(h.sent);
+    // The window closes, the sweep releases the claim, and the person starts again with the same address.
+    h.clock.at = new Date("2026-12-09T12:00:01Z");
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+
+    await expect(h.service.verify({ token: staleToken, address: "1.1.1.1" })).rejects.toMatchObject(
+      {
+        code: "SIGNUP_INVALID_TOKEN",
+      },
+    );
+    expect(h.provisioning.start).not.toHaveBeenCalled();
   });
 
   it("refuses tenant creation for a row whose mailbox is not proven", async () => {
@@ -345,43 +456,21 @@ describe("signup verification", () => {
       return row ? { ...row, verifiedAt: null } : null;
     };
     const h = harness({ store });
-    await h.service.request({ email: "a@b.test", slug: "acme", ip: "1.1.1.1" });
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
     await expect(
-      h.service.verify({ token: mailedToken(h.sent), ip: "1.1.1.1" }),
+      h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_UNVERIFIED" });
     expect(h.provisioning.start).not.toHaveBeenCalled();
-  });
-
-  it("answers 'already registered' only after the mailbox is proven", async () => {
-    const h = harness();
-    await h.service.request({ email: "a@b.test", slug: "first", ip: "1.1.1.1" });
-    // The first signup completes.
-    const firstToken = mailedToken(h.sent);
-    await h.service.verify({ token: firstToken, ip: "1.1.1.1" });
-    // A second claim cannot be created for the same email while the first row reserves it — so manufacture the
-    // state the check exists for: the first row holds a tenant, the second proves the same address.
-    const [first] = [...h.store.rows.values()];
-    h.store.rows.set("signup-2", {
-      ...(first as SignupRow),
-      id: "signup-2",
-      slug: "second",
-      status: "verified",
-      verificationTokenHash: "h:second-token",
-      verificationConsumedAt: null,
-    });
-    await expect(h.service.verify({ token: "second-token", ip: "1.1.1.1" })).rejects.toMatchObject({
-      code: "SIGNUP_ALREADY_REGISTERED",
-    });
   });
 });
 
 describe("signup status and retry", () => {
   it("reports the provisioning steps, and reconciles 'ready' from the queue's record", async () => {
     const h = harness();
-    await h.service.request({ email: "a@b.test", slug: "acme", ip: "1.1.1.1" });
-    const verified = await h.service.verify({ token: mailedToken(h.sent), ip: "1.1.1.1" });
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
 
-    const running = await h.service.status({ statusToken: verified.statusToken, ip: "1.1.1.1" });
+    const running = await h.service.status({ statusToken: verified.statusToken });
     expect(running).toMatchObject({ status: "provisioning", failure: null });
     expect(running.steps.map((step) => step.name)).toEqual([
       "directory",
@@ -392,68 +481,138 @@ describe("signup status and retry", () => {
     ]);
     expect(running.steps[0]).toEqual({ name: "directory", status: "done" });
 
-    // The queue finishes. The poll is what turns that into a customer-visible fact.
     h.provisioning.get = vi.fn(async () => ({ state: "ready" as const, steps: {} }));
-    const ready = await h.service.status({ statusToken: verified.statusToken, ip: "1.1.1.1" });
+    const ready = await h.service.status({ statusToken: verified.statusToken });
     expect(ready.status).toBe("ready");
     expect(ready.loginUrl).toBe("https://acme.example.test/login");
     expect([...h.store.rows.values()].find((row) => row.id === "signup-1")?.status).toBe("ready");
   });
 
+  /** P0b: polling is bounded per token, so one screen (or one noisy client) cannot exhaust a shared bucket. */
+  it("rate limits status per token, never per address", async () => {
+    const h = harness();
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+    for (let index = 0; index < 120; index += 1) {
+      await h.service.status({ statusToken: verified.statusToken });
+    }
+    await expect(h.service.status({ statusToken: verified.statusToken })).rejects.toMatchObject({
+      code: "SIGNUP_RATE_LIMITED",
+    });
+    // Another signup's token has its own window.
+    const other = harness();
+    await other.service.request({ email: "b@b.test", slug: "beta", address: "1.1.1.1" });
+    const otherVerified = await other.service.verify({
+      token: mailedToken(other.sent),
+      address: "1.1.1.1",
+    });
+    await expect(
+      other.service.status({ statusToken: otherVerified.statusToken }),
+    ).resolves.toMatchObject({ status: "provisioning" });
+    // And the bucket is keyed by the token, not by an address: no `signup:status` key carries an address hash.
+    expect(h.limiter.keys().every((key) => !key.startsWith("signup:status:address"))).toBe(true);
+  });
+
   it("reports a failure as a code, never as provider text", async () => {
     const h = harness({
       provisioning: {
-        get: vi.fn(async () => ({
-          state: "failed" as const,
-          steps: { identity: { status: "failed" as const } },
-        })),
         start: vi.fn(async () => {
           throw new Error("ZITADEL_ADMIN_PAT is required for tenant provisioning");
         }),
       },
     });
-    await h.service.request({ email: "a@b.test", slug: "acme", ip: "1.1.1.1" });
-    // The start failure is turned into a 503 for the caller...
-    await expect(
-      h.service.verify({ token: mailedToken(h.sent), ip: "1.1.1.1" }),
-    ).rejects.toMatchObject({ code: "SIGNUP_PROVISIONING_UNAVAILABLE" });
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verify = h.service
+      .verify({ token: mailedToken(h.sent), address: "1.1.1.1" })
+      .catch((cause: unknown) => cause);
+    const failure = await verify;
+    // The 503 carries the status token, so the caller can poll and retry instead of starting a second claim.
+    expect(failure).toMatchObject({ code: "SIGNUP_PROVISIONING_UNAVAILABLE" });
+    expect((failure as SignupError).details?.statusToken).toEqual(expect.any(String));
 
-    // ...and the row is left retryable with the provider text recorded for operators only.
     const [row] = [...h.store.rows.values()];
     expect(row?.status).toBe("failed");
     expect(row?.failureCode).toBe("provisioning_failed");
     expect(row?.lastError).toContain("ZITADEL_ADMIN_PAT");
+
+    // The status endpoint reports the code, not the provider's sentence.
+    const status = await h.service.status({
+      statusToken: (failure as SignupError).details?.statusToken as string,
+    });
+    expect(status).toMatchObject({ status: "failed", failure: "provisioning_failed" });
+    expect(JSON.stringify(status)).not.toContain("ZITADEL");
   });
 
-  it("retries a failed setup idempotently and refuses a retry before verification", async () => {
+  /** P1-2: retry resumes a *failed provisioning record* and re-invites; the old version silently did neither. */
+  it("resumes a failed provisioning record and re-invites a lost owner", async () => {
     const h = harness();
-    await h.service.request({ email: "a@b.test", slug: "acme", ip: "1.1.1.1" });
-    const verified = await h.service.verify({ token: mailedToken(h.sent), ip: "1.1.1.1" });
-    // Simulate the tenant disappearing from the row after a crash between `start` and the row write.
+    await h.service.request({ email: "owner@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
     const [row] = [...h.store.rows.values()];
-    h.store.rows.set(row.id as string, { ...(row as SignupRow), orgId: null, status: "failed" });
+    h.store.rows.set(row.id, {
+      ...row,
+      status: "failed",
+      failureCode: "provisioning_failed",
+    });
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ state: "failed", steps: { identity: { status: "failed" } } })
+      .mockResolvedValue({ state: "in_progress", steps: { invite: { status: "done" } } });
+    h.provisioning.get = get;
 
-    const resumed = await h.service.retry({ statusToken: verified.statusToken, ip: "1.1.1.1" });
+    const resumed = await h.service.retry({
+      statusToken: verified.statusToken,
+      address: "1.1.1.1",
+    });
     expect(resumed.status).toBe("provisioning");
-    // Same signup → same idempotency key → the pipeline joins the existing record instead of creating a tenant.
-    expect(h.provisioning.start).toHaveBeenCalledTimes(2);
-    const calls = (h.provisioning.start as unknown as { mock: { calls: unknown[][] } }).mock.calls;
-    expect(calls[0]?.[0]).toEqual(calls[1]?.[0]);
+    // The pipeline was actually asked to run again…
+    expect(h.provisioning.resume).toHaveBeenCalledTimes(1);
+    expect(h.provisioning.resume).toHaveBeenCalledWith("org-signup-1");
+    // …and the owner invite, whose step never completed, was retried.
+    expect(h.provisioning.invite).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not resume a run that is still going, and refuses a retry before verification", async () => {
+    const h = harness();
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+    (h.provisioning.resume as unknown as { mock: { calls: unknown[] } }).mock.calls.length = 0;
+
+    // `in_progress` and an invite already done: nothing to resume, nothing to re-invite.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "in_progress" as const,
+      steps: { invite: { status: "done" as const } },
+    }));
+    await h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" });
+    expect(h.provisioning.resume).not.toHaveBeenCalled();
 
     // A token that never verified cannot resume creating a tenant.
     const fresh = harness();
-    await fresh.service.request({ email: "b@b.test", slug: "beta", ip: "1.1.1.1" });
+    await fresh.service.request({ email: "b@b.test", slug: "beta", address: "1.1.1.1" });
     const [pending] = [...fresh.store.rows.values()];
     fresh.store.rows.set(pending.id, { ...pending, statusTokenHash: "h:pending-status" });
     await expect(
-      fresh.service.retry({ statusToken: "pending-status", ip: "1.1.1.1" }),
+      fresh.service.retry({ statusToken: "pending-status", address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_UNVERIFIED" });
+  });
+
+  it("retries a tenant creation that never started, with the same idempotency key", async () => {
+    const h = harness();
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+    const [row] = [...h.store.rows.values()];
+    h.store.rows.set(row.id, { ...row, orgId: null, status: "failed" });
+
+    await h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" });
+    const calls = (h.provisioning.start as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.[0]).toEqual(calls[1]?.[0]);
   });
 
   it("answers an unknown status token with a 404-coded refusal", async () => {
     const h = harness();
     const failure = await h.service
-      .status({ statusToken: "nope-nope-nope", ip: "1.1.1.1" })
+      .status({ statusToken: "nope-nope-nope" })
       .catch((cause: unknown) => cause);
     expect(failure).toBeInstanceOf(SignupError);
     expect(failure).toMatchObject({ code: "SIGNUP_INVALID_TOKEN", httpStatus: 404 });

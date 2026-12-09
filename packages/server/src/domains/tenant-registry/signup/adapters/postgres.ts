@@ -7,8 +7,9 @@ import type {
   SignupRateLimiter,
   SignupRow,
   SignupStore,
+  SignupSweepResult,
 } from "../ports";
-import { SIGNUP_STATUSES, type SignupStatus, signupRateLimits, tenantSignups } from "../schema";
+import { type SignupStatus, signupRateLimits, tenantSignups } from "../schema";
 
 type Row = typeof tenantSignups.$inferSelect;
 
@@ -20,6 +21,7 @@ function mapRow(row: Row): SignupRow {
     status: row.status as SignupStatus,
     verificationTokenHash: row.verificationTokenHash,
     verificationExpiresAt: row.verificationExpiresAt,
+    verificationSentAt: row.verificationSentAt,
     verifiedAt: row.verifiedAt,
     verificationConsumedAt: row.verificationConsumedAt,
     statusTokenHash: row.statusTokenHash,
@@ -43,7 +45,27 @@ const RESERVING = or(
   isNotNull(tenantSignups.orgId),
 );
 
-export function createSignupPostgresStore(db: Database): SignupStore {
+/** Retention windows, as SQL intervals — the numbers live in the service's limits so there is one source. */
+function daysAgo(at: Date, days: number): Date {
+  return new Date(at.getTime() - days * 24 * 60 * 60_000);
+}
+
+export type SignupRetention = {
+  /** Abandoned (never verified, no tenant) rows older than this are deleted. */
+  abandonedRetentionDays: number;
+  /** A terminal row's polling token stops working after this. */
+  statusTokenTtlDays: number;
+};
+
+export const DEFAULT_SIGNUP_RETENTION: SignupRetention = {
+  abandonedRetentionDays: 30,
+  statusTokenTtlDays: 7,
+};
+
+export function createSignupPostgresStore(
+  db: Database,
+  retention: SignupRetention = DEFAULT_SIGNUP_RETENTION,
+): SignupStore {
   return {
     async create(input: CreateSignupInput) {
       const [row] = await db
@@ -137,11 +159,17 @@ export function createSignupPostgresStore(db: Database): SignupStore {
     },
 
     /**
-     * The single-use CAS.
+     * The single-use, unexpired CAS.
      *
-     * `verification_consumed_at is null` is the whole guarantee: two concurrent clicks on one link, or a mail
-     * scanner following it and the person following it again, cannot both pass. `verified_at` is set in the same
-     * statement so "the address is proven" and "the token is gone" are one fact, never two that disagree.
+     * `verification_consumed_at is null` is the single-use guarantee: two concurrent clicks on one link, or a mail
+     * scanner following it and the person following it again, cannot both pass. `verification_expires_at > now()`
+     * is the lifetime the email promises — without it a three-day-old link provisions a tenant while the message
+     * says 24 hours.
+     *
+     * The status update is not cosmetic: `status = 'verified'` for a row with no org re-establishes the
+     * email/slug reservation in the same statement, so the unique indexes catch "another live claim took it"
+     * *here*, before any ZITADEL org exists, instead of on a later update that would leave an orphan org.
+     * `verified_at` is set in the same statement so "the address is proven" and "the token is gone" are one fact.
      */
     async consumeVerification({ tokenHash, statusTokenHash, now }) {
       const [row] = await db
@@ -151,7 +179,7 @@ export function createSignupPostgresStore(db: Database): SignupStore {
           // Raw SQL over a column needs the timestamp as an ISO string: drizzle binds a `Date` in an sql fragment
           // without its type, and postgres-js then refuses it in the text encoder.
           verifiedAt: sql`coalesce(${tenantSignups.verifiedAt}, ${now.toISOString()}::timestamptz)`,
-          status: sql`case when ${tenantSignups.status} = 'pending_email' then 'verified' else ${tenantSignups.status} end`,
+          status: sql`case when ${tenantSignups.orgId} is null then 'verified' else ${tenantSignups.status} end`,
           statusTokenHash,
           updatedAt: now,
         })
@@ -159,6 +187,7 @@ export function createSignupPostgresStore(db: Database): SignupStore {
           and(
             eq(tenantSignups.verificationTokenHash, tokenHash),
             sql`${tenantSignups.verificationConsumedAt} is null`,
+            sql`${tenantSignups.verificationExpiresAt} > ${now.toISOString()}::timestamptz`,
           ),
         )
         .returning();
@@ -166,17 +195,24 @@ export function createSignupPostgresStore(db: Database): SignupStore {
     },
 
     /**
-     * Release the reservations of signups nobody verified.
+     * Housekeeping, in one pass and three statements.
      *
-     * Only `pending_email` rows: a verified or provisioning one already holds a tenant (or the right to create
-     * one), and expiring it would revoke a claim the customer still intends to complete.
+     * 1. **Expire** unverified claims whose window closed. The token hash is nulled, not left in place: an expired
+     *    link must not remain matchable, and the row must stop reserving its email and slug.
+     * 2. **Purge** abandoned rows — never verified, no tenant — past the retention window. That is the unverified
+     *    PII this table would otherwise keep forever.
+     * 3. **Retire** polling tokens of terminal rows: a finished signup does not need a readable bearer for a week.
+     *
+     * A row that owns a tenant is never touched by 1 or 2: it is a customer record, and its lifecycle is the
+     * tenant's (offboard/delete/purge), not this sweep's.
      */
-    async expireStale(now) {
-      const rows = await db
+    async sweep(now): Promise<SignupSweepResult> {
+      const expired = await db
         .update(tenantSignups)
         .set({
           status: "failed",
           failureCode: "verification_expired",
+          verificationTokenHash: null,
           lastError: "the verification window closed before the address was verified",
           updatedAt: now,
         })
@@ -187,7 +223,36 @@ export function createSignupPostgresStore(db: Database): SignupStore {
           ),
         )
         .returning({ id: tenantSignups.id });
-      return rows.length;
+
+      const purged = await db
+        .delete(tenantSignups)
+        .where(
+          and(
+            sql`${tenantSignups.orgId} is null`,
+            sql`${tenantSignups.verifiedAt} is null`,
+            inArray(tenantSignups.status, ["failed"]),
+            lt(tenantSignups.updatedAt, daysAgo(now, retention.abandonedRetentionDays)),
+          ),
+        )
+        .returning({ id: tenantSignups.id });
+
+      const cleared = await db
+        .update(tenantSignups)
+        .set({ statusTokenHash: null, updatedAt: now })
+        .where(
+          and(
+            isNotNull(tenantSignups.statusTokenHash),
+            inArray(tenantSignups.status, ["ready"]),
+            lt(tenantSignups.updatedAt, daysAgo(now, retention.statusTokenTtlDays)),
+          ),
+        )
+        .returning({ id: tenantSignups.id });
+
+      return {
+        expired: expired.length,
+        purged: purged.length,
+        statusTokensCleared: cleared.length,
+      };
     },
   };
 }
@@ -196,9 +261,9 @@ export function createSignupPostgresStore(db: Database): SignupStore {
  * The fixed-window limiter.
  *
  * The window index is part of the **key**, so a new window is a new row and the increment is an unconditional
- * `count = count + 1` — an atomic upsert with no read-modify-write, no clock arithmetic in SQL that a
- * timezone or a test fake could get wrong, and no "the TTL was lost so the key is permanent" failure mode the
- * Redis counter had to patch around.
+ * `count = count + 1` — an atomic upsert with no read-modify-write, no clock arithmetic in SQL that a timezone or
+ * a test fake could get wrong, and no "the TTL was lost so the key is permanent" failure mode the Redis counter
+ * had to patch around.
  *
  * Expired rows are swept when a subject starts a fresh window, which is once per subject per window: cheap, and
  * self-limiting even when a caller is not.
@@ -237,6 +302,3 @@ export function createSignupRateLimiter(db: Database): SignupRateLimiter {
     },
   };
 }
-
-/** The statuses the API accepts, re-exported so a store test can assert the closed set rather than type it. */
-export { SIGNUP_STATUSES };

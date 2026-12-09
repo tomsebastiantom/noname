@@ -5,9 +5,10 @@ import { DomainError } from "../../../kernel/errors/domain-error";
  *
  * Two rules shaped this list:
  *
- * 1. **Email existence is not a code.** An address that already owns a site gets the same 202 as a new one, and
- *    the "already registered" answer exists only *after* the mailbox is proven (`verify`), where the caller has
- *    demonstrated they own it. That is the documented flow, and it is what makes the public endpoint safe.
+ * 1. **Email existence is not a code.** An address that already owns a site gets the same 202 as a new one, and the
+ *    caller learns the difference only from the mailbox — the documented flow. (There used to be an
+ *    `SIGNUP_ALREADY_REGISTERED` refusal at `verify`; it was unreachable behind the partial unique index on email
+ *    and was removed rather than kept as a promise the schema already keeps.)
  * 2. **A code per actionable fact.** A taken slug is public information (it is a hostname), so refusing it with
  *    its own code is what lets the UI suggest another one instead of showing "something went wrong".
  */
@@ -19,7 +20,6 @@ export type SignupErrorCode =
   | "SIGNUP_RATE_LIMITED"
   | "SIGNUP_INVALID_TOKEN"
   | "SIGNUP_UNVERIFIED"
-  | "SIGNUP_ALREADY_REGISTERED"
   | "SIGNUP_NOT_RETRYABLE"
   | "SIGNUP_PROVISIONING_UNAVAILABLE";
 
@@ -66,7 +66,10 @@ export function slugTaken(slug: string): SignupError {
   );
 }
 
-/** `retryAfterSeconds` is also sent as the `Retry-After` header by the route. */
+/**
+ * `retryAfterSeconds` is the value the HTTP boundary also writes as the `Retry-After` header
+ * (`http/api.ts`), so a well-behaved client and a well-behaved browser back off the same amount.
+ */
 export function rateLimited(retryAfterSeconds: number): SignupError {
   return new SignupError("SIGNUP_RATE_LIMITED", "Too many attempts. Try again shortly.", 429, {
     retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)),
@@ -89,16 +92,6 @@ export function invalidToken(status: 400 | 404 = 400): SignupError {
   );
 }
 
-/** Proven mailbox, existing tenant — only ever answered after the token was accepted. */
-export function alreadyRegistered(loginUrl: string): SignupError {
-  return new SignupError(
-    "SIGNUP_ALREADY_REGISTERED",
-    "This email already has a site. Sign in to manage it.",
-    409,
-    { loginUrl },
-  );
-}
-
 /** Reachable only by a caller holding a status token for a row that has no tenant yet. */
 export function notVerified(): SignupError {
   return new SignupError("SIGNUP_UNVERIFIED", "Verify your email address before continuing.", 409);
@@ -110,11 +103,18 @@ export function notRetryable(status: string): SignupError {
   });
 }
 
-/** The IdP/queue could not start the tenant; the row stays retryable rather than looking lost. */
-export function provisioningUnavailable(): SignupError {
+/**
+ * The IdP/queue could not start the tenant; the row stays retryable rather than looking lost.
+ *
+ * The status token travels in the details on purpose. The mailbox is already proven and the row is already
+ * `failed` with a token stamped, so losing the caller here would make "request a new link" the only way back —
+ * and that link would be for a *second* claim. With the token, the client can poll and use the retry button.
+ */
+export function provisioningUnavailable(statusToken: string): SignupError {
   return new SignupError(
     "SIGNUP_PROVISIONING_UNAVAILABLE",
     "We could not create your site right now. Try again in a moment.",
     503,
+    { statusToken, retryable: true },
   );
 }

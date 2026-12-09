@@ -8,6 +8,7 @@ export type SignupRow = {
   status: SignupStatus;
   verificationTokenHash: string | null;
   verificationExpiresAt: Date | null;
+  verificationSentAt: Date | null;
   verifiedAt: Date | null;
   verificationConsumedAt: Date | null;
   statusTokenHash: string | null;
@@ -41,6 +42,16 @@ export type SignupPatch = {
   lastError?: string | null;
 };
 
+/** What one housekeeping pass did; every number is logged, so an operator can see retention working. */
+export type SignupSweepResult = {
+  /** Unverified claims whose window closed (their token hash and reservation are released). */
+  expired: number;
+  /** Abandoned rows past the retention window, deleted (the PII goes with them). */
+  purged: number;
+  /** Status tokens dropped from terminal rows past their usefulness. */
+  statusTokensCleared: number;
+};
+
 export interface SignupStore {
   /** Throws the storage error when a live email or slug already holds the reservation. */
   create(input: CreateSignupInput): Promise<SignupRow>;
@@ -54,18 +65,31 @@ export interface SignupStore {
   /**
    * Spend the verification token and prove the address, atomically.
    *
-   * This is the single-use guarantee: one `UPDATE … WHERE token_hash = $1 AND verification_consumed_at IS NULL`,
-   * so two concurrent clicks on the same link cannot both succeed, and a replay answers `null` rather than
-   * creating a second tenant. It also stamps the status token in the same statement, because a row that is
-   * verified must never exist without a way to poll it.
+   * Three conditions in the one `WHERE`, because all three are the same fact — "this link is a valid, unspent,
+   * unexpired claim":
+   *
+   *  - `token_hash = $1`: the link is this row's;
+   *  - `verification_consumed_at is null`: single use, so two clicks cannot both pass;
+   *  - `verification_expires_at > now()`: the 24 h the email promises is enforced here, not only in the mail copy.
+   *
+   * It also re-establishes the reservation (`status = 'verified'` when the row has no org yet), which means a
+   * unique violation here *is* the "another live claim took this email or slug" case — caught by the caller before
+   * any org is created, instead of failing later on an update with an orphan org already built.
    */
   consumeVerification(input: {
     tokenHash: string;
     statusTokenHash: string;
     now: Date;
   }): Promise<SignupRow | null>;
-  /** Release the reservations of signups whose verification window closed. Returns rows released. */
-  expireStale(now: Date): Promise<number>;
+  /**
+   * Housekeeping, called from the request path (bounded, cheap):
+   *  - expire unverified claims past their window and **null their token hash** (an expired link must not stay
+   *    matchable), releasing the email/slug reservation;
+   *  - delete abandoned rows (never verified, no tenant) past the retention window, so unverified PII does not
+   *    live forever;
+   *  - drop the anonymous status token of terminal rows after the window in which a client could still want it.
+   */
+  sweep(now: Date): Promise<SignupSweepResult>;
 }
 
 /** Fixed-window counter. `hit` is atomic; a limiter that can be raced is not a limit. */
@@ -77,6 +101,38 @@ export interface SignupRateLimiter {
     now: Date;
   }): Promise<{ allowed: boolean; retryAfterSeconds: number }>;
 }
+
+/** One bucket: how many calls, over how long. Named so a call site cannot pass a bare number. */
+export type SignupBucket = { limit: number; windowMs: number };
+
+/**
+ * Every limit the flow applies, in one place.
+ *
+ * The shape is the forms precedent (`domains/forms/submissions.service.ts`): a bucket **per address** when the
+ * edge stamped one, and a **shared** bucket when it did not. The shared bucket is per *minute* rather than per ten
+ * minutes — ten times looser over time — because an unaddressed caller is indistinguishable from every other
+ * unaddressed caller, so a tight shared bucket would let one stranger close signup for everyone (the defect this
+ * replaced). It is still a bound, not an open door.
+ *
+ * Status polling is deliberately **not** address-keyed: it is keyed by the status token. A progress screen is not
+ * an attack surface, and a shared bucket there would throttle every customer's poll at once.
+ */
+export type SignupLimits = {
+  requestPerAddress: SignupBucket;
+  requestShared: SignupBucket;
+  requestPerEmail: SignupBucket;
+  verifyPerAddress: SignupBucket;
+  verifyShared: SignupBucket;
+  statusPerToken: SignupBucket;
+  /** How long a verification link is good for. Enforced by the CAS, promised by the email. */
+  verificationTtlMs: number;
+  /** A re-send after this long rotates the token; a faster repeat sends nothing (it is the same request). */
+  resendCooldownMs: number;
+  /** Abandoned (never verified, no tenant) rows older than this are deleted. */
+  abandonedRetentionMs: number;
+  /** A terminal row's polling token stops working after this; the signup itself stays. */
+  statusTokenTtlMs: number;
+};
 
 /**
  * The two emails this flow sends.
@@ -109,6 +165,14 @@ export type SignupProvisioningPort = {
     idempotencyKey: string;
     requestedBy: string;
   }): Promise<{ orgId: string; created: boolean }>;
+  /**
+   * Re-run (or re-enqueue) an existing record whose run failed.
+   *
+   * `start` deliberately does nothing for a record that is not `pending` — it is an idempotent *create*. A failed
+   * provisioning record therefore stays failed unless something resumes it, and the surprising version of that is
+   * a retry endpoint that reports "we tried again" while nothing runs. This is that something.
+   */
+  resume(orgId: string): Promise<void>;
   /** Makes the signup's address the tenant's first human admin (`ORG_OWNER`). Idempotent by email. */
   invite(orgId: string, email: string): Promise<void>;
   /** Provisioning progress, for the poll endpoint. Null when no record exists (yet). */

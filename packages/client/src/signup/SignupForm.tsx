@@ -60,6 +60,10 @@ export function errorLabelFor(
       return views.request.fields.slugTaken;
     case "SIGNUP_SLUG_RESERVED":
       return views.request.fields.slugReserved;
+    case "SIGNUP_RATE_LIMITED":
+      // Its own sentence, not the generic one: "wait a minute" is actionable, "we could not start your site" reads
+      // like an outage and invites an immediate retry that makes the window worse.
+      return views.request.fields.rateLimited;
     default:
       return views.request.fields.genericError;
   }
@@ -128,8 +132,19 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
           setPhase(verified.status === "ready" ? "ready" : "provisioning");
         } catch (cause) {
           if (cancelled) return;
-          const code = cause instanceof SignupApiError ? cause.code : "SIGNUP_REQUEST_FAILED";
-          setError(errorLabelFor(code as SignupErrorCode, views));
+          const apiError = cause instanceof SignupApiError ? cause : null;
+          // A 503 after the mailbox was proven carries the status token: the row is already `failed` and resumable,
+          // so the caller continues to the progress screen (with its retry button) instead of starting over.
+          const resumable = apiError?.statusToken ?? null;
+          if (resumable) {
+            rememberSignup({ email, statusToken: resumable });
+            setStatusToken(resumable);
+            setPhase("provisioning");
+            return;
+          }
+          setError(
+            errorLabelFor((apiError?.code ?? "SIGNUP_REQUEST_FAILED") as SignupErrorCode, views),
+          );
           setPhase("request");
           // A spent or expired link is a dead end: forget the status token so a reload starts over cleanly.
           forgotSignup();
@@ -167,11 +182,13 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
     if (phase !== "provisioning" || !statusToken) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = pollIntervalMs;
 
     const tick = async () => {
       try {
         const status = await fetchSignupStatus(statusToken);
         if (cancelled) return;
+        delay = pollIntervalMs;
         setProgress(status);
         setLoginUrl(status.loginUrl);
         if (status.status === "ready") {
@@ -179,12 +196,16 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
           return;
         }
         if (status.status === "failed") return; // terminal: the retry button takes over
-      } catch {
-        // A transient failure keeps polling: the provisioning run is server-side and unaffected by this tab.
+      } catch (cause) {
+        // A throttled poll must back off by what the server said, not keep hammering: the previous version swallowed
+        // the 429 and retried on the same cadence, which is how a shared bucket turned into a stuck screen. Any other
+        // failure keeps the normal cadence — the provisioning run is server-side and unaffected by this tab.
+        const wait = cause instanceof SignupApiError ? cause.retryAfterSeconds : null;
+        if (wait) delay = Math.max(pollIntervalMs, wait * 1000);
       }
-      if (!cancelled) timer = setTimeout(() => void tick(), pollIntervalMs);
+      if (!cancelled) timer = setTimeout(() => void tick(), delay);
     };
-    timer = setTimeout(() => void tick(), pollIntervalMs);
+    timer = setTimeout(() => void tick(), delay);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);

@@ -5,24 +5,45 @@ import {
   createSignupPostgresStore,
   createSignupRateLimiter,
 } from "../domains/tenant-registry/signup/adapters/postgres";
-import { hashSecret } from "../domains/tenant-registry/signup/service";
+import { hashSecret, SIGNUP_LIMITS } from "../domains/tenant-registry/signup/service";
 import type { Database } from "../drizzle";
+import { ServiceUnavailableError } from "../kernel/errors/domain-error";
 import { PLATFORM_HOST_SLUG } from "../platform/site-id";
+
+/** The deployment's public facts, which a domain must not read from the environment itself. */
+export type SignupDeployment = {
+  /** Where the signup page lives (the link in the verification email points at it). */
+  signupBaseUrl: string;
+  /** A tenant's own origin, for the "sign in once it's ready" link. `{slug}` is substituted. */
+  storeOriginTemplate: string;
+};
 
 /**
  * Where the signup page lives.
  *
- * The verification email must link to a **host that serves the signup layout**, and the client resolves its
- * layout from the host's slug — so the link goes to the platform host (`platform.<apex>`), which is the one
- * surface a customer without a tenant can reach. `SIGNUP_BASE_URL` overrides it, because an apex that does not
- * place the platform console one label deeper (a custom domain) cannot be derived by prefixing.
+ * The verification email must link to a **host that serves the signup layout**, and the client resolves its layout
+ * from the host's slug — so the link goes to the platform host (`platform.<apex>`), the one surface a customer
+ * without a tenant can reach. `SIGNUP_BASE_URL` overrides it, because an apex that does not place the platform
+ * console one label deeper (a custom domain) cannot be derived by prefixing.
+ *
+ * **Fails closed in production.** A derived `localhost` URL in a production process would mail every new customer a
+ * link to their own machine; the boot assertion in `mountSignupRoutes` turns that into a startup failure with the
+ * variable named, instead of a silent 202 that cannot work.
  */
-export function signupBaseUrl(): string {
-  const explicit = process.env.SIGNUP_BASE_URL?.trim();
+export function signupBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.SIGNUP_BASE_URL?.trim();
   if (explicit) return explicit.replace(/\/$/, "");
-  const appUrl = process.env.PUBLIC_APP_URL?.trim() || "http://localhost:5173";
+  const appUrl = env.PUBLIC_APP_URL?.trim();
+  if (!appUrl) {
+    if (env.NODE_ENV === "production") {
+      throw new ServiceUnavailableError(
+        "PUBLIC_APP_URL or SIGNUP_BASE_URL is required in production: the verification link has no host",
+      );
+    }
+    return "http://platform.localhost:5173";
+  }
   const url = new URL(appUrl);
-  if (url.hostname.split(".")[0] === PLATFORM_HOST_SLUG) return `${url.origin}`;
+  if (url.hostname.split(".")[0] === PLATFORM_HOST_SLUG) return url.origin;
   url.hostname = `${PLATFORM_HOST_SLUG}.${url.hostname}`;
   return url.origin;
 }
@@ -32,32 +53,35 @@ export function signupBaseUrl(): string {
  *
  * Three spellings, most specific first: a template with `{slug}` (the real deployment shape), an existing
  * `STORE_PUBLIC_BASE_URL` that already carries a placeholder, and the development default the login and
- * password-reset links already use (`<slug>.localhost:<port>`). Returning something wrong would send a new
- * customer to a host that is not theirs, so the template is the supported way to say it in production.
+ * password-reset links already use (`<slug>.localhost:<port>`). In production an unconfigured template is a boot
+ * failure rather than a URL that sends a new customer to a localhost host.
  */
-export function storeOrigin(slug: string): string {
-  const template =
-    process.env.STORE_ORIGIN_TEMPLATE?.trim() ||
-    (process.env.STORE_PUBLIC_BASE_URL?.includes("{slug}")
-      ? process.env.STORE_PUBLIC_BASE_URL.trim()
-      : undefined);
-  if (template) return template.replaceAll("{slug}", slug).replace(/\/$/, "");
-  const port = process.env.CLIENT_DEV_PORT ?? "5173";
-  return `http://${slug}.localhost:${port}`;
+export function storeOriginTemplate(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.STORE_ORIGIN_TEMPLATE?.trim();
+  if (explicit) return explicit.replace(/\/$/, "");
+  const base = env.STORE_PUBLIC_BASE_URL?.trim();
+  if (base?.includes("{slug}")) return base.replace(/\/$/, "");
+  if (env.NODE_ENV === "production") {
+    throw new ServiceUnavailableError(
+      "STORE_ORIGIN_TEMPLATE (containing {slug}) is required in production: the login link has no tenant host",
+    );
+  }
+  return `http://{slug}.localhost:${env.CLIENT_DEV_PORT ?? "5173"}`;
 }
 
 /**
  * Sends the signup mail through the **existing** comms transport.
  *
- * The platform org is the sender because a signup has no tenant yet, and `enqueueEmail` is the transactional
- * path (a verification link is not marketing: it needs no consent ledger and no unsubscribe header). Every
- * failure is reported as `delivered: false` and logged by the caller — a mail transport that is down must not
- * turn a recorded signup into a 500, and the response must not change either way.
+ * The platform org is the sender because a signup has no tenant yet, and `enqueueEmail` is the transactional path
+ * (a verification link is not marketing: it needs no consent ledger and no unsubscribe header). Every failure is
+ * reported as `delivered: false` and logged by the caller — a mail transport that is down must not turn a recorded
+ * signup into a 500, and the response must not change either way.
  */
 function createSignupMailer(
   notifications: NotificationsService | undefined,
   log: (event: string, details?: Record<string, unknown>) => void,
 ): {
+  configured: boolean;
   sendVerification(input: {
     to: string;
     slug: string;
@@ -67,6 +91,7 @@ function createSignupMailer(
 } {
   const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
   const logLink = process.env.SIGNUP_VERIFICATION_LINK_LOG === "1";
+  const configured = Boolean(notifications && platformOrgId);
 
   async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
     if (!notifications || !platformOrgId) {
@@ -78,10 +103,11 @@ function createSignupMailer(
   }
 
   return {
+    configured,
     async sendVerification({ to, url }) {
-      // Development affordance, off by default: without SMTP the verification link has to be observable
-      // somewhere, and logs are the only channel a local stack has. A production process must never print a
-      // token — that is why this is an explicit flag and refuses to run in production.
+      // Development affordance, off by default: without SMTP the verification link has to be observable somewhere,
+      // and logs are the only channel a local stack has. A production process must never print a token — that is why
+      // this is an explicit flag and refuses to run in production.
       if (logLink && process.env.NODE_ENV !== "production") {
         log("signup.verification_link", { url });
       }
@@ -106,7 +132,7 @@ function createSignupMailer(
   };
 }
 
-/** The link is built here, into HTML: a `&` in a query string must not become `&amp;`-equivalent breakage. */
+/** The link is built into HTML: a `&` in a query string must not become broken markup. */
 function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -118,10 +144,18 @@ function escapeHtml(value: string): string {
 /**
  * Mounts the public signup surface: `POST /api/signup`, `…/verify`, `GET …/status`, `POST …/retry`, `GET …/slug`.
  *
- * Mounted without auth middleware on purpose — this is the tenant acquisition path, so anonymous is the point.
- * The provisioning pipeline is the **existing** one: the signup service drives the same `start`/`invite` the
- * platform operator route drives, so a signed-up tenant and an operator-created tenant are the same object
- * built by the same steps.
+ * Mounted without auth middleware on purpose — this is the tenant acquisition path, so anonymous is the point. The
+ * provisioning pipeline is the **existing** one: the signup service drives the same `start`/`invite` the platform
+ * operator route drives, so a signed-up tenant and an operator-created tenant are the same object built by the
+ * same steps.
+ *
+ * Two composition facts are reported rather than assumed, because both fail silently otherwise:
+ *
+ *  - the **mailer** may be unconfigured (`notifications` absent, or `PLATFORM_ORG_ID` unset). Signups are still
+ *    recorded — a dev stack relies on that — but nobody can finish one, so the caller gets `mailConfigured` in the
+ *    boot log and can decide whether to refuse traffic;
+ *  - the **deployment URLs** are resolved at boot in production by `signupBaseUrl`/`storeOriginTemplate`, which
+ *    throw rather than fall back to localhost.
  */
 export function mountSignupRoutes(
   app: Hono,
@@ -138,27 +172,61 @@ export function mountSignupRoutes(
         state: "pending" | "in_progress" | "ready" | "failed";
         steps: Record<string, { status: "pending" | "done" | "failed" | "unknown" } | undefined>;
       } | null>;
+      /** Re-runs the recorded steps; the queue adapter's job, injected so a test can run them inline. */
+      run(orgId: string): Promise<unknown>;
     };
+    /** Queue handoff for a resumed run: the same `enqueueProvisioning` the operator route uses. */
+    enqueue?: (orgId: string) => Promise<void>;
     /** The comms transport the signup mail rides; absent means "record it, deliver nothing". */
     notifications?: NotificationsService;
     /** The tenant directory, the authority for slugs that were never signed up through this flow. */
     findBySlug(slug: string): Promise<unknown | null>;
   },
-): ReturnType<typeof createSignupDomain> {
+): ReturnType<typeof createSignupDomain> & { mailConfigured: boolean } {
   const log = (event: string, details?: Record<string, unknown>) => {
     console.info(`[signup] ${event}`, details ?? {});
   };
 
+  const base = signupBaseUrl();
+  const originTemplate = storeOriginTemplate();
+  const mailer = createSignupMailer(options.notifications, log);
+  if (!mailer.configured) {
+    // Loud, once, at boot: the truth is "signups will be recorded and no mail will arrive".
+    console.warn(
+      "[signup] mail transport unconfigured (no comms transport or PLATFORM_ORG_ID): signups are recorded but no verification mail is sent",
+    );
+  }
+
+  // Hashed with a deployment secret, so a rate-limit key or a token hash cannot be reversed by enumerating IPv4
+  // space or guessing at random tokens. Absent in development on purpose; production sets it.
+  const pepper = process.env.SIGNUP_HASH_PEPPER?.trim() ?? "";
+  const hash = (value: string) => hashSecret(`${pepper}:${value}`);
+
   const domain = createSignupDomain({
-    store: createSignupPostgresStore(options.db),
+    store: createSignupPostgresStore(options.db, {
+      abandonedRetentionDays: Math.round(SIGNUP_LIMITS.abandonedRetentionMs / 86_400_000),
+      statusTokenTtlDays: Math.round(SIGNUP_LIMITS.statusTokenTtlMs / 86_400_000),
+    }),
     limiter: createSignupRateLimiter(options.db),
-    mail: createSignupMailer(options.notifications, log),
+    mail: mailer,
     provisioning: {
-      // The adapter three methods wide: signup names what it needs from the pipeline, so it cannot start using
+      // The adapter is four methods wide: signup names what it needs from the pipeline, so it cannot start using
       // `offboard` or `backfill` by accident and the reuse stays visible in one place.
       async start(input) {
         const { record } = await options.provisioning.start(input);
         return { orgId: record.orgId, created: true };
+      },
+      /**
+       * `start` is an idempotent create and does nothing for a record that is not `pending`, so a failed run stays
+       * failed unless something resumes it. The queue when there is one (it survives the request and retries),
+       * inline otherwise (tests and one-off scripts).
+       */
+      async resume(orgId) {
+        if (options.enqueue) {
+          await options.enqueue(orgId);
+          return;
+        }
+        await options.provisioning.run(orgId);
       },
       invite: (orgId, email) => options.provisioning.invite(orgId, email).then(() => undefined),
       get: async (orgId) => {
@@ -168,15 +236,15 @@ export function mountSignupRoutes(
       },
     },
     urls: {
-      verifyUrl: (token) => `${signupBaseUrl()}/signup?token=${encodeURIComponent(token)}`,
-      loginUrl: (slug) => `${storeOrigin(slug)}/login`,
+      verifyUrl: (token) => `${base}/signup?token=${encodeURIComponent(token)}`,
+      loginUrl: (slug) => `${originTemplate.replaceAll("{slug}", slug)}/login`,
     },
     slugTakenByTenant: async (slug) => (await options.findBySlug(slug)) !== null,
-    // Hashing here and in the limiter: the domain never sees a raw IP or token in its stored rows.
-    hash: hashSecret,
+    // Hashed here and in the limiter: the domain never sees a raw address or token in its stored rows.
+    hash,
     log,
   });
 
   app.route("/api/signup", domain.routes);
-  return domain;
+  return { ...domain, mailConfigured: mailer.configured };
 }

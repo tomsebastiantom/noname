@@ -9,12 +9,12 @@ import { fetchWithTimeout } from "@noname/http";
 /**
  * The public signup calls, typed by the contract's own route table.
  *
- * The URL is never spelled here: `tenantSignupRouteTable` is what the server mounts, so a moved path is one
- * edit in the contract and both sides follow. (The client's `/api/` path-literal ratchet counts hand-written
- * paths, and a second spelling is how the client and server drifted apart before.)
+ * The URL is never spelled here: `tenantSignupRouteTable` is what the server mounts, so a moved path is one edit in
+ * the contract and both sides follow. (The client's `/api/` path-literal ratchet counts hand-written paths, and a
+ * second spelling is how the client and server drifted apart before.)
  *
- * Errors are a typed code, not a message: the form decides which field to mark from `SIGNUP_SLUG_TAKEN` etc.,
- * and a message is prose that a UI must not branch on.
+ * Errors are a typed code, not a message: the form decides which field to mark from `SIGNUP_SLUG_TAKEN` etc., and a
+ * message is prose that a UI must not branch on.
  */
 export class SignupApiError extends Error {
   constructor(
@@ -24,6 +24,24 @@ export class SignupApiError extends Error {
   ) {
     super(message);
     this.name = "SignupApiError";
+  }
+
+  /**
+   * The status token a failure can still carry.
+   *
+   * `SIGNUP_PROVISIONING_UNAVAILABLE` (503) happens *after* the mailbox was proven and the row was stamped with a
+   * token; without it the caller's only way back would be a second claim from scratch. The server includes it in
+   * the error details for exactly that reason.
+   */
+  get statusToken(): string | null {
+    const token = this.details?.statusToken;
+    return typeof token === "string" && token.length > 0 ? token : null;
+  }
+
+  /** Seconds to wait, from the server's `details.retryAfterSeconds` (also sent as `Retry-After`). */
+  get retryAfterSeconds(): number | null {
+    const value = this.details?.retryAfterSeconds;
+    return typeof value === "number" && value > 0 ? value : null;
   }
 }
 
@@ -35,7 +53,6 @@ export const SIGNUP_ERROR_CODES = [
   "SIGNUP_SLUG_TAKEN",
   "SIGNUP_RATE_LIMITED",
   "SIGNUP_INVALID_TOKEN",
-  "SIGNUP_ALREADY_REGISTERED",
   "SIGNUP_UNVERIFIED",
   "SIGNUP_NOT_RETRYABLE",
   "SIGNUP_PROVISIONING_UNAVAILABLE",
@@ -62,7 +79,13 @@ async function call<T>(url: string, init: RequestInit, parse: (data: unknown) =>
 
   if (!response.ok) {
     const code = body?.code && isSignupErrorCode(body.code) ? body.code : "SIGNUP_REQUEST_FAILED";
-    throw new SignupApiError(code, body?.error ?? `HTTP ${response.status}`, body?.details);
+    throw new SignupApiError(code, body?.error ?? `HTTP ${response.status}`, {
+      ...body?.details,
+      // The header is authoritative when both exist (details is for clients that never read headers).
+      ...(response.headers.get("retry-after")
+        ? { retryAfterSeconds: Number(response.headers.get("retry-after")) }
+        : {}),
+    });
   }
   return parse(body?.data);
 }
@@ -124,10 +147,10 @@ export async function fetchSlugAvailability(
 /**
  * The signup session's client-side memory.
  *
- * `sessionStorage`, like the login flow's MFA hand-off: the status token is a bearer for one signup in one tab,
- * and it must survive a reload of the provisioning screen (people reload) without being readable by another tab
- * that somebody left signed in. The verification token is never stored — it arrives in the URL, is spent by the
- * verify call, and is stripped from the address bar immediately.
+ * `sessionStorage`, like the login flow's MFA hand-off: the status token is a bearer for one signup in one tab, and
+ * it must survive a reload of the provisioning screen (people reload) without being readable by another tab that
+ * somebody left signed in. The verification token is never stored — it arrives in the URL, is spent by the verify
+ * call, and is stripped from the address bar immediately.
  */
 const STATUS_TOKEN_KEY = "noname_signup_status_token";
 const EMAIL_KEY = "noname_signup_email";

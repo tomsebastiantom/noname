@@ -1,11 +1,12 @@
 # RFC — Self-serve signup (G3)
 
-> **Status:** implemented (backend + provisioning reuse + spec-driven client surface) · **Date:** 2026-12-08
-> **Lane:** L32 (`lane/L32`) · **Base:** `778abb05` · **Backlog:** G3, `LANE-PLAN.md` L18 `signup`
-> **Migration:** `0056_fearless_hitman` (the plan reserved 0066–0069; the journal was at 0055, so the next free
-> number was 0056 — see §7)
-> **Not built:** billing/plans, a "set your password" invite email from provisioning (needs `domains/auth`), a
-> marketing CTA on the platform home, and slug *renaming* after signup (that is the existing site-domain route).
+> **Status:** implemented (backend + provisioning reuse + spec-driven client surface), **round 2** after the spec/DDD
+> review · **Date:** 2026-12-08 · **Lane:** L32 (`lane/L32`) · **Base:** `778abb05`
+> **Backlog:** G3, `LANE-PLAN.md` L18 `signup`
+> **Migration:** `0056_fearless_hitman` (the plan reserved 0066–0069; the journal was at 0055 — see §7)
+> **Not built:** billing/plans, CAPTCHA, custom domains, deliverability ops (SPF/DKIM/bounce handling), a
+> "set your password" invite email (needs `domains/auth`), a marketing CTA on the platform home, slug renaming
+> (existing site-domain route does that for a provisioned tenant). See §6.
 
 ---
 
@@ -20,92 +21,115 @@ piece was **an unauthenticated entry point with real guards**, not new machinery
 
 ```
 POST /api/signup { email, slug }
-  → rate limit (IP, email) → validate → reserve (email, slug) → mail a single-use link
+  → limit (per edge-stamped address, or a shared bucket) → shape+policy validation
+  → reserve (email, slug) → mail a single-use, 24 h link
   → 202 { status: "pending_email" }        ← the same body for every accepted request
 
 POST /api/signup/verify { token }
-  → spend the token (one UPDATE … WHERE consumed_at IS NULL)
+  → CAS: token matches AND unspent AND unexpired → also re-establishes the reservation
   → provisioning.start({ slug, idempotencyKey: "signup:<id>" })   ← the existing pipeline, its queue, its retries
   → provisioning.invite(orgId, email)                              ← the owner, ORG_OWNER, inside the tenant org
-  → 200 { status, slug, statusToken, loginUrl }
+  → 200 { status, slug, statusToken, loginUrl }                    (503 carries statusToken in details)
 
 GET  /api/signup/status?token=<statusToken>     → steps + status, reconciled from tenant_provisioning
-POST /api/signup/retry { statusToken }          → resume a failed setup (idempotent, same key)
+POST /api/signup/retry { statusToken }          → resumes a failed run, re-invites a lost owner
 GET  /api/signup/slug?slug=<slug>               → availability (public: a slug is a hostname)
 ```
 
 The tenant that results is built by the **same** `createTenantProvisioningService` the operator route uses:
-directory row → ZITADEL org + project grant → eval account → tenant-owned layouts (`home`) → ready. A signup
-tenant and an operator tenant are the same object, which is what makes "delete/offboard/purge" work on it with no
-second code path.
+directory row → ZITADEL org + project grant → eval account → tenant-owned layouts (`home`) → ready. A signup tenant
+and an operator tenant are the same object, which is what makes delete/offboard/purge work on it with no second code
+path.
+
+**Caller identity** comes from `x-client-address` — the header the edge stamps (`packages/workers/src/routes/proxy.ts`);
+the edge rebuilds request headers and forwards neither `x-forwarded-for` nor `x-real-ip`. `x-forwarded-for` and
+`x-real-ip` are read only as a dev/direct-origin fallback, and "no address at all" is `null`, never a literal bucket
+name (round 1 collapsed every caller behind the edge into one global bucket by keying on `"unknown"`).
 
 ## 3. Decisions
 
 | # | Decision | Alternatives and why they lost |
 |---|---|---|
-| S1 | **Email verification is required before tenant creation**, proven by a single-use, 24 h, SHA-256-stored token spent by one conditional `UPDATE`. | (a) *No verification* — anyone types anyone's address and we provision a tenant for it: abuse and a support load. (b) *Verification after provisioning* — a half-built tenant per fake signup, and the queue works for strangers. (c) *Token stored in clear* — a backup or a read replica becomes a way to verify someone else's address. (d) *Redis-held token* — a cache that boots without Redis is the wrong authority for a security fact; the row is the record. |
-| S2 | **Slug policy = the existing one, applied twice**: `isValidStoreSlug` + `isReservedStoreSlug` + the operator host, plus a *reservation* in `tenant_signups` with partial unique indexes `(email)`, `(slug)` over reserving statuses, and a lookup against `tenant_directory` for tenants that were never signed up. | (a) *No reservation* — the slug is free at request time and taken at verify time, so the person is stranded after proving their address. (b) *Reserve only in the directory* — the tenant does not exist yet; a `tenant_directory` row for an unprovisioned signup would make a fake tenant eligible-adjacent. (c) *Service-level "does it exist?"* — a race with itself; the partial unique index is the only atomic place. |
-| S3 | **Rate limits live in Postgres** (`signup_rate_limits`, fixed window keyed by `<scope>:<sha256(subject)>:<window>`), not Redis. | The repo's `redisCounter` exists and is used for comms admission, but it is a **cache** with `maxRetriesPerRequest: 1` and callers that fail open. A limiter that opens when Redis is down is not a limiter — and Redis is not on the boot path. The cost is one indexed upsert per attempt, on a table that only ever holds current windows. |
-| S4 | **Reuse the provisioning pipeline; do not grow a second one.** Signup drives a three-method port (`start`, `invite`, `get`) adapted onto `ProvisioningService` in composition. | (a) *Signup-owned provisioning* — two implementations of org + grant + eval + layouts, drifting; the RFC's whole point was one create path. (b) *Call `POST /api/platform/tenants` over HTTP from the route* — a public request path that depends on a platform-operator credential, and a second network hop for no isolation. |
-| S5 | **The success response carries no fact about the email.** `POST /api/signup` is `{ status: "pending_email" }` for a new address, an address that already owns a site, and a repeat. The difference is only in which mail goes out. | (a) `{ sent: true/false }` — a one-bit existence oracle. (b) A 409 `already_registered` at request time — the same oracle with a nicer message. The "already registered" refusal **does** exist, but only at `verify`, after the mailbox is proven (that is the documented flow). |
-| S6 | **Anonymous status polling is authorised by a separate bearer** (`statusToken`, hashed at rest) minted at verify, not by the verification token and not by the email. | (a) Reuse the verification token — it is single-use by definition, so polling would break after the first call. (b) Poll by email/slug — an anonymous read of anybody's tenant state. |
-| S7 | **Status reconciliation is lazy, in the poll**, not a callback from the worker. | (a) A queue-completion webhook into signup — a new coupling from the queue to a public surface, and one more thing that can be missed. (b) Pushing progress from the worker into the row — the worker would need to know about signups. The poll already happens; it is the natural join point. |
-| S8 | **The failure surfaced to the caller is a code** (`provisioning_failed`); provider text stays in `last_error` for operators. | Provider errors carry endpoints, key names and sometimes other tenants. The status endpoint is anonymous. |
+| S1 | **Email verification is required before tenant creation**, proven by a single-use, **24 h**, SHA-256-stored token. The window is a CAS predicate (`verification_expires_at > now()`), not just mail copy, and expiry nulls the hash. | (a) *No verification* — anyone types anyone's address and we provision a tenant for it. (b) *Verification after provisioning* — a half-built tenant per fake signup. (c) *Token in clear* — a backup becomes a way to verify someone else's address. (d) *Redis-held token* — the cache is not the authority for a security fact. (e) *Expiry checked in the service only* (round 1) — the CAS is the only place a concurrent click and a stale link are one decision; a check-then-act let a 3-day-old link provision while the mail promised 24 h. |
+| S2 | **Slug policy = the existing one, applied twice**: `isValidStoreSlug` + `isReservedStoreSlug` + the operator host, plus a *reservation* in `tenant_signups` with partial unique indexes `(email)`, `(slug)` over reserving statuses or `org_id is not null`, plus a `tenant_directory` lookup for tenants that were never signed up. | (a) *No reservation* — the slug is free at request time and taken at verify time, so the person is stranded after proving their address. (b) *Service-level "does it exist?"* — a race with itself; the partial unique index is the only atomic place. |
+| S3 | **Rate limits live in Postgres**, fixed windows in the key, **per edge-stamped address** with a **separate shared bucket when there is no address**, and **polling keyed by the status token**. Subjects are hashed with a deployment secret (`SIGNUP_HASH_PEPPER`). | (a) *One global bucket* (round 1) — one stranger closes signup platform-wide. (b) *Redis* — the cache the product boots without; a limiter that opens when it is down is not a limiter. (c) *Unhashed subjects* — the IPv4 space is small enough to reverse a bare SHA-256 of an address. (d) *Address-keyed polling* — a shared/none bucket throttles every customer's progress screen at once. |
+| S4 | **Reuse the provisioning pipeline; do not grow a second one.** Signup drives a four-method port (`start`, `resume`, `invite`, `get`) adapted onto `ProvisioningService` in composition. | (a) *Signup-owned provisioning* — two implementations of org + grant + eval + layouts, drifting. (b) *Call `POST /api/platform/tenants` over HTTP* — a public path that depends on a platform-operator credential. |
+| S5 | **The success response carries no fact about the email.** `POST /api/signup` is `{ status: "pending_email" }` for a new address, one that already owns a site, and a repeat; the difference is only which mail goes out — and both mails obey one cooldown stamp. | (a) `{ sent: true/false }` — a one-bit existence oracle. (b) A 409 at request time — the same oracle with a nicer message. |
+| S6 | **Anonymous status polling is authorised by a separate bearer** (`statusToken`, hashed at rest) minted at verify — and it survives a 503 so a proven mailbox is not pushed back to "start over". | (a) Reuse the verification token — single-use, so polling would break after the first call. (b) Poll by email/slug — an anonymous read of anybody's tenant state. (c) Drop the token on failure — the only way back would be a second claim for the same address. |
+| S7 | **Status reconciliation is lazy, in the poll**, not a callback from the worker. | (a) A queue-completion webhook into signup — a new coupling from the worker to a public surface. (b) The worker pushing progress — it would have to know about signups. |
+| S8 | **The failure surfaced to the caller is a code** (`provisioning_failed`); provider text stays in `last_error`. | Provider errors carry endpoints, key names and sometimes other tenants; the status endpoint is anonymous. |
+| S9 | **Retry resumes; it does not re-create.** `provisioning.start` is an idempotent *create* and deliberately does nothing for a non-`pending` record, so the port has an explicit `resume` (queue when configured, inline otherwise), and the owner invite is retried when its step is not `done`. | (a) Rely on `start` — round 1's retry reported an attempt while no run happened. (b) Make `start` re-enqueue failed records — it would change the operator route's meaning ("create" would also mean "retry"). |
+| S10 | **Retention is a policy, not an omission**: the request path sweeps — expire unverified claims (nulling the token hash), delete abandoned rows after 30 days, retire polling tokens of terminal rows after 7 days. A row that owns a tenant is never touched; its lifecycle is the tenant's. | (a) No sweep — unverified PII and reserved hostnames forever. (b) A schedule handler — another bootstrap composition line for a table the request path already visits; the sweep is bounded and cheap. |
+| S11 | **The step map is merged, not rewritten**: `invite` is a second writer to `steps`, so the store gained `mergeStep` (`steps \|\| jsonb_build_object(key, step)`). | (a) Write back the snapshot — round 1 could erase the queue's `layouts` step (and vice versa). (b) Move `invite` inside the run — it would change operator semantics (invite is a separate, deliberate action). |
+| S12 | **Deployment URLs fail closed**: `SIGNUP_BASE_URL`/`STORE_ORIGIN_TEMPLATE` are resolved at boot and throw in production instead of falling back to `localhost`. | (a) Silent localhost fallback — every new customer of a production deploy gets a link to their own machine. (b) Resolve per request — the failure would appear as a 500 on a customer's click instead of at startup. |
 
 ### Precedent
 
-- **Stripe Connect / Grafana / Vercel teams**: creation returns immediately and progress is a re-checkable list
-  of outstanding requirements — that is `steps` in `tenant_provisioning` and what the poll renders.
-- **GitHub / Slack signup**: the "check your email" step is mandatory and the landing page says nothing about
-  whether the address exists.
-- **GitLab / Supabase slug claims**: a reserved namespace with an explicit list (we already had
-  `isReservedStoreSlug`; signup adds the reservation row so a claim survives between two HTTP requests).
-- **Rails/Spring "unique index is the constraint"**: the reservation lives in the schema, not in a service check.
+- **Stripe Connect / Grafana / Vercel teams**: creation returns immediately and progress is a re-checkable list of
+  outstanding requirements — that is `steps` in `tenant_provisioning` and what the poll renders.
+- **GitHub / Slack signup**: the "check your email" step is mandatory and the landing page says nothing about whether
+  the address exists.
+- **GitLab / Supabase slug claims**: a reserved namespace with an explicit list; the reservation survives between two
+  HTTP requests.
+- **Cloudflare/`forms` in this repo**: `x-client-address` as the platform-stamped client identity, and a shared bucket
+  that is deliberately looser than the per-address one (`domains/forms/submissions.service.ts`) — the pattern this
+  lane follows rather than re-invents.
+- **Rails/Spring "the unique index is the constraint"**: reservations and the token CAS live in the schema.
 
 ## 4. Security controls (and what each stops)
 
 | Control | Stops |
 |---|---|
 | Constant 202 body | email enumeration |
-| Rate limit per IP (10/10 min) and per email (3/10 min), applied **before** validation | mailbombing one inbox; probing the slug/email space cheaply; a validation oracle |
-| Rate limit on verify/retry (10/10 min per IP) | token brute force (32 random bytes already makes this infeasible) |
-| Single-use token, hashed at rest, 24 h expiry | replayed links; a DB read becoming a verification |
+| Per-address limit (10/10 min) + separate shared bucket (10/min) for unaddressed callers | mailbombing one inbox; probing the slug/email space; **and** one stranger closing signup for everyone (the round-1 P0) |
+| Per-email limit (3/10 min), applied to both mail kinds, one cooldown stamp | posting to one inbox through either branch |
+| Status polling limited **per status token** (120/min) | a shared bucket turning every customer's progress screen into a lockout |
+| Single-use, unexpired (24 h) token, hashed at rest, hash nulled on expiry | replayed links; stale links; a DB read becoming a verification |
+| Reservation re-established by the CAS | a superseded claim creating an org and then failing (round-1's orphan-org 500) |
 | Notification email verified before any tenant exists | provisioning for an address nobody controls |
 | Slug reservation + directory lookup + platform/reserved list | taking a live store's hostname or an infrastructure label |
-| Owner invite is idempotent and not fatal | a mail/IdP hiccup costing the customer their tenant |
-| `Retry-After`-style `details.retryAfterSeconds` on 429 | a client hammering through the window |
-| Raw IPs never stored (hashed into the rate-limit key) | the limiter becoming a log of who signed up |
+| Subjects hashed with `SIGNUP_HASH_PEPPER` | reversing the IPv4 space (or a token) out of a stored key |
+| `Retry-After` header **and** `details.retryAfterSeconds` on 429 | a client hammering through the window; the client also backs its poll off by it |
+| `code` + no provider text on failure | leaking IdP/tenant detail from an anonymous endpoint |
+| Retention sweep (expire / purge / retire) | unverified PII and reserved hostnames living forever |
 
 ## 5. Client surface
 
 The signup page is a **catalogue layout**, not a hand-written route (the `login` pattern):
 
 - `packages/layout-defaults/src/specs.ts` → `signupSpec` = `AuthLayout` + `SignupForm`, all copy as props.
-- `packages/layout-defaults/src/index.ts` → catalogue entry `signup`, `owner: "product"`, `renderAs:
-  "standalone"`, `surfaces: ["platform"]`, path `/signup`. Platform-only on purpose: a person with no tenant has
-  no storefront host, and a customer's own site must not offer "create another site".
-- `packages/catalog/src/core.ts` → `SignupForm` schema + `DEFAULT_SIGNUP_FORM_VIEWS`.
-- `packages/client/src/signup/` → `SignupForm` (four-phase state machine: request → check email → provisioning →
-  ready, plus retry), `signup-api.ts` (typed by `tenantSignupRouteTable`, so no hand-written `/api/` path).
-- Registered in `client/src/core/components.tsx` — the one-line wiring the catalogue requires, and the file the
-  CAT-08 parity test checks.
+- `packages/layout-defaults/src/index.ts` → catalogue entry `signup`, `owner: "product"`, `renderAs: "standalone"`,
+  `surfaces: ["platform"]`, path `/signup`. Platform-only on purpose: a person with no tenant has no storefront host,
+  and a customer's own site must not offer "create another site".
+- `packages/catalog/src/core.ts` → `SignupForm` schema + `DEFAULT_SIGNUP_FORM_VIEWS` (including the rate-limit copy,
+  which is its own sentence rather than the generic failure).
+- `packages/client/src/signup/` → `SignupForm` (request → check email → provisioning → ready, plus retry), `signup-api.ts`
+  (typed by `tenantSignupRouteTable`, so no hand-written `/api/` path). The poll backs off by the server's
+  `Retry-After` instead of swallowing a 429, and a 503 on verify that carries a `statusToken` continues into the
+  progress screen instead of resetting the flow.
+- Registered in `client/src/core/components.tsx` — the one-line wiring the catalogue requires, and the file the CAT-08
+  parity test checks.
 
-`surface-coverage.test.ts`, `layout-catalogue.test.ts`, `platform-routes.test.ts` and the new
-`signup-spec.test.tsx` hold the wiring: the spec renders through the real registry, and the copy asserted in the
-test exists only in the layout.
+`surface-coverage.test.ts`, `layout-catalogue.test.ts`, `platform-routes.test.ts` and `signup-spec.test.tsx` hold the
+wiring: the spec renders through the real registry, and the copy asserted in the test exists only in the layout.
 
 ## 6. What is not built (named, not deferred silently)
 
-1. **A "set your password" email at provisioning-ready.** The owner account exists as `ORG_OWNER` with no
-   password; the first sign-in uses the existing `/login` → "Forgot password" flow (ZITADEL sends the code). A
-   real invite email belongs to `domains/auth` (it owns `requestPasswordResetEmail` and the URL template), so it
-   is a handoff, not a gap this lane could close without a second password-reset implementation.
-2. **Billing/plans.** G3 is plan-free by the brief; `tenant_directory.plan` stays null.
-3. **A marketing CTA on the platform home** pointing at `/signup`. Product copy and a platform-page decision,
-   outside this lane's write scope.
-4. **Slug rename after signup** — the existing tenant/admin `PUT /api/tenants/domain` route already does that for
-   a provisioned tenant.
-5. **Email delivery when the comms transport is unconfigured** — recorded as `delivered:false` and logged; a dev
+1. **A "set your password" email at provisioning-ready.** The owner account exists as `ORG_OWNER` with no password; the
+   first sign-in uses the existing `/login` → "Forgot password" flow (ZITADEL sends the code). A real invite email
+   belongs to `domains/auth` (it owns `requestPasswordResetEmail` and the URL template), so it is a handoff, not a gap
+   this lane could close without a second password-reset implementation.
+2. **CAPTCHA / bot scoring.** The rate limits and the email-proof step are the abuse controls in v1; a CAPTCHA needs a
+   provider key and a product decision about third-party scripts on the acquisition page.
+3. **Custom domains at signup.** The tenant gets `<slug>.<deployment>`; connecting a customer's own domain is the
+   existing site-domain surface, after provisioning.
+4. **Deliverability operations.** SPF/DKIM/DMARC, bounce handling and complaint feedback live with the comms transport
+   (`domains/notifications`), not with signup; an unconfigured transport is now a status the boot log names.
+5. **Billing/plans.** G3 is plan-free by the brief; `tenant_directory.plan` stays null.
+6. **A marketing CTA** on the platform home pointing at `/signup`. Product copy and a platform-page decision.
+7. **Slug rename after signup** — the existing tenant/admin `PUT /api/tenants/domain` route already does that for a
+   provisioned tenant.
+8. **Email delivery when the comms transport is unconfigured.** Signups are recorded, the boot log warns, and a dev
    stack sets `SIGNUP_VERIFICATION_LINK_LOG=1` to read the link from the log (refused in production).
 
 ## 7. Migration
@@ -113,11 +137,31 @@ test exists only in the layout.
 One migration, `0056_fearless_hitman.sql`, generated from `domains/tenant-registry/signup/schema.ts` with
 `pnpm --filter @noname/server db:generate`:
 
-- `tenant_signups` — the claim row (hashed verification + status tokens, verified/consumed timestamps, org id,
-  failure code, operator-only `last_error`), with **partial unique indexes** for the live email and slug
-  reservations (reserving statuses plus `org_id is not null`, so a tenant that failed after its org existed keeps
-  both).
+- `tenant_signups` — the claim row (hashed verification + status tokens, verified/consumed timestamps, org id, failure
+  code, operator-only `last_error`), with **partial unique indexes** for the live email and slug reservations
+  (reserving statuses plus `org_id is not null`, so a tenant that failed after its org existed keeps both).
 - `signup_rate_limits` — fixed-window counters keyed by a hashed subject, swept when a subject starts a window.
 
-`0056` rather than the plan's `0066–0069`: the journal on `main` ended at `0055`, and the reserved numbers were
-never claimed by a merged lane. Reported so the coordinator can re-baseline the plan.
+Round 2 changed no schema: the expiry predicate, the reservation re-establishment, the sweep and the step merge are all
+statement-level changes over these two tables. `0056` rather than the plan's `0066–0069`: the journal on `main` ended at
+`0055`, and the reserved numbers were never claimed by a merged lane.
+
+## 8. Round 2 — the review's findings and what changed
+
+| Finding | Fix | Test that now holds it |
+|---|---|---|
+| **P0** one global bucket behind the edge (`"unknown"`) | `callerAddress` reads `x-client-address` first, returns `null` (never a literal) when absent; per-address buckets with a separate shared bucket; polling keyed by the status token | `callerAddress` ×3, "limits per address…", "bounds callers with no address…", "rate limits status per token" |
+| **P1-1** 24 h never enforced; stale replay 500s with an orphan org | `verification_expires_at > now()` in the CAS; expiry nulls the hash; the CAS re-establishes the reservation so a conflict is a coded refusal before any org exists; a unique violation at the CAS is caught and answered as `SIGNUP_INVALID_TOKEN` | "refuses a link past its 24 h window, and creates no org", "refuses a superseded link…", DB "refuses an expired token at the CAS" |
+| **P1-2** retry a no-op for the failures it exists for | `resume(orgId)` on the port (queue or inline), re-invite when `invite !== done`, `start` untouched (it is a create) | "resumes a failed provisioning record and re-invites a lost owner", DB "…survives a failed run on retry…" ending `ready` |
+| P2-1 `Retry-After` claimed, not set; rate limit showed generic copy | header set on 429; `rateLimited` label in the catalogue + client mapping | HTTP "…and a Retry-After header", client "maps each actionable code" |
+| P2-2 pepper claimed, not applied | `SIGNUP_HASH_PEPPER` applied in composition; comment corrected | code + doc only (a hash of a hash is not observable behaviour) |
+| P2-3 "limits before validation" claim | corrected: body shape first, then limits, then every decision that could reveal existence | comment; the ordering itself is tested by the per-email test |
+| P2-4 unreachable `ALREADY_REGISTERED` | branch and code deleted (the partial unique index is the guarantee); the already-registered *mail* remains, throttled | removed test replaced by the existing-flow test |
+| P2-5 no retention | `sweep()` — expire+null hash, purge abandoned after 30 d, retire status tokens after 7 d | DB "…releases them when the claim dies" (asserts the nulled hash) |
+| P2-6 invite is a second writer to `steps` | `ProvisioningStore.mergeStep` (`jsonb \|\|`), used by `invite` | DB "merges a step written by the invite without losing the run's steps" |
+| P2-7 walk claimed `/login` proves layouts | walk now opens the storefront root and reads `tenant_provisioning.steps->layouts->>'status'`; the DB test says explicitly that the materializer is stubbed | ledger walk step 5; flow-test comment |
+| P2-8 deferral list incomplete | CAPTCHA, custom domains, deliverability, retention added (§6) | this document |
+| P2-9 cooldown skipped on already-registered | one `verificationSentAt` throttle for both mail kinds | "does not re-send inside the cooldown…" |
+| P2-10 localhost fallback in production | boot-time fail-closed resolution of both URLs | code + this document (throwing path is environment-dependent; the dev fallback is exercised by the walk) |
+| P2-11 silent "cannot mail" 202 | mount returns `mailConfigured`, boot warns once | mount return value; ledger boot note |
+| P2-12 rule-3 integrator-edited paths | declared in the ledger: `bootstrap.ts` (one statement), catalogue barrel, client registry, journal; expect merge-time review, rebase after L31 | ledger |

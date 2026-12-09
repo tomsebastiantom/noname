@@ -6,23 +6,35 @@ import {
   signupVerifyResultSchema,
   signupVerifySchema,
 } from "@noname/contracts";
+import type { Context } from "hono";
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { ok } from "../../../../kernel/http/respond";
+import { SignupError } from "../errors";
 import type { SignupService } from "../service";
 
 /**
- * The caller's address, as the edge saw it.
+ * The client's address, as the **edge** stamps it.
  *
- * Hashed by the limiter, never stored raw: a rate-limit table must not become a record of who tried to sign up.
- * `x-forwarded-for` first (the edge is the only writer of it in a deployment), then `x-real-ip`, then a constant
- * that lumps unidentifiable callers into one bucket — a missing address must not mean "no limit".
+ * The edge rebuilds request headers and forwards neither `x-forwarded-for` nor `x-real-ip`; it writes the
+ * platform's source address under `x-client-address` (`packages/workers/src/routes/proxy.ts`). Reading anything
+ * else first was the P0 this replaced: behind the edge every caller collapsed into one bucket, so ten requests
+ * closed signup for the whole platform.
+ *
+ * The fallbacks exist for a deployment without the edge (local development, a direct-origin test): they are
+ * truthfully last, and `null` means "no address" — which the service turns into the deliberately looser **shared**
+ * bucket instead of a single global key. It never becomes the literal string `"unknown"`, because that is not an
+ * address and must not be treated as one.
  */
-function callerIp(headers: Headers): string {
+export function callerAddress(headers: Headers): string | null {
+  const stamped = headers.get("x-client-address")?.trim();
+  if (stamped) return stamped;
+  // Dev/direct-origin fallbacks only: a deployment behind the edge never reaches these.
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   if (forwarded) return forwarded;
   const real = headers.get("x-real-ip")?.trim();
-  return real || "unknown";
+  return real || null;
 }
 
 const statusQuery = z.object({ token: z.string().min(16).max(200) });
@@ -33,25 +45,55 @@ const slugQuery = z.object({ slug: z.string().trim().min(1).max(63) });
  * The public signup surface.
  *
  * Mounted **without** any auth middleware: this is how a customer who has no tenant and no session gets one.
- * Every route is anonymous by design, so each one is rate limited inside the service and answers only safe
- * facts; there is no route here that reads a tenant's data.
+ * Every route is anonymous by design, so each one is rate limited inside the service and answers only safe facts;
+ * there is no route here that reads a tenant's data.
  *
- * `c.req.json().catch(() => null)` then `safeParse`, like every other route in this repository: a malformed body
- * is a 400 with a code, not a 500.
+ * `c.req.json().catch(() => null)` then `safeParse`, like every other route in this repository: a malformed body is
+ * a 400 with a code, not a 500. The body's **shape** is therefore checked before the limiter runs; what the
+ * limiter precedes is every decision that could reveal whether an address or a slug exists.
  */
 export function createSignupRoutes(service: SignupService) {
   const routes = new Hono();
+
+  /**
+   * A throttled caller gets the `Retry-After` the envelope promised in its details — the header is what a browser or a
+   * retrying client actually honours. Every other coded failure keeps the plain envelope.
+   *
+   * The body is the **same** `{ error, code, details }` shape `handleDomainError` emits for every other domain error
+   * (that is why it is written here rather than thrown to the global handler: the header needs the response). Details
+   * are carried because two failures are only actionable with them — `retryAfterSeconds` on a 429, and the
+   * `statusToken` on a 503 after the mailbox was proven.
+   */
+  function refusal(c: Context, cause: SignupError) {
+    const retryAfter =
+      cause.code === "SIGNUP_RATE_LIMITED" ? cause.details?.retryAfterSeconds : null;
+    const response = c.json(
+      {
+        error: cause.message,
+        code: cause.code,
+        ...(cause.details ? { details: cause.details } : {}),
+      },
+      cause.httpStatus as ContentfulStatusCode,
+    );
+    if (typeof retryAfter === "number") response.headers.set("Retry-After", String(retryAfter));
+    return response;
+  }
 
   routes.post("/", async (c) => {
     const parsed = signupRequestSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: "Invalid signup request", code: "SIGNUP_INVALID_REQUEST" }, 400);
     }
-    await service.request({
-      email: parsed.data.email,
-      slug: parsed.data.slug,
-      ip: callerIp(c.req.raw.headers),
-    });
+    try {
+      await service.request({
+        email: parsed.data.email,
+        slug: parsed.data.slug,
+        address: callerAddress(c.req.raw.headers),
+      });
+    } catch (cause) {
+      if (cause instanceof SignupError) return refusal(c, cause);
+      throw cause;
+    }
     // The constant body is the enumeration defence (see `pendingEmailBody`), so it is constructed here rather
     // than echoed from the service result — the two cannot drift into telling a caller something. 202 because the
     // work (a mail, possibly nothing) happens after the answer. Parsed on the way out like every other responder
@@ -64,11 +106,16 @@ export function createSignupRoutes(service: SignupService) {
     if (!parsed.success) {
       return c.json({ error: "Invalid verification link", code: "SIGNUP_INVALID_TOKEN" }, 400);
     }
-    const result = await service.verify({
-      token: parsed.data.token,
-      ip: callerIp(c.req.raw.headers),
-    });
-    return ok(c, signupVerifyResultSchema.parse(result));
+    try {
+      const result = await service.verify({
+        token: parsed.data.token,
+        address: callerAddress(c.req.raw.headers),
+      });
+      return ok(c, signupVerifyResultSchema.parse(result));
+    } catch (cause) {
+      if (cause instanceof SignupError) return refusal(c, cause);
+      throw cause;
+    }
   });
 
   /** Poll the provisioning progress with the status token the verification returned. */
@@ -77,11 +124,13 @@ export function createSignupRoutes(service: SignupService) {
     if (!parsed.success) {
       return c.json({ error: "A signup token is required", code: "SIGNUP_INVALID_TOKEN" }, 400);
     }
-    const result = await service.status({
-      statusToken: parsed.data.token,
-      ip: callerIp(c.req.raw.headers),
-    });
-    return ok(c, signupStatusResultSchema.parse(result));
+    try {
+      const result = await service.status({ statusToken: parsed.data.token });
+      return ok(c, signupStatusResultSchema.parse(result));
+    } catch (cause) {
+      if (cause instanceof SignupError) return refusal(c, cause);
+      throw cause;
+    }
   });
 
   /** Resume a setup that failed after the mailbox was proven. Idempotent for running and ready signups. */
@@ -90,11 +139,16 @@ export function createSignupRoutes(service: SignupService) {
     if (!parsed.success) {
       return c.json({ error: "A signup token is required", code: "SIGNUP_INVALID_TOKEN" }, 400);
     }
-    const result = await service.retry({
-      statusToken: parsed.data.statusToken,
-      ip: callerIp(c.req.raw.headers),
-    });
-    return ok(c, signupVerifyResultSchema.parse(result));
+    try {
+      const result = await service.retry({
+        statusToken: parsed.data.statusToken,
+        address: callerAddress(c.req.raw.headers),
+      });
+      return ok(c, signupVerifyResultSchema.parse(result));
+    } catch (cause) {
+      if (cause instanceof SignupError) return refusal(c, cause);
+      throw cause;
+    }
   });
 
   /**

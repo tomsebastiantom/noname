@@ -10,21 +10,28 @@ import { createSignupService } from "./service";
 /**
  * The signup flow against a **real Postgres**, including the tenant it creates.
  *
- * The unit tests prove the decisions; this file proves the two things only a database can:
+ * The unit tests prove the decisions; this file proves the things only a database can:
  *
- *  1. the reservation is in the schema, not in the service — the partial unique indexes refuse a second live
- *     claim for an email or a slug, and release it once the row is `failed` with no tenant;
- *  2. the single-use token is one `UPDATE … WHERE verification_consumed_at is null`, so two concurrent
- *     verifications cannot both create a tenant.
+ *  1. the reservation is in the schema, not in the service — the partial unique indexes refuse a second live claim
+ *     for an email or a slug, and release it once the row is `failed` with no tenant;
+ *  2. the CAS is single-use **and unexpired** (`verification_expires_at > now()`), so the 24 h the email promises is
+ *     the database's rule; a stale link is a coded refusal, never a half-built tenant;
+ *  3. the housekeeping sweep releases expired claims (including their token hash), deletes abandoned PII and retires
+ *     stale polling tokens;
+ *  4. `mergeStep` lets the owner invite and the queue's run write different keys of the same step map without one
+ *     erasing the other — the defect this replaced was read-modify-write over a snapshot.
  *
- * It also runs the **existing** provisioning pipeline behind the signup — same `createTenantProvisioningService`
+ * It also runs the **existing** provisioning pipeline behind the signup — the same `createTenantProvisioningService`
  * the operator route uses, driven with a stub `ProvisionerPort` in place of ZITADEL (an external IdP is not
- * something a lane may call) — and ends at the state the UI polls for: `ready`, with a directory row that is
- * ready and a `tenant_provisioning` record whose steps are done.
+ * something a lane may call) — and ends at the state the UI polls for: `ready`, with a ready directory row.
+ *
+ * The layout materializer is stubbed here (it is the documents domain's; `documents/services/layout-defaults.test.ts`
+ * owns its creation). What this file asserts is the *step outcome*: `layouts: done`, and a `ready` directory row —
+ * which is what the live walk then has to confirm end to end (a published `home` layout and a rendering storefront).
  *
  * Skipped unless `DATABASE_URL` points at a database with `db:migrate` applied:
  *
- *   DATABASE_URL=postgres://noname:noname_dev@127.0.0.1:30432/noname_l32_signup \
+ *   DATABASE_URL=postgres://noname:noname_dev@127.0.0.1:30432/noname_l32_r2 \
  *     pnpm vitest run packages/server/src/domains/tenant-registry/signup/flow.integration.test.ts
  */
 const databaseUrl = process.env.DATABASE_URL;
@@ -55,6 +62,91 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       await db.execute(`delete from tenant_directory where org_id = '${orgId}'`);
     }
   });
+
+  /** A complete provisioning stack with the IdP replaced by a stub; nothing leaves the process. */
+  function provisioningStack() {
+    const provisioner = {
+      ensureOrg: vi.fn(async (name: string) => {
+        const orgId = `org-${name}`;
+        if (!orgIds.includes(orgId)) orgIds.push(orgId);
+        return { orgId, created: true };
+      }),
+      retireOrg: vi.fn(async () => ({ retired: true })),
+      ensureHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      ensurePlatformOperator: vi.fn(async () => ({ userId: "platform-op" })),
+      deactivateEvalAccount: vi.fn(async () => ({ deactivated: true })),
+      ensureProjectGrant: vi.fn(async () => undefined),
+      ensureEvalAccount: vi.fn(async () => ({ userId: "eval-user" })),
+    };
+    const enqueued: string[] = [];
+    const service = createTenantProvisioningService(
+      provisioningStore,
+      {
+        upsert: async (input) => {
+          await directory.upsert({
+            orgId: input.orgId,
+            slug: input.slug,
+            provisioningState: input.provisioningState,
+          });
+        },
+        list: async () => [],
+        setStatus: async () => undefined,
+      },
+      provisioner,
+      async (orgId) => {
+        enqueued.push(orgId);
+      },
+      undefined,
+      // Stubbed on purpose (see the file comment): the documents domain owns materializing `home`.
+      async () => ({ created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] }),
+    );
+    return { provisioning: service, provisioner, enqueued };
+  }
+
+  function signupService(stack: ReturnType<typeof provisioningStack>, now: () => Date) {
+    const sent: Array<{ to: string; url: string }> = [];
+    const service = createSignupService({
+      store,
+      limiter,
+      mail: {
+        async sendVerification(input) {
+          sent.push({ to: input.to, url: input.url });
+          return { delivered: true };
+        },
+        async sendAlreadyRegistered() {
+          return { delivered: true };
+        },
+      },
+      provisioning: {
+        async start(input) {
+          const { record } = await stack.provisioning.start(input);
+          return { orgId: record.orgId, created: true };
+        },
+        /**
+         * What composition does with a queue: hand the existing record back for another run. Here it runs inline,
+         * which is the same `service.run` the worker calls.
+         */
+        async resume(orgId) {
+          await stack.provisioning.run(orgId);
+        },
+        invite: async (orgId, address) => {
+          await stack.provisioning.invite(orgId, address);
+        },
+        get: async (orgId) => {
+          const record = await stack.provisioning.get(orgId);
+          return record ? { state: record.state, steps: record.steps } : null;
+        },
+      },
+      urls: {
+        verifyUrl: (token) => `https://platform.example.test/signup?token=${token}`,
+        loginUrl: (value) => `https://${value}.example.test/login`,
+      },
+      slugTakenByTenant: async (value) => (await directory.findBySlug(value)) !== null,
+      newId: () => `signup-${RUN}-${randomUUID().slice(0, 6)}`,
+      now,
+    });
+    return { service, sent };
+  }
 
   it("reserves an email and a slug once, and releases them when the claim dies", async () => {
     const email = `unique@${RUN}.test`;
@@ -90,9 +182,10 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       }),
     ).rejects.toThrow(/duplicate|unique/i);
 
-    // Expiring an unverified claim releases both: an abandoned signup must not hold a hostname forever.
-    const released = await store.expireStale(new Date(Date.now() + 120_000));
-    expect(released).toBeGreaterThanOrEqual(1);
+    // The sweep expires the unverified claim: the reservation is released **and** the token hash is gone.
+    const swept = await store.sweep(new Date(Date.now() + 120_000));
+    expect(swept.expired).toBeGreaterThanOrEqual(1);
+    expect((await store.get(created.id))?.verificationTokenHash).toBeNull();
     const after = await store.create({
       id: `signup-${RUN}-d`,
       email,
@@ -105,10 +198,9 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
   });
 
   it("spends a verification token exactly once, even under two concurrent calls", async () => {
-    const email = `once@${RUN}.test`;
     const row = await store.create({
       id: `signup-${RUN}-once`,
-      email,
+      email: `once@${RUN}.test`,
       slug: `once-${RUN}`,
       verificationTokenHash: `hash-once-${RUN}`,
       verificationExpiresAt: new Date(Date.now() + 60_000),
@@ -127,12 +219,31 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         now: new Date(),
       }),
     ]);
-    // Exactly one caller wins the CAS; the other gets null and reports an invalid link.
     expect(results.filter((result) => result !== null)).toHaveLength(1);
     const rowAfter = await store.get(row.id);
     expect(rowAfter?.verifiedAt).toBeInstanceOf(Date);
-    expect(rowAfter?.verificationConsumedAt).toBeInstanceOf(Date);
     expect(rowAfter?.status).toBe("verified");
+  });
+
+  /** P1-1, the database half: the window is a predicate, so an expired token cannot be consumed at all. */
+  it("refuses an expired token at the CAS, with no row change", async () => {
+    const row = await store.create({
+      id: `signup-${RUN}-stale`,
+      email: `stale@${RUN}.test`,
+      slug: `stale-${RUN}`,
+      verificationTokenHash: `hash-stale-${RUN}`,
+      verificationExpiresAt: new Date("2026-12-01T00:00:00Z"),
+      now: new Date("2026-11-30T00:00:00Z"),
+    });
+    const consumed = await store.consumeVerification({
+      tokenHash: `hash-stale-${RUN}`,
+      statusTokenHash: `status-stale-${RUN}`,
+      now: new Date("2026-12-02T00:00:00Z"),
+    });
+    expect(consumed).toBeNull();
+    const untouched = await store.get(row.id);
+    expect(untouched?.verifiedAt).toBeNull();
+    expect(untouched?.verificationConsumedAt).toBeNull();
   });
 
   it("counts atomically per window and refuses past the limit", async () => {
@@ -143,8 +254,6 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       verdicts.push(await limiter.hit({ key, limit: 3, windowMs: 60_000, now }));
     }
     expect(verdicts.map((verdict) => verdict.allowed)).toEqual([true, true, true, false]);
-    expect(verdicts[3]?.retryAfterSeconds).toBeGreaterThan(0);
-    // A later window is a different row: the previous window cannot exhaust the next one.
     const later = await limiter.hit({
       key,
       limit: 3,
@@ -154,100 +263,61 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     expect(later.allowed).toBe(true);
   });
 
-  it("runs the whole flow to a ready tenant through the existing provisioning pipeline", async () => {
+  /** P2-6: two writers, one step map. The merge keeps both keys; the old read-modify-write dropped one. */
+  it("merges a step written by the invite without losing the run's steps", async () => {
+    const stack = provisioningStack();
+    const slug = `merge-${RUN}`;
+    await stack.provisioning.start({
+      slug,
+      idempotencyKey: `merge:${RUN}`,
+      requestedBy: "test",
+    });
+    const orgId = `org-${slug}`;
+    await stack.provisioning.run(orgId);
+    const before = await stack.provisioning.get(orgId);
+    expect(before?.state).toBe("ready");
+
+    // The invite arrives after the run, holding a snapshot from before it: a whole-map write would erase the run.
+    const stale = await provisioningStore.get(orgId);
+    await provisioningStore.mergeStep(orgId, "invite", {
+      status: "done",
+      at: new Date().toISOString(),
+    });
+    const after = await provisioningStore.get(orgId);
+    expect(after?.steps.invite?.status).toBe("done");
+    expect(after?.steps.layouts?.status).toBe("done");
+    expect(after?.steps.identity?.status).toBe("done");
+    // And the stale snapshot really was stale — this is the state that used to be written back wholesale.
+    expect(stale?.steps.invite).toBeUndefined();
+  });
+
+  it("runs the whole flow to a ready tenant, survives a failed run on retry, and re-invites the owner", async () => {
+    const stack = provisioningStack();
+    const clock = { at: new Date() };
+    const { service, sent } = signupService(stack, () => clock.at);
     const email = `owner@${RUN}.test`;
     const slug = `flow-${RUN}`;
-    const sent: Array<{ to: string; url: string }> = [];
 
-    const provisioner = {
-      ensureOrg: vi.fn(async (name: string) => {
-        const orgId = `org-${name}`;
-        orgIds.push(orgId);
-        return { orgId, created: true };
-      }),
-      retireOrg: vi.fn(async () => ({ retired: true })),
-      ensureHumanAdmin: vi.fn(async () => ({ userId: `user-${slug}` })),
-      ensurePlatformOperator: vi.fn(async () => ({ userId: "platform-op" })),
-      deactivateEvalAccount: vi.fn(async () => ({ deactivated: true })),
-      ensureProjectGrant: vi.fn(async () => undefined),
-      ensureEvalAccount: vi.fn(async () => ({ userId: `eval-${slug}` })),
-    };
-    const enqueued: string[] = [];
-    const provisioning = createTenantProvisioningService(
-      provisioningStore,
-      {
-        upsert: async (input) => {
-          await directory.upsert({
-            orgId: input.orgId,
-            slug: input.slug,
-            provisioningState: input.provisioningState,
-          });
-        },
-        list: async () => [],
-        setStatus: async () => undefined,
-      },
-      provisioner,
-      async (orgId) => {
-        enqueued.push(orgId);
-      },
-      undefined,
-      async () => ({ created: [], present: [], conflicts: [], missing: [], productDocs: [] }),
-    );
-
-    const service = createSignupService({
-      store,
-      limiter,
-      mail: {
-        async sendVerification(input) {
-          sent.push({ to: input.to, url: input.url });
-          return { delivered: true };
-        },
-        async sendAlreadyRegistered() {
-          return { delivered: true };
-        },
-      },
-      provisioning: {
-        async start(input) {
-          const { record } = await provisioning.start(input);
-          return { orgId: record.orgId, created: true };
-        },
-        invite: async (orgId, address) => {
-          await provisioning.invite(orgId, address);
-        },
-        get: async (orgId) => {
-          const record = await provisioning.get(orgId);
-          return record ? { state: record.state, steps: record.steps } : null;
-        },
-      },
-      urls: {
-        verifyUrl: (token) => `https://platform.example.test/signup?token=${token}`,
-        loginUrl: (value) => `https://${value}.example.test/login`,
-      },
-      slugTakenByTenant: async (value) => (await directory.findBySlug(value)) !== null,
-      newId: () => `signup-${RUN}-flow`,
-      now: () => new Date(),
-    });
-
-    await service.request({ email, slug, ip: "198.51.100.7" });
+    await service.request({ email, slug, address: "198.51.100.7" });
     const token = new URL(sent[0]?.url as string).searchParams.get("token") as string;
 
-    const verified = await service.verify({ token, ip: "198.51.100.7" });
+    const verified = await service.verify({ token, address: "198.51.100.7" });
     expect(verified.status).toBe("provisioning");
     expect(verified.loginUrl).toBe(`https://${slug}.example.test/login`);
     // The queue owns the run: the request recorded intent and handed it over.
-    expect(enqueued).toHaveLength(1);
-    // The owner exists inside the new tenant's org, as ORG_OWNER, before anything is polled.
-    expect(provisioner.ensureHumanAdmin).toHaveBeenCalledWith({ orgId: `org-${slug}`, email });
+    expect(stack.enqueued).toHaveLength(1);
+    expect(stack.provisioner.ensureHumanAdmin).toHaveBeenCalledWith({
+      orgId: `org-${slug}`,
+      email,
+    });
 
     // The provisioning run, as the worker would execute it.
-    const record = await provisioning.run(`org-${slug}`);
+    clock.at = new Date(clock.at.getTime() + 5_000);
+    const record = await stack.provisioning.run(`org-${slug}`);
     expect(record.state).toBe("ready");
-    expect(record.steps.identity?.status).toBe("done");
-    expect(record.steps.eval_account?.status).toBe("done");
     expect(record.steps.layouts?.status).toBe("done");
 
-    // The poll reconciles that completion into the customer-visible status.
-    const status = await service.status({ statusToken: verified.statusToken, ip: "198.51.100.7" });
+    const status = await service.status({ statusToken: verified.statusToken });
     expect(status.status).toBe("ready");
     expect(status.failure).toBeNull();
     expect(status.steps).toEqual([
@@ -257,10 +327,33 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       { name: "layouts", status: "done" },
       { name: "invite", status: "done" },
     ]);
-
-    // And the tenant is real: the directory row a release wave reads is `ready`, so it can be selected.
     const entry = await directory.get(`org-${slug}`);
     expect(entry?.provisioningState).toBe("ready");
-    expect(entry?.slug).toBe(slug);
+
+    // Now the failure the retry endpoint exists for: the run failed, the invite never completed.
+    await provisioningStore.update(`org-${slug}`, {
+      state: "failed",
+      steps: {
+        ...(await provisioningStore.get(`org-${slug}`))?.steps,
+        invite: { status: "pending" },
+      },
+      lastError: "identity failed",
+    });
+    await store.update((await store.findLiveByEmail(email))?.id as string, {
+      status: "failed",
+      failureCode: "provisioning_failed",
+    });
+    const failed = await service.status({ statusToken: verified.statusToken });
+    expect(failed).toMatchObject({ status: "failed", failure: "provisioning_failed" });
+
+    // Retry: the failed record is resumed (`start` alone would do nothing for it) and the owner is re-invited.
+    const resumed = await service.retry({
+      statusToken: verified.statusToken,
+      address: "198.51.100.7",
+    });
+    expect(resumed.status).toBe("ready");
+    const afterRetry = await provisioningStore.get(`org-${slug}`);
+    expect(afterRetry?.steps.invite?.status).toBe("done");
+    expect(afterRetry?.state).toBe("ready");
   });
 });

@@ -103,10 +103,12 @@ export const RESERVING_SIGNUP_STATUSES: readonly SignupStatus[] = [
  *
  * A rate limit is a security control, and Redis here is a cache the product already boots without
  * (`startClickHouseEnsure`, `getRedisCacheConnection` with `maxRetriesPerRequest: 1`): a limiter that fails open
- * when the cache is down is not a limiter. One row per (scope, digest) and an atomic upsert keeps the count
- * correct across replicas without a second service.
+ * when the cache is down is not a limiter. One row per `<scope>:<digest>:<window>` and an atomic upsert keeps the
+ * count correct across replicas without a second service.
  *
- * The digest is a hashed identifier — never a raw IP — so the table cannot become a log of who signed up.
+ * The digest is SHA-256 of `<deployment secret>:<subject>` — the subject is an address, an email or a token and is
+ * never stored, and the secret (`SIGNUP_HASH_PEPPER`, supplied by composition) is what stops the IPv4 space being
+ * reversed out of the key. Same for the signup table's token hashes.
  */
 export const signupRateLimits = pgTable(
   "signup_rate_limits",

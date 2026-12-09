@@ -37,6 +37,18 @@ function memoryStore(): ProvisioningStore & { rows: Map<string, ProvisioningReco
       rows.set(orgId, next);
       return next;
     },
+    /** Mirrors the adapter's `jsonb ||`: one key changes, the rest of the map survives. */
+    async mergeStep(orgId, key, step) {
+      const current = rows.get(orgId);
+      if (!current) throw new Error("missing");
+      const next = {
+        ...current,
+        steps: { ...current.steps, [key]: step },
+        updatedAt: new Date(),
+      } as ProvisioningRecord;
+      rows.set(orgId, next);
+      return next;
+    },
   };
 }
 
