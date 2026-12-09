@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  forwardsCredential,
   isResolveSlugRoute,
   policyFor,
   prefersOptionalAuth,
   ROUTE_POLICIES,
+  type RoutePolicy,
 } from "./route-manifest";
 
 /**
@@ -38,11 +40,83 @@ describe("route manifest", () => {
     expect(isResolveSlugRoute("/api/tenants/yogastore/bootstrap")).toBe(false);
   });
 
-  it("keeps optional auth to the schema read and checkout", () => {
+  it("validates a presented credential on the schema read and the checkout lane", () => {
     expect(prefersOptionalAuth("GET", "/api/edge/schema/yogastore")).toBe(true);
     expect(prefersOptionalAuth("POST", "/api/capabilities/commerce.checkout")).toBe(true);
     expect(prefersOptionalAuth("POST", "/api/capabilities/forms.render")).toBe(false);
     expect(policyFor("POST", "/api/capabilities/forms.render")?.public).toBe(true);
+  });
+
+  it("keeps the assertion-only lanes' credential at the edge", () => {
+    // The schema read and the preview probe take their identity from the edge-signed assertion, so the bearer stops
+    // here. This is the lane shape `optionalAuth` defaults to.
+    expect(forwardsCredential("GET", "/api/edge/schema/yogastore")).toBe(false);
+    expect(forwardsCredential("GET", "/api/preview/session")).toBe(false);
+  });
+
+  it("forwards the credential wherever the origin is its only verifier (E-06)", () => {
+    // An authenticated route and a credential-neutral public one both hand the origin what the caller presented.
+    expect(forwardsCredential("GET", "/api/documents/page")).toBe(true);
+    expect(forwardsCredential("POST", "/api/capabilities/forms.render")).toBe(true);
+    expect(forwardsCredential("POST", "/api/mcp")).toBe(true);
+    // ...and so must checkout: it admits a guest's publishable key *and* a signed-in owner's token, and the origin's
+    // capability gate authorizes the owner by re-verifying that token. Declaring it assertion-only is what made every
+    // signed-in checkout answer 401 at the origin (the origin had a user id it could not verify).
+    expect(forwardsCredential("POST", "/api/capabilities/commerce.checkout")).toBe(true);
+  });
+
+  it("leaves every capability route's credential to the origin", () => {
+    // The class rule, not the instance: a capability is authorized at the origin by a publishable key or by the
+    // caller's own token, so no capability route may become assertion-only. The guard iterates the manifest, because a
+    // recurrence would arrive as a *new* entry — the one way to add a capability lane is another policy here, and a
+    // hand-picked list of path names would keep passing while it broke the same way (E-06 round-1 review P1-1).
+    //
+    // A capability policy is found by behaviour (its pattern matches a capability path) or by name (its source says
+    // `capabilities`), so both the generic `[^/]+` lane and an exact per-capability lane are covered.
+    const CAPABILITY_PROBE = "/api/capabilities/commerce.orders.search";
+    /** The one shape that is forbidden on a capability lane — the recurrence E-06 was. */
+    const assertionOnly = (policy: RoutePolicy): boolean =>
+      Boolean(policy.public && policy.optionalAuth && !policy.forwardCredential);
+    const capabilityPolicies = ROUTE_POLICIES.filter(
+      (policy) =>
+        policy.pattern.test(CAPABILITY_PROBE) || policy.pattern.source.includes("capabilities"),
+    );
+    // The probe must actually hit the **generic** `[^/]+` lane, not merely some exact entry: otherwise a future exact
+    // per-capability policy could satisfy the count while the generic lane went unchecked.
+    expect(capabilityPolicies.length).toBeGreaterThanOrEqual(2);
+    const genericLane = policyFor("POST", CAPABILITY_PROBE);
+    expect(genericLane?.pattern.test("/api/capabilities/some.other.capability")).toBe(true);
+    expect(genericLane?.pattern.test("/api/capabilities/commerce.checkout")).toBe(true);
+    // ...and the predicate must flag the shape it forbids, so a filter change cannot make the loop pass by itself.
+    expect(
+      assertionOnly({
+        method: "POST",
+        pattern: /^\/api\/capabilities\/regressed$/,
+        public: true,
+        optionalAuth: true,
+        orgFrom: "host",
+        stripOrg: "none",
+        resolveSlug: false,
+        forwardSessionId: false,
+      }),
+    ).toBe(true);
+
+    for (const policy of capabilityPolicies) {
+      const label = `${policy.method} ${String(policy.pattern)}`;
+      // No "must be public" assertion: an authenticated capability lane is legitimate (and forwards by default, since
+      // `optionalAuth` is false). `assertionOnly` already carries `public`, so the forbidden shape is the only rule here.
+      expect(assertionOnly(policy), `${label} must not be assertion-only`).toBe(false);
+    }
+
+    // ...and the concrete lanes the decision names, resolved end to end through the one resolver.
+    for (const [method, pathname] of [
+      ["POST", CAPABILITY_PROBE],
+      ["POST", "/api/capabilities/commerce.checkout"],
+      ["POST", "/api/capabilities/forms.render"],
+    ] as const) {
+      expect(policyFor(method, pathname)?.public, `${method} ${pathname}`).toBe(true);
+      expect(forwardsCredential(method, pathname), `${method} ${pathname}`).toBe(true);
+    }
   });
 
   it("resolves org from the path for tenant routes and from the Host for SDK ingest", () => {
