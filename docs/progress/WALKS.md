@@ -160,6 +160,17 @@ New observations from walk-a: **DEF-1** (P0) tenant-settings slug wipe → **L47
 | **W13 empty/missing states** | **PASS** — “No replay sessions yet…”, missing blob → “Recording unavailable — its stored chunks are gone.” + “Chunk … is not stored (404)”, no blank card | same |
 
 Defects: **DEF-WB-2 (P1)** the forms editor cannot save or publish — `saveBody()` drops the draft `id`, so Save PUTs `/api/forms/` (404) and Publish sends no request (regression from `d79252fe`) → fix lane; **DEF-WB-3 (P2)** silent no-op when the id is missing; **DEF-WB-1 (P2)** the retention panel never seeds its input and an untouched Save cleared a saved 120-day window.
+
+### Results — walk-d re-walks (2026-12-09, merged `ffc885e9`)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W3 editor half + retention** | **PASS** — Save draft `PUT /api/forms/<id>` **200** (was 404); Publish PUT+POST **200**; submit 200; retention box seeded (120), Save disabled, typed 60 → PATCH 200 `{retentionDays:60,baseHash}` → re-seeded, DB `settings.retentionDays=60` | `docs/progress/walk-d.md` |
+| **W1 collab (L46)** | **PASS** — reorder and cross-column move each appeared once; 72 s with no further change, 6 unique ids, zero console errors, `/health` 200, **no `55P03`**; chunks persisted | same |
+| **W9 settlement (L45)** | **PASS** — payment form with `price` **201** (was 400), published, guest submit with a real `cs_test_…` checkout, signed Nango event → submission **`status=paid, payment_state=paid, paid_at`**, amount 2500/USD, `forms.payment_settled` observed once. Defect: **DEF-WD-1** (failed provider-event receipt per form checkout, `commerce.checkout.paid` republished 4×) | same |
+| **G3 signup** | **PASS** — 202 constant, link from the log, verify 200, first poll `ready` with **all five steps incl. `invite`**; directory + provisioning rows `ready`, token consumed | same |
+
+Also recorded: **OBS-WD-2 (P3)** four rapid synthetic reorders in one tab duplicated `intro` rows client-side (React duplicate-key warnings; the persisted row stayed correct, reload fixed it) — suspected `use-layout-collab.ts` `applyLocalSpec`/`lastSpecRef`.
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
