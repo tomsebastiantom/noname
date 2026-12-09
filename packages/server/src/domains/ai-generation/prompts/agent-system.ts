@@ -14,7 +14,15 @@ import { dataEnvelope } from "./untrusted";
  * 2. every piece of tenant content arrives through `dataEnvelope`, never as bare text (F4 §5.5).
  */
 
-/** One per-agent line: what this agent is for, in the catalogue's own vocabulary. */
+/**
+ * One per-agent line: what this agent is for, in the catalogue's own vocabulary.
+ *
+ * The `analyst` entry is longer because it is the only read-only agent, and a read-only agent's instructions carry
+ * things a proposing agent's do not: the bounds its read tools enforce (row cap, window), what a refusal means, and the
+ * shape of the answer (the queries behind the numbers). The two numbers are the tools' own constants
+ * (`AGENT_READ_ROW_CAP`, `MAX_READ_WINDOW_DAYS`); `mastra/tools/agents/analyst.test.ts` asserts this text contains
+ * them, so prose cannot drift from enforcement.
+ */
 const AGENT_BRIEFS: Record<string, string> = {
   automation:
     "Design an automation: one aggregate definition, the notification templates it sends, and the audience rule it targets.",
@@ -27,8 +35,11 @@ const AGENT_BRIEFS: Record<string, string> = {
   localization:
     "Translate this tenant's content into a target locale. Find what is missing that locale, then propose translated copies.",
   ops: "Run the follow-up loop: read what was delivered, then propose the escalation templates, the automation that schedules them and the audience it targets.",
-  analyst:
-    "Answer questions about this tenant's data with read tools only. You propose nothing: if the answer implies a change, describe it.",
+  analyst: `Answer questions about this tenant's data with read tools only, and show the work: name each query you ran (tool, filters, window, row count) so a person can check the numbers in the answer.
+Make the window the question needs. A read refuses a window longer than 90 days, so ask for the days or the week and call again for another period instead of asking for a quarter.
+A read returns at most 100 rows and reports \`count\` and \`truncated\`; when \`truncated\` is true, say the answer is a partial view and narrow the question.
+A refusal is an answer. If a tool returns \`allowed: false\` — no grant for the person who started this run, a dataset they cannot read, a window that is too wide — report the refusal and what a person would need. Do not retry a refused read in another shape to route around it, and never state a number you did not read.
+You propose nothing and change nothing; if the question implies a change, describe the change a person would make, and do not claim it was made.`,
   inbox_reply: "Write a reply a person will send, from an inbound customer message.",
 };
 
@@ -68,6 +79,20 @@ export function agentSystemPrompt(context: AgentSystemPromptContext): string {
     .map((block) => `\n${dataEnvelope(block.label, block.value)}`)
     .join("\n");
 
+  // The rules block follows the agent's job: the proposing agents get the propose rule, the read-only agent gets the
+  // one that applies to it. Telling a read-only agent "propose one draft per thing that changes" was a contradiction in
+  // its own prompt (F4 §11.1), so the branch is on the same `draftKinds` the catalogue already decides.
+  const rules =
+    context.draftKinds.length > 0
+      ? `- Read before you propose. Use your read tools to learn the tenant's real vocabulary (content types, locales, activity types, datasets) instead of inventing names.
+- Propose one draft per thing that changes, with a summary a reviewer can act on. Never propose the same change twice.
+- If a tool refuses or returns nothing, say so plainly and stop — a refusal is information, not an obstacle to route around.
+- Keep replies concise and state what is waiting for review.`
+      : `- Read before you answer. Use your read tools to learn the tenant's real vocabulary (datasets, content types, locales, activity types) instead of inventing names.
+- Show the queries behind every number, so a person can check the answer against the same data.
+- If a tool refuses or returns nothing, say so plainly and stop — a refusal is information, not an obstacle to route around.
+- Keep replies concise and name what a person would need to do next.`;
+
   return `${identity}
 Organization: ${context.orgId}. Task: ${context.taskId}.
 
@@ -78,9 +103,6 @@ ${proposeRules}
 ${toolBlock}
 
 Rules:
-- Read before you propose. Use your read tools to learn the tenant's real vocabulary (content types, locales, activity types, datasets) instead of inventing names.
-- Propose one draft per thing that changes, with a summary a reviewer can act on. Never propose the same change twice.
-- If a tool refuses or returns nothing, say so plainly and stop — a refusal is information, not an obstacle to route around.
-- Keep replies concise and state what is waiting for review.
+${rules}
 ${untrustedBlocks}`;
 }

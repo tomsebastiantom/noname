@@ -21,6 +21,7 @@ import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
 import type { AgentRunContext, TokenAccumulator } from "../context";
+import { analystModule } from "./agents/analyst";
 import {
   createGenerateAudienceDraftTool,
   createGenerateRedirectMapDraftTool,
@@ -323,6 +324,9 @@ export const AGENT_TOOL_MODULES: readonly AgentToolModule[] = [
   agentModule(["*"], DEFAULT_TOOL_IDS),
   sharedReadModule,
   sharedProposeModule,
+  // Per-agent module (F4 §12.4), one array entry per lane: L38 analyst. The shared modules above already provide the
+  // implementations; the per-agent entry is the agent's *declaration* — its file is its catalogue line.
+  analystModule,
 ];
 
 /** Does this module serve a run of `agentType` (null = an untyped run)? */
