@@ -16,8 +16,11 @@ Observed, in order:
    org policy.”, but the row still reads `Overridden | 8` and the DB jsonb still contains
    `{"automation":{"runsPerMinute":8}}`. Reopening Edit shows `8` seeded. Reproduced twice.
 
-**Defect DEF-L37-1**: the clear-override action is a no-op on the stored settings (the success copy is misleading).
-An admin has no UI way to remove an override. Fix lane **L55**.
+**Defect DEF-L37-1**: the clear-override action was a no-op on the stored settings (the success copy was misleading).
+Fixed by **L55** (json-render maps a null action param to undefined, so the removal never reached the PUT).
+
+**Re-walk after L55 (2026-12-09):** Edit automation → Clear override → row falls back to **Inherited** (runs/min 6),
+DB gentPolicies = {}, and a full page reload keeps **Inherited**. PASS.
 
 ## L37-1 `/admin/settings/agents/review` — not walked
 
