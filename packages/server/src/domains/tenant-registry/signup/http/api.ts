@@ -169,7 +169,16 @@ export function createSignupRoutes(service: SignupService) {
     if (!parsed.success) {
       return c.json({ error: "A site address is required", code: "SIGNUP_INVALID_SLUG" }, 400);
     }
-    return ok(c, signupSlugResultSchema.parse(await service.slugAvailability(parsed.data)));
+    try {
+      const result = await service.slugAvailability({
+        ...parsed.data,
+        address: callerAddress(c.req.raw.headers),
+      });
+      return ok(c, signupSlugResultSchema.parse(result));
+    } catch (cause) {
+      if (cause instanceof SignupError) return refusal(c, cause);
+      throw cause;
+    }
   });
 
   return routes;

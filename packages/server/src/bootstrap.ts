@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createMachineComposition } from "./composition/machines";
 import { createSecretStore } from "./composition/secrets";
+import { mountSignupSurface } from "./composition/signup";
+import { deleteZitadelOrg } from "./composition/zitadel-org";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
@@ -55,7 +57,6 @@ import {
   createR2FormUploadStorage,
   unconfiguredFormUploadStorage,
 } from "./domains/forms/adapters/r2-uploads";
-
 import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
@@ -107,7 +108,6 @@ import { registerShutdownTask } from "./kernel/runtime/lifecycle";
 import { observeHttpRequest } from "./kernel/runtime/metrics";
 import { r2ConfigFromEnv } from "./kernel/runtime/r2";
 import { redisCounter } from "./kernel/runtime/redis-counter";
-import { zitadelAdminPat } from "./kernel/runtime/zitadel-credentials";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { createLateBoundHandler } from "./platform/late-bound";
@@ -138,7 +138,6 @@ import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
 import { createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
-import { mountSignupRoutes } from "./routes/tenant-signup";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -152,26 +151,6 @@ import { mountWebhookRoutes } from "./routes/webhooks";
  * via `RUN_WORKERS` (see `shared/worker-runtime.ts`) gets the actual goal — HTTP and job-processing
  * scaling independently, on separate DB connection pools — without it.
  */
-/**
- * Deletes a tenant's ZITADEL org. Only purge calls this: revoking access (deactivate) is enough everywhere else, and
- * deleting an identity is irreversible.
- */
-async function deleteZitadelOrg(orgId: string): Promise<void> {
-  const pat = zitadelAdminPat();
-  const issuer = zitadelIssuer();
-  if (!pat)
-    throw new ServiceUnavailableError("ZITADEL_ADMIN_PAT is required to purge a tenant org");
-  const response = await fetch(`${issuer}/v2/organizations/${orgId}`, {
-    method: "DELETE",
-    headers: { authorization: `Bearer ${pat}` },
-  });
-  if (!response.ok && response.status !== 404) {
-    throw new ServiceUnavailableError(`ZITADEL org delete failed (${response.status})`, {
-      status: response.status,
-    });
-  }
-}
-
 export async function createApp(): Promise<Hono> {
   // One read of the bucket configuration; adapters receive it, they never read the env themselves.
   const r2 = r2ConfigFromEnv();
@@ -761,7 +740,7 @@ export async function createApp(): Promise<Hono> {
     directoryStore: tenantDirectoryStore,
   });
   // G3/L32 — self-serve signup: the public acquisition path drives the *same* provisioning pipeline above.
-  mountSignupRoutes(app, {
+  mountSignupSurface(app, {
     db,
     provisioning: tenantProvisioning.service,
     enqueue: enqueueProvisioning,

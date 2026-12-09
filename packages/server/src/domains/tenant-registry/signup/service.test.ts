@@ -666,6 +666,19 @@ describe("signup status and retry", () => {
     await expect(
       emailCase.service.verify({ token: mailedToken(emailCase.sent), address: "1.1.1.1" }),
     ).rejects.toMatchObject({ code: "SIGNUP_SUPERSEDED" });
+
+    // An unnamed 23505 cannot be attributed to a field; the conservative answer is "a newer signup exists" (explicit
+    // in `reservationConflict`: guessing "slug taken" would point the UI at the wrong input).
+    const unnamedCase = harness();
+    await unnamedCase.service.request({ email: "c@d.test", slug: "gamma", address: "1.1.1.1" });
+    unnamedCase.store.consumeVerification = async () => {
+      throw Object.assign(new Error("duplicate key value violates unique constraint"), {
+        code: "23505",
+      });
+    };
+    await expect(
+      unnamedCase.service.verify({ token: mailedToken(unnamedCase.sent), address: "1.1.1.1" }),
+    ).rejects.toMatchObject({ code: "SIGNUP_SUPERSEDED" });
   });
 
   it("maps a reservation collision during retry instead of surfacing a 500", async () => {
@@ -727,24 +740,42 @@ describe("signup status and retry", () => {
 });
 
 describe("slug availability", () => {
+  const at = "1.1.1.1";
+
   it("answers availability, reservation and shape separately", async () => {
     const h = harness({ tenantSlugs: ["yogastore"] });
-    expect(await h.service.slugAvailability({ slug: " Free-Slug " })).toEqual({
+    expect(await h.service.slugAvailability({ slug: " Free-Slug ", address: at })).toEqual({
       slug: "free-slug",
       available: true,
       reason: null,
     });
-    expect(await h.service.slugAvailability({ slug: "yogastore" })).toMatchObject({
+    expect(await h.service.slugAvailability({ slug: "yogastore", address: at })).toMatchObject({
       available: false,
       reason: "taken",
     });
-    expect(await h.service.slugAvailability({ slug: "admin" })).toMatchObject({
+    expect(await h.service.slugAvailability({ slug: "admin", address: at })).toMatchObject({
       available: false,
       reason: "reserved",
     });
-    expect(await h.service.slugAvailability({ slug: "Not Valid" })).toMatchObject({
+    expect(await h.service.slugAvailability({ slug: "Not Valid", address: at })).toMatchObject({
       available: false,
       reason: "invalid",
     });
+  });
+
+  /** The probe is anonymous and costs two indexed reads, so it has its own bucket rather than riding unbounded. */
+  it("bounds the availability probe per address", async () => {
+    const h = harness();
+    for (let index = 0; index < 60; index += 1) {
+      await h.service.slugAvailability({ slug: `probe-${index}`, address: "203.0.113.10" });
+    }
+    await expect(
+      h.service.slugAvailability({ slug: "probe-over", address: "203.0.113.10" }),
+    ).rejects.toMatchObject({ code: "SIGNUP_RATE_LIMITED" });
+    // A different caller is unaffected, and the key is a bucket of its own (not the signup request bucket).
+    await expect(
+      h.service.slugAvailability({ slug: "probe-other", address: "203.0.113.11" }),
+    ).resolves.toMatchObject({ available: true });
+    expect(h.limiter.keys().some((key) => key.startsWith("signup:slug:address:"))).toBe(true);
   });
 });

@@ -1,7 +1,8 @@
 # RFC — Self-serve signup (G3)
 
-> **Status:** implemented (backend + provisioning reuse + spec-driven client surface), **round 2** after the spec/DDD
-> review · **Date:** 2026-12-08 · **Lane:** L32 (`lane/L32`) · **Base:** `778abb05`
+> **Status:** implemented (backend + provisioning reuse + spec-driven client surface), **round 4** after the
+> spec/DDD, delta and repo-guard reviews · **Date:** 2026-12-08 · **Lane:** L32 (`lane/L32`) · **Rebased onto:**
+> `3b1824da` (current `main`: L31 merged + the cutover hotfix)
 > **Backlog:** G3, `LANE-PLAN.md` L18 `signup`
 > **Migration:** `0056_fearless_hitman` (the plan reserved 0066–0069; the journal was at 0055 — see §7)
 > **Not built:** billing/plans, CAPTCHA, custom domains, deliverability ops (SPF/DKIM/bounce handling), a
@@ -156,8 +157,12 @@ One migration, `0056_fearless_hitman.sql`, generated from `domains/tenant-regist
 - `signup_rate_limits` — fixed-window counters keyed by a hashed subject, swept when a subject starts a window.
 
 Round 2 changed no schema: the expiry predicate, the reservation re-establishment, the sweep and the step merge are all
-statement-level changes over these two tables. `0056` rather than the plan's `0066–0069`: the journal on `main` ended at
-`0055`, and the reserved numbers were never claimed by a merged lane.
+statement-level changes over these two tables (rounds 3–4 add none either). `0056` rather than the plan's `0066–0069`:
+the journal on `main` ended at `0055`, and the reserved numbers were never claimed by a merged lane.
+
+**Applying it is `db:migrate`, not "run 0056".** The dev database was found **ten migrations behind** (47 of 57) and
+`tenant_signups` did not exist. The migrator applies the journal in order, so the deployment step for this feature is
+the ordinary full migrate — worth stating because "apply 0056" reads like a one-file operation and is not one.
 
 ## 8. Round 2 — the review's findings and what changed
 
@@ -192,3 +197,22 @@ statement-level changes over these two tables. `0056` rather than the plan's `00
 | P2-5 a dead `in_progress` run was unresumable | `ProvisioningProgress` carries `updatedAt`/`attempts`; a run past ten minutes is reported `failed` / `provisioning_stalled` (contract enum widened) and `retry` resumes it | "reports a stalled run as a failure and resumes it on retry" |
 | P2-6 `x-client-address` trusted with no edge proof | documented as a deployment requirement (API origin must not be publicly reachable) with the reasoning and the stronger alternative named (S17) | `callerAddress` doc; this document |
 | P2-7 ledger gate 4 lacked `DATABASE_URL` (read 169/6 instead of 175/0) and the resume line named the round-1 commit subject | the command in the ledger includes the env var; the resume line names HEAD of `lane/L32` and the round-3 commit | the ledger's gate table |
+
+## 10. Round 4 — repo guards and the rest
+
+Three guard tests failed outside the lane's own gate list; one of them was introduced by this lane. The lesson worth
+recording is the gate list, not the three fixes: a lane that edits `bootstrap.ts`, the drizzle schema list or any
+`.catch(…)` must run `packages/server/src/{bootstrap-size,bootstrap-hygiene,schema-lists}.test.ts` and
+`platform/error-taxonomy.test.ts`, because those scan the files rather than the feature.
+
+| Finding | Fix | Test that now holds it |
+|---|---|---|
+| **P1-1** (introduced in round 3) `provisioning/queue.ts` discarded a rejection with `.catch(() => undefined)`, which the SRV-C-05 guard rejects | `noteSwallowed("provisioning.remove_terminal_job", cause)` — the same pattern 98 sites use, so a cleanup that stops working is counted in the metric | `platform/error-taxonomy.test.ts` |
+| **P1-2** `drizzle.ts` never listed the signup schema while `drizzle.config.ts` did (runtime 23 vs config 24) | the runtime schema object spreads `tenantSignupSchema`, with a comment naming the guard | `schema-lists.test.ts` |
+| **P1-3** the mount pushed `bootstrap.ts` from 992 to 1001 against a 992 ratchet | the composition moved to **`composition/signup.ts`** (`mountSignupSurface`, following `composition/machines.ts`) and the ratchet was **paid, not raised**: `deleteZitadelOrg` moved to `composition/zitadel-org.ts`. Measured **980** after the change | `bootstrap-size.test.ts`; `MAX_LINES` untouched |
+| P2-1 the walk's bucket loop sent `x-client-address`, which the edge **drops** (it stamps from `cf-connecting-ip`/`x-real-ip`/`x-forwarded-for` only — that is what stops a caller choosing its own bucket) | the loop sends `cf-connecting-ip`; the walk states that a dev **browser** sends none of those and therefore lands in the 10/min shared bucket, which is correct | ledger walk step 7 |
+| P2-2 `GET /api/signup/slug` was public and unbounded | its own bucket (60/min per address, 120/min shared), counted before any read | "bounds the availability probe per address"; HTTP "…and buckets it by the caller's address" |
+| P2-3 `uniqueViolationConstraint` had no direct test, and the unnamed-`23505` mapping was implicit | flat / nested / absent / mismatched cases; `reservationConflict` documents and tests that an unnamed constraint → `SIGNUP_SUPERSEDED` (guessing "slug taken" would point the UI at the wrong field) | `kernel/errors/postgres-errors.test.ts`; the unnamed case in the verify test |
+| P2-4 the contract enumerated neither `SIGNUP_SUPERSEDED` nor four other codes, and the `failure` enum claimed two *experiences* while the UI renders one message | the code list is complete and per-code; the enum comment says the two codes record the cause, that the action is the same, and that the shipped UI renders one message | `contracts/src/tenant.ts` |
+| P2-5 a stalled row kept `failure_code` after reaching ready | the reconcile clears `failureCode` and `lastError` on `ready` (and rewrites a ready row that still carries a code) | stalled-run test |
+| P2-6 `retry` on a stalled run answered `failed` until the worker's first write | after `resume` is requested, a still-`failed` record is answered as `provisioning` | stalled-run test (asserts `provisioning`) |

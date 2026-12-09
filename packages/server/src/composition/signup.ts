@@ -157,7 +157,7 @@ function escapeHtml(value: string): string {
  *    `storeOriginTemplate` and the pepper check, which throw rather than fall back to localhost or to an unsalted
  *    hash.
  */
-export function mountSignupRoutes(
+export function mountSignupSurface(
   app: Hono,
   options: {
     db: Database;

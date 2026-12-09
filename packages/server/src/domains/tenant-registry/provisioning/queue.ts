@@ -5,6 +5,7 @@ import { BULLMQ_QUEUES } from "../../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
 import { registerBullmqWorker } from "../../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../../kernel/runtime/redis";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../../platform/worker-runtime";
 import type { ProvisioningService } from "./ports";
 
@@ -61,8 +62,12 @@ export async function enqueueProvisioningOn(
     const state = await existing.getState();
     if (!TERMINAL_JOB_STATES.has(state)) return "already-running";
     // Best effort by design: if another replica removed it in the meantime, the `add` below is idempotent by
-    // `jobId` anyway — the only bad outcome would be two jobs, and the id makes that impossible.
-    await existing.remove().catch(() => undefined);
+    // `jobId` anyway — the only bad outcome would be two jobs, and the id makes that impossible. The failure is
+    // still **counted** (SRV-C-05): a sweep/cleanup that silently stops working must be visible in the metric, and
+    // the guard in `platform/error-taxonomy.test.ts` rejects a bare `.catch(() => …)` here for that reason.
+    await existing.remove().catch((cause: unknown) => {
+      noteSwallowed("provisioning.remove_terminal_job", cause);
+    });
   }
 
   await queue.add(

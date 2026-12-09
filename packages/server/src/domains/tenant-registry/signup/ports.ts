@@ -116,6 +116,9 @@ export type SignupBucket = { limit: number; windowMs: number };
  *
  * Status polling is deliberately **not** address-keyed: it is keyed by the status token. A progress screen is not
  * an attack surface, and a shared bucket there would throttle every customer's poll at once.
+ *
+ * The slug probe gets its own bucket: it is anonymous and costs two indexed reads, and the debounced input on the
+ * form calls it once per pause — 60/min per address is far above a person typing and far below a scanner.
  */
 export type SignupLimits = {
   requestPerAddress: SignupBucket;
@@ -124,6 +127,9 @@ export type SignupLimits = {
   verifyPerAddress: SignupBucket;
   verifyShared: SignupBucket;
   statusPerToken: SignupBucket;
+  /** The availability probe: two indexed reads per call, so it gets its own bucket rather than riding on signup's. */
+  slugPerAddress: SignupBucket;
+  slugShared: SignupBucket;
   /** How long a verification link is good for. Enforced by the CAS, promised by the email. */
   verificationTtlMs: number;
   /** A re-send after this long rotates the token; a faster repeat sends nothing (it is the same request). */

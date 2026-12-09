@@ -44,6 +44,9 @@ export const SIGNUP_LIMITS: SignupLimits = {
   verifyShared: { limit: 10, windowMs: 60_000 },
   /** A progress screen polling every 2.5 s is 24/min; four times that is headroom, not a limit anyone meets. */
   statusPerToken: { limit: 120, windowMs: 60_000 },
+  /** The debounced availability probe: 60/min per address, 120/min shared when the edge stamped no address. */
+  slugPerAddress: { limit: 60, windowMs: 60_000 },
+  slugShared: { limit: 120, windowMs: 60_000 },
   /** Long enough for a slow inbox, short enough to be a token. Enforced by the CAS. */
   verificationTtlMs: 24 * 60 * 60_000,
   /** A re-send after this long rotates the token; a faster repeat sends nothing (it is the same request). */
@@ -238,6 +241,11 @@ export function createSignupService(deps: SignupServiceDeps) {
    * Two unique indexes back the reservation (email and slug), and Postgres names the one it violated, so the
    * caller gets "that address is taken" for a slug and "a newer signup exists" for an email instead of a raw
    * `23505` → 500. `row` is the claim being written, when the caller still holds it.
+   *
+   * **An unnamed constraint maps to `SIGNUP_SUPERSEDED` on purpose.** The driver usually names it, but not always
+   * (a proxy, a driver change, a wrapped error); guessing "slug taken" would point the UI at the wrong field, while
+   * "a newer signup for this address exists, use the newest email" is true for the email index and harmless for a
+   * slug collision (the caller restarts and picks another address).
    */
   function reservationConflict(cause: unknown, row: SignupRow | null): SignupError | null {
     if (!isPostgresUniqueViolation(cause)) return null;
@@ -380,7 +388,19 @@ export function createSignupService(deps: SignupServiceDeps) {
 
   return {
     /** Public: is this hostname claimable? Never answers anything about an email. */
-    async slugAvailability(input: { slug: string }): Promise<SignupSlugResult> {
+    async slugAvailability(input: {
+      slug: string;
+      address: string | null;
+    }): Promise<SignupSlugResult> {
+      // Anonymous and two indexed reads per call: it gets the same per-address/shared shape as the other routes
+      // rather than riding unbounded on a public URL.
+      await countByAddress(
+        "signup:slug",
+        input.address,
+        limits.slugPerAddress,
+        limits.slugShared,
+        now(),
+      );
       const slug = input.slug.trim().toLowerCase();
       const problem = slugProblem(slug);
       if (problem) return { slug, available: false, reason: problem };
@@ -545,11 +565,13 @@ export function createSignupService(deps: SignupServiceDeps) {
       const { status, progress, failure } = await progressOf(row);
       // Reconcile lazily: the poll is where the queue's completion becomes a customer-visible fact, so the row is
       // updated here instead of needing a callback out of the worker.
-      if (status !== row.status) {
+      if (status !== row.status || (status === "ready" && row.failureCode)) {
         await deps.store.update(row.id, {
           status,
           ...(failure ? { failureCode: failure } : {}),
-          ...(status === "ready" ? { lastError: null } : {}),
+          // A tenant that reached ready is not a failed one: the code is reconciled away with the status, so a
+          // support query cannot find a ready row that still claims `provisioning_stalled`.
+          ...(status === "ready" ? { failureCode: null, lastError: null } : {}),
         });
       }
 
@@ -619,8 +641,10 @@ export function createSignupService(deps: SignupServiceDeps) {
 
       const before = await deps.provisioning.get(row.orgId);
       const stalled = isStalled(before, now());
+      let resumed = false;
       if (!before || before.state === "failed" || before.state === "pending" || stalled) {
         await deps.provisioning.resume(row.orgId);
+        resumed = true;
       }
       // Re-invite when the step never completed. `invite` merges its own step, so a concurrent run cannot lose it.
       if (before?.steps.invite?.status !== "done") {
@@ -628,9 +652,12 @@ export function createSignupService(deps: SignupServiceDeps) {
       }
 
       const refreshed = (await deps.store.get(row.id)) ?? row;
-      const { status } = await progressOf(refreshed);
+      const progressed = await progressOf(refreshed);
       return {
-        status,
+        // A run that was just requested has not written its first step yet, so the record still reads `failed`.
+        // Answering `failed` to a caller who just asked for a retry is a lie the UI acts on (it offers the button
+        // again); `provisioning` is what the queue will make true a moment later.
+        status: resumed && progressed.status === "failed" ? "provisioning" : progressed.status,
         slug: row.slug,
         statusToken: input.statusToken,
         loginUrl: deps.urls.loginUrl(row.slug),

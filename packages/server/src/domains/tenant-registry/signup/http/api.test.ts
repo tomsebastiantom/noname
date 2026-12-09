@@ -218,11 +218,19 @@ describe("GET /api/signup/status and /api/signup/slug", () => {
     expect(service.status).toHaveBeenCalledWith({ statusToken: "status-token-1234567890" });
   });
 
-  it("answers slug availability as a boolean plus a reason", async () => {
-    const app = appWith(stub());
-    const response = await app.request("/api/signup/slug?slug=acme");
+  it("answers slug availability as a boolean plus a reason, and buckets it by the caller's address", async () => {
+    const service = stub();
+    const app = appWith(service);
+    const response = await app.request("/api/signup/slug?slug=acme", {
+      headers: { "x-client-address": "198.51.100.8" },
+    });
     expect(response.status).toBe(200);
     expect((await body(response)).data).toEqual({ slug: "acme", available: true, reason: null });
+    // Anonymous + two indexed reads per call: the address must reach the limiter, not be read for nobody.
+    expect(service.slugAvailability).toHaveBeenCalledWith({
+      slug: "acme",
+      address: "198.51.100.8",
+    });
   });
 });
 

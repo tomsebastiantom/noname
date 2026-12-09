@@ -132,10 +132,22 @@ export const slugCachePurgeServiceIdentity = { orgId: "internal", userId: "api" 
  * enumeration oracle, so the response carries no `sent`/`exists` flag and the mailbox is the only place
  * the outcome is revealed (that is the documented flow).
  *
- * The *failures* are explicit and coded, because they are all about the caller's own input or about a
- * resource whose existence is public anyway (a slug is a public hostname): `SIGNUP_RATE_LIMITED`,
- * `SIGNUP_INVALID_EMAIL`, `SIGNUP_INVALID_SLUG`, `SIGNUP_SLUG_RESERVED`, `SIGNUP_SLUG_TAKEN`. Email
- * existence is never one of them.
+ * The *failures* are explicit and coded. The full set is enumerated here because a client that branches on codes
+ * needs one list, and a list that drifts is worse than none:
+ *
+ * - `SIGNUP_INVALID_EMAIL`, `SIGNUP_INVALID_SLUG`, `SIGNUP_SLUG_RESERVED` — the caller's own input, fixable;
+ * - `SIGNUP_SLUG_TAKEN` — a resource that is public anyway (a slug is a hostname);
+ * - `SIGNUP_RATE_LIMITED` — actionable ("wait"), with `details.retryAfterSeconds` and a `Retry-After` header;
+ * - `SIGNUP_INVALID_TOKEN` — an unknown, expired or already-spent verification link (one answer for all three;
+ *   distinguishing them would tell a caller whether a token they guessed ever existed);
+ * - `SIGNUP_UNVERIFIED` — a status/retry token whose mailbox is not proven yet;
+ * - `SIGNUP_SUPERSEDED` — the claim lost its reservation to a newer signup for the same address (reachable from
+ *   `retry`, not from `verify`: the CAS re-establishes the reservation atomically);
+ * - `SIGNUP_NOT_RETRYABLE` — a retry on a signup that is already running or done;
+ * - `SIGNUP_PROVISIONING_UNAVAILABLE` — the tenant could not be started; `details.statusToken` is carried so the
+ *   caller can poll and retry instead of starting a second claim.
+ *
+ * Email existence is never one of them: an address that already owns a site gets the same 202 as a new one.
  */
 export const SIGNUP_STATUSES = [
   /** Request recorded; the verification email is the only way forward. */
@@ -196,9 +208,10 @@ export const signupStatusResultSchema = z.object({
    * A machine code for a failed setup, never a provider message: the IdP's text can name other tenants, keys or
    * endpoints, and this endpoint is anonymous.
    *
-   * Two codes, because they are two different events to a person: `provisioning_failed` is a step that failed,
-   * `provisioning_stalled` is a run that stopped moving (a dead worker, nobody reclaimed it). The retry button is
-   * the right next step for both; the words are not the same.
+   * `provisioning_failed` is a step that failed; `provisioning_stalled` is a run that stopped moving (a dead
+   * worker, nobody reclaimed it). The **action is the same** — retry — and the shipped UI renders one message for
+   * both, deliberately: the distinction exists so the cause is recorded on the row (and in `failureCode`) and a
+   * richer surface can word it later, not so the copy forks today.
    */
   failure: z.enum(["provisioning_failed", "provisioning_stalled"]).nullable(),
 });
