@@ -12,6 +12,7 @@ owner/layer and a next action; close it by linking the commit that fixes it.
 | E-03 | API OOMs with a Node `Realloc` assertion under build + browser + three watchers. | Crash trace in the API job output, twice. | Cap watcher count, run builds when the stack is idle, and set `NODE_OPTIONS=--max-old-space-size` deliberately. |
 | E-04 | `pnpm verify` flakes at full parallelism: `agent-jwt` tamper test failed once and passed alone. | First verify exit 1 on that test, immediate rerun exit 0. | Give the crypto/agent tests a retry-free isolation rule or lower suite workers; record the flake budget. |
 
+| E-05 | `init:nango:connect` **wipes the tenant slug**: registering a provider connection PUT the tenant settings and left `slug: null` (host resolution then 404s for every storefront/admin request). | 2026-12-08: after storing `yogastore-stripe-test`, `/api/tenants/resolve/yogastore` and login returned 404/400 "org id required"; `tenant_settings.data.slug` was null. Restored with `jsonb_set(..., '{slug}', '"yogastore"')`; API restart cleared the cache. | The script must merge (slug + existing fields) rather than replace, or use the settings PATCH. Add a regression test that a connect write preserves `slug`/`publishableKey`; until then, check `data->>'slug'` after any connect. |
 ## Replay (P2)
 
 | # | Issue | Evidence | Next action |
