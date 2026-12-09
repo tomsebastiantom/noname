@@ -86,6 +86,11 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       /**
        * Per-agent-type caps (F4 D5), keyed by catalogue type. Merged per agent type and per field, like `branding`:
        * a panel that edits one agent sends one entry, and absent fields fall back rather than resetting the ceiling.
+       *
+       * A `null` entry removes that type's override (it falls back to the org policy) and leaves every other type
+       * alone — the shape the console's Clear override command sends. It is part of the body type, not only of the
+       * merge helper: the type was the "contract of record" the client was written against, and omitting `null` is how
+       * the clear became a silent no-op (DEF-L37-1).
        */
       agentPolicies?: Record<
         string,
@@ -94,7 +99,7 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
           monthlyBudget?: number;
           actionsPerRun?: number;
           runsPerMinute?: number;
-        }
+        } | null
       >;
       auth?: {
         providers?: string[];

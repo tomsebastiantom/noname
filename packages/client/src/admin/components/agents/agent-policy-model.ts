@@ -61,6 +61,27 @@ export function policyDraftFromForm(values: PolicyFormValues): PolicyDraft {
   return { policy: Object.keys(policy).length > 0 ? policy : null, invalid };
 }
 
+/** What the editor's Save button means this time: an override to store, a refusal, or a removal of the override. */
+export type PolicyWrite =
+  | { kind: "invalid"; fields: PolicyField[] }
+  | { kind: "save"; policy: AgentPolicy }
+  | { kind: "clear" };
+
+/**
+ * The command the panel dispatches for the editor's current values.
+ *
+ * "Clear" is a **command**, never a `null` policy parameter. The action dispatcher resolves a `null` param to
+ * `undefined` (json-render `resolveAction`), `JSON.stringify` then omits the key, and the settings route correctly reads
+ * `{"agentPolicies":{}}` as "nothing to change" — so a nullable param silently made Clear override a no-op while the
+ * panel still reported success (DEF-L37-1). Both doors to a removal — the Clear override button and a Save with every
+ * field blank — take this one command.
+ */
+export function policyWriteFromForm(values: PolicyFormValues): PolicyWrite {
+  const draft = policyDraftFromForm(values);
+  if (draft.invalid.length > 0) return { kind: "invalid", fields: draft.invalid };
+  return draft.policy ? { kind: "save", policy: draft.policy } : { kind: "clear" };
+}
+
 /** The effective policy the guard enforces for one type (L36's resolved map), or null when it is absent. */
 export function effectivePolicy(
   budget: AgentBudgetStatus | null | undefined,

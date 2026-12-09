@@ -294,3 +294,58 @@ describe("mergeAgentPolicies", () => {
     expect(merged).toEqual({ ops: { actionsPerRun: 4 } });
   });
 });
+
+/**
+ * DEF-L37-1 at the layer that has to be right: the console sends `{ agentPolicies: { <type>: null } }`, and that write
+ * must delete exactly one key. The route used to declare the null entry out of its body type while its merge helper
+ * honoured it; the client then never sent one (json-render drops a null action param), so the two halves of the clear
+ * were each true on their own and the override survived. These cases drive the route, the real settings service and the
+ * adapter's preserve-on-omitted merge rule together, with the null actually in the body.
+ */
+describe("agentPolicies clear through the route (DEF-L37-1)", () => {
+  beforeEach(() => {
+    denyUnlessMock.mockReset();
+    denyUnlessMock.mockResolvedValue(undefined);
+    resetTenantSettingsCacheForTests();
+  });
+
+  it("removes the cleared type and keeps every other override", async () => {
+    const tenantSettings = realTenantSettings({
+      agentPolicies: {
+        automation: { runsPerMinute: 8 },
+        analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+      },
+    });
+    const routes = app(tenantSettings);
+
+    const response = await put(routes, { agentPolicies: { automation: null } });
+
+    expect(response.status).toBe(200);
+    const written = (await response.json()) as { data: { agentPolicies: unknown } };
+    expect(written.data.agentPolicies).toEqual({
+      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+    });
+    // A read after the write is what the panel renders: the key is gone from the stored document, not only from the
+    // response that answered the write.
+    const read = await routes.request("/tenant_settings/default", { method: "GET" });
+    expect(
+      ((await read.json()) as { data: { agentPolicies: unknown } }).data.agentPolicies,
+    ).toEqual({
+      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+    });
+  });
+
+  it("stores an empty map when the last override is cleared, so the type falls back", async () => {
+    const tenantSettings = realTenantSettings({
+      agentPolicies: { automation: { runsPerMinute: 8 } },
+    });
+    const routes = app(tenantSettings);
+
+    const response = await put(routes, { agentPolicies: { automation: null } });
+
+    expect(response.status).toBe(200);
+    const written = (await response.json()) as { data: { agentPolicies: unknown } };
+    // `{}` is the empty merge result; the adapter's preserve rule keeps it rather than restoring the old map.
+    expect(written.data.agentPolicies).toEqual({});
+  });
+});

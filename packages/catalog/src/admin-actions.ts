@@ -557,17 +557,25 @@ export const adminActionSchemas = {
   saveAgentPolicy: {
     params: z.object({
       agentType: z.string().min(1),
-      // `null` clears this type's override (the settings route's two-level merge), not an empty policy.
-      policy: z
-        .object({
-          runCeiling: z.number().int().positive().optional(),
-          monthlyBudget: z.number().int().positive().optional(),
-          actionsPerRun: z.number().int().positive().optional(),
-          runsPerMinute: z.number().int().positive().optional(),
-        })
-        .nullable(),
+      /**
+       * The override itself, never `null`. A `null` param is not a wire value here: the action dispatcher resolves it to
+       * `undefined` (json-render `resolveAction`) and `JSON.stringify` then drops the key, so the settings route read the
+       * clear as "nothing to change" and the override survived (DEF-L37-1). Removing an override is the separate
+       * `clearAgentPolicy` command.
+       */
+      policy: z.object({
+        runCeiling: z.number().int().positive().optional(),
+        monthlyBudget: z.number().int().positive().optional(),
+        actionsPerRun: z.number().int().positive().optional(),
+        runsPerMinute: z.number().int().positive().optional(),
+      }),
     }),
     description: "Save one agent type's stored policy overrides through the tenant settings route",
+  },
+  clearAgentPolicy: {
+    params: z.object({ agentType: z.string().min(1) }),
+    description:
+      "Remove one agent type's stored policy overrides (the `null` entry the settings merge deletes) so it falls back to the org policy",
   },
   setAgentKillSwitch: {
     params: z.object({
