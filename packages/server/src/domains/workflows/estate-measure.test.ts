@@ -141,7 +141,9 @@ describe("the semantic gate", () => {
     expect(missing.gates.failures).toBe(true);
 
     const failed = summariseEstateMeasure({
-      probes: [targetProbe({ answered: "failed", error: "document failed at step transform: boom" })],
+      probes: [
+        targetProbe({ answered: "failed", error: "document failed at step transform: boom" }),
+      ],
       runs: 1,
       events: 2,
       measuredWriteCostMs: 20,
@@ -160,7 +162,10 @@ describe("the cost gate", () => {
     ];
     // 338 ms p95 at 22.8 ms/write: inside the ceiling, outside the in-process 70 ms bound (which is not applied here).
     const inside = summariseEstateMeasure({
-      probes: [...p95(338), ...p95(300).map((probe, index) => ({ ...probe, occurrenceKey: `measure:c-${index}:1` }))],
+      probes: [
+        ...p95(338),
+        ...p95(300).map((probe, index) => ({ ...probe, occurrenceKey: `measure:c-${index}:1` })),
+      ],
       runs: 4,
       events: 8,
       measuredWriteCostMs: 22.8,

@@ -525,7 +525,11 @@ describe("a document-name collision is never startable", () => {
           return { rows: [first, second], truncated: false };
         },
       },
-      workflowDefinitions: { async listDefinitions() { return []; } },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return [];
+        },
+      },
     });
     expect(built.collisions).toBe(1);
 
@@ -567,9 +571,19 @@ describe("a document-name collision is never startable", () => {
           return { rows: [first, second], truncated: false };
         },
       },
-      workflowDefinitions: { async listDefinitions() { return []; } },
-      instances: { async countPinnedTo() { return 0; } },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return [];
+        },
+      },
+      instances: {
+        async countPinnedTo() {
+          return 0;
+        },
+      },
     });
-    await expect(blastRadius.forWorkflowVersion("org-1", only.document.name, 1)).resolves.toBeNull();
+    await expect(
+      blastRadius.forWorkflowVersion("org-1", only.document.name, 1),
+    ).resolves.toBeNull();
   });
 });
