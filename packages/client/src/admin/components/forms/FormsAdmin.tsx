@@ -367,12 +367,16 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function save() {
     if (!draft) return;
+    // `saveBody` carries the draft's id (the one `draftFromRow` copied from the row this editor opened), and the
+    // handler destructures it for `PUT /api/forms/:id`. Without it this click sent `/api/forms/` and 404'd
+    // (walk-b DEF-WB-2): the body is the only place the id travels, so the two can never disagree.
     run("saveFormAdmin", saveBody(draft));
   }
 
   function saveAndPublish() {
     if (!draft) return;
-    // Publish saves the supplied draft first (the handler does both), so this never ships a stale revision.
+    // Publish saves the supplied draft first (the handler does both), so this never ships a stale revision — and it
+    // needs the same id-bearing body: without it the handler used to return silently and nothing was published.
     run("publishFormAdmin", saveBody(draft));
   }
 

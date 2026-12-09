@@ -1,6 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { daysUntil, FormRetentionPanel, formatBytes, purgeCountdown } from "./FormRetentionPanel";
+import {
+  daysUntil,
+  FormRetentionPanel,
+  formatBytes,
+  purgeCountdown,
+  retentionDraft,
+  retentionInput,
+  retentionText,
+} from "./FormRetentionPanel";
 
 /**
  * The retention + quota panel (RFC-FORM-003 §6), rendered to static markup.
@@ -49,6 +57,56 @@ describe("purgeCountdown", () => {
   it("says nothing when nothing is scheduled", () => {
     expect(purgeCountdown(null)).toBeNull();
     expect(purgeCountdown("not-a-date")).toBeNull();
+  });
+});
+
+describe("the retention input is seeded from the saved setting (DEF-WB-1)", () => {
+  it("shows the window that arrives after the panel has already mounted", () => {
+    // Mount: the submissions page is still in flight, so the panel gets no window. A `useState` initializer ran once
+    // here and the 120 days that arrived a moment later never reached the input.
+    expect(retentionDraft(null, null)).toBe("");
+    // The page arrives: the box is the saved value now, and the button compares against that same number.
+    expect(retentionDraft(120, null)).toBe("120");
+    expect(retentionInput(120, retentionDraft(120, null))).toMatchObject({
+      text: "120",
+      value: 120,
+      valid: true,
+      changed: false,
+    });
+  });
+
+  it("submits nothing for an untouched Save", () => {
+    expect(retentionInput(120, "120").changed).toBe(false);
+    // "Empty" against an inherited window is also nothing to change — not an empty patch.
+    expect(retentionInput(null, "").changed).toBe(false);
+    // Leading zeros are the same number, not an edit.
+    expect(retentionInput(90, "090").changed).toBe(false);
+  });
+
+  it("submits a changed window, and treats an explicit clear as a change", () => {
+    expect(retentionInput(120, "90")).toMatchObject({ value: 90, valid: true, changed: true });
+    expect(retentionInput(120, "")).toMatchObject({ value: null, valid: true, changed: true });
+  });
+
+  it("never submits an invalid entry, and never calls it a change", () => {
+    expect(retentionInput(120, "0")).toMatchObject({ value: null, valid: false, changed: false });
+    expect(retentionInput(120, "999999").valid).toBe(false);
+  });
+
+  it("re-seeds when the saved value moves under an edit, so the box and the button agree", () => {
+    // Typed while the panel still said "inherit"; then the page's 120 arrives. Keeping the edit would leave the
+    // button about one number and the box showing another.
+    expect(retentionDraft(120, { seeded: "", text: "200" })).toBe("120");
+    expect(retentionText(120)).toBe("120");
+    expect(retentionText(null)).toBe("");
+  });
+
+  it("renders the saved window in the box (the panel the operator sees is seeded)", () => {
+    const html = renderToStaticMarkup(
+      <FormRetentionPanel retention={retention} usage={null} retentionDays={120} />,
+    );
+    expect(html).toContain('value="120"');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Save retention<\/button>/);
   });
 });
 

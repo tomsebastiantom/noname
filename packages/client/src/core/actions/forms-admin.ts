@@ -59,6 +59,33 @@ const STATE = ADMIN_STATE.forms;
 const AI = STATE.ai;
 
 /**
+ * The code for "a write arrived without saying which form it writes".
+ *
+ * A form id is not optional metadata: it is the row the write addresses. Returning quietly on a missing one is how a
+ * Publish click became a no-op nobody could see (walk-b DEF-WB-3), so the refusal is a named, visible error in the
+ * panel's own alert — the same surface (and the same role) a server refusal uses, and one an operator can quote.
+ */
+export const FORM_ID_MISSING = "FORM_ID_MISSING";
+
+/**
+ * Refuses a save/publish with no form id, loudly.
+ *
+ * This is a client defect, not a server one: the panel had the id and did not send it. There is nothing to retry with,
+ * so the honest answer is an error the operator sees rather than a request to `/api/forms/` that can only 404 (save)
+ * or a click that does nothing at all (publish).
+ */
+function refuseMissingFormId(
+  setState: (path: string, value: unknown) => void,
+  operation: "save" | "publish",
+): void {
+  setState(STATE.notice, null);
+  setState(
+    STATE.error,
+    `${FORM_ID_MISSING}: ${operation} needs the form's id and the editor sent none — reopen the form and try again.`,
+  );
+}
+
+/**
  * A failure with its server code intact.
  *
  * The AI routes answer `FORM_PROMPT_REJECTED`, `FORM_GENERATION_INVALID` (422) and
@@ -415,17 +442,23 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   saveFormAdmin: (async (params, setState) => {
-    const { id, ...definition } = (params ?? {}) as FormDefinitionSaveBody;
+    const { id: rawId, ...definition } = (params ?? {}) as Partial<FormDefinitionSaveBody>;
+    const id = String(rawId ?? "");
+    if (!id) {
+      refuseMissingFormId(setState, "save");
+      return;
+    }
     setState(STATE.notice, null);
     try {
       await apiFetchDataParsed(
-        formsPath(formsRouteTable.update, { formId: String(id ?? "") }),
+        formsPath(formsRouteTable.update, { formId: id }),
         formAdminRowSchema,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          // The panel builds this body from the draft (`saveBody`); the action forwards it untouched. There is no
-          // second normaliser between the editor and the wire, so a section cannot be added or dropped in transit.
+          // The panel builds this body from the draft (`saveBody`, id included); the action forwards it untouched.
+          // There is no second normaliser between the editor and the wire, so a section cannot be added or dropped in
+          // transit. The id is the one the path uses: it arrived in the same body.
           body: JSON.stringify(definition),
         },
       );
@@ -439,7 +472,12 @@ export const formsAdminActions = {
   publishFormAdmin: (async (params, setState) => {
     const { id: rawId, ...definition } = (params ?? {}) as Partial<FormDefinitionSaveBody>;
     const id = String(rawId ?? "");
-    if (!id) return;
+    // A publish with no form is not "nothing to do": it is the click the operator just made, and it must say why it
+    // refused instead of returning as if it had published (walk-b DEF-WB-3).
+    if (!id) {
+      refuseMissingFormId(setState, "publish");
+      return;
+    }
     setState(STATE.notice, null);
     try {
       // Save first when the editor supplied a draft: "Publish" must never ship the previous revision silently.
@@ -592,6 +630,21 @@ export const formsAdminActions = {
         formsPath(formsRouteTable.get, { formId: id }),
         formAdminRowSchema,
       );
+      const stored =
+        typeof current.definition.settings?.retentionDays === "number"
+          ? current.definition.settings.retentionDays
+          : null;
+      const next = days === null || days === undefined ? null : days;
+      if (stored === next) {
+        // Nothing to change — and sending the patch anyway is not a no-op on this wire: `{ retentionDays: null }` is
+        // RFC 7396's delete, so an untouched Save cleared a stored window and left `settings: {}` (walk-b DEF-WB-1).
+        // The panel disables the button for this state and refuses the click; this is the same guard at the write
+        // boundary, where a stale panel cannot reopen the hole. The reload shows the stored value instead of claiming a
+        // save that did not happen.
+        await loadForms(setState);
+        await loadSubmissions(setState, id, filter ?? {});
+        return;
+      }
       await apiFetchDataParsed(
         formsPath(formsRouteTable.patchSettings, { formId: id }),
         formAdminRowSchema,
@@ -599,7 +652,7 @@ export const formsAdminActions = {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            retentionDays: days === null || days === undefined ? null : days,
+            retentionDays: next,
             baseHash: await formPatchDigest(current.definition),
           }),
         },
