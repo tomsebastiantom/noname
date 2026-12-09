@@ -130,6 +130,18 @@ re-labelled as partial and the walk is re-run after the fix.
 | W13 recording | handed to **walk-b** (browser serialization). Replay policy is now **90 d/10 GiB**, 76 old chunks purged, 24 sessions/156 chunks remain; do not call `retention/apply` while recording; purged chunk GET/HEAD → 404 | — |
 
 Defects filed from walk-c: **D-01 (P1)** `fieldConditions()` drops `file`/`price` on `POST/PUT /api/forms` (a payment form cannot be created) → **L45**; **D-02** consequence for W9 settlement; **D-03** default `form-confirmation-required` has no seeded template and `outbound.ts` swallows the `NotFoundError`; **D-04** first anonymous approval hit a 503 `origin_timeout` at the edge (retry clean); **D-05** retired planner model (env fixed for the walk).
+
+### Results — walk-a (2026-12-09, merged main)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W4 comments** | **PASS** — comment on S1 → S2 carries it (`carriedFromSnapshotId:S1`) → S3 (header deleted) returns `orphaned:true`; UI counts `2 open · 0 resolved · 1 orphaned`; Resolve → `1 open · 1 resolved`; DB rows `resolved=t` / open | `docs/progress/walk-a.md` |
+| **W5 trace/promote** | **PASS** — approve → trace allowed (fingerprints match) → republish → `stale:true` with `stale_approval` blocker → promote 409 → acknowledge → 200 `{promoted:1}` with attributed trace + audit row → second promote 409 (closed) | same (truncated-blocker covered by test-only evidence, stated) |
+| **W8/W12 purge** | **PASS** — pre-planted positive+negative cache answers; rename at `05:06:11.622Z`, and **in the same second** the new host resolves 200 / old host 404 (no ≤330 s wait); browser confirms both; directory projection + `tenant.slug.changed` audit updated, no `change_incomplete`; unsigned purge 401; revert identical | same |
+| **D5 S4 (D1.1–D2.4)** | **PASS** — D1.1 one reload per axis with clean URL; D1.2 context survives a link (variant rendering not provable: no experience binding, banner states it); D2.1 anonymous review page 200 no redirect; D2.2 approve Pending→Approved; D2.3 approved-but-stale; **D2.4** revoke → 404 immediately, reviewer page resolved until +18 min 11 s then `{active:false}` and live render, no login redirect | same |
+| **W1 collab** | **FAIL — accepted defect, blocked on L46** — cross-column move reverted ~5 s later and two tabs oscillated every 4–9 s (single tab stable). Root cause folded into L46 (lock-timeout persist failure + stale re-import). Not re-tested until L46 merges | same |
+
+New observations from walk-a: **DEF-1** (P0) tenant-settings slug wipe → **L47**; **OBS-2** duplicate `documents` rows for `layout/home/live` despite a stated one-row invariant; **OBS-4** old host after rename surfaces a bare `Error: HTTP 400` instead of a 404 page; **OBS-5** anchored `TextBase` comments store `elementPath:"TextBase"` (labelOf ignores `content`).
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
