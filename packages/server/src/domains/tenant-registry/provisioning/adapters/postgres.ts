@@ -86,23 +86,33 @@ export function createTenantProvisioningStore(db: Database): ProvisioningStore {
     },
 
     /**
-     * Merge one step into the map in the database, not in a caller's snapshot.
+     * Merge step keys into the map in the database, not in a caller's snapshot: `steps = steps || <patch>`.
      *
-     * `steps = steps || jsonb_build_object(<key>, <step>)`: one statement, so two writers that were each holding an
-     * older copy (the queue's run and the owner invite) both keep their key instead of the later write erasing the
-     * earlier one.
+     * One statement, so two writers that were each holding an older copy (the queue's run and the owner invite) both
+     * keep their key instead of the later write erasing the earlier one. Keys the patch does not name are untouched —
+     * that is the whole point: a run that names `directory` must not remove `invite`.
      */
-    async mergeStep(orgId, key, step) {
+    async mergeSteps(orgId, steps) {
+      // `undefined` is not JSON, and a key present-but-undefined must not become `null` where a step belongs: the
+      // caller naming a key is the only thing that changes it.
+      const patch = Object.fromEntries(
+        Object.entries(steps).filter(([, step]) => step !== undefined),
+      );
       const [row] = await db
         .update(tenantProvisioning)
         .set({
-          steps: sql`${tenantProvisioning.steps} || jsonb_build_object(${key}::text, ${JSON.stringify(step)}::jsonb)`,
+          steps: sql`${tenantProvisioning.steps} || ${JSON.stringify(patch)}::jsonb`,
           updatedAt: new Date(),
         })
         .where(eq(tenantProvisioning.orgId, orgId))
         .returning();
       if (!row) throw new NotFoundError("Tenant provisioning", orgId);
       return mapRow(row);
+    },
+
+    /** The one-key case of `mergeSteps`. */
+    async mergeStep(orgId, key, step) {
+      return this.mergeSteps(orgId, { [key]: step });
     },
   };
 }

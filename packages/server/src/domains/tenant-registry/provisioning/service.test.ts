@@ -37,17 +37,24 @@ function memoryStore(): ProvisioningStore & { rows: Map<string, ProvisioningReco
       rows.set(orgId, next);
       return next;
     },
-    /** Mirrors the adapter's `jsonb ||`: one key changes, the rest of the map survives. */
-    async mergeStep(orgId, key, step) {
+    /**
+     * Mirrors the adapter's `jsonb ||`: the named keys change, the rest of the map survives. A write that replaced the
+     * whole map here would let a stale snapshot erase another writer's step — the defect these tests pin.
+     */
+    async mergeSteps(orgId, steps) {
       const current = rows.get(orgId);
       if (!current) throw new Error("missing");
       const next = {
         ...current,
-        steps: { ...current.steps, [key]: step },
+        steps: { ...current.steps, ...steps },
         updatedAt: new Date(),
       } as ProvisioningRecord;
       rows.set(orgId, next);
       return next;
+    },
+    /** The one-key case of `mergeSteps`. */
+    async mergeStep(orgId, key, step) {
+      return this.mergeSteps(orgId, { [key]: step });
     },
   };
 }
@@ -192,6 +199,84 @@ describe("tenant provisioning", () => {
 
     expect(done.state).toBe("ready");
     expect(done.steps.layouts?.status).toBe("unknown");
+  });
+});
+
+/**
+ * G3: the run's step writes must be per-key merges, never the snapshot it read.
+ *
+ * The interleaving is the point. A step merged **before** `run()` reads the record is carried by the snapshot and
+ * survives even a whole-map write; the defect only reproduces when the merge lands **inside** the run's window — the
+ * invite is a separate operator/signup action, so that is the real sequence. These tests merge from inside
+ * `ensureLayouts`, which the run calls after its read and before its terminal write.
+ */
+describe("provisioning step writes never erase a key they did not name (G3)", () => {
+  const inviteAt = "2026-12-09T00:00:05.000Z";
+  const layoutsReport = (missing: string[]) => ({
+    created: missing.length === 0 ? ["home"] : [],
+    present: [],
+    conflicts: [],
+    missing,
+    productDocs: [],
+  });
+  /** Complete on purpose: the test is about the step map, and a partial port would only add type noise. */
+  const directoryPort = () => ({
+    upsert: vi.fn(async () => {}),
+    list: vi.fn(async () => []),
+    setStatus: vi.fn(async () => {}),
+  });
+
+  it("keeps a step another writer merged when the run writes its terminal ready state", async () => {
+    const store = memoryStore();
+    const directory = directoryPort();
+    const ensureLayouts = vi.fn(async (orgId: string) => {
+      // A second writer, inside the run's window: the invite merges its own key.
+      await store.mergeStep(orgId, "invite", { status: "done", at: inviteAt });
+      return layoutsReport([]);
+    });
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      ensureLayouts,
+    );
+
+    await store.create(input);
+    const done = await service.run("org-new");
+
+    expect(done.state).toBe("ready");
+    expect(done.steps.directory?.status).toBe("done");
+    expect(done.steps.layouts?.status).toBe("done");
+    // Written by the invite, never named by the run: the terminal write must leave it exactly as it was.
+    expect(done.steps.invite).toEqual({ status: "done", at: inviteAt });
+  });
+
+  it("keeps a step another writer merged when the run fails", async () => {
+    const store = memoryStore();
+    const directory = directoryPort();
+    const ensureLayouts = vi.fn(async (orgId: string) => {
+      await store.mergeStep(orgId, "invite", { status: "done", at: inviteAt });
+      // A required key is missing: the failure branch writes the step map too.
+      return layoutsReport(["home"]);
+    });
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      ensureLayouts,
+    );
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow("layout defaults incomplete");
+
+    const row = await store.get("org-new");
+    expect(row?.state).toBe("failed");
+    expect(row?.steps.layouts?.status).toBe("failed");
+    expect(row?.steps.invite).toEqual({ status: "done", at: inviteAt });
   });
 });
 
