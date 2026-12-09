@@ -6,6 +6,7 @@ import {
   automergeDocToSpec,
   specToAutomergeDoc,
 } from "@noname/collab";
+import { specValueEqual } from "@noname/collab/spec-equal";
 import {
   type CollabAgentTaskServerMessage,
   type CollabPeerPresence,
@@ -15,7 +16,7 @@ import {
   serializeCollabPresenceServerMessage,
 } from "@noname/documents";
 import type { LayoutDocumentService } from "../../kernel/documents/ports";
-import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { validateSpec } from "../documents";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
@@ -25,9 +26,17 @@ import { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
 import type { CollabSocket } from "./ports";
 import { PostgresAutomergeStorageAdapter } from "./postgres-automerge-storage";
 import { LayoutCollabNetworkAdapter } from "./repo-network-hub";
+import { createRoomWriteQueue } from "./room-write-queue";
+import { retryTransientWrite, type WriteRetryOptions } from "./write-retry";
 
 const SNAPSHOT_DEBOUNCE_MS = 5_000;
 const WS_OPEN = 1;
+
+/** A row write that lost the lock race is repeated; the room's snapshot is a full, idempotent write. */
+const LAYOUT_PERSIST_RETRY: WriteRetryOptions = { attempts: 3, delaysMs: [100, 300] };
+
+/** A layout row with no spec yet (the service's own default) — validated like any other spec. */
+const EMPTY_LAYOUT_SPEC: Record<string, unknown> = { root: "", elements: {} };
 
 /**
  * Cross-replica relay kind for layout Automerge snapshots. Automerge merges are commutative and
@@ -75,9 +84,18 @@ type Room = {
   handle: DocHandle<Record<string, unknown>>;
   peerMeta: Map<string, PeerMeta>;
   persistTimer: ReturnType<typeof setTimeout> | null;
-  persisting: boolean;
   /** Last spec known to match Postgres; detects external HTTP writes (e.g. agent). */
   baselineSpec: Record<string, unknown>;
+  /**
+   * `updated_at` (epoch ms) of the row this room last read or wrote — the write watermark (L46).
+   *
+   * A row may replace the room's state only when it is *strictly newer* than this. Without it the room
+   * inferred "Postgres moved" from content inequality alone, so an older row (a write that lost the
+   * lock race, a stale read behind a failed persist, a replica whose document is behind) was adopted
+   * as truth and pushed into the live Automerge document — which both editor tabs render, and the next
+   * debounce wrote back. That is the ~5 s two-tab oscillation.
+   */
+  baselineUpdatedAtMs: number;
   reimporting: boolean;
   /** True while merging a snapshot relayed from another replica — suppresses re-publishing it. */
   applyingRelay: boolean;
@@ -104,11 +122,19 @@ export type LayoutCollabRoomManagerDeps = {
   layout: LayoutDocumentService;
   /** Built by the composition root (`bootstrap.ts`). */
   chunkStore: CollabAutomergeChunkStore;
+  /** Snapshot debounce. Defaults to `SNAPSHOT_DEBOUNCE_MS`; tests shorten it. */
+  persistDebounceMs?: number;
 };
+
+/** What one persist pass did — enough for the caller (shutdown, tests) to tell work from a failure. */
+export type PersistOutcome = "persisted" | "converged" | "no-change" | "skipped" | "failed";
 
 export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps) {
   const rooms = new Map<string, Room>();
   const roomLoads = new Map<string, Promise<Room>>();
+  const persistDebounceMs = deps.persistDebounceMs ?? SNAPSHOT_DEBOUNCE_MS;
+  /** One write lane per room: passes run one at a time, in submission order, nothing is dropped. */
+  const writes = createRoomWriteQueue();
 
   function roomKey(orgId: string, layoutDocumentId: string): string {
     return `${orgId}:${layoutDocumentId}`;
@@ -119,55 +145,121 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     room.persistTimer = setTimeout(() => {
       room.persistTimer = null;
       void persistRoom(room);
-    }, SNAPSHOT_DEBOUNCE_MS);
+    }, persistDebounceMs);
   }
 
-  async function persistRoom(room: Room): Promise<void> {
-    if (room.persisting || room.reimporting) return;
-    room.persisting = true;
+  function rowSpecOf(row: { data: Record<string, unknown> }): Record<string, unknown> {
+    return (row.data.spec ?? EMPTY_LAYOUT_SPEC) as Record<string, unknown>;
+  }
+
+  /**
+   * Make the room equal to a persisted row and remember it as the acknowledged baseline.
+   *
+   * The Automerge document is only touched when the content really differs (`specValueEqual`, not
+   * `JSON.stringify`: `jsonb` does not preserve key order, so a serialization comparison reports a
+   * difference where there is none and would emit a revert for an identical spec).
+   */
+  function adoptRowSpec(room: Room, dbSpec: Record<string, unknown>, updatedAtMs: number): void {
+    const current = automergeDocToSpec(room.handle.doc() as AutomergeSpecDoc);
+    if (!specValueEqual(current, dbSpec)) reimportRoomSpecFromDb(room, dbSpec);
+    room.baselineSpec = cloneSpec(dbSpec);
+    room.baselineUpdatedAtMs = updatedAtMs;
+  }
+
+  /**
+   * Write the room's spec over the row it is ahead of, resolving a mid-flight conflict honestly.
+   *
+   * `ifMatchUpdatedAt` turns "someone wrote between our read and our write" into a `ConflictError`
+   * instead of a silent clobber. Two answers are possible, and both are decided by the watermark:
+   * the winner really is newer (adopt it), or the row moved *backwards* to a snapshot at or before our
+   * acknowledged write (a stale row: restore of an old snapshot, a write that lost and left older
+   * content behind) — then the room is authoritative, so its token is taken and the write repeated.
+   */
+  async function writeCollabSpec(
+    room: Room,
+    collabSpec: Record<string, unknown>,
+  ): Promise<PersistOutcome> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const updated = await retryTransientWrite(
+          () =>
+            deps.layout.update(
+              room.orgId,
+              room.layoutDocumentId,
+              { spec: collabSpec },
+              { ifMatchUpdatedAt: new Date(room.baselineUpdatedAtMs).toISOString() },
+            ),
+          LAYOUT_PERSIST_RETRY,
+        );
+        room.baselineSpec = cloneSpec(collabSpec);
+        room.baselineUpdatedAtMs = updated.updatedAt.getTime();
+        return "persisted";
+      } catch (cause) {
+        if (!(cause instanceof ConflictError)) throw cause;
+
+        const row = await deps.layout.get(room.orgId, room.layoutDocumentId);
+        if (!row) return "failed";
+        const dbSpec = rowSpecOf(row);
+        validateSpec(dbSpec);
+        const updatedAtMs = row.updatedAt.getTime();
+        if (updatedAtMs > room.baselineUpdatedAtMs) {
+          adoptRowSpec(room, dbSpec, updatedAtMs);
+          return "converged";
+        }
+        // Not newer: take its token and write ours over it on the next iteration.
+        room.baselineUpdatedAtMs = updatedAtMs;
+      }
+    }
+    // Two conflicts in a row without the row ever being newer means another writer kept moving the
+    // token; the room keeps its state and the next pass tries again — but it is reported, not dropped.
+    noteSwallowed(
+      "collab.layout-persist-conflict",
+      new ConflictError("layout row kept moving under the collab persist", {
+        orgId: room.orgId,
+        layoutDocumentId: room.layoutDocumentId,
+      }),
+    );
+    return "failed";
+  }
+
+  /**
+   * Persist one room's snapshot, serialized behind any pass already running for that room.
+   *
+   * Never rejects: a rejection here reached an unhandled promise (the debounce timer's `void`), and a
+   * failed write must not cost the room its state — the in-memory document stays authoritative and the
+   * next change (or the shutdown flush) writes it again. The only thing that may move the room
+   * backwards is a row that is genuinely newer than this room's acknowledged write.
+   */
+  function persistRoom(room: Room): Promise<PersistOutcome> {
+    return writes.run(roomKey(room.orgId, room.layoutDocumentId), () => persistRoomOnce(room));
+  }
+
+  async function persistRoomOnce(room: Room): Promise<PersistOutcome> {
+    if (room.reimporting) return "skipped";
     try {
       const collabSpec = automergeDocToSpec(room.handle.doc() as AutomergeSpecDoc);
       validateSpec(collabSpec);
 
-      const collabJson = JSON.stringify(collabSpec);
-      const baselineJson = JSON.stringify(room.baselineSpec);
-
-      if (collabJson === baselineJson) {
-        const row = await deps.layout.get(room.orgId, room.layoutDocumentId);
-        if (!row) return;
-        const dbSpec = (row.data.spec ?? { root: "", elements: {} }) as Record<string, unknown>;
-        validateSpec(dbSpec);
-        const dbJson = JSON.stringify(dbSpec);
-        if (dbJson !== baselineJson) {
-          // Agent or other HTTP writer updated Postgres while collab doc stayed stale.
-          reimportRoomSpecFromDb(room, dbSpec);
-          room.baselineSpec = cloneSpec(dbSpec);
-        }
-        return;
-      }
-
-      // Collab doc diverged from baseline — but Postgres may have moved too
-      // (seed, agent, or another replica wrote after this room loaded, or this
-      // room rehydrated from stale Automerge chunks). Never overwrite a moved
-      // row with stale room state: converge the room onto Postgres instead and
-      // let the next real edit persist against the fresh baseline.
       const row = await deps.layout.get(room.orgId, room.layoutDocumentId);
-      if (row) {
-        const dbSpec = (row.data.spec ?? { root: "", elements: {} }) as Record<string, unknown>;
-        validateSpec(dbSpec);
-        if (JSON.stringify(dbSpec) !== baselineJson) {
-          reimportRoomSpecFromDb(room, dbSpec);
-          room.baselineSpec = cloneSpec(dbSpec);
-          return;
-        }
+      if (!row) return "skipped";
+      const dbSpec = rowSpecOf(row);
+      validateSpec(dbSpec);
+      const dbUpdatedAtMs = row.updatedAt.getTime();
+
+      // The one rule for who owns the row: a write that landed after this room's acknowledged write
+      // (agent, another HTTP writer, another replica) is newer and wins. Anything at or before that
+      // watermark — including the row a *failed* pass left behind — is older than the room.
+      if (dbUpdatedAtMs > room.baselineUpdatedAtMs) {
+        adoptRowSpec(room, dbSpec, dbUpdatedAtMs);
+        return "converged";
       }
 
-      await deps.layout.update(room.orgId, room.layoutDocumentId, { spec: collabSpec });
-      room.baselineSpec = cloneSpec(collabSpec);
-    } catch (err) {
-      console.error("[collab] snapshot persist failed", err);
-    } finally {
-      room.persisting = false;
+      if (specValueEqual(collabSpec, room.baselineSpec)) return "no-change";
+
+      return await writeCollabSpec(room, collabSpec);
+    } catch (cause) {
+      noteSwallowed("collab.layout-persist", cause);
+      return "failed";
     }
   }
 
@@ -214,9 +306,9 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
    * debounced timer never fires. `flushPersist` already flushes one room on demand for the agent's
    * apply/revert paths; this is the same operation applied to everything still open.
    *
-   * `persistRoom` returns early while another persist is in flight and exposes a boolean rather than a
-   * promise, so an in-flight pass is awaited by bounded polling (at most ~500ms per room) before the final
-   * state is written. Shutdown runs this once, which is why polling is acceptable here.
+   * The room write lane makes this a plain await: a pass requested here queues behind one still in
+   * flight for that room and then snapshots the document as it is at run time, so the final state is
+   * written once (the old bounded polling on a `persisting` boolean is gone with that boolean).
    */
   async function flushAllRooms(): Promise<void> {
     const open = [...rooms.values()];
@@ -230,19 +322,9 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     let persisted = 0;
     let failed = 0;
     for (const room of open) {
-      for (let attempt = 0; attempt < 20 && (room.persisting || room.reimporting); attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      try {
-        await persistRoom(room);
-        persisted += 1;
-      } catch (error) {
-        failed += 1;
-        console.error(
-          `[collab] shutdown flush failed for ${room.orgId}/${room.layoutDocumentId}`,
-          error,
-        );
-      }
+      const outcome = await persistRoom(room);
+      if (outcome === "persisted" || outcome === "converged") persisted += 1;
+      if (outcome === "failed") failed += 1;
     }
 
     if (persisted > 0 || failed > 0) {
@@ -257,17 +339,11 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     const row = await deps.layout.get(orgId, layoutDocumentId);
     if (!row) return;
 
-    const dbSpec = (row.data.spec ?? { root: "", elements: {} }) as Record<string, unknown>;
+    // An explicit external change (the agent's revert path) — adopt it and move the watermark to the
+    // row it came from, whatever this room believed before.
+    const dbSpec = rowSpecOf(row);
     validateSpec(dbSpec);
-    const dbJson = JSON.stringify(dbSpec);
-    const collabSpec = automergeDocToSpec(room.handle.doc() as AutomergeSpecDoc);
-    if (JSON.stringify(collabSpec) === dbJson) {
-      room.baselineSpec = cloneSpec(dbSpec);
-      return;
-    }
-
-    reimportRoomSpecFromDb(room, dbSpec);
-    room.baselineSpec = cloneSpec(dbSpec);
+    adoptRowSpec(room, dbSpec, row.updatedAt.getTime());
   }
 
   async function loadRoom(orgId: string, layoutDocumentId: string): Promise<Room> {
@@ -311,7 +387,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
       // BEFORE baselining — otherwise the first persist would overwrite fresh
       // DB state with stale room state and no ops trace.
       const current = automergeDocToSpec(handle.doc() as AutomergeSpecDoc);
-      if (JSON.stringify(current) !== JSON.stringify(spec)) {
+      if (!specValueEqual(current, spec)) {
         handle.change((draft) => {
           applyLocalSpecToDraft(draft as AutomergeSpecDoc, current, spec);
         });
@@ -327,8 +403,8 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
       handle,
       peerMeta: new Map(),
       persistTimer: null,
-      persisting: false,
       baselineSpec: cloneSpec(spec),
+      baselineUpdatedAtMs: row.updatedAt.getTime(),
       reimporting: false,
       applyingRelay: false,
     };
@@ -354,8 +430,8 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     room.applyingRelay = true;
     try {
       room.handle.update((doc) => Automerge.merge(doc, Automerge.load(data)) as typeof doc);
-    } catch (err) {
-      console.error("[collab] layout relay merge failed", err);
+    } catch (cause) {
+      noteSwallowed("collab.layout-relay-merge", cause);
     } finally {
       room.applyingRelay = false;
     }
@@ -527,9 +603,17 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     room.peerMeta.delete(peerId);
 
     if (room.peerMeta.size === 0) {
-      void persistRoom(room);
-      void room.repo.shutdown();
       rooms.delete(roomKey(orgId, layoutDocumentId));
+      // The last peer left: the room's final snapshot and the repo's flush both write this document —
+      // one to the row, one to the chunk keys — so run them in that order instead of firing both at
+      // the pool and racing (the loser was the `55P03` in the walk). Both are fire-and-forget by
+      // design (this runs inside a socket close), but neither can reject: the persist swallows its
+      // failure, and the repo's flush cannot reject because the storage adapter swallows cache writes.
+      void persistRoom(room).finally(() => {
+        void room.repo
+          .shutdown()
+          .catch((cause) => noteSwallowed("collab.layout-repo-shutdown", cause));
+      });
       return;
     }
     broadcastPresenceSync(room);
@@ -588,8 +672,8 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
       .then((room) => {
         room.network.receiveMessage(data, ws);
       })
-      .catch((err) => {
-        console.error("[collab] repo message failed", err);
+      .catch((cause) => {
+        noteSwallowed("collab.layout-repo-message", cause);
         ws.close(4500, "room unavailable");
       });
   }
