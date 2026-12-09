@@ -158,12 +158,43 @@ export function createTenantSettingsService(storage: TenantSettingsStore): Tenan
       return existing ?? { id: null, orgId, ...defaultTenantSettings() };
     },
     async upsert(orgId, data) {
-      const nextSlug = data.slug == null ? null : normalizeStoreSlug(data.slug);
-      // Validation and the uniqueness claim live here, once, because this is the only write path for
-      // the document: a route that delegates its slug change to the tenant service must not re-derive
-      // them with a second status code. `ConflictError` (409) is the same answer the kernel gives a
-      // database unique violation, so the pre-check and the index cannot disagree about the code.
-      if (nextSlug) {
+      /**
+       * `slug` is the tenant's public identity and has exactly one writer (the site-domain service).
+       * This method owns the *validation* of a change but never the decision to make one, and the
+       * difference between "not mine" and "clear it" is the whole integrity of the field:
+       *
+       * - **omitted** (`undefined`): not this writer's field. It must stay absent from the payload so
+       *   the store's preserve rule runs (`mergeTenantSettingsData`: `data.slug === undefined` keeps
+       *   the stored slug). The store is the one merger — re-reading and merging here would be a
+       *   second merger and could lose a concurrent write.
+       * - **explicit null**: a request to release the hostname. That is a site-domain change (audit +
+       *   edge-cache purge + directory projection) and not a settings edit; releasing a hostname with
+       *   no replacement to purge is refused by that surface on purpose (G1). Refuse it here too, so
+       *   no caller can clear the slug by spelling it `null`.
+       * - **a string**: a deliberate rename/claim; normalize and validate it here, once.
+       *
+       * The parent collapsed the first two with `data.slug == null ? null : …` and then wrote
+       * `{ ...data, slug: nextSlug }`, so an *omitted* slug became an explicit `null`: every unrelated
+       * writer (settings save, branding, auth config, publishable-key rotation, `init:nango:connect`)
+       * released the tenant's hostname and host resolution answered "org id required" (L47, ISSUES
+       * E-05). The store's preserve rule was unreachable through the only write path.
+       */
+      const { slug: requestedSlug, ...settings } = data;
+      let nextSlug: string | undefined;
+      if (requestedSlug === undefined) {
+        nextSlug = undefined;
+      } else if (requestedSlug === null) {
+        throw new ValidationError(
+          "slug",
+          "the site slug cannot be cleared through tenant settings; a site-domain change owns that (PUT /api/tenants/domain)",
+        );
+      } else {
+        nextSlug = normalizeStoreSlug(requestedSlug);
+        // Validation and the uniqueness claim live here, once, because this is the only write path for
+        // the document: a route that delegates its slug change to the tenant service must not re-derive
+        // them with a second status code. An empty string is checked here too — it used to skip the
+        // `if (nextSlug)` guard and write a blank identity. `ConflictError` (409) is the same answer the
+        // kernel gives a database unique violation, so the pre-check and the index cannot disagree.
         try {
           assertValidStoreSlug(nextSlug);
         } catch (cause) {
@@ -178,7 +209,14 @@ export function createTenantSettingsService(storage: TenantSettingsStore): Tenan
           throw new ConflictError(`Store slug "${nextSlug}" is already in use`, { slug: nextSlug });
         }
       }
-      const saved = await storage.upsertTenantSettings(orgId, { ...data, slug: nextSlug });
+      // A named pass-through, not `{ ...data }`: `slug` is stripped by construction (it is the one
+      // field this service owns), every other field is forwarded for the store to merge, and the slug
+      // appears in the payload only when a caller deliberately set it. That absence is what lets the
+      // store's `data.slug === undefined` preserve branch run.
+      const saved = await storage.upsertTenantSettings(
+        orgId,
+        nextSlug === undefined ? settings : { ...settings, slug: nextSlug },
+      );
       // Evict and fence rather than pre-warm, and deliberately so: `eventBus.publish` below is
       // delivered back to this process's own subscriber, so anything written here is dropped again a
       // moment later. Pre-warming would therefore require awaiting the publish, which would stall this

@@ -5,6 +5,7 @@ import type {
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
 import { eventBus } from "../../../kernel/runtime/event-bus";
+import { mergeTenantSettingsData } from "../adapters/postgres";
 import { TenantSettingsEvents } from "../events";
 import { DEFAULT_TENANT_AUTH } from "../tenant/auth-config";
 import {
@@ -52,6 +53,41 @@ function makeStorage(initial: TenantSettingsDTO | null) {
     findOrgIdByOAuthConnectionId: vi.fn(async () => null),
   };
   return { storage, getTenantSettings, upsertTenantSettings };
+}
+
+/**
+ * A store fake that applies the adapter's one merge rule (`mergeTenantSettingsData`).
+ *
+ * It matters that this is the real rule: a fake that simply overwrote fields would make the parent's
+ * `{...data, slug: null}` look correct, because the defect is precisely that the service prevents the
+ * store's preserve-on-undefined branch from ever running.
+ */
+function makeMergeStorage(initial: TenantSettingsDTO) {
+  let current: TenantSettingsDTO = initial;
+  const upsertTenantSettings = vi.fn(async (orgId: string, data: TenantSettingsUpsert) => {
+    const merged = mergeTenantSettingsData(current as unknown as Record<string, unknown>, data);
+    current = { id: current.id, orgId, ...merged } as TenantSettingsDTO;
+    return current;
+  });
+  const storage: TenantSettingsStore = {
+    getTenantSettings: vi.fn(async () => current),
+    upsertTenantSettings,
+    findOrgIdByStoreSlug: vi.fn(async () => null),
+    findOrgIdByOAuthConnectionId: vi.fn(async () => null),
+  };
+  return { storage, upsertTenantSettings, stored: () => current };
+}
+
+/** The fields every settings writer but the site-domain service sends — and no `slug`. */
+function settingsWrite(overrides: Partial<TenantSettingsUpsert> = {}): TenantSettingsUpsert {
+  return {
+    locales: ["en-US"],
+    defaultLocale: "en-US",
+    seo: {},
+    integrations: {},
+    auth: { ...DEFAULT_TENANT_AUTH },
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -354,5 +390,67 @@ describe("tenant settings cache races", () => {
 
     expect(getTenantSettings).toHaveBeenCalledTimes(1);
     for (const result of results) expect(result.slug).toBe("yogastore");
+  });
+});
+
+/**
+ * Lane L47: `PUT /api/documents/tenant_settings/default` **without** a `slug` field wrote
+ * `slug: null`, which broke host resolution for the tenant ("org id required") until the slug was
+ * restored through `PUT /api/tenants/domain`. The same mechanism is ISSUES E-05 (`init:nango:connect`
+ * sent `{ integrations }` and wiped the slug).
+ *
+ * The store already preserves an omitted slug (`mergeTenantSettingsData`). The defect was one layer up:
+ * `upsert` computed `data.slug == null ? null : …`, collapsing **omitted** (`undefined`) and
+ * **explicit null** into one value, then wrote `{ ...data, slug: nextSlug }`. The store's
+ * preserve-on-undefined branch was therefore unreachable through the only write path, and every
+ * unrelated writer (settings save, branding, auth config, publishable-key rotation, Nango connect)
+ * released the tenant's hostname.
+ */
+describe("tenant settings slug write: omitted preserves, explicit null is refused", () => {
+  it("preserves the stored slug when the caller omits it (the live reproduction)", async () => {
+    const { storage, stored } = makeMergeStorage(storedSettings({ slug: "yogastore" }));
+    const service = createTenantSettingsService(storage);
+
+    const saved = await service.upsert(ORG, settingsWrite({ defaultLocale: "fr-FR" }));
+
+    // The parent wrote `slug: null` here, and the store — which only preserves when the field is
+    // *absent* — faithfully stored the null.
+    expect(saved.slug).toBe("yogastore");
+    expect(stored().slug).toBe("yogastore");
+  });
+
+  it("keeps the single-writer field out of the payload instead of sending null", async () => {
+    const { storage, upsertTenantSettings } = makeMergeStorage(storedSettings());
+    const service = createTenantSettingsService(storage);
+
+    await service.upsert(ORG, settingsWrite());
+
+    expect(upsertTenantSettings).toHaveBeenCalledTimes(1);
+    // The parent sent `{ ..., slug: null }`; absence is what lets the store apply its preserve rule.
+    expect(upsertTenantSettings.mock.calls[0]?.[1]).not.toHaveProperty("slug");
+  });
+
+  it("refuses an explicit null with a coded 400 and writes nothing", async () => {
+    const { storage, upsertTenantSettings } = makeMergeStorage(storedSettings());
+    const service = createTenantSettingsService(storage);
+
+    await expect(service.upsert(ORG, settingsWrite({ slug: null }))).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      httpStatus: 400,
+    });
+    expect(upsertTenantSettings).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty or whitespace slug instead of blanking the tenant's hostname", async () => {
+    const { storage, upsertTenantSettings } = makeMergeStorage(storedSettings());
+    const service = createTenantSettingsService(storage);
+
+    for (const slug of ["", "   "]) {
+      await expect(service.upsert(ORG, settingsWrite({ slug }))).rejects.toMatchObject({
+        code: "VALIDATION_ERROR",
+        httpStatus: 400,
+      });
+    }
+    expect(upsertTenantSettings).not.toHaveBeenCalled();
   });
 });
