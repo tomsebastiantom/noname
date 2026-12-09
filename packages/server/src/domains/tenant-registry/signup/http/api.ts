@@ -22,6 +22,13 @@ import type { SignupService } from "../service";
  * else first was the P0 this replaced: behind the edge every caller collapsed into one bucket, so ten requests
  * closed signup for the whole platform.
  *
+ * **Deployment requirement, stated rather than assumed:** the API origin must not be publicly reachable — the edge
+ * is the only client. `x-client-address` is trusted here without an edge assertion because the only thing it can
+ * buy a forger is a fresh rate-limit bucket for themselves (the bucket is a session, not an identity), and the
+ * shared bucket still bounds the aggregate; a direct-internet API would let anyone mint unlimited buckets, which is
+ * what the deployment topology prevents. The same is true of every anonymous rate limit in this repository
+ * (`forms`, analytics ingest); verifying the edge HMAC here would be the stronger form and is not this lane's call.
+ *
  * The fallbacks exist for a deployment without the edge (local development, a direct-origin test): they are
  * truthfully last, and `null` means "no address" — which the service turns into the deliberately looser **shared**
  * bucket instead of a single global key. It never becomes the literal string `"unknown"`, because that is not an

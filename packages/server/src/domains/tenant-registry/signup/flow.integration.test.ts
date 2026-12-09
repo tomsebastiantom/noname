@@ -134,7 +134,14 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         },
         get: async (orgId) => {
           const record = await stack.provisioning.get(orgId);
-          return record ? { state: record.state, steps: record.steps } : null;
+          return record
+            ? {
+                state: record.state,
+                steps: record.steps,
+                updatedAt: record.updatedAt.toISOString(),
+                attempts: record.attempts,
+              }
+            : null;
         },
       },
       urls: {

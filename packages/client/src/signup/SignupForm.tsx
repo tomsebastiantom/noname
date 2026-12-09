@@ -37,7 +37,7 @@ type Progress = {
     status: StepStatus;
   }>;
   loginUrl: string;
-  failure: "provisioning_failed" | null;
+  failure: "provisioning_failed" | "provisioning_stalled" | null;
 };
 
 /**
@@ -64,6 +64,9 @@ export function errorLabelFor(
       // Its own sentence, not the generic one: "wait a minute" is actionable, "we could not start your site" reads
       // like an outage and invites an immediate retry that makes the window worse.
       return views.request.fields.rateLimited;
+    case "SIGNUP_SUPERSEDED":
+      // The claim lost to a newer signup for the same address: the only useful next step is the newest email.
+      return views.request.fields.superseded;
     default:
       return views.request.fields.genericError;
   }

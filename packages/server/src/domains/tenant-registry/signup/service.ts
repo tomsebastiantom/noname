@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
 import { ContractError } from "../../../kernel/errors/domain-error";
-import { isPostgresUniqueViolation } from "../../../kernel/errors/postgres-errors";
+import {
+  isPostgresUniqueViolation,
+  uniqueViolationConstraint,
+} from "../../../kernel/errors/postgres-errors";
 import {
   invalidEmail,
   invalidSlug,
@@ -10,8 +13,10 @@ import {
   notVerified,
   provisioningUnavailable,
   rateLimited,
+  type SignupError,
   slugReserved,
   slugTaken,
+  superseded,
 } from "./errors";
 import type {
   ProvisioningProgress,
@@ -49,8 +54,14 @@ export const SIGNUP_LIMITS: SignupLimits = {
   statusTokenTtlMs: 7 * 24 * 60 * 60_000,
 };
 
-/** The one failure code the anonymous status endpoint may report. Provider text stays in `last_error`. */
+/** The failure codes the anonymous status endpoint may report. Provider text stays in `last_error`. */
 export const SIGNUP_FAILURE_CODE = "provisioning_failed" as const;
+/** The run stopped moving (a dead worker), which is a failure to a person but not a failed step. */
+export const SIGNUP_STALLED_CODE = "provisioning_stalled" as const;
+export type SignupFailure = typeof SIGNUP_FAILURE_CODE | typeof SIGNUP_STALLED_CODE;
+
+/** A run that has not touched its record for this long is treated as dead. Generous: IdP steps can be slow. */
+const STALLED_RUN_MS = 10 * 60_000;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 320;
@@ -111,7 +122,7 @@ export type SignupStatusResult = {
     status: "pending" | "done" | "failed" | "unknown";
   }>;
   loginUrl: string;
-  failure: typeof SIGNUP_FAILURE_CODE | null;
+  failure: SignupFailure | null;
 };
 export type SignupSlugResult = {
   slug: string;
@@ -221,25 +232,69 @@ export function createSignupService(deps: SignupServiceDeps) {
     }
   }
 
-  /** Where this row stands: its own status, reconciled with the provisioning record the queue is writing. */
+  /**
+   * Map a reservation collision onto the fact it represents.
+   *
+   * Two unique indexes back the reservation (email and slug), and Postgres names the one it violated, so the
+   * caller gets "that address is taken" for a slug and "a newer signup exists" for an email instead of a raw
+   * `23505` → 500. `row` is the claim being written, when the caller still holds it.
+   */
+  function reservationConflict(cause: unknown, row: SignupRow | null): SignupError | null {
+    if (!isPostgresUniqueViolation(cause)) return null;
+    const constraint = uniqueViolationConstraint(cause) ?? "";
+    if (constraint.includes("slug") && row) return slugTaken(row.slug);
+    return superseded();
+  }
+
+  /**
+   * Is this `in_progress` run actually dead?
+   *
+   * A worker that dies mid-run leaves the record `in_progress` with nobody to reclaim it; without this the progress
+   * screen would spin forever and `retry` would refuse to touch it. The threshold is generous (ten minutes) because
+   * the IdP steps can be slow, and the only consequence of a false positive is one extra idempotent run.
+   */
+  function isStalled(progress: ProvisioningProgress | null, at: Date): boolean {
+    if (progress?.state !== "in_progress" || !progress.updatedAt) return false;
+    const updated = Date.parse(progress.updatedAt);
+    if (Number.isNaN(updated)) return false;
+    return at.getTime() - updated > STALLED_RUN_MS;
+  }
+
+  /**
+   * Where this row stands: its own status, reconciled with the provisioning record the queue is writing.
+   *
+   * `failure` is returned alongside because "failed" is two different events to a person — the run failed, or the
+   * run stopped moving — and the UI's retry button is the right next step for both.
+   */
   async function progressOf(row: SignupRow): Promise<{
     status: SignupStatus;
     progress: ProvisioningProgress | null;
+    failure: SignupFailure | null;
   }> {
     if (!row.orgId) {
-      // `verified` with no org is a first attempt that died before the org existed: it is a failure the retry
-      // endpoint can resume, not a state a customer should sit in.
-      return { status: row.status === "verified" ? "failed" : row.status, progress: null };
+      // No tenant yet and the mailbox is proven: either the first attempt died before the org existed
+      // (`verified`) or it died during it (`failed`). Both are the failure the retry endpoint resumes, and neither
+      // is a state a customer should sit in.
+      return row.status === "verified" || row.status === "failed"
+        ? { status: "failed", progress: null, failure: SIGNUP_FAILURE_CODE }
+        : { status: row.status, progress: null, failure: null };
     }
 
     const progress = await deps.provisioning.get(row.orgId);
-    if (!progress) return { status: row.status, progress: null };
-    if (progress.state === "ready" && row.status !== "ready") return { status: "ready", progress };
-    if (progress.state === "failed") return { status: "failed", progress };
-    if (progress.state === "pending" || progress.state === "in_progress") {
-      return { status: "provisioning", progress };
+    if (!progress) return { status: row.status, progress: null, failure: null };
+    if (progress.state === "ready" && row.status !== "ready") {
+      return { status: "ready", progress, failure: null };
     }
-    return { status: row.status, progress };
+    if (progress.state === "failed") {
+      return { status: "failed", progress, failure: SIGNUP_FAILURE_CODE };
+    }
+    if (isStalled(progress, now())) {
+      return { status: "failed", progress, failure: SIGNUP_STALLED_CODE };
+    }
+    if (progress.state === "pending" || progress.state === "in_progress") {
+      return { status: "provisioning", progress, failure: null };
+    }
+    return { status: row.status, progress, failure: null };
   }
 
   /**
@@ -305,7 +360,8 @@ export function createSignupService(deps: SignupServiceDeps) {
         lastError: null,
       });
     } catch (cause) {
-      if (!isPostgresUniqueViolation(cause)) throw cause;
+      const mapped = reservationConflict(cause, row);
+      if (!mapped) throw cause;
       // Another live claim took this email or slug between the free-check and this write. The org exists and is
       // not ours to keep: record the failure (the row is released so the person can start over) and answer with a
       // code. This is the residual race the CAS reservation makes very unlikely, not a normal path.
@@ -315,7 +371,7 @@ export function createSignupService(deps: SignupServiceDeps) {
         failureCode: SIGNUP_FAILURE_CODE,
         lastError: "another claim took the email or slug during tenant creation",
       });
-      throw slugTaken(row.slug);
+      throw mapped;
     }
 
     await inviteOwner(updated, orgId);
@@ -452,11 +508,16 @@ export function createSignupService(deps: SignupServiceDeps) {
         });
       } catch (cause) {
         // The CAS also re-establishes the reservation, so a unique violation here means another live claim holds
-        // this email or slug. The truthful answer to the mailbox owner is "this link no longer applies" — and
-        // critically, no org was created.
-        if (!isPostgresUniqueViolation(cause)) throw cause;
+        // this email or slug. The truthful answer to the mailbox owner is "this link no longer applies" (or which
+        // fact collided) — and critically, no org was created. The row is looked up by the token the caller
+        // presented, because that is the only claim we can name in the message.
+        const mapped = reservationConflict(
+          cause,
+          await deps.store.findByVerificationTokenHash(hash(input.token)),
+        );
+        if (!mapped) throw cause;
         log("signup.verify_reservation_conflict", {});
-        throw invalidToken();
+        throw mapped;
       }
       if (!row) throw invalidToken();
 
@@ -481,13 +542,13 @@ export function createSignupService(deps: SignupServiceDeps) {
       const row = await deps.store.findByStatusTokenHash(hash(input.statusToken));
       if (!row) throw invalidToken(404);
 
-      const { status, progress } = await progressOf(row);
+      const { status, progress, failure } = await progressOf(row);
       // Reconcile lazily: the poll is where the queue's completion becomes a customer-visible fact, so the row is
       // updated here instead of needing a callback out of the worker.
       if (status !== row.status) {
         await deps.store.update(row.id, {
           status,
-          ...(status === "failed" ? { failureCode: SIGNUP_FAILURE_CODE } : {}),
+          ...(failure ? { failureCode: failure } : {}),
           ...(status === "ready" ? { lastError: null } : {}),
         });
       }
@@ -497,20 +558,23 @@ export function createSignupService(deps: SignupServiceDeps) {
         slug: row.slug,
         steps: stepsOf(progress),
         loginUrl: deps.urls.loginUrl(row.slug),
-        failure: status === "failed" ? SIGNUP_FAILURE_CODE : null,
+        failure,
       };
     },
 
     /**
      * Resume a failed setup. Idempotent for running and ready signups.
      *
-     * Three things this does that a "call start again" would not, and all three are the reason it exists:
+     * Four things this does that a "call start again" would not, and all four are the reason it exists:
      *
-     *  1. a `failed` row with no tenant goes back through `materialize` (same idempotency key);
+     *  1. a `failed` row with no tenant goes back through `materialize` (same idempotency key) — and the
+     *     reservation re-establishment that write performs is mapped, so a claim superseded by a newer signup is a
+     *     coded refusal instead of a raw `23505` → 500;
      *  2. a **failed provisioning record** is resumed — `start` is an idempotent create and deliberately does
-     *     nothing for a record that is not `pending`, so without `resume` the retry endpoint would report an
-     *     attempt while no run happened;
-     *  3. the owner invite is retried when its step never completed (the swallowed failure).
+     *     nothing for a record that is not `pending`, so without `resume` the retry endpoint would report an attempt
+     *     while no run happened;
+     *  3. a **stalled** run (worker died mid-run, nobody reclaimed it) is resumed too, past the staleness threshold;
+     *  4. the owner invite is retried when its step never completed (the swallowed failure).
      */
     async retry(input: {
       statusToken: string;
@@ -529,8 +593,16 @@ export function createSignupService(deps: SignupServiceDeps) {
 
       if (!row.orgId) {
         if (row.status !== "failed" && row.status !== "verified") throw notRetryable(row.status);
-        const resumed =
-          row.status === "failed" ? await deps.store.update(row.id, { status: "verified" }) : row;
+        let resumed = row;
+        if (row.status === "failed") {
+          try {
+            resumed = await deps.store.update(row.id, { status: "verified" });
+          } catch (cause) {
+            const mapped = reservationConflict(cause, row);
+            if (!mapped) throw cause;
+            throw mapped;
+          }
+        }
         const materialized = await materialize(resumed, input.statusToken);
         const { status } = await progressOf(materialized);
         return {
@@ -546,7 +618,8 @@ export function createSignupService(deps: SignupServiceDeps) {
       }
 
       const before = await deps.provisioning.get(row.orgId);
-      if (!before || before.state === "failed" || before.state === "pending") {
+      const stalled = isStalled(before, now());
+      if (!before || before.state === "failed" || before.state === "pending" || stalled) {
         await deps.provisioning.resume(row.orgId);
       }
       // Re-invite when the step never completed. `invite` merges its own step, so a concurrent run cannot lose it.
@@ -554,7 +627,8 @@ export function createSignupService(deps: SignupServiceDeps) {
         await inviteOwner(row, row.orgId);
       }
 
-      const { status } = await progressOf((await deps.store.get(row.id)) ?? row);
+      const refreshed = (await deps.store.get(row.id)) ?? row;
+      const { status } = await progressOf(refreshed);
       return {
         status,
         slug: row.slug,

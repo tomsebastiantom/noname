@@ -32,9 +32,16 @@ POST /api/signup/verify { token }
   → 200 { status, slug, statusToken, loginUrl }                    (503 carries statusToken in details)
 
 GET  /api/signup/status?token=<statusToken>     → steps + status, reconciled from tenant_provisioning
-POST /api/signup/retry { statusToken }          → resumes a failed run, re-invites a lost owner
+POST /api/signup/retry { statusToken }          → resumes a failed/stalled run, re-invites a lost owner
 GET  /api/signup/slug?slug=<slug>               → availability (public: a slug is a hostname)
 ```
+
+**The surface is public at the edge, and that is part of the design, not deployment detail.**
+`packages/workers/src/routes/route-manifest.ts` declares all five operations `public: true`,
+`orgFrom: "host"` (the platform host resolves to `PLATFORM_ORG_ID`), `stripOrg: "none"`. Round 1 shipped
+without those entries: the client posts to a relative `/api` path, the dev proxy targets the worker, so every
+"Create my site" click answered **401 at the edge** before the API saw it — while the lane's `curl :3100` checks
+bypassed the edge and passed. A public surface is only whole when both halves are declared.
 
 The tenant that results is built by the **same** `createTenantProvisioningService` the operator route uses:
 directory row → ZITADEL org + project grant → eval account → tenant-owned layouts (`home`) → ready. A signup tenant
@@ -61,7 +68,12 @@ name (round 1 collapsed every caller behind the edge into one global bucket by k
 | S9 | **Retry resumes; it does not re-create.** `provisioning.start` is an idempotent *create* and deliberately does nothing for a non-`pending` record, so the port has an explicit `resume` (queue when configured, inline otherwise), and the owner invite is retried when its step is not `done`. | (a) Rely on `start` — round 1's retry reported an attempt while no run happened. (b) Make `start` re-enqueue failed records — it would change the operator route's meaning ("create" would also mean "retry"). |
 | S10 | **Retention is a policy, not an omission**: the request path sweeps — expire unverified claims (nulling the token hash), delete abandoned rows after 30 days, retire polling tokens of terminal rows after 7 days. A row that owns a tenant is never touched; its lifecycle is the tenant's. | (a) No sweep — unverified PII and reserved hostnames forever. (b) A schedule handler — another bootstrap composition line for a table the request path already visits; the sweep is bounded and cheap. |
 | S11 | **The step map is merged, not rewritten**: `invite` is a second writer to `steps`, so the store gained `mergeStep` (`steps \|\| jsonb_build_object(key, step)`). | (a) Write back the snapshot — round 1 could erase the queue's `layouts` step (and vice versa). (b) Move `invite` inside the run — it would change operator semantics (invite is a separate, deliberate action). |
-| S12 | **Deployment URLs fail closed**: `SIGNUP_BASE_URL`/`STORE_ORIGIN_TEMPLATE` are resolved at boot and throw in production instead of falling back to `localhost`. | (a) Silent localhost fallback — every new customer of a production deploy gets a link to their own machine. (b) Resolve per request — the failure would appear as a 500 on a customer's click instead of at startup. |
+| S12 | **Deployment URLs fail closed**: `SIGNUP_BASE_URL`/`STORE_ORIGIN_TEMPLATE` are resolved at boot and throw in production instead of falling back to `localhost`. `SIGNUP_HASH_PEPPER` follows the same rule (unsalted hashes are reversible), and the unconfigured mail transport is a boot **warning** — the mount does not return a flag nobody consumes. | (a) Silent localhost fallback — every new customer of a production deploy gets a link to their own machine. (b) An empty pepper — the IPv4 space comes back out of a rate-limit key. (c) A returned-but-ignored `mailConfigured` — a claim, not a control. |
+| S13 | **The edge declaration is part of the public surface.** All five operations are public, host-resolved, unstripped in `route-manifest.ts`; the declaration is per-operation (no prefix), so a future `/api/signup/admin` cannot inherit anonymity. | (a) Nothing declared (round 1) — 401 at the edge, discovered only by a browser click. (b) A `/api/signup/*` prefix — one added sub-route would become a public endpoint silently. |
+| S14 | **Resume replaces a terminal queue job.** A failed run is retained (`removeOnFail: 200`) under a fixed `jobId`, and BullMQ's duplicate handling returns it instead of pushing — so `resume` reads the state, removes `failed`/`completed`, and leaves `waiting`/`active`/`delayed` alone (one run per tenant). | (a) A per-attempt job id — two live runs for one tenant. (b) `start` re-enqueueing — changes the operator route's meaning. |
+| S15 | **A stalled run is a named failure.** `in_progress` with no record movement past ten minutes is reported as `failed` / `provisioning_stalled`, and `retry` resumes it. | (a) A screen that spins forever with no retry affordance (round 2). (b) Reporting it as `provisioning_failed` — inaccurate, and the retry threshold would not be justified by the code. |
+| S16 | **A reservation collision is two facts, mapped.** The email and slug indexes mean different things: slug → `SIGNUP_SLUG_TAKEN`, email → `SIGNUP_SUPERSEDED` ("use the newest email"). Mapped in `verify` (the CAS) and in `retry` (the re-established reservation), never surfaced as `23505` → 500. | (a) One generic conflict code — the UI cannot point at the field. (b) Trust the CAS alone — round 2 left `retry`'s write unwrapped. |
+| S17 | **The API origin must not be publicly reachable.** `x-client-address` is trusted as stamped; a forger can only buy themselves a fresh bucket (the bucket is a session, not an identity), and the shared bucket still bounds the aggregate. Verifying the edge HMAC here would be stronger and is not this lane's call — the requirement is stated so a deployment cannot quietly make it false. | (a) Verify the edge assertion on every signup request — the infrastructure exists, but it is a cross-cutting decision (and the address would still be a bucket key, not an identity). (b) Leave it implicit — the P0 was exactly an implicit assumption about what the edge does. |
 
 ### Precedent
 
@@ -80,6 +92,7 @@ name (round 1 collapsed every caller behind the edge into one global bucket by k
 
 | Control | Stops |
 |---|---|
+| **Edge declaration** (public, host-resolved, per-operation) | the surface being unreachable — a 401 at the edge is indistinguishable from "the feature does not exist" to a customer (round-1 P0) |
 | Constant 202 body | email enumeration |
 | Per-address limit (10/10 min) + separate shared bucket (10/min) for unaddressed callers | mailbombing one inbox; probing the slug/email space; **and** one stranger closing signup for everyone (the round-1 P0) |
 | Per-email limit (3/10 min), applied to both mail kinds, one cooldown stamp | posting to one inbox through either branch |
@@ -163,5 +176,19 @@ statement-level changes over these two tables. `0056` rather than the plan's `00
 | P2-8 deferral list incomplete | CAPTCHA, custom domains, deliverability, retention added (§6) | this document |
 | P2-9 cooldown skipped on already-registered | one `verificationSentAt` throttle for both mail kinds | "does not re-send inside the cooldown…" |
 | P2-10 localhost fallback in production | boot-time fail-closed resolution of both URLs | code + this document (throwing path is environment-dependent; the dev fallback is exercised by the walk) |
-| P2-11 silent "cannot mail" 202 | mount returns `mailConfigured`, boot warns once | mount return value; ledger boot note |
+| P2-11 silent "cannot mail" 202 | the mount logs a warning once at boot; the returned `mailConfigured` flag was **dropped** in round 3 — a value nobody consumed was a claim, not a control | boot warning; ledger boot note |
 | P2-12 rule-3 integrator-edited paths | declared in the ledger: `bootstrap.ts` (one statement), catalogue barrel, client registry, journal; expect merge-time review, rebase after L31 | ledger |
+
+## 9. Round 3 — the delta review
+
+| Finding | Fix | Test that now holds it |
+|---|---|---|
+| **P0-1** no `/api/signup*` policy in the edge manifest → 401 at the edge before the API; the `curl :3100` negatives bypassed the edge and hid it | five `RoutePolicy` entries: `public: true`, `optionalAuth: false`, `orgFrom: "host"`, `stripOrg: "none"`, exact per-operation patterns (no prefix); the walk's negatives now go **through the edge**; `route-manifest.ts` declared as a rule-3 integrator-edited path | `public-routes.test.ts` "allows the whole signup surface without JWT" + "keeps signup paths that are not part of the surface authenticated"; `route-manifest.test.ts` "declares the signup surface public, host-resolved and unstripped" + "keeps every signup pattern exact"; `proxy.test.ts`'s forged-credential loop now iterates them too |
+| **P1-1** `resume` was a no-op against a retained failed BullMQ job (fixed `jobId` + `removeOnFail: 200` → duplicate handling returns the retained job, nothing is pushed) | `enqueueProvisioningOn` reads the job, removes it when `failed`/`completed`, returns `"already-running"` for `waiting`/`active`/`delayed`; the narrow `ProvisioningQueuePort` makes the rule testable without Redis | `provisioning/queue.test.ts` — terminal states replaced (9 tests), live states not duplicated, remove-race still enqueues |
+| P2-1 `retry`'s reservation re-establishment unwrapped (raw `23505` → 500) | `reservationConflict()` maps by the violated constraint: slug → `SIGNUP_SLUG_TAKEN`, email → `SIGNUP_SUPERSEDED`; used by `retry`, by the CAS in `verify`, and by `materialize`'s update | "maps a reservation collision during retry instead of surfacing a 500" |
+| P2-2 the `23505 → coded` branch was untested (both replay tests passed via the CAS-null path) | store stubs throw `{code: "23505", constraint}` for both indexes | "maps a reservation collision at verify to the fact it represents" |
+| P2-3 pepper optional/silently empty while URLs failed closed | `SIGNUP_HASH_PEPPER` throws in production, warns in development | code + this document (boot-time, environment-dependent — named, not claimed as a test) |
+| P2-4 `mailConfigured` returned and discarded | the flag was dropped; the boot warning is the signal | mount signature; ledger boot note |
+| P2-5 a dead `in_progress` run was unresumable | `ProvisioningProgress` carries `updatedAt`/`attempts`; a run past ten minutes is reported `failed` / `provisioning_stalled` (contract enum widened) and `retry` resumes it | "reports a stalled run as a failure and resumes it on retry" |
+| P2-6 `x-client-address` trusted with no edge proof | documented as a deployment requirement (API origin must not be publicly reachable) with the reasoning and the stronger alternative named (S17) | `callerAddress` doc; this document |
+| P2-7 ledger gate 4 lacked `DATABASE_URL` (read 169/6 instead of 175/0) and the resume line named the round-1 commit subject | the command in the ledger includes the env var; the resume line names HEAD of `lane/L32` and the round-3 commit | the ledger's gate table |

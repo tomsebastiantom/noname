@@ -95,4 +95,36 @@ describe("route manifest", () => {
     expect(entry?.pattern.test("/api/preview/share/abc.DEF/approval")).toBe(false);
     expect(policyFor("GET", "/api/preview/share/abc.DEF/status")).not.toBe(entry);
   });
+
+  /**
+   * G3 (P0-1): the signup surface was never declared, so it fell through to the JWT gate and 401'd at the edge
+   * before reaching the API. The policy shape matters as much as the public flag: the org comes from the Host (the
+   * platform host resolves to `PLATFORM_ORG_ID`, which is the org that sends the mail) and nothing is stripped (the
+   * bodies carry an email and a slug, never an `orgId`).
+   */
+  it("declares the signup surface public, host-resolved and unstripped", () => {
+    for (const [method, pathname] of [
+      ["POST", "/api/signup"],
+      ["POST", "/api/signup/verify"],
+      ["GET", "/api/signup/status"],
+      ["POST", "/api/signup/retry"],
+      ["GET", "/api/signup/slug"],
+    ] as const) {
+      const policy = policyFor(method, pathname);
+      expect(policy?.public, `${method} ${pathname}`).toBe(true);
+      expect(policy?.optionalAuth, `${method} ${pathname}`).toBe(false);
+      expect(policy?.orgFrom, `${method} ${pathname}`).toBe("host");
+      expect(policy?.stripOrg, `${method} ${pathname}`).toBe("none");
+      expect(policy?.forwardSessionId, `${method} ${pathname}`).toBe(false);
+    }
+  });
+
+  it("keeps every signup pattern exact, so a sub-path is not made public by accident", () => {
+    for (const policy of ROUTE_POLICIES.filter((entry) =>
+      String(entry.pattern).includes("signup"),
+    )) {
+      expect(policy.pattern.test("/api/signup/admin")).toBe(false);
+      expect(policy.pattern.test("/api/signup/extra/deep")).toBe(false);
+    }
+  });
 });

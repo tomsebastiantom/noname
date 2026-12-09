@@ -152,10 +152,10 @@ function escapeHtml(value: string): string {
  * Two composition facts are reported rather than assumed, because both fail silently otherwise:
  *
  *  - the **mailer** may be unconfigured (`notifications` absent, or `PLATFORM_ORG_ID` unset). Signups are still
- *    recorded — a dev stack relies on that — but nobody can finish one, so the caller gets `mailConfigured` in the
- *    boot log and can decide whether to refuse traffic;
- *  - the **deployment URLs** are resolved at boot in production by `signupBaseUrl`/`storeOriginTemplate`, which
- *    throw rather than fall back to localhost.
+ *    recorded — a dev stack relies on that — but nobody can finish one, so the mount logs a warning once at boot;
+ *  - the **deployment URLs and the hash pepper** are resolved at boot in production by `signupBaseUrl`,
+ *    `storeOriginTemplate` and the pepper check, which throw rather than fall back to localhost or to an unsalted
+ *    hash.
  */
 export function mountSignupRoutes(
   app: Hono,
@@ -171,6 +171,8 @@ export function mountSignupRoutes(
       get(orgId: string): Promise<{
         state: "pending" | "in_progress" | "ready" | "failed";
         steps: Record<string, { status: "pending" | "done" | "failed" | "unknown" } | undefined>;
+        updatedAt: Date;
+        attempts: number;
       } | null>;
       /** Re-runs the recorded steps; the queue adapter's job, injected so a test can run them inline. */
       run(orgId: string): Promise<unknown>;
@@ -182,7 +184,7 @@ export function mountSignupRoutes(
     /** The tenant directory, the authority for slugs that were never signed up through this flow. */
     findBySlug(slug: string): Promise<unknown | null>;
   },
-): ReturnType<typeof createSignupDomain> & { mailConfigured: boolean } {
+): ReturnType<typeof createSignupDomain> {
   const log = (event: string, details?: Record<string, unknown>) => {
     console.info(`[signup] ${event}`, details ?? {});
   };
@@ -191,15 +193,25 @@ export function mountSignupRoutes(
   const originTemplate = storeOriginTemplate();
   const mailer = createSignupMailer(options.notifications, log);
   if (!mailer.configured) {
-    // Loud, once, at boot: the truth is "signups will be recorded and no mail will arrive".
+    // Loud, once, at boot: the truth is "signups will be recorded and no mail will arrive". This warning is the
+    // signal — the mount does not return a flag, because a value nobody consumes is a claim, not a control.
     console.warn(
       "[signup] mail transport unconfigured (no comms transport or PLATFORM_ORG_ID): signups are recorded but no verification mail is sent",
     );
   }
 
   // Hashed with a deployment secret, so a rate-limit key or a token hash cannot be reversed by enumerating IPv4
-  // space or guessing at random tokens. Absent in development on purpose; production sets it.
+  // space or guessing at random tokens. Fail closed in production, like the URLs above: an unsalted hash of an
+  // address is reversible, and a limiter that leaks who signed up is worse than one that refuses to boot.
   const pepper = process.env.SIGNUP_HASH_PEPPER?.trim() ?? "";
+  if (!pepper) {
+    if (process.env.NODE_ENV === "production") {
+      throw new ServiceUnavailableError(
+        "SIGNUP_HASH_PEPPER is required in production: rate-limit keys and token hashes are otherwise reversible",
+      );
+    }
+    console.warn("[signup] SIGNUP_HASH_PEPPER unset: hashes are unsalted (development only)");
+  }
   const hash = (value: string) => hashSecret(`${pepper}:${value}`);
 
   const domain = createSignupDomain({
@@ -232,7 +244,13 @@ export function mountSignupRoutes(
       get: async (orgId) => {
         const record = await options.provisioning.get(orgId);
         if (!record) return null;
-        return { state: record.state, steps: record.steps };
+        return {
+          state: record.state,
+          steps: record.steps,
+          // Staleness needs a timestamp: `in_progress` alone cannot tell "running" from "the worker died".
+          updatedAt: record.updatedAt.toISOString(),
+          attempts: record.attempts,
+        };
       },
     },
     urls: {
@@ -246,5 +264,5 @@ export function mountSignupRoutes(
   });
 
   app.route("/api/signup", domain.routes);
-  return { ...domain, mailConfigured: mailer.configured };
+  return domain;
 }

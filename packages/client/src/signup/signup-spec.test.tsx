@@ -115,5 +115,7 @@ describe("signup error labels", () => {
     // an outage and invites the retry that makes the window worse.
     expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).toBe(views.request.fields.rateLimited);
     expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).not.toBe(views.request.fields.genericError);
+    // The claim lost to a newer signup: the address is the actionable part ("use the newest email"), not "oops".
+    expect(errorLabelFor("SIGNUP_SUPERSEDED", views)).toBe(views.request.fields.superseded);
   });
 });

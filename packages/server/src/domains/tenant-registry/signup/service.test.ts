@@ -164,6 +164,9 @@ function harness(
     get: vi.fn(async () => ({
       state: "in_progress" as const,
       steps: { directory: { status: "done" as const } },
+      // Fresh by construction: the harness clock is in the past, so a real "now" is never a stalled run.
+      updatedAt: new Date().toISOString(),
+      attempts: 1,
     })),
     ...overrides.provisioning,
   };
@@ -556,8 +559,18 @@ describe("signup status and retry", () => {
     });
     const get = vi
       .fn()
-      .mockResolvedValueOnce({ state: "failed", steps: { identity: { status: "failed" } } })
-      .mockResolvedValue({ state: "in_progress", steps: { invite: { status: "done" } } });
+      .mockResolvedValueOnce({
+        state: "failed",
+        steps: { identity: { status: "failed" } },
+        updatedAt: new Date().toISOString(),
+        attempts: 1,
+      })
+      .mockResolvedValue({
+        state: "in_progress",
+        steps: { invite: { status: "done" } },
+        updatedAt: new Date().toISOString(),
+        attempts: 2,
+      });
     h.provisioning.get = get;
 
     const resumed = await h.service.retry({
@@ -582,6 +595,8 @@ describe("signup status and retry", () => {
     h.provisioning.get = vi.fn(async () => ({
       state: "in_progress" as const,
       steps: { invite: { status: "done" as const } },
+      updatedAt: new Date().toISOString(),
+      attempts: 1,
     }));
     await h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" });
     expect(h.provisioning.resume).not.toHaveBeenCalled();
@@ -616,6 +631,98 @@ describe("signup status and retry", () => {
       .catch((cause: unknown) => cause);
     expect(failure).toBeInstanceOf(SignupError);
     expect(failure).toMatchObject({ code: "SIGNUP_INVALID_TOKEN", httpStatus: 404 });
+  });
+
+  /**
+   * A unique violation is two different facts here (the email index and the slug index), and neither is a 500.
+   *
+   * Both branches were untested in round 2 because the CAS null path covered the replay tests; these stubs throw
+   * the driver error the real reserve write would, so the mapping itself is exercised.
+   */
+  it("maps a reservation collision at verify to the fact it represents", async () => {
+    const conflict = (constraint: string) =>
+      Object.assign(new Error("duplicate key value violates unique constraint"), {
+        code: "23505",
+        constraint,
+      });
+
+    const slugCase = harness();
+    await slugCase.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const slugRow = [...slugCase.store.rows.values()][0] as SignupRow;
+    slugCase.store.consumeVerification = async () => {
+      throw conflict("tenant_signups_slug_live_uq");
+    };
+    await expect(
+      slugCase.service.verify({ token: mailedToken(slugCase.sent), address: "1.1.1.1" }),
+    ).rejects.toMatchObject({ code: "SIGNUP_SLUG_TAKEN", details: { reason: "taken" } });
+    // The claim is named from the token the caller presented.
+    expect(slugRow.slug).toBe("acme");
+
+    const emailCase = harness();
+    await emailCase.service.request({ email: "b@b.test", slug: "beta", address: "1.1.1.1" });
+    emailCase.store.consumeVerification = async () => {
+      throw conflict("tenant_signups_email_live_uq");
+    };
+    await expect(
+      emailCase.service.verify({ token: mailedToken(emailCase.sent), address: "1.1.1.1" }),
+    ).rejects.toMatchObject({ code: "SIGNUP_SUPERSEDED" });
+  });
+
+  it("maps a reservation collision during retry instead of surfacing a 500", async () => {
+    const h = harness();
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+    const [row] = [...h.store.rows.values()];
+    // A failed claim with no tenant: the retry re-establishes the reservation, and a newer signup already holds it.
+    h.store.rows.set(row.id, { ...row, orgId: null, status: "failed" });
+    const update = h.store.update;
+    h.store.update = async (id, patch) => {
+      if (patch.status === "verified") {
+        throw Object.assign(new Error("duplicate key value violates unique constraint"), {
+          code: "23505",
+          constraint: "tenant_signups_email_live_uq",
+        });
+      }
+      return update(id, patch);
+    };
+
+    await expect(
+      h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" }),
+    ).rejects.toMatchObject({ code: "SIGNUP_SUPERSEDED" });
+    expect(h.provisioning.start).toHaveBeenCalledTimes(1); // only the original verify
+  });
+
+  /** A run whose worker died is a failure a person can act on, not a screen that spins forever. */
+  it("reports a stalled run as a failure and resumes it on retry", async () => {
+    const h = harness();
+    await h.service.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+    // Last touched an hour before the frozen harness clock: past the ten-minute staleness threshold.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "in_progress" as const,
+      steps: { directory: { status: "done" as const } },
+      updatedAt: new Date("2026-12-08T11:00:00Z").toISOString(),
+      attempts: 1,
+    }));
+
+    const stalled = await h.service.status({ statusToken: verified.statusToken });
+    expect(stalled).toMatchObject({ status: "failed", failure: "provisioning_stalled" });
+    const [row] = [...h.store.rows.values()];
+    expect(row?.status).toBe("failed");
+    expect(row?.failureCode).toBe("provisioning_stalled");
+    // The code is the only provider-free fact in the payload.
+    expect(JSON.stringify(stalled)).not.toContain("dead worker");
+
+    (h.provisioning.resume as unknown as { mock: { calls: unknown[] } }).mock.calls.length = 0;
+    // Still stale: the worker that died has not come back, so the retry is what resumes the run.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "in_progress" as const,
+      steps: { invite: { status: "done" as const } },
+      updatedAt: new Date("2026-12-08T11:00:00Z").toISOString(),
+      attempts: 1,
+    }));
+    await h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" });
+    expect(h.provisioning.resume).toHaveBeenCalledWith("org-signup-1");
   });
 });
 

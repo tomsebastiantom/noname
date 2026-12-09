@@ -20,6 +20,7 @@ export type SignupErrorCode =
   | "SIGNUP_RATE_LIMITED"
   | "SIGNUP_INVALID_TOKEN"
   | "SIGNUP_UNVERIFIED"
+  | "SIGNUP_SUPERSEDED"
   | "SIGNUP_NOT_RETRYABLE"
   | "SIGNUP_PROVISIONING_UNAVAILABLE";
 
@@ -101,6 +102,21 @@ export function notRetryable(status: string): SignupError {
   return new SignupError("SIGNUP_NOT_RETRYABLE", "This signup does not need a retry.", 409, {
     status,
   });
+}
+
+/**
+ * The claim lost its reservation to a newer one for the same address.
+ *
+ * Reachable from `retry` (a failed row resumed after a newer signup took the email) — it is *not* reachable from
+ * `verify`'s happy path, because the CAS re-establishes the reservation atomically. The actionable answer is "use
+ * the newest email": the newer row has a live link.
+ */
+export function superseded(): SignupError {
+  return new SignupError(
+    "SIGNUP_SUPERSEDED",
+    "A newer signup for this email address exists. Use the link from the most recent email.",
+    409,
+  );
 }
 
 /**

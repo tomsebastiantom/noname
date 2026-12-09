@@ -182,6 +182,15 @@ export type SignupProvisioningPort = {
 export type ProvisioningProgress = {
   state: "pending" | "in_progress" | "ready" | "failed";
   steps: Record<string, { status: "pending" | "done" | "failed" | "unknown" } | undefined>;
+  /**
+   * When the record last moved, and how many runs it has had.
+   *
+   * `in_progress` alone cannot distinguish "the queue is working" from "the worker died and nobody reclaimed it";
+   * with the timestamp a stalled run is an observable fact instead of a screen that spins forever, and `retry` is
+   * allowed to resume it past a threshold.
+   */
+  updatedAt: string | null;
+  attempts: number;
 };
 
 /** Absolute URLs the flow needs; composition knows the deployment's hosts, the domain does not. */

@@ -193,10 +193,14 @@ export const signupStatusResultSchema = z.object({
   /** The tenant's login URL; present from the moment the tenant org exists. */
   loginUrl: z.string(),
   /**
-   * A machine code for a failed setup (`provisioning_failed`), never a provider message: the IdP's text can
-   * name other tenants, keys or endpoints, and this endpoint is anonymous.
+   * A machine code for a failed setup, never a provider message: the IdP's text can name other tenants, keys or
+   * endpoints, and this endpoint is anonymous.
+   *
+   * Two codes, because they are two different events to a person: `provisioning_failed` is a step that failed,
+   * `provisioning_stalled` is a run that stopped moving (a dead worker, nobody reclaimed it). The retry button is
+   * the right next step for both; the words are not the same.
    */
-  failure: z.enum(["provisioning_failed"]).nullable(),
+  failure: z.enum(["provisioning_failed", "provisioning_stalled"]).nullable(),
 });
 
 export const signupSlugResultSchema = z.object({
