@@ -23,6 +23,8 @@ apply PASS with the membership tail environment-blocked (no identified actor; pr
 The consolidated review's P1s were closed by **L54** (translation envelope, 0060 rehearsal + parent-failing test) and
 **B3** by L37 walks + `pnpm -r build`. Migrations **0059** (draft-kind enum) and **0060** (last L34 rename miss) applied.
 
+**A5 smoke on c018530:** cart **201** → add **200** → real Stripe checkout **200** → signed paid → **paid** → refund **200/200** → **efunded rev 7** → invalid **400**.
+
 ## Backlog — only owner rows remain
 
 | Row | State |
