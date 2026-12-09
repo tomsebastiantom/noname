@@ -7,6 +7,7 @@ import { createArtifactCollector } from "./artifacts";
 import { createTokenAccumulator, parseAgentRunContext } from "./context";
 import type { MastraExecutorDeps } from "./executor";
 import { assertOrchestrateOutput } from "./orchestrate-output";
+import "./tools/modules";
 import { buildRunTools } from "./tools/registry";
 import type { AgentArtifact, AgentStepRecord } from "./types";
 
