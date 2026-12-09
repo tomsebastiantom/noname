@@ -21,6 +21,9 @@ import type {
   FormConditionNode,
   FormEnding,
   FormField,
+  FormFieldConstraints,
+  FormFieldFilePolicy,
+  FormFieldPrice,
   FormLogicTestCase,
   FormStep,
 } from "@noname/documents";
@@ -95,6 +98,8 @@ const formFieldSchema = z.object({
       pattern: z.string().max(500).optional(),
       rows: z.number().int().min(1).max(30).optional(),
       maxRating: z.number().int().min(3).max(10).optional(),
+      /** `file` only: how many uploads one answer may hold (RFC-FORM-003 §3.2 quota, `DEFAULT_MAX_FILES` when absent). */
+      maxFiles: z.number().int().positive().optional(),
     })
     .optional(),
   consent: z
@@ -200,6 +205,37 @@ const formUpdateSchema = formWriteSchema.partial().extend({
 
 type FormWriteBody = z.infer<typeof formWriteSchema>;
 
+type WireFormField = FormWriteBody["fields"][number];
+
+/**
+ * The body schema is the **only** mirror of `FormField` left in this file (see `fieldConditions`), so it is gated
+ * against the domain type instead of trusted to a comment.
+ *
+ * Walk-c D-01 is the reason this exists. The mapping and the schema were two hand-maintained copies of the same member
+ * list, and both had lost `file` and `price`: an upload field's policy silently reverted to the defaults on every
+ * `POST/PUT /api/forms`, and a payment form could not be created at all — the write dropped the price and the stored
+ * definition was then refused with `400 "a payment field needs a positive integer price in minor units"`. Auditing the
+ * whole type against the mapping found a third loss a level down: `constraints.maxFiles`, the per-answer upload ceiling
+ * the ticket quota is minted from.
+ *
+ * `Mirrors` resolves to `true` when every domain member is declared on the wire; when one is not, it resolves to a
+ * description naming it, and the `true` below stops compiling. That is the point: the gate runs at `pnpm typecheck`,
+ * so a member added to `FormField` (or to a shape it carries) cannot be silently stripped by zod on the next save.
+ */
+type MissingFromWire<TDomain, TWire> = Exclude<keyof TDomain, keyof TWire>;
+type Mirrors<T> = [T] extends [never] ? true : { missingFromWire: T };
+
+export const WIRE_FIELD_COVERAGE: {
+  field: Mirrors<MissingFromWire<FormField, WireFormField>>;
+  constraints: Mirrors<
+    MissingFromWire<FormFieldConstraints, NonNullable<WireFormField["constraints"]>>
+  >;
+  file: Mirrors<MissingFromWire<FormFieldFilePolicy, NonNullable<WireFormField["file"]>>>;
+  price: Mirrors<MissingFromWire<FormFieldPrice, NonNullable<WireFormField["price"]>>>;
+  /** The other direction: a wire member the domain type does not declare would travel into the stored definition. */
+  extras: Mirrors<MissingFromWire<WireFormField, FormField>>;
+} = { field: true, constraints: true, file: true, price: true, extras: true };
+
 /**
  * Types the logic sections at the boundary.
  *
@@ -232,23 +268,26 @@ function toFormPatch(body: Partial<FormWriteBody>): UpdateFormInput {
   };
 }
 
-/** Copies the wire field, typing the two condition members the grammar owns. */
+/**
+ * Types the wire field as the domain one, typing the two condition members the grammar owns.
+ *
+ * This used to rebuild each field from a hand-maintained member list, which is the defect walk-c D-01 recorded: the
+ * list was a copy of the `FormField` interface, and the copy had fallen behind it (`file`, `price`, and
+ * `constraints.maxFiles` were dropped). Nothing is listed here now — the body schema declares the members and zod has
+ * already stripped every key it does not declare, so copying the parsed object through cannot lose a member, and cannot
+ * carry an arbitrary key into the stored definition either. `WIRE_FIELD_COVERAGE` is what keeps the schema complete.
+ */
 function fieldConditions(fields: FormWriteBody["fields"]): FormField[] {
-  return fields.map((field) => ({
-    key: field.key,
-    type: field.type,
-    label: field.label,
-    ...(field.required === undefined ? {} : { required: field.required }),
-    ...(field.helper === undefined ? {} : { helper: field.helper }),
-    ...(field.placeholder === undefined ? {} : { placeholder: field.placeholder }),
-    ...(field.options === undefined ? {} : { options: field.options }),
-    ...(field.constraints === undefined ? {} : { constraints: field.constraints }),
-    ...(field.consent === undefined ? {} : { consent: field.consent }),
-    ...(field.visibleIf === undefined ? {} : { visibleIf: field.visibleIf as FormConditionNode }),
-    ...(field.requiredIf === undefined
-      ? {}
-      : { requiredIf: field.requiredIf as FormConditionNode }),
-  }));
+  return fields.map((field) => {
+    const { visibleIf, requiredIf, ...rest } = field;
+    const parsed: FormField = {
+      // Everything the body schema declared, exactly as zod parsed it — no member list to fall behind `FormField`.
+      ...rest,
+      ...(visibleIf === undefined ? {} : { visibleIf: visibleIf as FormConditionNode }),
+      ...(requiredIf === undefined ? {} : { requiredIf: requiredIf as FormConditionNode }),
+    };
+    return parsed;
+  });
 }
 
 /**
