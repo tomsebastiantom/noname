@@ -11,18 +11,21 @@ import { registerCapabilityRoutes } from "./routes";
 /**
  * E-06 — who may start a `commerce.checkout`.
  *
- * The decided contract (docs/2026-12-08/E-06-CHECKOUT-CREDENTIAL-CONTRACT.md): **both** credentials, each for its own
- * kind of cart, because that is what the descriptor (`publicAccess: "publishable-key"` plus an `authorize` gate) and
- * the handler already implement twice over:
+ * The decided contract
+ * ([DECISION-CHECKOUT-CREDENTIAL-CONTRACT](../../../../../docs/2026-12-08/DECISION-CHECKOUT-CREDENTIAL-CONTRACT.md)):
+ * **both** credentials, each for its own kind of cart, because that is what the descriptor (`publicAccess:
+ * "publishable-key"` plus an `authorize` gate) and the handler already implement twice over:
  *
  * | Caller | Carts it may reserve | Everything else |
  * |---|---|---|
  * | publishable key, no token | an **unowned guest** cart (`guest: true`, no `ownerUserId`) | 401 without a key, 403 for an owned cart |
  * | signed-in token | a cart **it owns** (`ownerUserId === actor`) | 403 for another actor's cart or another tenant |
  *
- * These are endpoint tests of the real vertical contribution (`createCommerceContribution`) registered through the
- * real HTTP transport, so the policy that is pinned here is the one the browser walks: the guest lane that E-06
- * reported as a 403, and the signed-in lane whose credential the edge now forwards.
+ * These are endpoint tests of the real vertical contribution (`createCommerceContribution`) registered through the real
+ * HTTP transport: they pin **the origin contract the browser's call lands on**, not the edge hop. E-06's fix was on the
+ * edge (`forwardCredential`), so all of these pass on the parent too — the signed-in case passes because the origin was
+ * never the broken half; it is broken only when the credential does not arrive, which is the defect shape pinned at the
+ * bottom of this file and covered by the workers suite.
  */
 vi.mock("../../../kernel/runtime/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: () => "proj-123",
@@ -239,8 +242,10 @@ describe("commerce.checkout credentials (E-06)", () => {
 
     const response = await call(app, { headers: { "x-publishable-key": PUBLISHABLE_KEY } });
 
-    // A key is not an identity: it may only reserve a cart nobody owns yet (a guest's own cart).
+    // A key is not an identity: it may only reserve a cart nobody owns yet (a guest's own cart). The body is the
+    // generic resource-authorization refusal — deliberately not "not yours", which would disclose that the row exists.
     expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Forbidden" });
     expect(transitions).toEqual([]);
     expect(integrations.call).not.toHaveBeenCalled();
   });
@@ -264,6 +269,21 @@ describe("commerce.checkout credentials (E-06)", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ error: "Authentication required" });
     expect(transitions).toEqual([]);
+  });
+
+  it("refuses the edge's signed identity when the credential it authorizes by did not arrive (E-06's 401)", async () => {
+    // The exact defect shape: the edge had verified the token, signed `x-user-id` and an owned cart was addressed, but
+    // the optionalAuth lane forwarded no bearer. The origin can attribute the call and still must not authorize it —
+    // a signed header names a caller, it does not carry that caller's permissions — so the answer is 401, not 403:
+    // there was no credential to evaluate. This is what the walk saw, and why the fix is at the edge.
+    const { app, transitions, integrations } = harness({ cart: ownedCart("account-1") });
+
+    const response = await call(app, { headers: { "x-user-id": "account-1", "x-org-id": ORG } });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: "Authentication required" });
+    expect(transitions).toEqual([]);
+    expect(integrations.call).not.toHaveBeenCalled();
   });
 
   it("refuses a publishable key that is not this tenant's", async () => {
@@ -305,9 +325,11 @@ describe("commerce.checkout credentials (E-06)", () => {
 
     const response = await call(app, { headers: { "x-publishable-key": PUBLISHABLE_KEY } });
 
-    // The other 403 shape a walk can meet: a valid key and cart, but the capability is not available in this tenant.
-    // It is not a credential problem, so it must not be mistaken for one (E-06's live 403 had no way to say which).
+    // The other 403 a walk can meet: a valid key and a valid guest cart, but the capability is not available in this
+    // tenant. Unlike the two authorization refusals, this one **is** distinguishable by body, so a walk can tell an
+    // install/seed gap from a cart-ownership one — which is why the decision doc points the coordinator at it first.
     expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Capability is unavailable" });
     expect(transitions).toEqual([]);
   });
 

@@ -49,10 +49,19 @@ with an unowned guest cart"). So the live 403 was one of the other two 403 shape
 
 - **the cart was not an unowned guest cart** (e.g. created while signed in, then called with the key) → the key may not take
   over an owned cart; or
-- **the tenant has no `commerce` install row** → `403 Capability is unavailable` (the capability gate's extension check).
+- **the tenant has no `commerce` install row** → the capability gate's extension check refuses it.
 
-Both are indistinguishable in the wire response (the envelope's `code` is derived from the status, so all three 403s read
-`FORBIDDEN`), which is why E-06 could not say which. The live commands below separate them.
+What a walk can and cannot tell apart in that response:
+
+| Refusal | Body | Audited? |
+|---|---|---|
+| tenant has no `commerce` install | `{"error":"Capability is unavailable","code":"FORBIDDEN"}` — **distinguishable** | counter (no identity) |
+| key presented, cart owned by someone | `{"error":"Forbidden","code":"FORBIDDEN"}` — generic on purpose (it must not disclose that the row exists) | counter (no identity) |
+| token presented, another tenant / another actor's cart | `{"error":"Forbidden","code":"FORBIDDEN"}` — same body | **yes**: a denial for an identified actor is a chain row (`invoke.ts` `deny`) |
+
+So the extension/install gap is identifiable from the body alone, but the two authorization refusals are not, and a
+key-only denial is **counted, not written to the audit chain** (there is no actor to attribute it to). That is the residue
+E-06 could not resolve; the live commands below settle it from the cart side instead.
 
 ## The fix (and why this shape)
 
@@ -122,11 +131,29 @@ curl -s -o /tmp/co.json -w '%{http_code}\n' -X POST "$STORE/api/capabilities/com
   -d "{\"input\":{\"instanceId\":\"$CART\",\"integrationId\":\"stripe\",\"metadata\":{}}}"
 jq '.data.redirectUrl // .error' /tmp/co.json
 
-# 3. Signed-in checkout in the browser (the A5 walk): sign in on the storefront host, add to cart, press pay.
-#    Network: POST /api/capabilities/commerce.checkout carries Authorization: Bearer <session token>,
-#    the edge forwards it to the origin, and the origin answers 200 {redirectUrl} (was 401).
+# 2b. If 2 is 403: the body separates the install check ("Capability is unavailable" -> step 0). For the two
+#     authorization refusals, ask the cart side instead —
+#     200 => the cart IS an unowned guest cart, so the refusal was not about ownership (install check, see body)
+#     404 => the cart is owned, so the 403 is the correct resource refusal; make a fresh cart as in step 1
+curl -s -o /dev/null -w '%{http_code}\n' "$STORE/api/machines/cart/$CART" -H "x-publishable-key: $KEY"
+
+# 3. Signed-in path (this is an API call; see the note below — no component in this tree renders a "pay" button).
+#    The A5 walk's "press pay" is POST /api/capabilities/commerce.checkout with the browser's session token.
+#    Preconditions, each of which fails with a *correct* 403 if missed:
+#      a) the cart must be owned by the signed-in actor: create it AFTER signing in, or claim a guest cart first
+#           curl -s -X POST "$STORE/api/machines/cart/$CART/claim" -H 'content-type: application/json' \
+#             -H "Authorization: Bearer $TOKEN" -d '{}'          # -> ownerUserId = the actor, guest false
+#         (a returning guest cart that was never claimed is an unowned guest cart: the token path correctly 403s)
+#      b) the actor must be a project-authorized member of this tenant (membership is looked up in the resolved org;
+#         a tenant-A account on tenant-B's host is 403, by design)
+#    Then: Network shows POST /api/capabilities/commerce.checkout with `Authorization: Bearer <session token>`,
+#    the edge forwards it, and the origin answers 200 {redirectUrl}  (was 401).
 ```
 
-If step 2 still answers 403, the reason is one of the correct refusals — discriminate with:
-`curl -s "$STORE/api/machines/cart/$CART" -H "x-publishable-key: $KEY"` → **200** means the cart is an unowned guest cart
-(so the 403 is the extension/install check from step 0); **404** means the cart is owned (create a fresh one as in step 1).
+**No `CheckoutButton` is rendered in this stack.** The component exists in source
+(`packages/extensions/src/commerce/storefront-components.tsx`, catalogue schema, editor override), but extension bundles
+stay disabled by decision (EXT-01, `ENABLE_TENANT_BUNDLES` default off), so nothing on the storefront renders a pay button
+today. The walk's checkout step is the API call above, with the browser's own session token — not a UI click.
+
+If step 2 still answers 403, the reason is one of the correct refusals — the body tells you which when it is the install
+check, and the cart read in 2b tells you when it is not.
