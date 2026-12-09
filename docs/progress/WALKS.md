@@ -182,6 +182,20 @@ Also recorded: **OBS-WD-2 (P3)** four rapid synthetic reorders in one tab duplic
 Defects: **DEF-WE-2 (P1)** retention controls missing — the mount effect's `loadedRef` guard + `cancelled` cleanup discards a successful session read on re-render (`SessionReplayAdmin.tsx:191,288-308`); **DEF-WE-1 (P2)** `POST /api/agents/registry` validates the slug **after** inserting → an orphan agent with no owner tuple; **OBS-WE-1** mock content devResponse fails the locale-map validator (`invalid_output`); **OBS-WE-2** tool-approval PUT 503 `origin_timeout` while the approval recorded (D-04 class); **OBS-WE-3** duplicate `MASTRA_ORCHESTRATE_MOCK` line in `.env`; **OBS-WE-4** concurrent merges restarted the API repeatedly (503/504) — re-read `git log -1` before trusting a SHA.
 
 Walk-e also corrected the W7 recipe: `MASTRA_ORCHESTRATE_MOCK=true` replaces only the **planner**; the draft tools still call the AI pipeline, which needs the no-credential double (blank `OPENAI_*`) because the configured model is retired.
+
+### Results — walk-f, the six W-F4 agent walks (2026-12-09)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W-F4-6 analyst** | **PASS** — 5 read steps all ok, no artifacts, no drafts; registration with a propose tool refused **400** outside the analyst catalogue | `docs/progress/walk-f.md` |
+| **W-F4-1 site_builder** | **PASS** (mock deviation recorded) — parked → approvals → layout draft (added-only diff) → apply-before-approve **409** → apply 200 with `appliedRef` → human publish 200; post-L51 run produces **2** drafts (mock 2 vs plan 3) | same |
+| **W-F4-4 localization** | **PARTIAL** — fr-FR translation applied (source intact), fr-CA refused `locale_not_enabled`; **diff is not locale-scoped** (`$.title` vs `$.title.fr-FR: added`) → DEF-WF-3; storefront half blocked by the page type having no public fields | same |
+| **W-F4-2 audience** | **FAIL → DEF-WF-1** — draft produced/approved, apply **500** `null value in column "created_by"`, orphan definition left | same |
+| **W-F4-5 ops** | **FAIL → DEF-WF-2** — run dies on the aggregate draft: DB enum `agent_draft_kind` has no `aggregate_type`; template draft applies; `patchLayoutDraft` outside the catalogue refused 400 | same |
+| **W-F4-3 migration** | **PASS** — 5 steps, `readExternalSite` `source_not_connected`; layout/page applied and published; redirect map applied + published; **edge `/old-home` → 301 `Location: /` + `x-noname-redirect: hit`**, `/old-about` → 301 `/about`; no `sourceRef` → `missing_source` | same |
+| **W14 write half** (L51) | **PASS** — controls enabled at 90/10, Save 95 → 200 → reload re-seeds 95 + 21 rows, Apply now 200 all-zero purge, accidental `9095` → 400; restore 90/10. `replay_viewer` negative not run (no credential) | same |
+
+Defects filed → **L52**: DEF-WF-1 (audience apply 500 + orphan), DEF-WF-2 (enum missing `aggregate_type`), DEF-WF-3 (locale-scoped diff), DEF-WF-4 (mock localization hardcodes `contentType:"page"`).
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
