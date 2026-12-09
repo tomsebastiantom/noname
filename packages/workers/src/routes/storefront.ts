@@ -16,6 +16,7 @@ import {
   upstreamUnavailableResponse,
 } from "../upstream";
 import { extractSeoFromLayout, isBotUserAgent, renderBotHtml, renderBotStream } from "./bot-ssr";
+import { findRedirect, redirectResponse } from "./redirects";
 
 const INDEX_HTML_KEY = "_assets/index.html";
 const SCHEMA_TIMEOUT_MS = 4_000;
@@ -163,6 +164,12 @@ export function createStorefrontRoutes() {
     }
 
     const userAgent = c.req.header("User-Agent");
+
+    // F4 D7: a published redirect answers before the storefront/schema fallback, so an old path never resolves to a
+    // page that happens to share it. Bot and human both get the 301/308 — a crawler is exactly who needs it — and a
+    // failed lookup returns null here, which keeps today's behaviour rather than turning a stale map into a 5xx.
+    const redirect = await findRedirect(c.env, siteId, pathname, requestContextOf(c));
+    if (redirect) return redirectResponse(redirect);
 
     if (isBotUserAgent(userAgent)) {
       const fetched = await fetchStorefrontSchema(requestContextOf(c), c.env, siteId, pathname);

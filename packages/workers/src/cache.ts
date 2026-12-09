@@ -69,6 +69,17 @@ export function slugCacheKey(slug: string): string {
 }
 
 /**
+ * Per-site redirect map key (F4 D7 / L44).
+ *
+ * Site-scoped, not path-scoped: one map answers every path, so one origin fetch per site per TTL serves the whole
+ * storefront. The value is a fixed-length-bounded slug, not request text (WRK-03), so no digest is needed here — the
+ * key alphabet is the one `normalizeSlug` produces.
+ */
+export function redirectsCacheKey(siteId: string): string {
+  return `redirects:${normalizeSlug(siteId)}`;
+}
+
+/**
  * Drop one entry from the isolate's memory cache.
  *
  * Deleting the KV entry alone is not an invalidation: `getCached` answers from this Map first, so an

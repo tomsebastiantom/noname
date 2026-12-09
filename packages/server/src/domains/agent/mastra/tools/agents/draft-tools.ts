@@ -1,4 +1,5 @@
 import { createTool } from "@mastra/core/tools";
+import { REDIRECT_DOCUMENT_TYPE, validateRedirectMap } from "@noname/documents";
 import { z } from "zod";
 import type {
   ContentDocumentService,
@@ -35,40 +36,16 @@ import { AGENT_READ_ROW_CAP } from "./read-tools";
 /** The documents content type a notification template is stored as (same constant the notifications loader uses). */
 export const TEMPLATE_CONTENT_TYPE = NOTIFICATION_EMAIL_CONTENT_TYPE;
 
-/** The documents type a redirect map is stored as. Reserved here; L44 registers the handler and the edge read. */
-export const REDIRECT_CONTENT_TYPE = "redirect";
+/**
+ * The documents type a redirect map is stored as.
+ *
+ * L44 registered the type and its rule set in `@noname/documents`; this tool imports the **same** schema and the same
+ * validator the write path applies (D4), instead of the local copy it carried while the type did not exist. One rule
+ * set, so a proposal cannot pass review here and fail at apply for a reason the tool could have named.
+ */
+export const REDIRECT_CONTENT_TYPE = REDIRECT_DOCUMENT_TYPE;
 
-/** One redirect rule, validated here because the `redirect` content type does not exist until L44 registers it. */
-export const redirectRuleSchema = z.object({
-  from: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2048)
-    .refine((value) => value.startsWith("/") && !value.startsWith("//"), {
-      message: "a redirect source must be a same-origin path",
-    }),
-  to: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2048)
-    .refine((value) => value.startsWith("/") && !value.startsWith("//"), {
-      message:
-        "a redirect target must be a same-origin path (open redirects are refused, not reviewed)",
-    }),
-  status: z.union([z.literal(301), z.literal(308)]),
-  enabled: z.boolean().optional(),
-});
-
-export const redirectMapSchema = z.object({
-  rules: z
-    .array(redirectRuleSchema)
-    .min(1)
-    .max(AGENT_READ_ROW_CAP * 5),
-});
-
-export type RedirectMap = z.infer<typeof redirectMapSchema>;
+export { redirectMapSchema, redirectRuleSchema } from "@noname/documents";
 
 /** Turn a thrown validator message into the verdict the pipeline's retry reads. */
 function invalid(problems: string | readonly string[]): AgentProposalVerdict {
@@ -460,33 +437,27 @@ export function createGenerateRedirectMapDraftTool(
               ? `${prompt}\n\nOld URLs to map (one rule each): ${sources.slice(0, AGENT_READ_ROW_CAP).join(", ")}`
               : prompt,
             validate: async (candidate) => {
-              const parsed = redirectMapSchema.safeParse(candidate);
-              if (!parsed.success) {
-                return invalid(
-                  parsed.error.issues
-                    .slice(0, 5)
-                    .map((issue) => `${issue.path.join(".") || "rules"}: ${issue.message}`),
-                );
-              }
-              const seen = new Set<string>();
-              for (const rule of parsed.data.rules) {
-                if (seen.has(rule.from)) {
-                  return invalid(`duplicate redirect source: ${rule.from}`);
-                }
-                seen.add(rule.from);
-              }
-              return { ok: true };
+              // The write path's own validator (D4): shape, same-origin refusals, duplicates, loops and chain depth.
+              // "Invalid" without "which rule" is a retry that cannot succeed, and the errors carry the rule index.
+              const verdict = validateRedirectMap(candidate);
+              return verdict.valid
+                ? { ok: true }
+                : invalid(verdict.errors ?? ["invalid redirect map"]);
             },
           }),
         kind: "content",
         summary: `Redirect map (${sources?.length ?? "generated"} rule(s))`,
-        toPayload: (proposal) => ({
-          operation: "create",
-          // Reserved name (D7/§5.6): legal once L44 registers the documents type; the applier passes it through
-          // unchanged, and a test pins that pass-through.
-          contentType: REDIRECT_CONTENT_TYPE,
-          data: proposal as Record<string, unknown>,
-        }),
+        toPayload: (proposal) => {
+          // Propose the **normalised** map, so what the reviewer sees is what applying would store.
+          const verdict = validateRedirectMap(proposal);
+          return {
+            operation: "create",
+            contentType: REDIRECT_CONTENT_TYPE,
+            data: verdict.map
+              ? { rules: verdict.map.rules }
+              : (proposal as Record<string, unknown>),
+          };
+        },
         artifactKind: "content",
         artifactLabel: REDIRECT_CONTENT_TYPE,
       }),

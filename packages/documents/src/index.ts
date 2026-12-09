@@ -143,6 +143,7 @@ export {
   labelFromContentData,
   pickLocalizedValue,
 } from "./locale";
+
 export {
   LOGIN_AUTH_TYPE,
   LOGIN_FORM_TYPE,
@@ -155,6 +156,25 @@ export {
 } from "./login-branding";
 export type { CatalogManifestRemote } from "./manifest";
 export { layoutSpecsEqual, normalizeLayoutSpec } from "./normalize-layout-spec";
+export {
+  MAX_REDIRECT_CHAIN_HOPS,
+  MAX_REDIRECT_RULES,
+  matchRedirect,
+  normalizeRedirectPath,
+  REDIRECT_DOCUMENT_TYPE,
+  REDIRECT_MAP_KEY,
+  REDIRECT_STATUS_CODES,
+  type RedirectMap,
+  type RedirectMapVerdict,
+  type RedirectMatch,
+  type RedirectRule,
+  type RedirectStatus,
+  redirectMapSchema,
+  redirectRuleSchema,
+  redirectRulesOf,
+  servedRedirectMapSchema,
+  validateRedirectMap,
+} from "./redirects";
 export type { ContentEntryRef, DocumentRef, MediaRef } from "./refs";
 export {
   documentIdFromFieldValue,

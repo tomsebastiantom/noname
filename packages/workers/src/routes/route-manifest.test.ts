@@ -6,6 +6,7 @@ import {
   prefersOptionalAuth,
   ROUTE_POLICIES,
   type RoutePolicy,
+  siteIdFromPolicy,
 } from "./route-manifest";
 
 /**
@@ -130,6 +131,20 @@ describe("route manifest", () => {
   it("returns null for routes that are not declared (authenticated by default)", () => {
     expect(policyFor("GET", "/api/documents/content-types")).toBeNull();
     expect(policyFor("POST", "/api/documents/content-types")).toBeNull();
+  });
+
+  it("declares the per-site redirect map read public and path-resolved (F4 D7 / L44)", () => {
+    // The edge fetches a site's published map before answering a request. A redirect is storefront data, so the
+    // caller is anonymous and the tenant comes from the path — the same shape as the schema read beside it.
+    const policy = policyFor("GET", "/api/edge/redirects/yogastore");
+    expect(policy?.public).toBe(true);
+    expect(policy?.optionalAuth).toBe(true);
+    expect(policy?.orgFrom).toBe("path");
+    expect(policy?.stripOrg).toBe("none");
+    expect(siteIdFromPolicy(policy!, "/api/edge/redirects/yogastore")).toBe("yogastore");
+    // Exact: a deeper path must not be made public by a prefix pattern.
+    expect(policyFor("GET", "/api/edge/redirects/yogastore/rules")).toBeNull();
+    expect(policyFor("POST", "/api/edge/redirects/yogastore")).toBeNull();
   });
 
   it("lets an anonymous reviewer open a share link, its status and its approval (P0)", () => {

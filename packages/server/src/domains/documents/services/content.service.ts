@@ -5,10 +5,12 @@ import {
 } from "../../../kernel/documents/document-op-payload";
 import type {
   AssetDTO,
+  ContentContentOpts,
   ContentDocumentService,
   ContentDocumentStore,
   ContentSnapshotStore,
   ContentTypeRegistry,
+  DocumentDTO,
   DocumentOpLog,
   DocumentRowStore,
   RefsReader,
@@ -23,6 +25,7 @@ type ContentStores = ContentTypeRegistry &
   RefsReader &
   Pick<TenantSettingsStore, "getTenantSettings">;
 
+import { ValidationError } from "../../../kernel/errors/domain-error";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { ContentDocument } from "../entity";
 import { ContentEvents } from "../events";
@@ -31,6 +34,7 @@ import { extractCollectionFromBody } from "../shared/document-collection";
 import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
 import { resolveRichTextFieldValue } from "../shared/richtext-field-resolve";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
+import { type DocumentTypeRule, documentTypeRuleFor } from "../validation/document-type-rules";
 import { contentValidator } from "../validation/validator";
 import { filterReadFields, prepareContentWrite } from "./content-write";
 import { requireContentEntry } from "./document-guards";
@@ -72,8 +76,103 @@ export function createContentService(
     return options.beforePersist(orgId, type, data, actorId ?? "system");
   }
 
+  /**
+   * A platform type's write (F4 D7): validate with the type's **registered** rule set, then upsert its singleton row.
+   *
+   * This is why a `redirect` map needs no second service and no applier change: the human route and the agent
+   * applier both call `create`/`updateById` here, so both are validated by `prepareContentWrite` and both record the
+   * op with the caller's own audit. A redirect-specific writer would be the second source of truth the decision
+   * rejected.
+   */
+  async function writePlatformDocument(
+    orgId: string,
+    type: string,
+    rule: DocumentTypeRule,
+    payload: Record<string, unknown>,
+    existing: DocumentDTO | null,
+    opts: ContentContentOpts | undefined,
+  ): Promise<DocumentDTO> {
+    const { data } = await prepareContentWrite(storage, validator, orgId, type, payload, {
+      locale: opts?.locale,
+      role: opts?.role,
+      existingData: existing?.data,
+      isCreate: existing === null,
+      readSettings,
+    });
+
+    const audit = opts?.audit;
+    const persistedData = await persistReady(orgId, type, data, audit?.actorId);
+
+    if (existing) {
+      const updatedPayload = { id: existing.id, orgId, type, data: persistedData };
+      const updated = await storage.updateDocument(
+        orgId,
+        existing.id,
+        persistedData,
+        existing.meta,
+        undefined,
+        {
+          topic: rule.events.updated,
+          payload: audit ? withWriteAudit(updatedPayload, audit) : updatedPayload,
+        },
+      );
+      if (audit) {
+        await storage.recordDocumentOp({
+          orgId,
+          documentId: updated.id,
+          operation: "update",
+          audit,
+          payload: buildDataPatchPayload(
+            existing.data as Record<string, unknown>,
+            persistedData,
+            existing.updatedAt.toISOString(),
+          ),
+          clientId: opts?.clientId,
+          clientSeq: opts?.clientSeq,
+        });
+      }
+      return updated;
+    }
+
+    const createdPayload = { orgId, type, key: rule.key, data: persistedData };
+    const saved = await storage.createDocument(
+      {
+        orgId,
+        type,
+        key: rule.key,
+        segment: "default",
+        data: persistedData,
+        status: "draft",
+      },
+      () => ({
+        topic: rule.events.created,
+        payload: audit ? withWriteAudit(createdPayload, audit) : createdPayload,
+      }),
+    );
+    if (audit) {
+      await storage.recordDocumentOp({
+        orgId,
+        documentId: saved.id,
+        operation: "create",
+        audit,
+        payload: buildDataPatchPayload(undefined, persistedData),
+        clientId: opts?.clientId,
+        clientSeq: opts?.clientSeq,
+      });
+    }
+    return saved;
+  }
+
   return {
     async create(orgId, type, data, opts) {
+      const typeRule = documentTypeRuleFor(type);
+      if (typeRule) {
+        // `create` is an upsert for a singleton type: applying the same map twice must not leave two rows, and the
+        // agent's draft payload says `operation: "create"` even when a map already exists.
+        const existing = await storage.findDocument(orgId, type, typeRule.key);
+        return writePlatformDocument(orgId, type, typeRule, data, existing, opts);
+      }
+
       const { collectionId, data: contentData } = extractCollectionFromBody(data);
       const { data: builtData } = await prepareContentWrite(
         storage,
@@ -150,6 +249,12 @@ export function createContentService(
     },
 
     async updateById(orgId, type, id, data, opts) {
+      const typeRule = documentTypeRuleFor(type);
+      if (typeRule) {
+        const current = await requireContentEntry(storage, orgId, type, id);
+        return writePlatformDocument(orgId, type, typeRule, data, current, opts);
+      }
+
       const existing = await requireContentEntry(storage, orgId, type, id);
       const { collectionId, data: contentData } = extractCollectionFromBody(data);
 
@@ -225,6 +330,16 @@ export function createContentService(
 
     async publish(orgId, type, id, audit) {
       const existing = await requireContentEntry(storage, orgId, type, id);
+      // Going live is the last gate before a visitor follows a rule, so a platform type re-validates what is
+      // **stored** rather than trusting that the write that produced it still validates (the layout publish gate
+      // makes the same argument, CAT-01).
+      const typeRule = documentTypeRuleFor(type);
+      if (typeRule) {
+        const verdict = typeRule.validate(existing.data);
+        if (!verdict.valid) {
+          throw new ValidationError(type, verdict.errors?.join("; ") || "invalid");
+        }
+      }
       // The announcement is handed to the writer so it commits with the status flip; the relay publishes it, which is why flushEvents is not called here (SRV-C-03).
       const published = await storage.publishDocument(orgId, existing.id, {
         topic: ContentEvents.PUBLISHED,
