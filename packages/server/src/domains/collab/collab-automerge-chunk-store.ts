@@ -7,7 +7,9 @@ import {
   decodeAutomergeStorageKey,
   encodeAutomergeStorageKey,
 } from "./automerge-storage-key";
+import { createRoomWriteQueue } from "./room-write-queue";
 import { collabAutomergeChunks } from "./schema";
+import { retryTransientWrite, type WriteRetryOptions } from "./write-retry";
 
 export type CollabAutomergeChunkStore = {
   load(orgId: string, layoutDocumentId: string, key: StorageKey): Promise<Uint8Array | undefined>;
@@ -25,7 +27,35 @@ function binaryFromBase64(encoded: string): Uint8Array {
   return new Uint8Array(Buffer.from(encoded, "base64"));
 }
 
-export function createPostgresCollabAutomergeChunkStore(db: Database): CollabAutomergeChunkStore {
+/**
+ * Writes for one room are serialized and retried (L46).
+ *
+ * automerge-repo saves the same document from two places at once — its debounced `saveDoc` throttle
+ * and `Repo.flush()` (called by `shutdown()`), which bypasses that throttle — and a room rebuilt from
+ * a reconnect saves the same chunk keys again. Two upserts of the same
+ * `(org, layout, storage_key)` queue on the unique index; beyond `lock_timeout` Postgres cancels one
+ * with `55P03`. Resubmitting the loser after the winner commits is the correct answer (the upsert is
+ * idempotent — `on conflict do update`), so every mutating entry point takes the room's write lane and
+ * repeats the statement on `55P03`/`40P01`/`40001` with bounded backoff.
+ *
+ * Reads are untouched: a read never holds what a concurrent write waits on, and a slow read is not a
+ * lost race.
+ */
+export function createPostgresCollabAutomergeChunkStore(
+  db: Database,
+  options: { retry?: WriteRetryOptions } = {},
+): CollabAutomergeChunkStore {
+  const writes = createRoomWriteQueue();
+  const retry = options.retry ?? {};
+
+  function writeForRoom<T>(
+    orgId: string,
+    layoutDocumentId: string,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    return writes.run(`${orgId}:${layoutDocumentId}`, () => retryTransientWrite(write, retry));
+  }
+
   return {
     async load(orgId, layoutDocumentId, key) {
       const storageKey = encodeAutomergeStorageKey(key);
@@ -46,38 +76,42 @@ export function createPostgresCollabAutomergeChunkStore(db: Database): CollabAut
     async save(orgId, layoutDocumentId, key, data) {
       const storageKey = encodeAutomergeStorageKey(key);
       const binary = binaryToBase64(data);
-      await db
-        .insert(collabAutomergeChunks)
-        .values({
-          orgId,
-          layoutDocumentId,
-          storageKey,
-          binary,
-        })
-        .onConflictDoUpdate({
-          target: [
-            collabAutomergeChunks.orgId,
-            collabAutomergeChunks.layoutDocumentId,
-            collabAutomergeChunks.storageKey,
-          ],
-          set: {
+      await writeForRoom(orgId, layoutDocumentId, () =>
+        db
+          .insert(collabAutomergeChunks)
+          .values({
+            orgId,
+            layoutDocumentId,
+            storageKey,
             binary,
-            updated_at: new Date(),
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: [
+              collabAutomergeChunks.orgId,
+              collabAutomergeChunks.layoutDocumentId,
+              collabAutomergeChunks.storageKey,
+            ],
+            set: {
+              binary,
+              updated_at: new Date(),
+            },
+          }),
+      );
     },
 
     async remove(orgId, layoutDocumentId, key) {
       const storageKey = encodeAutomergeStorageKey(key);
-      await db
-        .delete(collabAutomergeChunks)
-        .where(
-          and(
-            eq(collabAutomergeChunks.orgId, orgId),
-            eq(collabAutomergeChunks.layoutDocumentId, layoutDocumentId),
-            eq(collabAutomergeChunks.storageKey, storageKey),
+      await writeForRoom(orgId, layoutDocumentId, () =>
+        db
+          .delete(collabAutomergeChunks)
+          .where(
+            and(
+              eq(collabAutomergeChunks.orgId, orgId),
+              eq(collabAutomergeChunks.layoutDocumentId, layoutDocumentId),
+              eq(collabAutomergeChunks.storageKey, storageKey),
+            ),
           ),
-        );
+      );
     },
 
     async loadRange(orgId, layoutDocumentId, keyPrefix) {
@@ -110,32 +144,36 @@ export function createPostgresCollabAutomergeChunkStore(db: Database): CollabAut
     },
 
     async removeRange(orgId, layoutDocumentId, keyPrefix) {
-      const rows = await db
-        .select({ storageKey: collabAutomergeChunks.storageKey })
-        .from(collabAutomergeChunks)
-        .where(
-          and(
-            eq(collabAutomergeChunks.orgId, orgId),
-            eq(collabAutomergeChunks.layoutDocumentId, layoutDocumentId),
-          ),
-        );
-
-      const toDelete = rows
-        .map((row) => row.storageKey)
-        .filter((storageKey) => automergeStorageKeyMatchesPrefix(storageKey, keyPrefix));
-      if (toDelete.length === 0) return;
-
-      for (const storageKey of toDelete) {
-        await db
-          .delete(collabAutomergeChunks)
+      // One lane task for the whole range: a compaction removes several chunks, and interleaving a
+      // save between them would resurrect a chunk the compaction just replaced.
+      await writeForRoom(orgId, layoutDocumentId, async () => {
+        const rows = await db
+          .select({ storageKey: collabAutomergeChunks.storageKey })
+          .from(collabAutomergeChunks)
           .where(
             and(
               eq(collabAutomergeChunks.orgId, orgId),
               eq(collabAutomergeChunks.layoutDocumentId, layoutDocumentId),
-              eq(collabAutomergeChunks.storageKey, storageKey),
             ),
           );
-      }
+
+        const toDelete = rows
+          .map((row) => row.storageKey)
+          .filter((storageKey) => automergeStorageKeyMatchesPrefix(storageKey, keyPrefix));
+        if (toDelete.length === 0) return;
+
+        for (const storageKey of toDelete) {
+          await db
+            .delete(collabAutomergeChunks)
+            .where(
+              and(
+                eq(collabAutomergeChunks.orgId, orgId),
+                eq(collabAutomergeChunks.layoutDocumentId, layoutDocumentId),
+                eq(collabAutomergeChunks.storageKey, storageKey),
+              ),
+            );
+        }
+      });
     },
   };
 }

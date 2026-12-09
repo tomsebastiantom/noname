@@ -1,11 +1,24 @@
-import type { Chunk, StorageKey } from "@automerge/automerge-repo/slim";
-import { describe, expect, it } from "vitest";
+import * as Automerge from "@automerge/automerge";
+import type { AnyDocumentId, Chunk, StorageKey } from "@automerge/automerge-repo/slim";
+import { Repo } from "@automerge/automerge-repo/slim";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   automergeStorageKeyMatchesPrefix,
   encodeAutomergeStorageKey,
 } from "./automerge-storage-key";
 import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
 import { PostgresAutomergeStorageAdapter } from "./postgres-automerge-storage";
+
+/**
+ * Deliberately swallowed failures land here so the assertions can name the site (the real
+ * `noteSwallowed` also increments a metric and logs).
+ */
+const swallowed: { site: string; cause: unknown }[] = [];
+vi.mock("../../platform/swallowed", () => ({
+  noteSwallowed: (site: string, cause: unknown) => {
+    swallowed.push({ site, cause });
+  },
+}));
 
 function createMemoryCollabAutomergeChunkStore(): CollabAutomergeChunkStore {
   const rows = new Map<string, Uint8Array>();
@@ -74,5 +87,93 @@ describe("PostgresAutomergeStorageAdapter", () => {
 
     await layoutA.save(key, new Uint8Array([9]));
     await expect(layoutB.load(key)).resolves.toBeUndefined();
+  });
+});
+
+/** The store writes fail the way Postgres failed in the live walk: `55P03`, wrapped by Drizzle. */
+function lockTimeout(): Error {
+  return new Error(`Failed query: insert into "collab_automerge_chunks" …`, {
+    cause: Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" }),
+  });
+}
+
+function createFailingChunkStore(): CollabAutomergeChunkStore {
+  const empty = async () => undefined;
+  return {
+    load: empty,
+    save: async () => {
+      throw lockTimeout();
+    },
+    remove: async () => {
+      throw lockTimeout();
+    },
+    loadRange: async () => [],
+    removeRange: async () => {
+      throw lockTimeout();
+    },
+  } as unknown as CollabAutomergeChunkStore;
+}
+
+describe("the automerge storage boundary never rejects a cache write (L46)", () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (cause: unknown) => {
+    unhandled.push(cause);
+  };
+
+  afterEach(() => {
+    process.off("unhandledRejection", onUnhandled);
+    unhandled.length = 0;
+    swallowed.length = 0;
+  });
+
+  it("resolves save/remove/removeRange when the chunk store rejects, and reports it", async () => {
+    const adapter = new PostgresAutomergeStorageAdapter(
+      createFailingChunkStore(),
+      "org-1",
+      "layout-1",
+    );
+
+    await expect(
+      adapter.save(["doc-1", "snapshot", "h"], new Uint8Array([1])),
+    ).resolves.toBeUndefined();
+    await expect(adapter.remove(["doc-1", "snapshot", "h"])).resolves.toBeUndefined();
+    await expect(adapter.removeRange(["doc-1"])).resolves.toBeUndefined();
+
+    expect(swallowed.map((entry) => entry.site)).toEqual([
+      "collab.automerge-chunk-save",
+      "collab.automerge-chunk-remove",
+      "collab.automerge-chunk-remove-range",
+    ]);
+  });
+
+  it("keeps a save rejection from becoming an unhandled rejection through automerge-repo", async () => {
+    process.on("unhandledRejection", onUnhandled);
+
+    const adapter = new PostgresAutomergeStorageAdapter(
+      createFailingChunkStore(),
+      "org-1",
+      "layout-1",
+    );
+    const repo = new Repo({
+      network: [],
+      storage: adapter,
+      saveDebounceRate: 5,
+    });
+    const handle = repo.import<{ text: string }>(
+      Automerge.save(Automerge.from({ text: "initial" })),
+      { docId: "test-doc" as unknown as AnyDocumentId },
+    );
+    handle.change((doc) => {
+      doc.text = "edited";
+    });
+
+    // Both writes automerge-repo starts on a change: the debounced `saveDoc` throttle (`void`ed by the
+    // repo — a rejection there was the process exit in the walk) and `flush()`, which shutdown awaits.
+    await repo.flush();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(repo.shutdown()).resolves.toBeUndefined();
+
+    expect(unhandled).toEqual([]);
+    expect(swallowed.length).toBeGreaterThan(0);
   });
 });
