@@ -50,7 +50,7 @@ function contentDraftTool(storage = fakeStorage()) {
   const proposals: AgentDraftProposal[] = [];
   const tool = createGenerateContentDraftTool(
     {
-      // The no-credential double, injected so the test does not depend on this machine's provider credentials.
+      // The no-credential double, injected so the test does not depend on this host's provider credentials.
       aiPipeline: createAIPipeline({
         secrets: { resolveLLMProvider: async () => createMockProvider() },
       }),

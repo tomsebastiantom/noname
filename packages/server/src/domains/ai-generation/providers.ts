@@ -151,7 +151,7 @@ function createAnthropicProvider(apiKey: string): LLMProvider {
 /**
  * The no-credentials double: a deterministic sample per target, named as the mock in every result it produces.
  *
- * Exported for tests that need the pipeline to run on the double regardless of the machine's credentials — the
+ * Exported for tests that need the pipeline to run on the double regardless of the host's credentials — the
  * alternative is a copy of this generator, which is exactly the drift `targets.ts` exists to prevent.
  */
 export function createMockProvider(): LLMProvider {
