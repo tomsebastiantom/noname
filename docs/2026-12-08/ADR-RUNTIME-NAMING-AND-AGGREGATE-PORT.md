@@ -1,6 +1,6 @@
 # ADR — Runtime naming, the aggregate-type port, and the new vocabulary
 
-**Status:** Proposed (owner direction: **no backward compatibility** — supersedes the earlier two-phase draft)
+**Status:** **Accepted** (owner approved 2026-12-08: hard rename, no compatibility; decisions 1–4 taken as recommended: untime, untime.*, metadata keys renamed, start after the three in-flight lanes merge)
 **Date:** 2026-12-08
 **Context:** A5 completed the move from XState to translated workflow documents. The data, routes, events and
 metrics that remain still carry the old engine's name (`machine*`), and the domain that owns execution state is
