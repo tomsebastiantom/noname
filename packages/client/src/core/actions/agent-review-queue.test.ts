@@ -65,7 +65,7 @@ function json(payload: unknown, status = 200): Response {
 }
 
 /**
- * A tiny state machine: a decision flips the run to "resuming", the task read walks the supplied status sequence,
+ * A tiny state sequence: a decision flips the run to "resuming", the task read walks the supplied status sequence,
  * and the queue lists the run only while its latest read status is `awaiting_approval`. That is the server behaviour
  * the panel must not mistake for "nothing is waiting".
  */
