@@ -46,6 +46,17 @@ export const PageTreeEvents = {
   UPDATED: "page_tree.updated",
 } as const;
 
+/**
+ * The site's redirect map (F4 D7).
+ *
+ * Its own namespace like every other document type: a map change and a layout change must not look like the same
+ * event to a consumer that caches one of them.
+ */
+export const RedirectEvents = {
+  CREATED: "redirect.created",
+  UPDATED: "redirect.updated",
+} as const;
+
 /** A snapshot was published: the documents it froze are live (SRV-C-03). */
 export const SnapshotEvents = {
   PUBLISHED: "documents.snapshot_published",

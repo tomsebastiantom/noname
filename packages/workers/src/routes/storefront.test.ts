@@ -47,7 +47,13 @@ function storefrontWith(
   // would let an earlier test's entry answer a later one.
   pathname = "/products",
 ) {
-  const fetchMock = vi.fn(async () => Response.json({ data }));
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    // The redirect map read is a separate origin call on every storefront request (L44); this suite is about the
+    // schema read, so it answers "no redirects" rather than handing the schema payload to the map parser.
+    if (String(input).includes("/api/edge/redirects/"))
+      return Response.json({ data: { rules: [] } });
+    return Response.json({ data });
+  });
   vi.stubGlobal("fetch", fetchMock);
   const app = createStorefrontRoutes();
   const request = app.request(
@@ -99,5 +105,91 @@ describe("bot storefront schema (WRK-06)", () => {
     // The stale entry is treated as a miss — proven by the origin being consulted, not by the status code alone.
     expect(fetchMock).toHaveBeenCalled();
     expect(response.status).toBe(200);
+  });
+});
+
+/**
+ * F4 D7 / L44: the redirect answer happens **before** the storefront/schema fallback.
+ *
+ * The ordering is the feature: a published rule for an old path must win over a page that happens to share it, and
+ * must still answer when the storefront bundle is not deployed (here: no R2 object, which otherwise yields 503).
+ */
+describe("published redirect answers before the storefront", () => {
+  const REDIRECT_HOST = "redirects.localhost";
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const { forgetCached, redirectsCacheKey } = await import("../cache");
+    forgetCached(redirectsCacheKey("redirects"));
+  });
+
+  function appWithOrigin(map: unknown, status = 200) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/api/edge/redirects/")) return Response.json(map, { status });
+      return Response.json({ data: null });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { app: createStorefrontRoutes(), fetchMock };
+  }
+
+  const env = () =>
+    ({
+      API_ORIGIN: "http://origin.test",
+      WORKER_SERVER_SECRET: "s",
+      KV: kvWith(undefined),
+      R2: { get: vi.fn(async () => null) },
+    }) as never;
+
+  const request = (app: ReturnType<typeof createStorefrontRoutes>, pathname: string) =>
+    app.request(
+      `http://${REDIRECT_HOST}${pathname}`,
+      { headers: { "User-Agent": "Mozilla/5.0", "x-forwarded-host": REDIRECT_HOST } },
+      env(),
+    );
+
+  it("answers the configured 301 with Location and does not touch the storefront bundle", async () => {
+    const { app, fetchMock } = appWithOrigin({
+      data: { rules: [{ from: "/old-home", to: "/", status: 301, enabled: true }] },
+    });
+
+    const response = await request(app, "/old-home");
+
+    expect(response.status).toBe(301);
+    expect(response.headers.get("Location")).toBe("/");
+    expect(response.headers.get("x-noname-redirect")).toBe("hit");
+    // Only the redirect map was read: the page path was never reached.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/edge/redirects/redirects");
+  });
+
+  it("answers a 308 for a path that would otherwise 404 with no bundle deployed", async () => {
+    const { app } = appWithOrigin({
+      data: { rules: [{ from: "/old-about", to: "/about", status: 308, enabled: true }] },
+    });
+
+    const response = await request(app, "/old-about");
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get("Location")).toBe("/about");
+  });
+
+  it("keeps today's behaviour when nothing matches", async () => {
+    const { app } = appWithOrigin({ data: { rules: [] } });
+
+    const response = await request(app, "/products");
+
+    // No bundle in R2 and no schema for a human visitor: the same 503 the route answered before this change.
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Location")).toBeNull();
+  });
+
+  it("keeps today's behaviour when the map read fails", async () => {
+    const { app } = appWithOrigin({ error: "boom" }, 503);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const response = await request(app, "/products");
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Location")).toBeNull();
   });
 });

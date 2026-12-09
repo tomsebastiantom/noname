@@ -163,6 +163,8 @@ export {
   publicContentItemDtoSchema,
   publicContentPageDtoSchema,
   type ResolvedLayoutDto,
+  redirectDtoSchema,
+  redirectRouteTable,
   resolvedContentDtoSchema,
   resolvedDocumentRefDtoSchema,
   resolvedLayoutDtoSchema,

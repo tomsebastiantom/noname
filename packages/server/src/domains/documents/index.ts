@@ -2,6 +2,7 @@ export { createContentTeamScope } from "./adapters/content-scope";
 export { redactAuthProviderSecrets } from "./content-types/auth-provider/content";
 export * from "./contracts";
 export { createDocumentsDomain, type DocumentsDomainDeps } from "./domain";
+export { createRedirectEdgeRoutes } from "./http/routes/redirects-edge";
 export { createStorefrontContentRoutes } from "./http/routes/storefront-content";
 /**
  * The content write pipeline's validator, exported for the one caller outside this domain that must validate a

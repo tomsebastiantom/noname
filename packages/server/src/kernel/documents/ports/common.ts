@@ -23,7 +23,9 @@ export type DocumentType =
   | "auth_provider"
   | "form"
   | "form_version"
-  | "notification_email";
+  | "notification_email"
+  // The site's redirect map (F4 D7): one published document the edge reads before proxying.
+  | "redirect";
 
 export type DocumentStatus = "draft" | "published" | "archived";
 

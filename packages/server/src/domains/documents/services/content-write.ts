@@ -17,6 +17,7 @@ import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-er
 import { deepClone } from "../merge";
 import { resolveTenantLocales } from "../shared/locale";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
+import { documentTypeRuleFor } from "../validation/document-type-rules";
 
 export function buildContentData(
   schema: ContentTypeSchema,
@@ -178,6 +179,23 @@ export async function prepareContentWrite(
     readSettings?: SettingsReader;
   },
 ): Promise<{ data: Record<string, unknown> }> {
+  // A platform type (e.g. `redirect`) has no per-tenant content-type row: its rule set is registered where this
+  // pipeline's validation lives, so a human write and an agent apply are validated by the same function.
+  const typeRule = documentTypeRuleFor(type);
+  if (typeRule) {
+    if (options.locale) {
+      throw new ValidationError(
+        type,
+        `'${type}' documents are not localizable — write the map without ?locale=`,
+      );
+    }
+    const verdict = typeRule.validate(payload);
+    if (!verdict.valid || !verdict.data) {
+      throw new ValidationError(type, verdict.errors?.join("; ") || "invalid");
+    }
+    return { data: verdict.data };
+  }
+
   const schemaRow = await storage.findContentTypeByName(orgId, type);
   if (!schemaRow) throw new NotFoundError("ContentType", type);
 

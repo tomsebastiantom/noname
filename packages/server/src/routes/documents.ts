@@ -1,11 +1,20 @@
 import type { Hono } from "hono";
-import { createDocumentsDomain, type DocumentsDomainDeps } from "../domains/documents";
+import {
+  createDocumentsDomain,
+  createRedirectEdgeRoutes,
+  type DocumentsDomainDeps,
+} from "../domains/documents";
 
 /**
  * Composes and mounts the documents domain. Extracted from `bootstrap.ts` (SRV-C-01).
  *
  * `onContentPublished` is the auth-provider notification the documents domain fires when content is published; it arrives as a parameter because the auth domain
  * is composed separately and the documents domain must not reach into it.
+ *
+ * Two mounts, one domain: the admin/content API under `/api/documents`, and the **public** redirect map read the edge
+ * calls under `/api/edge/redirects` (F4 D7). The second one lives here rather than in `bootstrap.ts` because it is
+ * the documents domain's own projection, like `/api/storefront/content` — and because `bootstrap.ts` is a hot file
+ * every lane would otherwise queue for.
  */
 export function mountDocumentRoutes(
   app: Hono,
@@ -15,5 +24,12 @@ export function mountDocumentRoutes(
 ): ReturnType<typeof createDocumentsDomain> {
   const docs = createDocumentsDomain(options);
   app.route("/api/documents", docs.routes);
+  app.route(
+    "/api/edge/redirects",
+    createRedirectEdgeRoutes({
+      content: docs.service.content,
+      tenantSettings: docs.service.tenantSettings,
+    }),
+  );
   return docs;
 }

@@ -52,6 +52,9 @@ export const documentTypeDtoSchema = z.enum([
   "form",
   "form_version",
   "notification_email",
+  // The site's old-path → new-path map (F4 D7/L44): one published document the edge reads. A platform type, not a
+  // tenant content type — it needs no per-tenant schema row, which is why the edge can serve it for every tenant.
+  "redirect",
 ]);
 
 /** A platform document row: its type is one the platform owns. */
@@ -478,6 +481,18 @@ export const pageTreeDtoSchema = platformDocumentDtoSchema.extend({
   type: z.literal("page_tree"),
 });
 
+/**
+ * The site's redirect map (F4 D7). One platform document per site, keyed `main`.
+ *
+ * `data` stays a record here on purpose: the rules (`{rules: [{from, to, status, enabled}]}`) are the documents
+ * model's own shape (`@noname/documents` `redirectMapSchema`), validated at the write path and read by the edge. A
+ * copy of the rule schema in the contract package would be a second answer to "is this target safe", which is the
+ * one question an open redirect turns on.
+ */
+export const redirectDtoSchema = platformDocumentDtoSchema.extend({
+  type: z.literal("redirect"),
+});
+
 /** The main tree as the editor reads it: ordered page refs with per-locale slugs. */
 export const mainTreeViewDtoSchema = z.object({
   id: z.string(),
@@ -602,6 +617,26 @@ export const pageRouteTable = {
     method: "GET",
     path: "/api/documents/routing/pages/:pageKey",
     response: routingPageViewDtoSchema,
+  },
+} as const satisfies Record<
+  string,
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+>;
+
+/**
+ * The redirect map API (mounted at `/api/documents`).
+ *
+ * One row per site under the fixed key `main`, exactly like `page_tree`: the map is a singleton, so "which map is
+ * live" is not a question about ordering. `upsert` is the human write **and** the agent apply target — both reach the
+ * same content service, which is what makes a reviewer's edit and an agent's draft share one validation.
+ */
+export const redirectRouteTable = {
+  get: { method: "GET", path: "/api/documents/redirect/main", response: redirectDtoSchema },
+  upsert: { method: "PUT", path: "/api/documents/redirect/main", response: redirectDtoSchema },
+  publish: {
+    method: "PUT",
+    path: "/api/documents/redirect/main/publish",
+    response: redirectDtoSchema,
   },
 } as const satisfies Record<
   string,

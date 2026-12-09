@@ -62,6 +62,19 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     resolveSlug: true,
     forwardSessionId: false,
   },
+  // F4 D7 / L44: the edge's per-site redirect map read. Public like the schema read beside it — a redirect is
+  // storefront data, the caller is an anonymous browser via the edge, and the tenant comes from the path. The edge
+  // signs the call; the origin answers only a *published* map and validates it against the documents model.
+  {
+    method: GET,
+    pattern: /^\/api\/edge\/redirects\/(?<siteId>[^/]+)$/,
+    public: true,
+    optionalAuth: true,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
   {
     method: GET,
     pattern: /^\/api\/tenants\/(?<siteId>[^/]+)\/bootstrap$/,
