@@ -37,3 +37,25 @@ export class ContentParseError extends Error {
     this.name = "ContentParseError";
   }
 }
+
+/**
+ * `AGENT_GENERATION_INVALID` — every bounded attempt was refused by the applier's own validator (F4 D4).
+ *
+ * The draft-producing tools translate this into `{proposed:false, reason:"invalid_output"}` and propose nothing: a
+ * reviewer must never be handed output that could not apply. It is a `DomainError` on purpose so a caller that does
+ * not catch it still answers a typed 422 rather than a 500.
+ */
+export class AgentGenerationInvalidError extends DomainError {
+  constructor(
+    readonly target: string,
+    readonly problems: readonly string[],
+    readonly attempts: number,
+  ) {
+    super(
+      `The ${target} proposal did not validate after ${attempts} attempt(s): ${problems.slice(0, 5).join("; ")}`,
+      "AGENT_GENERATION_INVALID",
+      422,
+      { target, problems: [...problems], attempts },
+    );
+  }
+}

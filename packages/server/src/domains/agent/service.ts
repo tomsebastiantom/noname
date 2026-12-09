@@ -1,4 +1,8 @@
-import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  DomainError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
@@ -7,7 +11,13 @@ import type { AgentRunStop } from "./kill-switch/ports";
 import { agentPausedError } from "./kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { enqueueAgentTask } from "./queue";
-import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
+import { createFixedWindowLimiter } from "./rate-limit";
+import {
+  type AgentBudgetPolicy,
+  budgetStateFor,
+  periodStart,
+  type ResolvedAgentPolicy,
+} from "./spend";
 import { requireAgentTask, requireCompletedTask } from "./task-guards";
 
 export interface AgentBudgetDeps {
@@ -15,6 +25,18 @@ export interface AgentBudgetDeps {
   policy(orgId: string): Promise<AgentBudgetPolicy>;
   /** Emit the warn notice for this period exactly once. */
   warn(orgId: string, state: { spend: number; policy: AgentBudgetPolicy }): Promise<void>;
+  /**
+   * F4 D5: the effective policy for one catalogue type — its stored overrides over the tenant's org policy.
+   *
+   * Optional in the type, always wired by the composition (which owns `tenantSettings` and the registry). Absent, the
+   * org policy is the only ceiling, which is exactly the pre-F4 behaviour.
+   */
+  policyForAgentType?(orgId: string, agentType: string): Promise<ResolvedAgentPolicy | null>;
+  /**
+   * The catalogue type a run would execute as (the registration's `agent_type`, else its slug resolved through the
+   * catalogue). Null for an untyped/legacy agent — those keep the org policy only.
+   */
+  agentTypeOf?(orgId: string, registeredAgentId: string | null): Promise<string | null>;
 }
 
 /** The pre-run half of F2: asked before anything is written or queued. */
@@ -33,6 +55,8 @@ export function createAgentService(
   budget?: AgentBudgetDeps,
   now: () => Date = () => new Date(),
   killSwitch?: AgentKillSwitchGuard,
+  /** F4 §5.4's `runsPerMinute` window. Injected so a test does not have to wait a minute for the second refusal. */
+  runLimiter: ReturnType<typeof createFixedWindowLimiter> = createFixedWindowLimiter(),
 ): AgentService {
   return {
     async create(orgId, input, audit) {
@@ -89,6 +113,35 @@ export function createAgentService(
           );
         }
         if (state === "warned") await budget.warn(orgId, { spend, policy });
+
+        // F4 §5.4, enforcement point 1: the per-agent cap. Two separate refusals — a rate (burst) and a budget
+        // (period) — because they need different operator reactions: wait a minute, or raise a budget.
+        const agentType = budget.agentTypeOf
+          ? await budget.agentTypeOf(orgId, registeredAgentId)
+          : null;
+        if (agentType) {
+          const agentPolicy = budget.policyForAgentType
+            ? await budget.policyForAgentType(orgId, agentType)
+            : null;
+          if (agentPolicy) {
+            const burst = runLimiter.take(`${orgId}:${agentType}`, agentPolicy.runsPerMinute);
+            if (!burst.ok) {
+              throw new DomainError(
+                `The ${agentType} agent is limited to ${agentPolicy.runsPerMinute} runs per minute; retry after ${Math.ceil(burst.retryAfterMs / 1000)}s`,
+                "AGENT_RATE_LIMITED",
+                429,
+                { agentType, retryAfterMs: burst.retryAfterMs },
+              );
+            }
+            const agentSpend = await storage.sumTokensSinceForAgentType(orgId, since, agentType);
+            if (agentSpend >= agentPolicy.monthlyBudget) {
+              throw new ValidationError(
+                "budget",
+                `The ${agentType} agent's budget for this period is exhausted (${agentSpend} of ${agentPolicy.monthlyBudget} tokens used); new ${agentType} runs are refused until it resets`,
+              );
+            }
+          }
+        }
       }
 
       const entity = AgentTask.create(

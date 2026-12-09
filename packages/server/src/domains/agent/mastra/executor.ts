@@ -1,21 +1,9 @@
-import type { ToolsInput } from "@mastra/core/agent";
 import { Agent } from "@mastra/core/agent";
-import { APPROVAL_GUARDED_TOOLS } from "@noname/contracts";
+import { APPROVAL_GUARDED_TOOLS, agentCatalogueEntry } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
-import type { AuthorizationPort } from "../../../kernel/auth/ports";
-import type {
-  ContentDocumentService,
-  DocumentStorage,
-  LayoutDocumentService,
-} from "../../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
-import type { AIPipeline } from "../../ai-generation/ports";
+import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
-import type { AnalyticsService } from "../../analytics/ports";
-import type { LayoutCollabRoomManager } from "../../collab";
-import type { IntegrationsService } from "../../integrations/ports";
-import type { AggregateRuntime } from "../../runtime/ports";
-import type { SecretsService } from "../../secrets/ports";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
 import type { AgentTaskStorage } from "../ports";
@@ -35,16 +23,22 @@ import { runMockOrchestrate, shouldUseMockOrchestrate } from "./mock-orchestrate
 import { assertOrchestrateOutput, parseOrchestrateOutput } from "./orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "./orchestrate-prompt";
 import { resolvePlannerModel } from "./resolve-planner-model";
-import { createGenerateAggregateTypeDraftTool } from "./tools/generate-aggregate-type-draft";
-import { createGenerateContentDraftTool } from "./tools/generate-content-draft";
-import { createGenerateLayoutDraftTool } from "./tools/generate-layout-draft";
-import { createListFolderDocumentsTool } from "./tools/list-folder-documents";
-import { createNangoTriggerTool } from "./tools/nango-trigger";
-import { createPatchLayoutDraftTool } from "./tools/patch-layout-draft";
-import { createReadAnalyticsTool } from "./tools/read-analytics";
-import { createReadDocumentTool } from "./tools/read-document";
-import { createUpdateDraftFieldTool } from "./tools/update-draft-field";
+import type { AgentToolDeps } from "./tools/registry";
+import { buildRunTools } from "./tools/registry";
 import type { OrchestrateOutput } from "./types";
+
+/**
+ * The step-boundary failure that stops a run at its action ceiling (F4 §5.4).
+ *
+ * A dedicated type, not a generic `ValidationError`: the executor must tell "the tools ran out of allowance" (a normal
+ * stop, recorded as `action_ceiling`) from "the model output was wrong" (a failure).
+ */
+class ActionCeilingError extends Error {
+  constructor(readonly ceiling: number) {
+    super(`The run reached its action ceiling (${ceiling} tool calls) and stopped`);
+    this.name = "ActionCeilingError";
+  }
+}
 
 function orchestrateEnabled(): boolean {
   const flag = process.env.AGENT_ORCHESTRATE_ENABLED?.trim().toLowerCase();
@@ -89,17 +83,11 @@ function pushAgentTaskActivity(
   });
 }
 
-export interface MastraExecutorDeps {
-  secrets: Pick<SecretsService, "resolveLlmApiKey">;
-  authorization: AuthorizationPort;
-  documents: Pick<
-    DocumentStorage,
-    | "findDocumentById"
-    | "findCollectionIdBySlug"
-    | "findCollectionSlug"
-    | "listDocuments"
-    | "recordDocumentOp"
-  >;
+/**
+ * The executor's dependencies: the tool surface (`AgentToolDeps`, owned by the seam) plus the run-lifecycle ports this
+ * file is the only reader of (approvals, spend, parking).
+ */
+export interface MastraExecutorDeps extends AgentToolDeps {
   /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
   approvals?: Pick<AgentTaskStorage, "approvedTools">;
   /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
@@ -110,20 +98,6 @@ export interface MastraExecutorDeps {
   };
   /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
   taskStatus?: { parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void> };
-  analytics: Pick<AnalyticsService, "query" | "aggregate">;
-  integrations: Pick<IntegrationsService, "triggerOAuthAction">;
-  aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateAggregateType">;
-  layout: Pick<LayoutDocumentService, "create" | "update" | "get">;
-  content: Pick<ContentDocumentService, "create" | "updateById">;
-  /**
-   * Kept in the composition even though F1 moved the aggregate write to the draft applier: removing it would be a
-   * `bootstrap.ts` edit, and the engine is still what `apply` calls (through the agent domain, not this executor).
-   */
-  runtime: Pick<AggregateRuntime, "define">;
-  layoutCollabRooms: Pick<
-    LayoutCollabRoomManager,
-    "getSpec" | "applySpec" | "flushPersist" | "broadcastAgentTask"
-  >;
 }
 
 export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
@@ -164,58 +138,14 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         ...(options?.onDraft ? { drafts: options.onDraft } : {}),
       };
 
-      const tools = {
-        readAnalytics: createReadAnalyticsTool(deps.analytics, orgId),
-        readDocument: createReadDocumentTool(
-          { storage: deps.documents, authorization: deps.authorization, runContext },
-          orgId,
-        ),
-        listFolderDocuments: createListFolderDocumentsTool(
-          { storage: deps.documents, authorization: deps.authorization, runContext },
-          orgId,
-        ),
-        nango_trigger: createNangoTriggerTool(deps.integrations, orgId),
-        generateLayoutDraft: createGenerateLayoutDraftTool(
-          { aiPipeline: deps.aiPipeline, ...sharedToolDeps },
-          orgId,
-        ),
-        generateContentDraft: createGenerateContentDraftTool(
-          { aiPipeline: deps.aiPipeline, ...sharedToolDeps },
-          orgId,
-        ),
-        generateAggregateTypeDraft: createGenerateAggregateTypeDraftTool(
-          {
-            aiPipeline: deps.aiPipeline,
-            artifacts,
-            tokens: pipelineTokens,
-            ...(options?.onDraft ? { drafts: options.onDraft } : {}),
-          },
-          orgId,
-        ),
-        updateDraftField: createUpdateDraftFieldTool(
-          {
-            storage: deps.documents,
-            content: deps.content,
-            authorization: deps.authorization,
-            artifacts,
-            runContext,
-            collabRuntime,
-          },
-          orgId,
-        ),
-        patchLayoutDraft: createPatchLayoutDraftTool(
-          {
-            storage: deps.documents,
-            layout: deps.layout,
-            authorization: deps.authorization,
-            artifacts,
-            runContext,
-            layoutCollabRooms: deps.layoutCollabRooms,
-            collabRuntime,
-          },
-          orgId,
-        ),
-      } satisfies ToolsInput;
+      // F4 §5.1: the tools come from the seam, selected by the run's catalogue type. `scope` carries what one run
+      // contributes (its sink, artifacts, token meter, context); `deps` carries what the deployment contributes.
+      const agentType =
+        typeof input.agentType === "string" && input.agentType.trim()
+          ? input.agentType.trim()
+          : (runContext?.agentType ?? null);
+      const scope = { orgId, collabRuntime, ...sharedToolDeps };
+      const tools = buildRunTools(deps, scope, agentType);
 
       // A run may use an approval-guarded tool only when a person approved that tool for this task. Reading approvals here (rather than trusting the caller) is what
       // makes the five guards a gate: they cannot be enabled by anything except a recorded decision.
@@ -253,6 +183,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
           activeTools,
           options?.onProgress,
           options?.onDraft,
+          agentType,
         );
         const mockOutput = parseOrchestrateOutput(mockResult.output);
         if (mockOutput) recordStepSpans(taskId, mockOutput.steps);
@@ -304,14 +235,29 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
           );
         }
 
-        const instructions = orchestrateSystemPrompt({
-          orgId,
-          taskId,
-          agentSlug: runContext?.agentSlug,
-          targetLayoutDocumentId: runContext?.targetLayoutDocumentId,
-          layoutSpecJson,
-          pageContext,
-        });
+        const instructions = agentType
+          ? // A typed agent gets the agent prompt: read, then propose. The editor prompt below tells the model to patch
+            // the open page, which is the wrong job *and* a live write it no longer has the tool for (F4 D10).
+            agentSystemPrompt({
+              orgId,
+              taskId,
+              agentType,
+              ...(runContext?.agentSlug ? { agentSlug: runContext.agentSlug } : {}),
+              ...(runContext?.agentLabel ? { agentLabel: runContext.agentLabel } : {}),
+              tools: effectiveActiveTools,
+              draftKinds: agentCatalogueEntry(agentType)?.draftKinds ?? [],
+              ...(layoutSpecJson
+                ? { untrusted: [{ label: "layout-spec", value: layoutSpecJson }] }
+                : {}),
+            })
+          : orchestrateSystemPrompt({
+              orgId,
+              taskId,
+              agentSlug: runContext?.agentSlug,
+              targetLayoutDocumentId: runContext?.targetLayoutDocumentId,
+              layoutSpecJson,
+              pageContext,
+            });
 
         const conversationHistory = parseConversationHistory(input);
         const userPrompt = buildOrchestrateUserPrompt(prompt, conversationHistory);
@@ -340,46 +286,79 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
           }) as unknown as Record<string, unknown>,
         );
 
-        const result = await agent.generate(userPrompt, {
-          maxSteps,
-          activeTools: effectiveActiveTools,
-          // SRV-EX-09's in-flight half: the budget is checked at each step boundary, and the tenant's policy decides whether work already going may finish.
-          ...(budgetPolicy
-            ? {
-                onStepFinish: async () => {
-                  const spend = deps.budget?.spendSince
-                    ? await deps.budget.spendSince(orgId, periodStart(new Date()))
-                    : 0;
-                  const decision = stepDecision({ spend, policy: budgetPolicy });
-                  if (decision.action === "stop") {
-                    throw new ValidationError(
-                      "budget",
-                      `The agent budget for this period was exhausted mid-run (${spend} of ${budgetPolicy.monthlyBudget} tokens); the run stopped at a step boundary`,
-                    );
-                  }
-                },
-              }
-            : {}),
-        });
+        // F4 §5.4, enforcement point 3: the per-agent action cap. The worker resolved the ceiling once (point 2) and
+        // recorded it on the run; counting happens here because this is the only place that sees every tool call.
+        const actionCeiling =
+          typeof input.actionCeiling === "number" && Number.isFinite(input.actionCeiling)
+            ? Math.max(1, Math.floor(input.actionCeiling))
+            : null;
+        let actions = 0;
 
-        const steps = mapMastraSteps(result.steps ?? []);
+        let result: Awaited<ReturnType<typeof agent.generate>> | null = null;
+        let ceilingHit: ActionCeilingError | null = null;
+        try {
+          result = await agent.generate(userPrompt, {
+            maxSteps,
+            activeTools: effectiveActiveTools,
+            // SRV-EX-09's in-flight half: the budget is checked at each step boundary, and the tenant's policy decides whether work already going may finish.
+            ...(budgetPolicy || actionCeiling
+              ? {
+                  onStepFinish: async (step: { toolCalls?: unknown[] }) => {
+                    if (actionCeiling) {
+                      actions += Array.isArray(step?.toolCalls) ? step.toolCalls.length : 0;
+                      if (actions >= actionCeiling) {
+                        throw new ActionCeilingError(actionCeiling);
+                      }
+                    }
+                    if (!budgetPolicy) return;
+                    const spend = deps.budget?.spendSince
+                      ? await deps.budget.spendSince(orgId, periodStart(new Date()))
+                      : 0;
+                    const decision = stepDecision({ spend, policy: budgetPolicy });
+                    if (decision.action === "stop") {
+                      throw new ValidationError(
+                        "budget",
+                        `The agent budget for this period was exhausted mid-run (${spend} of ${budgetPolicy.monthlyBudget} tokens); the run stopped at a step boundary`,
+                      );
+                    }
+                  },
+                }
+              : {}),
+          });
+        } catch (error) {
+          // An action-ceiling stop is a *stop*, not a failure: the run did its job for as long as its policy allowed.
+          // Every other error (a budget stop, a provider failure) keeps its own path.
+          if (error instanceof ActionCeilingError) {
+            ceilingHit = error;
+          } else {
+            throw error;
+          }
+        }
+
+        const steps = mapMastraSteps((result?.steps ?? []) as Parameters<typeof mapMastraSteps>[0]);
         recordStepSpans(taskId, steps);
         trace.getActiveSpan()?.setAttribute("agent.planner_credential_source", credentialSource);
+        if (ceilingHit)
+          trace.getActiveSpan()?.setAttribute("agent.action_ceiling", ceilingHit.ceiling);
 
-        const plannerTokensRaw = result.totalUsage?.totalTokens ?? result.usage?.totalTokens ?? 0;
+        const plannerTokensRaw = result?.totalUsage?.totalTokens ?? result?.usage?.totalTokens ?? 0;
         const tokensSoFar = plannerTokensRaw + pipelineTokens.total();
         // The per-run ceiling (SRV-EX-09): the policy is the tenant's, resolved the same way the pre-enqueue guard resolves it.
         const overCeiling = budgetPolicy ? exceedsRunCeiling(tokensSoFar, budgetPolicy) : false;
 
-        const stoppedReason = overCeiling
-          ? ("token_ceiling" as const)
-          : stoppedReasonFromFinish(result.finishReason);
+        const stoppedReason = ceilingHit
+          ? ("action_ceiling" as const)
+          : overCeiling
+            ? ("token_ceiling" as const)
+            : stoppedReasonFromFinish(result?.finishReason);
         const patchedLayout = steps.some(
           (step) => step.tool === "patchLayoutDraft" && step.status === "ok",
         );
-        let summary = result.text?.trim();
+        let summary = result?.text?.trim();
         if (!summary) {
-          if (overCeiling && budgetPolicy) {
+          if (stoppedReason === "action_ceiling" && actionCeiling) {
+            summary = `This run reached its action ceiling (${actionCeiling} tool calls) and stopped. Review what it proposed and send a narrower request for the rest.`;
+          } else if (overCeiling && budgetPolicy) {
             summary = `This run hit its cost ceiling (${tokensSoFar} of ${budgetPolicy.runCeiling} tokens). Clear chat and send a smaller edit.`;
           } else if (stoppedReason === "max_steps") {
             summary =

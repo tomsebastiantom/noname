@@ -153,14 +153,19 @@ function contentApplier(
     async apply({ orgId, draft, audit }) {
       const contentType = stringField(draft.payload, "contentType");
       const data = objectField(draft.payload, "data");
+      // F4 §5.6: `locale` is part of the draft payload vocabulary. The content service already accepts it
+      // (`ContentContentOpts.locale`) and merges the value into that locale's map, so a translation is a normal content
+      // write at the target locale rather than a second write path. Absent means "the tenant's default locale".
+      const locale = optionalString(draft.payload, "locale");
+      const opts = { audit, ...(locale ? { locale } : {}) };
       if (operation(draft) === "update") {
         const documentId = target(draft);
         if (!documentId)
           throw new ValidationError("documentId", "an update draft needs a documentId");
-        const updated = await service.updateById(orgId, contentType, documentId, data, { audit });
+        const updated = await service.updateById(orgId, contentType, documentId, data, opts);
         return { appliedRef: updated.id };
       }
-      const created = await service.create(orgId, contentType, data, { audit });
+      const created = await service.create(orgId, contentType, data, opts);
       return { appliedRef: created.id };
     },
   };

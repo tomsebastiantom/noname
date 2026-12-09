@@ -9,12 +9,31 @@
  * admin surface both read it, so "blocked" cannot mean one thing in the API and another in the console.
  */
 
+import {
+  AGENT_CATALOGUE,
+  type AgentPolicies,
+  type AgentPolicy,
+  type ResolvedAgentPolicy,
+} from "@noname/contracts";
 import { ValidationError } from "../../kernel/errors/domain-error";
+
+export type { AgentPolicies, AgentPolicy, ResolvedAgentPolicy } from "@noname/contracts";
 
 /** The defaults from the decision, which were provisional until measured; these are the values the commit recorded. */
 export const DEFAULT_RUN_TOKEN_CEILING = 150_000;
 export const DEFAULT_ORG_TOKEN_BUDGET = 5_000_000;
 export const DEFAULT_WARN_AT_PERCENT = 80;
+
+/**
+ * How many tool calls one run may execute before the action ceiling stops it (F4 §5.4).
+ *
+ * Above the default `AGENT_MAX_STEPS` (10) so a normal run never trips it, and low enough that a looping planner is
+ * stopped long before it can spend a tenant's month: the step limit bounds the *model*, this bounds the *tools*.
+ */
+export const DEFAULT_ACTIONS_PER_RUN = 24;
+
+/** New runs of one agent type allowed per minute, fixed window (F4 §5.4). */
+export const DEFAULT_RUNS_PER_MINUTE = 6;
 
 /** Whether an in-flight run may keep spending once the org budget is gone. The safe value is the default. */
 export type InflightOnExhaustion = "stop" | "finish";
@@ -124,4 +143,54 @@ export function stepDecision(input: { spend: number; policy: AgentBudgetPolicy }
     return { action: "continue", reason: "policy_allows_finish" };
   }
   return { action: "stop", reason: "budget_exhausted" };
+}
+
+/**
+ * One catalogue type's effective policy: its stored overrides, then the tenant's org policy, then platform defaults.
+ *
+ * The order is the decision (F4 D5): a per-agent cap is *narrower* than the tenant's, never wider, except where the
+ * tenant explicitly raised that field for that agent. Field-by-field, so a policy that names only `runsPerMinute`
+ * does not silently remove the run ceiling.
+ */
+export function resolveAgentPolicy(input: {
+  agentType: string;
+  /** The tenant's stored per-type map (`tenant_settings.agentPolicies`); absent fields fall through. */
+  stored?: AgentPolicies | null;
+  /** The tenant's org-wide policy, already resolved (SRV-EX-09). */
+  orgPolicy: AgentBudgetPolicy;
+  defaults?: { actionsPerRun?: number; runsPerMinute?: number };
+}): ResolvedAgentPolicy {
+  const own: AgentPolicy | undefined = input.stored?.[input.agentType];
+  return {
+    runCeiling: own?.runCeiling ?? input.orgPolicy.runCeiling,
+    monthlyBudget: own?.monthlyBudget ?? input.orgPolicy.monthlyBudget,
+    actionsPerRun: own?.actionsPerRun ?? input.defaults?.actionsPerRun ?? DEFAULT_ACTIONS_PER_RUN,
+    runsPerMinute: own?.runsPerMinute ?? input.defaults?.runsPerMinute ?? DEFAULT_RUNS_PER_MINUTE,
+  };
+}
+
+/**
+ * Every catalogue type's effective policy, in catalogue order.
+ *
+ * One resolver for the four call sites (pre-enqueue guard, run start, per-step cap, the budget endpoint), so the
+ * console cannot show a ceiling the guard does not enforce.
+ */
+export function resolveAgentPolicies(input: {
+  stored?: AgentPolicies | null;
+  orgPolicy: AgentBudgetPolicy;
+}): Record<string, ResolvedAgentPolicy> {
+  const resolved: Record<string, ResolvedAgentPolicy> = {};
+  for (const entry of AGENT_CATALOGUE) {
+    resolved[entry.type] = resolveAgentPolicy({
+      agentType: entry.type,
+      stored: input.stored ?? null,
+      orgPolicy: input.orgPolicy,
+    });
+  }
+  return resolved;
+}
+
+/** Whether a run has used up its action allowance (F4 §5.4). The 25th tool call of a 24-call cap does not happen. */
+export function exceedsActionCeiling(actions: number, policy: ResolvedAgentPolicy): boolean {
+  return actions >= policy.actionsPerRun;
 }

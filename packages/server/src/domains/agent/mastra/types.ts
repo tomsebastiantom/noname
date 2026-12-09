@@ -29,5 +29,11 @@ export interface OrchestrateOutput {
   summary: string;
   steps: AgentStepRecord[];
   artifacts: AgentArtifact[];
-  stoppedReason: "completed" | "max_steps" | "error" | "denied" | "token_ceiling";
+  stoppedReason:
+    | "completed"
+    | "max_steps"
+    | "error"
+    | "denied"
+    | "token_ceiling"
+    | "action_ceiling";
 }

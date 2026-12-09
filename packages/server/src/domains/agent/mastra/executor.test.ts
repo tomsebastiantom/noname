@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMastraExecutor } from "./executor";
+import { createMastraExecutor, type MastraExecutorDeps } from "./executor";
 import { parseOrchestrateOutput } from "./orchestrate-output";
 
 /** The executor's collaborators, shared by every case so one fixture cannot drift from another. */
-function baseExecutorDeps(layoutCreate: ReturnType<typeof vi.fn>) {
+function baseExecutorDeps(layoutCreate: ReturnType<typeof vi.fn>): MastraExecutorDeps {
+  // A fake that implements the methods these runs actually call: the executor deps are a wide surface (storage,
+  // analytics, the pipeline) and a fixture that reimplemented all of it would be a second definition of the ports.
   return {
     approvals: { approvedTools: vi.fn(async () => ["generateLayoutDraft"]) },
     secrets: {
@@ -57,7 +59,7 @@ function baseExecutorDeps(layoutCreate: ReturnType<typeof vi.fn>) {
       flushPersist: vi.fn(async () => undefined),
       broadcastAgentTask: vi.fn(),
     },
-  };
+  } as unknown as MastraExecutorDeps;
 }
 
 const generateMock = vi.fn();
@@ -152,6 +154,7 @@ describe("createMastraExecutor", () => {
   });
 
   it("rejects non-orchestrate task types", async () => {
+    // Same fixture rule as `baseExecutorDeps`: a fake with the methods this path calls, cast to the wide port.
     const executor = createMastraExecutor({
       secrets: {
         resolveLlmApiKey: vi.fn(async () => null),
@@ -187,7 +190,7 @@ describe("createMastraExecutor", () => {
         flushPersist: vi.fn(async () => undefined),
         broadcastAgentTask: vi.fn(),
       },
-    });
+    } as unknown as MastraExecutorDeps);
 
     await expect(
       executor.execute("org-1", "generate_layout", "prompt", { taskId: "task-1" }),

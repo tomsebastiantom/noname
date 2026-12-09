@@ -151,6 +151,25 @@ export const agentCatalogueDtoSchema = z.object({
 
 export type AgentCatalogueEntry = z.infer<typeof agentCatalogueEntrySchema>;
 
+/**
+ * The tools that write live tenant state the moment they run.
+ *
+ * A typed agent's ceiling must never contain one (F4 D10): a catalogue entry is the *propose* surface, and a live
+ * write reachable by a typed agent is a second path around the draft invariant. The live editor keeps both on its
+ * untyped/default path, unchanged — this list exists so the drift test can say so mechanically instead of by memory.
+ */
+export const LIVE_WRITE_TOOLS = ["patchLayoutDraft", "updateDraftField"] as const;
+
+export type LiveWriteTool = (typeof LIVE_WRITE_TOOLS)[number];
+
+/**
+ * The catalogue in its **target state** (F4 §5.2): declared once, here, while the tool modules land in the six agent
+ * lanes. One declaration is safe only because two drift tests check it from both sides —
+ * `catalogue-live-write-tools` (green from L36) and `catalogue-tools-registered` (green once every named tool exists).
+ *
+ * The names are the executor's tool ids, not prose. `generateAggregateTypeDraft` is the automation generator's real id:
+ * the plan's "machine" vocabulary was the pre-L34 name for the same draft kind (`aggregate_type`) and its tool.
+ */
 export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
   {
     type: "automation",
@@ -164,42 +183,63 @@ export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
     label: "Site builder agent",
     summary: "A landing page as a layout and content draft, per locale.",
     draftKinds: ["layout", "content"],
-    tools: ["generateLayoutDraft", "generateContentDraft", "patchLayoutDraft"],
+    // D10: the live editor write is gone from the typed ceiling; the untyped editor path keeps it.
+    tools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft", "readDocument"],
   },
   {
     type: "audience",
     label: "Audience agent",
     summary: "A validated audience rule for people who did (or did not) do something.",
     draftKinds: ["audience"],
-    tools: ["readAnalytics"],
+    tools: ["readActivityTypes", "readReportDataset", "generateAudienceDraft"],
   },
   {
     type: "migration",
     label: "Migration agent",
-    summary: "Maps an external site into page and content drafts plus a redirect list.",
+    summary: "Maps an external site into page and content drafts plus a redirect map.",
     draftKinds: ["layout", "content"],
-    tools: ["readDocument", "generateLayoutDraft", "generateContentDraft", "nango_trigger"],
+    tools: [
+      // L43 owns the implementation; the catalogue names it now, which is what makes the gap visible (§5.2).
+      "readExternalSite",
+      "readContentInventory",
+      "generateLayoutDraft",
+      "generateContentDraft",
+      "generateRedirectMapDraft",
+    ],
   },
   {
     type: "localization",
     label: "Localization agent",
     summary: "Translated content drafts, with legal pages flagged for a human.",
     draftKinds: ["content"],
-    tools: ["generateContentDraft", "readDocument"],
+    tools: ["readContentInventory", "readDocument", "generateTranslatedContentDraft"],
   },
   {
     type: "ops",
     label: "Ops agent",
     summary: "The follow-up loop: queued messages, escalation steps and the audience they target.",
     draftKinds: ["aggregate_type", "template", "audience"],
-    tools: ["generateAggregateTypeDraft", "generateContentDraft"],
+    tools: [
+      "readReportDataset",
+      "readDeliveries",
+      "generateTemplateDraft",
+      "generateAggregateTypeDraft",
+      "generateAudienceDraft",
+    ],
   },
   {
     type: "analyst",
     label: "Analyst agent",
     summary: "Read-only answers with queries and segments; it proposes no change.",
     draftKinds: [],
-    tools: ["readAnalytics", "readDocument"],
+    tools: [
+      "readAnalytics",
+      "readReportDataset",
+      "readOrders",
+      "readReplaySessions",
+      "readFeatureFlags",
+      "readDocument",
+    ],
   },
   {
     type: "inbox_reply",
@@ -209,6 +249,11 @@ export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
     tools: ["generateContentDraft"],
   },
 ];
+
+/** Every tool name the catalogue names, deduplicated — the left-hand side of the registration drift test. */
+export const AGENT_CATALOGUE_TOOL_IDS: readonly string[] = [
+  ...new Set(AGENT_CATALOGUE.flatMap((entry) => entry.tools)),
+].sort();
 
 const agentCatalogueByType = new Map(AGENT_CATALOGUE.map((entry) => [entry.type, entry]));
 
@@ -294,6 +339,46 @@ export const agentKillSwitchesDtoSchema = z.object({
   switches: z.array(agentKillSwitchDtoSchema),
 });
 
+/**
+ * One agent's own policy, over and above the tenant's org-wide one (F4 D5).
+ *
+ * Stored in `tenant_settings.agentPolicies`, keyed by catalogue type — `tenant_settings` is a documents row, so a
+ * policy is tenant configuration, not a schema change (**no migration**). Every field is optional: an omitted field
+ * falls back, it does not disable the ceiling.
+ */
+export const agentPolicySchema = z.object({
+  /** Tokens allowed for one run of this agent type. Falls back to the tenant's `agentBudget.runCeiling`. */
+  runCeiling: z.number().int().positive().optional(),
+  /** Tokens per period for runs of this type. Falls back to the tenant's `agentBudget.monthlyBudget`. */
+  monthlyBudget: z.number().int().positive().optional(),
+  /** Tool calls one run of this type may execute; crossing it stops the run with `action_ceiling`. */
+  actionsPerRun: z.number().int().positive().optional(),
+  /** New runs of this type allowed per minute (fixed window). */
+  runsPerMinute: z.number().int().positive().optional(),
+});
+
+export type AgentPolicy = z.infer<typeof agentPolicySchema>;
+
+/** The stored per-type policy map: catalogue type → that type's overrides. */
+export const agentPoliciesSchema = z.record(z.string(), agentPolicySchema);
+
+export type AgentPolicies = z.infer<typeof agentPoliciesSchema>;
+
+/**
+ * One type's policy **resolved**: every field present.
+ *
+ * The API exposes this resolved form (not the stored one) so the console and the guard cannot disagree about what
+ * "the ceiling for `analyst`" means — the same reason `spend.ts` exists at all (F4 §5.4).
+ */
+export const resolvedAgentPolicySchema = z.object({
+  runCeiling: z.number().int().positive(),
+  monthlyBudget: z.number().int().positive(),
+  actionsPerRun: z.number().int().positive(),
+  runsPerMinute: z.number().int().positive(),
+});
+
+export type ResolvedAgentPolicy = z.infer<typeof resolvedAgentPolicySchema>;
+
 /** The agents API (mounted at `/api/agents`), as descriptors. */
 /** One human decision about one tool on one run (SRV-EX-08). */
 export const agentToolApprovalDtoSchema = z.object({
@@ -321,6 +406,11 @@ export const agentBudgetStatusDtoSchema = z.object({
     warnAtPercent: z.number().int().min(1).max(100),
     inflightOnExhaustion: z.enum(["stop", "finish"]),
   }),
+  /**
+   * The effective policy per catalogue type (F4 §5.4), resolved field by field over `policy` and the platform
+   * defaults. Present so an operator reading the budget route sees exactly the numbers the guard enforces.
+   */
+  agentPolicies: z.record(z.string(), resolvedAgentPolicySchema),
 });
 
 export const agentRouteTable = {
@@ -427,14 +517,30 @@ export const agentRouteTable = {
 export type AgentToolGuard = "auto" | "human_approval" | "denied";
 
 export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
+  // Reads. Every one resolves its org and its ids inside the run's org (F4 D9) and caps its own row count.
   readAnalytics: "auto",
   readDocument: "auto",
   listFolderDocuments: "auto",
+  readContentInventory: "auto",
+  readActivityTypes: "auto",
+  readReportDataset: "auto",
+  readOrders: "auto",
+  readDeliveries: "auto",
+  readReplaySessions: "auto",
+  readFeatureFlags: "auto",
+  // An external read, but egress: it answers only through a tenant-connected binding (F4 §5.3).
+  readExternalSite: "auto",
   // A catalogue tool with an external side effect: an OAuth action is not a read, so it needs a decision per run.
   nango_trigger: "human_approval",
+  // Proposals. They propose tenant-visible content, so each needs one approval row per run.
   generateLayoutDraft: "human_approval",
   generateContentDraft: "human_approval",
   generateAggregateTypeDraft: "human_approval",
+  generateAudienceDraft: "human_approval",
+  generateTemplateDraft: "human_approval",
+  generateTranslatedContentDraft: "human_approval",
+  generateRedirectMapDraft: "human_approval",
+  // The two live writes: untyped/default runs only, never in a catalogue ceiling (D10).
   updateDraftField: "human_approval",
   patchLayoutDraft: "human_approval",
   publish: "denied",
@@ -443,4 +549,9 @@ export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
 /** The tools a person must decide about before a run may use them. */
 export const APPROVAL_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_GUARDS)
   .filter(([, guard]) => guard === "human_approval")
+  .map(([tool]) => tool);
+
+/** The tools a run may call without a decision: the read surface (F4 §5.3). */
+export const AUTO_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_GUARDS)
+  .filter(([, guard]) => guard === "auto")
   .map(([tool]) => tool);

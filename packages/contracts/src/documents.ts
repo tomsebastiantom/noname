@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentPoliciesSchema } from "./agent";
 import { layoutRenderAsSchema } from "./edge";
 
 /**
@@ -204,6 +205,11 @@ export const tenantSettingsDtoSchema = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * Per-agent-type policy, keyed by catalogue type (F4 D5). Optional and nullable for the same reason `agentBudget`
+   * is: a tenant that never capped one agent sends nothing, and the guard falls back to the org policy.
+   */
+  agentPolicies: agentPoliciesSchema.nullable().optional(),
 });
 
 /** One storefront content item: its id and the public fields the caller may read. */

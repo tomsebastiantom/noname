@@ -63,6 +63,9 @@ export function mergeTenantSettingsData(
     branding: data.branding ?? existingData.branding ?? {},
     // Omitted preserves the stored policy, like every other settings field (SRV-EX-09).
     agentBudget: data.agentBudget ?? existingData.agentBudget ?? null,
+    // Same rule as `agentBudget` (F4 D5): an unrelated settings write that omits the key must not delete a tenant's
+    // per-agent caps. Stored in this document's jsonb — no migration.
+    agentPolicies: data.agentPolicies ?? existingData.agentPolicies ?? null,
     // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
     // omits `extensions` must not silently disable the tenant's extensions.
     extensions: data.extensions ?? existingData.extensions ?? [],
@@ -985,6 +988,14 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
     agentBudget:
       data.agentBudget && typeof data.agentBudget === "object" && !Array.isArray(data.agentBudget)
         ? (data.agentBudget as TenantSettingsDTO["agentBudget"])
+        : null,
+    // Read defensively for the same reason as `agentBudget`: the column is jsonb, so the row is the only validator
+    // between a hand-edited document and the policy resolver.
+    agentPolicies:
+      data.agentPolicies &&
+      typeof data.agentPolicies === "object" &&
+      !Array.isArray(data.agentPolicies)
+        ? (data.agentPolicies as TenantSettingsDTO["agentPolicies"])
         : null,
     extensions: Array.isArray(data.extensions)
       ? data.extensions.filter((value): value is string => typeof value === "string")

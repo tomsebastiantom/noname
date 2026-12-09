@@ -541,6 +541,16 @@ export async function createApp(): Promise<Hono> {
       content: docs.service.content,
       runtime: runtime.engine,
       layoutCollabRooms: collab.rooms,
+      // F4/L36: the shared read tools' ports. `datasets` is a thunk because reports (and the registry the console
+      // reads) is composed below, after forms; the tools resolve it per run, so they read the same registry the
+      // reports route does rather than a second one. This is the one composition line L36 adds to bootstrap.
+      reads: {
+        orders: createPostgresOrderRowSource(db),
+        deliveries: createPostgresDeliveryRowSource(db),
+        datasets: () => reports.registry,
+        flags: flags.service,
+        activityTypes: audiences.service.activityTypes,
+      },
       // The gate opens only through this store: a recorded approval, never a caller's claim (SRV-EX-08).
       approvals: agentTaskStorage,
       // Parking and resuming a run that waits for a person (SRV-EX-08).

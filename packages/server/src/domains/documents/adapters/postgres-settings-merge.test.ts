@@ -61,4 +61,20 @@ describe("tenant settings merge (single slug writer)", () => {
     const merged = mergeTenantSettingsData({}, write());
     expect(merged.slug).toBeNull();
   });
+
+  it("preserves a stored per-agent policy when an unrelated writer omits it (F4 D5)", () => {
+    // The same rule as `slug` and `agentBudget`: an auth or branding write must not delete a tenant's caps. F4 does not
+    // add columns for this — the policy lives in this document's jsonb, so "omitted preserves" is the whole guarantee.
+    const stored = { agentPolicies: { analyst: { monthlyBudget: 50_000 } } };
+    const merged = mergeTenantSettingsData(stored, write({ branding: { displayName: "New" } }));
+    expect(merged.agentPolicies).toEqual({ analyst: { monthlyBudget: 50_000 } });
+  });
+
+  it("writes a per-agent policy when one is sent", () => {
+    const merged = mergeTenantSettingsData(
+      {},
+      write({ agentPolicies: { ops: { actionsPerRun: 4 } } }),
+    );
+    expect(merged.agentPolicies).toEqual({ ops: { actionsPerRun: 4 } });
+  });
 });

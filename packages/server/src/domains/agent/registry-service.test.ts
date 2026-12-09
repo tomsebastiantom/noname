@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
+import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import { createAgentRegistryService } from "./registry-service";
 
 const fakeProvisioner = {
@@ -102,17 +103,10 @@ describe("createAgentRegistryService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
-        allowedTools: [
-          "readAnalytics",
-          "readDocument",
-          "listFolderDocuments",
-          "nango_trigger",
-          "generateLayoutDraft",
-          "generateContentDraft",
-          "generateAggregateTypeDraft",
-          "updateDraftField",
-          "patchLayoutDraft",
-        ],
+        // Derived, not restated: an untyped agent's default is "every registered orchestrate tool", and F4 grew that
+        // list by ten (the shared reads and the four new propose tools). Comparing against the constant keeps this
+        // test about the *rule* rather than about a copy of the list.
+        allowedTools: [...ORCHESTRATE_TOOL_IDS],
       }),
     );
   });
@@ -241,7 +235,14 @@ describe("createAgentRegistryService", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         agentType: "site_builder",
-        allowedTools: ["generateLayoutDraft", "generateContentDraft", "patchLayoutDraft"],
+        // F4 §5.2's target state: the live editor write is gone from the typed ceiling (D10) and the shared read
+        // inventory replaced it. The registration defaults to the catalogue, so this is the catalogue's own line.
+        allowedTools: [
+          "readContentInventory",
+          "generateLayoutDraft",
+          "generateContentDraft",
+          "readDocument",
+        ],
       }),
     );
   });

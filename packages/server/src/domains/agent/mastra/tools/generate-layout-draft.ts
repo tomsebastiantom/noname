@@ -1,6 +1,8 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import type { AIPipeline } from "../../../ai-generation/ports";
+import type { AIPipeline } from "../../../ai-generation";
+import { AgentGenerationInvalidError } from "../../../ai-generation";
+import { validateSpec, validateTemplateName } from "../../../documents";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
 import { extractLayoutSpec } from "../artifacts";
@@ -9,13 +11,16 @@ import type { TokenAccumulator } from "../context";
 /**
  * Proposes a layout; it does not create one.
  *
- * Before F1 this tool called `layout.create`, so an LLM-authored page became a real document before anyone read
- * it. The draft is now the product of the run: `apply` writes the layout through the same service, with the
- * reviewer's audit.
+ * Before F1 this tool called `layout.create`, so an LLM-authored page became a real document before anyone read it. The
+ * draft is now the product of the run: `apply` writes the layout through the same service, with the reviewer's audit.
+ *
+ * F4 (D4) adds the missing half: the proposal is validated **before** it is stored, with the same `validateSpec` /
+ * `validateTemplateName` pair the layout create route runs, and one bounded retry. A reviewer is never handed a spec
+ * that cannot create a layout (gap G4).
  */
 export function createGenerateLayoutDraftTool(
   deps: {
-    aiPipeline: Pick<AIPipeline, "generateLayout">;
+    aiPipeline: Pick<AIPipeline, "generateDraft">;
     artifacts: ArtifactCollector;
     tokens: TokenAccumulator;
     drafts?: AgentDraftSink;
@@ -25,7 +30,7 @@ export function createGenerateLayoutDraftTool(
   return createTool({
     id: "generateLayoutDraft",
     description:
-      "Propose a json-render layout draft from a prompt (requires human review before it is created)",
+      "Propose a json-render layout draft from a prompt (requires human review before it is created). The spec is validated before it is proposed",
     inputSchema: z.object({
       prompt: z.string().trim().min(1).max(4000),
       templateName: z
@@ -40,9 +45,37 @@ export function createGenerateLayoutDraftTool(
       if (!deps.drafts) {
         return { proposed: false, reason: "draft_sink_unavailable" };
       }
-      const generated = await deps.aiPipeline.generateLayout(orgId, prompt, context ?? {});
+      let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
+      try {
+        generated = await deps.aiPipeline.generateDraft(orgId, "layout", {
+          prompt,
+          context: context ?? {},
+          validate: async (candidate) => {
+            const spec = extractLayoutSpec(candidate);
+            try {
+              // The create route's own checks, on the proposal: a spec this refuses would fail apply, after a person
+              // had already spent the review.
+              validateTemplateName(templateName);
+              validateSpec(spec);
+              return { ok: true };
+            } catch (error) {
+              return {
+                ok: false,
+                problems: [error instanceof Error ? error.message : String(error)],
+              };
+            }
+          },
+        });
+      } catch (error) {
+        // A refused proposal is a fact for the model, not a failed run: nothing was stored, and the loop can try a
+        // different shape. Every other error is a real failure and propagates.
+        if (error instanceof AgentGenerationInvalidError) {
+          return { proposed: false, reason: "invalid_output", problems: error.problems };
+        }
+        throw error;
+      }
       deps.tokens.add(generated.tokens);
-      const spec = extractLayoutSpec(generated.response);
+      const spec = extractLayoutSpec(generated.proposal);
       const { id } = await deps.drafts({
         kind: "layout",
         summary: `Create layout "${templateName}"`,
@@ -55,7 +88,13 @@ export function createGenerateLayoutDraftTool(
         label: templateName,
       });
 
-      return { draftId: id, kind: "layout", templateName, status: "draft" };
+      return {
+        draftId: id,
+        kind: "layout",
+        templateName,
+        status: "draft",
+        attempts: generated.attempts,
+      };
     },
   });
 }

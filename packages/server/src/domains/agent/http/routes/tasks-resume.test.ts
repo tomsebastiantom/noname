@@ -15,6 +15,16 @@ import { registerAgentTaskRoutes } from "./tasks";
 const { enqueueAgentTask } = vi.hoisted(() => ({ enqueueAgentTask: vi.fn(async () => {}) }));
 
 vi.mock("../../../auth/http/middleware", () => ({
+  // The task routes resolve the actor through the shared guard (F4 records the delegator's grant from it), so the mock
+  // must provide the same function the routes call — including the vertical half of the grant.
+  requireActorPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
+    type: "human",
+    userId: "user-1",
+    userToken: "token",
+    orgId: "org-1",
+    permissions: [PERMISSIONS.AGENT_MANAGE],
+    verticalPermissions: [],
+  })),
   requireHumanPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
     userId: "user-1",
     userToken: "token",
