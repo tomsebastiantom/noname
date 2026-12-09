@@ -81,8 +81,12 @@ describe("route manifest", () => {
       (policy) =>
         policy.pattern.test(CAPABILITY_PROBE) || policy.pattern.source.includes("capabilities"),
     );
-    // The probe must actually hit the generic lane, or this guard would be vacuous.
+    // The probe must actually hit the **generic** `[^/]+` lane, not merely some exact entry: otherwise a future exact
+    // per-capability policy could satisfy the count while the generic lane went unchecked.
     expect(capabilityPolicies.length).toBeGreaterThanOrEqual(2);
+    const genericLane = policyFor("POST", CAPABILITY_PROBE);
+    expect(genericLane?.pattern.test("/api/capabilities/some.other.capability")).toBe(true);
+    expect(genericLane?.pattern.test("/api/capabilities/commerce.checkout")).toBe(true);
     // ...and the predicate must flag the shape it forbids, so a filter change cannot make the loop pass by itself.
     expect(
       assertionOnly({
@@ -99,9 +103,8 @@ describe("route manifest", () => {
 
     for (const policy of capabilityPolicies) {
       const label = `${policy.method} ${String(policy.pattern)}`;
-      expect(policy.public, label).toBe(true);
-      // public + optionalAuth + no forwardCredential is the exact shape that 401'd every signed-in checkout: the edge
-      // validates the credential, signs the identity, and keeps the bearer the origin authorizes by.
+      // No "must be public" assertion: an authenticated capability lane is legitimate (and forwards by default, since
+      // `optionalAuth` is false). `assertionOnly` already carries `public`, so the forbidden shape is the only rule here.
       expect(assertionOnly(policy), `${label} must not be assertion-only`).toBe(false);
     }
 

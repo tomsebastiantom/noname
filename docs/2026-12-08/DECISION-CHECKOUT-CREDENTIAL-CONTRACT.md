@@ -94,7 +94,7 @@ values) broken. One credential verifier per lane stays the rule: the origin.
   identity — but every such design also defines whether the backend may *re-verify* the credential; where the backend is the
   authorizer (Envoy `ext_authz`, AWS API Gateway JWT authorizer with an integration that receives the token) the credential
   is forwarded. The bug here was neither: the lane was classified in the first family while the origin implements the second.
-- **The repo's own precedent** for "the origin is the only authority": `/api/mcp` and the six workflow operations are
+- **The repo's own precedent** for "the origin is the only authority": `/api/mcp` and the seven workflow operations are
   `public: true, optionalAuth: false` and forward the bearer (L24 decision, `docs/2026-12-05/F3-MCP-ENDPOINT.md:121`).
   Checkout was the one capability lane outside that shape.
 - **Stripe/Rails storefront patterns** (guest checkout with a publishable key + an optional signed-in claim) match the
@@ -111,14 +111,41 @@ values) broken. One credential verifier per lane stays the rule: the origin.
 
 ## Live verification (coordinator)
 
-Run from the repo root against the dev stack (edge on the storefront origin, e.g. `http://yogastore.localhost:3000`).
+Run from the repo root against the dev stack. Storefront origin **`http://yogastore.localhost:5173`** (client dev server /
+proxy — what the browser and the walks use); the edge worker answers directly on **`127.0.0.1:8787`** and the API on
+**`:3100`**. Nothing listens on `:3000`.
+
+### Prerequisites (a missing one is a 500, not a 403 — the 2b ladder below does not explain it)
+
+The handler prices the cart server-side (`buildCheckoutSnapshot`), so a checkout can fail before any authorization runs:
+
+1. **A published `product` content row for every cart line**, whose `data.productId` matches the line, with `price > 0` and
+   `currency` in `CAD | USD`. An unpublished, missing or zero-price product throws out of the handler → **500**, and
+   `buildCheckoutSnapshot` rejects a cart whose lines do not share one currency. Seed it with `pnpm seed:demo:full`
+   (the commerce profile publishes the demo product) — see
+   [seed-a-commerce-demo](../../apps/docs/docs/operations/seed-a-commerce-demo.md).
+2. **A working Stripe connector for the tenant** (`checkout.create` through the integration layer). Without it the
+   capability answers `Checkout provider is not configured` (400/500 from the handler), not a credential error.
 
 ```bash
+STORE=http://yogastore.localhost:5173
+TOKEN=<a tenant admin session token>
+
 # 0. What this tenant is: the commerce extension installed? the publishable key?
 curl -s "$STORE/api/tenants/yogastore/bootstrap" | jq '.data | {extensions, publishableKey}'
 #   extensions must contain "commerce" (else every checkout is 403 Capability is unavailable, a seed/install gap)
 KEY=$(curl -s "$STORE/api/tenants/yogastore/bootstrap" | jq -r .data.publishableKey)
 
+# 0b. Does the row the cart will point at exist, published, with a usable price? (staff/admin credential)
+curl -s "$STORE/api/documents/product" -H "Authorization: Bearer $TOKEN" \
+  | jq '.data[] | {status, productId: .data.productId, price: .data.price, currency: .data.currency}'
+# What the storefront itself can see (publishable key; only fields marked public):
+curl -s "$STORE/api/storefront/content/product?limit=5" -H "x-publishable-key: $KEY" | jq '.data.items'
+```
+
+Full flow + the callback/paid half: [verify-a-checkout](../../apps/docs/docs/operations/verify-a-checkout.md).
+
+```bash
 # 1. A real guest cart through the edge (no credential) -> 201, context.guest true
 CART=$(curl -s -X POST "$STORE/api/machines/cart/start" -H 'content-type: application/json' \
   -H "x-publishable-key: $KEY" -d '{"context":{"items":[],"total":0,"currency":"CAD"}}' | jq -r .data.id)

@@ -12,7 +12,7 @@ import { registerCapabilityRoutes } from "./routes";
  * E-06 — who may start a `commerce.checkout`.
  *
  * The decided contract
- * ([DECISION-CHECKOUT-CREDENTIAL-CONTRACT](../../../../../docs/2026-12-08/DECISION-CHECKOUT-CREDENTIAL-CONTRACT.md)):
+ * ([DECISION-CHECKOUT-CREDENTIAL-CONTRACT](../../../../../../docs/2026-12-08/DECISION-CHECKOUT-CREDENTIAL-CONTRACT.md)):
  * **both** credentials, each for its own kind of cart, because that is what the descriptor (`publicAccess:
  * "publishable-key"` plus an `authorize` gate) and the handler already implement twice over:
  *
@@ -24,8 +24,8 @@ import { registerCapabilityRoutes } from "./routes";
  * These are endpoint tests of the real vertical contribution (`createCommerceContribution`) registered through the real
  * HTTP transport: they pin **the origin contract the browser's call lands on**, not the edge hop. E-06's fix was on the
  * edge (`forwardCredential`), so all of these pass on the parent too — the signed-in case passes because the origin was
- * never the broken half; it is broken only when the credential does not arrive, which is the defect shape pinned at the
- * bottom of this file and covered by the workers suite.
+ * never the broken half; it is broken only when the credential does not arrive, which is the defect shape pinned as its
+ * own case below (the sixth: signed `x-user-id`, owned cart, no `Authorization`) and covered by the workers suite.
  */
 vi.mock("../../../kernel/runtime/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: () => "proj-123",
