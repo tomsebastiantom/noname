@@ -77,15 +77,18 @@ describe("proxy identity contract", () => {
     expect(headers.get("x-auth-hmac")).toBeTruthy();
   });
 
-  it("strips the credential on the checkout lane, which is attributed by HMAC only", async () => {
+  it("forwards the credential on the checkout lane, which the origin authorizes by it", async () => {
     const headers = await forwardedHeaders(
       "POST",
       "/api/capabilities/commerce.checkout",
       "checkout-token",
     );
 
-    expect(headers.has("Authorization")).toBe(false);
-    // Identity still crosses, so an optional signed-in checkout stays attributed.
+    // E-06: the checkout lane accepts a guest's publishable key *or* the owner's token, so it validates a presented
+    // credential at the edge and still forwards it — the origin's capability gate re-verifies that token and cannot
+    // authorize an actor from the (optional, and in dev often unconfigured) identity assertion.
+    expect(headers.get("Authorization")).toBe("Bearer checkout-token");
+    // Identity still crosses as the signed edge headers, so a denial is attributed either way.
     expect(headers.get("x-user-id")).toBe("account-1");
   });
 

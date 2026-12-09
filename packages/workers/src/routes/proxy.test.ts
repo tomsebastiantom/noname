@@ -146,7 +146,7 @@ describe("API proxy optional authentication", () => {
     );
   });
 
-  it("carries optional verified identity for signed-in capability checkout", async () => {
+  it("carries a signed-in capability checkout's credential to the origin, which authorizes it", async () => {
     const fetchMock = mockOrigin();
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
@@ -174,8 +174,10 @@ describe("API proxy optional authentication", () => {
     expect(response.status).toBe(200);
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     const headers = new Headers(init.headers);
+    // E-06: a signed-in owner is authorized at the origin by re-verifying this token; without it the capability gate
+    // saw a signed user id and no way to verify it, and answered 401 to every signed-in checkout.
+    expect(headers.get("Authorization")).toBe("Bearer checkout-token");
     expect(headers.get("x-user-id")).toBe("account-1");
-    expect(headers.has("Authorization")).toBe(false);
   });
 
   it("fails closed when an optional credential is supplied but invalid", async () => {

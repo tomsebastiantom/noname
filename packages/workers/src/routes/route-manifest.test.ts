@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  forwardsCredential,
   isResolveSlugRoute,
   policyFor,
   prefersOptionalAuth,
@@ -38,11 +39,50 @@ describe("route manifest", () => {
     expect(isResolveSlugRoute("/api/tenants/yogastore/bootstrap")).toBe(false);
   });
 
-  it("keeps optional auth to the schema read and checkout", () => {
+  it("validates a presented credential on the schema read and the checkout lane", () => {
     expect(prefersOptionalAuth("GET", "/api/edge/schema/yogastore")).toBe(true);
     expect(prefersOptionalAuth("POST", "/api/capabilities/commerce.checkout")).toBe(true);
     expect(prefersOptionalAuth("POST", "/api/capabilities/forms.render")).toBe(false);
     expect(policyFor("POST", "/api/capabilities/forms.render")?.public).toBe(true);
+  });
+
+  it("keeps the assertion-only lanes' credential at the edge", () => {
+    // The schema read and the preview probe take their identity from the edge-signed assertion, so the bearer stops
+    // here. This is the lane shape `optionalAuth` defaults to.
+    expect(forwardsCredential("GET", "/api/edge/schema/yogastore")).toBe(false);
+    expect(forwardsCredential("GET", "/api/preview/session")).toBe(false);
+  });
+
+  it("forwards the credential wherever the origin is its only verifier (E-06)", () => {
+    // An authenticated route and a credential-neutral public one both hand the origin what the caller presented.
+    expect(forwardsCredential("GET", "/api/documents/page")).toBe(true);
+    expect(forwardsCredential("POST", "/api/capabilities/forms.render")).toBe(true);
+    expect(forwardsCredential("POST", "/api/mcp")).toBe(true);
+    // ...and so must checkout: it admits a guest's publishable key *and* a signed-in owner's token, and the origin's
+    // capability gate authorizes the owner by re-verifying that token. Declaring it assertion-only is what made every
+    // signed-in checkout answer 401 at the origin (the origin had a user id it could not verify).
+    expect(forwardsCredential("POST", "/api/capabilities/commerce.checkout")).toBe(true);
+  });
+
+  it("leaves every capability route's credential to the origin", () => {
+    // The class rule, not the instance: a capability is authorized at the origin by a publishable key or by the
+    // caller's own token, so no capability route may become assertion-only. A future entry that repeats the E-06
+    // mistake (public + optionalAuth, no forwardCredential) fails here instead of in a live storefront walk.
+    // Read from the declared fields rather than the helper, so the assertion is about the policy and not about the
+    // resolver agreeing with itself.
+    for (const [method, pathname] of [
+      ["POST", "/api/capabilities/commerce.orders.search"],
+      ["POST", "/api/capabilities/commerce.checkout"],
+      ["POST", "/api/capabilities/forms.render"],
+    ] as const) {
+      const policy = policyFor(method, pathname);
+      expect(policy?.public, `${method} ${pathname}`).toBe(true);
+      expect(
+        Boolean(policy?.optionalAuth && !policy?.forwardCredential),
+        `${method} ${pathname} must not be assertion-only`,
+      ).toBe(false);
+      expect(forwardsCredential(method, pathname), `${method} ${pathname}`).toBe(true);
+    }
   });
 
   it("resolves org from the path for tenant routes and from the Host for SDK ingest", () => {

@@ -22,6 +22,7 @@ import {
   proxyWebSocketToOrigin,
 } from "./proxy-websocket";
 import {
+  forwardsCredential,
   isPublicRoute,
   isResolveSlugRoute,
   policyFor,
@@ -75,9 +76,10 @@ function hasCollabTicket(url: URL): boolean {
 /**
  * Routes that accept a caller without a credential.
  *
- * After stage 2 of docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md both lanes have the *same* contract: the edge
- * verifies whatever credential is present, signs an identity assertion, and forwards **no** bearer token. Which
- * paths those are is declared in the route manifest, not re-derived here.
+ * Such a lane still validates a credential that *is* presented. Whether it also forwards that credential is a
+ * separate fact, declared as `forwardCredential` in the manifest: the identity-assertion lanes (docs/2026-11-21/
+ * RFC-EDGE-IDENTITY-ASSERTION.md) keep the origin's contract to the edge-signed identity and forward nothing, while
+ * a capability lane the origin authorizes by the caller's own token must forward it (E-06).
  */
 function acceptsAnonymousCaller(method: string, pathname: string): boolean {
   return prefersOptionalAuth(method, pathname);
@@ -280,11 +282,13 @@ export function createApiProxyRoutes() {
       if (sessionId && forwardsSessionId(c.req.method, pathname)) {
         headers.set("x-session-id", sessionId);
       }
-      // The origin verifies whatever credential it uses (`verifiedTokenPayload` -> JWKS), and actor-authenticated
-      // capabilities (every commerce.orders.* call) need the caller's own token, so it is forwarded on
-      // authenticated routes. Anonymous-capable routes never forward it: the edge-signed assertion is the identity
-      // contract there, which is what keeps a bearer token out of the projection path entirely.
-      const forwardsToken = !optionalAuth;
+      // The origin verifies whatever credential it authorizes by (`verifiedTokenPayload` -> JWKS): actor-authenticated
+      // capabilities need the caller's own token. That is why the manifest, not this function, decides forwarding
+      // (`forwardsCredential`): an assertion-only lane keeps the bearer at the edge because the edge-signed assertion
+      // is the origin's identity contract there, while a credential-neutral lane — every capability route, plus the
+      // checkout lane that accepts a guest's publishable key *or* the owner's token — forwards what the caller
+      // presented, so the origin is the only authority for a signed-in capability call (E-06).
+      const forwardsToken = forwardsCredential(c.req.method, pathname);
       if (forwardsToken) {
         const authorization = c.req.header("Authorization");
         if (authorization) {

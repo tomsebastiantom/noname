@@ -17,6 +17,16 @@ export interface RoutePolicy {
   public: boolean;
   /** A presented credential must still validate, but is not required. */
   optionalAuth: boolean;
+  /**
+   * Forward the caller's own credential to the origin.
+   *
+   * Absent means the lane's default: `optionalAuth` lanes are **assertion-only** (the edge-signed identity is the
+   * origin's whole contract, so no bearer crosses the hop), every other lane forwards it (the origin is the only
+   * verifier). Set it explicitly where both are true — a lane that must validate a presented credential *and* give
+   * the origin the credential it authorizes by (E-06: `commerce.checkout` takes a publishable key from a guest and
+   * the caller's own token from a signed-in owner, and the origin is the only authority for the second).
+   */
+  forwardCredential?: boolean;
   /** Where the tenant comes from: a path capture named `siteId`, the Host header, or the JWT. */
   orgFrom: "path" | "host" | "jwt" | "none";
   /** Drop a client-supplied `orgId` before forwarding (the edge resolved the org). */
@@ -305,11 +315,21 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   },
 
   // --- capabilities: publishable key at origin; **checkout only** also accepts an optional JWT ----
+  //
+  // Checkout is the one capability a storefront caller reaches with either credential, so it is the one public route
+  // that must both validate a presented credential here and hand it to the origin: the origin's capability gate
+  // authorizes a signed-in actor by re-verifying that actor's token (`requireAuthenticatedActor`), and it cannot
+  // authorize an actor from the edge-signed identity alone unless this deployment has configured the (optional)
+  // identity assertion. Declaring `optionalAuth` without `forwardCredential` — the previous shape — told the proxy
+  // "assertion-only", so the origin got a user id it could not verify and answered 401 to every signed-in checkout
+  // (E-06). A guest caller is still anonymous here: no credential is presented, nothing is forwarded, and the origin
+  // verifies the publishable key itself.
   {
     method: POST,
     pattern: /^\/api\/capabilities\/commerce\.checkout$/,
     public: true,
     optionalAuth: true,
+    forwardCredential: true,
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
@@ -541,4 +561,18 @@ export function isResolveSlugRoute(pathname: string): boolean {
 
 export function prefersOptionalAuth(method: string, pathname: string): boolean {
   return policyFor(method, pathname)?.optionalAuth ?? false;
+}
+
+/**
+ * Does the edge forward the caller's own credential to the origin?
+ *
+ * One rule, used by the proxy and by the tests that pin it: an assertion-only lane (`optionalAuth`, and not marked
+ * `forwardCredential`) keeps the bearer at the edge because the edge-signed identity is the origin's contract; every
+ * other lane — an authenticated route or a credential-neutral public one — forwards it, because the origin is the only
+ * verifier. Undeclared routes are authenticated, so they forward.
+ */
+export function forwardsCredential(method: string, pathname: string): boolean {
+  const policy = policyFor(method, pathname);
+  if (!policy) return true;
+  return policy.forwardCredential ?? !policy.optionalAuth;
 }
