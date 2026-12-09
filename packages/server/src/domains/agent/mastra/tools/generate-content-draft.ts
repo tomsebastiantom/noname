@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation";
 import { AgentGenerationInvalidError } from "../../../ai-generation";
-import { contentValidator } from "../../../documents";
+import { contentValidator, prepareContentWrite } from "../../../documents";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
 import { extractContentData } from "../artifacts";
@@ -15,14 +15,19 @@ import type { TokenAccumulator } from "../context";
  * A notification template is a content entry too, so the same proposal path covers `template` drafts: the kind is the
  * only difference, and apply routes it to the content service with a `notification_email` type.
  *
- * F4 §5.6: the payload gains `locale`. When the content type is registered, the proposal is also validated with the
- * content write pipeline (D4) — when it is not registered (a tenant-defined type this deployment has never seen), the
+ * F4 §5.6: the payload gains `locale`. This tool validates a proposal with the **content write pipeline** (D4), the
+ * same `prepareContentWrite` the applier runs, so "the proposal is accepted" and "apply writes it" are one rule set.
+ * It used to call `contentValidator.validate` directly, i.e. it judged the *stored* representation (locale-keyed
+ * maps) while apply feeds the payload to `prepareContentWrite`, which takes **flat values plus a locale** and refuses
+ * a bare map ("write with ?locale="). The result was a proposal that validated and then could not apply, and with the
+ * mock provider every content draft was refused instead ("field 'title' is localizable — expected a locale map",
+ * OBS-WE-1). When the content type is not registered (a tenant-defined type this deployment has never seen), the
  * check is skipped rather than refusing a draft the human route would accept; the create path stays the authority.
  */
 export function createGenerateContentDraftTool(
   deps: {
     aiPipeline: Pick<AIPipeline, "generateDraft">;
-    documents?: Pick<DocumentStorage, "findContentTypeByName" | "getTenantSettings">;
+    documents?: DocumentStorage;
     artifacts: ArtifactCollector;
     tokens: TokenAccumulator;
     drafts?: AgentDraftSink;
@@ -44,24 +49,37 @@ export function createGenerateContentDraftTool(
         return { proposed: false, reason: "draft_sink_unavailable" };
       }
       const proposalKind = kind ?? "content";
+      const documents = deps.documents;
+      const schemaRow = documents
+        ? await documents.findContentTypeByName(orgId, contentType)
+        : null;
+      const settings = documents && schemaRow ? await documents.getTenantSettings(orgId) : null;
+      // The entry is written at one locale: the caller's, else the tenant's default. A localizable field needs it (the
+      // write path refuses a bare map), and a draft that names a locale is written into that locale's map on apply.
+      const localizable = (schemaRow?.schema?.fields ?? []).some((field) => field.isLocalizable);
+      const writeLocale = localizable ? (locale ?? settings?.defaultLocale ?? "en-US") : locale;
       let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
       try {
         generated = await deps.aiPipeline.generateDraft(orgId, "content", {
           prompt,
-          context: { contentType, ...(locale ? { locale } : {}) },
+          context: { contentType, ...(writeLocale ? { locale: writeLocale } : {}) },
           validate: async (candidate) => {
+            if (!documents || !schemaRow) return { ok: true };
             const data = extractContentData(candidate);
-            const schema = await deps.documents?.findContentTypeByName(orgId, contentType);
-            if (!schema) return { ok: true };
-            const settings = await deps.documents?.getTenantSettings(orgId);
-            const verdict = contentValidator.validate(
-              schema.schema,
-              data,
-              settings?.locales ?? ["en-US"],
-            );
-            return verdict.valid
-              ? { ok: true }
-              : { ok: false, problems: verdict.errors ?? ["the content data did not validate"] };
+            try {
+              // The applier's pipeline, run without writing: locale merge, refs, schema validation. A payload this
+              // refuses is a payload apply would refuse, which is the only verdict worth giving a reviewer.
+              await prepareContentWrite(documents, contentValidator, orgId, contentType, data, {
+                ...(writeLocale ? { locale: writeLocale } : {}),
+                isCreate: true,
+              });
+              return { ok: true };
+            } catch (error) {
+              return {
+                ok: false,
+                problems: [error instanceof Error ? error.message : String(error)],
+              };
+            }
           },
         });
       } catch (error) {
@@ -79,7 +97,7 @@ export function createGenerateContentDraftTool(
           operation: "create",
           contentType,
           data,
-          ...(locale ? { locale } : {}),
+          ...(writeLocale ? { locale: writeLocale } : {}),
         },
       });
 

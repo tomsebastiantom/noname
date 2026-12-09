@@ -22,6 +22,7 @@ import { recordAgentTokenRateLimited } from "../../kernel/runtime/metrics";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
+import { orgScopedAgentSlug } from "./agent-slug";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import type { AgentProvisionerPort } from "./ports";
 import { createFixedWindowLimiter } from "./rate-limit";
@@ -166,21 +167,36 @@ export function createAgentRegistryService(deps: {
             ? requestedTools
             : [...ORCHESTRATE_TOOL_IDS];
 
+      // The slug is the Agent namespace's object id, so it must carry this org. Checked **before** the insert: the
+      // Keto adapter refuses an unscoped id after the row already exists, which is an owner-less agent nobody can
+      // delete (DEF-WE-1).
+      const slug = orgScopedAgentSlug(orgId, input.slug);
+
       const agent = await deps.storage.create({
         orgId,
-        slug: input.slug,
-        label: input.label ?? input.slug,
+        slug,
+        label: input.label ?? slug,
         ownerUserId: creator.userId,
         allowedTools,
         agentType: input.agentType ?? null,
       });
 
-      await deps.authorization.grant({
-        namespace: "Agent",
-        objectId: agent.slug,
-        relation: "owners",
-        subject: { type: "User", id: creator.userId },
-      });
+      try {
+        await deps.authorization.grant({
+          namespace: "Agent",
+          objectId: agent.slug,
+          relation: "owners",
+          subject: { type: "User", id: creator.userId },
+        });
+      } catch (error) {
+        // Registration is one unit: an agent row whose owner tuple was not written is an agent no one owns — it would
+        // list and run while no owner can delete it. Undo the row (input errors are already refused above, so this is
+        // the Keto-unavailable path) and report the failure the caller actually hit.
+        await deps.storage
+          .delete(orgId, agent.id)
+          .catch((cause) => noteSwallowed("agent.registry#register-rollback", cause));
+        throw error;
+      }
 
       return agent;
     },

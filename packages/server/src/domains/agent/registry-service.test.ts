@@ -11,6 +11,13 @@ const fakeProvisioner = {
   deprovisionAgentActor: vi.fn(async () => {}),
 };
 
+/**
+ * A registered agent's slug is the `Agent` namespace's object id (Keto namespaces are global, so tenant isolation
+ * lives in the id), which is why every case below registers `<orgId>:<name>` — DEF-WE-1's defect was that an
+ * unscoped slug was refused *after* the row had been inserted, leaving an owner-less agent.
+ */
+const SCOPED = "org-1:landing-helper";
+
 describe("createAgentRegistryService", () => {
   it("grants agent owner tuple on register", async () => {
     const grant = vi.fn();
@@ -18,7 +25,7 @@ describe("createAgentRegistryService", () => {
       create: vi.fn(async () => ({
         id: "agent-1",
         orgId: "org-1",
-        slug: "landing-helper",
+        slug: SCOPED,
         label: "Landing helper",
         ownerUserId: "user-alice",
         allowedTools: [],
@@ -45,13 +52,13 @@ describe("createAgentRegistryService", () => {
 
     await registry.register(
       "org-1",
-      { slug: "landing-helper" },
+      { slug: SCOPED },
       { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
     );
 
     expect(grant).toHaveBeenCalledWith({
       namespace: "Agent",
-      objectId: "landing-helper",
+      objectId: SCOPED,
       relation: "owners",
       subject: { type: "User", id: "user-alice" },
     });
@@ -61,7 +68,7 @@ describe("createAgentRegistryService", () => {
     const create = vi.fn(async () => ({
       id: "agent-1",
       orgId: "org-1",
-      slug: "landing-helper",
+      slug: SCOPED,
       label: "Landing helper",
       ownerUserId: "user-alice",
       allowedTools: [
@@ -97,7 +104,7 @@ describe("createAgentRegistryService", () => {
 
     await registry.register(
       "org-1",
-      { slug: "landing-helper" },
+      { slug: SCOPED },
       { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
     );
 
@@ -120,7 +127,7 @@ describe("createAgentRegistryService", () => {
       findById: vi.fn(async () => ({
         id: "agent-1",
         orgId: "org-1",
-        slug: "landing-helper",
+        slug: SCOPED,
         label: "Landing helper",
         ownerUserId: "user-alice",
         allowedTools: [],
@@ -159,11 +166,11 @@ describe("createAgentRegistryService", () => {
       namespace: "Collection",
       objectId: "marketing",
       relation: "editors",
-      subject: { type: "Agent", id: "landing-helper" },
+      subject: { type: "Agent", id: SCOPED },
     });
   });
 
-  function registryWith(create: ReturnType<typeof vi.fn>) {
+  function registryWith(create: ReturnType<typeof vi.fn>, deleteRow = vi.fn()) {
     return createAgentRegistryService({
       provisioner: fakeProvisioner,
       storage: {
@@ -171,7 +178,7 @@ describe("createAgentRegistryService", () => {
         list: vi.fn(),
         findById: vi.fn(),
         findBySlug: vi.fn(),
-        delete: vi.fn(),
+        delete: deleteRow,
       } as never,
       authorization: {
         check: vi.fn(),
@@ -192,7 +199,7 @@ describe("createAgentRegistryService", () => {
     await expect(
       registry.register(
         "org-1",
-        { slug: "mystery", agentType: "not-a-type" },
+        { slug: "org-1:mystery", agentType: "not-a-type" },
         { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
       ),
     ).rejects.toThrow(/unknown agent type/);
@@ -206,18 +213,116 @@ describe("createAgentRegistryService", () => {
     await expect(
       registry.register(
         "org-1",
-        { slug: "analyst-one", agentType: "analyst", allowedTools: ["nango_trigger"] },
+        { slug: "org-1:analyst-one", agentType: "analyst", allowedTools: ["nango_trigger"] },
         { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
       ),
     ).rejects.toThrow(/nango_trigger is outside the analyst catalogue/);
     expect(create).not.toHaveBeenCalled();
   });
 
+  // DEF-WE-1: the refused registration used to insert the row first and only then have Keto refuse the unscoped
+  // object id, so the 400 left an owner-less agent behind. The check now runs before the write.
+  it("refuses an un-scoped slug before inserting anything, and names the fix", async () => {
+    const create = vi.fn();
+    const registry = registryWith(create);
+
+    await expect(
+      registry.register(
+        "org-1",
+        { slug: "probe", agentType: "site_builder" },
+        { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+      ),
+    ).rejects.toThrow(/e\.g\. "org-1:copy-assistant", got "probe"/);
+    // The whole point: no row exists to be orphaned.
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a slug scoped to another org, so a registration cannot write another tenant's tuple", async () => {
+    const create = vi.fn();
+    const registry = registryWith(create);
+
+    await expect(
+      registry.register(
+        "org-1",
+        { slug: "org-2:copy-assistant" },
+        { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+      ),
+    ).rejects.toThrow(/scoped to your organization/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("stores the normalized org-scoped slug the tuple is granted on", async () => {
+    const create = vi.fn(async (input: { slug: string }) => ({
+      id: "agent-1",
+      orgId: "org-1",
+      slug: input.slug,
+      label: input.slug,
+      ownerUserId: "user-alice",
+      allowedTools: [],
+      createdAt: new Date(),
+    }));
+    const registry = registryWith(create);
+
+    // Uppercase is normalized once, before the write, so the row and the Keto id cannot differ.
+    await registry.register(
+      "ORG-1",
+      { slug: "  ORG-1:Copy-Assistant " },
+      { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "ORG-1", slug: "org-1:copy-assistant" }),
+    );
+  });
+
+  it("removes the row when the owner tuple cannot be written", async () => {
+    const create = vi.fn(async () => ({
+      id: "agent-1",
+      orgId: "org-1",
+      slug: SCOPED,
+      label: "Landing helper",
+      ownerUserId: "user-alice",
+      allowedTools: [],
+      createdAt: new Date(),
+    }));
+    const deleteRow = vi.fn(async () => {});
+    const registry = createAgentRegistryService({
+      provisioner: fakeProvisioner,
+      storage: {
+        create,
+        list: vi.fn(),
+        findById: vi.fn(),
+        findBySlug: vi.fn(),
+        delete: deleteRow,
+      } as never,
+      authorization: {
+        check: vi.fn(),
+        grant: vi.fn(async () => {
+          throw new Error("Keto grant failed: 503");
+        }),
+        revoke: vi.fn(),
+        listDirectUserEditors: vi.fn(),
+        listDirectUserPublishers: vi.fn(),
+        listRelationTuples: vi.fn(async () => []),
+      },
+      resolveCreatorPermissions: vi.fn(async () => [PERMISSIONS.CONTENT_DRAFT_WRITE]),
+    });
+
+    await expect(
+      registry.register(
+        "org-1",
+        { slug: SCOPED },
+        { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+      ),
+    ).rejects.toThrow(/Keto grant failed/);
+    expect(deleteRow).toHaveBeenCalledWith("org-1", "agent-1");
+  });
+
   it("defaults a typed agent's tools to its catalogue, not the global set", async () => {
     const create = vi.fn(async (input: { allowedTools: string[] }) => ({
       id: "agent-1",
       orgId: "org-1",
-      slug: "site-builder",
+      slug: "org-1:site-builder",
       label: "Site builder",
       ownerUserId: "user-alice",
       allowedTools: input.allowedTools,
@@ -228,7 +333,7 @@ describe("createAgentRegistryService", () => {
 
     await registry.register(
       "org-1",
-      { slug: "site-builder", agentType: "site_builder" },
+      { slug: "org-1:site-builder", agentType: "site_builder" },
       { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
     );
 
