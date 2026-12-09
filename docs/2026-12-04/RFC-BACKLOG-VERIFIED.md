@@ -145,9 +145,9 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | What | Why an agent cannot close it |
 |---|---|---|
-| H1 | `EXT-02` production bucket policy + `pnpm --filter @noname/server check:private-bucket` | the dev stack (s3rver) cannot validate signatures or policy |
-| H2 | R2 live export verification (C3) | needs bucket credentials |
-| H4 | `WRK-01` credential rotation | owner must rotate before literals are rewritten |
+| H1 | `EXT-02` production bucket policy + `pnpm --filter @noname/server check:private-bucket` | the dev stack (s3rver) cannot validate signatures or policy | **SKIPPED by owner (2026-12-09): dev-only limitation, not tested, no action** |
+| H2 | R2 live export verification (C3) | needs bucket credentials | **SKIPPED by owner (2026-12-09): no bucket credentials, not tested, no action** |
+| H4 | `WRK-01` credential rotation | owner must rotate before literals are rewritten | **SKIPPED by owner (2026-12-09): no rotation, literals stay; not tested, no action** |
 
 **Counts:** 34 numbered rows — **28 code workstreams** (A1–A5, B1–B4, C1–C2, D1–D6, E1–E5, F1–F3,
 G1–G3), **4 gated or not scheduled** (E6, E7, F4, G4), **2 operator-config rows** (A6, C3). Separately, four
