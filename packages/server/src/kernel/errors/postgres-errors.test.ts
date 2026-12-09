@@ -4,6 +4,7 @@ import {
   isPostgresUniqueViolation,
   retryOnUniqueViolation,
   translatePostgresError,
+  uniqueViolationConstraint,
 } from "./postgres-errors";
 
 /**
@@ -83,6 +84,38 @@ describe("retryOnUniqueViolation", () => {
     // The original error surfaces, not a wrapper: the caller can still tell it was a 23505.
     expect(isPostgresUniqueViolation(caught)).toBe(true);
     expect(fn).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("uniqueViolationConstraint", () => {
+  /**
+   * Two unique indexes can mean two different user-facing facts (signup's reservation has one on the email and one on
+   * the slug), so "was this a 23505" is not enough — the caller needs to know which one. Postgres puts the index name
+   * in `constraint`; drizzle nests the cause, so both levels are read.
+   */
+  it("reads the constraint from a flat driver error", () => {
+    expect(
+      uniqueViolationConstraint({ code: "23505", constraint: "tenant_signups_slug_live_uq" }),
+    ).toBe("tenant_signups_slug_live_uq");
+  });
+
+  it("reads the constraint through drizzle's wrapped cause", () => {
+    expect(
+      uniqueViolationConstraint({
+        message: "Failed query: insert into tenant_signups",
+        cause: { code: "23505", constraint: "tenant_signups_email_live_uq" },
+      }),
+    ).toBe("tenant_signups_email_live_uq");
+  });
+
+  it("answers null when the driver did not name one, or the error is not a unique violation", () => {
+    // The signup service maps an unnamed 23505 to SIGNUP_SUPERSEDED explicitly (see its reservationConflict); the
+    // helper must not invent a name.
+    expect(uniqueViolationConstraint({ code: "23505" })).toBeNull();
+    expect(uniqueViolationConstraint({ code: "23505", constraint: "" })).toBeNull();
+    expect(uniqueViolationConstraint({ code: "23503", constraint: "other" })).toBeNull();
+    expect(uniqueViolationConstraint(new Error("connection refused"))).toBeNull();
+    expect(uniqueViolationConstraint(null)).toBeNull();
   });
 });
 

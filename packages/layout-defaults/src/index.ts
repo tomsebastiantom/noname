@@ -48,6 +48,7 @@ import {
   homeDefaultSpec,
   loginSpec,
   noAccessSpec,
+  signupSpec,
   visualEditorShellSpec,
 } from "./specs";
 
@@ -103,6 +104,21 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
       { path: "/login", requiresAuth: false },
       { path: "/auth/callback", requiresAuth: false },
     ],
+  },
+  {
+    /**
+     * Self-serve signup (G3).
+     *
+     * A **platform** surface only: it is where a person with no tenant becomes one, so it must not appear on a
+     * customer's storefront host (where it would read as "create a second site from this one"). Product-owned
+     * like `login`: every tenant's provisioning starts from the same page.
+     */
+    key: "signup",
+    owner: "product",
+    spec: signupSpec,
+    renderAs: "standalone",
+    surfaces: ["platform"],
+    paths: [{ path: "/signup", requiresAuth: false }],
   },
   {
     key: HOME_LAYOUT_KEY,

@@ -415,6 +415,64 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     forwardSessionId: false,
   },
 
+  // --- self-serve signup (G3): the tenant acquisition path, anonymous by definition -----------------
+  // A person with no tenant and no session is exactly the caller, so an authenticated-by-default entry here
+  // would answer 401 at the edge before the origin ever saw the request (which is what happened before these
+  // entries existed: the client posts to a relative /api path, the dev proxy targets this worker, and every
+  // "Create my site" click died at the gate). The org comes from the **Host** — the platform host resolves to
+  // `PLATFORM_ORG_ID`, which is the org that owns the signup mail — and nothing is stripped, because the bodies
+  // carry an email and a slug, never an `orgId`.
+  {
+    method: POST,
+    pattern: /^\/api\/signup\/?$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/signup\/verify\/?$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/signup\/status\/?$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/signup\/retry\/?$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/signup\/slug\/?$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
   // --- render attribution (authenticated; forwards the session id) --------------------------------
   {
     method: POST,

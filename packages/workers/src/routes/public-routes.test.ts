@@ -58,4 +58,31 @@ describe("edge public routes", () => {
     expect(isPublicRoute("POST", "/api/preview/shares")).toBe(false);
     expect(isPublicRoute("POST", "/api/preview/share/tok.abc/revoke")).toBe(false);
   });
+
+  /**
+   * G3: the whole signup surface is anonymous. It was shipped without these entries and every "Create my site"
+   * click answered **401 at the edge** — the client posts to a relative `/api` path, so the edge is in front of it,
+   * while the lane's ledger `curl :3100` checks bypassed the edge and passed. This test is the one that would have
+   * caught it.
+   */
+  it("allows the whole signup surface without JWT", () => {
+    for (const [method, pathname] of [
+      ["POST", "/api/signup"],
+      ["POST", "/api/signup/"],
+      ["POST", "/api/signup/verify"],
+      ["GET", "/api/signup/status"],
+      ["POST", "/api/signup/retry"],
+      ["GET", "/api/signup/slug"],
+    ] as const) {
+      expect(isPublicRoute(method, pathname), `${method} ${pathname}`).toBe(true);
+    }
+  });
+
+  it("keeps signup paths that are not part of the surface authenticated", () => {
+    // The declaration is per-operation, not a prefix: a future `/api/signup/admin` must not inherit anonymity.
+    expect(isPublicRoute("DELETE", "/api/signup")).toBe(false);
+    expect(isPublicRoute("GET", "/api/signup")).toBe(false);
+    expect(isPublicRoute("POST", "/api/signup/status")).toBe(false);
+    expect(isPublicRoute("POST", "/api/signup/admin")).toBe(false);
+  });
 });

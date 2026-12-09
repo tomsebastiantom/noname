@@ -1,6 +1,151 @@
 import { z } from "zod";
 import { loginFormMessagesSchema, loginViewFieldsSchema } from "./login-form-labels";
 
+const signupViewChrome = {
+  title: z.string(),
+  description: z.string().nullable(),
+};
+
+/**
+ * The signup surface's copy, as data (G3).
+ *
+ * Three of the four views are not a form: "check your email" and "your site is being created" are screens with
+ * one action each, and the last one is a sign-in link. They still carry their own title and description, because
+ * the platform's tone is not a constant and a hardcoded sentence in a component is copy nobody can edit.
+ */
+export const signupFormViewFieldsSchema = z.object({
+  request: z.object({
+    ...signupViewChrome,
+    fields: z.object({
+      email: z.string(),
+      slug: z.string(),
+      slugHint: z.string(),
+      submit: z.string(),
+      submitting: z.string(),
+      slugChecking: z.string(),
+      slugAvailable: z.string(),
+      slugTaken: z.string(),
+      slugReserved: z.string(),
+      invalidEmail: z.string(),
+      invalidSlug: z.string(),
+      rateLimited: z.string(),
+      superseded: z.string(),
+      genericError: z.string(),
+      alreadyHaveSite: z.string(),
+      signIn: z.string(),
+    }),
+  }),
+  checkEmail: z.object({
+    ...signupViewChrome,
+    fields: z.object({
+      sentTo: z.string(),
+      resend: z.string(),
+      resending: z.string(),
+      resendDone: z.string(),
+      back: z.string(),
+    }),
+  }),
+  provisioning: z.object({
+    ...signupViewChrome,
+    fields: z.object({
+      status: z.string(),
+      steps: z.object({
+        directory: z.string(),
+        identity: z.string(),
+        eval_account: z.string(),
+        layouts: z.string(),
+        invite: z.string(),
+      }),
+      stepDone: z.string(),
+      stepPending: z.string(),
+      stepFailed: z.string(),
+      failedTitle: z.string(),
+      failedBody: z.string(),
+      retry: z.string(),
+      retrying: z.string(),
+    }),
+  }),
+  ready: z.object({
+    ...signupViewChrome,
+    fields: z.object({
+      addressLabel: z.string(),
+      cta: z.string(),
+      signInHint: z.string(),
+    }),
+  }),
+});
+
+export type SignupFormViewFields = z.infer<typeof signupFormViewFieldsSchema>;
+
+/** Default copy for the layout catalogue. The spec is the source of truth at runtime; this is what it starts as. */
+export const DEFAULT_SIGNUP_FORM_VIEWS: SignupFormViewFields = {
+  request: {
+    title: "Start your site",
+    description: "Pick the address your site will live at. We will email you a link to confirm it.",
+    fields: {
+      email: "Work email",
+      slug: "Site address",
+      slugHint: "Lowercase letters, numbers and single dashes.",
+      submit: "Create my site",
+      submitting: "Creating…",
+      slugChecking: "Checking availability…",
+      slugAvailable: "That address is available.",
+      slugTaken: "That address is taken. Try another.",
+      slugReserved: "That address is reserved. Try another.",
+      invalidEmail: "Enter a valid email address.",
+      invalidSlug: "Use lowercase letters, numbers and single dashes, 1–63 characters.",
+      rateLimited: "Too many attempts. Wait a minute and try again.",
+      superseded: "A newer signup for this address exists. Use the link in the most recent email.",
+      genericError: "We could not start your site. Try again in a moment.",
+      alreadyHaveSite: "Already have a site?",
+      signIn: "Sign in",
+    },
+  },
+  checkEmail: {
+    title: "Check your email",
+    description: "We sent a confirmation link. Open it to finish creating your site.",
+    fields: {
+      sentTo: "Sent to {email}",
+      resend: "Send it again",
+      resending: "Sending…",
+      resendDone: "If that address needs a link, a new one is on its way.",
+      back: "Use a different address",
+    },
+  },
+  provisioning: {
+    title: "Setting up your site",
+    description:
+      "This takes a moment. You can leave this page — the link in your email always brings you back.",
+    fields: {
+      status: "Working on it…",
+      steps: {
+        directory: "Registering your site",
+        identity: "Creating your account",
+        eval_account: "Preparing your workspace",
+        layouts: "Building your first pages",
+        invite: "Inviting you as the owner",
+      },
+      stepDone: "Done",
+      stepPending: "Waiting",
+      stepFailed: "Failed",
+      failedTitle: "We hit a snag",
+      failedBody: "Your site was not finished. Nothing was lost — try again.",
+      retry: "Try again",
+      retrying: "Trying again…",
+    },
+  },
+  ready: {
+    title: "Your site is ready",
+    description:
+      "Sign in with this email address. The first time, use “Forgot password” to set one.",
+    fields: {
+      addressLabel: "Your site address",
+      cta: "Go to my site",
+      signInHint: "Use the same email address you signed up with.",
+    },
+  },
+};
+
 /**
  * json-render's field-validation vocabulary (`@json-render/core` `check`) — required / email / url / minLength /
  * maxLength / pattern / min / max / numeric / matches / requiredIf. Kept structural here so the catalog does not
@@ -85,6 +230,25 @@ export const coreComponentSchemas = {
     }),
     capabilities: { pageBlock: false, brandingHost: "form" as const },
     description: "Email/password sign-in form (ZITADEL behind the scenes)",
+  },
+  /**
+   * Self-serve signup (G3): the one public surface a customer without a tenant can use.
+   *
+   * Every string is a prop, like the login form's: the layout is the copy's source of truth at runtime, so a
+   * platform that rebrands its signup edits a document instead of a bundler rebuild. `pageBlock: false` because
+   * this is app chrome with a live state machine, not a block a page builder can drop into a storefront page.
+   */
+  SignupForm: {
+    props: z.object({
+      views: signupFormViewFieldsSchema,
+      loginHref: z.string().min(1),
+      /** Poll cadence for the provisioning screen; bounded so a spec cannot turn it into a hot loop. */
+      pollIntervalMs: z.number().min(500).max(30_000).default(2500),
+      /** The public suffix rendered after the slug input ("yourname." before, ".example.com" after). */
+      slugSuffix: z.string().default(""),
+    }),
+    capabilities: { pageBlock: false },
+    description: "Self-serve signup: request → verify email → provisioning progress → first login",
   },
   AuthLayout: {
     props: z.object({

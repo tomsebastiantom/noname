@@ -1,4 +1,4 @@
-import type { ProvisioningState, ProvisioningSteps } from "./schema";
+import type { ProvisioningState, ProvisioningStepState, ProvisioningSteps } from "./schema";
 
 export type ProvisioningRecord = {
   orgId: string;
@@ -38,6 +38,19 @@ export type ProvisioningStore = {
       lastError?: string | null;
       finishedAt?: Date | null;
     },
+  ): Promise<ProvisioningRecord>;
+  /**
+   * Merge **one** step into the record's step map, atomically.
+   *
+   * `update` replaces the whole map, so a caller that read the record earlier writes back a stale copy and drops
+   * whatever another writer added in between. That was real: the owner invite (a separate operator/signup action,
+   * `invite`) could erase the queue's freshly written `layouts` step and vice versa. `jsonb ||` merges keys in one
+   * statement, so the two writers compose instead of clobbering.
+   */
+  mergeStep(
+    orgId: string,
+    key: keyof ProvisioningSteps,
+    step: ProvisioningStepState,
   ): Promise<ProvisioningRecord>;
 };
 

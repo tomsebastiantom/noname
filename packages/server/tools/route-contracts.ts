@@ -220,6 +220,10 @@ export const CONTRACTED_DOMAINS = [
   // the same table the typed SDK is generated from — and every route is a projection of the row rather than the row
   // itself. A route added here without a descriptor now fails this list before it fails a client.
   "packages/server/src/domains/workflows/http",
+  // Signup (G3/L32, 2026-12-08): five public responders, each parsed against its contract — the constant 202 body
+  // included, because "the response does not reveal whether an email exists" is a shape guarantee. Refusals are
+  // `{ error, code }` through the error also here, so they are outside the envelope census by construction.
+  "packages/server/src/domains/tenant-registry/signup/http",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

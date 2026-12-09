@@ -122,6 +122,121 @@ export const slugCachePurgeRoute = {
  */
 export const slugCachePurgeServiceIdentity = { orgId: "internal", userId: "api" } as const;
 
+/**
+ * Self-serve signup (G3): the public path from "I want a store" to "my store exists".
+ *
+ * The contract is deliberately small and its **success** shape is constant. `POST /api/signup` answers
+ * `{ status: "pending_email" }` for every accepted request — a new address, an address that already owns a
+ * site, and a repeat of the same request are indistinguishable from the response. That is what makes the
+ * endpoint safe to publish: an attacker learning "this email has an account" from a 202 would be an
+ * enumeration oracle, so the response carries no `sent`/`exists` flag and the mailbox is the only place
+ * the outcome is revealed (that is the documented flow).
+ *
+ * The *failures* are explicit and coded. The full set is enumerated here because a client that branches on codes
+ * needs one list, and a list that drifts is worse than none:
+ *
+ * - `SIGNUP_INVALID_EMAIL`, `SIGNUP_INVALID_SLUG`, `SIGNUP_SLUG_RESERVED` — the caller's own input, fixable;
+ * - `SIGNUP_SLUG_TAKEN` — a resource that is public anyway (a slug is a hostname);
+ * - `SIGNUP_RATE_LIMITED` — actionable ("wait"), with `details.retryAfterSeconds` and a `Retry-After` header;
+ * - `SIGNUP_INVALID_TOKEN` — an unknown, expired or already-spent verification link (one answer for all three;
+ *   distinguishing them would tell a caller whether a token they guessed ever existed);
+ * - `SIGNUP_UNVERIFIED` — a status/retry token whose mailbox is not proven yet;
+ * - `SIGNUP_SUPERSEDED` — the claim lost its reservation to a newer signup for the same address (reachable from
+ *   `retry`, not from `verify`: the CAS re-establishes the reservation atomically);
+ * - `SIGNUP_NOT_RETRYABLE` — a retry on a signup that is already running or done;
+ * - `SIGNUP_PROVISIONING_UNAVAILABLE` — the tenant could not be started; `details.statusToken` is carried so the
+ *   caller can poll and retry instead of starting a second claim.
+ *
+ * Email existence is never one of them: an address that already owns a site gets the same 202 as a new one.
+ */
+export const SIGNUP_STATUSES = [
+  /** Request recorded; the verification email is the only way forward. */
+  "pending_email",
+  /** The mailbox is proven, the tenant is not created yet (a failed first attempt stays here). */
+  "verified",
+  /** The tenant org exists and the provisioning queue is running the steps. */
+  "provisioning",
+  /** Every provisioning step is done: the storefront can render. */
+  "ready",
+  /** A step failed; `POST /api/signup/retry` resumes it. */
+  "failed",
+] as const;
+
+export const signupStatusSchema = z.enum(SIGNUP_STATUSES);
+
+/** One line of provisioning progress, safe to show: the step name and whether it is done. */
+export const signupProvisioningStepSchema = z.object({
+  name: z.enum(["directory", "identity", "eval_account", "layouts", "invite"]),
+  status: z.enum(["pending", "done", "failed", "unknown"]),
+});
+
+export const signupRequestSchema = z.object({
+  email: z.string().trim().email(),
+  slug: z.string().trim().min(1).max(63),
+});
+
+/** Constant on purpose — see the note above the statuses. */
+export const signupRequestResultSchema = z.object({
+  status: z.literal("pending_email"),
+});
+
+export const signupVerifySchema = z.object({
+  token: z.string().min(16).max(200),
+});
+
+export const signupVerifyResultSchema = z.object({
+  status: signupStatusSchema,
+  slug: z.string(),
+  /**
+   * The bearer for `GET /api/signup/status` and `POST /api/signup/retry`.
+   *
+   * It is not the verification token: that one proves an email and is spent by the verification, while polling
+   * happens after it. It names no email and no tenant data beyond the slug the caller already chose.
+   */
+  statusToken: z.string(),
+  /** Where to sign in once the site is ready — the tenant's own login URL. */
+  loginUrl: z.string(),
+});
+
+export const signupStatusResultSchema = z.object({
+  status: signupStatusSchema,
+  slug: z.string(),
+  steps: z.array(signupProvisioningStepSchema),
+  /** The tenant's login URL; present from the moment the tenant org exists. */
+  loginUrl: z.string(),
+  /**
+   * A machine code for a failed setup, never a provider message: the IdP's text can name other tenants, keys or
+   * endpoints, and this endpoint is anonymous.
+   *
+   * `provisioning_failed` is a step that failed; `provisioning_stalled` is a run that stopped moving (a dead
+   * worker, nobody reclaimed it). The **action is the same** — retry — and the shipped UI renders one message for
+   * both, deliberately: the distinction exists so the cause is recorded on the row (and in `failureCode`) and a
+   * richer surface can word it later, not so the copy forks today.
+   */
+  failure: z.enum(["provisioning_failed", "provisioning_stalled"]).nullable(),
+});
+
+export const signupSlugResultSchema = z.object({
+  slug: z.string(),
+  available: z.boolean(),
+  reason: z.enum(["taken", "reserved", "invalid"]).nullable(),
+});
+
+export const tenantSignupRouteTable = {
+  request: { method: "POST", path: "/api/signup", response: signupRequestResultSchema },
+  verify: { method: "POST", path: "/api/signup/verify", response: signupVerifyResultSchema },
+  status: { method: "GET", path: "/api/signup/status", response: signupStatusResultSchema },
+  retry: { method: "POST", path: "/api/signup/retry", response: signupVerifyResultSchema },
+  slug: { method: "GET", path: "/api/signup/slug", response: signupSlugResultSchema },
+} as const;
+
+export type SignupStatusDto = z.infer<typeof signupStatusSchema>;
+export type SignupRequestDto = z.infer<typeof signupRequestSchema>;
+export type SignupVerifyResultDto = z.infer<typeof signupVerifyResultSchema>;
+export type SignupStatusResultDto = z.infer<typeof signupStatusResultSchema>;
+export type SignupSlugResultDto = z.infer<typeof signupSlugResultSchema>;
+export type SignupProvisioningStepDto = z.infer<typeof signupProvisioningStepSchema>;
+
 /** Fill a tenant path's parameters, encoding each. */
 export function tenantPath(route: { path: string }, params: Record<string, string>): string {
   return Object.entries(params).reduce(

@@ -15,6 +15,29 @@ export function isPostgresUniqueViolation(err: unknown): boolean {
 }
 
 /**
+ * The constraint a unique violation named, or `null`.
+ *
+ * `isPostgresUniqueViolation` answers "was this a 23505"; this answers "which one", which a caller needs when two
+ * unique indexes mean two different user-facing facts (the signup reservation has one on the email and one on the
+ * slug). Postgres puts the index name in `constraint`; the driver nests the cause, so both levels are read.
+ */
+export function uniqueViolationConstraint(err: unknown): string | null {
+  const candidates: unknown[] = [err];
+  if (typeof err === "object" && err !== null && "cause" in err) {
+    candidates.push((err as { cause: unknown }).cause);
+  }
+  for (const candidate of candidates) {
+    if (typeof candidate !== "object" || candidate === null) continue;
+    const record = candidate as { code?: string; constraint?: unknown };
+    if (record.code !== "23505") continue;
+    if (typeof record.constraint === "string" && record.constraint.length > 0) {
+      return record.constraint;
+    }
+  }
+  return null;
+}
+
+/**
  * Retries `fn` when it fails with a unique violation.
  *
  * Only valid where a unique conflict is *expected to be transient*. The canonical case is a computed

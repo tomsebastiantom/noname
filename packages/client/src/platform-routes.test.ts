@@ -46,6 +46,9 @@ const SHIPPED_PATHS = [
   "/auth/callback",
   "/f",
   "/login",
+  // G3: the self-serve acquisition page. Not part of the original hand-written table, listed here so a later edit
+  // that drops it from the catalogue fails this guard rather than silently 404ing the only way to get a tenant.
+  "/signup",
 ];
 
 describe("route table", () => {
@@ -84,6 +87,7 @@ describe("route matching", () => {
     ["/f/spring-form", "form_page"],
     ["/login", "login"],
     ["/auth/callback", "login"],
+    ["/signup", "signup"],
   ])("maps %s to %s", (pathname, template) => {
     expect(isPlatformPath(pathname)).toBe(true);
     expect(platformTemplateFromPath(pathname)).toBe(template);

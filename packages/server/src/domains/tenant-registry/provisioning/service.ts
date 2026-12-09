@@ -232,9 +232,9 @@ export function createTenantProvisioningService(
           roleKey: "ORG_OWNER",
         });
       }
-      return store.update(orgId, {
-        steps: { ...record.steps, invite: { status: "done", at: now() } },
-      });
+      // Merged, not re-written: the invite is a second writer to `steps` (the queue's run is the first), and
+      // writing back the snapshot this method read would erase whatever the run recorded in the meantime.
+      return store.mergeStep(orgId, "invite", { status: "done", at: now() });
     },
 
     run: (orgId) => runWithCompensation(orgId),

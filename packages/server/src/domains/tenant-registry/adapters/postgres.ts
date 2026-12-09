@@ -44,6 +44,15 @@ export function createTenantDirectoryPostgresStore(
       return row ? mapRow(row) : null;
     },
 
+    async findBySlug(slug) {
+      const [row] = await db
+        .select()
+        .from(tenantDirectory)
+        .where(eq(tenantDirectory.slug, slug.trim().toLowerCase()))
+        .limit(1);
+      return row ? mapRow(row) : null;
+    },
+
     async upsert(input: UpsertTenantInput) {
       const [row] = await db
         .insert(tenantDirectory)

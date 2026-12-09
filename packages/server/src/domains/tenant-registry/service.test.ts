@@ -17,6 +17,10 @@ function store(rows: Row[] = []): TenantDirectoryStore {
       const row = byOrg.get(orgId);
       return row ? toEntry(row) : null;
     },
+    async findBySlug(slug) {
+      const row = [...byOrg.values()].find((candidate) => candidate.slug === slug);
+      return row ? toEntry(row) : null;
+    },
     async upsert(input) {
       byOrg.set(input.orgId, input);
       return toEntry(input);

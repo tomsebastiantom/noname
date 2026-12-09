@@ -21,6 +21,7 @@ import * as seedRunsSchema from "./domains/seed/schema";
 import * as tenantInstallsSchema from "./domains/tenant/schema";
 import * as tenantProvisioningSchema from "./domains/tenant-registry/provisioning/schema";
 import * as tenantRegistrySchema from "./domains/tenant-registry/schema";
+import * as tenantSignupSchema from "./domains/tenant-registry/signup/schema";
 import * as webhooksSchema from "./domains/webhooks/schema";
 import * as workflowsSchema from "./domains/workflows/schema";
 
@@ -50,6 +51,9 @@ export function createDatabase(connectionString: string) {
       ...tenantInstallsSchema,
       ...seedRunsSchema,
       ...tenantProvisioningSchema,
+      // G3: the signup claim table and its rate-limit counters. The runtime and the migration config must list the
+      // same modules (`schema-lists.test.ts`) or `db:generate` and the app disagree about what exists.
+      ...tenantSignupSchema,
       ...schedulesSchema,
       ...reportsSchema,
       ...workflowsSchema,

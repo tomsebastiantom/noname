@@ -1,4 +1,4 @@
-import { DEFAULT_LOGIN_FORM_MESSAGES } from "@noname/catalog/login-form-labels";
+import { DEFAULT_LOGIN_FORM_MESSAGES, DEFAULT_SIGNUP_FORM_VIEWS } from "@noname/catalog";
 import { specProps } from "@noname/documents";
 import {
   accountCommunicationPrefsLabels,
@@ -61,6 +61,39 @@ export const loginSpec = {
           providers: { google: "Continue with Google" },
           messages: DEFAULT_LOGIN_FORM_MESSAGES,
         },
+      ),
+    },
+  },
+};
+
+/**
+ * Self-serve signup (G3) — the public acquisition page.
+ *
+ * Same shape as `loginSpec` on purpose: the auth chrome (`AuthLayout`) around one form block, with every
+ * customer-visible string carried as a prop. The component owns the state machine (request → check email →
+ * provisioning → ready); the layout owns what it says. It is reached at `POST`-less `/signup` on the platform
+ * host, which is the only surface a person without a tenant can load.
+ */
+export const signupSpec = {
+  root: "page",
+  elements: {
+    page: {
+      type: "AuthLayout",
+      props: specProps({ layout: "centered" }, {}),
+      children: ["signup"],
+    },
+    signup: {
+      type: "SignupForm",
+      props: specProps(
+        {
+          // Relative: the platform host serves `/login`, and a new customer lands back there to sign in.
+          loginHref: "/login",
+          // How often the provisioning screen asks the API for progress. Bounded by the schema.
+          pollIntervalMs: 2500,
+          slugSuffix: "",
+        },
+        // Flat props: the four screens' copy is one prop (`views`), like the login form's.
+        { views: DEFAULT_SIGNUP_FORM_VIEWS },
       ),
     },
   },

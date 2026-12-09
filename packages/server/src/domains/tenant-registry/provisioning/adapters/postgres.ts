@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../../../../drizzle";
 import {
   NotFoundError,
@@ -77,6 +77,26 @@ export function createTenantProvisioningStore(db: Database): ProvisioningStore {
           ...(patch.attempts !== undefined ? { attempts: patch.attempts } : {}),
           ...(patch.lastError !== undefined ? { lastError: patch.lastError } : {}),
           ...(patch.finishedAt !== undefined ? { finishedAt: patch.finishedAt } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(tenantProvisioning.orgId, orgId))
+        .returning();
+      if (!row) throw new NotFoundError("Tenant provisioning", orgId);
+      return mapRow(row);
+    },
+
+    /**
+     * Merge one step into the map in the database, not in a caller's snapshot.
+     *
+     * `steps = steps || jsonb_build_object(<key>, <step>)`: one statement, so two writers that were each holding an
+     * older copy (the queue's run and the owner invite) both keep their key instead of the later write erasing the
+     * earlier one.
+     */
+    async mergeStep(orgId, key, step) {
+      const [row] = await db
+        .update(tenantProvisioning)
+        .set({
+          steps: sql`${tenantProvisioning.steps} || jsonb_build_object(${key}::text, ${JSON.stringify(step)}::jsonb)`,
           updatedAt: new Date(),
         })
         .where(eq(tenantProvisioning.orgId, orgId))
