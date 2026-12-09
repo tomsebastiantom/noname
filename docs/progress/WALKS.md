@@ -92,22 +92,24 @@ serialized resource; API/infra walks run in parallel with it. Nothing here requi
 | D5 S4 (D1.1–D2.4) | browser + DB | part of walk-a: preview context across Locale/Audience/Revision/Changeset, internal-link survival, share→approve→stale→revoke |
 
 
-### Sidebar-browser lease (one browser, reused tabs, no tab sprawl)
+### Sidebar-browser lease (one browser, clean start, no tab sprawl)
 
-There is exactly **one** DSH sidebar browser for the whole session. Rules for every walk lane:
+There is exactly **one** DSH sidebar browser for the whole session. The rules are about *accumulation*, not
+about being stingy: **two or three tabs while a walk runs is fine; ten left behind is not.**
 
-1. **Reuse the existing tab(s).** Navigate the tab you were given; do not call `browser_open` to make a new tab.
-2. **At most two tabs**, and only W1 legitimately needs two (the two-editor collab check). Close any third.
-3. **A lane that no longer needs the browser hands the lease back** in its `Resume` section (state holder + current URL)
-   and leaves the tab at a neutral page (`/login`). The coordinator records the lease in `.dsh/run-state.json`
-   (`browser.lease`), and the next browser lane starts from that same tab — it does **not** open its own.
-4. **If the browser is held by another lane, wait** (keep doing API/infra work) and ask the coordinator; never open
+1. **Start clean.** When a lane takes the lease it closes the tabs the previous lane left (`browser_tabs` → close)
+   and opens the tab(s) it needs. No stale tab is carried from lane to lane.
+2. **Keep it small.** One tab is the default; W1 legitimately uses **two** (the two-editor collab check); three is the
+   practical ceiling for a single walk. If tabs creep past that, close the extra one before continuing.
+3. **Reuse within the walk.** Every step of a walk navigates the tab(s) it already has; a new tab is for a new
+   purpose (the second editor, a reviewer page), never per assertion.
+4. **Finish clean.** When a lane hands the lease back it closes the tabs it opened and leaves **one** tab at a neutral
+   page (`/login`). The coordinator records the lease in `.dsh/run-state.json` (`browser.lease`).
+5. **If the browser is held by another lane**, wait (keep doing API/infra work) and ask the coordinator; never open
    a second context to work around it.
-5. **Before starting, close stale tabs** (`browser_tabs` → close all but the working set) so a day of walks cannot
-   accumulate ten tabs and hang the app.
 
-Assignment: **walk-a** holds it now (tabs: the editor `?edit=true` + one login tab); **walk-b** takes it next for W2/W3
-then W13; **walk-c** is browser-free by design.
+Assignment: **walk-a** holds it now (fresh single `/login` tab, may open the editor + a second editor tab for W1);
+**walk-b** takes it next for W2/W3 then W13; **walk-c** is browser-free by design.
 ### Browser queue (serialized)
 
 1. **walk-a** — W1, W4, W5, W8/W12, D5 S4 (currently running).
