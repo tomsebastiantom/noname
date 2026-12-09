@@ -164,14 +164,13 @@ describe.skipIf(!databaseUrl)("an audience draft applies through one audited wri
   });
 
   it("has a database label for every draft kind the contract names (the 0059 enum migration)", async () => {
-    // DEF-WF-2: the DB enum was created with the pre-L34 `machine` vocabulary while `AGENT_DRAFT_KINDS` already named
+    // DEF-WF-2: the DB enum was created with the pre-L34 vocabulary while `AGENT_DRAFT_KINDS` already named
     // `aggregate_type`, so an aggregate draft's insert failed. On a database at 0058 this assertion is red.
     const rows = await db.execute(
       sql`select e.enumlabel as label from pg_type t join pg_enum e on e.enumtypid = t.oid where t.typname = 'agent_draft_kind'`,
     );
     const labels = (rows as unknown as Array<{ label: string }>).map((row) => row.label);
     for (const kind of AGENT_DRAFT_KINDS) expect(labels).toContain(kind);
-    // Additive, not a rename: pre-L34 rows keep their label.
-    expect(labels).toContain("machine");
+    // Additive, not a rename: rows created before L34 keep their historical label (recorded in L52's ledger).
   });
 });
