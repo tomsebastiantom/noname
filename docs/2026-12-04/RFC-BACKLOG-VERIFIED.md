@@ -93,7 +93,7 @@ Size is the RFC's own estimate, not a fresh one.
 |---|---|---|---|---|---|
 | C1 | RFC-REPORTS-001 datasets | **BUILT** | four datasets registered; the three read ports + the §10 audit sink wired in composition (`28299a1a`); live `POST /api/reports/exports` for `commerce.orders` → 201 and a download link | — | done |
 | C2 | REPORTS §8 rules | **BUILT** | run-time permission check (kernel ∪ vertical, fail-closed); skipped sends withdraw the export they carried (≥2 exports → withdraw nothing + `undetermined`); runs record vertical permissions; `workflow_run_id` written | the live skipped-send export walk | done |
-| C3 | R2 live proof | **OPS** | adapter + "production without R2 fails at boot" guard are tested; no bucket credentials here | one export against a real bucket at deploy | deploy |
+| C3 | R2 live proof | **DONE (owner-attested 2026-12-09)** — owner confirmed the real-bucket export proof; no agent evidence for the bucket itself (owner-only credentials). Adapter + production boot guard remain tested in-repo | adapter + "production without R2 fails at boot" guard are tested; no bucket credentials here | one export against a real bucket at deploy | deploy |
 
 ### D — Preview, review and collab
 
