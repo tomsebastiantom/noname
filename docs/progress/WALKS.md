@@ -49,6 +49,26 @@ API/QR/CSP, AI injection/503 degrade.
    projected the panel; writes stay server-enforced). Also removed the spec's duplicate `MountAction` and guarded the
    panel's mount effect. Verified after the fix: 33 rows, identity, player, storage probe, retention panel (above).
 
+
+## Batch assignment (2026-12-09) — the single place a walk's state lives
+
+Backlog rows that are code-complete now read **BUILT (walk owed — Wn)** and point here; there is no separate
+"partial" status for a finished feature that has not been walked. A row flips to **VERIFIED** only when its walk
+below is marked PASS with the evidence.
+
+| Batch | Lanes | Walks | Closes backlog row |
+|---|---|---|---|
+| **A** (browser) | walk-a | W1, W4, W5, W8/W12 | D6/L15, D3, D4, G1/W12, and **D5's S4** (preview context + share sequence, with W10) |
+| **B** (browser, after A) | walk-b | W2 remainder, W3 remainder | B3, B4 |
+| **C** (API/infra) | walk-c | W9, W10, W13, W14, W7 | B2, D2, I1, I2/I3, F1 |
+
+**D5's S4** is not a missing feature and not a code task: `scripts/preview-staging-checks.mjs` prints a human
+checklist (editor locale/audience/revision context, internal-link survival, share→approve→stale→revoke) and runs only
+the unauthenticated probes, so it deliberately exits 1 rather than self-certify. Its human steps are exactly W4/W5
+(context) and W10 (share), and it closes with them. **S5** stays intentionally unstarted until its recorded trigger
+fires (a report/dashboard counting preview rows, or preview volume in staging analytics) — trigger-gated, not owed.
+
+Owner-skipped and staying skipped: **W6**, **W11**, and H1/H2/H4 (dev-only S3 credentials/policy/rotation).
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
