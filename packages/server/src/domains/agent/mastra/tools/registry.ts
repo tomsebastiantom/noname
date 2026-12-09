@@ -21,7 +21,6 @@ import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
 import type { AgentRunContext, TokenAccumulator } from "../context";
-import { createAudienceModule } from "./agents/audience";
 import {
   createGenerateAudienceDraftTool,
   createGenerateRedirectMapDraftTool,
@@ -324,9 +323,6 @@ export const AGENT_TOOL_MODULES: readonly AgentToolModule[] = [
   agentModule(["*"], DEFAULT_TOOL_IDS),
   sharedReadModule,
   sharedProposeModule,
-  // F4 §12.4 / L39: the audience agent's own line. A factory because the module file imports `agentModule` from this
-  // file; see `agents/audience.ts`.
-  createAudienceModule(),
 ];
 
 /**

@@ -1,4 +1,3 @@
-import type { AgentToolModule } from "../registry";
 import { agentModule } from "../registry";
 import { expectedToolIdsFor } from "./fixtures";
 
@@ -30,16 +29,8 @@ import { expectedToolIdsFor } from "./fixtures";
  * Apply is **not** a tool: `audienceApplier` runs from `POST /api/agents/drafts/:id/apply` behind `tenant:manage`, and
  * activation is the audiences domain's own human transition. Nothing in this module can perform either.
  *
- * **Why a factory and not `export const audienceModule = agentModule(…)`** (L36's handoff sketched the const form): the
- * module file must import `agentModule` from `./registry`, and `./registry` imports this file. ESM evaluates this file's
- * body **before** the registry body, so a top-level `agentModule(…)` call reads `AGENT_TOOL_IMPLEMENTATIONS` while it is
- * still in its temporal dead zone and the whole domain fails at import with
- * `ReferenceError: Cannot access 'AGENT_TOOL_IMPLEMENTATIONS' before initialization` (reproduced, exit 1, L39). Building
- * the module inside a function moves the call to the registry's array literal, after the map exists, and keeps the
- * declaration — the exact `agentModule(["audience"], expectedToolIdsFor("audience"))` — in this file. The structural fix
- * (the implementation map in a leaf module imported before the per-agent modules) is recorded in `docs/progress/L39.md`
- * as a seam defect for the coordinator: every L38–L43 lane hits this, and none of them may edit the seam.
+ * **Registration:** `mastra/tools/modules.ts` imports this file and calls `registerAgentModule(audienceModule)`; the
+ * aggregator imports `./registry` first, so `agentModule(…)` here evaluates against an initialised implementation table
+ * (the cycle and its TDZ `ReferenceError` are the reason that file exists — see its header).
  */
-export function createAudienceModule(): AgentToolModule {
-  return agentModule(["audience"], expectedToolIdsFor("audience"));
-}
+export const audienceModule = agentModule(["audience"], expectedToolIdsFor("audience"));

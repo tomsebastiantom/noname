@@ -11,8 +11,17 @@ import type { MastraExecutorDeps } from "../../executor";
 import { resolveActiveTools } from "../../guards";
 import { runMockOrchestrate, scriptForCatalogueType } from "../../mock-orchestrate";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
-import { buildRunTools, moduleServes, toolIdsForAgentType } from "../../tools/registry";
-import { createAudienceModule } from "./audience";
+import {
+  AGENT_TOOL_MODULES,
+  buildRunTools,
+  moduleServes,
+  toolIdsForAgentType,
+} from "../../tools/registry";
+
+// The registration side effect: `modules.ts` imports `./registry` first, then the per-agent modules (the seam
+// correction that removed the registry→module ESM cycle). Importing it here is what a run does.
+import { REGISTERED_AGENT_MODULES } from "../modules";
+import { audienceModule } from "./audience";
 import {
   expectedDraftKindsFor,
   expectedToolIdsFor,
@@ -169,32 +178,34 @@ function callTool(tools: ReturnType<typeof buildRunTools>, id: string, args: unk
 
 describe("the audience module is its catalogue line", () => {
   it("declares exactly the tools the audience entry names", () => {
-    const module = createAudienceModule();
-    expect(module.ids).toEqual(expectedToolIdsFor("audience"));
+    expect(audienceModule.ids).toEqual(expectedToolIdsFor("audience"));
     // Pinned literally as well: the fixture reads the contract, and this line is what the plan says the entry is.
-    expect(module.ids).toEqual(["generateAudienceDraft", "readActivityTypes", "readReportDataset"]);
-    expect(module.forAgentTypes).toEqual(["audience"]);
-    expect(Object.keys(module.tools(fixtureToolDeps(), fixtureToolScope())).sort()).toEqual(
-      module.ids,
+    expect(audienceModule.ids).toEqual([
+      "generateAudienceDraft",
+      "readActivityTypes",
+      "readReportDataset",
+    ]);
+    expect(audienceModule.forAgentTypes).toEqual(["audience"]);
+    expect(Object.keys(audienceModule.tools(fixtureToolDeps(), fixtureToolScope())).sort()).toEqual(
+      audienceModule.ids,
     );
   });
 
   it("serves audience runs only", () => {
-    expect(moduleServes(createAudienceModule(), "audience")).toBe(true);
+    expect(moduleServes(audienceModule, "audience")).toBe(true);
     for (const other of ["analyst", "ops", "site_builder", "localization", "migration"]) {
-      expect(moduleServes(createAudienceModule(), other), other).toBe(false);
+      expect(moduleServes(audienceModule, other), other).toBe(false);
     }
     // An untyped (editor) run gets no per-agent module.
-    expect(moduleServes(createAudienceModule(), null)).toBe(false);
+    expect(moduleServes(audienceModule, null)).toBe(false);
     for (const id of expectedToolIdsFor("audience")) {
       expect(toolIdsForAgentType("audience")).toContain(id);
     }
   });
 
   it("puts no live-write tool in the module or in the audience ceiling (D10)", () => {
-    const module = createAudienceModule();
     for (const tool of LIVE_WRITE_TOOLS) {
-      expect(module.ids, `${tool} in the audience module`).not.toContain(tool);
+      expect(audienceModule.ids, `${tool} in the audience module`).not.toContain(tool);
     }
     // The ceiling is the second line of the same defence: even with every catalogue tool approved, an audience run
     // cannot be handed `patchLayoutDraft`, `updateDraftField` or `publish`.
@@ -224,6 +235,44 @@ describe("the audience module is its catalogue line", () => {
     for (const tool of expectedToolIdsFor("audience")) expect(prompt).toContain(tool);
     // Propose, never apply: the instruction states it, and the tools it names are the three above.
     expect(prompt).toContain("never yours to do");
+  });
+});
+
+describe("registration through tools/modules.ts (the seam correction)", () => {
+  it("registers the audience module on import, with its catalogue line's ids", () => {
+    expect(REGISTERED_AGENT_MODULES).toBe(true);
+    // Exactly one per-agent module serves `audience`, and it is this lane's module — so a duplicate registration or a
+    // forgotten call fails here rather than as a run with the wrong tools.
+    const perAgent = AGENT_TOOL_MODULES.filter((candidate) =>
+      candidate.forAgentTypes.includes("audience"),
+    );
+    expect(perAgent).toHaveLength(1);
+    expect(perAgent[0]).toBe(audienceModule);
+    expect(perAgent[0]?.ids).toEqual(expectedToolIdsFor("audience"));
+  });
+
+  it("makes the audience line the only per-agent contribution to an audience run", () => {
+    // `toolIdsForAgentType` is the **pre-ceiling** union — the shared `*` modules serve every typed run by design — so it
+    // is a superset of the catalogue line and cannot equal it. What registration adds is the per-agent subset, and that
+    // equality is exact: the ids the lane's file declares and the ids the run gets from registration are one list.
+    const preCeiling = toolIdsForAgentType("audience");
+    for (const id of expectedToolIdsFor("audience")) expect(preCeiling).toContain(id);
+
+    const perAgentIds = AGENT_TOOL_MODULES.filter(
+      (candidate) =>
+        !candidate.forAgentTypes.includes("*") && candidate.forAgentTypes.includes("audience"),
+    )
+      .flatMap((candidate) => candidate.ids)
+      .sort();
+    expect(perAgentIds).toEqual(expectedToolIdsFor("audience"));
+
+    // The ceiling is what a run may actually use, and it is the catalogue line even though the pre-ceiling union carries
+    // the editor's live writes (D10).
+    for (const tool of LIVE_WRITE_TOOLS) expect(preCeiling).toContain(tool);
+    const active = resolveActiveTools([...expectedToolIdsFor("audience")], {
+      approved: [...expectedToolIdsFor("audience")],
+    });
+    expect(active.sort()).toEqual(expectedToolIdsFor("audience"));
   });
 });
 
