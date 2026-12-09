@@ -1,7 +1,10 @@
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
-import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
+import { ConflictError, NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
+import {
+  retryOnUniqueViolation,
+  translatePostgresError,
+} from "../../../kernel/errors/postgres-errors";
 import type {
   AudienceDefinitionSummary,
   AudienceDefinitionVersion,
@@ -113,6 +116,73 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
         input.audienceKey,
         "version.created",
         input.version,
+      );
+      return mapVersion(row);
+    },
+    async createVersionEnsuringDefinition(input) {
+      // One transaction for the definition and its version: a writer that must not leave an orphan cannot be given two
+      // commits to make. `retryOnUniqueViolation` is the documented `max(version) + 1` race retry — two concurrent
+      // authors compute the same next number and the loser recomputes it; a genuine duplicate still surfaces.
+      const row = await retryOnUniqueViolation(() =>
+        db.transaction(async (tx) => {
+          const [definition] = await tx
+            .select()
+            .from(audienceDefinitions)
+            .where(
+              and(
+                eq(audienceDefinitions.orgId, input.orgId),
+                eq(audienceDefinitions.key, input.audienceKey),
+              ),
+            )
+            .limit(1);
+          // The human version route refuses an archived definition; the atomic path keeps that rule.
+          if (definition?.status === "archived")
+            throw new NotFoundError("Audience definition", "archived or missing");
+          if (!definition) {
+            // `ON CONFLICT DO NOTHING`: a concurrent first version may have created it between the read and this
+            // insert. Only the writer that actually inserted audits the creation.
+            const [createdDefinition] = await tx
+              .insert(audienceDefinitions)
+              .values({ orgId: input.orgId, key: input.audienceKey })
+              .onConflictDoNothing()
+              .returning();
+            if (createdDefinition) {
+              await tx.insert(audienceAuditLog).values({
+                orgId: input.orgId,
+                actorUserId: input.createdBy,
+                audienceKey: input.audienceKey,
+                action: "definition.created",
+                version: null,
+                metadata: {},
+              });
+            }
+          }
+          const [latest] = await tx
+            .select({ version: max(audienceDefinitionVersions.version) })
+            .from(audienceDefinitionVersions)
+            .where(
+              and(
+                eq(audienceDefinitionVersions.orgId, input.orgId),
+                eq(audienceDefinitionVersions.audienceKey, input.audienceKey),
+              ),
+            );
+          const [created] = await tx
+            .insert(audienceDefinitionVersions)
+            .values({ ...input, version: Number(latest?.version ?? 0) + 1 })
+            .returning();
+          if (!created) throw new StorageError("Failed to create audience version");
+          // The audit row is part of the same unit: a committed version always has its `version.created` event, so the
+          // trail cannot claim a version the table does not hold (or miss one it does).
+          await tx.insert(audienceAuditLog).values({
+            orgId: input.orgId,
+            actorUserId: input.createdBy,
+            audienceKey: input.audienceKey,
+            action: "version.created",
+            version: created.version,
+            metadata: {},
+          });
+          return created;
+        }),
       );
       return mapVersion(row);
     },

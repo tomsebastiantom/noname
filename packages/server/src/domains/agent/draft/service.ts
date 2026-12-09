@@ -319,7 +319,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         ...draft,
         diff: buildAgentDraftDiff({
           base,
-          proposed: applier ? applier.proposedValue(draft) : draft.payload,
+          proposed: applier ? applier.proposedValue(draft, base) : draft.payload,
           baseHash: draft.baseHash,
         }),
       };
@@ -424,7 +424,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
       const base = await applier.snapshot(orgId, draft);
       const diff = buildAgentDraftDiff({
         base,
-        proposed: applier.proposedValue(draft),
+        proposed: applier.proposedValue(draft, base),
         baseHash: draft.baseHash,
       });
       if (diff.drifted && !force) {

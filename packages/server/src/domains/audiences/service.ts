@@ -55,6 +55,21 @@ export function createAudienceService(
         createdAt: new Date(),
       });
     },
+    async createVersionEnsuringDefinition(orgId, key, input) {
+      // The same gates the human two-step route applies to its two calls, in the same order: a valid key, a tenant and
+      // an actor, then the domain's own version validation. The insert is one transaction in the adapter.
+      if (!isAudienceKey(key)) throw new ValidationError("audienceKey", "invalid audience key");
+      if (!orgId || !input.createdBy)
+        throw new ValidationError("orgId/createdBy", "tenant and actor are required");
+      validateDefinitionVersion(input, activityTypes);
+      return storage.createVersionEnsuringDefinition({
+        ...input,
+        orgId,
+        audienceKey: key,
+        status: "draft",
+        createdAt: new Date(),
+      });
+    },
     async validateVersion(orgId, key, version, sample) {
       const definition = await storage.getDefinition(orgId, key);
       const row = definition?.versions?.find((v) => v.version === version);

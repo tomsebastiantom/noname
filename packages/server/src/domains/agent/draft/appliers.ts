@@ -4,7 +4,10 @@ import type {
   LayoutDocumentService,
 } from "../../../kernel/documents/ports";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
-import type { AudienceRuleService } from "../../audiences/activity-rules";
+import type {
+  AudienceDefinitionVersionInput,
+  AudienceRuleService,
+} from "../../audiences/activity-rules";
 import type { AggregateRuntime, AggregateTypeDefinition } from "../../runtime/ports";
 import type { AgentDraftDTO, AgentDraftKind } from "./ports";
 
@@ -32,9 +35,14 @@ export interface AgentDraftApplier {
    * The value the draft proposes, without the envelope fields (`operation`, ids, content type).
    *
    * Review diffs this against the snapshot; diffing the raw payload would report `$.operation` as a change and bury
-   * the actual edit under transport metadata.
+   * the actual edit under transport metadata. `base` is that same snapshot: a kind whose write is a **merge** (a
+   * locale-scoped update) projects the write onto it, so review diffs the document apply would produce rather than a
+   * flat fragment against a map (DEF-WF-3).
    */
-  proposedValue(draft: AgentDraftDTO): Record<string, unknown>;
+  proposedValue(
+    draft: AgentDraftDTO,
+    base: Record<string, unknown> | null,
+  ): Record<string, unknown>;
   /** The document whose Keto grant must allow `edit`, when apply edits an existing document. */
   targetDocumentId(draft: AgentDraftDTO): string | null;
   /** Write through the human path; returns what apply produced. */
@@ -46,7 +54,7 @@ export interface AgentDraftApplyServices {
   layout?: Pick<LayoutDocumentService, "create" | "update" | "get">;
   content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
   runtime?: Pick<AggregateRuntime, "define" | "load">;
-  audiences?: Pick<AudienceRuleService, "createDefinition" | "getDefinition" | "createVersion">;
+  audiences?: Pick<AudienceRuleService, "getDefinition" | "createVersionEnsuringDefinition">;
 }
 
 function stringField(payload: Record<string, unknown>, key: string): string {
@@ -68,6 +76,55 @@ function objectField(payload: Record<string, unknown>, key: string): Record<stri
     throw new ValidationError(key, `a ${key} object is required in the draft payload`);
   }
   return value as Record<string, unknown>;
+}
+
+function integerField(payload: Record<string, unknown>, key: string): number {
+  const value = payload[key];
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    throw new ValidationError(key, `a positive integer ${key} is required in the draft payload`);
+  }
+  return value;
+}
+
+/** The audience rule's two membership actions; anything else is not a rule the version table can hold. */
+function actionField(payload: Record<string, unknown>): "assign" | "remove" {
+  const value = payload.action;
+  if (value !== "assign" && value !== "remove") {
+    throw new ValidationError("action", "an audience rule action must be 'assign' or 'remove'");
+  }
+  return value;
+}
+
+/** The locale a content draft writes, if any. Absent is an ordinary write at the tenant's default locale. */
+function draftLocale(draft: AgentDraftDTO): string | null {
+  return optionalString(draft.payload, "locale");
+}
+
+/**
+ * The document data a locale-scoped content update produces: each proposed field replaces its slot in that locale's
+ * map, every other locale is untouched — the merge `buildContentData` performs on the write path.
+ *
+ * This exists only for the review projection. Without it the diff compared the flat candidate against the document's
+ * locale maps and reported `$.title` as "changed" (map → string), hiding the fact that the draft *adds one locale*
+ * (walk-f W-F4-4 / DEF-WF-3). It deliberately does not need the content-type schema: the write path rejects a
+ * non-localizable field for a locale write, so a payload that reached this projection is the localizable half.
+ */
+function mergeLocaleWrite(
+  base: Record<string, unknown>,
+  locale: string,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [field, value] of Object.entries(data)) {
+    const current = merged[field];
+    const byLocale =
+      current && typeof current === "object" && !Array.isArray(current)
+        ? { ...(current as Record<string, unknown>) }
+        : {};
+    byLocale[locale] = value;
+    merged[field] = byLocale;
+  }
+  return merged;
 }
 
 function operation(draft: AgentDraftDTO): string {
@@ -140,7 +197,13 @@ function contentApplier(
     kind,
     permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
     targetDocumentId: target,
-    proposedValue: (draft) => objectField(draft.payload, "data"),
+    proposedValue: (draft, base) => {
+      const data = objectField(draft.payload, "data");
+      const locale = draftLocale(draft);
+      // A translation is an update of one locale's slots, not a replacement of the whole data object.
+      if (!locale || operation(draft) !== "update" || !base) return data;
+      return mergeLocaleWrite(base, locale, data);
+    },
     async snapshot(orgId, draft) {
       if (operation(draft) !== "update") return null;
       const documentId = target(draft);
@@ -156,7 +219,7 @@ function contentApplier(
       // F4 §5.6: `locale` is part of the draft payload vocabulary. The content service already accepts it
       // (`ContentContentOpts.locale`) and merges the value into that locale's map, so a translation is a normal content
       // write at the target locale rather than a second write path. Absent means "the tenant's default locale".
-      const locale = optionalString(draft.payload, "locale");
+      const locale = draftLocale(draft);
       const opts = { audit, ...(locale ? { locale } : {}) };
       if (operation(draft) === "update") {
         const documentId = target(draft);
@@ -212,7 +275,13 @@ function aggregateTypeApplier(
  * Audience apply: a tenant rule version, created as a draft version so activation stays a human decision.
  *
  * The payload carries the rule fields (`activityType`, `activityVersion`, `condition`, …); validation is the
- * audience service's own `createVersion`, exactly as the human route's.
+ * audience service's own version validator, exactly as the human route's. Two things are deliberately not the human
+ * route's shape:
+ *
+ * - the actor is carried (`createdBy: audit.actorId`) — `audience_type_versions.created_by` is NOT NULL, and the
+ *   version is the reviewer's write even though the rule came from an agent;
+ * - the definition and the version are one call, because apply is one unit: the two-call shape left an orphan
+ *   definition with no version when the version insert failed (DEF-WF-1).
  */
 function audienceApplier(
   service: NonNullable<AgentDraftApplyServices["audiences"]>,
@@ -242,18 +311,20 @@ function audienceApplier(
     },
     async apply({ orgId, draft, audit }) {
       const key = keyOf(draft);
-      // Envelope fields are not part of the version input; passing `operation` through would be an unknown field.
-      const { audienceKey: _key, operation: _operation, ...versionInput } = draft.payload;
-      const definition = await service.getDefinition(orgId, key);
-      if (!definition) {
-        // The human route creates the definition first too; a version needs a home.
-        await service.createDefinition(orgId, key, audit.actorId);
-      }
-      const version = await service.createVersion(
-        orgId,
-        key,
-        versionInput as Parameters<typeof service.createVersion>[2],
-      );
+      // Envelope fields are not part of the version input, and every rule field is named explicitly: the old shape
+      // spread the payload and cast it, which is how a missing NOT NULL actor reached the insert instead of the type.
+      const versionInput: AudienceDefinitionVersionInput = {
+        activityType: stringField(draft.payload, "activityType"),
+        activityVersion: integerField(draft.payload, "activityVersion"),
+        condition: objectField(
+          draft.payload,
+          "condition",
+        ) as AudienceDefinitionVersionInput["condition"],
+        action: actionField(draft.payload),
+        expiry: objectField(draft.payload, "expiry") as AudienceDefinitionVersionInput["expiry"],
+        createdBy: audit.actorId,
+      };
+      const version = await service.createVersionEnsuringDefinition(orgId, key, versionInput);
       return { appliedRef: `${key}@v${version.version}` };
     },
   };
