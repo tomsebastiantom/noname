@@ -75,6 +75,7 @@ describe("the agent review and policy panels are spec-driven catalogue entries",
       "rejectAgentDraft",
       "recordAgentToolApproval",
       "saveAgentPolicy",
+      "clearAgentPolicy",
       "setAgentKillSwitch",
     ];
     for (const action of [...mounts, ...executed]) {

@@ -83,6 +83,25 @@ async function afterDraftDecision(setState: CatalogSetState, draftId: string): P
   return detail;
 }
 
+/**
+ * Re-read both halves of the policy surface after a write: the stored overrides (`tenant_settings.agentPolicies`) and the
+ * effective map the guard enforces (`GET /api/agents/budget`).
+ *
+ * The table is rendered from these two reads, so the row an operator sees is what the server would answer the next
+ * reader — not an echo of the request. `stored` is the read that must succeed (the write just needed the same guard);
+ * the effective map is a second read of the same tenant, and a failure there keeps the previous numbers rather than
+ * failing a write that already committed — the next mount re-reads it.
+ */
+async function refreshPolicy(setState: CatalogSetState): Promise<void> {
+  const stored = await fetchAgentPolicies();
+  setState(ADMIN_STATE.agentPolicy.storedPolicies, stored);
+  try {
+    setState(ADMIN_STATE.agentPolicy.budget, await loadAgentBudget());
+  } catch {
+    // Deliberate: a committed write must not be reported as failed because the follow-up read was refused.
+  }
+}
+
 export const agentReviewActions = {
   loadAgentReview: (async (_params, setState) => {
     setState(ADMIN_STATE.agentReview.loading, true);
@@ -207,20 +226,25 @@ export const agentReviewActions = {
   }) satisfies CatalogActionHandler,
 
   saveAgentPolicy: (async (params, setState) => {
-    const { agentType, policy } = params as {
-      agentType: string;
-      /** `null` clears this type's override so it falls back to the org policy (the settings route's two-level merge). */
-      policy: AgentPolicy | null;
-    };
-    const saved = await saveAgentPolicies({ [agentType]: policy });
-    setState(ADMIN_STATE.agentPolicy.storedPolicies, saved);
-    // The effective map is what the guard enforces; re-read it so the panel cannot show the pre-save number. The save has
-    // already committed — a failed refresh is reported by the next load, not as a failed save the operator retries.
-    try {
-      setState(ADMIN_STATE.agentPolicy.budget, await loadAgentBudget());
-    } catch {
-      // Deliberate: keep the previous effective map until the next loadAgentPolicy.
-    }
+    const { agentType, policy } = params as { agentType: string; policy: AgentPolicy };
+    await saveAgentPolicies({ [agentType]: policy });
+    await refreshPolicy(setState);
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * Remove one type's override so it falls back to the org policy.
+   *
+   * This is a command, not a nullable `policy` parameter, because the dispatcher does not carry `null`: json-render's
+   * `resolveAction` resolves a `null` param to `undefined`, and `JSON.stringify` then omits the key. The panel used to
+   * send `policy: null` through `saveAgentPolicy`, the wire body was `{"agentPolicies":{}}`, and the settings merge
+   * correctly interpreted that as "no incoming entries" — the success copy was the only thing that happened
+   * (DEF-L37-1). The documented removal shape is built here, where nothing can drop it.
+   */
+  clearAgentPolicy: (async (params, setState) => {
+    const { agentType } = params as { agentType: string };
+    // A `null` entry deletes that type and nothing else: the settings route's two-level merge (`mergeAgentPolicies`).
+    await saveAgentPolicies({ [agentType]: null });
+    await refreshPolicy(setState);
   }) satisfies CatalogActionHandler,
 
   setAgentKillSwitch: (async (params, setState) => {

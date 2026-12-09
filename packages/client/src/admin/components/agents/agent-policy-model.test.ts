@@ -8,6 +8,7 @@ import {
   policyDraftFromForm,
   policyFormValues,
   policyHasOverride,
+  policyWriteFromForm,
   tenantSwitch,
 } from "./agent-policy-model";
 
@@ -133,6 +134,30 @@ describe("policyDraftFromForm", () => {
         runsPerMinute: "",
       }),
     ).toEqual({ policy: null, invalid: ["runCeiling", "actionsPerRun"] });
+  });
+});
+
+describe("policyWriteFromForm", () => {
+  const BLANK = { runCeiling: "", monthlyBudget: "", actionsPerRun: "", runsPerMinute: "" };
+
+  it("turns an override into a save command carrying the policy", () => {
+    expect(policyWriteFromForm({ ...BLANK, runsPerMinute: "8" })).toEqual({
+      kind: "save",
+      policy: { runsPerMinute: 8 },
+    });
+  });
+
+  it("turns every door to a removal into the command that has no nullable param", () => {
+    // Both the Clear override button and a Save with every field blank mean "remove this type's override". A `null`
+    // policy param never reaches the handler (the dispatcher drops it), which is the DEF-L37-1 no-op.
+    expect(policyWriteFromForm(BLANK)).toEqual({ kind: "clear" });
+  });
+
+  it("refuses an invalid entry instead of turning it into a removal", () => {
+    expect(policyWriteFromForm({ ...BLANK, runsPerMinute: "0" })).toEqual({
+      kind: "invalid",
+      fields: ["runsPerMinute"],
+    });
   });
 });
 

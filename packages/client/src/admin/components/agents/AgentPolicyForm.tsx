@@ -26,9 +26,9 @@ import {
   POLICY_FIELDS,
   type PolicyField,
   type PolicyFormValues,
-  policyDraftFromForm,
   policyFormValues,
   policyHasOverride,
+  policyWriteFromForm,
   tenantSwitch,
 } from "./agent-policy-model";
 
@@ -322,19 +322,27 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                   size="sm"
                   disabled={catalog.pending}
                   onClick={() => {
-                    const draft = policyDraftFromForm(formValues);
-                    if (draft.invalid.length > 0) {
-                      setInvalidFields(draft.invalid);
+                    const write = policyWriteFromForm(formValues);
+                    if (write.kind === "invalid") {
+                      setInvalidFields(write.fields);
                       return;
                     }
-                    void submit({
-                      action: "saveAgentPolicy",
-                      params: { agentType: editingEntry.type, policy: draft.policy },
-                      successMessage: draft.policy
-                        ? labels.policySavedMessage
-                        : labels.overrideClearedMessage,
-                      onSuccess: () => setEditingType(null),
-                    });
+                    // Both paths are commands; neither sends a nullable policy (DEF-L37-1).
+                    void submit(
+                      write.kind === "clear"
+                        ? {
+                            action: "clearAgentPolicy",
+                            params: { agentType: editingEntry.type },
+                            successMessage: labels.overrideClearedMessage,
+                            onSuccess: () => setEditingType(null),
+                          }
+                        : {
+                            action: "saveAgentPolicy",
+                            params: { agentType: editingEntry.type, policy: write.policy },
+                            successMessage: labels.policySavedMessage,
+                            onSuccess: () => setEditingType(null),
+                          },
+                    );
                   }}
                 >
                   {catalog.pending ? labels.savingPolicyLabel : labels.savePolicyLabel}
@@ -348,8 +356,8 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                   }
                   onClick={() => {
                     void submit({
-                      action: "saveAgentPolicy",
-                      params: { agentType: editingEntry.type, policy: null },
+                      action: "clearAgentPolicy",
+                      params: { agentType: editingEntry.type },
                       successMessage: labels.overrideClearedMessage,
                       onSuccess: () => setEditingType(null),
                     });
