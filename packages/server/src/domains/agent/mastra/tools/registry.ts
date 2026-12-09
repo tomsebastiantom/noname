@@ -27,6 +27,7 @@ import {
   createGenerateTemplateDraftTool,
   createGenerateTranslatedContentDraftTool,
 } from "./agents/draft-tools";
+import { createReadExternalSiteTool } from "./agents/read-external-site";
 import { READ_TOOLS } from "./agents/read-tools";
 import { createGenerateAggregateTypeDraftTool } from "./generate-aggregate-type-draft";
 import { createGenerateContentDraftTool } from "./generate-content-draft";
@@ -146,6 +147,8 @@ export const AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolFactory> = {
   readDeliveries: (deps, scope) => READ_TOOLS.readDeliveries(deps, scope),
   readReplaySessions: (deps, scope) => READ_TOOLS.readReplaySessions(deps, scope),
   readFeatureFlags: (deps, scope) => READ_TOOLS.readFeatureFlags(deps, scope),
+  // The migration agent's one external read (L43): a bounded, enveloped outline through the tenant's connected source.
+  readExternalSite: createReadExternalSiteTool,
   // ---- proposals -------------------------------------------------------------------------------------------------
   generateLayoutDraft: (deps, scope) =>
     createGenerateLayoutDraftTool(

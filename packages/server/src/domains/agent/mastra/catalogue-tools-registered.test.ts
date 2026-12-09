@@ -1,5 +1,8 @@
 import { AGENT_CATALOGUE, AGENT_CATALOGUE_TOOL_IDS, AGENT_TOOL_GUARDS } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
+// The per-agent modules register through the aggregator; the reachability assertion is about the composed registry, so
+// the test imports the composition root the entry points use (L43 — without it `readExternalSite` is unreachable).
+import "./tools/modules";
 import {
   AGENT_TOOL_MODULES,
   moduleServes,
@@ -11,20 +14,13 @@ import {
  * The registration drift test (F4 §5.2/§13 item 2): the catalogue is a declaration, so something must check it against
  * what is actually registered.
  *
- * The plan allows this test to be red on a lane branch and green only at F4 exit, because the six agent lanes add their
- * tools one at a time. Red is not useful on a branch, though: a lane cannot tell "not landed yet" from "typo". So the
- * one tool the plan assigns to a later lane is listed in {@link PENDING_CATALOGUE_TOOLS} with its owner, and this test
- * pins the *difference* exactly — both directions. A tool that lands must be removed from this list, and a tool that
- * disappears makes the list wrong. At F4 exit the list is empty and the assertion becomes "every catalogue tool is
- * registered".
- *
- * `readExternalSite` is L43's (plan §12.4): it is a bounded fetch through the tenant's connected binding
- * (`integrations.service.call`), which needs the migration agent's walk to be meaningful. L36 lands the catalogue line
- * so the gap is visible, and the tool itself in L43.
+ * L36 landed the catalogue in its target state (one name, `readExternalSite`, had no implementation yet) and pinned the
+ * difference in a two-direction ledger so the test could be green on a lane branch without hiding a typo. **L43
+ * implements that tool and empties the ledger** — the F4 exit state. The constant stays as the pin: an entry is a named,
+ * reviewed delivery gap, and the assertion is that the pending set equals the real gap *in both directions*, so a
+ * missing tool is reported as missing and a stale entry fails. It is deliberately empty and must stay empty from here.
  */
-const PENDING_CATALOGUE_TOOLS: Record<string, string> = {
-  readExternalSite: "L43 (migration agent): bounded fetch through the tenant's connected binding",
-};
+const PENDING_CATALOGUE_TOOLS: Record<string, string> = {};
 
 describe("catalogue tools are registered", () => {
   it("implements every catalogue tool, except the explicitly pending ones", () => {
@@ -35,13 +31,14 @@ describe("catalogue tools are registered", () => {
     expect(missing).toEqual([]);
   });
 
-  it("keeps the pending list exactly equal to the gap it describes", () => {
-    // Both directions: a stale entry (the tool landed) fails here, so L43 cannot leave the list behind and no later
-    // lane can add a name to it to silence a failure.
+  it("keeps the pending list exactly equal to the gap it describes (empty since L43)", () => {
+    // Both directions: a stale entry fails here, so a lane cannot leave the list behind and no later lane can add a
+    // name to it to silence a failure.
     const actuallyMissing = AGENT_CATALOGUE_TOOL_IDS.filter(
       (tool) => !REGISTERED_AGENT_TOOL_IDS.includes(tool),
     );
     expect(actuallyMissing.sort()).toEqual(Object.keys(PENDING_CATALOGUE_TOOLS).sort());
+    expect(Object.keys(PENDING_CATALOGUE_TOOLS)).toEqual([]);
   });
 
   it("gives every implemented and every catalogue tool a guard", () => {
@@ -56,7 +53,6 @@ describe("catalogue tools are registered", () => {
   it("guards every propose tool as human_approval and every read tool as auto", () => {
     for (const entry of AGENT_CATALOGUE) {
       for (const tool of entry.tools) {
-        if (tool in PENDING_CATALOGUE_TOOLS) continue;
         const guard = AGENT_TOOL_GUARDS[tool];
         const proposes = entry.draftKinds.length > 0 && tool.startsWith("generate");
         // A propose tool needs one approval row per run; a read tool never does.
@@ -69,7 +65,6 @@ describe("catalogue tools are registered", () => {
     for (const entry of AGENT_CATALOGUE) {
       const available = toolIdsForAgentType(entry.type);
       for (const tool of entry.tools) {
-        if (tool in PENDING_CATALOGUE_TOOLS) continue;
         expect(available, `${entry.type} cannot reach ${tool}`).toContain(tool);
       }
     }

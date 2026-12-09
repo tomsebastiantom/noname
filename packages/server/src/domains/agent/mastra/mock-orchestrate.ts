@@ -177,6 +177,18 @@ export function scriptForCatalogueType(agentType: string | null): MockScriptStep
     case "migration":
       return [
         {
+          // L43: the migration agent's first act is reading the source it was pointed at. The run input carries the
+          // connected source key (§8.4 — the crawl's source is part of the run, so a re-run is explainable); with no
+          // source, the tool refuses as *data* (`missing_source`) and the script continues, which is what makes the
+          // walk record "nothing connected yet" instead of failing.
+          tool: "readExternalSite",
+          args: (input) => ({
+            sourceRef: typeof input.sourceRef === "string" ? input.sourceRef : "",
+            path: "/",
+          }),
+          report: "Read the external site's outline",
+        },
+        {
           tool: "readContentInventory",
           args: () => ({ type: "page", limit: 10 }),
           report: "Read the content inventory",
