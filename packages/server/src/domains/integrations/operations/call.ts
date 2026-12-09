@@ -119,13 +119,22 @@ export async function callOperation(
 
   const values = parsed.data as Record<string, unknown>;
   const endpoint = fillBindingPath(binding, values);
+  const data = binding.body?.(values);
+  const declaredHeaders = binding.headers?.(values);
+  // A binding that pre-encodes its body as a form string must also declare the type: the proxy forwards a string body
+  // verbatim, and without the header the provider parses it as JSON (Stripe answered 400 "check your POST content type").
+  const headers =
+    typeof data === "string" &&
+    !Object.keys(declaredHeaders ?? {}).some((key) => key.toLowerCase() === "content-type")
+      ? { ...declaredHeaders, "Content-Type": "application/x-www-form-urlencoded" }
+      : declaredHeaders;
   return deps.oauth.proxy({
     orgId,
     integrationId: connection.integrationId,
     method: binding.method,
     endpoint,
-    data: binding.body?.(values),
+    data,
     params: binding.query?.(values),
-    headers: binding.headers?.(values),
+    headers,
   });
 }

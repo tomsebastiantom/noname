@@ -79,6 +79,24 @@ describe("integrations.call (SRV-CM-12 §J)", () => {
     });
   });
 
+  it("declares the form content type when a binding pre-encodes its body", async () => {
+    const { port, proxy } = oauth();
+    await callOperation(deps(port), "org-1", "checkout.create", {
+      amountMinor: 9999,
+      currency: "cad",
+      machineInstanceId: "m1",
+      orderRef: "o1",
+      idempotencyKey: "idem-1",
+    });
+
+    const call = proxy.mock.calls[0]?.[0] as { data?: unknown; headers?: Record<string, string> };
+    expect(typeof call.data).toBe("string");
+    expect(call.headers).toMatchObject({
+      "Idempotency-Key": "idem-1",
+      "Content-Type": "application/x-www-form-urlencoded",
+    });
+  });
+
   it("cannot be given a path or a provider by the caller", async () => {
     const { port, proxy } = oauth();
     // The input carries an extra field; the schema strips it, so it never reaches the endpoint.
