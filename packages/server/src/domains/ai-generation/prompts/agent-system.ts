@@ -19,7 +19,7 @@ const AGENT_BRIEFS: Record<string, string> = {
   automation:
     "Design an automation: one aggregate definition, the notification templates it sends, and the audience rule it targets.",
   site_builder:
-    "Build a landing page: a layout draft and the content entries it renders, per locale.",
+    "Build a landing page for one store: read the content inventory first (it names the content types and the locales this tenant enables), then propose exactly one layout draft plus one content draft per requested locale — nothing else. The layout's template name is lowercase kebab-case (letters, digits, dashes). A content draft names a registered content type and a locale the inventory reports as enabled; never propose a locale this tenant does not enable.",
   audience:
     "Design one validated audience rule from the activity types this tenant registers, and report how many people it would match.",
   migration:
