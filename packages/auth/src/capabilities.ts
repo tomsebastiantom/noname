@@ -106,6 +106,23 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
 
   // agents
   AgentsAdminForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+  /**
+   * F4 G7 (L37): the review surface's read audience is the drafts routes' own list (`DRAFT_READ_PERMISSIONS` in
+   * `agent/http/routes/drafts.ts`): any permission that lets a person act on some draft kind may read the queue. Keep
+   * the two lists equal by intent — a narrower component rule would hide from the browser a panel the API would answer.
+   */
+  AgentDraftsAdmin: {
+    any: [
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.RUNTIME_READ,
+      PERMISSIONS.RUNTIME_DEFINE,
+      PERMISSIONS.TENANT_MANAGE,
+      PERMISSIONS.AGENT_MANAGE,
+    ],
+  },
+  /** The policy panel edits tenant settings (`auth:manage`) and toggles switches (`agent:manage`). */
+  AgentPolicyForm: { any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.AGENT_MANAGE] },
 
   // observability
   AnalyticsEventsAdmin: { all: [PERMISSIONS.ANALYTICS_VIEW] },

@@ -68,4 +68,9 @@ export type AgentsAdminLabels = {
   budgetInflightFinishLabel: string;
   budgetSaveLabel: string;
   budgetSavedLabel: string;
+  reviewPanelLinkLabel: string;
+  policyPanelLinkLabel: string;
+  /** Behaviour, not copy: the sibling panels' URLs come from the layout spec like every other navigation target. */
+  reviewPanelHref: string;
+  policyPanelHref: string;
 };

@@ -1,3 +1,4 @@
+import { agentReviewActions } from "./agent-review";
 import { agentActions } from "./agents";
 import { analyticsActions } from "./analytics";
 import { audienceActions } from "./audiences";
@@ -27,6 +28,7 @@ export const coreActionHandlers = {
   ...layoutActions,
   ...teamActions,
   ...agentActions,
+  ...agentReviewActions,
   ...scopeActions,
   ...routingActions,
   ...replayActions,

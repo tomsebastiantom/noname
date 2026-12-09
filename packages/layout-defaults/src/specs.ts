@@ -8,6 +8,8 @@ import {
   adminHomeLinkLabels,
   adminShellNavConfig,
   adminShellNavLabels,
+  agentDraftsAdminLabels,
+  agentPolicyAdminLabels,
   agentsAdminLabels,
   analyticsEventsAdminLabels,
   audiencesAdminLabels,
@@ -499,10 +501,59 @@ export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsAdmin"], {
   agentsAdmin: {
     type: "AgentsAdminForm",
     props: panelProps(
-      {},
+      {
+        // F4 G7: the review and policy siblings are linked from this surface (they share its nav id).
+        reviewPanelHref: "/admin/settings/agents/review",
+        policyPanelHref: "/admin/settings/agents/policy",
+      },
       "Agents",
       "Register agents, mint scoped tokens, and approve completed tasks.",
       agentsAdminLabels,
+    ),
+  },
+});
+
+/**
+ * F4 G7 — the draft review panel (L37). Two mounts, two reads: drafts are readable with any draft-kind permission, and
+ * the parked-run queue only with the task list's `content:draft_write`. Declaring both as `MountAction` nodes keeps the
+ * data load in the spec (no hand-written fetch wiring in a route) and lets one half degrade without the other.
+ */
+export const adminAgentReviewSpec = adminPanelSpec(
+  ["loadAgentReview", "loadAgentApprovalQueue", "agentDraftsAdmin"],
+  {
+    loadAgentReview: {
+      type: "MountAction",
+      props: specProps({ action: "loadAgentReview" }, {}),
+    },
+    loadAgentApprovalQueue: {
+      type: "MountAction",
+      props: specProps({ action: "loadAgentApprovalQueue" }, {}),
+    },
+    agentDraftsAdmin: {
+      type: "AgentDraftsAdmin",
+      props: panelProps(
+        {},
+        agentDraftsAdminLabels.title,
+        agentDraftsAdminLabels.description,
+        agentDraftsAdminLabels,
+      ),
+    },
+  },
+);
+
+/** F4 D6 — the per-agent policy and kill-switch panel (L37), spec-driven like every other admin surface. */
+export const adminAgentPolicySpec = adminPanelSpec(["loadAgentPolicy", "agentPolicyForm"], {
+  loadAgentPolicy: {
+    type: "MountAction",
+    props: specProps({ action: "loadAgentPolicy" }, {}),
+  },
+  agentPolicyForm: {
+    type: "AgentPolicyForm",
+    props: panelProps(
+      {},
+      agentPolicyAdminLabels.title,
+      agentPolicyAdminLabels.description,
+      agentPolicyAdminLabels,
     ),
   },
 });

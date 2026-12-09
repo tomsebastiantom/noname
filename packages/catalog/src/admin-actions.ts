@@ -512,6 +512,73 @@ export const adminActionSchemas = {
   loadAgentsAdmin: {
     description: "Load registered agents and their access grants",
   },
+  // F4 G7 (L37): the review and policy panels' vocabulary. Drafts go through the existing lifecycle routes; policy
+  // through the existing settings route and switches through the existing kill-switch route — no new endpoint.
+  loadAgentReview: {
+    description: "Load the pending agent drafts the reviewer still has to act on",
+  },
+  loadAgentApprovalQueue: {
+    description: "Load parked agent runs and the per-tool decisions already recorded for them",
+  },
+  selectAgentDraft: {
+    params: z.object({ draftId: z.string().min(1).nullable() }),
+    description: "Open one draft's structural diff against live state (null closes the review)",
+  },
+  approveAgentDraft: {
+    params: z.object({ draftId: z.string().min(1) }),
+    description: "Approve a pending draft; apply stays a separate transition",
+  },
+  applyAgentDraft: {
+    params: z.object({ draftId: z.string().min(1) }),
+    description:
+      "Apply an approved draft through the human write path (a drifted draft is refused)",
+  },
+  rejectAgentDraft: {
+    params: z.object({
+      draftId: z.string().min(1),
+      reason: z.string().trim().max(500).optional(),
+    }),
+    description: "Reject a pending draft and keep the rejection on its audit record",
+  },
+  recordAgentToolApproval: {
+    params: z.object({
+      taskId: z.string().min(1),
+      tool: z.string().min(1),
+      decision: z.enum(["approved", "rejected"]),
+      reason: z.string().trim().max(500).optional(),
+    }),
+    description:
+      "Record a person's decision about one guarded tool on one run; the run resumes when nothing blocks it",
+  },
+  loadAgentPolicy: {
+    description:
+      "Load the effective per-agent policy, the stored overrides and the kill-switch state",
+  },
+  saveAgentPolicy: {
+    params: z.object({
+      agentType: z.string().min(1),
+      // `null` clears this type's override (the settings route's two-level merge), not an empty policy.
+      policy: z
+        .object({
+          runCeiling: z.number().int().positive().optional(),
+          monthlyBudget: z.number().int().positive().optional(),
+          actionsPerRun: z.number().int().positive().optional(),
+          runsPerMinute: z.number().int().positive().optional(),
+        })
+        .nullable(),
+    }),
+    description: "Save one agent type's stored policy overrides through the tenant settings route",
+  },
+  setAgentKillSwitch: {
+    params: z.object({
+      // The contract's own kill-switch scope and per-agent rule: a per-agent switch needs an agent id.
+      scope: z.enum(["tenant", "agent"]),
+      agentId: z.string().uuid().optional(),
+      enabled: z.boolean(),
+      reason: z.string().trim().max(500).optional(),
+    }),
+    description: "Enable or clear the tenant or a single agent's kill switch",
+  },
   loadFormsAdmin: {
     description: "Load this org's forms (draft/published revision, slug)",
   },

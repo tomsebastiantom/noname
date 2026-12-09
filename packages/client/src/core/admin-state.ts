@@ -224,6 +224,33 @@ export const ADMIN_STATE = {
     selectedTaskId: "/admin/agents/selectedTaskId",
     selectedTaskDetail: "/admin/agents/selectedTaskDetail",
   },
+  /**
+   * The F4 human half (L37): drafts a person reviews and the per-task tool decisions that unblock a parked run.
+   *
+   * Separate from `agents` because the review panel is its own spec-driven surface (`/admin/settings/agents/review`):
+   * it loads on its own mount, and mixing it into the registry/task state would make one panel's failure blank another.
+   */
+  agentReview: {
+    drafts: "/admin/agent-review/drafts",
+    selectedDraftId: "/admin/agent-review/selectedDraftId",
+    selectedDraft: "/admin/agent-review/selectedDraft",
+    loading: "/admin/agent-review/loading",
+    error: "/admin/agent-review/error",
+    approvalQueue: "/admin/agent-review/approval-queue",
+    approvals: "/admin/agent-review/approvals",
+    approvalsLoading: "/admin/agent-review/approvals-loading",
+    approvalsError: "/admin/agent-review/approvals-error",
+  },
+  /** The per-agent policy + kill-switch surface (`/admin/settings/agents/policy`). */
+  agentPolicy: {
+    budget: "/admin/agent-policy/budget",
+    storedPolicies: "/admin/agent-policy/stored-policies",
+    killSwitches: "/admin/agent-policy/kill-switches",
+    killSwitchesError: "/admin/agent-policy/kill-switches-error",
+    registry: "/admin/agent-policy/registry",
+    loading: "/admin/agent-policy/loading",
+    error: "/admin/agent-policy/error",
+  },
   loginBranding: {
     loaded: "/admin/auth/login-branding/loaded",
     loading: "/admin/auth/login-branding/loading",
