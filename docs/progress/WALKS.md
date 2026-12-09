@@ -91,6 +91,23 @@ serialized resource; API/infra walks run in parallel with it. Nothing here requi
 | W14 budget | browser + DB | raise the replay budget as admin, assert the panel and the sweep honour it; set an expiry, assert rows + blobs removed |
 | D5 S4 (D1.1–D2.4) | browser + DB | part of walk-a: preview context across Locale/Audience/Revision/Changeset, internal-link survival, share→approve→stale→revoke |
 
+
+### Sidebar-browser lease (one browser, reused tabs, no tab sprawl)
+
+There is exactly **one** DSH sidebar browser for the whole session. Rules for every walk lane:
+
+1. **Reuse the existing tab(s).** Navigate the tab you were given; do not call `browser_open` to make a new tab.
+2. **At most two tabs**, and only W1 legitimately needs two (the two-editor collab check). Close any third.
+3. **A lane that no longer needs the browser hands the lease back** in its `Resume` section (state holder + current URL)
+   and leaves the tab at a neutral page (`/login`). The coordinator records the lease in `.dsh/run-state.json`
+   (`browser.lease`), and the next browser lane starts from that same tab — it does **not** open its own.
+4. **If the browser is held by another lane, wait** (keep doing API/infra work) and ask the coordinator; never open
+   a second context to work around it.
+5. **Before starting, close stale tabs** (`browser_tabs` → close all but the working set) so a day of walks cannot
+   accumulate ten tabs and hang the app.
+
+Assignment: **walk-a** holds it now (tabs: the editor `?edit=true` + one login tab); **walk-b** takes it next for W2/W3
+then W13; **walk-c** is browser-free by design.
 ### Browser queue (serialized)
 
 1. **walk-a** — W1, W4, W5, W8/W12, D5 S4 (currently running).
