@@ -69,6 +69,36 @@ the unauthenticated probes, so it deliberately exits 1 rather than self-certify.
 fires (a report/dashboard counting preview rows, or preview volume in staging analytics) — trigger-gated, not owed.
 
 Owner-skipped and staying skipped: **W6**, **W11**, and H1/H2/H4 (dev-only S3 credentials/policy/rotation).
+
+## Execution recipes — every walk is agent-run (no user clicks)
+
+The DSH sidebar browser is the execution vehicle for every browser walk; API walks are `curl` through the edge,
+DB rows are read with `kubectl … psql`. **One browser walk at a time** (single tab/context), so the browser is a
+serialized resource; API/infra walks run in parallel with it. Nothing here requires the owner to click.
+
+| Walk | Needs | How the agent runs it |
+|---|---|---|
+| W1 collab | browser + editor | two admin tabs on `/?edit=true`, reorder in A, assert B updates once; cross-column move asserted via the layers tree + DB row count |
+| W2 forms residual | browser + admin | filter by answer word + date range, bulk spam/archive/delete (paid/refunded refused), archived form shows the closed page, embed a form in a host page and check the redirect |
+| W3 AI residual | browser + admin | describe → mock sample banner with no Apply → template apply → editor → publish → submit; injection 422; stale digest 409 |
+| W4 comments | browser + DB | section comment → republish (carry-forward) → delete section (orphan) → resolve; each step asserted against `review_comments` rows |
+| W5 trace/promote | browser + DB | promote → stale approval → acknowledge → attributed promotion; closed/truncated → 409 |
+| W7 drafts | API + Redis + workers | `POST` draft → approve → apply; poll the run/queue, assert the applied document row changed |
+| W8/W12 purge | browser + edge + DB | rename the domain in admin, assert the tenant + platform caches drop within their TTL and the old host 404s uncached (sleep past the cache bound, then assert) |
+| W9 capture | API + S3 + DB | create a file form, ticket → presigned PUT (S3) → upload a **renamed** non-image to prove the magic-byte refusal → valid upload → settlement webhook → confirmation mail row |
+| W10 share | browser + API + DB | editor → Share for review → open the link with storage/cookies cleared (stand-in for a private window; recorded honestly) → approve → republish → stale → revoke → 404 |
+| W13 recording | browser + S3 + ClickHouse | open the storefront so the recorder runs ≥70 s, assert ≥2 full-snapshot chunks; `kubectl rollout restart deploy/s3`, wait ready, then list + play the session (chunk fetch 200); empty/missing chunk states show a stated reason |
+| W14 budget | browser + DB | raise the replay budget as admin, assert the panel and the sweep honour it; set an expiry, assert rows + blobs removed |
+| D5 S4 (D1.1–D2.4) | browser + DB | part of walk-a: preview context across Locale/Audience/Revision/Changeset, internal-link survival, share→approve→stale→revoke |
+
+### Browser queue (serialized)
+
+1. **walk-a** — W1, W4, W5, W8/W12, D5 S4 (currently running).
+2. **walk-b** — W2 remainder, W3 remainder, then **W13** recording (it needs the storefront page) once walk-a releases the browser.
+3. **walk-c** — runs API/infra walks in parallel now (W9, W10 API side, W7, W14 API side) and hands W13 to walk-b.
+
+If a walk fails, the failure is recorded with its exact reproduction and becomes a fix lane; the row is **not**
+re-labelled as partial and the walk is re-run after the fix.
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
