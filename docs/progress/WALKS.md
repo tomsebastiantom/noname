@@ -206,6 +206,15 @@ Defects filed → **L52**: DEF-WF-1 (audience apply 500 + orphan), DEF-WF-2 (enu
 | **W-F4-5 ops** | **PASS** — run completed with **exactly 3 drafts** (template, **`aggregate_type chase_unpaid_invoices`**, audience); aggregate apply 200 with `appliedRef`, template apply 200, workflow draft 200 → publish 200 → run 200 `done`; comms test-mode `send_skipped reason:"test_mode_blocked"` | same |
 
 Defects: **DEF-WG-1 (P1)** `audience_assignment_history.definition_version` — the L34 rename missed a migration (fixed by **0060**, applied; insert path proven). **OBS-WG-1** `engine.define` authors no workflow document, so L52's "aggregate apply → workflow draft" premise was wrong; the workflow half was produced through the repo's translator + the real human draft/publish routes.
+
+### Results — L37 panels live (2026-12-09, sidebar browser)
+
+| Row | Result | Evidence |
+|---|---|---|
+| **L37-2 policy panel** | **PASS except clear-override** — `/admin/settings/agents/policy` renders the effective table for all 8 catalogue types (tools, ceiling 150,000, monthly 5,000,000, actions 24, runs/min 6), stored overrides and stop switches. Setting `automation` runs/min to **8** and Save → row shows **Overridden 8**, DB `tenant_settings.agentPolicies = {"automation":{"runsPerMinute":8}}`. **Stop runs** on a registration → row `Stopped`, `agent_kill_switches(scope=agent, enabled=t, actor, created_at)`. **Clear stop** → `enabled=f`. **`Clear override` closes the form but does NOT persist**: the row stays `Overridden 8` and the jsonb keeps the entry (reproduced twice). | `docs/2026-12-08/WALK-L37-PANELS.md` |
+| **L37-1 drafts review** | **NOT walked** — needs a pending draft + parked approval at walk time; the review's B3 item stays open until the clear-override fix and this walk are done | — |
+
+Defect: **DEF-L37-1 (P1 for the panel)** `Clear override` is a silent no-op — it closes the form, shows "Override cleared…", and the stored jsonb is unchanged, so an admin cannot remove an override from the UI. Fix lane **L55**.
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
