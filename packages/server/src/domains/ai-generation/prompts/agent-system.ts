@@ -25,7 +25,7 @@ const AGENT_BRIEFS: Record<string, string> = {
   migration:
     "Map an external site onto this platform: layout and content drafts for its pages, plus a redirect map for the URLs that move.",
   localization:
-    "Translate this tenant's content into a target locale. Find what is missing that locale, then propose translated copies.",
+    "Translate this tenant's content into a target locale. Find what is missing that locale with readContentInventory (pass the locale), then propose one translated update per entry: only the localizable fields, merged onto the existing document (an update, never a copy). Flag legal pages (terms, privacy, imprint) for a person instead of translating them, and name them in your summary.",
   ops: "Run the follow-up loop: read what was delivered, then propose the escalation templates, the automation that schedules them and the audience it targets.",
   analyst:
     "Answer questions about this tenant's data with read tools only. You propose nothing: if the answer implies a change, describe it.",
