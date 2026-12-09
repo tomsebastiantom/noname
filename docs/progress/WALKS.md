@@ -142,6 +142,24 @@ Defects filed from walk-c: **D-01 (P1)** `fieldConditions()` drops `file`/`price
 | **W1 collab** | **FAIL — accepted defect, blocked on L46** — cross-column move reverted ~5 s later and two tabs oscillated every 4–9 s (single tab stable). Root cause folded into L46 (lock-timeout persist failure + stale re-import). Not re-tested until L46 merges | same |
 
 New observations from walk-a: **DEF-1** (P0) tenant-settings slug wipe → **L47**; **OBS-2** duplicate `documents` rows for `layout/home/live` despite a stated one-row invariant; **OBS-4** old host after rename surfaces a bare `Error: HTTP 400` instead of a 404 page; **OBS-5** anchored `TextBase` comments store `elementPath:"TextBase"` (labelOf ignores `content`).
+
+### Results — walk-b (2026-12-09, merged main + 0058)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W2 filters** | **PASS** — `q=browser` 12→9 rows; `q=email` (a field key) → 0 (answers not keys); date range `2026-11-26` → `?after=…&before=…` → 2 rows; reversed range refused in-panel with no request | `docs/progress/walk-b.md` |
+| **W2 bulk + paid refusal** | **PASS** — 1 spam / 1 archived / 1 deleted from the UI with DB+audit rows matching; paid & refunded pair: spam refused ×2, delete refused ×2 with the money sentence | same |
+| **W2 retention→publish→stamp** | **PASS** — Save 30 d → publish rev 2 → new submission stamped `+30 d`, older rows keep `+120 d` | same |
+| **W2 archived closed page** | **PASS** — `/f/…` 200 renders "This form has been closed." (`closed:true, reason:"archived"`), submit **410 FORM_ARCHIVED** | same |
+| **W2 `/embed.js` + redirect** | **PASS** (same-site host) — iframe injected + rendered, submit navigated the top-level host to `/thanks`; true cross-site host blocked by the dev server (OBS-WB-5) | same |
+| **W3 mock sample** | **PASS** — `{mode:"mock"}`, "Sample response … cannot be applied", no Apply button (staged by unsetting `OPENAI_*`, restored byte-identically afterwards) | same |
+| **W3 template→editor→publish→submit** | **PASS with defect** — 9 templates, `event-rsvp` created + editor opened with 5 fields, published from the list, submit 200; the editor's own Save/Publish are broken → **DEF-WB-2** | same |
+| **W3 injection / stale** | **PASS** — 422 `FORM_PROMPT_REJECTED` ×2; stale `baseHash` → 409 `FORM_PATCH_STALE` | same |
+| **W13 recording** | **PASS** — 127 s recording, 2 chunks each with a FullSnapshot | same |
+| **W13 s3 restart → play** | **PASS** — s3 rollout restart, all 9 pre-restart chunk keys 200 after re-forwarding the port, session listed (11 chunks), `div.rr-player` mounted with timeline | same |
+| **W13 empty/missing states** | **PASS** — “No replay sessions yet…”, missing blob → “Recording unavailable — its stored chunks are gone.” + “Chunk … is not stored (404)”, no blank card | same |
+
+Defects: **DEF-WB-2 (P1)** the forms editor cannot save or publish — `saveBody()` drops the draft `id`, so Save PUTs `/api/forms/` (404) and Publish sends no request (regression from `d79252fe`) → fix lane; **DEF-WB-3 (P2)** silent no-op when the id is missing; **DEF-WB-1 (P2)** the retention panel never seeds its input and an untouched Save cleared a saved 120-day window.
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
