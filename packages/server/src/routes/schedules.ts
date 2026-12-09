@@ -1,5 +1,11 @@
 import type { AgentTaskDTO } from "../domains/agent/ports";
 import { enqueueAgentTask } from "../domains/agent/queue";
+import { createReplayRetentionStore } from "../domains/analytics/replay-retention-store";
+import {
+  createReplayRetentionSweep,
+  type ReplayRetentionSweepAnalytics,
+} from "../domains/analytics/replay-retention-sweep";
+import type { ReplayBlobStorage } from "../domains/analytics/replay-storage";
 import { sweepAudienceReceipts } from "../domains/audiences/receipt-retention";
 import type { verifyAuditChains as VerifyAuditChains } from "../domains/evidence/chain-verify";
 import type { EvidenceService } from "../domains/evidence/ports";
@@ -35,6 +41,11 @@ export type ScheduleDeps = {
   db: Parameters<typeof createScheduleStore>[0];
   evidence: EvidenceService;
   retentionHandler: ScheduleHandler;
+  /** The analytics reads + blob store the replay-retention apply uses — the sweep gets the same ones, not copies. */
+  replayRetention: {
+    analytics: ReplayRetentionSweepAnalytics;
+    storage: ReplayBlobStorage | null;
+  };
   audiences: ScheduleAudiences;
   formSubmissions: ScheduleSubmissions;
   notificationsStore: NotificationsStore;
@@ -55,6 +66,15 @@ export type ScheduleDeps = {
  * Extracted from `bootstrap.ts` (SRV-C-01) — the handler map is the domain's own vocabulary and does not belong in composition.
  */
 export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSchedulesDomain> {
+  // The scheduled replay-retention sweep is the console's "Apply retention now", per tenant and on a timer. Building it
+  // here (not in `bootstrap.ts`) keeps composition there to one dep line, and the factory keeps the per-tenant loop,
+  // the orphan probe and the dry-run counts testable without the whole service graph.
+  const replayRetentionSweep = createReplayRetentionSweep({
+    analytics: deps.replayRetention.analytics,
+    storage: deps.replayRetention.storage,
+    retention: createReplayRetentionStore(deps.replayRetention.storage),
+  });
+
   const schedules = createSchedulesDomain({
     store: createScheduleStore(deps.db),
     evidence: deps.evidence,
@@ -175,6 +195,9 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
         const purged = await deps.workflows.service.purgeHistory(days, 500);
         return { items: purged.runs, dryRun };
       },
+      // The replay retention apply the console calls, on a timer and for every tenant with recorded replay. The
+      // handler owns the per-tenant loop, the orphan probe and the dry-run counts; this map only names it.
+      "replay-retention-sweep": replayRetentionSweep,
     },
   });
   return schedules;

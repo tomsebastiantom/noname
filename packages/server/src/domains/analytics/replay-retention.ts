@@ -401,27 +401,107 @@ async function resolveSizes(
   return resolved;
 }
 
+/** The rows and sessions a sweep judged orphaned (chunks whose stored blob is gone). */
+export interface ReplayOrphanCandidates {
+  rows: ReplayChunkRow[];
+  sessionIds: string[];
+}
+
+export interface ReplayOrphanOptions {
+  now: Date;
+  headChunk: (storageKey: string) => Promise<"present" | "missing" | "unavailable">;
+  /** Sessions newer than this are never treated as orphaned, so an in-flight upload cannot race the sweep. */
+  orphanGraceMs?: number;
+  /** Rows already planned for expiry/eviction: they are deletable for another reason and must not be counted twice. */
+  excludeEventIds?: ReadonlySet<string>;
+}
+
+/** Three samples per session is enough to tell "the blobs are gone" from "one object is missing". */
+const ORPHAN_HEAD_SAMPLES = 3;
+const DEFAULT_ORPHAN_GRACE_MS = 24 * 3_600_000;
+
+/**
+ * Judge which surviving sessions are orphans, without deleting anything.
+ *
+ * The rule is three-valued on purpose: a session past the grace window is orphaned only when every sampled chunk is
+ * `missing`. One `present` chunk keeps it (the recording is playable), and one `unavailable` answer keeps it too — a
+ * store outage is not evidence that the recording is gone. Shared by the apply path and the dry-run preview so the
+ * number an operator sees before enabling a sweep is the number the sweep acts on.
+ */
+export async function findOrphanedReplaySessions(
+  rows: ReplayChunkRow[],
+  options: ReplayOrphanOptions,
+): Promise<ReplayOrphanCandidates> {
+  const grace = options.orphanGraceMs ?? DEFAULT_ORPHAN_GRACE_MS;
+  const bySession = new Map<string, ReplayChunkRow[]>();
+  for (const row of rows) {
+    if (options.excludeEventIds?.has(row.eventId)) continue;
+    const group = bySession.get(row.sessionId) ?? [];
+    group.push(row);
+    bySession.set(row.sessionId, group);
+  }
+
+  const orphanRows: ReplayChunkRow[] = [];
+  const sessionIds: string[] = [];
+  for (const [sessionId, sessionRows] of bySession) {
+    const last = Math.max(...sessionRows.map((row) => row.timestamp.getTime()));
+    if (options.now.getTime() - last < grace) continue;
+    const keys = sessionRows
+      .map((row) => row.storageKey)
+      .filter((key): key is string => typeof key === "string" && key.length > 0);
+    let present = false;
+    let unknown = false;
+    for (const key of keys.slice(0, ORPHAN_HEAD_SAMPLES)) {
+      const state = await options.headChunk(key);
+      if (state === "present") {
+        present = true;
+        break;
+      }
+      if (state === "unavailable") unknown = true;
+    }
+    if (!present && !unknown) {
+      orphanRows.push(...sessionRows);
+      sessionIds.push(sessionId);
+    }
+  }
+  return { rows: orphanRows, sessionIds };
+}
+
 /** A dry run's answer: the same plan the purge would execute, with sizes resolved (a dry run that skipped them lied). */
 export interface ReplayRetentionPreview extends ReplayRetentionPlan {
   sessions: number;
   chunks: number;
   unknownSizeChunks: number;
+  /** Orphaned sessions the same run would remove — 0 when no `headChunk` probe was supplied. */
+  orphanedSessions: number;
+  orphanedRows: number;
 }
 
 /**
- * Resolve sizes and plan, without deleting. Used by the CLI's `--dry-run` (the apply route runs the real plan, which
- * resolves sizes itself), so an operator can see evictions that only appear once blob sizes are measured.
+ * Resolve sizes and plan, without deleting. Used by the CLI's `--dry-run` and by the scheduled sweep's dry-run (the apply
+ * route runs the real plan, which resolves sizes itself), so an operator can see evictions that only appear once blob
+ * sizes are measured — and, when a `headChunk` probe is supplied, the orphans the sweep would remove.
  */
 export async function previewReplayRetention(
   deps: Omit<ReplayRetentionDeps, "deleteBlobs" | "deleteRows">,
 ): Promise<ReplayRetentionPreview> {
   const rows = await resolveSizes(await deps.listRows(), deps.sizeOf);
   const plan = planReplayRetention(rows, deps.policy, deps.now);
+  const orphans = deps.headChunk
+    ? await findOrphanedReplaySessions(rows, {
+        now: deps.now,
+        headChunk: deps.headChunk,
+        orphanGraceMs: deps.orphanGraceMs,
+        excludeEventIds: new Set(plan.eventIds),
+      })
+    : { rows: [], sessionIds: [] };
   return {
     ...plan,
     sessions: new Set(rows.map((row) => row.sessionId)).size,
     chunks: rows.length,
     unknownSizeChunks: rows.filter((row) => row.bytes === null).length,
+    orphanedSessions: orphans.sessionIds.length,
+    orphanedRows: orphans.rows.length,
   };
 }
 
@@ -445,41 +525,18 @@ export async function applyReplayRetention(
   const deleted = new Set(deletion.removedKeys);
 
   // Orphans: rows that survive with no blob anywhere. Judged here (not in a second script) so lifecycle has one owner;
-  // the grace window keeps an upload that is between "row written" and "blob stored" out of the sweep.
+  // the grace window keeps an upload that is between "row written" and "blob stored" out of the sweep. The same judge
+  // backs the dry-run preview, so what an operator is shown is what an apply acts on.
   const planned = new Set(plan.eventIds);
-  const orphanRows: ReplayChunkRow[] = [];
-  const orphanSessions = new Set<string>();
-  if (deps.headChunk) {
-    const grace = deps.orphanGraceMs ?? 24 * 3_600_000;
-    const bySession = new Map<string, ReplayChunkRow[]>();
-    for (const row of rows) {
-      if (planned.has(row.eventId)) continue;
-      const group = bySession.get(row.sessionId) ?? [];
-      group.push(row);
-      bySession.set(row.sessionId, group);
-    }
-    for (const [sessionId, sessionRows] of bySession) {
-      const last = Math.max(...sessionRows.map((row) => row.timestamp.getTime()));
-      if (deps.now.getTime() - last < grace) continue;
-      const keys = sessionRows
-        .map((row) => row.storageKey)
-        .filter((key): key is string => typeof key === "string" && key.length > 0);
-      let present = false;
-      let unknown = false;
-      for (const key of keys.slice(0, 3)) {
-        const state = await deps.headChunk(key);
-        if (state === "present") {
-          present = true;
-          break;
-        }
-        if (state === "unavailable") unknown = true;
-      }
-      if (!present && !unknown) {
-        orphanRows.push(...sessionRows);
-        orphanSessions.add(sessionId);
-      }
-    }
-  }
+  const orphans = deps.headChunk
+    ? await findOrphanedReplaySessions(rows, {
+        now: deps.now,
+        headChunk: deps.headChunk,
+        orphanGraceMs: deps.orphanGraceMs,
+        excludeEventIds: planned,
+      })
+    : { rows: [] as ReplayChunkRow[], sessionIds: [] as string[] };
+  const orphanRows = orphans.rows;
 
   // Rows are deleted only for blobs the store confirmed. A per-key `DeleteObjects` error leaves the blob in place; deleting its
   // row anyway would orphan the blob — invisible, unbilled, and impossible to find again without a bucket listing. A row with
@@ -501,7 +558,7 @@ export async function applyReplayRetention(
     removedRows,
     removedBytes,
     overCap: plan.overCap,
-    orphanedSessions: orphanSessions.size,
+    orphanedSessions: orphans.sessionIds.length,
     orphanedRows: orphanRows.length,
   };
 }

@@ -3,6 +3,8 @@ import { scheduleRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import type { ScheduleRow, ScheduleStore } from "../ports";
+import { createScheduleService } from "../service";
 import { createScheduleRoutes } from "./api";
 
 /**
@@ -108,5 +110,86 @@ describe("schedule routes satisfy their descriptors", () => {
 
     expect(response.status).toBe(500);
     expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});
+
+/** A store that only implements the two reads `ensureDefaults`/`list` use; the rest naming the failure is the point. */
+function memoryStore(): ScheduleStore {
+  const rows: ScheduleRow[] = [];
+  let sequence = 0;
+  const createdAt = new Date("2026-12-09T00:00:00.000Z");
+  const unused = async (): Promise<never> => {
+    throw new Error("not used by this test");
+  };
+  return {
+    async findById(id) {
+      return rows.find((row) => row.id === id) ?? null;
+    },
+    async list() {
+      return rows.map((row) => ({ ...row }));
+    },
+    async recentRuns() {
+      return [];
+    },
+    async insertSchedule(input) {
+      sequence += 1;
+      const row: ScheduleRow = {
+        id: `schedule-${sequence}`,
+        definition: input.definition,
+        label: input.label ?? null,
+        pattern: input.pattern,
+        paused: input.paused ?? "false",
+        dryRun: input.dryRun ?? "true",
+        isDefault: input.isDefault ?? "false",
+        lockedUntil: null,
+        lockedBy: null,
+        createdAt,
+        createdBy: input.createdBy ?? null,
+      };
+      rows.push(row);
+      return row;
+    },
+    deleteSchedule: unused,
+    updateSchedule: unused,
+    runsFor: unused,
+    insertRun: unused,
+    updateRun: unused,
+    markStaleRuns: unused,
+    claimSchedule: unused,
+    releaseSchedule: unused,
+  };
+}
+
+describe("the replay-retention sweep on the schedules surface", () => {
+  it("appears in list with its two-minute default, dry, and with a handler behind it", async () => {
+    // What an operator sees after a deployment: the definition, and the default schedule created from it. This is the
+    // observation path the coordinator uses (`/admin/platform` reads this response).
+    const service = createScheduleService({
+      store: memoryStore(),
+      handlers: { "replay-retention-sweep": async ({ dryRun }) => ({ items: 0, dryRun }) },
+    });
+    await service.ensureDefaults();
+
+    const response = await app(service as unknown as Record<string, unknown>).request("/schedules");
+    const payload = (await data(response)) as {
+      schedules: Array<{
+        definition: string;
+        pattern: string;
+        paused: boolean;
+        dryRun: boolean;
+        available: boolean;
+      }>;
+      definitions: Array<{ name: string; defaultPattern: string; dryRunDefault: boolean }>;
+    };
+
+    expect(response.status).toBe(200);
+    expect(scheduleRouteTable.list.response.safeParse(payload).success).toBe(true);
+
+    expect(
+      payload.definitions.find((item) => item.name === "replay-retention-sweep"),
+    ).toMatchObject({ defaultPattern: "*/2 * * * *", dryRunDefault: true });
+    expect(
+      payload.schedules.find((row) => row.definition === "replay-retention-sweep"),
+    ).toMatchObject({ pattern: "*/2 * * * *", paused: false, dryRun: true, available: true });
   });
 });
