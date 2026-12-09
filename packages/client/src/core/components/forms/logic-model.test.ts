@@ -482,6 +482,39 @@ describe("a form with no endings is savable (P0)", () => {
   });
 });
 
+describe("the save/publish body names the form it writes (DEF-WB-2)", () => {
+  const draft: LogicDraft = {
+    id: "form-1",
+    title: "Spring workshop",
+    description: "",
+    fields: [
+      { key: "name", type: "text", label: "Name" },
+      { key: "email", type: "email", label: "Email" },
+    ],
+    settings: {},
+    steps: [],
+    endings: [],
+    computed: [],
+    logicTests: [],
+  };
+
+  it("includes the draft's id, so the handler can address PUT /api/forms/:id and publish", () => {
+    const body = saveBody(draft);
+    expect(body.id).toBe("form-1");
+    // Everything beside the id is exactly the definition: the id is the one extra field, not a renamed section.
+    const { id: _id, ...definition } = body;
+    expect(definition).toEqual(draftDefinition(draft));
+  });
+
+  it("keeps the id through a builder transition — the draft is the one object every click spreads", () => {
+    // The regression dropped the id when `draftBody` became this builder; a transition must not become the next way
+    // to lose it.
+    const reordered = moveFieldInDraft(draft, 1, -1);
+    expect(reordered.problem).toBeNull();
+    expect(saveBody(reordered.draft).id).toBe("form-1");
+  });
+});
+
 describe("new rows arrive valid", () => {
   it("gives a new step a field, not an empty list the server would refuse", () => {
     const step = blankStep([{ key: "one", title: "One", fields: ["name"] }], fieldList);

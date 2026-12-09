@@ -75,6 +75,72 @@ export function purgeCountdown(at: string | null, now: Date = new Date()): strin
   return `${Math.abs(days)} days overdue — the next sweep removes it`;
 }
 
+/**
+ * The input's text for a saved window. Empty is a real value — "inherit the deployment default" — not a missing one.
+ */
+export function retentionText(savedDays: number | null): string {
+  return savedDays === null ? "" : String(savedDays);
+}
+
+/** The operator's unsaved edit, bound to the saved value the input was seeded from when they started typing. */
+export interface RetentionEdit {
+  /** `retentionText(savedDays)` at the moment the edit started. */
+  seeded: string;
+  /** What the operator typed. */
+  text: string;
+}
+
+/**
+ * What the input shows: the saved setting, with the operator's edit laid over it while that edit still belongs to it.
+ *
+ * Derived, not captured. The panel mounts as soon as the submissions view opens, while the page that carries
+ * `retentionDays` is still in flight, so a `useState` initializer ran once against `null`, and the 120-day window that
+ * arrived a moment later never reached the input. `changed` was then computed against the *new* prop, which made an
+ * untouched Save live — and it submitted `null`, which the settings `PATCH` applies as a deleted key: a stored window
+ * cleared by touching nothing (walk-b DEF-WB-1). Deriving the text from the prop means the input and the number the
+ * button compares against cannot disagree.
+ *
+ * An edit survives only while the value it was seeded from is still the saved one. When the saved value moves — the
+ * first load, or this panel's own save changing it — the input re-seeds rather than leaving a number on screen that
+ * the button is no longer about.
+ */
+export function retentionDraft(savedDays: number | null, edit: RetentionEdit | null): string {
+  const seeded = retentionText(savedDays);
+  return edit !== null && edit.seeded === seeded ? edit.text : seeded;
+}
+
+/** The input's state, including the exact verdict on whether a Save may be sent. */
+export interface RetentionInput {
+  /** What the box shows (`retentionDraft`). */
+  text: string;
+  /** The parsed window: `null` when the box is empty (inherit) or when the text is not a valid number. */
+  value: number | null;
+  /** False for a number outside 1…`MAX_RETENTION_DAYS` or a non-integer; empty is valid (it means "inherit"). */
+  valid: boolean;
+  /** True only when a save would actually change something — the button is disabled on exactly this flag. */
+  changed: boolean;
+}
+
+/**
+ * The input's state and the save verdict, in one place.
+ *
+ * The disabled button and the click handler ask the same question, so "an unchanged Save is a no-op" and "never submit
+ * an empty patch" cannot drift apart. The comparison is numeric, so `007` against a saved 7 is not a change; an invalid
+ * entry is never `changed` (it is never submitted at all).
+ */
+export function retentionInput(savedDays: number | null, text: string): RetentionInput {
+  const trimmed = text.trim();
+  const parsed = trimmed === "" ? null : Number(trimmed);
+  const valid =
+    parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_RETENTION_DAYS);
+  return {
+    text,
+    value: valid ? parsed : null,
+    valid,
+    changed: valid && parsed !== savedDays,
+  };
+}
+
 export function FormRetentionPanel({
   retention,
   usage,
@@ -86,19 +152,26 @@ export function FormRetentionPanel({
   error,
   onSave,
 }: Readonly<FormRetentionPanelProps>) {
-  // The editor's value, seeded from the saved setting. Empty means "inherit the deployment default", which is a real
-  // choice (365 days) and not an error — the copy says so rather than leaving a blank box unexplained.
-  const [draft, setDraft] = useState(retentionDays === null ? "" : String(retentionDays));
+  // The editor's value is derived from the saved setting (`retentionDraft`), never captured once at mount: the setting
+  // arrives after the panel does. Empty means "inherit the deployment default", which is a real choice (365 days) and
+  // not an error — the copy says so rather than leaving a blank box unexplained.
+  const [edit, setEdit] = useState<RetentionEdit | null>(null);
+  const draft = retentionDraft(retentionDays, edit);
+  const input = retentionInput(retentionDays, draft);
   const savedLabel = useMemo(() => {
     if (retentionDays === null) return "deployment default";
     return `${retentionDays} days`;
   }, [retentionDays]);
   const usedPercent =
     usage && usage.capBytes > 0 ? Math.min(100, (usage.usedBytes / usage.capBytes) * 100) : null;
-  const parsed = draft.trim() === "" ? null : Number(draft);
-  const valid =
-    parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_RETENTION_DAYS);
-  const changed = (parsed ?? null) !== retentionDays;
+
+  function saveRetention(): void {
+    // The button is disabled in exactly this state; the click asks the same question, so markup or a future refactor
+    // cannot turn an unchanged Save into the write that clears a stored window. Nothing is submitted unless it changes
+    // the stored value.
+    if (saving === true || !input.valid || !input.changed) return;
+    onSave?.(input.value);
+  }
 
   return (
     <section className="space-y-3 rounded-md border border-border p-3" data-form-retention>
@@ -193,13 +266,18 @@ export function FormRetentionPanel({
             inputMode="numeric"
             placeholder="365"
             value={draft}
-            onChange={(event) => setDraft(event.target.value.replace(/[^0-9]/g, ""))}
+            onChange={(event) => {
+              const seeded = retentionText(retentionDays);
+              const text = event.target.value.replace(/[^0-9]/g, "");
+              // Typing the seeded value back is not an edit: drop the overlay so the input stays derived.
+              setEdit(text === seeded ? null : { seeded, text });
+            }}
           />
         </div>
         <Button
           variant="outline"
-          disabled={saving === true || !valid || !changed}
-          onClick={() => onSave?.(parsed)}
+          disabled={saving === true || !input.valid || !input.changed}
+          onClick={saveRetention}
         >
           {saving ? "Saving…" : "Save retention"}
         </Button>
@@ -208,7 +286,7 @@ export function FormRetentionPanel({
             Empty means the deployment default (365 days).
           </p>
         ) : null}
-        {!valid ? (
+        {!input.valid ? (
           <p className="text-[11px] text-destructive" role="alert">
             Enter a whole number of days between 1 and {MAX_RETENTION_DAYS}.
           </p>

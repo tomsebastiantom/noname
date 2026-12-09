@@ -589,10 +589,22 @@ export function draftDefinition(draft: LogicDraft): FormDefinitionDto {
   };
 }
 
-/** The exact PUT body the panel sends. One builder, so the body cannot drift from the draft it came from. */
+/**
+ * The exact save/publish body the panel sends: the draft's `id` **plus** its definition.
+ *
+ * The id belongs in this body, not beside it. `saveFormAdmin` destructures it to build the path
+ * (`PUT /api/forms/:id`) and `publishFormAdmin` uses it for both its save-first `PUT` and its publish `POST`, so this
+ * one value addresses the write *and* names the row. A body without it is not a neutral omission: `String(undefined)`
+ * becomes the empty path segment (`/api/forms/`, a 404) and the publish path's `if (!id) return` turns the click into a
+ * silent no-op — which is what shipped when `draftBody` became a model builder that only knew `draftDefinition`, whose
+ * type excludes the id by construction (walk-b DEF-WB-2, regression from `d79252fe`).
+ *
+ * Keeping the id in the draft — the object the editor actually renders and every transition spreads — is what makes
+ * this the single source of truth: a separate `activeForm.id` argument could disagree with the body it travels in.
+ */
 export function saveBody(draft: LogicDraft): Record<string, unknown> {
   const { title, description, ...rest } = draftDefinition(draft);
-  return { title, description, ...rest };
+  return { id: draft.id, title, description, ...rest };
 }
 
 /**
