@@ -202,7 +202,10 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           status: "transitioned",
           fromState,
           toState,
-          context: effect as Record<string, unknown>,
+          // A plain copy: the runner's fact object is an internal value (it can come back from an expression evaluator
+          // with a non-Object prototype), while the machine context is JSON. Handing the fact straight to a storage
+          // adapter made Drizzle's column-detection throw on a null-prototype object (found in the L31 merge smoke).
+          context: { ...(effect as Record<string, unknown>) },
         };
       }
 

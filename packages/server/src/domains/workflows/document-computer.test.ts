@@ -273,6 +273,10 @@ describe("the document computer executes the translated document", () => {
     await publish(store, first.document);
     const computed = await computer.compute(inputOf());
     expect(computed.status).toBe("transitioned");
+    if (computed.status !== "transitioned") throw new Error("expected a transition");
+    // The context is a machine JSON value, not the runner's internal fact object: a null-prototype effect made Drizzle's
+    // column detection throw on the first real commit after the cutover (found in the L31 merge smoke).
+    expect(Object.getPrototypeOf(computed.context)).toBe(Object.prototype);
   });
 
   it("pins the definition version: an instance on v2 executes v2's document, not the newest by name", async () => {
