@@ -107,8 +107,32 @@ export function createTenantProvisioningService(
    */
   ensureLayouts?: (orgId: string) => Promise<LayoutDefaultsResult>,
 ): ProvisioningService {
-  async function markSteps(record: ProvisioningRecord, steps: ProvisioningSteps) {
-    return store.update(record.orgId, { steps });
+  /**
+   * Write step keys into the record without touching the ones this call does not name.
+   *
+   * A run reads the record once at the top and then works for seconds against an external IdP; another writer —
+   * `invite` is the live one — can merge a key inside that window. Writing back the run's snapshot (the whole `steps`
+   * map) therefore erases a step the run never touched: that was the G3 defect, a `ready` tenant whose
+   * `tenant_provisioning.steps` had no `invite` key. `mergeSteps` is one `steps || patch` statement, so the writers
+   * compose; `update` stays for the columns that are not the map.
+   */
+  function mergeSteps(record: ProvisioningRecord, steps: ProvisioningSteps) {
+    return store.mergeSteps(record.orgId, steps);
+  }
+
+  /**
+   * Record a failed step, then the run's failure.
+   *
+   * Step first: the map is the explanation, so it must be on the row before the row says `failed`. Both writes are
+   * per-key/column — never a whole-map replace — so a step merged by another writer in the meantime survives.
+   */
+  async function failRun(record: ProvisioningRecord, steps: ProvisioningSteps, message: string) {
+    await mergeSteps(record, steps);
+    return store.update(record.orgId, {
+      state: "failed",
+      lastError: message,
+      finishedAt: new Date(),
+    });
   }
 
   return {
@@ -162,8 +186,9 @@ export function createTenantProvisioningService(
 
       await directory.setStatus(orgId, "offboarding");
 
-      let steps: ProvisioningSteps = { ...record.steps, offboard: { status: "pending" } };
-      await store.update(orgId, { steps });
+      // Merged per key, like every other step write: offboarding is a second writer to the map too, and the snapshot
+      // this method read can be older than a run's last step.
+      await store.mergeSteps(orgId, { offboard: { status: "pending" } });
 
       try {
         const accountName = `eval-runner-${orgId}`;
@@ -177,14 +202,13 @@ export function createTenantProvisioningService(
             action: "revoked",
           });
         }
-        steps = { ...steps, offboard: { status: "done", at: now() } };
-        return store.update(orgId, { steps });
+        return store.mergeSteps(orgId, { offboard: { status: "done", at: now() } });
       } catch (cause) {
         const message = describeError(cause);
-        await store.update(orgId, {
-          steps: { ...steps, offboard: { status: "failed", error: message, at: now() } },
-          lastError: message,
+        await store.mergeSteps(orgId, {
+          offboard: { status: "failed", error: message, at: now() },
         });
+        await store.update(orgId, { lastError: message });
         throw cause;
       }
     },
@@ -203,12 +227,14 @@ export function createTenantProvisioningService(
         });
         // Another process may have created the row first; only the owner of the key records the state.
         if (record.idempotencyKey !== key) continue;
+        // Merged, not written as a map: `steps` is a multi-writer column and this method's snapshot is older than
+        // whatever another writer may have put there.
+        await store.mergeSteps(tenant.orgId, {
+          directory: { status: "done", at: now() },
+          eval_account: { status: "unknown" },
+        });
         await store.update(tenant.orgId, {
           state: "ready",
-          steps: {
-            directory: { status: "done", at: now() },
-            eval_account: { status: "unknown" },
-          },
           finishedAt: new Date(),
         });
         created += 1;
@@ -286,12 +312,12 @@ export function createTenantProvisioningService(
   async function run(orgId: string, state: RunState): Promise<ProvisioningRecord> {
     // Compensation state (SRV-ID-08): an org created by this run, retired if a later step fails. Null when the org already existed.
     state.createdOrgId = null;
-    let record = await store.get(orgId);
-    if (!record) throw new NotFoundError("Tenant provisioning", orgId);
+    const initial = await store.get(orgId);
+    if (!initial) throw new NotFoundError("Tenant provisioning", orgId);
 
-    record = await store.update(orgId, {
+    const record = await store.update(orgId, {
       state: "in_progress",
-      attempts: record.attempts + 1,
+      attempts: initial.attempts + 1,
       lastError: null,
     });
 
@@ -302,18 +328,14 @@ export function createTenantProvisioningService(
         slug: slugFromRecord(record),
         provisioningState: "in_progress",
       });
-      record = await markSteps(record, {
-        ...record.steps,
-        directory: { status: "done", at: now() },
-      });
+      await mergeSteps(record, { directory: { status: "done", at: now() } });
     } catch (cause) {
       const message = describeError(cause);
-      await store.update(orgId, {
-        state: "failed",
-        lastError: message,
-        steps: { ...record.steps, directory: { status: "failed", error: message, at: now() } },
-        finishedAt: new Date(),
-      });
+      await failRun(
+        record,
+        { directory: { status: "failed", error: message, at: now() } },
+        message,
+      );
       throw cause;
     }
 
@@ -331,18 +353,14 @@ export function createTenantProvisioningService(
           );
         }
         await provisioner.ensureProjectGrant(record.orgId, ["eval_reader"]);
-        record = await markSteps(record, {
-          ...record.steps,
-          identity: { status: "done", at: now() },
-        });
+        await mergeSteps(record, { identity: { status: "done", at: now() } });
       } catch (cause) {
         const message = describeError(cause);
-        await store.update(orgId, {
-          state: "failed",
-          lastError: message,
-          steps: { ...record.steps, identity: { status: "failed", error: message, at: now() } },
-          finishedAt: new Date(),
-        });
+        await failRun(
+          record,
+          { identity: { status: "failed", error: message, at: now() } },
+          message,
+        );
         throw cause;
       }
 
@@ -363,18 +381,14 @@ export function createTenantProvisioningService(
             roleKey: "eval_reader",
           });
         }
-        record = await markSteps(record, {
-          ...record.steps,
-          eval_account: { status: "done", at: now() },
-        });
+        await mergeSteps(record, { eval_account: { status: "done", at: now() } });
       } catch (cause) {
         const message = describeError(cause);
-        await store.update(orgId, {
-          state: "failed",
-          lastError: message,
-          steps: { ...record.steps, eval_account: { status: "failed", error: message, at: now() } },
-          finishedAt: new Date(),
-        });
+        await failRun(
+          record,
+          { eval_account: { status: "failed", error: message, at: now() } },
+          message,
+        );
         throw cause;
       }
     }
@@ -391,23 +405,21 @@ export function createTenantProvisioningService(
               .map((conflict) => `${conflict.key}:${conflict.status}`)
               .join(", ")}]`
           : undefined;
-        record = await markSteps(record, {
-          ...record.steps,
+        await mergeSteps(record, {
           layouts: { status: problem ? "failed" : "done", at: now(), error, detail: report },
         });
         if (problem) throw new Error(error);
       } catch (cause) {
         const message = describeError(cause);
-        await store.update(orgId, {
-          state: "failed",
-          lastError: message,
-          steps: { ...record.steps, layouts: { status: "failed", error: message, at: now() } },
-          finishedAt: new Date(),
-        });
+        await failRun(
+          record,
+          { layouts: { status: "failed", error: message, at: now() } },
+          message,
+        );
         throw cause;
       }
     } else {
-      record = await markSteps(record, { ...record.steps, layouts: { status: "unknown" } });
+      await mergeSteps(record, { layouts: { status: "unknown" } });
     }
 
     // Step: done ------------------------------------------------------------
@@ -416,9 +428,12 @@ export function createTenantProvisioningService(
       slug: slugFromRecord(record),
       provisioningState: "ready",
     });
+    // The terminal write: the step and the state are separate writes, each naming only what it owns. The map is
+    // merged (`directory` only), so a step another writer merged while this run worked — `invite` — survives the
+    // run going `ready`. This line was the G3 defect: it wrote `{ ...record.steps, directory }`, the run's stale map.
+    await mergeSteps(record, { directory: { status: "done", at: now() } });
     return store.update(orgId, {
       state: "ready",
-      steps: { ...record.steps, directory: { status: "done", at: now() } },
       lastError: null,
       finishedAt: new Date(),
     });

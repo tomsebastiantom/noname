@@ -29,6 +29,12 @@ export type ProvisioningStore = {
   create(input: CreateProvisioningInput): Promise<ProvisioningRecord>;
   get(orgId: string): Promise<ProvisioningRecord | null>;
   findByIdempotencyKey(key: string): Promise<ProvisioningRecord | null>;
+  /**
+   * `steps` replaces the whole map. **The service never uses it**: a run holds a snapshot taken before it started
+   * working, and writing that snapshot back erases whatever another writer merged in the meantime (the G3 defect:
+   * `ready` with no `invite` step). It exists for callers that own the entire map by construction (a repair or a
+   * test building a state), never for a read-modify-write over a snapshot.
+   */
   update(
     orgId: string,
     patch: {
@@ -52,6 +58,13 @@ export type ProvisioningStore = {
     key: keyof ProvisioningSteps,
     step: ProvisioningStepState,
   ): Promise<ProvisioningRecord>;
+  /**
+   * Merge several step keys in one statement (`steps || patch`); keys not named here are left alone.
+   *
+   * This is the only write a run performs on the map, including its terminal `ready` write and every failure
+   * branch: the run's snapshot predates any step another writer merged, so a whole-map write drops it.
+   */
+  mergeSteps(orgId: string, steps: ProvisioningSteps): Promise<ProvisioningRecord>;
 };
 
 export type ProvisioningService = {

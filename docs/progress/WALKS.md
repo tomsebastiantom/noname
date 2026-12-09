@@ -49,6 +49,99 @@ API/QR/CSP, AI injection/503 degrade.
    projected the panel; writes stay server-enforced). Also removed the spec's duplicate `MountAction` and guarded the
    panel's mount effect. Verified after the fix: 33 rows, identity, player, storage probe, retention panel (above).
 
+
+## Batch assignment (2026-12-09) — the single place a walk's state lives
+
+Backlog rows that are code-complete now read **BUILT (walk owed — Wn)** and point here; there is no separate
+"partial" status for a finished feature that has not been walked. A row flips to **VERIFIED** only when its walk
+below is marked PASS with the evidence.
+
+| Batch | Lanes | Walks | Closes backlog row |
+|---|---|---|---|
+| **A** (browser) | walk-a | W1, W4, W5, W8/W12 | D6/L15, D3, D4, G1/W12, and **D5's S4** (preview context + share sequence, with W10) |
+| **B** (browser, after A) | walk-b | W2 remainder, W3 remainder | B3, B4 |
+| **C** (API/infra) | walk-c | W9, W10, W13, W14, W7 | B2, D2, I1, I2/I3, F1 |
+
+**D5's S4** is not a missing feature and not a code task: `scripts/preview-staging-checks.mjs` prints a human
+checklist (editor locale/audience/revision context, internal-link survival, share→approve→stale→revoke) and runs only
+the unauthenticated probes, so it deliberately exits 1 rather than self-certify. Its human steps are exactly W4/W5
+(context) and W10 (share), and it closes with them. **S5** stays intentionally unstarted until its recorded trigger
+fires (a report/dashboard counting preview rows, or preview volume in staging analytics) — trigger-gated, not owed.
+
+Owner-skipped and staying skipped: **W6**, **W11**, and H1/H2/H4 (dev-only S3 credentials/policy/rotation).
+
+## Execution recipes — every walk is agent-run (no user clicks)
+
+The DSH sidebar browser is the execution vehicle for every browser walk; API walks are `curl` through the edge,
+DB rows are read with `kubectl … psql`. **One browser walk at a time** (single tab/context), so the browser is a
+serialized resource; API/infra walks run in parallel with it. Nothing here requires the owner to click.
+
+| Walk | Needs | How the agent runs it |
+|---|---|---|
+| W1 collab | browser + editor | two admin tabs on `/?edit=true`, reorder in A, assert B updates once; cross-column move asserted via the layers tree + DB row count |
+| W2 forms residual | browser + admin | filter by answer word + date range, bulk spam/archive/delete (paid/refunded refused), archived form shows the closed page, embed a form in a host page and check the redirect |
+| W3 AI residual | browser + admin | describe → mock sample banner with no Apply → template apply → editor → publish → submit; injection 422; stale digest 409 |
+| W4 comments | browser + DB | section comment → republish (carry-forward) → delete section (orphan) → resolve; each step asserted against `review_comments` rows |
+| W5 trace/promote | browser + DB | promote → stale approval → acknowledge → attributed promotion; closed/truncated → 409 |
+| W7 drafts | API + Redis + workers | `POST` draft → approve → apply; poll the run/queue, assert the applied document row changed |
+| W8/W12 purge | browser + edge + DB | rename the domain in admin, assert the tenant + platform caches drop within their TTL and the old host 404s uncached (sleep past the cache bound, then assert) |
+| W9 capture | API + S3 + DB | create a file form, ticket → presigned PUT (S3) → upload a **renamed** non-image to prove the magic-byte refusal → valid upload → settlement webhook → confirmation mail row |
+| W10 share | browser + API + DB | editor → Share for review → open the link with storage/cookies cleared (stand-in for a private window; recorded honestly) → approve → republish → stale → revoke → 404 |
+| W13 recording | browser + S3 + ClickHouse | open the storefront so the recorder runs ≥70 s, assert ≥2 full-snapshot chunks; `kubectl rollout restart deploy/s3`, wait ready, then list + play the session (chunk fetch 200); empty/missing chunk states show a stated reason |
+| W14 budget | browser + DB | raise the replay budget as admin, assert the panel and the sweep honour it; set an expiry, assert rows + blobs removed |
+| D5 S4 (D1.1–D2.4) | browser + DB | part of walk-a: preview context across Locale/Audience/Revision/Changeset, internal-link survival, share→approve→stale→revoke |
+
+
+### Sidebar-browser lease (one browser, clean start, no tab sprawl)
+
+There is exactly **one** DSH sidebar browser for the whole session. The rules are about *accumulation*, not
+about being stingy: **two or three tabs while a walk runs is fine; ten left behind is not.**
+
+1. **Start clean.** When a lane takes the lease it closes the tabs the previous lane left (`browser_tabs` → close)
+   and opens the tab(s) it needs. No stale tab is carried from lane to lane.
+2. **Keep it small.** One tab is the default; W1 legitimately uses **two** (the two-editor collab check); three is the
+   practical ceiling for a single walk. If tabs creep past that, close the extra one before continuing.
+3. **Reuse within the walk.** Every step of a walk navigates the tab(s) it already has; a new tab is for a new
+   purpose (the second editor, a reviewer page), never per assertion.
+4. **Finish clean.** When a lane hands the lease back it closes the tabs it opened and leaves **one** tab at a neutral
+   page (`/login`). The coordinator records the lease in `.dsh/run-state.json` (`browser.lease`).
+5. **If the browser is held by another lane**, wait (keep doing API/infra work) and ask the coordinator; never open
+   a second context to work around it.
+
+Assignment: **walk-a** holds it now (fresh single `/login` tab, may open the editor + a second editor tab for W1);
+**walk-b** takes it next for W2/W3 then W13; **walk-c** is browser-free by design.
+### Browser queue (serialized)
+
+1. **walk-a** — W1, W4, W5, W8/W12, D5 S4 (currently running).
+2. **walk-b** — W2 remainder, W3 remainder, then **W13** recording (it needs the storefront page) once walk-a releases the browser.
+3. **walk-c** — runs API/infra walks in parallel now (W9, W10 API side, W7, W14 API side) and hands W13 to walk-b.
+
+If a walk fails, the failure is recorded with its exact reproduction and becomes a fix lane; the row is **not**
+re-labelled as partial and the walk is re-run after the fix.
+
+### Results — walk-c (2026-12-09, merged main)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| W9 capture | **PARTIAL PASS** — upload path fully proven (ticket → presigned PUT → magic-byte refusal `400 application/zip vs image/png`, ticket `rejected/mime_mismatch`, S3 object deleted; valid PNG submit 200 with asset + submission; confirmation mail row `queued` + `confirmation_sent_at`); settlement webhook ingress proven (`200 received`, receipt `completed`) | settlement into a real `awaiting_payment` row **blocked by D-01** (payment form cannot be authored) |
+| W10 share (API) | **PASS** — share 201 → anonymous reviewer page 200 → unknown token 404 → approve 200 (first attempt 503 `origin_timeout`, retry clean) → republish `stale:true` → revoke 200 → page+status 404; DB row `decision=approved`, `revokedAt`, fingerprint | `docs/progress/walk-c.md` |
+| W14 budget (API) | **PASS** — 30 d/5 GiB → 90 d/10 GiB honored (`source:tenant`), out-of-range 400 refused with no write, expiry window purge `76` chunks/rows/blobs, ClickHouse 231→156, S3 242→167, purged chunk 404 | same |
+| W7 drafts | **BLOCKED (environment)** — park → approval → resume works, then the planner failed on a retired model (`openai/stealth/ox-alpha`) and `generate_content` 404; no draft to apply. Local env switched to `MASTRA_ORCHESTRATE_MOCK=true` so the walk can run against the deterministic mock | same |
+| W13 recording | handed to **walk-b** (browser serialization). Replay policy is now **90 d/10 GiB**, 76 old chunks purged, 24 sessions/156 chunks remain; do not call `retention/apply` while recording; purged chunk GET/HEAD → 404 | — |
+
+Defects filed from walk-c: **D-01 (P1)** `fieldConditions()` drops `file`/`price` on `POST/PUT /api/forms` (a payment form cannot be created) → **L45**; **D-02** consequence for W9 settlement; **D-03** default `form-confirmation-required` has no seeded template and `outbound.ts` swallows the `NotFoundError`; **D-04** first anonymous approval hit a 503 `origin_timeout` at the edge (retry clean); **D-05** retired planner model (env fixed for the walk).
+
+### Results — walk-a (2026-12-09, merged main)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W4 comments** | **PASS** — comment on S1 → S2 carries it (`carriedFromSnapshotId:S1`) → S3 (header deleted) returns `orphaned:true`; UI counts `2 open · 0 resolved · 1 orphaned`; Resolve → `1 open · 1 resolved`; DB rows `resolved=t` / open | `docs/progress/walk-a.md` |
+| **W5 trace/promote** | **PASS** — approve → trace allowed (fingerprints match) → republish → `stale:true` with `stale_approval` blocker → promote 409 → acknowledge → 200 `{promoted:1}` with attributed trace + audit row → second promote 409 (closed) | same (truncated-blocker covered by test-only evidence, stated) |
+| **W8/W12 purge** | **PASS** — pre-planted positive+negative cache answers; rename at `05:06:11.622Z`, and **in the same second** the new host resolves 200 / old host 404 (no ≤330 s wait); browser confirms both; directory projection + `tenant.slug.changed` audit updated, no `change_incomplete`; unsigned purge 401; revert identical | same |
+| **D5 S4 (D1.1–D2.4)** | **PASS** — D1.1 one reload per axis with clean URL; D1.2 context survives a link (variant rendering not provable: no experience binding, banner states it); D2.1 anonymous review page 200 no redirect; D2.2 approve Pending→Approved; D2.3 approved-but-stale; **D2.4** revoke → 404 immediately, reviewer page resolved until +18 min 11 s then `{active:false}` and live render, no login redirect | same |
+| **W1 collab** | **FAIL — accepted defect, blocked on L46** — cross-column move reverted ~5 s later and two tabs oscillated every 4–9 s (single tab stable). Root cause folded into L46 (lock-timeout persist failure + stale re-import). Not re-tested until L46 merges | same |
+
+New observations from walk-a: **DEF-1** (P0) tenant-settings slug wipe → **L47**; **OBS-2** duplicate `documents` rows for `layout/home/live` despite a stated one-row invariant; **OBS-4** old host after rename surfaces a bare `Error: HTTP 400` instead of a 404 page; **OBS-5** anchored `TextBase` comments store `elementPath:"TextBase"` (labelOf ignores `content`).
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.

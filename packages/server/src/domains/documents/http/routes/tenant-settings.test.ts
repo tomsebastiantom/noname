@@ -1,5 +1,11 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TenantSettingsStore, TenantSettingsUpsert } from "../../../../kernel/documents/ports";
+import { mergeTenantSettingsData } from "../../adapters/postgres";
+import {
+  createTenantSettingsService,
+  resetTenantSettingsCacheForTests,
+} from "../../services/tenant-settings.service";
 import { registerTenantSettingsRoutes } from "./tenant-settings";
 
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
@@ -52,7 +58,35 @@ function siteDomain(current: Record<string, unknown> = {}) {
   };
 }
 
-function app(tenantSettings: ReturnType<typeof settings>, domain?: ReturnType<typeof siteDomain>) {
+/**
+ * The real settings service over a store fake that applies the adapter's one merge rule.
+ *
+ * The `settings()` fake above is right for testing routing, but it hides a service that manufactures
+ * `slug: null`: the live defect (L47) lives in the service → store contract, so these tests use the
+ * production write path and the real preserve-on-omitted rule.
+ */
+function realTenantSettings(overrides: Record<string, unknown> = {}) {
+  let stored = storedSettings(overrides) as unknown as Record<string, unknown>;
+  const store: TenantSettingsStore = {
+    getTenantSettings: async () => stored as never,
+    upsertTenantSettings: async (orgId, data: TenantSettingsUpsert) => {
+      const merged = mergeTenantSettingsData(stored, data);
+      stored = { id: "settings-1", orgId, ...merged };
+      return stored as never;
+    },
+    findOrgIdByStoreSlug: async () => null,
+    findOrgIdByOAuthConnectionId: async () => null,
+  };
+  return createTenantSettingsService(store);
+}
+
+/** The parts of the settings service the route uses, so both fakes and the real service fit. */
+type SettingsRoute = {
+  get(orgId: string): Promise<unknown>;
+  upsert(orgId: string, data: never): Promise<unknown>;
+};
+
+function app(tenantSettings: SettingsRoute, domain?: ReturnType<typeof siteDomain>) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set("orgId", "org-1");
@@ -152,6 +186,9 @@ describe("tenant settings slug write (G1)", () => {
     const response = await put(app(tenantSettings, domain), { slug: null });
 
     expect(response.status).toBe(400);
+    // A coded refusal, not a generic BAD_REQUEST: the client can tell "the slug is not a settings
+    // field" from "your JSON was malformed", and the service refuses the same write as a backstop.
+    expect(await response.json()).toMatchObject({ code: "slug_not_a_settings_field" });
     expect(domain.change).not.toHaveBeenCalled();
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
@@ -167,5 +204,50 @@ describe("tenant settings slug write (G1)", () => {
 
     expect(response.status).toBe(403);
     expect(domain.change).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Lane L47, the live reproduction: a settings PUT with **no** `slug` field must preserve the stored
+ * one. On the parent the route built a slug-free patch, the service turned the omission into
+ * `slug: null`, and the tenant's hostname stopped resolving ("org id required").
+ *
+ * These use the production service over the real merge rule, because a route test with a mocked
+ * service cannot see the defect: the mocked `upsert` never manufactures the null.
+ */
+describe("tenant settings PUT without a slug (L47 live reproduction)", () => {
+  beforeEach(() => {
+    denyUnlessMock.mockReset();
+    denyUnlessMock.mockResolvedValue(undefined);
+    resetTenantSettingsCacheForTests();
+  });
+
+  it("keeps the stored slug and publishable key on an ordinary settings save", async () => {
+    const tenantSettings = realTenantSettings({ publishableKey: "pk_test_keep" });
+
+    const response = await put(app(tenantSettings), { defaultLocale: "fr-FR" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { slug: "yogastore", defaultLocale: "fr-FR", publishableKey: "pk_test_keep" },
+    });
+  });
+
+  it("keeps the slug when init:nango:connect registers a provider connection (ISSUES E-05)", async () => {
+    // The connect script PUTs exactly this shape: integrations only, no slug.
+    const tenantSettings = realTenantSettings({ publishableKey: "pk_test_keep" });
+
+    const response = await put(app(tenantSettings), {
+      integrations: { nango: { stripe: { connectionId: "yogastore-stripe-test" } } },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: {
+        slug: "yogastore",
+        publishableKey: "pk_test_keep",
+        integrations: { nango: { stripe: { connectionId: "yogastore-stripe-test" } } },
+      },
+    });
   });
 });

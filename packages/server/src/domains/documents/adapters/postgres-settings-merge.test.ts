@@ -47,7 +47,12 @@ describe("tenant settings merge (single slug writer)", () => {
     expect(merged.slug).toBe("new-site");
   });
 
-  it("preserves an explicit null so the site-domain service can clear a slug deliberately", () => {
+  it("carries an explicit null through: the store's clear primitive, which no settings write may use", () => {
+    // The merge rule *can* clear, and this pins that it does so because the field was explicitly sent,
+    // never because it was omitted. Policy sits one layer up: `TenantSettingsService.upsert` refuses an
+    // explicit null (400), because releasing the hostname is a site-domain change — the only surface
+    // that owns the audit and edge-cache purge, and it refuses an empty replacement on purpose (G1).
+    // So no route reaches this branch today; a future clear must be added there, deliberately.
     const merged = mergeTenantSettingsData({ slug: "old-site" }, write({ slug: null }));
     expect(merged.slug).toBeNull();
   });
