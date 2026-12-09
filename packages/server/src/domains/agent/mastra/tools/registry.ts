@@ -329,6 +329,30 @@ export const AGENT_TOOL_MODULES: readonly AgentToolModule[] = [
   createAudienceModule(),
 ];
 
+/**
+ * Register a per-agent module (L38–L43) from `tools/modules.ts`.
+ *
+ * Why registration instead of an import list here: a per-agent module imports `agentModule` from this file, so a static
+ * import of that module from here closes the cycle `registry → analyst → registry`; ESM then evaluates the module body
+ * before `AGENT_TOOL_IMPLEMENTATIONS` initialises and `agentModule()` throws a TDZ `ReferenceError` at import. The
+ * aggregator (`tools/modules.ts`) imports this file **first** and the per-agent modules second, which keeps the
+ * evaluation order one-way and lets a lane's file stay the one-line catalogue assertion the plan promises.
+ */
+export function registerAgentModule(module: AgentToolModule): void {
+  const duplicate = AGENT_TOOL_MODULES.find(
+    (existing) =>
+      existing !== module &&
+      existing.forAgentTypes.join(",") === module.forAgentTypes.join(",") &&
+      existing.ids.join(",") === module.ids.join(","),
+  );
+  if (duplicate) {
+    throw new ContractError(`agent tool module (${module.forAgentTypes.join(", ")})`, [
+      "registers the same types and ids twice",
+    ]);
+  }
+  (AGENT_TOOL_MODULES as AgentToolModule[]).push(module);
+}
+
 /** Does this module serve a run of `agentType` (null = an untyped run)? */
 export function moduleServes(module: AgentToolModule, agentType: string | null): boolean {
   if (module.forAgentTypes.includes("*")) return true;

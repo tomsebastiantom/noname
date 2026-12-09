@@ -24,6 +24,7 @@ import { assertOrchestrateOutput, parseOrchestrateOutput } from "./orchestrate-o
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "./orchestrate-prompt";
 import { resolvePlannerModel } from "./resolve-planner-model";
 import type { AgentToolDeps } from "./tools/registry";
+import "./tools/modules";
 import { buildRunTools } from "./tools/registry";
 import type { OrchestrateOutput } from "./types";
 
