@@ -292,7 +292,8 @@ export function startAgentWorker(
                   onBehalfOf: delegatorUserId,
                   ...(catalogue ? { agentType: catalogue.type } : {}),
                   ...(agentPolicy ? { actionCeiling: agentPolicy.actionsPerRun } : {}),
-                  ...(allowedTools ? { allowedTools } : {}),
+                  // Always present, including `[]`: an empty allowlist means "no tools", never "the default set".
+                  allowedTools,
                 };
               }
 

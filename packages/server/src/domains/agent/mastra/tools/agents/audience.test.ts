@@ -20,7 +20,7 @@ import {
 
 // The registration side effect: `modules.ts` imports `./registry` first, then the per-agent modules (the seam
 // correction that removed the registry→module ESM cycle). Importing it here is what a run does.
-import { REGISTERED_AGENT_MODULES } from "../modules";
+import "../modules";
 import { audienceModule } from "./audience";
 import {
   expectedDraftKindsFor,
@@ -240,7 +240,6 @@ describe("the audience module is its catalogue line", () => {
 
 describe("registration through tools/modules.ts (the seam correction)", () => {
   it("registers the audience module on import, with its catalogue line's ids", () => {
-    expect(REGISTERED_AGENT_MODULES).toBe(true);
     // Exactly one per-agent module serves `audience`, and it is this lane's module — so a duplicate registration or a
     // forgotten call fails here rather than as a run with the wrong tools.
     const perAgent = AGENT_TOOL_MODULES.filter((candidate) =>

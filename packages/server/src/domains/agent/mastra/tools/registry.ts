@@ -185,6 +185,8 @@ export const AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolFactory> = {
         aiPipeline: deps.aiPipeline,
         documents: deps.documents,
         content: deps.content,
+        authorization: deps.authorization,
+        runContext: scope.runContext,
         ...proposalScope(scope),
       },
       scope.orgId,

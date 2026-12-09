@@ -15,9 +15,12 @@ import { describe, expect, it } from "vitest";
  *
  * 1. **Structural exclusions** — paths that are *records of a past state* and cannot be rewritten without falsifying it:
  *    dated docs (`docs/<date>/`), the progress ledgers, `docs/archive/`, the docs site's dated ADRs, drizzle's applied
- *    migrations (`packages/server/drizzle/0*.sql` before `0057`) and its generated snapshots (`meta/`). A migration is
- *    an applied fact; renaming inside it would describe a schema that never existed. The rename migration `0057` itself
- *    *is* in scope, and is the only `.sql` file that may mention the old names — as the target of its own statements.
+ *    migrations (`packages/server/drizzle/0*.sql` **up to `0056`**) and its generated snapshots (`meta/`). A migration
+ *    is an applied fact; renaming inside it would describe a schema that never existed. From `0057` on, migrations
+ *    **are scanned**: `0057` is the rename itself and may name the old vocabulary only in the FROM position of its own
+ *    statements (path-scoped allowance below), and `0059` may document in a comment the two legacy enum labels it
+ *    deliberately leaves in place (also allow-listed, comment lines only). Any other migration that spells the old
+ *    vocabulary is a violation.
  * 2. **Vendor terms** — ZITADEL calls a service account a *machine user* and its key a *machine key*; its management
  *    API path (`/management/v1/users/machine`) and its container's first-instance config keys are ZITADEL's vocabulary,
  *    not ours, and renaming them would either break the local stack or misdescribe the vendor's API. The list below is
@@ -77,10 +80,12 @@ const STRUCTURAL_EXCLUSIONS: readonly { readonly prefix: RegExp; readonly reason
     reason: "drizzle's generated snapshot history",
   },
   {
-    prefix:
-      /^packages\/server\/drizzle\/0(?:0[0-9][0-9]|1[0-9][0-9]|2[0-9][0-9]|3[0-9][0-9]|4[0-9][0-9]|5[0-6])_/,
+    // P2 T4: the range stops at 0056. The old exclusion covered every `0xxx` and every `5xx` migration, so `0057`–`0299`
+    // were never read — a migration added after the rename could reintroduce the vocabulary and the scan would not see
+    // it. From 0057 on, the scan reads migrations; the two files that must mention the old names say so explicitly below.
+    prefix: /^packages\/server\/drizzle\/0(?:0[0-4][0-9]|05[0-6])_/,
     reason:
-      "applied migrations are immutable facts; 0057 is the rename that retires the vocabulary",
+      "applied migrations before the rename are immutable facts; 0057 onward is scanned (see ALLOWED_LINES)",
   },
   {
     prefix: /^packages\/server\/src\/domains\/runtime\/legacy-vocabulary-scan\.test\.ts$/,
@@ -119,6 +124,32 @@ const ALLOWED_TERMS: readonly { readonly pattern: RegExp; readonly why: string }
   { pattern: /^\s*Machine(?:Key)?:/, why: "ZITADEL Management API request body keys" },
 ];
 
+/**
+ * Lines that **one named file** may carry, each with the reason it survives.
+ *
+ * Path-scoped on purpose: the same sentence in any other file is a violation, so allowing it here cannot widen the scan.
+ * Both entries are migrations that are scanned (from `0057` on) and genuinely have to name the retired vocabulary — as
+ * the target of a rename, or as a comment about a label the enum migration deliberately keeps.
+ */
+const ALLOWED_LINES: readonly {
+  readonly path: RegExp;
+  readonly pattern: RegExp;
+  readonly why: string;
+}[] = [
+  {
+    path: /^packages\/server\/drizzle\/0057_l34_runtime_rename\.sql$/,
+    // Comments and its own ALTER/DROP statements only: the old name appears in the FROM position of the rename, which
+    // cannot be written any other way. Any other statement in this file naming the vocabulary is still a violation.
+    pattern: /^(?:\s*--|\s*(?:ALTER|DROP)\b)/,
+    why: "the rename migration itself: the old name appears only in the FROM position of its own ALTER/DROP statement",
+  },
+  {
+    path: /^packages\/server\/drizzle\/0059_l52_agent_enum_aggregate_type\.sql$/,
+    pattern: /^\s*--/,
+    why: "0059 documents the two legacy enum labels it deliberately leaves in place (ADD VALUE cannot remove a label); comments only, no statement there names the old vocabulary",
+  },
+];
+
 export interface Violation {
   readonly file: string;
   readonly line: number;
@@ -132,8 +163,10 @@ function isExcluded(relativePath: string): boolean {
   return STRUCTURAL_EXCLUSIONS.some(({ prefix }) => prefix.test(relativePath));
 }
 
-function isAllowedTerm(line: string): boolean {
-  return ALLOWED_TERMS.some(({ pattern }) => pattern.test(line));
+/** A line is allowed when a vendor/stored-format term matches anywhere, or a named file may carry it for its reason. */
+function isAllowedLine(relativePath: string, line: string): boolean {
+  if (ALLOWED_TERMS.some(({ pattern }) => pattern.test(line))) return true;
+  return ALLOWED_LINES.some(({ path, pattern }) => path.test(relativePath) && pattern.test(line));
 }
 
 /** Scan one file's text. Exported so the self-test can prove the scanner detects a planted legacy name. */
@@ -141,13 +174,14 @@ export function scanText(
   relativePath: string,
   text: string,
   isExcludedPath: (path: string) => boolean = isExcluded,
+  isAllowed: (path: string, line: string) => boolean = isAllowedLine,
 ): Violation[] {
   if (isExcludedPath(relativePath)) return [];
   const violations: Violation[] = [];
   for (const [index, line] of text.split(/\r?\n/).entries()) {
     const match = LEGACY.exec(line);
     if (!match) continue;
-    if (isAllowedTerm(line)) continue;
+    if (isAllowed(relativePath, line)) continue;
     violations.push({
       file: relativePath,
       line: index + 1,
@@ -197,6 +231,41 @@ describe("no legacy machine vocabulary survives the rename", () => {
     expect(scanText("clean.ts", "const aggregateInstances = runtime.aggregateType;")).toEqual([]);
     expect(scanText("vendor.ts", "process.env.ZITADEL_MACHINE_KEY_PATH")).toEqual([]);
     expect(scanText("docs/2026-12-08/OLD.md", "machine_instances everywhere")).toEqual([]);
+  });
+
+  it("scans migrations from 0057 on, allowing only the two files that must name the old vocabulary (P2 T4)", () => {
+    const rename = 'ALTER TABLE "machine_instances" RENAME TO "aggregate_instances";';
+    // Before the rename a migration is an immutable record and stays out of scope.
+    expect(
+      scanText("packages/server/drizzle/0056_fearless_hitman.sql", 'DROP TABLE "machines";'),
+    ).toEqual([]);
+    // From 0057 on it is scanned. This assertion is the parent-failing one: the old exclusion also covered `05xx` and
+    // `0xxx`, so this line used to come back clean and a post-rename migration could reintroduce the vocabulary unseen.
+    expect(
+      scanText(
+        "packages/server/drizzle/0058_audience_type_vocabulary.sql",
+        'ALTER TABLE "machines" ADD COLUMN "machine_name" text;',
+      ),
+    ).toHaveLength(1);
+    // The rename statement itself is allowed — in its own file only.
+    expect(scanText("packages/server/drizzle/0057_l34_runtime_rename.sql", rename)).toEqual([]);
+    expect(
+      scanText("packages/server/drizzle/0058_audience_type_vocabulary.sql", rename),
+    ).toHaveLength(1);
+    // 0059's comment about the retained enum labels is allowed; a *statement* naming one is not: the allowance is
+    // comment-only, so the file cannot use it to smuggle a legacy label back into the schema.
+    expect(
+      scanText(
+        "packages/server/drizzle/0059_l52_agent_enum_aggregate_type.sql",
+        "-- `machine` / `generate_machine` are left in place: ADD VALUE cannot remove a label",
+      ),
+    ).toEqual([]);
+    expect(
+      scanText(
+        "packages/server/drizzle/0059_l52_agent_enum_aggregate_type.sql",
+        `ALTER TYPE "agent_task_type" ADD VALUE 'generate_machine';`,
+      ),
+    ).toHaveLength(1);
   });
 
   // Reading every file in the tree is IO-bound: under the full suite's parallel load this pass takes 10-20 s, and

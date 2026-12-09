@@ -48,10 +48,10 @@ import { siteBuilderModule } from "./site-builder";
 /**
  * The four tools the site_builder catalogue line names, written out instead of read from the catalogue.
  *
- * The module itself is built *from* `expectedToolIdsFor` (the lane's brief), so comparing the two alone would only
- * compare the fixture with itself. This list is the independent copy: a catalogue edit that adds or drops a site-builder
- * tool fails here and makes a person decide whether the new tool belongs to a proposing, non-writing page author. The
- * order is the catalogue's sorted order, which `resolveRunAllowedTools` preserves.
+ * The module declares its own ids literally (P2 S5), so this list is a **third** independent copy: the module, the
+ * contract and this test. A catalogue edit that adds or drops a site-builder tool fails here and makes a person decide
+ * whether the new tool belongs to a proposing, non-writing page author. The order is the catalogue's sorted order,
+ * which `resolveRunAllowedTools` preserves.
  */
 const SITE_BUILDER_TOOLS = [
   "generateContentDraft",

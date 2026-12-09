@@ -250,11 +250,13 @@ export function createReadReportDatasetTool(deps: AgentToolDeps, scope: AgentToo
           spec: spec.filters,
         };
       } catch (error) {
-        // A dataset refusing its filters is information for the model (it must ask for a narrower range), not a crash.
-        return refuse("dataset_refused", {
-          dataset,
-          message: error instanceof Error ? error.message : String(error),
-        });
+        // A dataset refusing its filters is information for the model (it must ask for a narrower range), so a
+        // `ValidationError` from the domain becomes `dataset_refused` — and nothing else does. A driver, network or
+        // programming error used to be flattened into that same refusal *with the driver's message*, which told the
+        // model "your filters were refused" when the read was simply broken, and echoed schema/SQL detail into the
+        // model's context. It propagates instead: a failed read is a failed run, not an answer.
+        if (!(error instanceof ValidationError)) throw error;
+        return refuse("dataset_refused", { dataset, message: error.message });
       }
     },
   });

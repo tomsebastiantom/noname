@@ -1,5 +1,4 @@
 import { agentModule } from "../registry";
-import { expectedToolIdsFor } from "./fixtures";
 
 /**
  * The **audience** agent (F4 §7, lane L39).
@@ -21,10 +20,11 @@ import { expectedToolIdsFor } from "./fixtures";
  *   `validateDefinitionVersion` before proposing (bounded retry inside `AIPipeline.generateDraft`), and either records
  *   one `audience` draft or proposes nothing at all. It is `human_approval`-guarded and can write no live state.
  *
- * The ids are derived from `AGENT_CATALOGUE` (`expectedToolIdsFor`) instead of a hand-kept list: the contract is the
- * single declaration of what an audience run may touch, so this module and the catalogue line cannot drift, and
- * `agentModule` refuses at import if the catalogue ever names a tool nothing implements. `audience.test.ts` asserts the
- * equality anyway — the fixture is what L38–L43 compare against.
+ * **The ids are declared literally** (P2 S5), not derived from `AGENT_CATALOGUE` through the fixture: a derived list
+ * made `audience.test.ts`'s equality check compare the contract with itself, so a catalogue edit that widened this
+ * agent would have moved both sides and stayed green. The list below is this file's declaration; the test asserts it
+ * equals the contract's line, and `agentModule` refuses at import if the declaration ever names a tool nothing
+ * implements.
  *
  * Apply is **not** a tool: `audienceApplier` runs from `POST /api/agents/drafts/:id/apply` behind `tenant:manage`, and
  * activation is the audiences domain's own human transition. Nothing in this module can perform either.
@@ -33,4 +33,12 @@ import { expectedToolIdsFor } from "./fixtures";
  * aggregator imports `./registry` first, so `agentModule(…)` here evaluates against an initialised implementation table
  * (the cycle and its TDZ `ReferenceError` are the reason that file exists — see its header).
  */
-export const audienceModule = agentModule(["audience"], expectedToolIdsFor("audience"));
+
+/** The audience agent's catalogue tools, sorted: the `audience` entry's `tools`, verbatim. */
+export const AUDIENCE_TOOL_IDS = [
+  "generateAudienceDraft",
+  "readActivityTypes",
+  "readReportDataset",
+] as const;
+
+export const audienceModule = agentModule(["audience"], AUDIENCE_TOOL_IDS);

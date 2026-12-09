@@ -1,5 +1,4 @@
 import { agentModule } from "../registry";
-import { expectedToolIdsFor } from "./fixtures";
 
 /**
  * The **ops** agent (F4 §10) — the follow-up loop.
@@ -23,9 +22,9 @@ import { expectedToolIdsFor } from "./fixtures";
  *    sends are the comms gate's decision (consent, suppression, quiet hours), publishing/enabling the automation is the
  *    human transition on the applied definition, and `apply` is a separate reviewer action. `catalogue-live-write-tools`
  *    pins the ceiling; `ops.test.ts` pins this module's declaration.
- * 2. **The declaration is the catalogue line.** `expectedToolIdsFor("ops")` is read from `AGENT_CATALOGUE`, so this
- *    file cannot grant itself a tool the contract does not name — the failure this seam exists to prevent is two
- *    sources of truth for "what an ops run may use".
+ * 2. **The declaration is the catalogue line, declared literally** (P2 S5). A list derived from `AGENT_CATALOGUE`
+ *    through the fixture made the equality test compare the contract with itself; the literal list below makes a
+ *    catalogue edit and this file two things a test can hold apart.
  * 3. **Registration is not an import from `registry.ts`.** The aggregator `tools/modules.ts` imports the registry first
  *    and this module second, then calls `registerAgentModule(opsModule)`. The reverse edge is the ESM cycle that threw
  *    `ReferenceError: Cannot access 'AGENT_TOOL_IMPLEMENTATIONS' before initialization` (fixed at `90709b04`).
@@ -35,4 +34,14 @@ import { expectedToolIdsFor } from "./fixtures";
  * instructions, which is the drift this file's whole shape avoids. `ops.test.ts` asserts that brief carries §10.1's
  * loop and §10.3's "sending is the comms gate's decision".
  */
-export const opsModule = agentModule(["ops"], expectedToolIdsFor("ops"));
+
+/** The ops agent's catalogue tools, sorted: the `ops` entry's `tools`, verbatim. */
+export const OPS_TOOL_IDS = [
+  "generateAggregateTypeDraft",
+  "generateAudienceDraft",
+  "generateTemplateDraft",
+  "readDeliveries",
+  "readReportDataset",
+] as const;
+
+export const opsModule = agentModule(["ops"], OPS_TOOL_IDS);

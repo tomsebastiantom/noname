@@ -1,5 +1,4 @@
 import { agentModule } from "../registry";
-import { expectedToolIdsFor } from "./fixtures";
 
 /**
  * The **site_builder** agent (F4 §6, lane L40).
@@ -25,9 +24,9 @@ import { expectedToolIdsFor } from "./fixtures";
  * **No live write.** D10 removed `patchLayoutDraft` from this catalogue entry: that tool writes a published layout the
  * moment it runs, and a typed agent holding it is a second path around the draft invariant (its approval guard is per
  * run, not per write). The catalogue already reflects D10 (`contracts/src/agent.ts:187`) and this module matches it
- * exactly, because its ids come from `expectedToolIdsFor("site_builder")` — the catalogue line, not a hand-kept list.
- * The untyped editor path keeps both live writes unchanged (`DEFAULT_TOOL_IDS`). `site-builder.test.ts` asserts the
- * absence three ways, and asserts that a registration naming a live-write tool is dropped by the catalogue ceiling.
+ * exactly, because the ids below are declared literally (P2 S5) — the same shape `migration.ts` uses. The untyped
+ * editor path keeps both live writes unchanged (`DEFAULT_TOOL_IDS`). `site-builder.test.ts` asserts the absence three
+ * ways, and asserts that a registration naming a live-write tool is dropped by the catalogue ceiling.
  *
  * **Where this file is registered:** `tools/modules.ts` imports it and calls
  * `registerAgentModule(siteBuilderModule)` — the entry points (`executor.ts`, `mock-orchestrate.ts`) import that
@@ -38,9 +37,18 @@ import { expectedToolIdsFor } from "./fixtures";
  * in `90709b04`. `site-builder.test.ts` imports the aggregator and asserts the registration, so the cycle cannot come
  * back silently.
  *
- * The ids are derived from `AGENT_CATALOGUE` through L36's fixture instead of being written out: the contract is the
- * single declaration of what a site-builder run may touch. The test still pins an independent copy of the four names,
- * so a catalogue edit that widens this agent fails in this lane and makes a person decide whether the new tool belongs
- * to a proposing, non-writing page author.
+ * The four ids are written out below: the contract is the single declaration of what a site-builder run may touch, and
+ * deriving this list from `AGENT_CATALOGUE` would have made `site-builder.test.ts`'s equality check compare the contract
+ * with itself. Declared literally, a catalogue edit that widens this agent fails in this lane and makes a person decide
+ * whether the new tool belongs to a proposing, non-writing page author.
  */
-export const siteBuilderModule = agentModule(["site_builder"], expectedToolIdsFor("site_builder"));
+
+/** The site_builder agent's catalogue tools, sorted: the `site_builder` entry's `tools`, verbatim. */
+export const SITE_BUILDER_TOOL_IDS = [
+  "generateContentDraft",
+  "generateLayoutDraft",
+  "readContentInventory",
+  "readDocument",
+] as const;
+
+export const siteBuilderModule = agentModule(["site_builder"], SITE_BUILDER_TOOL_IDS);

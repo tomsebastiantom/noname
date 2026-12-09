@@ -7,18 +7,21 @@ import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
  * still be granted every orchestrate tool its registration listed — including `nango_trigger`. The catalogue entry
  * is the ceiling; the registration is the owner's narrower choice inside it.
  *
- * A legacy agent with no catalogue type keeps its registered list (the current behaviour) — the security boundary
- * is that `nango_trigger` is now `human_approval`, so no auto tool can act outside the tenant without a decision.
+ * **An empty registration is an empty allowlist, typed or not (P2 X4).** A legacy agent (no catalogue type) used to
+ * read `[]` as "no constraint" and fall back to the executor's default set — the widest list in the system. That made
+ * `allowedTools: []` mean two opposite things depending on whether the agent happened to have a catalogue entry, and
+ * the legacy reading was the dangerous one: a registration that names no tool received every tool. `[]` now means
+ * "no tools" on both paths. The type is `string[]`, never `null`, so no caller can re-introduce a default by accident.
  */
 export function resolveRunAllowedTools(input: {
   registeredTools: readonly string[];
   catalogueTools: readonly string[] | null;
   catalogueType: string | null;
-}): string[] | null {
+}): string[] {
   const registered = input.registeredTools.filter((tool) => tool.trim().length > 0);
   if (!input.catalogueType) {
-    // Unknown/legacy agent: the registered allowlist is the only constraint. `null` means "the executor default".
-    return registered.length > 0 ? registered : null;
+    // Unknown/legacy agent: the registered allowlist is the only constraint, and an empty one allows nothing.
+    return registered;
   }
 
   const ceiling = new Set(input.catalogueTools ?? []);

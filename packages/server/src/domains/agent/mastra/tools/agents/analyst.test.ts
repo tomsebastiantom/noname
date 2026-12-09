@@ -40,9 +40,9 @@ import { AGENT_READ_ROW_CAP, MAX_READ_WINDOW_DAYS } from "./read-tools";
 /**
  * The six tools the analyst catalogue line names, written out instead of read from the catalogue.
  *
- * The module itself is built *from* `expectedToolIdsFor` (the lane's brief), so comparing the two would only compare the
- * fixture with itself. This list is the independent copy: a catalogue edit that adds or drops an analyst tool fails
- * here and makes a person decide whether the new tool belongs to a read-only agent.
+ * The module declares its own ids literally (P2 S5), so this list is a **third** independent copy: the module, the
+ * contract and this test. A catalogue edit that adds or drops an analyst tool fails here and makes a person decide
+ * whether the new tool belongs to a read-only agent.
  */
 const ANALYST_TOOLS = [
   "readAnalytics",
