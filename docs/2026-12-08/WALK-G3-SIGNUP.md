@@ -33,3 +33,16 @@ survive). The walk is repeated after that merge; `invite: done` is the acceptanc
   documented interim).
 - The negative rate-limit matrix (covered by the suite: per-address, shared bucket, status per token).
 - Custom domains, CAPTCHA — declared deferrals in the RFC.
+
+## Re-walk after L35 (merge `c87ec5af`, 2026-12-09)
+
+Fresh signup (`walk2-1796788088`) through the edge: **202** constant → verification link logged, mail delivered →
+verify **200** → status first poll **ready**, and the step list is now complete:
+
+```
+directory done · identity done · eval_account done · layouts done · invite done
+data: {"status":"ready","slug":"walk2-1796788088","failure":null}
+```
+
+That is the acceptance line the defect blocked: the provisioning run's per-key merge (L35) no longer erases the invite
+that `provisioning.invite` records inside the run's window.
