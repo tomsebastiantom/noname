@@ -103,6 +103,17 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     defaultPattern: "20 4 * * *",
     dryRunDefault: true,
   },
+  {
+    // The scheduled form of the console's "Apply retention now": same service, same orphan rule, every tenant that has
+    // replay. Two minutes so an operator can watch a tick; dry by default because this one deletes recordings and the
+    // platform rule is that a new schedule must not act merely by being deployed. Enabling it is the owner's decision,
+    // taken on the schedules surface, and the dry-run counts are what that decision is made on.
+    name: "replay-retention-sweep",
+    description:
+      "Run every tenant's replay retention: remove chunks past the window or over the storage cap, and remove orphaned sessions whose sampled chunks are all missing from the object store (a `present` or `unavailable` probe keeps the session). Every two minutes so an operator can watch it. Dry-run by default (platform rule): the owner enables it from the schedules surface, so a deployment cannot delete a single recording before that decision.",
+    defaultPattern: "*/2 * * * *",
+    dryRunDefault: true,
+  },
 ];
 
 /** What a handler receives: the switch an operator controls, plus nothing else. */

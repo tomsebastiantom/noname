@@ -60,4 +60,17 @@ describe("schedule definitions", () => {
       expect(decision).toMatch(/^[A-Z]+-[A-Z0-9]+-\d+$/);
     }
   });
+
+  it("ships the replay-retention sweep dry, on a two-minute default, and says so to the operator", () => {
+    // The owner's request (2026-12-09): a sweep short enough to watch. It deletes recordings, so the platform rule
+    // applies most sharply here — the definition must start dry and name the enable decision in what the panel shows.
+    const definition = SCHEDULE_DEFINITIONS.find((item) => item.name === "replay-retention-sweep");
+    expect(definition).toBeDefined();
+    expect(definition).toMatchObject({
+      defaultPattern: "*/2 * * * *",
+      dryRunDefault: true,
+    });
+    expect(definition?.description).toMatch(/dry-run/i);
+    expect(definition?.description).toMatch(/enable/i);
+  });
 });

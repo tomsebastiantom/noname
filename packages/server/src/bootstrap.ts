@@ -397,9 +397,10 @@ export async function createApp(): Promise<Hono> {
 
   // ClickHouse is a sink: boot must succeed without it, and the schema ensure retries in the background.
   void startClickHouseEnsure();
+  const replayStorage = createReplayBlobStorage(r2);
   const analytics = await createAnalyticsDomain({
     storage: createClickHouseAnalyticsStorage(),
-    replayStorage: createReplayBlobStorage(r2),
+    replayStorage,
     queue: getAnalyticsQueue(),
     getAudiencePerformance: (filters) => audiences.service.getExperiencePerformance(filters),
   });
@@ -915,6 +916,7 @@ export async function createApp(): Promise<Hono> {
     agentStaleAfterMs: 15 * 60 * 1000,
     evidence: evidence.service,
     retentionHandler,
+    replayRetention: { analytics: analytics.service, storage: replayStorage },
     audiences,
     formSubmissions,
     notificationsStore,
