@@ -1,4 +1,5 @@
 import type { AgentPolicy } from "@noname/contracts";
+import { isTerminalRunStatus, mapAgentTaskStatus } from "@noname/contracts";
 import {
   type AgentDraft,
   applyAgentDraft,
@@ -7,6 +8,7 @@ import {
   fetchAgentDrafts,
   fetchAgentKillSwitches,
   fetchAgentPolicies,
+  fetchAgentTaskById,
   fetchAgentTasks,
   fetchRegisteredAgents,
   fetchToolApprovals,
@@ -51,6 +53,48 @@ async function refreshApprovalQueue(setState: CatalogSetState): Promise<void> {
   );
   setState(ADMIN_STATE.agentReview.approvalQueue, tasks);
   setState(ADMIN_STATE.agentReview.approvals, Object.fromEntries(decisions));
+}
+
+/** The bound and interval of the post-decision settle read; the resume normally re-parks in ~200 ms. */
+const APPROVAL_SETTLE_TIMEOUT_MS = 2_000;
+const APPROVAL_SETTLE_INTERVAL_MS = 75;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Re-read the parked-run queue only once the decided run's own resume has settled.
+ *
+ * Recording a decision resumes and enqueues the run whenever no rejected tool blocks it (SRV-EX-08, `tasks.ts`), and
+ * the executor then runs to the next guarded tool and parks again. So after the **first** of two tool approvals the
+ * server is genuinely not in `awaiting_approval` for ~200 ms; a single immediate read lands in that window, renders an
+ * empty queue, and hides the tool that is still waiting (walk-h DEF-WALKH-3, reproduced 2/2). Read the decided task
+ * until it is parked again or terminal — the two states the queue is a projection of — then read the queue.
+ *
+ * The bound only matters if the worker never answers; the queue read then reports what the server actually says. A
+ * failed settle read is tolerated because the decision has already committed: reporting the read as a failed decision
+ * would invite a duplicate approval.
+ */
+async function refreshApprovalQueueAfterDecision(
+  setState: CatalogSetState,
+  taskId: string,
+): Promise<void> {
+  const deadline = Date.now() + APPROVAL_SETTLE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    let settled = true;
+    try {
+      const task = await fetchAgentTaskById(taskId);
+      settled =
+        task.status === "awaiting_approval" || isTerminalRunStatus(mapAgentTaskStatus(task.status));
+    } catch {
+      // The decision committed; the queue read below can still answer with the server's current state.
+      break;
+    }
+    if (settled) break;
+    await wait(APPROVAL_SETTLE_INTERVAL_MS);
+  }
+  await refreshApprovalQueue(setState);
 }
 
 async function refreshSelectedDraft(
@@ -178,8 +222,9 @@ export const agentReviewActions = {
       reason?: string;
     };
     await recordToolApproval(taskId, { tool, decision, ...(reason ? { reason } : {}) });
-    // Approving the last outstanding tool resumes the run server-side and enqueues it, so the Queue row can leave.
-    await refreshApprovalQueue(setState);
+    // Approving the last outstanding tool lets the run leave the queue; approving an earlier one re-parks it on the
+    // next tool. Neither transition is visible in the same instant as the decision, so settle the run first.
+    await refreshApprovalQueueAfterDecision(setState, taskId);
   }) satisfies CatalogActionHandler,
 
   /**

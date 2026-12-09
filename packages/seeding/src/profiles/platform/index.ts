@@ -632,7 +632,7 @@ async function ensureDemoPageEntry(): Promise<string> {
 }
 
 async function ensurePageRouting(pageContentId: string): Promise<void> {
-  await api("PUT", `/api/documents/page/${HOME_LAYOUT_KEY}`, {
+  await api("PUT", `/api/documents/routing/pages/${HOME_LAYOUT_KEY}`, {
     layoutRef: HOME_LAYOUT_KEY,
     contentRef: `page:${pageContentId}`,
   });

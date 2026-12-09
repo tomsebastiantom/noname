@@ -61,6 +61,16 @@ describe("the agent review and policy panels are spec-driven catalogue entries",
     expect(specBlocks(POLICY_KEY).map((block) => block.type)).toContain("AgentPolicyForm");
   });
 
+  it("labels the queue's drift column for a list read that carries no diff (DEF-WALKH-2)", () => {
+    const block = specBlocks(REVIEW_KEY).find((candidate) => candidate.type === "AgentDraftsAdmin");
+    // The list DTO has no `diff`, so an update row cannot be called current/drifted before opening it. The old copy
+    // was "Unread" (inbox filter copy, pasted into the drift label) — a state the column never reads.
+    expect(block?.props.driftUnknownLabel).toBe("Open to inspect");
+    // The headers name what the cells render: the summary sentence and the proposal's created-at.
+    expect(block?.props.summaryColumnHeader).toBe("Summary");
+    expect(block?.props.createdColumnHeader).toBe("Created");
+  });
+
   it("declares every action the spec mounts and the panel executes", () => {
     const mounts = [REVIEW_KEY, POLICY_KEY]
       .flatMap((key) => specBlocks(key))

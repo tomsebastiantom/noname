@@ -603,9 +603,13 @@ export const pageRouteTable = {
     path: "/api/documents/page_tree/resolve",
     response: resolvedRouteDtoSchema,
   },
+  // The routing row for one page key, under the same `routing/pages` family as the read beside it.
+  // It deliberately does NOT live at `/api/documents/page/:pageKey`: `page` is a registered content type, so that
+  // shape is the generic content update (`contentRouteTable.update`), and Hono's first-match registration made the
+  // two collide — a page entry save wrote a page-tree row and lost the content edit (DEF-WALKH-1).
   upsertPage: {
     method: "PUT",
-    path: "/api/documents/page/:pageKey",
+    path: "/api/documents/routing/pages/:pageKey",
     response: pageDtoSchema,
   },
   routingPages: {

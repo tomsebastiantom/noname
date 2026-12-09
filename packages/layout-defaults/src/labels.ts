@@ -877,14 +877,18 @@ export const agentDraftsAdminLabels = {
   kindColumnHeader: "Kind",
   statusColumnHeader: "Status",
   driftColumnHeader: "Base",
-  summaryColumnHeader: "Change",
-  createdColumnHeader: "Proposed",
+  // The summary sentence and the proposal timestamp are what these two columns actually render (walk-h:
+  // "Change" headed the sentence and "Proposed" the created-at, which read as two other columns).
+  summaryColumnHeader: "Summary",
+  createdColumnHeader: "Created",
   reviewLabel: "Review",
   closeDraftLabel: "Close review",
   driftNewLabel: "New",
   driftCurrentLabel: "Current",
   driftDriftedLabel: "Drifted",
-  driftUnknownLabel: "Unread",
+  // The list route carries no `diff`, so it cannot compare the base hash to live state. The old copy ("Unread",
+  // copy-pasted from the inbox filter) claimed an inbox fact; this says what the reviewer must do to learn the state.
+  driftUnknownLabel: "Open to inspect",
   reviewSectionTitle: "Structural diff",
   baseHashLabel: "Base hash",
   currentHashLabel: "Live hash",

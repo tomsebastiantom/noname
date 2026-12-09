@@ -657,12 +657,12 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
   ];
 
   // The home grid and detail page bind the demo product; collection/search pages load published content.
-  await api("PUT", `/api/documents/page/${HOME_LAYOUT_KEY}`, {
+  await api("PUT", `/api/documents/routing/pages/${HOME_LAYOUT_KEY}`, {
     layoutRef: HOME_LAYOUT_KEY,
     contentRef: productContentRef,
   });
   for (const route of routes) {
-    await api("PUT", `/api/documents/page/${route.key}`, {
+    await api("PUT", `/api/documents/routing/pages/${route.key}`, {
       layoutRef: route.layoutRef,
       contentRef: route.contentRef,
     });
