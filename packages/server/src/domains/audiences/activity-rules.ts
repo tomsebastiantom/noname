@@ -61,6 +61,19 @@ export type AudienceDefinition = Omit<
   versions: AudienceDefinitionVersion[];
 };
 
+/**
+ * What a caller supplies to author a draft version: the writer owns the rule and the actor; the service owns the key,
+ * the ordering (`version`), the status and the timestamps.
+ *
+ * `createdBy` is **required** — `audience_type_versions.created_by` is NOT NULL, and leaving it to the caller's memory
+ * is exactly how an agent apply wrote a version with no actor (DEF-WF-1). It is part of the input type so the compiler
+ * asks for it instead of the database refusing it.
+ */
+export type AudienceDefinitionVersionInput = Omit<
+  AudienceDefinitionVersion,
+  "orgId" | "audienceKey" | "version" | "status" | "createdAt" | "activatedAt"
+>;
+
 /** The summary projection: what create and status changes return, with no version history. */
 export type AudienceDefinitionSummary = Omit<
   ContractAudienceDefinitionSummary,
@@ -73,6 +86,17 @@ export interface AudienceRuleStorage {
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
   listDefinitions(orgId: string): Promise<AudienceDefinition[]>;
   createVersion(input: AudienceDefinitionVersion): Promise<AudienceDefinitionVersion>;
+  /**
+   * Create a version and, when the definition does not exist yet, the definition too — **one transaction**.
+   *
+   * A version has no home without its definition, so a writer that creates both (the agent apply path) must not be
+   * able to leave a definition with no version behind (DEF-WF-1 wrote an orphan `repeat-buyers-60d`). The number is
+   * assigned inside the transaction: the next version is a property of the rows being written, not of a read that can
+   * race the insert.
+   */
+  createVersionEnsuringDefinition(
+    input: Omit<AudienceDefinitionVersion, "version">,
+  ): Promise<AudienceDefinitionVersion>;
   activateVersion(
     orgId: string,
     key: string,
@@ -98,10 +122,20 @@ export interface AudienceRuleService {
   createVersion(
     orgId: string,
     key: string,
-    input: Omit<
-      AudienceDefinitionVersion,
-      "orgId" | "audienceKey" | "version" | "status" | "createdAt" | "activatedAt"
-    >,
+    input: AudienceDefinitionVersionInput,
+  ): Promise<AudienceDefinitionVersion>;
+  /**
+   * The atomic authoring path for a writer that owns the definition and its first version as one unit (the agent
+   * apply path): the definition is created when missing, the version is numbered, and both commit together.
+   *
+   * The human routes keep their two explicit steps (`POST /definitions`, then `POST /definitions/:key/versions`), so
+   * "the definition already exists" stays a decision a person made; this method only removes the orphan window for a
+   * caller that must not be able to leave one.
+   */
+  createVersionEnsuringDefinition(
+    orgId: string,
+    key: string,
+    input: AudienceDefinitionVersionInput,
   ): Promise<AudienceDefinitionVersion>;
   validateVersion(
     orgId: string,

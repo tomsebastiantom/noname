@@ -57,6 +57,15 @@ class MemoryStorage implements AudienceStorage {
     d.versions!.push(input);
     return input;
   }
+  async createVersionEnsuringDefinition(input: Omit<AudienceDefinitionVersion, "version">) {
+    const row = { ...input, version: 0 };
+    const existing = this.definitions.get(`${input.orgId}/${input.audienceKey}`);
+    if (!existing) await this.createDefinition(input.orgId, input.audienceKey);
+    const d = this.definitions.get(`${input.orgId}/${input.audienceKey}`)!;
+    row.version = d.versions!.reduce((max, v) => Math.max(max, v.version), 0) + 1;
+    d.versions!.push(row);
+    return row;
+  }
   async activateVersion(orgId: string, key: string, version: number, at: Date) {
     const d = this.definitions.get(`${orgId}/${key}`)!;
     d.versions!.forEach((v) => {

@@ -2,6 +2,7 @@ import type { WriteAudit } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { NotFoundError } from "../../../kernel/errors/domain-error";
 import { createAgentDraftAppliers } from "./appliers";
+import { buildAgentDraftDiff } from "./diff";
 import type { AgentDraftDTO } from "./ports";
 
 /**
@@ -110,6 +111,45 @@ describe("content and template appliers", () => {
     );
     expect(result.appliedRef).toBe("content-1");
   });
+
+  it("diffs a translation at the target locale instead of reporting the source map as changed", async () => {
+    const updateById = vi.fn(async () => ({ id: "doc-1" }));
+    const findById = vi.fn(async () => ({
+      id: "doc-1",
+      data: { title: { "en-US": "Welcome" }, body: { "en-US": "Edit this page" } },
+    }));
+    const applier = createAgentDraftAppliers({
+      content: { create: vi.fn(), updateById, findById } as never,
+    }).content!;
+    const subject = draft({
+      kind: "content",
+      payload: {
+        operation: "update",
+        documentId: "doc-1",
+        contentType: "page",
+        locale: "fr-FR",
+        data: { title: "Bienvenue", body: "Modifiez cette page" },
+      },
+    });
+
+    const base = await applier.snapshot("org-1", subject);
+    const diff = buildAgentDraftDiff({
+      base,
+      proposed: applier.proposedValue(subject, base),
+      baseHash: null,
+    });
+
+    // DEF-WF-3: the reviewer must see "fr-FR added", not "title changed map → string".
+    expect(diff.entries.map((entry) => `${entry.path} ${entry.change}`)).toEqual([
+      "$.body.fr-FR added",
+      "$.title.fr-FR added",
+    ]);
+    // The projection is what apply writes: the source locale is untouched.
+    expect(applier.proposedValue(subject, base)).toEqual({
+      title: { "en-US": "Welcome", "fr-FR": "Bienvenue" },
+      body: { "en-US": "Edit this page", "fr-FR": "Modifiez cette page" },
+    });
+  });
 });
 
 describe("aggregate applier", () => {
@@ -156,13 +196,13 @@ describe("aggregate applier", () => {
 });
 
 describe("audience applier", () => {
-  it("creates the definition when missing, then a draft version", async () => {
-    const createDefinition = vi.fn(async () => ({ key: "repeat-buyers" }));
-    const createVersion = vi.fn(async () => ({ version: 3 }));
+  it("authors definition and version in one call, with the reviewer carried as created_by", async () => {
+    // DEF-WF-1: the parent called createDefinition then createVersion and the version insert had no actor, so the
+    // apply answered 500 and left an orphan definition. The applier now has one call and names every rule field.
+    const createVersionEnsuringDefinition = vi.fn(async () => ({ version: 3 }));
     const applier = createAgentDraftAppliers({
       audiences: {
-        createDefinition,
-        createVersion,
+        createVersionEnsuringDefinition,
         getDefinition: vi.fn(async () => null),
       } as never,
     }).audience!;
@@ -172,17 +212,60 @@ describe("audience applier", () => {
       audit: AUDIT,
       draft: draft({
         kind: "audience",
-        payload: { audienceKey: "repeat-buyers", activityType: "order.paid", activityVersion: 1 },
+        payload: {
+          operation: "create",
+          audienceKey: "repeat-buyers",
+          activityType: "forms.submitted",
+          activityVersion: 1,
+          condition: { all: [] },
+          action: "assign",
+          expiry: { afterMs: 1000 },
+          // Transport vocabulary a proposer may add; it is not part of the version.
+          description: "bought twice, nothing in 60 days",
+        },
       }),
     });
 
-    expect(createDefinition).toHaveBeenCalledWith("org-1", "repeat-buyers", "user-1");
-    expect(createVersion).toHaveBeenCalledWith(
-      "org-1",
-      "repeat-buyers",
-      expect.objectContaining({ activityType: "order.paid", activityVersion: 1 }),
-    );
+    expect(createVersionEnsuringDefinition).toHaveBeenCalledTimes(1);
+    expect(createVersionEnsuringDefinition).toHaveBeenCalledWith("org-1", "repeat-buyers", {
+      activityType: "forms.submitted",
+      activityVersion: 1,
+      condition: { all: [] },
+      action: "assign",
+      expiry: { afterMs: 1000 },
+      createdBy: "user-1",
+    });
     expect(result.appliedRef).toBe("repeat-buyers@v3");
+  });
+
+  it("refuses a rule the version table cannot hold instead of inserting a partial row", async () => {
+    const createVersionEnsuringDefinition = vi.fn();
+    const applier = createAgentDraftAppliers({
+      audiences: {
+        createVersionEnsuringDefinition,
+        getDefinition: vi.fn(async () => null),
+      } as never,
+    }).audience!;
+
+    await expect(
+      applier.apply({
+        orgId: "org-1",
+        audit: AUDIT,
+        draft: draft({
+          kind: "audience",
+          payload: {
+            operation: "create",
+            audienceKey: "repeat-buyers",
+            activityType: "forms.submitted",
+            activityVersion: 1,
+            condition: { all: [] },
+            action: "maybe",
+            expiry: { afterMs: 1000 },
+          },
+        }),
+      }),
+    ).rejects.toThrow(/action/);
+    expect(createVersionEnsuringDefinition).not.toHaveBeenCalled();
   });
 });
 

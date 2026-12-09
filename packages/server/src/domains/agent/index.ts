@@ -63,7 +63,7 @@ export interface AgentDomainDeps {
   /** The remaining apply targets; each is optional and an unwired kind is refused rather than guessed (F1). */
   content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
   runtime?: Pick<AggregateRuntime, "define" | "load">;
-  audiences?: Pick<AudienceRuleService, "createDefinition" | "getDefinition" | "createVersion">;
+  audiences?: Pick<AudienceRuleService, "getDefinition" | "createVersionEnsuringDefinition">;
   /** Folder/document lookup for the document-level half of the human edit check. */
   documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;
   /** Tenant settings, for the org's own budget policy (SRV-EX-09) and the per-agent policy (F4 D5). */

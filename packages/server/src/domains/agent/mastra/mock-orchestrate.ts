@@ -153,11 +153,19 @@ export function scriptForCatalogueType(agentType: string | null): MockScriptStep
           report: "Proposed a content draft",
         },
       ];
-    case "localization":
+    case "localization": {
+      // The content type a translation is validated against is the run's **target**, never a constant (DEF-WF-4): with
+      // `contentType: "page"` hardcoded, translating a `product` entry validated product data against the page schema
+      // and refused `invalid_output`, blaming a page field. `runTypedScript` resolves the type from the run input when
+      // the caller names it, and from the targeted document otherwise.
+      const contentType = (input: Record<string, unknown>): string => {
+        const value = input.targetContentType;
+        return typeof value === "string" && value.trim().length > 0 ? value.trim() : "page";
+      };
       return [
         {
           tool: "readContentInventory",
-          args: () => ({ type: "page", limit: 10 }),
+          args: (input) => ({ type: contentType(input), limit: 10 }),
           report: "Read the content inventory",
         },
         {
@@ -167,13 +175,14 @@ export function scriptForCatalogueType(agentType: string | null): MockScriptStep
               typeof input.targetContentDocumentId === "string"
                 ? input.targetContentDocumentId
                 : "",
-            contentType: "page",
+            contentType: contentType(input),
             targetLocale: typeof input.targetLocale === "string" ? input.targetLocale : "fr-CA",
             instructions: prompt.slice(0, 500),
           }),
           report: "Proposed a translated content draft",
         },
       ];
+    }
     case "migration":
       return [
         {
@@ -269,6 +278,37 @@ export function scriptForCatalogueType(agentType: string | null): MockScriptStep
 }
 
 /**
+ * The run input a typed script is driven with, with the localization target type resolved (DEF-WF-4).
+ *
+ * A localization run must validate its proposal against the target entry's content type. The run input may name it
+ * (`targetContentType`); otherwise it is **the type of the document the run targets**, which is the same fact
+ * `generateTranslatedContentDraft` reads. Deriving it here rather than in the script's `args` keeps the script a pure
+ * function of the run, and covers the editor client, which sends the document id and the locale but no type.
+ *
+ * A document that cannot be read is left unresolved: the tool then refuses it as `document_not_found` (data, not a
+ * failed run), which is the honest outcome — the script must not invent a type for a document it could not see.
+ */
+async function resolveRunInput(
+  deps: MastraExecutorDeps,
+  orgId: string,
+  agentType: string,
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (agentType !== "localization") return input;
+  const explicit = input.targetContentType;
+  if (typeof explicit === "string" && explicit.trim().length > 0) return input;
+  const documentId = input.targetContentDocumentId;
+  if (typeof documentId !== "string" || documentId.trim().length === 0) return input;
+  try {
+    const document = await deps.content.findById(orgId, documentId);
+    return document ? { ...input, targetContentType: document.type } : input;
+  } catch (cause) {
+    noteSwallowed("agent.mock-orchestrate#target-content-type", cause);
+    return input;
+  }
+}
+
+/**
  * Run a typed agent's deterministic script against the **real** tools.
  *
  * A step whose tool is not in `activeTools` is skipped, not faked: the ceiling decided the run's tool list, and the mock
@@ -287,6 +327,7 @@ async function runTypedScript(input: {
   const artifacts = createArtifactCollector();
   const pipelineTokens = createTokenAccumulator();
   const steps: AgentStepRecord[] = [];
+  const scriptInput = await resolveRunInput(input.deps, input.orgId, input.agentType, input.input);
   const runContext = parseAgentRunContext(input.orgId, input.input);
   const collabRuntime = createAgentCollabRuntime();
 
@@ -319,7 +360,7 @@ async function runTypedScript(input: {
       steps,
       step.tool,
       async () => {
-        const args = step.args(input.input, input.prompt, slug);
+        const args = step.args(scriptInput, input.prompt, slug);
         // Mastra tools expose `execute(input, options)`; a script has no model to pass options for.
         return (tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }).execute(
           args,

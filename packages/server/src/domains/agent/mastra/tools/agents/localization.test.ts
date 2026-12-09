@@ -270,6 +270,60 @@ describe("registration through tools/modules.ts (the lane's wiring regression)",
 });
 
 describe("the localization agent's run (per-type mock script)", () => {
+  it("takes the validation type from the targeted document, so a non-page entry can be translated (DEF-WF-4)", async () => {
+    // walk-f W-F4-4: the script hardcoded `contentType:"page"`, so translating the `product` entry validated product
+    // data against the page schema and refused `invalid_output` naming a page field. The type is the target's.
+    const product = {
+      ...aboutPage,
+      id: "product-1",
+      type: "product",
+      key: "blue-sneakers",
+      data: { title: { "en-US": "Blue Sneakers" } },
+    };
+    const productSchema = { ...pageSchema, id: "type-product", name: "product" };
+    const generateDraft = pipelineReturning({ title: "Baskets Bleues" });
+    const base = fixtureToolDeps();
+    const deps = {
+      ...base,
+      aiPipeline: { generateDraft } as never,
+      documents: {
+        ...base.documents,
+        findContentTypeByName: async (_orgId: string, type: string) =>
+          type === "product" ? productSchema : pageSchema,
+        getTenantSettings: async () => ({ locales: LOCALES, defaultLocale: "en-US" }),
+      } as never,
+      content: {
+        create: vi.fn(async () => ({ id: "content-created" })),
+        updateById: vi.fn(async () => ({ id: "product-1" })),
+        findById: async (_orgId: string, id: string) => (id === "product-1" ? product : null),
+        findByType: async (_orgId: string, type: string) => (type === "product" ? [product] : []),
+        search: async () => [],
+      } as never,
+    } as unknown as MastraExecutorDeps;
+    const onDraft = vi.fn(async () => ({ id: "draft-product" }));
+
+    const result = await runLocalization(deps, onDraft, {
+      targetContentDocumentId: "product-1",
+      targetLocale: "fr-CA",
+    });
+
+    const output = parseOrchestrateOutput(result.output);
+    expect(
+      output!.steps.find((step) => step.tool === "generateTranslatedContentDraft")?.status,
+    ).toBe("ok");
+    expect(onDraft).toHaveBeenCalledWith({
+      kind: "content",
+      summary: 'Translate "blue-sneakers" into fr-CA',
+      payload: {
+        operation: "update",
+        documentId: "product-1",
+        contentType: "product",
+        locale: "fr-CA",
+        data: { title: "Baskets Bleues" },
+      },
+    });
+  });
+
   it("reads, then proposes exactly one locale-scoped update, and writes nothing live", async () => {
     const { deps, generateDraft, layoutCreate, contentCreate, contentUpdate, runtimeDefine } =
       executorDeps();
