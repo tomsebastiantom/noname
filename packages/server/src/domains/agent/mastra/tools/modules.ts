@@ -12,11 +12,16 @@
  * Adding a lane is one import + one `registerAgentModule(...)` call here.
  */
 import { analystModule } from "./agents/analyst";
+import { audienceModule } from "./agents/audience";
 import { migrationModule } from "./agents/migration";
 import { registerAgentModule } from "./registry";
 
 // L38: analyst — reads only, no propose tool, no live write.
 registerAgentModule(analystModule);
+// L39: audience — reads the activity-type registry and the membership dataset, proposes one validated audience rule.
+registerAgentModule(audienceModule);
 // L43: migration — the only module that provides `readExternalSite`.
 registerAgentModule(migrationModule);
-// L39–L42 register here as they land.
+// L40–L42 register here as they land.
+
+export const REGISTERED_AGENT_MODULES = true;
