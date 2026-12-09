@@ -221,6 +221,21 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
         </Alert>
       ) : null}
 
+      <p className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+        <a
+          href={labels.reviewPanelHref}
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          {labels.reviewPanelLinkLabel}
+        </a>
+        <a
+          href={labels.policyPanelHref}
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          {labels.policyPanelLinkLabel}
+        </a>
+      </p>
+
       <RegistryCard
         labels={labels}
         registry={registry}

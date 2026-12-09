@@ -1,3 +1,5 @@
+import { AgentDraftsAdmin } from "./components/agents/AgentDraftsAdmin";
+import { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
 import { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
 import { AnalyticsEventsAdmin } from "./components/analytics/AnalyticsEventsAdmin";
 import { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
@@ -30,6 +32,8 @@ import { UsersAdminForm } from "./components/team/UsersAdminForm";
 import { TracesAdmin } from "./components/traces/TracesAdmin";
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
+export { AgentDraftsAdmin } from "./components/agents/AgentDraftsAdmin";
+export { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
 export { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
 export { AnalyticsEventsAdmin } from "./components/analytics/AnalyticsEventsAdmin";
 export { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
@@ -78,6 +82,8 @@ export const adminComponents = {
   AccountSecurityForm,
   UsersAdminForm,
   AgentsAdminForm,
+  AgentDraftsAdmin,
+  AgentPolicyForm,
   ScopeAdminForm,
   FeatureFlagsAdmin,
   AudiencesAdmin,

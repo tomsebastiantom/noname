@@ -1,0 +1,133 @@
+import type { AgentPolicy, ResolvedAgentPolicy } from "@noname/contracts";
+import type { AgentBudgetStatus, AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
+
+/** The four caps one catalogue type may override (F4 D5), in the order the table renders them. */
+export const POLICY_FIELDS = [
+  "runCeiling",
+  "monthlyBudget",
+  "actionsPerRun",
+  "runsPerMinute",
+] as const;
+
+export type PolicyField = (typeof POLICY_FIELDS)[number];
+
+export type PolicyFormValues = Record<PolicyField, string>;
+
+/** The editor starts from the stored override (blank = inherit), never from the resolved number. */
+export function policyFormValues(stored?: AgentPolicy | null): PolicyFormValues {
+  return {
+    runCeiling: stored?.runCeiling?.toString() ?? "",
+    monthlyBudget: stored?.monthlyBudget?.toString() ?? "",
+    actionsPerRun: stored?.actionsPerRun?.toString() ?? "",
+    runsPerMinute: stored?.runsPerMinute?.toString() ?? "",
+  };
+}
+
+export function policyHasOverride(stored?: AgentPolicy | null): boolean {
+  return Boolean(stored && Object.keys(stored).length > 0);
+}
+
+/** A positive integer, or null for a blank/invalid entry. The contract's policy fields are positive integers. */
+export function parsePolicyNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export type PolicyDraft = {
+  /** `null` means "no override": all fields blank, so the type falls back to the org policy. */
+  policy: AgentPolicy | null;
+  invalid: PolicyField[];
+};
+
+/**
+ * Turn the editor's strings into the override the settings route stores.
+ *
+ * A blank field is omitted (that field inherits, field by field, which is the route's merge shape); all fields blank is
+ * a clear. Any non-blank value that is not a positive integer is reported per field and nothing is saved — a typo must
+ * not silently become an override.
+ */
+export function policyDraftFromForm(values: PolicyFormValues): PolicyDraft {
+  const policy: AgentPolicy = {};
+  const invalid: PolicyField[] = [];
+  for (const field of POLICY_FIELDS) {
+    if (!values[field].trim()) continue;
+    const parsed = parsePolicyNumber(values[field]);
+    if (parsed === null) invalid.push(field);
+    else policy[field] = parsed;
+  }
+  if (invalid.length > 0) return { policy: null, invalid };
+  return { policy: Object.keys(policy).length > 0 ? policy : null, invalid };
+}
+
+/** The effective policy the guard enforces for one type (L36's resolved map), or null when it is absent. */
+export function effectivePolicy(
+  budget: AgentBudgetStatus | null | undefined,
+  agentType: string,
+): ResolvedAgentPolicy | null {
+  return budget?.agentPolicies?.[agentType] ?? null;
+}
+
+export type AgentKillState = "tenant" | "agent" | "off";
+
+/**
+ * Why a type's runs would be refused right now (F2): the tenant switch stops everything, a per-agent switch stops that
+ * registration only. The registry's own `paused` flag is the same fact, read per registered agent.
+ */
+export function agentKillState(input: {
+  agentType: string;
+  registry: readonly RegisteredAgent[];
+  switches: readonly AgentKillSwitch[];
+}): AgentKillState {
+  if (input.switches.some((row) => row.scope === "tenant" && row.enabled)) return "tenant";
+  const registeredIds = new Set(
+    input.registry.filter((agent) => agent.agentType === input.agentType).map((agent) => agent.id),
+  );
+  const stopped = input.switches.some(
+    (row) =>
+      row.scope === "agent" &&
+      row.enabled &&
+      row.agentId !== null &&
+      registeredIds.has(row.agentId),
+  );
+  return stopped ? "agent" : "off";
+}
+
+/** The tenant-wide switch row, if the org ever wrote one (a missing row is "nothing stopped"). */
+export function tenantSwitch(switches: readonly AgentKillSwitch[]): AgentKillSwitch | null {
+  return switches.find((row) => row.scope === "tenant") ?? null;
+}
+
+/** Per-agent switch rows, in the registry's order so the table is stable across reads. */
+export function agentSwitchRows(
+  switches: readonly AgentKillSwitch[],
+  registry: readonly RegisteredAgent[],
+): {
+  agentId: string;
+  label: string;
+  enabled: boolean;
+  reason: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+  switch: AgentKillSwitch;
+}[] {
+  const byId = new Map(registry.map((agent) => [agent.id, agent]));
+  return switches
+    .filter(
+      (row): row is AgentKillSwitch & { agentId: string } =>
+        row.scope === "agent" && row.agentId !== null,
+    )
+    .map((row) => {
+      const agent = byId.get(row.agentId);
+      return {
+        agentId: row.agentId,
+        label: agent?.label ?? agent?.slug ?? row.agentId,
+        enabled: row.enabled,
+        reason: row.reason,
+        updatedAt: row.updatedAt,
+        updatedBy: row.updatedBy,
+        switch: row,
+      };
+    });
+}

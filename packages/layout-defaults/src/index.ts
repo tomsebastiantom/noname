@@ -22,6 +22,8 @@ import {
   accountNotificationsSpec,
   accountSecuritySpec,
   adminAccountSecuritySpec,
+  adminAgentPolicySpec,
+  adminAgentReviewSpec,
   adminAgentsSpec,
   adminAnalyticsSpec,
   adminAudiencesSpec,
@@ -294,6 +296,32 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/settings/agents", requiresAuth: true, adminRouteId: "agents" }],
+  },
+  {
+    /**
+     * F4 G7 (L37): the draft review surface. A sibling of `/admin/settings/agents` rather than a bespoke route — D6: the
+     * panel is a catalogue entry + spec. `nav: "agents"` keeps the sidebar item lit (the URL has no nav id of its own,
+     * like `/admin/settings/security`).
+     */
+    key: "admin_agents_review",
+    owner: "product",
+    spec: adminAgentReviewSpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    nav: "agents",
+    paths: [{ path: "/admin/settings/agents/review", requiresAuth: true }],
+  },
+  {
+    /** F4 G5/G7 (L37): the per-agent policy and kill-switch surface, the review panel's sibling. */
+    key: "admin_agents_policy",
+    owner: "product",
+    spec: adminAgentPolicySpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    nav: "agents",
+    paths: [{ path: "/admin/settings/agents/policy", requiresAuth: true }],
   },
   {
     key: "admin_login",

@@ -30,6 +30,10 @@ const SHIPPED_PATHS = [
   "/admin/pages/tree",
   "/admin/platform",
   "/admin/settings/agents",
+  // F4 G7 (L37): the review and policy siblings under the agents surface. Listed here for the same reason as /signup:
+  // dropping one from the catalogue must fail this guard instead of silently 404ing the only review surface.
+  "/admin/settings/agents/policy",
+  "/admin/settings/agents/review",
   "/admin/settings/analytics",
   "/admin/settings/audiences",
   "/admin/settings/auth",
@@ -72,6 +76,10 @@ describe("route matching", () => {
     ["/admin/orders/42", "admin_orders"],
     ["/admin/content/page", "admin_content"],
     ["/admin/settings/security", "admin_account_security"],
+    // The nested agent panels beat their parent exact path (longest match first) and share its nav highlight.
+    ["/admin/settings/agents", "admin_agents"],
+    ["/admin/settings/agents/review", "admin_agents_review"],
+    ["/admin/settings/agents/policy", "admin_agents_policy"],
     ["/account/communication-preferences", "account_communication_preferences"],
     ["/account/security/sessions", "account_security"],
     // Exact entries and the shell entries they live under.
@@ -129,6 +137,9 @@ describe("route matching", () => {
     // The settings route and the account panel both highlight the shell's account-security item.
     expect(adminActiveNavFromPath("/admin/settings/security")).toBe("account_security");
     expect(adminActiveNavFromPath("/account/security")).toBe("account_security");
+    // The agent review siblings declare `nav: "agents"`, so the sidebar item stays lit on a deeper URL.
+    expect(adminActiveNavFromPath("/admin/settings/agents/review")).toBe("agents");
+    expect(adminActiveNavFromPath("/admin/settings/agents/policy")).toBe("agents");
     expect(adminActiveNavFromPath("/f/spring-form")).toBe("");
     expect(adminActiveNavFromPath("/checkout")).toBe("");
   });

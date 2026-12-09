@@ -1,5 +1,11 @@
 import {
+  type AgentDraftKind,
+  type AgentDraftStatus,
+  type AgentPolicies,
+  type AgentPolicy,
   type AgentTaskDto,
+  agentDraftDtoSchema,
+  agentDraftsDtoSchema,
   agentRouteTable,
   agentTaskDtoSchema,
   agentTaskRejectionDtoSchema,
@@ -10,6 +16,7 @@ import {
   registeredAgentsDtoSchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
+import type { z } from "zod";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export type RegisteredAgent = RegisteredAgentDto;
@@ -219,17 +226,12 @@ export async function recordToolApproval(
   );
 }
 
-export type AgentBudgetStatus = {
-  spend: number;
-  periodStart: Date;
-  state: "ok" | "warned" | "blocked" | "stopped";
-  policy: {
-    runCeiling: number;
-    monthlyBudget: number;
-    warnAtPercent: number;
-    inflightOnExhaustion: "stop" | "finish";
-  };
-};
+/**
+ * The org's spend situation for this period, from the same rule the guard uses (SRV-EX-09), plus the effective policy
+ * per catalogue type (F4 §5.4). Derived from the contract so a new field (`agentPolicies`, F4/L36) arrives without a
+ * second hand-written shape that can drop it.
+ */
+export type AgentBudgetStatus = z.infer<typeof agentRouteTable.budget.response>;
 
 /** The org's spend situation for this period, from the same rule the guard uses (SRV-EX-09). */
 export async function loadAgentBudget(): Promise<AgentBudgetStatus> {
@@ -246,4 +248,129 @@ export async function saveAgentBudget(policy: Partial<AgentBudgetStatus["policy"
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ agentBudget: policy }),
   });
+}
+
+/**
+ * The review surface's draft vocabulary (F1), derived from the contract for the same reason as the budget status.
+ *
+ * `diff` is present on the detail route only (`GET /drafts/:id`): the list route does not read live state, so a list
+ * row has no diff and the panel fetches the detail before it shows one.
+ */
+export type AgentDraft = z.infer<typeof agentDraftDtoSchema>;
+export type AgentDraftDiff = NonNullable<AgentDraft["diff"]>;
+export type AgentDraftDiffEntry = AgentDraftDiff["entries"][number];
+
+/** A kill switch's current state (F2): tenant-wide when `agentId` is null, otherwise per registered agent. */
+export type AgentKillSwitch = z.infer<typeof agentRouteTable.setKillSwitch.response>;
+
+export type AgentDraftFilters = {
+  status?: AgentDraftStatus;
+  kind?: AgentDraftKind;
+  limit?: number;
+};
+
+/** Pending proposals, newest first. The server scopes a non-admin reviewer to the agents they own. */
+export async function fetchAgentDrafts(filters: AgentDraftFilters = {}): Promise<AgentDraft[]> {
+  const query = new URLSearchParams();
+  if (filters.status) query.set("status", filters.status);
+  if (filters.kind) query.set("kind", filters.kind);
+  if (filters.limit !== undefined) query.set("limit", String(filters.limit));
+  const search = query.toString();
+  return apiFetchDataParsed(
+    `${agentRouteTable.drafts.path}${search ? `?${search}` : ""}`,
+    agentDraftsDtoSchema,
+  );
+}
+
+/** One draft **with** its structural diff against live state, which is what a reviewer acts on. */
+export async function fetchAgentDraft(draftId: string): Promise<AgentDraft> {
+  return apiFetchDataParsed(
+    agentRouteTable.draft.path.replace(":id", encodeURIComponent(draftId)),
+    agentDraftDtoSchema,
+  );
+}
+
+export async function approveAgentDraft(draftId: string): Promise<AgentDraft> {
+  return apiFetchDataParsed(
+    agentRouteTable.approveDraft.path.replace(":id", encodeURIComponent(draftId)),
+    agentRouteTable.approveDraft.response,
+    { method: "POST" },
+  );
+}
+
+export async function applyAgentDraft(draftId: string): Promise<AgentDraft> {
+  // No `force`: a drifted draft is refused by the server (409), and the panel shows the drift instead of overriding it.
+  return apiFetchDataParsed(
+    agentRouteTable.applyDraft.path.replace(":id", encodeURIComponent(draftId)),
+    agentRouteTable.applyDraft.response,
+    { method: "POST" },
+  );
+}
+
+export async function rejectAgentDraft(draftId: string, reason?: string): Promise<AgentDraft> {
+  return apiFetchDataParsed(
+    agentRouteTable.rejectDraft.path.replace(":id", encodeURIComponent(draftId)),
+    agentRouteTable.rejectDraft.response,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reason ? { reason } : {}),
+    },
+  );
+}
+
+/** The tenant and per-agent stops (F2). Requires `agent:manage`; callers treat a 403 as "not readable". */
+export async function fetchAgentKillSwitches(): Promise<AgentKillSwitch[]> {
+  const payload: { switches: AgentKillSwitch[] } = await apiFetchDataParsed(
+    agentRouteTable.killSwitches.path,
+    agentRouteTable.killSwitches.response,
+  );
+  return payload.switches;
+}
+
+export async function setAgentKillSwitch(input: {
+  scope: AgentKillSwitch["scope"];
+  agentId?: string;
+  enabled: boolean;
+  reason?: string;
+}): Promise<AgentKillSwitch> {
+  return apiFetchDataParsed(
+    agentRouteTable.setKillSwitch.path,
+    agentRouteTable.setKillSwitch.response,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+/** The tenant's **stored** per-agent overrides (`tenant_settings.agentPolicies`), not the resolved map. */
+export async function fetchAgentPolicies(): Promise<AgentPolicies> {
+  const settings = await apiFetchDataParsed(
+    tenantSettingsRouteTable.tenantSettings.path,
+    tenantSettingsRouteTable.tenantSettings.response,
+  );
+  return settings.agentPolicies ?? {};
+}
+
+/**
+ * Save per-agent overrides through the existing settings route (F4 D5) — no agent-specific endpoint.
+ *
+ * The route merges two levels (agent type, then field), and a `null` entry clears that type so it falls back to the
+ * org policy. Sending only the type being edited is the documented shape: the merge keeps every other type.
+ */
+export async function saveAgentPolicies(
+  policies: Record<string, AgentPolicy | null>,
+): Promise<AgentPolicies> {
+  const settings = await apiFetchDataParsed(
+    tenantSettingsRouteTable.updateTenantSettings.path,
+    tenantSettingsRouteTable.updateTenantSettings.response,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agentPolicies: policies }),
+    },
+  );
+  return settings.agentPolicies ?? {};
 }

@@ -1,4 +1,8 @@
-import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule } from "@noname/auth";
+import {
+  ADMIN_ROUTE_PERMISSIONS,
+  COMPONENT_PERMISSIONS,
+  matchesPermissionRule,
+} from "@noname/auth";
 import type { AdminRouteId } from "@noname/layout-defaults";
 import { useEffect, useState } from "react";
 import { ADMIN_ROUTE_PATHS } from "./admin-routes";
@@ -99,6 +103,23 @@ export function useAdminRouteAccess(routeId: AdminRouteId): boolean | null {
   if (session === null) return true;
   return matchesPermissionRule(
     ADMIN_ROUTE_PERMISSIONS[routeId],
+    new Set(session?.permissions ?? []),
+  );
+}
+
+/**
+ * Whether the session may *use* a component's controls, from the same table the projection classifies it with.
+ *
+ * A panel whose URL has no admin route id of its own (the agent review/policy siblings under `/admin/settings/agents`)
+ * still needs an affordance check. Reading `COMPONENT_PERMISSIONS` here instead of inventing a second list is what
+ * keeps "the server sent me this panel" and "my controls work" the same rule.
+ */
+export function useAdminComponentAccess(componentName: string): boolean | null {
+  const { loading, session } = useAdminSession();
+  if (loading) return null;
+  if (session === null) return true;
+  return matchesPermissionRule(
+    COMPONENT_PERMISSIONS[componentName],
     new Set(session?.permissions ?? []),
   );
 }
