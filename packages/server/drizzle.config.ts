@@ -10,6 +10,7 @@ export default defineConfig({
     "./src/domains/release/schema.ts",
     "./src/domains/attestation/schema.ts",
     "./src/domains/tenant-registry/provisioning/schema.ts",
+    "./src/domains/tenant-registry/signup/schema.ts",
     "./src/domains/schedules/schema.ts",
     "./src/domains/tenant-registry/schema.ts",
     "./src/domains/flags/schema.ts",

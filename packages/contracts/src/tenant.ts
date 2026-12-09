@@ -122,6 +122,104 @@ export const slugCachePurgeRoute = {
  */
 export const slugCachePurgeServiceIdentity = { orgId: "internal", userId: "api" } as const;
 
+/**
+ * Self-serve signup (G3): the public path from "I want a store" to "my store exists".
+ *
+ * The contract is deliberately small and its **success** shape is constant. `POST /api/signup` answers
+ * `{ status: "pending_email" }` for every accepted request — a new address, an address that already owns a
+ * site, and a repeat of the same request are indistinguishable from the response. That is what makes the
+ * endpoint safe to publish: an attacker learning "this email has an account" from a 202 would be an
+ * enumeration oracle, so the response carries no `sent`/`exists` flag and the mailbox is the only place
+ * the outcome is revealed (that is the documented flow).
+ *
+ * The *failures* are explicit and coded, because they are all about the caller's own input or about a
+ * resource whose existence is public anyway (a slug is a public hostname): `SIGNUP_RATE_LIMITED`,
+ * `SIGNUP_INVALID_EMAIL`, `SIGNUP_INVALID_SLUG`, `SIGNUP_SLUG_RESERVED`, `SIGNUP_SLUG_TAKEN`. Email
+ * existence is never one of them.
+ */
+export const SIGNUP_STATUSES = [
+  /** Request recorded; the verification email is the only way forward. */
+  "pending_email",
+  /** The mailbox is proven, the tenant is not created yet (a failed first attempt stays here). */
+  "verified",
+  /** The tenant org exists and the provisioning queue is running the steps. */
+  "provisioning",
+  /** Every provisioning step is done: the storefront can render. */
+  "ready",
+  /** A step failed; `POST /api/signup/retry` resumes it. */
+  "failed",
+] as const;
+
+export const signupStatusSchema = z.enum(SIGNUP_STATUSES);
+
+/** One line of provisioning progress, safe to show: the step name and whether it is done. */
+export const signupProvisioningStepSchema = z.object({
+  name: z.enum(["directory", "identity", "eval_account", "layouts", "invite"]),
+  status: z.enum(["pending", "done", "failed", "unknown"]),
+});
+
+export const signupRequestSchema = z.object({
+  email: z.string().trim().email(),
+  slug: z.string().trim().min(1).max(63),
+});
+
+/** Constant on purpose — see the note above the statuses. */
+export const signupRequestResultSchema = z.object({
+  status: z.literal("pending_email"),
+});
+
+export const signupVerifySchema = z.object({
+  token: z.string().min(16).max(200),
+});
+
+export const signupVerifyResultSchema = z.object({
+  status: signupStatusSchema,
+  slug: z.string(),
+  /**
+   * The bearer for `GET /api/signup/status` and `POST /api/signup/retry`.
+   *
+   * It is not the verification token: that one proves an email and is spent by the verification, while polling
+   * happens after it. It names no email and no tenant data beyond the slug the caller already chose.
+   */
+  statusToken: z.string(),
+  /** Where to sign in once the site is ready — the tenant's own login URL. */
+  loginUrl: z.string(),
+});
+
+export const signupStatusResultSchema = z.object({
+  status: signupStatusSchema,
+  slug: z.string(),
+  steps: z.array(signupProvisioningStepSchema),
+  /** The tenant's login URL; present from the moment the tenant org exists. */
+  loginUrl: z.string(),
+  /**
+   * A machine code for a failed setup (`provisioning_failed`), never a provider message: the IdP's text can
+   * name other tenants, keys or endpoints, and this endpoint is anonymous.
+   */
+  failure: z.enum(["provisioning_failed"]).nullable(),
+});
+
+export const signupSlugResultSchema = z.object({
+  slug: z.string(),
+  available: z.boolean(),
+  reason: z.enum(["taken", "reserved", "invalid"]).nullable(),
+});
+
+export const tenantSignupRouteTable = {
+  request: { method: "POST", path: "/api/signup", response: signupRequestResultSchema },
+  verify: { method: "POST", path: "/api/signup/verify", response: signupVerifyResultSchema },
+  status: { method: "GET", path: "/api/signup/status", response: signupStatusResultSchema },
+  retry: { method: "POST", path: "/api/signup/retry", response: signupVerifyResultSchema },
+  slug: { method: "GET", path: "/api/signup/slug", response: signupSlugResultSchema },
+} as const;
+
+export type SignupStatusDto = z.infer<typeof signupStatusSchema>;
+export type SignupRequestDto = z.infer<typeof signupRequestSchema>;
+export type SignupVerifyResultDto = z.infer<typeof signupVerifyResultSchema>;
+export type SignupStatusResultDto = z.infer<typeof signupStatusResultSchema>;
+export type SignupSlugResultDto = z.infer<typeof signupSlugResultSchema>;
+export type SignupProvisioningStepDto = z.infer<typeof signupProvisioningStepSchema>;
+
 /** Fill a tenant path's parameters, encoding each. */
 export function tenantPath(route: { path: string }, params: Record<string, string>): string {
   return Object.entries(params).reduce(

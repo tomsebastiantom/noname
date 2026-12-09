@@ -10,6 +10,7 @@ export function createTenantDirectoryService(store: TenantDirectoryStore): Tenan
   return {
     list: (filter) => store.list(filter),
     get: (orgId) => store.get(orgId),
+    findBySlug: (slug) => store.findBySlug(slug),
     upsert: (input) => store.upsert(input),
     backfill: () => store.backfill(),
 

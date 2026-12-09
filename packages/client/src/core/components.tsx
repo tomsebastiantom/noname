@@ -1,3 +1,4 @@
+import { SignupForm } from "../signup/SignupForm";
 import { AccountNotificationPrefsForm } from "./components/AccountNotificationPrefsForm";
 import { AccountNotificationsInbox } from "./components/AccountNotificationsInbox";
 import { AuthLayout } from "./components/AuthLayout";
@@ -15,6 +16,7 @@ import { LoginForm } from "./components/LoginForm";
 import { MountAction } from "./components/MountAction";
 import type { ComponentCtx } from "./components/types";
 
+export { SignupForm } from "../signup/SignupForm";
 export { AccountNotificationPrefsForm } from "./components/AccountNotificationPrefsForm";
 export { AccountNotificationsInbox } from "./components/AccountNotificationsInbox";
 export { AuthLayout } from "./components/AuthLayout";
@@ -165,6 +167,7 @@ export const coreComponents = {
   ImageBase,
   LoginForm,
   AuthLayout,
+  SignupForm,
   AccountNotificationsInbox,
   AccountNotificationPrefsForm,
   MountAction,

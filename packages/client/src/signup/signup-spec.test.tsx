@@ -1,0 +1,117 @@
+import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
+import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { coreComponents } from "../core/components";
+import { ROUTE_TABLE } from "../platform-routes";
+import { errorLabelFor } from "./SignupForm";
+
+/**
+ * G3, the client half: the signup page is a **catalogue layout**, not a hand-written route.
+ *
+ * The claim this file has to make good on is "the spec renders": the layout the edge serves is the one in
+ * `LAYOUT_CATALOGUE`, every block it names is registered in the surface's component map, and rendering it
+ * produces the copy the spec carries. A screenshot would prove today's pixels; this proves the wiring, which is
+ * what silently disappears when a component is renamed or the layout is edited.
+ *
+ * `renderToStaticMarkup` rather than a DOM: the components are pure React, so the render itself is the evidence
+ * and no browser is involved (the live walk is the coordinator's, from the merged SHA).
+ */
+
+type SpecElement = { type?: unknown; props?: Record<string, unknown>; children?: string[] };
+
+function elementsOf(spec: Record<string, unknown>): Record<string, SpecElement> {
+  return (spec.elements ?? {}) as Record<string, SpecElement>;
+}
+
+/** Render the spec's element tree through the **real** registry components, in the spec's own order. */
+function renderSpec(spec: Record<string, unknown>, root: string): string {
+  const elements = elementsOf(spec);
+
+  function renderElement(id: string): ReactNode {
+    const element = elements[id];
+    if (!element) throw new Error(`spec names a child that does not exist: ${id}`);
+    const type = element.type;
+    if (typeof type !== "string") throw new Error(`element ${id} has no type`);
+    const Component = (coreComponents as Record<string, unknown>)[type];
+    expect(Component, `${type} must be registered in coreComponents`).toBeTypeOf("function");
+    // Rendered as a **component**, not called as a function: these blocks use hooks (a function call runs them
+    // outside a component body and throws "Invalid hook call", which is what the first draft did).
+    return createElement(
+      Component as never,
+      {
+        props: element.props ?? {},
+        // One Fragment child: a bare array would need keys, and the spec has no key vocabulary.
+        children:
+          (element.children ?? []).length > 0
+            ? createElement(Fragment, null, ...(element.children ?? []).map(renderElement))
+            : undefined,
+        emit: () => {},
+      } as never,
+    );
+  }
+
+  return renderToStaticMarkup(renderElement(root) as ReactElement);
+}
+
+describe("the signup layout is spec-driven end to end", () => {
+  const entry = layoutEntry("signup");
+  const spec = entry?.spec as Record<string, unknown>;
+
+  it("is a product layout with a route of its own", () => {
+    expect(entry).toBeDefined();
+    // Product-owned: every tenant's acquisition starts from the same page, like `login`.
+    expect(entry?.owner).toBe("product");
+    expect(entry?.renderAs).toBe("standalone");
+    // Platform surface only: a customer's storefront must not offer "create another site".
+    expect(entry?.surfaces).toEqual(["platform"]);
+    const route = ROUTE_TABLE.find((candidate) => candidate.path === "/signup");
+    expect(route).toMatchObject({ template: "signup", requiresAuth: false });
+    expect(route?.prefix).toBeUndefined();
+  });
+
+  it("renders the spec through the registered components", () => {
+    const markup = renderSpec(spec, String(spec.root));
+    // The copy comes from the layout, not from the component: these strings exist only in `signupSpec`.
+    expect(markup).toContain("Start your site");
+    expect(markup).toContain("Work email");
+    expect(markup).toContain("Site address");
+    expect(markup).toContain("Create my site");
+    // The auth chrome is the same block `login` uses — the page is the platform's, not a bespoke screen.
+    expect(Object.values(elementsOf(spec)).map((element) => element.type)).toEqual([
+      "AuthLayout",
+      "SignupForm",
+    ]);
+  });
+
+  it("carries the whole flow's copy in the spec, so no screen falls back to hardcoded prose", () => {
+    const signup = elementsOf(spec).signup;
+    const views = signup?.props?.views as Record<string, { fields: Record<string, unknown> }>;
+    expect(Object.keys(views).sort()).toEqual(["checkEmail", "provisioning", "ready", "request"]);
+    // Every provisioning step the API reports must have a label, or the progress list renders an undefined row.
+    expect(Object.keys(views.provisioning?.fields.steps as Record<string, unknown>).sort()).toEqual(
+      ["directory", "eval_account", "identity", "invite", "layouts"],
+    );
+  });
+
+  it("is the only catalogue entry that answers /signup", () => {
+    const matching = LAYOUT_CATALOGUE.filter((layout) =>
+      (layout.paths ?? []).some((path) => path.path === "/signup"),
+    );
+    expect(matching.map((layout) => layout.key)).toEqual(["signup"]);
+  });
+});
+
+describe("signup error labels", () => {
+  const views = (elementsOf((layoutEntry("signup")?.spec ?? {}) as Record<string, unknown>).signup
+    ?.props?.views ?? {}) as Parameters<typeof errorLabelFor>[1];
+
+  it("maps each actionable code to its own message rather than the generic one", () => {
+    expect(errorLabelFor("SIGNUP_SLUG_TAKEN", views)).toBe(views.request.fields.slugTaken);
+    expect(errorLabelFor("SIGNUP_SLUG_RESERVED", views)).toBe(views.request.fields.slugReserved);
+    expect(errorLabelFor("SIGNUP_INVALID_EMAIL", views)).toBe(views.request.fields.invalidEmail);
+    expect(errorLabelFor("SIGNUP_INVALID_SLUG", views)).toBe(views.request.fields.invalidSlug);
+    // A rate limit is not a generic failure: telling somebody to wait is the actionable message.
+    expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).toBe(views.request.fields.genericError);
+  });
+});

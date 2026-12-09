@@ -138,6 +138,7 @@ import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
 import { createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
+import { mountSignupRoutes } from "./routes/tenant-signup";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -758,6 +759,13 @@ export async function createApp(): Promise<Hono> {
     platformCredentials,
     ensureLayouts: (orgId) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
     directoryStore: tenantDirectoryStore,
+  });
+  // G3/L32 — self-serve signup: the public acquisition path drives the *same* provisioning pipeline above.
+  mountSignupRoutes(app, {
+    db,
+    provisioning: tenantProvisioning.service,
+    notifications: notifications.service,
+    findBySlug: (slug) => tenantDirectoryStore.findBySlug(slug),
   });
   // POST first: creation lives on the same prefix as the inventory, different verbs.
   // ---- Forms (RFC-FORM-001) -------------------------------------------------

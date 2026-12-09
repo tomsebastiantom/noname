@@ -1,0 +1,120 @@
+import { DomainError } from "../../../kernel/errors/domain-error";
+
+/**
+ * The signup flow's failure modes, as codes a client can branch on.
+ *
+ * Two rules shaped this list:
+ *
+ * 1. **Email existence is not a code.** An address that already owns a site gets the same 202 as a new one, and
+ *    the "already registered" answer exists only *after* the mailbox is proven (`verify`), where the caller has
+ *    demonstrated they own it. That is the documented flow, and it is what makes the public endpoint safe.
+ * 2. **A code per actionable fact.** A taken slug is public information (it is a hostname), so refusing it with
+ *    its own code is what lets the UI suggest another one instead of showing "something went wrong".
+ */
+export type SignupErrorCode =
+  | "SIGNUP_INVALID_EMAIL"
+  | "SIGNUP_INVALID_SLUG"
+  | "SIGNUP_SLUG_RESERVED"
+  | "SIGNUP_SLUG_TAKEN"
+  | "SIGNUP_RATE_LIMITED"
+  | "SIGNUP_INVALID_TOKEN"
+  | "SIGNUP_UNVERIFIED"
+  | "SIGNUP_ALREADY_REGISTERED"
+  | "SIGNUP_NOT_RETRYABLE"
+  | "SIGNUP_PROVISIONING_UNAVAILABLE";
+
+export class SignupError extends DomainError {
+  constructor(
+    code: SignupErrorCode,
+    message: string,
+    status: 400 | 404 | 409 | 429 | 503,
+    details?: Record<string, unknown>,
+  ) {
+    super(message, code, status, details);
+    this.name = "SignupError";
+  }
+}
+
+export function invalidEmail(): SignupError {
+  return new SignupError("SIGNUP_INVALID_EMAIL", "Enter a valid email address.", 400, {
+    field: "email",
+  });
+}
+
+export function invalidSlug(reason: string): SignupError {
+  return new SignupError("SIGNUP_INVALID_SLUG", `Choose a valid site address: ${reason}.`, 400, {
+    field: "slug",
+    reason,
+  });
+}
+
+export function slugReserved(slug: string): SignupError {
+  return new SignupError(
+    "SIGNUP_SLUG_RESERVED",
+    `"${slug}" is reserved for the platform. Choose another site address.`,
+    400,
+    { field: "slug", reason: "reserved" },
+  );
+}
+
+export function slugTaken(slug: string): SignupError {
+  return new SignupError(
+    "SIGNUP_SLUG_TAKEN",
+    `"${slug}" is already taken. Choose another site address.`,
+    409,
+    { field: "slug", reason: "taken" },
+  );
+}
+
+/** `retryAfterSeconds` is also sent as the `Retry-After` header by the route. */
+export function rateLimited(retryAfterSeconds: number): SignupError {
+  return new SignupError("SIGNUP_RATE_LIMITED", "Too many attempts. Try again shortly.", 429, {
+    retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)),
+  });
+}
+
+/**
+ * Unknown, expired and already-used are **one** answer.
+ *
+ * Distinguishing them would tell a caller whether a token they guessed (or intercepted) ever existed, and the
+ * only useful next step is the same in all three cases: request a new verification email.
+ */
+export function invalidToken(status: 400 | 404 = 400): SignupError {
+  return new SignupError(
+    "SIGNUP_INVALID_TOKEN",
+    status === 404
+      ? "This signup could not be found. Start again to create your site."
+      : "This verification link is invalid or has expired. Start again to get a new one.",
+    status,
+  );
+}
+
+/** Proven mailbox, existing tenant — only ever answered after the token was accepted. */
+export function alreadyRegistered(loginUrl: string): SignupError {
+  return new SignupError(
+    "SIGNUP_ALREADY_REGISTERED",
+    "This email already has a site. Sign in to manage it.",
+    409,
+    { loginUrl },
+  );
+}
+
+/** Reachable only by a caller holding a status token for a row that has no tenant yet. */
+export function notVerified(): SignupError {
+  return new SignupError("SIGNUP_UNVERIFIED", "Verify your email address before continuing.", 409);
+}
+
+export function notRetryable(status: string): SignupError {
+  return new SignupError("SIGNUP_NOT_RETRYABLE", "This signup does not need a retry.", 409, {
+    status,
+  });
+}
+
+/** The IdP/queue could not start the tenant; the row stays retryable rather than looking lost. */
+export function provisioningUnavailable(): SignupError {
+  return new SignupError(
+    "SIGNUP_PROVISIONING_UNAVAILABLE",
+    "We could not create your site right now. Try again in a moment.",
+    503,
+  );
+}

@@ -77,8 +77,17 @@ describe("layout catalogue completeness", () => {
     const platform = LAYOUT_CATALOGUE.filter((entry) => entry.surfaces.includes("platform")).map(
       (entry) => entry.key,
     );
-    expect(platform.sort()).toEqual(["admin_platform", "admin_shell", "login", "no_access"]);
+    // `signup` joined this set with G3: a person with no tenant has no storefront host, so acquiring one is a
+    // platform-surface page. It is platform-**only** — a customer's own store must not offer "create another site".
+    expect(platform.sort()).toEqual([
+      "admin_platform",
+      "admin_shell",
+      "login",
+      "no_access",
+      "signup",
+    ]);
     expect(layoutEntry("admin_platform")?.surfaces).toEqual(["platform"]);
+    expect(layoutEntry("signup")?.surfaces).toEqual(["platform"]);
   });
 
   it("keeps home tenant-owned and login product-owned", () => {

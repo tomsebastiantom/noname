@@ -50,6 +50,14 @@ export type TenantSelectability =
 export interface TenantDirectoryStore {
   list(filter: TenantListFilter): Promise<TenantDirectoryEntry[]>;
   get(orgId: string): Promise<TenantDirectoryEntry | null>;
+  /**
+   * The tenant holding this public slug, if any.
+   *
+   * Its readers are the ones that must answer "is this hostname claimable?" — signup reserves a slug before the
+   * tenant exists, and an operator-created tenant has no signup row, so the directory is the only authority for
+   * the second kind. A `list()` scan would work at today's size and silently stop working at a larger one.
+   */
+  findBySlug(slug: string): Promise<TenantDirectoryEntry | null>;
   upsert(input: UpsertTenantInput): Promise<TenantDirectoryEntry>;
   /** Insert a row for every tenant_settings document that has no directory row yet. Returns rows created. */
   backfill(): Promise<number>;
