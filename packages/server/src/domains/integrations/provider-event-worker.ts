@@ -4,6 +4,7 @@ import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { getRedisConnection } from "../../kernel/runtime/redis";
+import { logInfo } from "../../platform/logger";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { AggregateRuntime } from "../runtime/ports";
 import type { ProviderEventJob } from "./provider-event-queue";
@@ -100,7 +101,22 @@ export async function processProviderEventJob(
       await eventBus.publish("commerce.checkout.paid" as DomainEventName, checkoutPaid);
     }
     const normalized = registry.normalize(event);
-    if (normalized) {
+    if (!normalized) {
+      /**
+       * No mapping names an aggregate instance for this event, so there is no instance to transition — a paid **form**
+       * checkout is exactly this case: its session carries the submission id as the provider's own reference, not as a
+       * cart. The money announcement above is the whole effect and has already reached its subscribers (forms settles
+       * from it), so this is a deliberate, logged no-op: the receipt completes below, and a retry of the job reads
+       * `completed` and publishes nothing a second time.
+       */
+      logInfo("provider.event.no_aggregate", {
+        integrationId: event.integrationId,
+        connectionId: event.connectionId,
+        eventType: event.eventType,
+        providerEventId: event.providerEventId,
+        checkoutId: checkoutPaid?.checkoutId,
+      });
+    } else {
       await eventBus.publish(PROVIDER_EVENT_NORMALIZED, normalized);
       if (normalized.aggregateInstanceId && deps.runtime) {
         try {

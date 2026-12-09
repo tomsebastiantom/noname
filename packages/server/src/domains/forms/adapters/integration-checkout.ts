@@ -64,8 +64,10 @@ export function createIntegrationFormCheckout(
       const raw = await options.call(input.orgId, "checkout.create", {
         amountMinor: input.amountMinor,
         currency: input.currency,
-        // `client_reference_id` in the provider's request. The submission id is the only reference a reconciliation
-        // needs, and it is what the settlement event carries back.
+        // The provider's own reference for this session (`client_reference_id` in its request): the submission id, which
+        // is what a human reconciling the session in the provider's dashboard needs. It is deliberately **not** an
+        // aggregate instance — a submission is not a cart, and no provider mapping may infer an aggregate instance from
+        // this field. The session's `metadata` below is what names the row for the settlement subscriber.
         aggregateInstanceId: input.submissionId,
         orderRef: input.submissionId,
         successUrl: input.successUrl ?? (origin ? `${origin}/f/${input.formId}/paid` : undefined),

@@ -88,7 +88,9 @@ describe("commerce checkout flow contract", () => {
         payment_status: "paid",
         amount_total: 999,
         currency: "usd",
-        metadata: {},
+        // What the capability actually sends at checkout (`commerce.checkout` adds these to the session metadata);
+        // the provider's own `client_reference_id` is not what names the cart.
+        metadata: { aggregateInstanceId: instanceId },
       },
     });
     expect(normalized?.event).toBe("PAYMENT_SUCCEEDED");

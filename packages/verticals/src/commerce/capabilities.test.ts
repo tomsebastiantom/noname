@@ -669,7 +669,7 @@ describe("commerce provider event mappings", () => {
         client_reference_id: instanceId,
         payment_intent: "pi_1",
         payment_status: "paid",
-        metadata: {},
+        metadata: { aggregateInstanceId: instanceId },
       },
     });
     const failure = mappings[1]?.normalize({
@@ -678,7 +678,11 @@ describe("commerce provider event mappings", () => {
       connectionId: "connection-1",
       providerEventId: "evt-failure",
       eventType: "checkout.session.async_payment_failed",
-      payload: { client_reference_id: instanceId, payment_status: "failed", metadata: {} },
+      payload: {
+        client_reference_id: instanceId,
+        payment_status: "failed",
+        metadata: { aggregateInstanceId: instanceId },
+      },
     });
 
     expect(success?.event).toBe("PAYMENT_SUCCEEDED");
@@ -695,7 +699,7 @@ describe("commerce provider event mappings", () => {
       payload: {
         client_reference_id: instanceId,
         payment_status: "unpaid",
-        metadata: {},
+        metadata: { aggregateInstanceId: instanceId },
       },
     });
     const delayedSuccess = mappings
@@ -711,11 +715,73 @@ describe("commerce provider event mappings", () => {
           payment_status: "paid",
           amount_total: 2500,
           currency: "cad",
-          metadata: {},
+          metadata: { aggregateInstanceId: instanceId },
         },
       });
     expect(unpaidCompleted).toBeNull();
     expect(delayedSuccess?.event).toBe("PAYMENT_SUCCEEDED");
+  });
+
+  /**
+   * walk-d DEF-WD-1: the provider's own reference is not an aggregate id.
+   *
+   * Every hosted checkout the form adapter opens puts the **submission** id in `client_reference_id` (the provider's
+   * documented slot for "an identifier"), with no aggregate metadata. The mapping used to adopt that value, so the
+   * worker transitioned a cart instance that never existed, failed the receipt and retried the delivery — republishing
+   * `commerce.checkout.paid` four times for one payment. All four payment/refund mappings must answer null for such an
+   * event; only explicit correlation metadata may name an aggregate instance.
+   */
+  it("never infers an aggregate instance from the provider's own client reference", () => {
+    const mappings = createCommerceProviderEventMappings();
+    const formSessionPayload = {
+      id: "cs_test_form",
+      client_reference_id: "18ae8044-9040-4fdf-a4aa-0f0c5fe1437f",
+      payment_intent: "pi_form",
+      payment_status: "paid",
+      status: "succeeded",
+      refunded: true,
+      amount_refunded: 2500,
+      amount_total: 2500,
+      currency: "usd",
+      // The Stripe binding stamps the aggregate event on every checkout session, including a form's; the marker alone
+      // must not produce a transition either.
+      metadata: {
+        aggregateEvent: "PAYMENT_SUCCEEDED",
+        orderRef: "18ae8044-9040-4fdf-a4aa-0f0c5fe1437f",
+        source: "form",
+        formId: "eef693c0-2169-4863-93e6-d4ebf1040359",
+        formVersion: "1",
+        submissionId: "18ae8044-9040-4fdf-a4aa-0f0c5fe1437f",
+      },
+    };
+    const normalized = mappings.map((mapping) =>
+      mapping.normalize({
+        orgId: "org-1",
+        integrationId: "stripe",
+        connectionId: "connection-1",
+        providerEventId: `evt-${mapping.eventType}`,
+        eventType: mapping.eventType,
+        payload: formSessionPayload,
+      }),
+    );
+    expect(normalized).toEqual(mappings.map(() => null));
+
+    // And the same event maps once the session carries the aggregate metadata commerce sets at checkout.
+    const withAggregate = mappings[0]?.normalize({
+      orgId: "org-1",
+      integrationId: "stripe",
+      connectionId: "connection-1",
+      providerEventId: "evt-cart",
+      eventType: "checkout.session.completed",
+      payload: {
+        ...formSessionPayload,
+        metadata: { ...formSessionPayload.metadata, aggregateInstanceId: instanceId },
+      },
+    });
+    expect(withAggregate).toMatchObject({
+      event: "PAYMENT_SUCCEEDED",
+      aggregateInstanceId: instanceId,
+    });
   });
 
   it("normalizes a second provider fixture through the same contract", () => {
@@ -830,7 +896,7 @@ describe("order date agreement (VER-08 clause 2)", () => {
       client_reference_id: instanceId,
       payment_intent: "pi_1",
       payment_status: "paid",
-      metadata: {},
+      metadata: { aggregateInstanceId: instanceId },
     },
   };
 

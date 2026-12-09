@@ -22,6 +22,7 @@ function paidEvent(occurredAt?: string) {
       payment_intent: "pi-1",
       amount_total: 2500,
       currency: "cad",
+      metadata: { aggregateInstanceId: "cart-1" },
     },
   };
 }

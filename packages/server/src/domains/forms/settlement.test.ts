@@ -126,6 +126,11 @@ describe("the integration checkout adapter", () => {
         submissionId: "22222222-2222-2222-2222-222222222222",
       },
     });
+    // The value the provider gets as its own reference is the submission id — and nothing in the session's metadata
+    // names an aggregate instance, which is what makes the provider event complete as a no-op instead of transitioning
+    // a cart (walk-d DEF-WD-1).
+    expect(calls[0]?.input.aggregateInstanceId).toBe("22222222-2222-2222-2222-222222222222");
+    expect(calls[0]?.input.metadata).not.toHaveProperty("aggregateInstanceId");
     // The success/cancel URLs are absolute and derived from the composition's origin, not from a visitor's input.
     expect(calls[0]?.input.successUrl).toBe(
       "https://shop.example/f/11111111-1111-1111-1111-111111111111/paid",
