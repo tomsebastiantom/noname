@@ -15,16 +15,19 @@ import { analystModule } from "./agents/analyst";
 import { audienceModule } from "./agents/audience";
 import { migrationModule } from "./agents/migration";
 import { opsModule } from "./agents/ops";
+import { siteBuilderModule } from "./agents/site-builder";
 import { registerAgentModule } from "./registry";
 
 // L38: analyst — reads only, no propose tool, no live write.
 registerAgentModule(analystModule);
 // L39: audience — reads the activity-type registry and the membership dataset, proposes one validated audience rule.
 registerAgentModule(audienceModule);
+// L40: site_builder — reads + layout/content proposals; no live write (D10).
+registerAgentModule(siteBuilderModule);
 // L42: ops — the follow-up loop (template + aggregate_type + audience drafts, two reads, no live write).
 registerAgentModule(opsModule);
 // L43: migration — the only module that provides `readExternalSite`.
 registerAgentModule(migrationModule);
-// L40–L41 register here as they land.
+// L41 registers here as it lands.
 
 export const REGISTERED_AGENT_MODULES = true;
