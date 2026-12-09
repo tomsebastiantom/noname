@@ -7,7 +7,7 @@ import type { ContentEntryRef, MediaRef } from "../refs";
 // `page_tree` are separate document-TYPES. They keep SEPARATE TypeScript
 // DTOs/ports, separate versions, separate statuses, and separate event names —
 // only the storage table is shared. A generic `DocumentStorage` implements every
-// type behind one interface so the shared machinery lives once.
+// type behind one interface so the shared mechanism lives once.
 
 export type DocumentEnvironment = "live" | "preview";
 

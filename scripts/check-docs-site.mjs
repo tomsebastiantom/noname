@@ -15,7 +15,7 @@
  *
  * Usage:
  *   node scripts/check-docs-site.mjs               # human report, exit 1 on error
- *   node scripts/check-docs-site.mjs --json        # machine report
+ *   node scripts/check-docs-site.mjs --json        # aggregate report
  *   MAX_AGE_DAYS=30 node scripts/check-docs-site.mjs
  */
 

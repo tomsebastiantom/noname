@@ -1,25 +1,25 @@
-import type { MachineDefinition } from "@noname/contracts";
-import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
+import type { AggregateTypeDefinition } from "@noname/contracts";
+import { commerceAggregateTypes } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { validateWorkflowDocument, type WorkflowDocument, type WorkflowStep } from "./document";
 import {
   type GuardTranslation,
-  type TranslatedMachine,
+  type TranslatedAggregateType,
+  translateAggregateTypeDefinition,
   translatedDocumentName,
-  translateMachineDefinition,
 } from "./translate";
 import {
+  aggregateTypeTable,
   compareTranslation,
   extractTranslatedTable,
   formatParityReport,
-  machineTable,
   ParityExtractionError,
   type ParityReport,
 } from "./translate-parity";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
 /**
- * A5b (L28) — parity over every seeded machine, and over the shapes the seeded machines do not have.
+ * A5b (L28) — parity over every seeded aggregate, and over the shapes the seeded runtime do not have.
  *
  * The harness's job is to make "the translation means the same thing" a *checkable* claim: the table below is the
  * evidence, `assertions` is how many comparisons produced it, and a naive translation is included to prove the
@@ -38,7 +38,7 @@ const CONDITION_GUARD: GuardTranslation = {
 };
 
 /* -------------------------------------------------------------------------------------------------
- * The seeded machines
+ * The seeded runtime
  * ---------------------------------------------------------------------------------------------- */
 
 /** The assertion counts are pinned: a harness that silently stops comparing must fail, not pass. */
@@ -76,18 +76,18 @@ const SEEDED_EXPECTATIONS: Record<
   },
 };
 
-describe("parity over every seeded machine", () => {
-  it("covers exactly the machines the seeder writes", () => {
-    expect(commerceMachineDefinitions.map((definition) => definition.name).sort()).toEqual([
+describe("parity over every seeded aggregate", () => {
+  it("covers exactly the runtime the seeder writes", () => {
+    expect(commerceAggregateTypes.map((definition) => definition.name).sort()).toEqual([
       "cart",
       "inventory_reservation",
     ]);
   });
 
-  for (const definition of commerceMachineDefinitions) {
+  for (const definition of commerceAggregateTypes) {
     const expected = SEEDED_EXPECTATIONS[definition.name];
     it(`${definition.name}: the documents mean what the definition means (${expected?.assertions} assertions)`, async () => {
-      const translated = translateMachineDefinition(definition, { guards: COMMERCE_GUARDS });
+      const translated = translateAggregateTypeDefinition(definition, { guards: COMMERCE_GUARDS });
       const report = await compareTranslation(definition, translated, { guards: COMMERCE_GUARDS });
 
       if (!report.ok) {
@@ -108,9 +108,9 @@ describe("parity over every seeded machine", () => {
   }
 
   it("states the transition table and the terminal states it compared", () => {
-    const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+    const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
     if (!cart) throw new Error("the cart definition must be seeded");
-    const table = machineTable(cart);
+    const table = aggregateTypeTable(cart);
 
     expect(table.transitions).toHaveLength(13);
     expect(table.finalStates).toEqual(["cancelled", "fulfilled", "payment_failed", "refunded"]);
@@ -132,12 +132,12 @@ describe("parity over every seeded machine", () => {
   });
 
   it("renders the evidence table a review reads", async () => {
-    const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+    const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
     if (!cart) throw new Error("the cart definition must be seeded");
     const text = formatParityReport([
       await compareTranslation(
         cart,
-        translateMachineDefinition(cart, { guards: COMMERCE_GUARDS }),
+        translateAggregateTypeDefinition(cart, { guards: COMMERCE_GUARDS }),
         { guards: COMMERCE_GUARDS },
       ),
     ]);
@@ -161,10 +161,10 @@ describe("parity over every seeded machine", () => {
 });
 
 /* -------------------------------------------------------------------------------------------------
- * Representative shapes the seeded machines do not have
+ * Representative shapes the seeded runtime do not have
  * ---------------------------------------------------------------------------------------------- */
 
-const fixtures: Record<string, MachineDefinition> = {
+const fixtures: Record<string, AggregateTypeDefinition> = {
   /**
    * A condition-shaped guard with its own params; a self-transition; an unreachable state **with** an outgoing
    * transition (so it is a dispatch source of its own document); a reachable dead end that is not `final`.
@@ -211,10 +211,10 @@ const fixtures: Record<string, MachineDefinition> = {
 
 const FIXTURE_GUARDS = [CONDITION_GUARD];
 
-describe("parity over representative machine shapes", () => {
-  it("holds for a guarded, self-transitioning machine with an unreachable state and a dead end", async () => {
-    const definition = fixtures.representative as MachineDefinition;
-    const translated = translateMachineDefinition(definition, { guards: FIXTURE_GUARDS });
+describe("parity over representative aggregate shapes", () => {
+  it("holds for a guarded, self-transitioning aggregate with an unreachable state and a dead end", async () => {
+    const definition = fixtures.representative as AggregateTypeDefinition;
+    const translated = translateAggregateTypeDefinition(definition, { guards: FIXTURE_GUARDS });
     const report = await compareTranslation(definition, translated, { guards: FIXTURE_GUARDS });
 
     expect(report.differences).toEqual([]);
@@ -237,8 +237,8 @@ describe("parity over representative machine shapes", () => {
   });
 
   it("classifies a final state that is reachable only from an unreachable one", async () => {
-    const definition = fixtures.terminalFromUnreachable as MachineDefinition;
-    const translated = translateMachineDefinition(definition, { guards: FIXTURE_GUARDS });
+    const definition = fixtures.terminalFromUnreachable as AggregateTypeDefinition;
+    const translated = translateAggregateTypeDefinition(definition, { guards: FIXTURE_GUARDS });
     const report = await compareTranslation(definition, translated, { guards: FIXTURE_GUARDS });
 
     expect(report.ok).toBe(true);
@@ -249,8 +249,8 @@ describe("parity over representative machine shapes", () => {
   });
 
   it("keeps the guard's own params in the document, merged under the event's — and fails if they are dropped", async () => {
-    const definition = fixtures.representative as MachineDefinition;
-    const translated = translateMachineDefinition(definition, { guards: FIXTURE_GUARDS });
+    const definition = fixtures.representative as AggregateTypeDefinition;
+    const translated = translateAggregateTypeDefinition(definition, { guards: FIXTURE_GUARDS });
     const document = translated.documents.find((entry) => entry.event === "run")?.document;
     const guardStep = document?.steps.find((step) => step.id === "guard_idle");
 
@@ -279,11 +279,11 @@ describe("parity over representative machine shapes", () => {
  * ---------------------------------------------------------------------------------------------- */
 
 describe("the effect is executed, not compared as a string", () => {
-  const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+  const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
 
   it("catches a merge that drops the params and one that inverts the precedence", async () => {
     if (!cart) throw new Error("the cart definition must be seeded");
-    const translated = translateMachineDefinition(cart, { guards: COMMERCE_GUARDS });
+    const translated = translateAggregateTypeDefinition(cart, { guards: COMMERCE_GUARDS });
     const document = translated.documents.find((entry) => entry.event === "CANCEL_ORDER")?.document;
     if (!document) throw new Error("the cart must translate CANCEL_ORDER");
 
@@ -319,11 +319,11 @@ describe("the effect is executed, not compared as a string", () => {
  * ---------------------------------------------------------------------------------------------- */
 
 describe("every declared step belongs to a chain", () => {
-  const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+  const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
 
   it("reports a step no chain reaches, even though the document still validates", async () => {
     if (!cart) throw new Error("the cart definition must be seeded");
-    const translated = translateMachineDefinition(cart, { guards: COMMERCE_GUARDS });
+    const translated = translateAggregateTypeDefinition(cart, { guards: COMMERCE_GUARDS });
     const document = translated.documents.find((entry) => entry.event === "CANCEL_ORDER")?.document;
     if (!document) throw new Error("the cart must translate CANCEL_ORDER");
 
@@ -365,7 +365,7 @@ describe("every declared step belongs to a chain", () => {
  *
  * It produces perfectly valid documents — which is the point: a publish gate cannot catch this, only parity can.
  */
-function translateNaively(definition: MachineDefinition): TranslatedMachine {
+function translateNaively(definition: AggregateTypeDefinition): TranslatedAggregateType {
   const events = [
     ...new Set(Object.values(definition.states).flatMap((state) => Object.keys(state.on ?? {}))),
   ].sort();
@@ -416,13 +416,13 @@ function translateNaively(definition: MachineDefinition): TranslatedMachine {
   return {
     documents,
     report: {
-      machine: definition.name,
+      aggregate: definition.name,
       version: definition.version ?? 1,
       initial: definition.initial,
       states: Object.keys(definition.states).sort(),
       finalStates: [],
       events: events.map((event) => ({
-        machine: event,
+        aggregate: event,
         workflow: event.toLowerCase(),
         renamed: event !== event.toLowerCase(),
       })),
@@ -434,7 +434,7 @@ function translateNaively(definition: MachineDefinition): TranslatedMachine {
 }
 
 describe("the harness fails the naive translation (the case the parent cannot catch)", () => {
-  const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+  const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
 
   it("accepts the naive documents as well-formed, then rejects their meaning", async () => {
     if (!cart) throw new Error("the cart definition must be seeded");
@@ -482,9 +482,9 @@ describe("the harness fails the naive translation (the case the parent cannot ca
 
   it("rejects a translation whose target is silently wrong", async () => {
     if (!cart) throw new Error("the cart definition must be seeded");
-    const translated = translateMachineDefinition(cart, { guards: COMMERCE_GUARDS });
+    const translated = translateAggregateTypeDefinition(cart, { guards: COMMERCE_GUARDS });
     // A single mutated target is the most dangerous translation bug: it still validates, still parities on counts.
-    const mutated: TranslatedMachine = {
+    const mutated: TranslatedAggregateType = {
       ...translated,
       documents: translated.documents.map((entry) => ({
         ...entry,
@@ -506,7 +506,7 @@ describe("the harness fails the naive translation (the case the parent cannot ca
     expect(report.ok).toBe(false);
     expect(report.differences.map((difference) => difference.code)).toContain("transition_target");
     expect(formatParityReport([report])).toContain(
-      "PAYMENT_SUCCEEDED at awaiting_payment: machine → paid",
+      "PAYMENT_SUCCEEDED at awaiting_payment: aggregate → paid",
     );
   });
 });
@@ -516,10 +516,10 @@ describe("the harness fails the naive translation (the case the parent cannot ca
  * ---------------------------------------------------------------------------------------------- */
 
 function replaceDocument(
-  translated: TranslatedMachine,
+  translated: TranslatedAggregateType,
   event: string,
   document: WorkflowDocument,
-): TranslatedMachine {
+): TranslatedAggregateType {
   return {
     ...translated,
     documents: translated.documents.map((entry) =>
@@ -573,9 +573,12 @@ describe("the extractor refuses a document it cannot read", () => {
   });
 
   it("throws when two documents claim the same trigger", () => {
-    const translated = translateMachineDefinition(fixtures.representative as MachineDefinition, {
-      guards: FIXTURE_GUARDS,
-    });
+    const translated = translateAggregateTypeDefinition(
+      fixtures.representative as AggregateTypeDefinition,
+      {
+        guards: FIXTURE_GUARDS,
+      },
+    );
     const duplicated = [...translated.documents, translated.documents[0]!].map(
       (entry) => entry.document,
     );

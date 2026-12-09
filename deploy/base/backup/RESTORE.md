@@ -77,7 +77,7 @@ This proves the archive is readable without touching production data.
 
 ```bash
 # Host-side psql/pg_restore at the Postgres major version of the server (16).
-# A port-forward, not the local NodePort: the NodePort is an overlay convenience on one machine, while
+# A port-forward, not the local NodePort: the NodePort is an overlay convenience on one aggregate, while
 # `port-forward svc/postgres` works on any cluster and for anyone allowed to read the Service.
 kubectl -n noname port-forward svc/postgres 5432:5432 &
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=noname PGDATABASE=postgres

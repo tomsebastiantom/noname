@@ -19,7 +19,7 @@ import type { EvalJobData } from "../job";
 import type { EvalResultStore, EvalRoleContext } from "../ports";
 
 /**
- * Machine-only eval endpoints.
+ * Runtime-only eval endpoints.
  *
  * `/context` exposes what a check cannot import (capability registry, installed extensions).
  * `/record` is the gate sink: the CLI posts a completed run, the server writes exactly one Evidence decision
@@ -52,7 +52,7 @@ export const gateRunResultSchema: z.ZodType<EvalGateResult> = z.object({
 });
 
 /**
- * A check-result cache key is a check id (`R1.resolve`, `M4.machines`, …). The route used to accept any
+ * A check-result cache key is a check id (`R1.resolve`, `M4.runtime`, …). The route used to accept any
  * string up to 300 characters, so unrelated keys could be written into the same cache the eval runner reads.
  */
 export const CHECK_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/;
@@ -106,7 +106,7 @@ export function createEvalRoutes(deps: {
   const routes = new Hono();
 
   routes.get("/context", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const orgId = getOrgId(c);
@@ -139,7 +139,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.post("/record", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const body = await c.req.json().catch(() => null);
@@ -158,7 +158,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.post("/runs", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const body = await c.req.json().catch(() => null);
@@ -197,7 +197,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.get("/results/:key", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const key = c.req.param("key");
@@ -207,7 +207,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.put("/results/:key", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const key = c.req.param("key");
@@ -229,7 +229,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.get("/checks/:key", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const key = c.req.param("key");
@@ -238,7 +238,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.put("/checks/:key", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const key = c.req.param("key");
@@ -264,7 +264,7 @@ export function createEvalRoutes(deps: {
   });
 
   routes.post("/reuse", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
+    const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
 
     const parsed = reuseSchema.safeParse(await c.req.json().catch(() => null));

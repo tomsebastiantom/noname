@@ -124,6 +124,10 @@ export interface AIPipeline {
     context: Record<string, unknown>,
   ): Promise<AISpecDTO>;
   generateContent(orgId: string, contentType: string, prompt: string): Promise<AISpecDTO>;
-  generateMachine(orgId: string, machineName: string, description: string): Promise<AISpecDTO>;
+  generateAggregateType(
+    orgId: string,
+    aggregateType: string,
+    description: string,
+  ): Promise<AISpecDTO>;
   generateForm(orgId: string, input: FormGenerationInput): Promise<FormGenerationResult>;
 }

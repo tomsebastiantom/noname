@@ -25,7 +25,7 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * the site-domain service and its four deps). The extraction owed is `composition/tenant.ts`; that commit must return this
  * to <=861 (D-012).
  *
- * Raised 886 -> 891 on 2026-12-05: F1's four apply dependencies (content, machines, audiences, documentAccess) inside
+ * Raised 886 -> 891 on 2026-12-05: F1's four apply dependencies (content, runtime, audiences, documentAccess) inside
  * createAgentDomain. Folded into the same composition-extraction debt (D-012); the target remains <=861.
  *
  * Raised 891 -> 948 on 2026-12-05: the L11 preview composition (comment store, trace, late-bound promote audit) and the
@@ -40,9 +40,9 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 965 -> 980 on 2026-12-08: A3's scoped workflow token composition (the token service over the documents row
  * store, plus the evidence audit sink for mint/revoke). Real wiring, not a route: the token routes were 503 without it.
  * Raised 987 -> 1006 on 2026-12-08: A5b's shadow composition — the flag, its two store factories and the definition
- * reader have to be built before the workflows domain exists, so they cannot live in `src/machine-shadow.ts` alone.
- * Extraction owed: a `composition/machines.ts` that returns shadow + machine deps; that commit returns this to <=987.
- * **Lowered 1006 -> 992 on 2026-12-08 (L31 round 2): the owed extraction landed** — `composition/machines.ts` owns the
+ * reader have to be built before the workflows domain exists, so they cannot live in `src/runtime-estate.ts` alone.
+ * Extraction owed: a `composition/runtime.ts` that returns shadow + aggregate deps; that commit returns this to <=987.
+ * **Lowered 1006 -> 992 on 2026-12-08 (L31 round 2): the owed extraction landed** — `composition/runtime.ts` owns the
  * cutover's wiring (one workflow store, the pinned map that answers the transition and start pins, the document computer, the
  * retirement blast radius). Measured at 992 by `text.split("\n").length` on the commit that landed it.
  * **The 987 the A5b raise promised was missed by 5 lines**, stated rather than re-promised: the block that remains is the
@@ -50,7 +50,7 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * returns this to <=980.
  *
  * Round 3 re-measured after the review's fixes (the start pin and the blast radius left `bootstrap.ts` unchanged; they are in
- * `composition/machines.ts` and passed in): still 992.
+ * `composition/runtime.ts` and passed in): still 992.
  */
 const MAX_LINES = 992;
 

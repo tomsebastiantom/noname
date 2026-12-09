@@ -27,7 +27,7 @@ function draftInput(overrides: Partial<AgentDraftDTO> = {}): AgentDraftDTO {
     taskId: TASK_ID,
     registeredAgentId: AGENT_ID,
     agentType: "automation",
-    kind: "machine",
+    kind: "aggregate_type",
     status: "draft",
     summary: "Define receipt-flow",
     payload: { name: "receipt-flow", initial: "idle", states: {} },

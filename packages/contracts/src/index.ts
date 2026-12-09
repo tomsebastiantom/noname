@@ -227,18 +227,6 @@ export * from "./forms";
 export * from "./integration-operations";
 export * from "./integrations";
 export {
-  type MachineDefinitionDto,
-  type MachineInstanceDto,
-  machineDefinitionDtoSchema,
-  machineDefinitionsDtoSchema,
-  machineGuardDtoSchema,
-  machineInstanceDtoSchema,
-  machineInstancesDtoSchema,
-  machineRouteTable,
-  machineStateDtoSchema,
-  machineTransitionDtoSchema,
-} from "./machines";
-export {
   type NotificationBroadcastResultDto,
   type NotificationBroadcastStatusDto,
   type NotificationCategoryPrefsDto,
@@ -318,6 +306,18 @@ export {
   reportSpecSchema,
 } from "./reports";
 export * from "./run-status";
+export {
+  type AggregateInstanceDto,
+  type AggregateTypeDefinitionDto,
+  aggregateGuardDtoSchema,
+  aggregateInstanceDtoSchema,
+  aggregateInstancesDtoSchema,
+  aggregateStateDtoSchema,
+  aggregateTransitionDtoSchema,
+  aggregateTypeDefinitionDtoSchema,
+  aggregateTypesDtoSchema,
+  runtimeRouteTable,
+} from "./runtime";
 export {
   pausedSchema,
   type ScheduleDefinitionDto,

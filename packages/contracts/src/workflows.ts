@@ -644,7 +644,7 @@ export const workflowRouteTable = {
     response: workflowRunViewDtoSchema,
   },
   /**
-   * The timeline alone. Added by A3 (the external API): a machine caller polls this between deliveries instead of
+   * The timeline alone. Added by A3 (the external API): an aggregate caller polls this between deliveries instead of
    * re-reading the run row, and `?afterSeq=` makes the poll incremental.
    */
   runEvents: {

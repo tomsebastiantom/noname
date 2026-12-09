@@ -15,7 +15,7 @@ import {
  *
  * Forms are edited by humans and want version history + per-field audit — the `documents` shape. Submissions are the
  * opposite: append-only, anonymous, range-read by (org, form, time), and purged by retention. Putting a time series
- * in an edit-history table pays the edit machinery per response and then fights it at purge time.
+ * in an edit-history table pays the edit mechanism per response and then fights it at purge time.
  *
  * `form_version` is the revision the respondent actually saw. It is mandatory, and it is why a submission stays
  * interpretable after the operator edits the form: the field contract is resolved from the frozen `form_version`

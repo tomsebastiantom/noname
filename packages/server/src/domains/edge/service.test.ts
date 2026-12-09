@@ -21,7 +21,7 @@ const membership = {
   userId: "user-1",
   audienceKey: "recent_buyer",
   sourceActivityId: "commerce.order.paid:cart-1",
-  definitionVersion: 3,
+  typeVersion: 3,
   assignedAt: new Date("2026-09-01T00:00:00Z"),
   expiresAt: null,
   revokedAt: null,

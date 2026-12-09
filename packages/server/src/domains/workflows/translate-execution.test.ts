@@ -1,10 +1,10 @@
-import type { MachineDefinition } from "@noname/contracts";
-import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
+import type { AggregateTypeDefinition } from "@noname/contracts";
+import { commerceAggregateTypes } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowRunEventRow, WorkflowRunRow } from "./ports";
 import { advance } from "./runner";
-import { type TranslatedDocument, translateMachineDefinition } from "./translate";
+import { type TranslatedDocument, translateAggregateTypeDefinition } from "./translate";
 import {
   COMMERCE_GUARD_TRANSLATIONS,
   COMMERCE_TRANSITION_INPUT,
@@ -20,7 +20,7 @@ import {
  * validator cannot see that — `validateWorkflowDocument` checks shape, and the parity harness re-read the translator's
  * own literal. The missing read was **execution**: definition → expected outcome, `advance()` → actual outcome.
  *
- * This file is that read, over every document of every seeded machine:
+ * This file is that read, over every document of every seeded aggregate:
  *
  * 1. run each document through the real runner with a state it handles, and assert `done`, the terminal reason
  *    (`machine-final:` / `machine-state:` + the definition's own target) and the merged effect fact;
@@ -78,7 +78,7 @@ function dispatchStates(translated: TranslatedDocument): string[] {
   return states;
 }
 
-interface MachineRow {
+interface AggregateRow {
   state: string;
   event: string;
   target: string;
@@ -86,8 +86,8 @@ interface MachineRow {
 }
 
 /** The definition's own transition table — the expectation side, read without the translator. */
-function machineRows(definition: MachineDefinition): MachineRow[] {
-  const rows: MachineRow[] = [];
+function aggregateTypeRows(definition: AggregateTypeDefinition): AggregateRow[] {
+  const rows: AggregateRow[] = [];
   for (const [state, node] of Object.entries(definition.states)) {
     for (const [event, transition] of Object.entries(node.on ?? {})) {
       rows.push({
@@ -108,12 +108,12 @@ function finishedReason(events: readonly WorkflowRunEventRow[]): string | null {
 }
 
 describe("translated documents execute (the read rounds 1–2 were missing)", () => {
-  for (const definition of commerceMachineDefinitions) {
+  for (const definition of commerceAggregateTypes) {
     it(`${definition.name}: every document runs to the definition's own target`, async () => {
-      const translated = translateMachineDefinition(definition, {
+      const translated = translateAggregateTypeDefinition(definition, {
         guards: COMMERCE_GUARD_TRANSLATIONS,
       });
-      const rows = machineRows(definition);
+      const rows = aggregateTypeRows(definition);
       const executed: string[] = [];
 
       for (const document of translated.documents) {
@@ -154,10 +154,10 @@ describe("translated documents execute (the read rounds 1–2 were missing)", ()
     });
 
     it(`${definition.name}: an unhandled state fails the run with the engine's sentence`, async () => {
-      const translated = translateMachineDefinition(definition, {
+      const translated = translateAggregateTypeDefinition(definition, {
         guards: COMMERCE_GUARD_TRANSLATIONS,
       });
-      const rows = machineRows(definition);
+      const rows = aggregateTypeRows(definition);
       const unhandled = translated.documents.find((document) => {
         const sources = dispatchStates(document);
         return Object.keys(definition.states).some((state) => !sources.includes(state));
@@ -184,9 +184,9 @@ describe("translated documents execute (the read rounds 1–2 were missing)", ()
   }
 
   it("cart: the guarded transition passes on a matching payment and fails closed otherwise", async () => {
-    const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+    const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
     if (!cart) throw new Error("the cart definition must be seeded");
-    const translated = translateMachineDefinition(cart, {
+    const translated = translateAggregateTypeDefinition(cart, {
       guards: COMMERCE_GUARD_TRANSLATIONS,
     });
     const document = translated.documents.find((entry) => entry.event === "PAYMENT_SUCCEEDED");
@@ -230,7 +230,7 @@ describe("translated documents execute (the read rounds 1–2 were missing)", ()
    * scope*: `state`, `context.*` and `params.*` are top-level there, and the gate really opens and closes.
    */
   it("a condition-shaped guard is evaluated in the switch's scope, and gates the run", async () => {
-    const machine: MachineDefinition = {
+    const aggregate: AggregateTypeDefinition = {
       name: "condition-guard",
       initial: "idle",
       states: {
@@ -254,9 +254,9 @@ describe("translated documents execute (the read rounds 1–2 were missing)", ()
         condition: { "context.amount": { gte: 10 }, "guard_idle.limit": { gte: 10 } },
       },
     ];
-    const translated = translateMachineDefinition(machine, { guards });
+    const translated = translateAggregateTypeDefinition(aggregate, { guards });
     const document = translated.documents[0];
-    if (!document) throw new Error("the machine must translate its one event");
+    if (!document) throw new Error("the aggregate must translate its one event");
 
     const passing = await execute(document, {
       state: "idle",

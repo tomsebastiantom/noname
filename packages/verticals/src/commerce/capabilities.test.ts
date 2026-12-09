@@ -3,9 +3,9 @@ type CallOperation = (orgId: string, operationId: string, input: unknown) => Pro
 import { describe, expect, it, vi } from "vitest";
 import {
   COMMERCE_CAPABILITY_NAMES,
+  createCommerceAggregateGuards,
   createCommerceCapabilities,
   createCommerceContribution,
-  createCommerceMachineGuards,
   createCommerceProviderEventMappings,
   createStripeCheckoutAdapter,
 } from "./capabilities";
@@ -17,7 +17,7 @@ describe("commerce checkout capability", () => {
   it("derives the provider amount from the server catalog and starts guest payment", async () => {
     let cart = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "active" as string,
       context: {
         guest: true,
@@ -49,7 +49,7 @@ describe("commerce checkout capability", () => {
     const proxyMock = vi.fn(async () => ({ id: "cs_1", url: "https://checkout.test/cs_1" }));
     const proxy = proxyMock as unknown as <T = unknown>(input: unknown) => Promise<T>;
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => cart,
         transition,
       },
@@ -138,7 +138,7 @@ describe("commerce checkout capability", () => {
   it("reserves once under concurrent capability keys before creating a provider session", async () => {
     let cart = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "active" as string,
       context: { guest: true, currency: "CAD", items: [{ productId: "p1", quantity: 1 }] },
       revision: 1,
@@ -176,7 +176,7 @@ describe("commerce checkout capability", () => {
       url: "https://checkout.test/cs_concurrent",
     }));
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => cart,
         transition,
       },
@@ -215,7 +215,7 @@ describe("commerce checkout capability", () => {
     const proxy = vi.fn(async () => ({ id: "cs_owned", url: "https://checkout.test/cs_owned" }));
     let cart = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "active" as string,
       context: {
         ownerUserId: "account-1",
@@ -245,7 +245,7 @@ describe("commerce checkout capability", () => {
       },
     );
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => cart,
         transition,
       },
@@ -284,13 +284,13 @@ describe("commerce checkout capability", () => {
     const create = (items: Array<{ productId: string; quantity: number }>, products: unknown[]) => {
       const cart = {
         id: instanceId,
-        machineName: "cart",
+        aggregateType: "cart",
         currentState: "active",
         context: { guest: true, currency: "USD", items },
         updatedAt: new Date(),
       };
       return createCommerceCapabilities({
-        machines: {
+        runtime: {
           getInstance: async () => cart,
           transition: vi.fn(async () => cart),
         },
@@ -329,7 +329,7 @@ describe("commerce order capabilities", () => {
   it("searches only currency-matched paid snapshots and returns fresh current state", async () => {
     const paid = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "paid",
       context: {
         orderRef: `order:${instanceId}`,
@@ -358,7 +358,7 @@ describe("commerce order capabilities", () => {
     };
     const searchInstances = vi.fn(async () => ({ items: [paid], nextCursor: "next-page" }));
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => paid,
         transition: vi.fn(async () => paid),
         searchInstances,
@@ -399,7 +399,7 @@ describe("commerce order capabilities", () => {
     expect(searchInstances).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({
-        machineName: "cart",
+        aggregateType: "cart",
         states: ["paid"],
         contextAnyOf: { checkoutCurrency: ["USD", "usd"] },
         searchContextFields: ["orderRef", "paymentRef"],
@@ -414,7 +414,7 @@ describe("commerce order capabilities", () => {
   it("uses revisioned XState commands and recovers a matching persisted command", async () => {
     let current = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "paid" as string,
       context: {
         orderRef: `order:${instanceId}`,
@@ -437,7 +437,7 @@ describe("commerce order capabilities", () => {
     });
     const replayPersistedTransition = vi.fn(async () => true);
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => current,
         transition,
         searchInstances: async () => ({ items: [], nextCursor: null }),
@@ -484,7 +484,7 @@ describe("commerce order capabilities", () => {
   it("returns immutable order and payment evidence through authorized order detail", async () => {
     const paid = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "paid",
       context: {
         orderRef: `order:${instanceId}`,
@@ -517,7 +517,7 @@ describe("commerce order capabilities", () => {
       listLinks: vi.fn(async () => [{ id: "link-1", relation: "caused_by" }]),
     };
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => paid,
         transition: vi.fn(async () => paid),
       },
@@ -546,7 +546,7 @@ describe("commerce order capabilities", () => {
 
   it("registers separate read and manage capability policies on the existing handler map", () => {
     const contribution = createCommerceContribution({
-      machines: {
+      runtime: {
         getInstance: async () => null,
         transition: vi.fn(async () => null as never),
         searchInstances: async () => ({ items: [], nextCursor: null }),
@@ -574,7 +574,7 @@ describe("commerce order capabilities", () => {
    */
   it("publishes an MCP tool descriptor whose schema is the handler's own input schema", () => {
     const contribution = createCommerceContribution({
-      machines: {
+      runtime: {
         getInstance: async () => null,
         transition: vi.fn(async () => null as never),
         searchInstances: async () => ({ items: [], nextCursor: null }),
@@ -612,11 +612,11 @@ describe("commerce order capabilities", () => {
    */
   it("gates inventory reserve on the item identity only", async () => {
     const contribution = createCommerceContribution({
-      machines: {
+      runtime: {
         getInstance: async () =>
           ({
             id: "item-1",
-            machineName: "inventory_reservation",
+            aggregateType: "inventory_reservation",
             currentState: "available",
             context: {},
             revision: 1,
@@ -636,7 +636,7 @@ describe("commerce order capabilities", () => {
 
 describe("commerce payment transition guard", () => {
   it("requires provider amount and currency to match the reserved snapshot", () => {
-    const guard = createCommerceMachineGuards()["commerce.payment.matches-checkout"];
+    const guard = createCommerceAggregateGuards()["commerce.payment.matches-checkout"];
     const instance = {
       context: {
         checkoutSnapshot: {
@@ -682,9 +682,9 @@ describe("commerce provider event mappings", () => {
     });
 
     expect(success?.event).toBe("PAYMENT_SUCCEEDED");
-    expect(success?.machineInstanceId).toBe(instanceId);
+    expect(success?.aggregateInstanceId).toBe(instanceId);
     expect(failure?.event).toBe("PAYMENT_FAILED");
-    expect(failure?.machineInstanceId).toBe(instanceId);
+    expect(failure?.aggregateInstanceId).toBe(instanceId);
 
     const unpaidCompleted = mappings[0]?.normalize({
       orgId: "org-1",
@@ -731,7 +731,7 @@ describe("commerce provider event mappings", () => {
       providerEventId: "adyen-success",
       eventType: "payment.completed",
       payload: {
-        metadata: { machine_instance_id: instanceId },
+        metadata: { aggregate_instance_id: instanceId },
         payment_reference: "adyen-payment-1",
         amount: 2500,
         currency: "cad",
@@ -744,7 +744,7 @@ describe("commerce provider event mappings", () => {
       providerEventId: "adyen-failure",
       eventType: "payment.failed",
       payload: {
-        metadata: { machine_instance_id: instanceId },
+        metadata: { aggregate_instance_id: instanceId },
         status: "refused",
         currency: "cad",
       },
@@ -752,12 +752,12 @@ describe("commerce provider event mappings", () => {
 
     expect(success).toMatchObject({
       event: "PAYMENT_SUCCEEDED",
-      machineInstanceId: instanceId,
+      aggregateInstanceId: instanceId,
       params: { paymentRef: "adyen-payment-1", amount: 2500, currency: "cad" },
     });
     expect(failure).toMatchObject({
       event: "PAYMENT_FAILED",
-      machineInstanceId: instanceId,
+      aggregateInstanceId: instanceId,
       params: { reason: "refused", currency: "cad" },
     });
   });
@@ -766,7 +766,7 @@ describe("commerce provider event mappings", () => {
     // The clock is an input, not the process: this is what lets a replay reproduce "when" instead of stamping the wall clock again.
     let cart = {
       id: instanceId,
-      machineName: "cart",
+      aggregateType: "cart",
       currentState: "active" as string,
       context: {
         guest: true,
@@ -790,7 +790,7 @@ describe("commerce provider event mappings", () => {
     );
 
     const capabilities = createCommerceCapabilities({
-      machines: { getInstance: async () => cart, transition },
+      runtime: { getInstance: async () => cart, transition },
       integrations: {
         call: vi.fn(async () => ({
           id: "cs_1",
@@ -889,7 +889,7 @@ describe("order date agreement (VER-08 clause 2)", () => {
 describe("order summary date agrees with the filter (VER-08 clause 2)", () => {
   const orderInstance = (context: Record<string, unknown>) => ({
     id: instanceId,
-    machineName: "cart",
+    aggregateType: "cart",
     currentState: "paid",
     context: { currency: "cad", items: [], paymentRef: "pi_1", checkoutAmount: 1234, ...context },
     revision: 1,
@@ -899,7 +899,7 @@ describe("order summary date agrees with the filter (VER-08 clause 2)", () => {
 
   const summaryFor = async (context: Record<string, unknown>) => {
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => null,
         transition: vi.fn(),
         searchInstances: vi.fn(async () => ({

@@ -10,7 +10,7 @@ import { createWorkflowService, ENGINE_ACTOR } from "./service";
  * The two cutover seams RFC-WORKFLOW-006 §7 step 5 names, as behaviour rather than as an intention:
  *
  * 1. **the engine actor** — a run can be started by the platform, recording that actor, without granting
- *    `machines:define` to anything. The engine kind may start and may not publish/retire (the lifecycle table's
+ *    `runtime:define` to anything. The engine kind may start and may not publish/retire (the lifecycle table's
  *    `author`/`publish`/`retire` rules list `human` only; `lifecycle.test.ts` pins the table, this file pins the
  *    service applying it).
  * 2. **the pinned start** — a specific definition version is started, and a later publish cannot move it. The proof is
@@ -177,7 +177,7 @@ describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
   it("cannot be reached from the HTTP edge — no route or caller constructs the engine actor", () => {
     // The seam is in-process by construction: `http/caller.ts` derives `human`/`agent` from the credential and
     // `workflow-token` from a token, and `http/api.ts` calls `startRun`/`resumeRun`/`cancelRun`. If a route ever
-    // reached for the engine start, `machines:define` would stop being the gate for a public start.
+    // reached for the engine start, `runtime:define` would stop being the gate for a public start.
     const read = (relative: string) =>
       readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
     expect(read("./http/caller.ts")).not.toContain('"engine"');

@@ -148,7 +148,7 @@ class MemoryStorage implements AudienceStorage {
           userId: u,
           audienceKey,
           activityId,
-          definitionVersion,
+          typeVersion,
           occurredAt,
           expiresAt,
           revokedAt,
@@ -157,7 +157,7 @@ class MemoryStorage implements AudienceStorage {
           userId: u,
           audienceKey,
           sourceActivityId: activityId,
-          definitionVersion,
+          typeVersion,
           assignedAt: occurredAt,
           expiresAt,
           revokedAt,
@@ -580,7 +580,7 @@ describe("audience domain service", () => {
       audienceKey: "buyer",
       bindingId: match.binding.id,
       bindingVersion: match.binding.version,
-      audienceDefinitionVersion: match.membership.definitionVersion,
+      audienceDefinitionVersion: match.membership.typeVersion,
       sessionId: sessionA,
     });
     expect(decision).not.toHaveProperty("verifiedUserId");

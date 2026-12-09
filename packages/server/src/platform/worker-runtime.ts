@@ -11,7 +11,7 @@ function _envFlag(name: string, fallback: boolean): boolean {
 }
 
 /**
- * Global gate for whether this process should start background work (BullMQ workers, the machine relay, the scheduler).
+ * Global gate for whether this process should start background work (BullMQ workers, the aggregate relay, the scheduler).
  *
  * Every domain's worker is started as a side effect of building that domain — which is also where its HTTP routes come from — so an API
  * process would otherwise take on job processing as well: one event loop and one slice of the fixed DB pool serving both.

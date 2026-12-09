@@ -1,4 +1,4 @@
-import { createCommerceMachineGuards } from "@noname/verticals/commerce";
+import { createCommerceAggregateGuards } from "@noname/verticals/commerce";
 import {
   CART_GUARD_CORPUS,
   CART_GUARD_DROPPED_CLASSES,
@@ -6,7 +6,7 @@ import {
   CART_PAYMENT_GUARD_NAME,
   classifyCartGuardCase,
   declaredCartGuardVerdict,
-} from "@noname/verticals/commerce/machines";
+} from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { compileTransformExpression } from "./expressions";
 import { CART_GUARD_EXPR, COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
@@ -58,7 +58,7 @@ async function shippedIsBoolean(
   }
 }
 
-const predicateGuard = createCommerceMachineGuards()[CART_PAYMENT_GUARD_NAME];
+const predicateGuard = createCommerceAggregateGuards()[CART_PAYMENT_GUARD_NAME];
 
 function predicateVerdict(
   context: Record<string, unknown>,

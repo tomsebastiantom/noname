@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS analytics_events (
   schema_id    Nullable(UUID),
   variant_id   Nullable(String),
   audience_key Nullable(String),
-  audience_definition_version Nullable(UInt32),
+  audience_type_version Nullable(UInt32),
   binding_id Nullable(String),
   binding_version Nullable(UInt32),
   decision_id Nullable(String),

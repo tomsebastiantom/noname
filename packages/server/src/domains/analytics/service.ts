@@ -8,7 +8,7 @@ import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents }
  * Everything else may ride the ingest queue.
  */
 const AUDIT_EVENTS = new Set([
-  "machine.transition",
+  "runtime.transition",
   "task.failed",
   "session_replay.retention.updated",
   "session_replay.retention.applied",

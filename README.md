@@ -161,7 +161,7 @@ pnpm --filter @noname/server db:generate # generate migrations
 |-------|--------|
 | `/api/documents/:type` | Content + layout CRUD |
 | `/api/storefront/content` | Public content projection |
-| `/api/machines/:id/:event` | State machine engine |
+| `/api/runtime/:id/:event` | Aggregate runtime (instances and transitions) |
 | `/api/capabilities/*` | Generic server execution + commerce checkout |
 | `/api/flags` | Feature flags + evaluation |
 | `/api/audiences` | Audience definitions, experiences, attribution |
@@ -216,7 +216,7 @@ Visitor → Cloudflare Edge Worker (JWT, cache, SEO prerender)
               │
     ┌─────────┼─────────┬──────────┬──────────┐
     │         │         │          │          │
- documents  machines  context    flags     agent
+ documents  runtime     context    flags     agent
     │         │         │          │          │
     └─────────┴─────────┴──────────┴──────────┘
               │

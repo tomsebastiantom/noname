@@ -30,7 +30,7 @@ const PLAN: DifferentialPlanView = {
     "render",
     "differential",
     "catalog",
-    "machine",
+    "service",
     "contracts",
     "migration",
     "environment",

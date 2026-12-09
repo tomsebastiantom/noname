@@ -5,7 +5,7 @@ import Heading from "@theme/Heading";
 const pillars = [
   {
     title: "Describe, don’t assemble",
-    body: "Turn product intent into declarative specifications that can drive content, UI, machines, and integrations.",
+    body: "Turn product intent into declarative specifications that can drive content, UI, aggregate runtimes, and integrations.",
   },
   {
     title: "People and agents build together",
@@ -13,7 +13,7 @@ const pillars = [
   },
   {
     title: "One reusable foundation",
-    body: "Reuse identity, documents, layouts, permissions, machines, capabilities, and integrations across verticals.",
+    body: "Reuse identity, documents, layouts, permissions, aggregates, capabilities, and integrations across verticals.",
   },
   {
     title: "Verticals prove the platform",
@@ -24,7 +24,7 @@ const pillars = [
 const steps = [
   ["01", "Express intent", "Describe the outcome in human language, a schema, or an existing workflow."],
   ["02", "Shape together", "The agent turns intent into a reviewable spec while you guide the product and constraints."],
-  ["03", "Run the system", "The same specification reaches the UI, backend machines, and integrations."],
+  ["03", "Run the system", "The same specification reaches the UI, backend aggregates, and integrations."],
   ["04", "Keep improving", "Observe the result, make a decision, and iterate without rebuilding the foundation."],
 ];
 

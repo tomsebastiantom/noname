@@ -40,7 +40,7 @@ const CART_ID = "11111111-1111-4111-8111-111111111111";
 
 type StoredCart = {
   id: string;
-  machineName: string;
+  aggregateType: string;
   currentState: string;
   context: Record<string, unknown>;
   revision: number;
@@ -51,7 +51,7 @@ type StoredCart = {
 function guestCart(): StoredCart {
   return {
     id: CART_ID,
-    machineName: "cart",
+    aggregateType: "cart",
     currentState: "active",
     context: { guest: true, currency: "CAD", items: [{ productId: "p1", quantity: 1 }] },
     revision: 2,
@@ -73,7 +73,7 @@ function ownedCart(ownerUserId: string): StoredCart {
 }
 
 /**
- * A cart that behaves like the machine's: a transition merges its params into the context and advances the revision,
+ * A cart that behaves like the aggregate type's: a transition merges its params into the context and advances the revision,
  * so the checkout handler's reserve-confirm sequence is exercised instead of stubbed out.
  */
 function cartStore(initial: StoredCart) {
@@ -81,7 +81,7 @@ function cartStore(initial: StoredCart) {
   const transitions: string[] = [];
   return {
     transitions,
-    machines: {
+    runtime: {
       getInstance: async () => cart,
       transition: async (
         _orgId: string,
@@ -148,7 +148,7 @@ function harness(options: HarnessOptions) {
     call: vi.fn(async () => ({ id: "cs_test_1", url: "https://pay.test/x" })),
   };
   const contribution = createCommerceContribution({
-    machines: store.machines as never,
+    runtime: store.runtime as never,
     integrations: integrations as never,
     catalog: {
       findByType: async () => [

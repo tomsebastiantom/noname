@@ -214,16 +214,6 @@
     "responders": 4,
     "parsed": 0
   },
-  "packages/server/src/domains/machines/http/routes/definitions.ts": {
-    "routes": 3,
-    "responders": 3,
-    "parsed": 3
-  },
-  "packages/server/src/domains/machines/http/routes/instances.ts": {
-    "routes": 7,
-    "responders": 10,
-    "parsed": 10
-  },
   "packages/server/src/domains/mcp/http/routes.ts": {
     "routes": 3,
     "responders": 0,
@@ -259,6 +249,16 @@
     "responders": 4,
     "parsed": 4
   },
+  "packages/server/src/domains/runtime/http/routes/definitions.ts": {
+    "routes": 3,
+    "responders": 3,
+    "parsed": 3
+  },
+  "packages/server/src/domains/runtime/http/routes/instances.ts": {
+    "routes": 7,
+    "responders": 10,
+    "parsed": 10
+  },
   "packages/server/src/domains/schedules/http/api.ts": {
     "routes": 8,
     "responders": 8,
@@ -273,6 +273,11 @@
     "routes": 6,
     "responders": 6,
     "parsed": 0
+  },
+  "packages/server/src/domains/tenant-registry/signup/http/api.ts": {
+    "routes": 5,
+    "responders": 5,
+    "parsed": 5
   },
   "packages/server/src/domains/tenant/http/routes/bootstrap.ts": {
     "routes": 1,
@@ -310,7 +315,7 @@
     "parsed": 0
   },
   "packages/server/src/domains/workflows/http/api.ts": {
-    "routes": 16,
+    "routes": 18,
     "responders": 2,
     "parsed": 2
   }

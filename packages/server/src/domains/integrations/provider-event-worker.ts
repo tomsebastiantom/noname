@@ -5,11 +5,11 @@ import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
-import type { MachineEngine } from "../machines/ports";
+import type { AggregateRuntime } from "../runtime/ports";
 import type { ProviderEventJob } from "./provider-event-queue";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import {
-  createMachineEventMapping,
+  createAggregateEventMapping,
   createProviderEventRegistry,
   type NormalizedProviderEvent,
   PROVIDER_EVENT_NORMALIZED,
@@ -18,10 +18,10 @@ import {
 } from "./provider-events";
 
 export interface ProviderEventWorkerDeps {
-  machines?: Pick<MachineEngine, "transition" | "getInstance" | "replayPersistedTransition">;
+  runtime?: Pick<AggregateRuntime, "transition" | "getInstance" | "replayPersistedTransition">;
   mappings?: ProviderEventMapping[];
   /** The cart's identity and paid state, from the composition root's manifest (VER-04); required, so a missing value cannot silently stop the projection. */
-  cart: { machineName: string; paidState: string };
+  cart: { aggregateType: string; paidState: string };
   receipts?: ProviderEventReceiptStore;
 }
 
@@ -30,7 +30,7 @@ export function startProviderEventWorker(
 ): Worker<ProviderEventJob> | null {
   if (!workersEnabled()) return null;
   const registry = createProviderEventRegistry([
-    createMachineEventMapping(),
+    createAggregateEventMapping(),
     ...(deps.mappings ?? []),
   ]);
   const worker = new Worker<ProviderEventJob>(
@@ -85,7 +85,7 @@ function checkoutPaidAnnouncement(event: ProviderForwardedEvent): {
 export async function processProviderEventJob(
   event: ProviderForwardedEvent,
   deps: ProviderEventWorkerDeps,
-  registry = createProviderEventRegistry([createMachineEventMapping(), ...(deps.mappings ?? [])]),
+  registry = createProviderEventRegistry([createAggregateEventMapping(), ...(deps.mappings ?? [])]),
 ): Promise<void> {
   try {
     // A retried job whose receipt is already completed has been announced once; announcing again would double every downstream effect (SRV-C-03).
@@ -93,7 +93,7 @@ export async function processProviderEventJob(
 
     await eventBus.publish("provider.event.received", event);
     // A hosted checkout that completes announces the one fact every consumer of money needs, independent of whether the
-    // event also drives a cart machine. Forms binds `commerce.checkout.paid` (its settlement subscriber); the name is the
+    // event also drives a cart aggregate. Forms binds `commerce.checkout.paid` (its settlement subscriber); the name is the
     // contract, so it is spelled here rather than importing the forms domain into integrations.
     const checkoutPaid = checkoutPaidAnnouncement(event);
     if (checkoutPaid) {
@@ -102,18 +102,18 @@ export async function processProviderEventJob(
     const normalized = registry.normalize(event);
     if (normalized) {
       await eventBus.publish(PROVIDER_EVENT_NORMALIZED, normalized);
-      if (normalized.machineInstanceId && deps.machines) {
+      if (normalized.aggregateInstanceId && deps.runtime) {
         try {
-          await deps.machines.transition(
+          await deps.runtime.transition(
             normalized.orgId,
-            normalized.machineInstanceId,
+            normalized.aggregateInstanceId,
             normalized.event,
             normalized.params,
           );
         } catch (cause) {
           const recovered = await recoverPersistedPaidCartProjection(
             normalized,
-            deps.machines,
+            deps.runtime,
             deps.cart,
           );
           if (!recovered) throw cause;
@@ -133,18 +133,18 @@ export async function processProviderEventJob(
 }
 
 /**
- * Recover a post-persistence hook failure without attempting the final machine transition again.
+ * Recover a post-persistence hook failure without attempting the final aggregate transition again.
  * This is deliberately limited to a correlated paid cart; generic provider events are not replayed.
  */
 export async function recoverPersistedPaidCartProjection(
   normalized: NormalizedProviderEvent,
-  machines: Pick<MachineEngine, "getInstance" | "replayPersistedTransition">,
-  cart: { machineName: string; paidState: string },
+  runtime: Pick<AggregateRuntime, "getInstance" | "replayPersistedTransition">,
+  cart: { aggregateType: string; paidState: string },
 ): Promise<boolean> {
   if (
     normalized.event !== "PAYMENT_SUCCEEDED" ||
-    !normalized.machineInstanceId ||
-    !machines.replayPersistedTransition
+    !normalized.aggregateInstanceId ||
+    !runtime.replayPersistedTransition
   ) {
     return false;
   }
@@ -152,17 +152,17 @@ export async function recoverPersistedPaidCartProjection(
   const paymentRef = readString(normalized.params.paymentRef);
   if (!paymentRef) return false;
 
-  const instance = await machines.getInstance(normalized.orgId, normalized.machineInstanceId);
+  const instance = await runtime.getInstance(normalized.orgId, normalized.aggregateInstanceId);
   if (
     !instance ||
-    instance.machineName !== cart.machineName ||
+    instance.aggregateType !== cart.aggregateType ||
     instance.currentState !== cart.paidState ||
     instance.context.paymentRef !== paymentRef
   ) {
     return false;
   }
 
-  return machines.replayPersistedTransition(
+  return runtime.replayPersistedTransition(
     normalized.orgId,
     instance.id,
     normalized.event,

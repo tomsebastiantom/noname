@@ -2,7 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
-import { createMachineComposition } from "./composition/machines";
+import { createRuntimeComposition } from "./composition/runtime";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
 import { deleteZitadelOrg } from "./composition/zitadel-org";
@@ -126,10 +126,9 @@ import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountIntegrationRoutes } from "./routes/integrations";
-import { createTransitionHook } from "./routes/machines";
 import {
   registerQueueDepthCollector,
-  startMachineTransitionRelay,
+  startAggregateTransitionDefinitionRelay,
 } from "./routes/metrics-collectors";
 import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
@@ -138,6 +137,7 @@ import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
 import { createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
+import { createTransitionHook } from "./routes/transition-hook";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -169,7 +169,7 @@ export async function createApp(): Promise<Hono> {
 
   /**
    * Request metrics. Labelled by the matched **route pattern** (`c.req.routePath`), never the raw URL:
-   * `/api/machines/cart/<uuid>/addToCart` would otherwise create an unbounded label set and take the
+   * `/api/runtime/cart/<uuid>/addToCart` would otherwise create an unbounded label set and take the
    * scrape down with it. Unmatched requests collapse to a placeholder for the same reason.
    */
   app.use("*", async (c, next) => {
@@ -413,9 +413,9 @@ export async function createApp(): Promise<Hono> {
   evidenceAudit = evidence.service;
   promoteAudit = (input) => evidence.service.audit(input);
   // **The cutover** (RFC-WORKFLOW-006 §7 step 5, L31), out of this file (D-012 extraction): one shared workflow store, the
-  // pinned `(machine, version, event)` map that answers both the transition pin and the start pin, the document computer,
-  // and the machines half of a retire's blast radius. A transition here is a published workflow document's execution.
-  const machineComposition = createMachineComposition({
+  // pinned `(aggregate, version, event)` map that answers both the transition pin and the start pin, the document computer,
+  // and the runtime half of a retire's blast radius. A transition here is a published workflow document's execution.
+  const runtimeComposition = createRuntimeComposition({
     db,
     tenantSettings: docs.service.tenantSettings,
     commerce: commerceStatic,
@@ -427,9 +427,9 @@ export async function createApp(): Promise<Hono> {
       notifications,
     }),
   });
-  const machines = machineComposition.machines;
+  const runtime = runtimeComposition.runtime;
 
-  startMachineTransitionRelay({ relay: machines.relay, registerShutdownTask });
+  startAggregateTransitionDefinitionRelay({ relay: runtime.relay, registerShutdownTask });
 
   registerQueueDepthCollector();
 
@@ -448,13 +448,13 @@ export async function createApp(): Promise<Hono> {
     isExtensionInstalled,
     secrets: secrets.service,
     tenantSettings: docs.service.tenantSettings,
-    providerEventMachines: machines.engine,
+    providerEventAggregateTypes: runtime.engine,
     commerce: commerceStatic,
     db,
   });
 
   const commerce = composeCommerceContribution(commerceStatic, {
-    machines: machines.engine,
+    runtime: runtime.engine,
     integrations: integrations.service,
     catalog: docs.service.content,
     evidence: evidence.service,
@@ -505,7 +505,7 @@ export async function createApp(): Promise<Hono> {
     await Promise.allSettled([collab.rooms.flushAllRooms(), collab.richtextRooms.flushAllRooms()]);
   });
 
-  app.route("/api/machines", machines.routes);
+  app.route("/api/runtime", runtime.routes);
 
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
@@ -539,7 +539,7 @@ export async function createApp(): Promise<Hono> {
       aiPipeline: aiPipeline.service,
       layout: docs.service.layout,
       content: docs.service.content,
-      machines: machines.engine,
+      runtime: runtime.engine,
       layoutCollabRooms: collab.rooms,
       // The gate opens only through this store: a recorded approval, never a caller's claim (SRV-EX-08).
       approvals: agentTaskStorage,
@@ -563,7 +563,7 @@ export async function createApp(): Promise<Hono> {
     layoutCollabRooms: collab.rooms,
     // F1: apply writes through the same domains the human routes use; the document check is the shared auth rule.
     content: docs.service.content,
-    machines: machines.engine,
+    runtime: runtime.engine,
     audiences: audiences.service,
     documentAccess: storage,
     workerHooks: {
@@ -615,7 +615,7 @@ export async function createApp(): Promise<Hono> {
   /**
    * Purge a tenant through the resumable saga (SRV-ID-07).
    *
-   * The order and the state machine live in `runPurgeSaga`; this only supplies the effects. Each step is idempotent, so a retry resumes:
+   * The order and the aggregate runtime live in `runPurgeSaga`; this only supplies the effects. Each step is idempotent, so a retry resumes:
    * documents delete in batches recording their last id, "the IdP org is already gone" counts as success (the case that used to wedge a
    * purge that died after the irreversible step), and the audit entry is written before the directory row disappears.
    */
@@ -852,10 +852,10 @@ export async function createApp(): Promise<Hono> {
   // effects a step may have are injected here — the runner never imports comms or audiences.
   const workflows = createWorkflowsDomain({
     // The same store the document computer writes through: one row set, one pool, two readers.
-    store: machineComposition.workflowStore,
-    // A retire now answers what it strands: the machine versions a document serves and how many live carts are pinned to
+    store: runtimeComposition.workflowStore,
+    // A retire now answers what it strands: the aggregate versions a document serves and how many live carts are pinned to
     // each (review P1-5 — archiving a document that live instances still need is otherwise a silent outage).
-    machineInstances: machineComposition.machineInstances,
+    aggregateInstances: runtimeComposition.aggregateInstances,
     ports: {
       notify: createWorkflowNotifyPort(notifications.service.notify),
       audienceMemberships: async (orgId, userId) => {
@@ -964,7 +964,7 @@ export async function createApp(): Promise<Hono> {
   registerFormActivityTypes(audiences.service.activityTypes);
 
   const _evalDomain = mountEvalRoutes(app, {
-    machineDefinitions: commerceStatic.machines,
+    aggregateTypes: commerceStatic.aggregateTypes.map((contribution) => contribution.definition),
     capabilities,
     tenants: tenant.service,
     evidence: evidence.service,

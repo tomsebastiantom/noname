@@ -44,7 +44,7 @@ describe("permissions", () => {
   });
 
   it("gives workflow export to the role that can start runs, not to a viewer", () => {
-    // SRV-DO-05: `POST /api/workflows/runs` requires machines:define, and a run records its actor permissions. Admin holds every
+    // SRV-DO-05: `POST /api/workflows/runs` requires runtime:define, and a run records its actor permissions. Admin holds every
     // tenant permission (including the new key); the analyst cannot start a run, so granting it there would be inert.
     expect(expandPermissions(["admin"])).toContain(PERMISSIONS.WORKFLOW_EXPORT);
     expect(expandPermissions(["analyst"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);

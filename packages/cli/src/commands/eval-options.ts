@@ -14,7 +14,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 export type EvalCliOptions = {
   tenant: string;
   apiBase: string;
-  machinesDir: string;
+  aggregateTypesDir: string;
   maxRoutes: number;
   json: boolean;
   browserEndpoint?: string;
@@ -33,7 +33,7 @@ export type EvalCliOptions = {
 export type EvalCliFlags = {
   tenant?: string;
   apiBase?: string;
-  machinesDir?: string;
+  aggregateTypesDir?: string;
   maxRoutes?: string;
   browserEndpoint?: string;
   site?: string;
@@ -57,8 +57,9 @@ export function evalOptionsFromFlags(flags: EvalCliFlags): EvalCliOptions {
   return {
     tenant: flags.tenant?.trim() || process.env.DEMO_STORE_SLUG || "yogastore",
     apiBase: flags.apiBase?.trim() || process.env.API_BASE || "http://localhost:3000",
-    machinesDir:
-      flags.machinesDir?.trim() || join(ROOT, "packages/verticals/src/commerce/machines"),
+    aggregateTypesDir:
+      flags.aggregateTypesDir?.trim() ||
+      join(ROOT, "packages/verticals/src/commerce/aggregate-types"),
     maxRoutes: positiveInt(flags.maxRoutes, 20),
     browserEndpoint: flags.browserEndpoint?.trim() || process.env.EVAL_CDP_ENDPOINT || undefined,
     siteBase: flags.site?.trim() || undefined,

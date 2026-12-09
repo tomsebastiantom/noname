@@ -59,7 +59,7 @@ export function runRow(overrides: Partial<WorkflowRunRow> = {}): WorkflowRunRow 
     awaitedEvent: null,
     attempt: 1,
     stepCount: 1,
-    actorPermissions: ["machines:define"] as readonly PermissionName[],
+    actorPermissions: ["runtime:define"] as readonly PermissionName[],
     parentRunId: null,
     parentStepId: null,
     // Server-only bookkeeping: present on the row so a test can prove it never reaches the wire.

@@ -70,7 +70,7 @@ describe("createAgentRegistryService", () => {
         "nango_trigger",
         "generateLayoutDraft",
         "generateContentDraft",
-        "generateMachineDraft",
+        "generateAggregateTypeDraft",
       ],
       createdAt: new Date(),
     }));
@@ -109,7 +109,7 @@ describe("createAgentRegistryService", () => {
           "nango_trigger",
           "generateLayoutDraft",
           "generateContentDraft",
-          "generateMachineDraft",
+          "generateAggregateTypeDraft",
           "updateDraftField",
           "patchLayoutDraft",
         ],

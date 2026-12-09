@@ -21,7 +21,7 @@ describe("canonical integration operations", () => {
   });
 
   it("bounds money in the operation rather than in a binding", () => {
-    const valid = { amountMinor: 1999, currency: "CAD", machineInstanceId: "m1", orderRef: "o1" };
+    const valid = { amountMinor: 1999, currency: "CAD", aggregateInstanceId: "m1", orderRef: "o1" };
     expect(checkoutCreateInputSchema.safeParse(valid).success).toBe(true);
 
     // A float amount is the classic provider bug; minor units are integers or the input is wrong.

@@ -7,13 +7,13 @@ import { boundedEventLabel } from "./metric-labels";
  */
 describe("bounded event label", () => {
   it("keeps a known domain event", () => {
-    expect(boundedEventLabel("machine.transition")).toBe("machine.transition");
+    expect(boundedEventLabel("runtime.transition")).toBe("runtime.transition");
     expect(boundedEventLabel("content.published")).toBe("content.published");
   });
 
   it("collapses an unknown or ad-hoc event name", () => {
     expect(boundedEventLabel("something.typed.by.hand")).toBe("other");
     expect(boundedEventLabel("")).toBe("other");
-    expect(boundedEventLabel("machine.transition ")).toBe("other");
+    expect(boundedEventLabel("runtime.transition ")).toBe("other");
   });
 });

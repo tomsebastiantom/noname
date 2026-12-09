@@ -1,4 +1,4 @@
-import type { MachineDefinition } from "@noname/contracts";
+import type { AggregateTypeDefinition } from "@noname/contracts";
 import { noteSwallowed } from "../../platform/swallowed";
 import { canonicalJson } from "./canonical";
 import type { WorkflowDocument, WorkflowStep } from "./document";
@@ -9,8 +9,8 @@ import {
   TRANSLATED_DISPATCH_STEP,
   TRANSLATED_REASON_PREFIX,
   TRANSLATED_REJECTED_STEP,
+  type TranslatedAggregateType,
   type TranslatedCondition,
-  type TranslatedMachine,
   translatedGateStep,
   translatedGuardCheckStep,
   translatedGuardStep,
@@ -20,10 +20,10 @@ import {
  * RFC-WORKFLOW-006 — the **parity harness** (A5b, lane L28).
  *
  * A translator without this file is a rewrite wearing a translator's name. The harness answers one question — *does
- * the translated document set mean what the machine definition means?* — and it answers it from **three** reads, because
+ * the translated document set mean what the aggregate definition means?* — and it answers it from **three** reads, because
  * round 3 showed two were not enough:
  *
- * 1. `machineTable(definition)` reads the source: the transition table, the guards (with their params), the terminal
+ * 1. `aggregateTypeTable(definition)` reads the source: the transition table, the guards (with their params), the terminal
  *    flags, reachability.
  * 2. `extractTranslatedTable(documents)` reads only the produced documents: it follows `dispatch → gate → effect →
  *    settle` and recovers (state, event) → target, which transitions are guarded, the effect expression and the
@@ -51,11 +51,11 @@ import {
  */
 
 /* -------------------------------------------------------------------------------------------------
- * The source side: the machine's own semantics
+ * The source side: the aggregate type's own semantics
  * ---------------------------------------------------------------------------------------------- */
 
 /** One row of the source transition table. */
-export interface MachineTransitionRow {
+export interface AggregateTransitionRow {
   state: string;
   event: string;
   target: string;
@@ -63,8 +63,8 @@ export interface MachineTransitionRow {
   guard: { type: string; params?: Record<string, unknown> } | null;
 }
 
-export interface MachineTable {
-  machine: string;
+export interface AggregateTable {
+  aggregate: string;
   version: number;
   initial: string;
   /** Every declared state, sorted by codepoint. */
@@ -74,18 +74,18 @@ export interface MachineTable {
   /** States reachable from `initial`, sorted by codepoint. */
   reachable: string[];
   /** `(state, event) → target`, sorted by event then state (codepoint order). */
-  transitions: MachineTransitionRow[];
+  transitions: AggregateTransitionRow[];
 }
 
 /**
- * Read the machine's semantics from the definition.
+ * Read the aggregate type's semantics from the definition.
  *
  * Independent of `translate.ts` on purpose: the two reads are the two sides of the comparison, so sharing a reader
  * would compare a thing to itself.
  */
-export function machineTable(definition: MachineDefinition): MachineTable {
+export function aggregateTypeTable(definition: AggregateTypeDefinition): AggregateTable {
   const states = Object.keys(definition.states).sort();
-  const transitions: MachineTransitionRow[] = [];
+  const transitions: AggregateTransitionRow[] = [];
   for (const state of states) {
     const node = definition.states[state];
     for (const event of Object.keys(node?.on ?? {}).sort()) {
@@ -123,7 +123,7 @@ export function machineTable(definition: MachineDefinition): MachineTable {
   }
 
   return {
-    machine: definition.name,
+    aggregate: definition.name,
     version: definition.version ?? 1,
     initial: definition.initial,
     states,
@@ -431,11 +431,11 @@ export interface ParityDifference {
 }
 
 export interface ParityReport {
-  machine: string;
+  aggregate: string;
   version: number;
   rows: ParityRow[];
   /** The translator's own account of what the embedding cannot carry, carried here so one artifact holds both. */
-  declaredDifferences: TranslatedMachine["report"]["differences"];
+  declaredDifferences: TranslatedAggregateType["report"]["differences"];
   differences: ParityDifference[];
   /** The number of individual comparisons performed — asserted by the tests so a shrinking harness fails. */
   assertions: number;
@@ -499,23 +499,23 @@ async function expressionProducesGuardParams(
  * document together, which is a tautology. This is a second statement of RFC-006 §2.2 #6, and the two disagreeing is
  * exactly the bug the row exists to catch.
  */
-function expectedWorkflowEvent(machineEvent: string): string {
-  return machineEvent.trim().toLowerCase();
+function expectedWorkflowEvent(aggregateEvent: string): string {
+  return aggregateEvent.trim().toLowerCase();
 }
 
 /** Compare a translation against its definition. Async because the executed checks compile JSONata. */
 export async function compareTranslation(
-  definition: MachineDefinition,
-  translated: TranslatedMachine,
+  definition: AggregateTypeDefinition,
+  translated: TranslatedAggregateType,
   options: CompareOptions = {},
 ): Promise<ParityReport> {
-  const machine = machineTable(definition);
+  const aggregate = aggregateTypeTable(definition);
   const extracted = extractTranslatedTable(translated.documents.map((entry) => entry.document));
   const rows: ParityRow[] = [];
   const differences: ParityDifference[] = [];
 
   // 1. The event vocabulary: one document per event, named by the documented lower-case rule.
-  const expectedEvents = [...new Set(machine.transitions.map((row) => row.event))]
+  const expectedEvents = [...new Set(aggregate.transitions.map((row) => row.event))]
     .map((event) => expectedWorkflowEvent(event))
     .sort(compareCodepoints);
   const eventProblems: string[] = [];
@@ -541,7 +541,7 @@ export async function compareTranslation(
 
   // 2. The transition table: `(event, state) → target`.
   const declared = new Map(
-    machine.transitions.map((row) => [
+    aggregate.transitions.map((row) => [
       `${expectedWorkflowEvent(row.event)}\u0000${row.state}`,
       row,
     ]),
@@ -560,11 +560,11 @@ export async function compareTranslation(
     }
     if (translatedRow.target !== row.target) {
       transitionProblems.push(
-        `${label}: machine → ${row.target}, document → ${translatedRow.target ?? "unresolved"}`,
+        `${label}: aggregate → ${row.target}, document → ${translatedRow.target ?? "unresolved"}`,
       );
       differences.push({
         code: "transition_target",
-        detail: `${label}: machine → ${row.target}, document → ${translatedRow.target ?? "unresolved"}`,
+        detail: `${label}: aggregate → ${row.target}, document → ${translatedRow.target ?? "unresolved"}`,
       });
     }
   }
@@ -593,14 +593,14 @@ export async function compareTranslation(
     const label = `${row.event} at ${row.state}`;
     if (row.guard === null) {
       if (translatedRow.guard !== null) {
-        guardProblems.push(`${label}: the machine is unguarded, the document gates it`);
+        guardProblems.push(`${label}: the aggregate is unguarded, the document gates it`);
         differences.push({ code: "guard_unexpected", detail: label });
       }
       continue;
     }
     if (translatedRow.guard === null) {
       guardProblems.push(
-        `${label}: the machine is guarded by ${row.guard.type}, the document is not`,
+        `${label}: the aggregate is guarded by ${row.guard.type}, the document is not`,
       );
       differences.push({ code: "guard_missing", detail: `${label} (${row.guard.type})` });
       continue;
@@ -673,12 +673,12 @@ export async function compareTranslation(
     }
   }
   for (const [key, row] of actual) {
-    const machineRow = declared.get(key);
-    if (machineRow) continue;
+    const aggregateTypeRow = declared.get(key);
+    if (aggregateTypeRow) continue;
     guardCases += 1;
     if (row.guard !== null) {
       guardProblems.push(
-        `${row.workflowEvent} at ${row.state}: gated without a machine transition`,
+        `${row.workflowEvent} at ${row.state}: gated without an aggregate transition`,
       );
       differences.push({
         code: "guard_unexpected",
@@ -740,18 +740,18 @@ export async function compareTranslation(
   });
 
   // 6. Reachable states: computed on each side from its own table, starting at the definition's initial state.
-  const expectedReachable = machine.reachable;
-  const actualReachable = reachableFrom(extracted.transitions, machine.initial);
+  const expectedReachable = aggregate.reachable;
+  const actualReachable = reachableFrom(extracted.transitions, aggregate.initial);
   const reachProblems: string[] = [];
   for (const state of expectedReachable) {
     if (actualReachable.includes(state)) continue;
-    const detail = `"${state}" is reachable in the machine and unreachable in the documents`;
+    const detail = `"${state}" is reachable in the aggregate and unreachable in the documents`;
     reachProblems.push(detail);
     differences.push({ code: "reachable_state_missing", detail });
   }
   for (const state of actualReachable) {
     if (expectedReachable.includes(state)) continue;
-    const detail = `"${state}" is reachable in the documents and unreachable in the machine`;
+    const detail = `"${state}" is reachable in the documents and unreachable in the aggregate`;
     reachProblems.push(detail);
     differences.push({ code: "reachable_state_unexpected", detail });
   }
@@ -768,13 +768,13 @@ export async function compareTranslation(
   //    Filtering by reachability-from-initial was wrong: a final state reachable only from an *unreachable* state is
   //    still a transition target, and its document legitimately settles it as final. Reachability is row 6's job; a
   //    final flag can only be compared where a transition can land.
-  const machineTargets = new Set(machine.transitions.map((row) => row.target));
+  const aggregateTargets = new Set(aggregate.transitions.map((row) => row.target));
   const documentTargets = new Set(
     extracted.transitions
       .map((row) => row.target)
       .filter((target): target is string => target !== null),
   );
-  const expectedFinal = machine.finalStates.filter((state) => machineTargets.has(state));
+  const expectedFinal = aggregate.finalStates.filter((state) => aggregateTargets.has(state));
   const actualFinal = extracted.finalStates.filter((state) => documentTargets.has(state));
   const finalProblems: string[] = [];
   for (const state of expectedFinal) {
@@ -785,7 +785,7 @@ export async function compareTranslation(
   }
   for (const state of actualFinal) {
     if (expectedFinal.includes(state)) continue;
-    const detail = `"${state}" is settled as final by a document and is not a final transition target in the machine`;
+    const detail = `"${state}" is settled as final by a document and is not a final transition target in the aggregate`;
     finalProblems.push(detail);
     differences.push({ code: "final_state_unexpected", detail });
   }
@@ -820,8 +820,8 @@ export async function compareTranslation(
 
   const assertions = rows.reduce((total, row) => total + row.cases, 0);
   return {
-    machine: machine.machine,
-    version: machine.version,
+    aggregate: aggregate.aggregate,
+    version: aggregate.version,
     rows,
     declaredDifferences: translated.report.differences,
     differences,
@@ -855,7 +855,7 @@ export function formatParityReport(reports: readonly ParityReport[]): string {
   const lines: string[] = [];
   for (const report of reports) {
     lines.push(
-      `### ${report.machine} v${report.version} — ${report.ok ? "PARITY OK" : "PARITY FAILED"} (${report.assertions} assertions)`,
+      `### ${report.aggregate} v${report.version} — ${report.ok ? "PARITY OK" : "PARITY FAILED"} (${report.assertions} assertions)`,
       "",
       "| Check | Definition says | Documents say | Cases | Verdict |",
       "|---|---|---|---|---|",

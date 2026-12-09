@@ -1,5 +1,5 @@
-import type { MachineDefinition } from "@noname/contracts";
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import type { AggregateTypeDefinition } from "@noname/contracts";
+import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { applyBackfillPlan } from "./backfill-apply";
 import {
@@ -19,7 +19,7 @@ import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
  * The dry-run CLI's contract (RFC-WORKFLOW-006 §7 step 2), tested **without a database** — which is the point of the
  * extraction.
  *
- * The defect this file exists for: the first version of `scripts/plan-machine-backfill.mts` printed `GATES OK` on the
+ * The defect this file exists for: the first version of `scripts/plan-aggregate-backfill.mts` printed `GATES OK` on the
  * coordinator's DB run and then hung. Mechanism: `createDatabase` opens a `postgres` pool, an open pool keeps the event
  * loop alive, and the script only ever called `process.exit()` on its failure paths — so the success path fell off the end
  * with live handles. A unit test cannot create a live driver handle, so what it locks instead is the property that makes
@@ -44,7 +44,7 @@ function targets(): BackfillReadDeps["targets"] {
 }
 
 /** A real plan over fake stores, so the exit-code cases are decided by actual gate values. */
-function realPlan(definition: MachineDefinition) {
+function realPlan(definition: AggregateTypeDefinition) {
   return (orgIds: readonly string[]) =>
     planBackfillOverStores(
       {
@@ -69,7 +69,7 @@ function fakeDeps(
   const errors: string[] = [];
   /** Records "plan finished" and "close finished" in order, which is what "always awaited" means. */
   const order: string[] = [];
-  const innerPlan = options.plan ?? realPlan(cartMachineDefinition);
+  const innerPlan = options.plan ?? realPlan(cartAggregateType);
   const innerClose = options.close ?? (async () => undefined);
   const deps: BackfillCliDeps = {
     request: options.request ?? { orgIds: ["org-1"], rollback: false },
@@ -132,13 +132,13 @@ describe("backfill dry-run CLI: exit contract", () => {
   });
 
   it("returns 1 when a gate fails, and still closes the pool", async () => {
-    const unexpressible: MachineDefinition = {
+    const unexpressible: AggregateTypeDefinition = {
       name: "has-actions",
       initial: "a",
       states: {
         a: { entry: ["notify"], on: { GO: { target: "b" } } },
         b: { final: true },
-      } as MachineDefinition["states"],
+      } as AggregateTypeDefinition["states"],
     };
     const { deps, errors, order } = fakeDeps({ plan: realPlan(unexpressible) });
 
@@ -208,9 +208,9 @@ describe("backfill CLI: --apply", () => {
             sources: sources([
               {
                 orgId: orgIds[0] ?? "org-1",
-                name: cartMachineDefinition.name,
+                name: cartAggregateType.name,
                 version: 1,
-                definition: cartMachineDefinition,
+                definition: cartAggregateType,
               },
             ]),
             targets: store,
@@ -298,13 +298,13 @@ describe("backfill CLI: --apply", () => {
   });
 
   it("refuses to apply when a gate fails, and never calls the writer", async () => {
-    const unexpressible: MachineDefinition = {
+    const unexpressible: AggregateTypeDefinition = {
       name: "has-actions",
       initial: "a",
       states: {
         a: { entry: ["notify"], on: { GO: { target: "b" } } },
         b: { final: true },
-      } as MachineDefinition["states"],
+      } as AggregateTypeDefinition["states"],
     };
     const { deps, errors, calls } = applyDeps({
       plan: (orgIds) =>
@@ -337,9 +337,9 @@ describe("backfill CLI: --apply", () => {
             sources: sources([
               {
                 orgId: "org-1",
-                name: cartMachineDefinition.name,
+                name: cartAggregateType.name,
                 version: 1,
-                definition: cartMachineDefinition,
+                definition: cartAggregateType,
               },
             ]),
             targets: store,

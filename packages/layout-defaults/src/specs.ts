@@ -70,7 +70,7 @@ export const loginSpec = {
  * Self-serve signup (G3) — the public acquisition page.
  *
  * Same shape as `loginSpec` on purpose: the auth chrome (`AuthLayout`) around one form block, with every
- * customer-visible string carried as a prop. The component owns the state machine (request → check email →
+ * customer-visible string carried as a prop. The component owns the aggregate runtime (request → check email →
  * provisioning → ready); the layout owns what it says. It is reached at `POST`-less `/signup` on the platform
  * host, which is the only surface a person without a tenant can load.
  */

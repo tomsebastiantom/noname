@@ -329,8 +329,8 @@ async function ensurePlatformDirectoryRow(orgId: string): Promise<void> {
   console.log(`Platform directory row: ${slug} → ${orgId}`);
 }
 
-async function findMachineUser(pat: string, orgId: string, userName: string): Promise<string | null> {
-  const search = await api<{ result?: Array<{ id: string; userName: string; machine?: unknown }> }>(
+async function findAggregateUser(pat: string, orgId: string, userName: string): Promise<string | null> {
+  const search = await api<{ result?: Array<{ id: string; userName: string; aggregate?: unknown }> }>(
     pat,
     "POST",
     "/management/v1/users/_search",
@@ -344,7 +344,7 @@ async function findMachineUser(pat: string, orgId: string, userName: string): Pr
     },
     orgId,
   );
-  const user = search.result?.find((entry) => entry.userName === userName && entry.machine);
+  const user = search.result?.find((entry) => entry.userName === userName && entry.aggregate);
   return user?.id ?? null;
 }
 
@@ -353,7 +353,7 @@ async function ensureServiceAccount(
   orgId: string,
   account: (typeof ACCOUNTS)[number],
 ): Promise<string> {
-  const existing = await findMachineUser(pat, orgId, account.userName);
+  const existing = await findAggregateUser(pat, orgId, account.userName);
   if (existing) {
     console.log(`Service account ${account.userName}: ${existing} (reused)`);
     return existing;

@@ -72,7 +72,7 @@ describe("release gate verdict", () => {
 
   it("blocks on a failure even when every other gate is skipped or not required", () => {
     const verdict = deriveReleaseDecision([
-      outcome("machine", "fail"),
+      outcome("service", "fail"),
       outcome("render", "skipped"),
       outcome("catalog", "not_required"),
     ]);
@@ -121,7 +121,7 @@ describe("release gate verdict", () => {
           outcome("differential", "pass"),
           outcome("catalog", "pass"),
         ];
-        outcomes.splice(position, 0, outcome("machine", status));
+        outcomes.splice(position, 0, outcome("service", status));
         expect(deriveReleaseDecision(outcomes).decision).not.toBe("pass");
       }
     }

@@ -73,7 +73,7 @@ describe("every route-table entry is mounted and answers", () => {
       type: "human",
       userId: "admin-1",
       userToken: "t",
-      permissions: ["machines:define", "machines:read"],
+      permissions: ["runtime:define", "runtime:read"],
       verticalPermissions: [],
     });
     // The delivery route enqueues to Redis; the request path is what this test is about.

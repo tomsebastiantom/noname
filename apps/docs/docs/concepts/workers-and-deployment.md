@@ -25,13 +25,13 @@ edge worker
 origin API
   identity and tenant enforcement
   domain services
-  machines and capabilities
+  aggregates and capabilities
   persistence and Evidence
 
 background worker
   provider receipts
   BullMQ event processing
-  normalized machine events
+  normalized runtime events
 ```
 
 ## Local development model

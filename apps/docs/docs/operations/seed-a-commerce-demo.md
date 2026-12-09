@@ -15,7 +15,7 @@ This guide is for local demonstrations, browser verification, CI setup, and repr
 
 ## Value
 
-Seeding gives every contributor the same tenant, layout, catalog, machine, and demonstration Evidence so a runtime path can be reproduced instead of described only in screenshots or prose.
+Seeding gives every contributor the same tenant, layout, catalog, aggregate, and demonstration Evidence so a runtime path can be reproduced instead of described only in screenshots or prose.
 
 ## Goal
 

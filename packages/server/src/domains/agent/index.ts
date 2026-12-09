@@ -10,7 +10,7 @@ import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
-import type { MachineEngine } from "../machines/ports";
+import type { AggregateRuntime } from "../runtime/ports";
 import type { AgentDomainStorage } from "./adapters/postgres";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentDraftAppliers } from "./draft/appliers";
@@ -55,7 +55,7 @@ export interface AgentDomainDeps {
   layout?: Pick<LayoutDocumentService, "create" | "update" | "get">;
   /** The remaining apply targets; each is optional and an unwired kind is refused rather than guessed (F1). */
   content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
-  machines?: Pick<MachineEngine, "define" | "load">;
+  runtime?: Pick<AggregateRuntime, "define" | "load">;
   audiences?: Pick<AudienceRuleService, "createDefinition" | "getDefinition" | "createVersion">;
   /** Folder/document lookup for the document-level half of the human edit check. */
   documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;
@@ -120,7 +120,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     appliers: createAgentDraftAppliers({
       ...(deps.layout ? { layout: deps.layout } : {}),
       ...(deps.content ? { content: deps.content } : {}),
-      ...(deps.machines ? { machines: deps.machines } : {}),
+      ...(deps.runtime ? { runtime: deps.runtime } : {}),
       ...(deps.audiences ? { audiences: deps.audiences } : {}),
     }),
     authorization: deps.authorization,
@@ -130,7 +130,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
           evidence: async (input: {
             orgId: string;
             action: string;
-            actorType: "human" | "agent" | "machine";
+            actorType: "human" | "agent" | "service";
             subjectType: string;
             subjectId: string;
             actorId?: string;

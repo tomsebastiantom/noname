@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createRelayLoop, positiveEnvMs } from "./loop";
 
 /**
- * `SRV-C-03` increment 1: the relay loop the machines relay (and, next, the outbox) is built on.
+ * `SRV-C-03` increment 1: the relay loop the runtime relay (and, next, the outbox) is built on.
  *
  * These pin the three promises the docstring makes, because every relay in the system now inherits them: deliveries are at-least-once (a throw leaves the row
  * unmarked), passes never overlap, and rows inside the settle window are not offered.

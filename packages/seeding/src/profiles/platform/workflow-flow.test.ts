@@ -186,7 +186,7 @@ describe("the seeded flow runs: send → wait → switch on a live audience", ()
         input: { to: "buyer@example.com", userId: "user-1" },
       },
       // The demo admin's real grant: the kernel definition permission plus the commerce vertical key the manifest projects.
-      ["machines:define", "commerce:orders_view"],
+      ["runtime:define", "commerce:orders_view"],
     );
     if (!started.ok) throw new Error(started.error);
     // The first send ran and the wait parks the run. A wait completes by elapsing, so the parked row already names the

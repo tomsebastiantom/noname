@@ -1,8 +1,8 @@
-import type { MachineDefinition } from "@noname/contracts";
+import type { AggregateTypeDefinition } from "@noname/contracts";
 import {
-  cartMachineDefinition,
-  inventoryMachineDefinition,
-} from "@noname/verticals/commerce/machines";
+  cartAggregateType,
+  inventoryAggregateType,
+} from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import {
   applyBackfillPlan,
@@ -37,7 +37,7 @@ const ORG = "org-apply";
 const OPERATOR = { kind: "human" as const, id: "operator-l30" };
 
 function sourcesOf(
-  rows: readonly { name: string; version: number; definition: MachineDefinition }[],
+  rows: readonly { name: string; version: number; definition: AggregateTypeDefinition }[],
 ) {
   return {
     async listDefinitionVersions() {
@@ -47,11 +47,11 @@ function sourcesOf(
 }
 
 const commerceSources = sourcesOf([
-  { name: cartMachineDefinition.name, version: 1, definition: cartMachineDefinition },
+  { name: cartAggregateType.name, version: 1, definition: cartAggregateType },
   {
-    name: inventoryMachineDefinition.name,
+    name: inventoryAggregateType.name,
     version: 1,
-    definition: inventoryMachineDefinition,
+    definition: inventoryAggregateType,
   },
 ]);
 
@@ -92,13 +92,13 @@ function publishedRows(store: ReturnType<typeof createMemoryWorkflowStore>) {
 describe("the apply path refuses before it writes", () => {
   it("refuses on a refused definition, and leaves the store empty", async () => {
     const { store, service } = workspace();
-    const unexpressible: MachineDefinition = {
+    const unexpressible: AggregateTypeDefinition = {
       name: "has-actions",
       initial: "a",
       states: {
         a: { entry: ["notify"], on: { GO: { target: "b" } } },
         b: { final: true },
-      } as MachineDefinition["states"],
+      } as AggregateTypeDefinition["states"],
     };
     const result = await planOf(store, {
       sources: sourcesOf([{ name: "has-actions", version: 1, definition: unexpressible }]),
@@ -284,8 +284,8 @@ describe("the apply path converges", () => {
   it("reports a document that re-plans as something other than `reuse` instead of calling it converged", () => {
     const document = (action: "reuse" | "new-version", version: number) => ({
       orgId: ORG,
-      machine: "cart",
-      machineVersion: 1,
+      aggregate: "cart",
+      typeVersion: 1,
       event: "addToCart",
       workflowEvent: "addtocart",
       documentName: "cart-addtocart",

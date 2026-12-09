@@ -1,5 +1,5 @@
+import type { AggregateInstanceDTO } from "./aggregate-contract";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
-import type { MachineInstanceDTO } from "./machine-contract";
 import { money } from "./money";
 
 export type CommerceEvidencePort = {
@@ -56,7 +56,7 @@ export type CommerceEvidencePort = {
 
 export type CommerceTransitionComplete = {
   orgId: string;
-  instance: MachineInstanceDTO;
+  instance: AggregateInstanceDTO;
   event: string;
   fromState: string;
   toState: string;
@@ -76,7 +76,7 @@ function transitionIdentity(transition: CommerceTransitionComplete, occurredAt: 
 
 export function createCommerceOrderProjector(evidence: CommerceEvidencePort) {
   return async (transition: CommerceTransitionComplete): Promise<void> => {
-    if (transition.instance.machineName !== "cart") return;
+    if (transition.instance.aggregateType !== "cart") return;
     if (transition.event === "PAYMENT_SUCCEEDED") {
       await projectPaidOrder(evidence, transition);
       return;
@@ -120,15 +120,15 @@ async function projectPaidOrder(
     schemaVersion: 2,
     subjectType: "commerce.order",
     subjectId: orderRef,
-    source: "commerce.machine",
+    source: "commerce.aggregate",
     occurredAt,
     correlationId,
     causationId: transitionIdentity(transition, occurredAt),
     idempotencyKey: `commerce:order:${transition.instance.id}`,
     data: {
       orderRef,
-      machineInstanceId: transition.instance.id,
-      machineName: transition.instance.machineName,
+      aggregateInstanceId: transition.instance.id,
+      aggregateType: transition.instance.aggregateType,
       paymentRef,
       // One money value: no `amount` alias beside `amountMinor`.
       ...money(amountMinor, currency, exponent),
@@ -147,7 +147,7 @@ async function projectPaidOrder(
     schemaVersion: 2,
     subjectType: "commerce.payment",
     subjectId: paymentRef,
-    source: "commerce.machine",
+    source: "commerce.aggregate",
     occurredAt,
     correlationId,
     causationId: transitionIdentity(transition, occurredAt),
@@ -155,7 +155,7 @@ async function projectPaidOrder(
     data: {
       paymentRef,
       orderRef,
-      machineInstanceId: transition.instance.id,
+      aggregateInstanceId: transition.instance.id,
       ...money(amountMinor, currency, exponent),
       status: "succeeded",
     },
@@ -167,7 +167,7 @@ async function projectPaidOrder(
     actorType: "system",
     inputRecordIds: [payment.id],
     outputRecordIds: [order.id],
-    data: { orderRef, paymentRef, machineInstanceId: transition.instance.id },
+    data: { orderRef, paymentRef, aggregateInstanceId: transition.instance.id },
     occurredAt,
     correlationId,
     causationId: transitionIdentity(transition, occurredAt),
@@ -220,7 +220,7 @@ async function projectOrderOperation(
     idempotencyKey: `commerce:${cancelled ? "cancelled" : "fulfilled"}:${transition.instance.id}:${transition.instance.revision ?? occurredAt.getTime()}`,
     data: {
       orderRef,
-      machineInstanceId: transition.instance.id,
+      aggregateInstanceId: transition.instance.id,
       fromState: transition.fromState,
       toState: transition.toState,
       actorId: actorId ?? null,
@@ -238,7 +238,7 @@ async function projectOrderOperation(
     actorType: actorId ? "user" : "system",
     actorId,
     outputRecordIds: [record.id],
-    data: { orderRef, machineInstanceId: transition.instance.id, event: transition.event },
+    data: { orderRef, aggregateInstanceId: transition.instance.id, event: transition.event },
     occurredAt,
     correlationId: transition.instance.id,
     causationId: transitionIdentity(transition, occurredAt),

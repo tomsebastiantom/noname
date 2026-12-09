@@ -12,7 +12,7 @@ export const apiSuccessSchema = z.object({ data: z.unknown() });
 export const apiErrorSchema = z.object({
   error: z.string(),
   /**
-   * Machine-readable discriminator. Required: an optional code meant most failures had none, so clients matched the
+   * Structured discriminator. Required: an optional code meant most failures had none, so clients matched the
    * human message — and a message is not a contract (CON-04).
    */
   code: z.string(),

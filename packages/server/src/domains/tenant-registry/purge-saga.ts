@@ -9,7 +9,7 @@
  * This module is the runner. It reads and writes a `purge_state` document, claims each step conditionally (so two concurrent purges cannot
  * both start), deletes documents in batches with progress recorded between them, and treats "the IdP org is already gone" as success —
  * which is what un-sticks a purge that died after the irreversible step. The steps are idempotent by construction: every one of them can be
- * re-run against a half-finished purge. The wiring (drizzle, ZITADEL, audit) lives in the composition root; the order and the state machine
+ * re-run against a half-finished purge. The wiring (drizzle, ZITADEL, audit) lives in the composition root; the order and the aggregate runtime
  * live here, where they can be tested.
  */
 

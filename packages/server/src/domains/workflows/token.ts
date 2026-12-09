@@ -38,7 +38,7 @@ import { noteSwallowed } from "../../platform/swallowed";
 /**
  * The credential prefix, and the one discriminator between the two credential kinds on the same route.
  *
- * A bearer value beginning with this and verifying as a workflow token is a *machine* caller; anything else is a
+ * A bearer value beginning with this and verifying as a workflow token is a *aggregate* caller; anything else is a
  * session (JWT) and goes through the human guard, exactly as before. The prefix is checked **before** any session
  * verification, so a workflow token is never handed to the IdP path and a JWT is never parsed as one of these.
  */

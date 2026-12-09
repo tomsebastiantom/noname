@@ -172,7 +172,7 @@ export function startAgentWorker(
               !registeredAgent || catalogue
                 ? async (proposal: AgentDraftProposal) => {
                     const audit: WriteAudit = {
-                      actorType: row.registeredAgentId ? "agent" : "machine",
+                      actorType: row.registeredAgentId ? "agent" : "service",
                       actorId: row.registeredAgentId ?? `agent-task:${row.id}`,
                       ...(row.createdBy?.actorType === "human" && row.createdBy.actorId
                         ? { onBehalfOf: row.createdBy.actorId }

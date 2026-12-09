@@ -205,7 +205,7 @@ export const signupStatusResultSchema = z.object({
   /** The tenant's login URL; present from the moment the tenant org exists. */
   loginUrl: z.string(),
   /**
-   * A machine code for a failed setup, never a provider message: the IdP's text can name other tenants, keys or
+   * An aggregate code for a failed setup, never a provider message: the IdP's text can name other tenants, keys or
    * endpoints, and this endpoint is anonymous.
    *
    * `provisioning_failed` is a step that failed; `provisioning_stalled` is a run that stopped moving (a dead

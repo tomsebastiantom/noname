@@ -59,7 +59,7 @@ same product spec
 - component identity and schema
 - content field semantics
 - action names and payload contracts
-- machine events and state meaning
+- runtime events and state meaning
 - permission requirements
 - analytics event vocabulary
 

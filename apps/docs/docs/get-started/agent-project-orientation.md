@@ -32,7 +32,7 @@ apps/docs
   current public documentation (this site)
 
 packages/server
-  generic API domains, persistence boundaries, machines, capabilities, Evidence,
+  generic API domains, persistence boundaries, aggregates, capabilities, Evidence,
   eval, release control plane, schedules, tenant provisioning
 
 packages/client

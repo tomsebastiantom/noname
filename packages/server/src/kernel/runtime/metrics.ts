@@ -87,7 +87,7 @@ export const eventBusSubscriberFailures = new client.Counter({
 });
 
 export const postCommitHookFailures = new client.Counter({
-  name: "noname_machine_post_commit_hook_failures_total",
+  name: "noname_runtime_post_commit_hook_failures_total",
   help: "Post-commit transition hooks that threw (the transition itself still committed).",
   labelNames: ["event"] as const,
   registers: [registry],

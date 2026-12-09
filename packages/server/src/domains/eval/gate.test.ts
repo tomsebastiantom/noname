@@ -20,7 +20,7 @@ const passed: EvalGateResult = {
   passed: true,
   counts: { pass: 2, fail: 0, skip: 0, unverified: 0 },
   checks: [
-    { id: "M4.machines", status: "pass", level: "error" },
+    { id: "M4.runtime", status: "pass", level: "error" },
     { id: "B2.overflow", status: "pass", level: "error" },
   ],
 };
@@ -31,7 +31,7 @@ const blocked: EvalGateResult = {
   passed: false,
   counts: { pass: 1, fail: 1, skip: 0, unverified: 0 },
   checks: [
-    { id: "M4.machines", status: "pass", level: "error" },
+    { id: "M4.runtime", status: "pass", level: "error" },
     { id: "B1.structure", status: "fail", level: "error" },
     { id: "B2.console", status: "fail", level: "warn" },
   ],

@@ -210,7 +210,7 @@ const waitFor = async (names, deadline) => {
 
 // Staggered start (default): the API is the long pole, and on a 4-core box starting three dev servers
 // at once costs it more than the overlap saves — measured 64s concurrent vs 23s alone. Give the API the
-// machine first, then start the edge and client together while the API is already serving.
+// aggregate first, then start the edge and client together while the API is already serving.
 const stagger = !flag("--parallel");
 const first = stagger && only.includes("api") ? ["api"] : [];
 const rest = only.filter((n) => !first.includes(n));

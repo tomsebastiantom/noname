@@ -24,7 +24,7 @@ export interface AgentDraftDTO {
   payload: Record<string, unknown>;
   /** Hash of the live value at proposal time; null when the draft creates one. */
   baseHash: string | null;
-  /** What apply produced (a layout id, a machine name, a content id, `key@vN`). */
+  /** What apply produced (a layout id, an aggregate name, a content id, `key@vN`). */
   appliedRef: string | null;
   /** When an apply took its claim; null when no apply is in flight. A crashed apply leaves this set and is visible. */
   applyClaimedAt: Date | null;

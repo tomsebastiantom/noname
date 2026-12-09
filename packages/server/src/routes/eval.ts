@@ -23,11 +23,11 @@ export function mountEvalRoutes(
     capabilities: EvalDeps["capabilities"];
     tenants: EvalDeps["tenants"];
     evidence: EvalDeps["evidence"];
-    /** From the composition root's manifest (VER-04): the evaluator runs the vertical's own state machines. */
-    machineDefinitions: EvalDeps["machineDefinitions"];
+    /** From the composition root's manifest (VER-04): the evaluator runs the vertical's own aggregate runtimes. */
+    aggregateTypes: EvalDeps["aggregateTypes"];
   },
 ): ReturnType<typeof createEvalDomain> {
-  // Machine-only context for the eval service: capability descriptors + installed extensions. It is a
+  // Runtime-only context for the eval service: capability descriptors + installed extensions. It is a
   // read-only projection of the registry, not a second source of truth.
   const listEvalRoles = async (orgId: string) => {
     const projectId = zitadelProjectIdOrNull();
@@ -61,7 +61,7 @@ export function mountEvalRoutes(
     evidence: options.evidence,
     listRoles: listEvalRoles,
     results: createEvalResultStore(),
-    machineDefinitions: options.machineDefinitions,
+    aggregateTypes: options.aggregateTypes,
   });
   app.route("/api/eval", evalDomain.routes);
   return evalDomain;

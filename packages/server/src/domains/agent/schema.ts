@@ -16,7 +16,7 @@ import {
 export const agentTaskType = pgEnum("agent_task_type", [
   "generate_layout",
   "generate_content",
-  "generate_machine",
+  "generate_aggregate_type",
   "analyze_analytics",
   "orchestrate",
 ]);
@@ -173,7 +173,7 @@ export const agentApprovals = pgTable(
 export const agentDraftKind = pgEnum("agent_draft_kind", [
   "layout",
   "content",
-  "machine",
+  "aggregate_type",
   "audience",
   "template",
 ]);
@@ -189,7 +189,7 @@ export const agentDraftStatus = pgEnum("agent_draft_status", [
  * An agent-authored change, before it is live (F1, RFC-AGENTIC-OPERATING-LAYER §5).
  *
  * The table is the missing half of "agents write drafts, never live state": the generate tools used to call the
- * document/machine services directly, so an agent's output was indistinguishable from a person's edit. A row here
+ * document/aggregate_type services directly, so an agent's output was indistinguishable from a person's edit. A row here
  * is the proposal — kind, payload, the hash of the live value it was based on, and the audit trail of who
  * proposed, approved, applied or rejected it. `applied_ref` points at what apply produced, so a rollback is an
  * ordinary domain rollback rather than a second agent mechanism.
@@ -211,7 +211,7 @@ export const agentDrafts = pgTable(
     payload: jsonb("payload").notNull().default({}),
     /** Hash of the live value this draft proposes to replace; null when it creates one. */
     baseHash: text("base_hash"),
-    /** What apply produced: a layout id, a machine name, a content id, `audienceKey@vN`. */
+    /** What apply produced: a layout id, an aggregate name, a content id, `audienceKey@vN`. */
     appliedRef: text("applied_ref"),
     /**
      * The apply claim: who took it and when (F1 review round).

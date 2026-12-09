@@ -23,8 +23,8 @@ function projectable(updatedAt: Date | null, paidAt: string | undefined) {
   return {
     orgId: "org-1",
     instance: {
-      id: "machine-1",
-      machineName: "cart",
+      id: "aggregate-1",
+      aggregateType: "cart",
       currentState: "paid",
       context: { orderRef: "order-1", paidAt, checkoutAmount: 2500, checkoutCurrency: "cad" },
       revision: 2,

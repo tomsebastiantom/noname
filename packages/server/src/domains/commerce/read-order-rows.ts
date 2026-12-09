@@ -33,7 +33,7 @@ export interface OrderRow {
   minorUnitExponent: number | null;
   lineItemCount: number | null;
   detailCompleteness: string;
-  machineInstanceId: string;
+  aggregateInstanceId: string;
   correlationId: string;
 }
 
@@ -110,7 +110,7 @@ export function assembleOrderRows(
       minorUnitExponent: integer(data.minorUnitExponent),
       lineItemCount: Array.isArray(data.lineItems) ? data.lineItems.length : null,
       detailCompleteness: text(data.detailCompleteness) ?? "",
-      machineInstanceId: text(data.machineInstanceId) ?? "",
+      aggregateInstanceId: text(data.aggregateInstanceId) ?? "",
       correlationId: record.correlationId ?? "",
     };
   });

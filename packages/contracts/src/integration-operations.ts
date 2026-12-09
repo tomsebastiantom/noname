@@ -21,7 +21,7 @@ const moneySchema = z.object({
 /** Opening a hosted checkout session. */
 export const checkoutCreateInputSchema = z.object({
   ...moneySchema.shape,
-  machineInstanceId: z.string().min(1),
+  aggregateInstanceId: z.string().min(1),
   orderRef: z.string().min(1),
   /** Where the provider sends the customer after paying. Relative paths are resolved by the caller, not here. */
   successUrl: z.string().url().optional(),

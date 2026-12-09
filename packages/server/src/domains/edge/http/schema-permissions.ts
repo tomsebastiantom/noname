@@ -45,7 +45,7 @@ export function permissionsForAssertedRolesWithVerticals(roles: readonly string[
  * Anonymous callers get an empty set on both paths — the storefront still renders because core components are
  * public (decision 20).
  *
- * Platform callers are special either way: machine and human platform tokens carry no project roles in the JWT,
+ * Platform callers are special either way: aggregate and human platform tokens carry no project roles in the JWT,
  * so their roles are resolved from ZITADEL against the platform project — the same lookup
  * `requirePlatformOperator` performs. Without this the operator's own console would be projected away.
  */
@@ -126,7 +126,7 @@ export async function resolveSchemaPermissions(
  *
  * Staff roles (`admin`, `editor`, …) are expanded by the platform role table; service roles (`eval_runner`, agent
  * roles) by the service table; vertical roles (`commerce:viewer`) by the manifest seed. Expanding all three is what
- * keeps one resolver correct for a human operator, a machine caller and a role a vertical contributed — using only one
+ * keeps one resolver correct for a human operator, an aggregate caller and a role a vertical contributed — using only one
  * table silently grants that family nothing.
  */
 export function permissionsForAssertedRoles(roles: Iterable<string>): string[] {

@@ -8,7 +8,7 @@ last_verified: 2026-11-14
 
 # Build with Noname
 
-Noname is an AI-native, declarative full-stack platform. Describe what you want, represent it as a spec, and execute it across UI, backend machines, integrations, and vertical extensions.
+Noname is an AI-native, declarative full-stack platform. Describe what you want, represent it as a spec, and execute it across UI, backend aggregates, integrations, and vertical extensions.
 
 ## Choose a path
 

@@ -3,7 +3,7 @@ import { canonicalizeJson, digestOf, RELEASE_MANIFEST_DOMAIN } from "./canonical
 /**
  * Release attestations, in the in-toto statement shape (SLSA attestation model).
  *
- * Two kinds, because a machine builds a release and a human approves it at different times:
+ * Two kinds, because an aggregate builds a release and a human approves it at different times:
  *
  *   build     — what shipped: artifact digests, versions, who/what created it
  *   approval  — who accepted that exact build, when, and the gate verdict they saw

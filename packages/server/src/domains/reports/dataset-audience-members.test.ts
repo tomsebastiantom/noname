@@ -16,7 +16,7 @@ const ROW: AudienceMemberRow = {
   assignedAt: new Date("2026-11-20T09:00:00.000Z"),
   expiresAt: null,
   revokedAt: null,
-  definitionVersion: 3,
+  typeVersion: 3,
   sourceActivityId: "activity-9",
 };
 

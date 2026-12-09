@@ -37,7 +37,7 @@ describe("commerce checkout flow contract", () => {
       revision += 1;
       return {
         id: instanceId,
-        machineName: "cart",
+        aggregateType: "cart",
         currentState: state,
         context,
         revision,
@@ -46,10 +46,10 @@ describe("commerce checkout flow contract", () => {
       };
     };
     const capabilities = createCommerceCapabilities({
-      machines: {
+      runtime: {
         getInstance: async () => ({
           id: instanceId,
-          machineName: "cart",
+          aggregateType: "cart",
           currentState: state,
           context,
           revision,
@@ -92,7 +92,7 @@ describe("commerce checkout flow contract", () => {
       },
     });
     expect(normalized?.event).toBe("PAYMENT_SUCCEEDED");
-    expect(normalized?.machineInstanceId).toBe(instanceId);
+    expect(normalized?.aggregateInstanceId).toBe(instanceId);
 
     await transition("org-1", instanceId, normalized?.event ?? "", normalized?.params ?? {});
     expect(transitions).toEqual(["checkout_reserving", "checkout_started", "PAYMENT_SUCCEEDED"]);

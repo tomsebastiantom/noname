@@ -36,7 +36,7 @@ function readString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-export function createMachineEventMapping(): ProviderEventMapping {
+export function createAggregateEventMapping(): ProviderEventMapping {
   return {
     integrationId: "*",
     eventType: "*",
@@ -45,17 +45,17 @@ export function createMachineEventMapping(): ProviderEventMapping {
         event.payload.metadata && typeof event.payload.metadata === "object"
           ? (event.payload.metadata as Record<string, unknown>)
           : event.payload;
-      const machineInstanceId = readString(
-        metadata.machineInstanceId ?? metadata.machine_instance_id,
+      const aggregateInstanceId = readString(
+        metadata.aggregateInstanceId ?? metadata.aggregate_instance_id,
       );
-      const normalizedEvent = readString(metadata.machineEvent ?? metadata.machine_event);
-      if (!machineInstanceId || !normalizedEvent) return null;
-      const rawParams = metadata.machineParams ?? metadata.machine_params;
+      const normalizedEvent = readString(metadata.aggregateEvent ?? metadata.aggregate_event);
+      if (!aggregateInstanceId || !normalizedEvent) return null;
+      const rawParams = metadata.aggregateParams ?? metadata.aggregate_params;
       const params =
         rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
           ? (rawParams as Record<string, unknown>)
           : {};
-      return { event: normalizedEvent, params, machineInstanceId };
+      return { event: normalizedEvent, params, aggregateInstanceId };
     },
   };
 }

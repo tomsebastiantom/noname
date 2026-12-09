@@ -23,8 +23,8 @@ export async function seedDemoOrderEvidence(
     idempotencyKey: "commerce:demo:order:1001",
     data: {
       orderRef: "demo-order-1001",
-      machineInstanceId: "demo-cart-instance-1001",
-      machineName: "cart",
+      aggregateInstanceId: "demo-cart-instance-1001",
+      aggregateType: "cart",
       paymentRef: "demo-payment-1001",
       amount: 9999,
       currency: "CAD",
@@ -46,7 +46,7 @@ export async function seedDemoOrderEvidence(
     data: {
       paymentRef: "demo-payment-1001",
       orderRef: "demo-order-1001",
-      machineInstanceId: "demo-cart-instance-1001",
+      aggregateInstanceId: "demo-cart-instance-1001",
       amount: 9999,
       currency: "CAD",
       status: "succeeded",
@@ -61,7 +61,7 @@ export async function seedDemoOrderEvidence(
     data: {
       orderRef: "demo-order-1001",
       paymentRef: "demo-payment-1001",
-      machineInstanceId: "demo-cart-instance-1001",
+      aggregateInstanceId: "demo-cart-instance-1001",
     },
     occurredAt,
     correlationId: "demo-order-correlation-1001",

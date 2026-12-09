@@ -75,7 +75,7 @@ describe("ClickHouse analytics dimensions", () => {
     expect(row).toMatchObject({
       variant_id: "buyer_smoke_1790732519554",
       audience_key: "returning-customer",
-      audience_definition_version: 12,
+      audience_type_version: 12,
       binding_id: "binding-42",
       binding_version: 5,
       decision_id: "decision-99",
@@ -96,7 +96,7 @@ describe("ClickHouse analytics dimensions", () => {
           schema_id: sampleEvent.schemaId,
           variant_id: sampleEvent.variantId,
           audience_key: sampleEvent.audienceKey,
-          audience_definition_version: "12",
+          audience_type_version: "12",
           binding_id: sampleEvent.bindingId,
           binding_version: "5",
           decision_id: sampleEvent.decisionId,

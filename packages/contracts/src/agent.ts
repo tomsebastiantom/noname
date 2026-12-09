@@ -8,7 +8,7 @@ import { z } from "zod";
  */
 export const agentTaskAuditDtoSchema = z.object({
   // The same closed vocabulary as `ActorType` in `@noname/auth`, declared here because contracts must not import server identity.
-  actorType: z.enum(["human", "agent", "machine"]),
+  actorType: z.enum(["human", "agent", "service"]),
   actorId: z.string(),
   onBehalfOf: z.string().nullable(),
   at: z.string(),
@@ -20,7 +20,7 @@ export const agentTaskDtoSchema = z.object({
   type: z.enum([
     "generate_layout",
     "generate_content",
-    "generate_machine",
+    "generate_aggregate_type",
     "analyze_analytics",
     "orchestrate",
   ]),
@@ -113,7 +113,13 @@ export type RegisteredAgentDto = z.infer<typeof registeredAgentDtoSchema>;
  * diff, and apply is a separate transition that goes through the human write path. `template` is a notification
  * email template, which is stored as a content entry and applied through the content service.
  */
-export const AGENT_DRAFT_KINDS = ["layout", "content", "machine", "audience", "template"] as const;
+export const AGENT_DRAFT_KINDS = [
+  "layout",
+  "content",
+  "aggregate_type",
+  "audience",
+  "template",
+] as const;
 
 export const agentDraftKindSchema = z.enum(AGENT_DRAFT_KINDS);
 export const agentDraftStatusSchema = z.enum(["draft", "approved", "applied", "rejected"]);
@@ -129,7 +135,7 @@ export type AgentDraftStatus = z.infer<typeof agentDraftStatusSchema>;
  * registered agent working.
  */
 export const agentCatalogueEntrySchema = z.object({
-  /** Stable machine name; a draft's `agentType` points here. */
+  /** Stable aggregate name; a draft's `agentType` points here. */
   type: z.string(),
   label: z.string(),
   summary: z.string(),
@@ -149,9 +155,9 @@ export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
   {
     type: "automation",
     label: "Automation agent",
-    summary: "Turns a sentence into a machine definition, its templates and its audience rule.",
-    draftKinds: ["machine", "template", "audience"],
-    tools: ["generateMachineDraft", "generateContentDraft", "readDocument"],
+    summary: "Turns a sentence into an aggregate definition, its templates and its audience rule.",
+    draftKinds: ["aggregate_type", "template", "audience"],
+    tools: ["generateAggregateTypeDraft", "generateContentDraft", "readDocument"],
   },
   {
     type: "site_builder",
@@ -185,8 +191,8 @@ export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
     type: "ops",
     label: "Ops agent",
     summary: "The follow-up loop: queued messages, escalation steps and the audience they target.",
-    draftKinds: ["template", "machine", "audience"],
-    tools: ["generateMachineDraft", "generateContentDraft"],
+    draftKinds: ["aggregate_type", "template", "audience"],
+    tools: ["generateAggregateTypeDraft", "generateContentDraft"],
   },
   {
     type: "analyst",
@@ -250,7 +256,7 @@ export const agentDraftDtoSchema = z.object({
   payload: z.record(z.string(), z.unknown()),
   /** Hash of the live value at proposal time; null for a create. */
   baseHash: z.string().nullable(),
-  /** What apply produced (a layout id, a machine name, a content id, `key@vN`). */
+  /** What apply produced (a layout id, an aggregate name, a content id, `key@vN`). */
   appliedRef: z.string().nullable(),
   /** When an apply took its claim (F1 review round); non-null while an apply is in flight or after a crash. */
   applyClaimedAt: z.string().nullable().optional(),
@@ -428,7 +434,7 @@ export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
   nango_trigger: "human_approval",
   generateLayoutDraft: "human_approval",
   generateContentDraft: "human_approval",
-  generateMachineDraft: "human_approval",
+  generateAggregateTypeDraft: "human_approval",
   updateDraftField: "human_approval",
   patchLayoutDraft: "human_approval",
   publish: "denied",

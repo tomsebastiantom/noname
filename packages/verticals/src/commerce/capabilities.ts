@@ -1,6 +1,6 @@
 import type {
+  AggregateTypeDefinition,
   IntegrationOperationCaller,
-  MachineDefinition,
   ProviderEventMapping,
 } from "@noname/contracts";
 import { z } from "zod";
@@ -8,16 +8,17 @@ import {
   COMMERCE_ORDER_PAID_ACTIVITY_V1,
   type CommerceRegisteredActivityType,
 } from "./activity-types";
+import type { AggregateInstanceDTO, AggregateInstanceSearch } from "./aggregate-contract";
+import {
+  CART_AGGREGATE_TYPE,
+  CART_PAID_STATE,
+  cartOrderStates,
+  commerceAggregateTypes,
+  inventoryAggregateType,
+} from "./aggregate-types";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { type Clock, systemClock } from "./clock";
 import { commerceEvidencePermissions } from "./evidence";
-import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
-import {
-  CART_MACHINE_NAME,
-  CART_PAID_STATE,
-  cartOrderStates,
-  commerceMachineDefinitions,
-} from "./machines";
 import { COMMERCE_PERMISSION_KEYS } from "./manifest";
 import {
   currencyExponent,
@@ -35,19 +36,19 @@ import {
   PERMISSIONS,
 } from "./types";
 
-type CommerceMachines = {
-  getInstance(orgId: string, id: string): Promise<MachineInstanceDTO | null>;
+type CommerceAggregateTypes = {
+  getInstance(orgId: string, id: string): Promise<AggregateInstanceDTO | null>;
   transition(
     orgId: string,
     id: string,
     event: string,
     params: Record<string, unknown>,
     expectedRevision?: number,
-  ): Promise<MachineInstanceDTO>;
+  ): Promise<AggregateInstanceDTO>;
   searchInstances?(
     orgId: string,
-    query: MachineInstanceSearch,
-  ): Promise<{ items: MachineInstanceDTO[]; nextCursor: string | null }>;
+    query: AggregateInstanceSearch,
+  ): Promise<{ items: AggregateInstanceDTO[]; nextCursor: string | null }>;
   replayPersistedTransition?(
     orgId: string,
     id: string,
@@ -83,7 +84,7 @@ export interface CheckoutSessionRequest {
   integrationId: string;
   amount: number;
   currency: string;
-  machineInstanceId: string;
+  aggregateInstanceId: string;
   idempotencyKey: string;
   metadata: Record<string, string>;
 }
@@ -107,8 +108,8 @@ export function createStripeCheckoutAdapter(): CheckoutProviderAdapter {
       const raw = await integrations.call(request.orgId, "checkout.create", {
         amountMinor: request.amount,
         currency: request.currency,
-        machineInstanceId: request.machineInstanceId,
-        orderRef: readString(request.metadata.orderRef) ?? request.machineInstanceId,
+        aggregateInstanceId: request.aggregateInstanceId,
+        orderRef: readString(request.metadata.orderRef) ?? request.aggregateInstanceId,
         successUrl: readString(request.metadata.successUrl) || undefined,
         cancelUrl: readString(request.metadata.cancelUrl) || undefined,
         metadata: request.metadata,
@@ -137,7 +138,7 @@ export interface RefundRequest {
   /** Omitted means a full refund. */
   amountMinor?: number;
   idempotencyKey: string;
-  machineInstanceId: string;
+  aggregateInstanceId: string;
   orderRef: string;
 }
 
@@ -192,7 +193,7 @@ type ProviderForwardedEvent = {
 };
 
 export type CommerceContributionDeps = {
-  machines: CommerceMachines;
+  runtime: CommerceAggregateTypes;
   integrations: CommerceIntegrations;
   catalog?: CommerceCatalog;
   evidence?: CommerceEvidencePort;
@@ -222,6 +223,26 @@ export const COMMERCE_CAPABILITY_NAMES = [
 export type CommerceCapabilityName = (typeof COMMERCE_CAPABILITY_NAMES)[number];
 
 /**
+ * One aggregate type the vertical contributes (ADR-RUNTIME-NAMING-AND-AGGREGATE-PORT §D3).
+ *
+ * The manifest is how a vertical says "this is my aggregate type" without the runtime importing the vertical: the
+ * **type** is data, the **definition** is the JSON the vertical owns, and the two lists name what already exists —
+ * the capabilities that address an instance of this type and the provider events that drive its transitions. Nothing
+ * here is a second declaration: every field is read off `aggregate-types/index.ts`, `capabilities.ts`'s closed union
+ * and the provider-mapping factory, so a definition cannot list a capability or mapping that is not real.
+ */
+export interface AggregateTypeContribution {
+  /** The aggregate type the runtime is asked for (`cart`, `inventory_reservation`) — never a code branch. */
+  type: string;
+  /** The definition document the vertical owns (states, transitions, guards). */
+  definition: AggregateTypeDefinition;
+  /** Capabilities whose work operates on an instance of this type. */
+  capabilities: readonly CommerceCapabilityName[];
+  /** Provider events whose normalizer produces transitions for this type. */
+  providerMappings: readonly ProviderEventMapping[];
+}
+
+/**
  * What {@link createCommerceContribution} returns: the vertical's whole contribution as one value (VER-04).
  *
  * `capabilities` stays a record keyed by the closed union — that is the shape the registry converts to entries, and converting here would move the duplicate guarantee away
@@ -230,7 +251,8 @@ export type CommerceCapabilityName = (typeof COMMERCE_CAPABILITY_NAMES)[number];
 export interface VerticalManifest {
   id: string;
   capabilities: Record<CommerceCapabilityName, CapabilityDescriptor>;
-  machines: readonly MachineDefinition[];
+  /** The aggregate types this vertical contributes, each with its definition, capabilities and provider mappings. */
+  aggregateTypes: readonly AggregateTypeContribution[];
   providerMappings: readonly ProviderEventMapping[];
   activityTypes: readonly CommerceRegisteredActivityType[];
   /** The evidence record types this vertical writes — from `commerceEvidencePermissions`, which the evidence domain already merges. */
@@ -238,7 +260,7 @@ export interface VerticalManifest {
   /** The record/subject type → permission map the evidence domain merges, so a wiring reads it from the manifest rather than from `. /evidence`. */
   evidencePermissions: typeof commerceEvidencePermissions;
   /** The cart's identity and the state that means "paid" — core used to import these two constants directly. */
-  cart: { machineName: string; paidState: string };
+  cart: { aggregateType: string; paidState: string };
   /** The capabilities a publishable key may call, read off the descriptors rather than restated. */
   publicRoutes: readonly string[];
   /** Every permission the contribution requires, derived from the descriptors. */
@@ -246,14 +268,48 @@ export interface VerticalManifest {
 }
 
 /**
+ * The aggregate types this vertical contributes, keyed by their definition name.
+ *
+ * The capability lists are the one thing a definition cannot state about itself: `cart` is addressed by the checkout
+ * and order capabilities, `inventory_reservation` by the two inventory commands (the reservation's `RESERVE_ITEM` /
+ * `RELEASE_ITEM` events are what those handlers drive). Provider events reach the cart only — the inventory
+ * reservation is driven by commerce's own command path, not by a provider.
+ */
+export function createCommerceAggregateTypeContributions(
+  providerMappings: readonly ProviderEventMapping[] = createCommerceProviderEventMappings(),
+): readonly AggregateTypeContribution[] {
+  const capabilitiesFor: Record<string, readonly CommerceCapabilityName[]> = {
+    [CART_AGGREGATE_TYPE]: [
+      "commerce.checkout",
+      "commerce.orders.search",
+      "commerce.orders.get",
+      "commerce.orders.cancel",
+      "commerce.orders.fulfill",
+      "commerce.orders.refund",
+    ],
+    [inventoryAggregateType.name]: ["commerce.inventory.reserve", "commerce.inventory.release"],
+  };
+  const mappingsFor: Record<string, readonly ProviderEventMapping[]> = {
+    [CART_AGGREGATE_TYPE]: providerMappings,
+    [inventoryAggregateType.name]: [],
+  };
+  return commerceAggregateTypes.map((definition) => ({
+    type: definition.name,
+    definition,
+    capabilities: capabilitiesFor[definition.name] ?? [],
+    providerMappings: mappingsFor[definition.name] ?? [],
+  }));
+}
+
+/**
  * The vertical's contribution without the engine-dependent half.
  *
- * The capabilities need the machines domain, so a single factory cannot serve both without a cycle. This is the part that has
+ * The capabilities need the runtime domain, so a single factory cannot serve both without a cycle. This is the part that has
  * no dependency on it: definitions, provider mappings and activity types.
  *
  * **The `guards` field is gone** (L31 round 2, review P2). It was the process-global guard map's input, and the registry it
  * fed is deleted: the guard a transition evaluates is a condition inside the published document, and the predicate it was
- * declared equal to is reached through `createCommerceMachineGuards()` (exported below) by the equivalence oracle — the
+ * declared equal to is reached through `createCommerceAggregateGuards()` (exported below) by the equivalence oracle — the
  * differential test and the shipped-expression test — not through the manifest. Leaving the field would have kept a
  * "one source of truth" claim half-true: a value manufactured at composition that nothing read.
  */
@@ -263,14 +319,15 @@ export type CommerceStaticContribution = Omit<
 >;
 
 export function createCommerceStaticContribution(): CommerceStaticContribution {
+  const providerMappings = createCommerceProviderEventMappings();
   return {
     id: "commerce",
-    machines: commerceMachineDefinitions,
-    providerMappings: createCommerceProviderEventMappings(),
+    aggregateTypes: createCommerceAggregateTypeContributions(providerMappings),
+    providerMappings,
     activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
     evidenceTypes: Object.keys(commerceEvidencePermissions.recordTypes),
     evidencePermissions: commerceEvidencePermissions,
-    cart: { machineName: CART_MACHINE_NAME, paidState: CART_PAID_STATE },
+    cart: { aggregateType: CART_AGGREGATE_TYPE, paidState: CART_PAID_STATE },
   };
 }
 
@@ -287,14 +344,14 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
   const authorizeOrder = async (rawInput: unknown, context: CapabilityContext) => {
     const parsed = orderDetailInput.safeParse(rawInput);
     if (!parsed.success) return false;
-    const instance = await deps.machines.getInstance(context.orgId, parsed.data.orderId);
+    const instance = await deps.runtime.getInstance(context.orgId, parsed.data.orderId);
     return Boolean(instance && isOrderInstance(instance));
   };
   const authorizeCheckout = async (rawInput: unknown, context: CapabilityContext) => {
     const parsed = checkoutInput.safeParse(rawInput);
     if (!parsed.success) return false;
-    const instance = await deps.machines.getInstance(context.orgId, parsed.data.instanceId);
-    if (instance?.machineName !== "cart") return false;
+    const instance = await deps.runtime.getInstance(context.orgId, parsed.data.instanceId);
+    if (instance?.aggregateType !== "cart") return false;
     const ownerUserId = readString(instance.context?.ownerUserId);
     return context.actorId
       ? ownerUserId === context.actorId
@@ -389,8 +446,8 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
           // `quantity` as the 400 it is.
           const parsed = inventoryReserveInput.pick({ itemId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
-          const instance = await deps.machines.getInstance(context.orgId, parsed.data.itemId);
-          return !!instance && instance.machineName === "inventory_reservation";
+          const instance = await deps.runtime.getInstance(context.orgId, parsed.data.itemId);
+          return !!instance && instance.aggregateType === "inventory_reservation";
         },
         tool: capabilityToolDescriptor(
           "Reserve stock for an inventory item.",
@@ -407,11 +464,8 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
         authorize: async (rawInput: unknown, context: CapabilityContext) => {
           const parsed = inventoryReleaseInput.pick({ reservationId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
-          const instance = await deps.machines.getInstance(
-            context.orgId,
-            parsed.data.reservationId,
-          );
-          return !!instance && instance.machineName === "inventory_reservation";
+          const instance = await deps.runtime.getInstance(context.orgId, parsed.data.reservationId);
+          return !!instance && instance.aggregateType === "inventory_reservation";
         },
         tool: capabilityToolDescriptor(
           "Release a stock reservation back to the item.",
@@ -521,10 +575,10 @@ export function createCommerceProviderEventMappings(
       payload.metadata && typeof payload.metadata === "object"
         ? (payload.metadata as Record<string, unknown>)
         : {};
-    const machineInstanceId = readString(
-      metadata.machineInstanceId ?? metadata.machine_instance_id ?? payload.client_reference_id,
+    const aggregateInstanceId = readString(
+      metadata.aggregateInstanceId ?? metadata.aggregate_instance_id ?? payload.client_reference_id,
     );
-    if (!machineInstanceId) return null;
+    if (!aggregateInstanceId) return null;
     return {
       event: normalizedEvent,
       params: {
@@ -538,7 +592,7 @@ export function createCommerceProviderEventMappings(
             ? (readString(payload.payment_status ?? payload.status) ?? event.eventType)
             : undefined,
       },
-      machineInstanceId,
+      aggregateInstanceId,
     };
   };
 
@@ -573,7 +627,7 @@ export function createCommerceProviderEventMappings(
 
   /**
    * Refund outcomes. Deliberately stricter than the payment path:
-   * - the machine instance must come from metadata we set when submitting the
+   * - the aggregate instance must come from metadata we set when submitting the
    *   refund (a payment_intent alone cannot identify the order if one payment
    *   ever maps to several orders), and
    * - a merely "pending" refund produces no transition, so an order is never
@@ -585,10 +639,10 @@ export function createCommerceProviderEventMappings(
       payload.metadata && typeof payload.metadata === "object"
         ? (payload.metadata as Record<string, unknown>)
         : {};
-    const machineInstanceId = readString(
-      metadata.machineInstanceId ?? metadata.machine_instance_id,
+    const aggregateInstanceId = readString(
+      metadata.aggregateInstanceId ?? metadata.aggregate_instance_id,
     );
-    if (!machineInstanceId) return null;
+    if (!aggregateInstanceId) return null;
 
     const status = readString(payload.status)?.toLowerCase();
     const confirmedByStatus = status === "succeeded";
@@ -609,7 +663,7 @@ export function createCommerceProviderEventMappings(
         refundedAt: confirmed ? providerEventTime(event) : undefined,
         reason: confirmed ? undefined : (status ?? event.eventType),
       },
-      machineInstanceId,
+      aggregateInstanceId,
     };
   };
 
@@ -719,13 +773,13 @@ function _encodeStripeCheckoutForm(request: CheckoutSessionRequest): string {
     mode: "payment",
     success_url: request.metadata.successUrl ?? "",
     cancel_url: request.metadata.cancelUrl ?? "",
-    client_reference_id: request.machineInstanceId,
+    client_reference_id: request.aggregateInstanceId,
   });
   values.set("line_items[0][price_data][currency]", request.currency);
   values.set("line_items[0][price_data][unit_amount]", String(request.amount));
   values.set("line_items[0][price_data][product_data][name]", "Order payment");
   values.set("line_items[0][quantity]", "1");
-  values.set("metadata[machineEvent]", "PAYMENT_SUCCEEDED");
+  values.set("metadata[aggregateEvent]", "PAYMENT_SUCCEEDED");
   for (const [key, value] of Object.entries(request.metadata)) {
     values.set(`metadata[${key}]`, value);
   }
@@ -740,7 +794,7 @@ const checkoutInput = z.object({
   metadata: z.record(z.string(), z.string().max(200)).default({}),
 });
 
-// Declared with the machine definition, not copied here (VER-01).
+// Declared with the aggregate definition, not copied here (VER-01).
 const orderStates = cartOrderStates;
 const orderSearchInput = z.object({
   search: z.string().trim().max(120).optional(),
@@ -796,13 +850,13 @@ type OrderSnapshot = {
   capturedAt?: string;
 };
 
-function orderSnapshot(instance: MachineInstanceDTO): OrderSnapshot | null {
+function orderSnapshot(instance: AggregateInstanceDTO): OrderSnapshot | null {
   // The same parser the list and the projection use: one rule for "is this snapshot valid".
   const read = readCheckoutSnapshot(instance.context?.checkoutSnapshot);
   return read.ok ? read.snapshot : null;
 }
 
-export function createCommerceMachineGuards() {
+export function createCommerceAggregateGuards() {
   return {
     "commerce.payment.matches-checkout": ({
       instance,
@@ -859,18 +913,18 @@ export function createCommerceMachineGuards() {
   };
 }
 
-function isOrderInstance(instance: MachineInstanceDTO): boolean {
+function isOrderInstance(instance: AggregateInstanceDTO): boolean {
   const context = instance.context ?? {};
   const hasLegacyPaymentFact =
     Number.isSafeInteger(context.checkoutAmount) || typeof context.paymentRef === "string";
   return (
-    instance.machineName === "cart" &&
+    instance.aggregateType === "cart" &&
     (orderStates as readonly string[]).includes(instance.currentState) &&
     (orderSnapshot(instance) !== null || hasLegacyPaymentFact)
   );
 }
 
-function toOrderSummary(instance: MachineInstanceDTO) {
+function toOrderSummary(instance: AggregateInstanceDTO) {
   const context = instance.context ?? {};
   const snapshot = orderSnapshot(instance);
   let currency = snapshot?.currency ?? "CAD";
@@ -904,14 +958,14 @@ function toOrderSummary(instance: MachineInstanceDTO) {
 }
 
 async function changeOrderState(
-  machines: CommerceMachines,
+  runtime: CommerceAggregateTypes,
   context: CapabilityContext,
   orderId: string,
   expectedRevision: number,
   event: "CANCEL_ORDER" | "MARK_FULFILLED" | "REFUND_ORDER",
   params: Record<string, unknown>,
 ) {
-  const instance = await machines.getInstance(context.orgId, orderId);
+  const instance = await runtime.getInstance(context.orgId, orderId);
   if (!instance || !isOrderInstance(instance)) throw new Error("Order not found");
   const targetState =
     event === "CANCEL_ORDER"
@@ -919,8 +973,8 @@ async function changeOrderState(
       : event === "MARK_FULFILLED"
         ? "fulfilled"
         : "refund_pending";
-  if (instance.currentState === targetState && machines.replayPersistedTransition) {
-    const replayed = await machines.replayPersistedTransition(
+  if (instance.currentState === targetState && runtime.replayPersistedTransition) {
+    const replayed = await runtime.replayPersistedTransition(
       context.orgId,
       orderId,
       event,
@@ -929,26 +983,20 @@ async function changeOrderState(
       "paid",
     );
     if (replayed) {
-      const replayedInstance = await machines.getInstance(context.orgId, orderId);
+      const replayedInstance = await runtime.getInstance(context.orgId, orderId);
       if (replayedInstance && isOrderInstance(replayedInstance))
         return toOrderSummary(replayedInstance);
     }
   }
-  const changed = await machines.transition(
-    context.orgId,
-    orderId,
-    event,
-    params,
-    expectedRevision,
-  );
-  const updated = await machines.getInstance(context.orgId, orderId);
+  const changed = await runtime.transition(context.orgId, orderId, event, params, expectedRevision);
+  const updated = await runtime.getInstance(context.orgId, orderId);
   if (updated && isOrderInstance(updated)) return toOrderSummary(updated);
   if (isOrderInstance(changed)) return toOrderSummary(changed);
   throw new Error("Order transition result is unavailable");
 }
 
 export function createCommerceCapabilities(deps: {
-  machines: CommerceMachines;
+  runtime: CommerceAggregateTypes;
   integrations: CommerceIntegrations;
   catalog?: CommerceCatalog;
   checkoutProviders: Record<string, CheckoutProviderAdapter>;
@@ -963,8 +1011,8 @@ export function createCommerceCapabilities(deps: {
   return {
     "commerce.checkout": async (rawInput, context) => {
       const input = checkoutInput.parse(rawInput);
-      const instance = await deps.machines.getInstance(context.orgId, input.instanceId);
-      if (instance?.machineName !== "cart") throw new Error("Cart not found");
+      const instance = await deps.runtime.getInstance(context.orgId, input.instanceId);
+      if (instance?.aggregateType !== "cart") throw new Error("Cart not found");
       const cartContext = instance.context ?? {};
       const ownerUserId =
         typeof cartContext.ownerUserId === "string" ? cartContext.ownerUserId : undefined;
@@ -1004,7 +1052,7 @@ export function createCommerceCapabilities(deps: {
         );
         const orderRef = `order:${instance.id}`;
         const operationKey = `commerce-checkout:${instance.id}:${instance.revision ?? 1}`;
-        await deps.machines.transition(
+        await deps.runtime.transition(
           context.orgId,
           instance.id,
           "checkout_reserving",
@@ -1018,7 +1066,7 @@ export function createCommerceCapabilities(deps: {
           },
           instance.revision,
         );
-        const reserved = await deps.machines.getInstance(context.orgId, instance.id);
+        const reserved = await deps.runtime.getInstance(context.orgId, instance.id);
         if (reserved?.currentState !== "checkout_pending") {
           throw new Error("Cart checkout reservation could not be confirmed");
         }
@@ -1041,14 +1089,14 @@ export function createCommerceCapabilities(deps: {
           integrationId: providerName,
           amount: checkoutSnapshot.totalMinor,
           currency: checkoutSnapshot.currency.toLowerCase(),
-          machineInstanceId: instance.id,
+          aggregateInstanceId: instance.id,
           idempotencyKey: operationKey,
-          metadata: { ...input.metadata, machineInstanceId: instance.id, orderRef },
+          metadata: { ...input.metadata, aggregateInstanceId: instance.id, orderRef },
         },
         deps.integrations,
       );
 
-      await deps.machines.transition(
+      await deps.runtime.transition(
         context.orgId,
         instance.id,
         "checkout_started",
@@ -1067,14 +1115,14 @@ export function createCommerceCapabilities(deps: {
     },
     "commerce.orders.search": async (rawInput, context) => {
       const input = orderSearchInput.parse(rawInput);
-      if (!deps.machines.searchInstances) throw new Error("Order search is unavailable");
+      if (!deps.runtime.searchInstances) throw new Error("Order search is unavailable");
       if (input.createdAfter && input.createdBefore && input.createdAfter > input.createdBefore) {
         throw new Error("createdAfter must be earlier than createdBefore");
       }
       const currency = input.currency ? normalizeCurrency(input.currency) : undefined;
-      const page = await deps.machines.searchInstances(context.orgId, {
-        machineName: "cart",
-        // Every placed-order state, from the one declaration beside the machine — not a hand-written subset (VER-09).
+      const page = await deps.runtime.searchInstances(context.orgId, {
+        aggregateType: "cart",
+        // Every placed-order state, from the one declaration beside the aggregate — not a hand-written subset (VER-09).
         states: input.status ? [input.status] : [...orderStates],
         contextAnyOf: currency
           ? { checkoutCurrency: [currency, currency.toLowerCase()] }
@@ -1094,7 +1142,7 @@ export function createCommerceCapabilities(deps: {
     },
     "commerce.orders.get": async (rawInput, context) => {
       const input = orderDetailInput.parse(rawInput);
-      const instance = await deps.machines.getInstance(context.orgId, input.orderId);
+      const instance = await deps.runtime.getInstance(context.orgId, input.orderId);
       if (!instance || !isOrderInstance(instance)) throw new Error("Order not found");
       const order = toOrderSummary(instance);
       if (!deps.evidence?.listRecords) return { ...order, evidenceRecords: [], evidenceLinks: [] };
@@ -1149,7 +1197,7 @@ export function createCommerceCapabilities(deps: {
     "commerce.orders.cancel": async (rawInput, context) => {
       const input = cancelOrderInput.parse(rawInput);
       return changeOrderState(
-        deps.machines,
+        deps.runtime,
         context,
         input.orderId,
         input.expectedRevision,
@@ -1164,7 +1212,7 @@ export function createCommerceCapabilities(deps: {
     "commerce.orders.fulfill": async (rawInput, context) => {
       const input = fulfillOrderInput.parse(rawInput);
       return changeOrderState(
-        deps.machines,
+        deps.runtime,
         context,
         input.orderId,
         input.expectedRevision,
@@ -1180,7 +1228,7 @@ export function createCommerceCapabilities(deps: {
     },
     "commerce.orders.refund": async (rawInput, context) => {
       const input = refundOrderInput.parse(rawInput);
-      const instance = await deps.machines.getInstance(context.orgId, input.orderId);
+      const instance = await deps.runtime.getInstance(context.orgId, input.orderId);
       if (!instance || !isOrderInstance(instance)) throw new Error("Order not found");
       if (instance.currentState === "refunded") return toOrderSummary(instance);
       if (instance.currentState !== "paid" && instance.currentState !== "refund_pending") {
@@ -1245,7 +1293,7 @@ export function createCommerceCapabilities(deps: {
         }
 
         refundRevision = instance.revision ?? 1;
-        await deps.machines.transition(
+        await deps.runtime.transition(
           context.orgId,
           input.orderId,
           "REFUND_ORDER",
@@ -1272,7 +1320,7 @@ export function createCommerceCapabilities(deps: {
             amountMinor,
             // Stable per pending revision: a retry of the same command cannot double-refund.
             idempotencyKey: `commerce-refund:${instance.id}:${refundRevision}`,
-            machineInstanceId: instance.id,
+            aggregateInstanceId: instance.id,
             orderRef,
           },
           deps.integrations,
@@ -1291,32 +1339,32 @@ export function createCommerceCapabilities(deps: {
         );
       }
 
-      const pending = await deps.machines.getInstance(context.orgId, input.orderId);
+      const pending = await deps.runtime.getInstance(context.orgId, input.orderId);
       if (!pending || !isOrderInstance(pending)) throw new Error("Order not found");
 
       const status = result.status.trim().toLowerCase();
       if (status === "succeeded") {
-        await deps.machines.transition(
+        await deps.runtime.transition(
           context.orgId,
           input.orderId,
           "REFUND_CONFIRMED",
           { refundReference: result.refundReference, refundAmountMinor: amountMinor },
           pending.revision ?? input.expectedRevision,
         );
-        const confirmed = await deps.machines.getInstance(context.orgId, input.orderId);
+        const confirmed = await deps.runtime.getInstance(context.orgId, input.orderId);
         if (confirmed && isOrderInstance(confirmed)) return toOrderSummary(confirmed);
         throw new Error("Order transition result is unavailable");
       }
 
       if (status === "failed") {
-        await deps.machines.transition(
+        await deps.runtime.transition(
           context.orgId,
           input.orderId,
           "REFUND_FAILED",
           { refundError: result.refundReference ? undefined : "provider reported failure" },
           pending.revision ?? input.expectedRevision,
         );
-        const reverted = await deps.machines.getInstance(context.orgId, input.orderId);
+        const reverted = await deps.runtime.getInstance(context.orgId, input.orderId);
         if (reverted && isOrderInstance(reverted)) return toOrderSummary(reverted);
         throw new Error("Order transition result is unavailable");
       }
@@ -1327,11 +1375,11 @@ export function createCommerceCapabilities(deps: {
     },
     "commerce.inventory.reserve": async (rawInput, context) => {
       const input = inventoryReserveInput.parse(rawInput);
-      const instance = await deps.machines.getInstance(context.orgId, input.itemId);
-      if (instance?.machineName !== "inventory_reservation") {
+      const instance = await deps.runtime.getInstance(context.orgId, input.itemId);
+      if (instance?.aggregateType !== "inventory_reservation") {
         throw new Error("Inventory item not found");
       }
-      await deps.machines.transition(
+      await deps.runtime.transition(
         context.orgId,
         instance.id,
         "RESERVE_ITEM",
@@ -1342,7 +1390,7 @@ export function createCommerceCapabilities(deps: {
         },
         instance.revision ?? 1,
       );
-      const updated = await deps.machines.getInstance(context.orgId, instance.id);
+      const updated = await deps.runtime.getInstance(context.orgId, instance.id);
       if (updated && updated.currentState === "reserved") {
         return {
           reserved: true,
@@ -1355,11 +1403,11 @@ export function createCommerceCapabilities(deps: {
     },
     "commerce.inventory.release": async (rawInput, context) => {
       const input = inventoryReleaseInput.parse(rawInput);
-      const instance = await deps.machines.getInstance(context.orgId, input.reservationId);
-      if (instance?.machineName !== "inventory_reservation") {
+      const instance = await deps.runtime.getInstance(context.orgId, input.reservationId);
+      if (instance?.aggregateType !== "inventory_reservation") {
         throw new Error("Inventory reservation not found");
       }
-      await deps.machines.transition(
+      await deps.runtime.transition(
         context.orgId,
         instance.id,
         "RELEASE_ITEM",
@@ -1368,7 +1416,7 @@ export function createCommerceCapabilities(deps: {
         },
         instance.revision ?? 1,
       );
-      const updated = await deps.machines.getInstance(context.orgId, instance.id);
+      const updated = await deps.runtime.getInstance(context.orgId, instance.id);
       if (
         updated &&
         (updated.currentState === "available" || updated.currentState === "released")

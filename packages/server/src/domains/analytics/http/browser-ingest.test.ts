@@ -267,7 +267,7 @@ describe("analytics browser ingest routes", () => {
         requestRegion: "forged",
         meta: {
           url: "/",
-          audience: { key: "vip", definitionVersion: 7 },
+          audience: { key: "vip", typeVersion: 7 },
           ruleVersion: 3,
           bindingId: "binding-spoofed",
           decisionId: "decision-spoofed",

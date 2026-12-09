@@ -121,7 +121,7 @@ function sources(count: number): Parameters<typeof createDefaultDatasetRegistry>
         minorUnitExponent: 2,
         lineItemCount: 0,
         detailCompleteness: "complete",
-        machineInstanceId: `cart-${index}`,
+        aggregateInstanceId: `cart-${index}`,
         correlationId: `cart-${index}`,
       }));
     },
@@ -137,7 +137,7 @@ function sources(count: number): Parameters<typeof createDefaultDatasetRegistry>
         assignedAt: new Date("2026-11-20T09:00:00.000Z"),
         expiresAt: null,
         revokedAt: null,
-        definitionVersion: 1,
+        typeVersion: 1,
         sourceActivityId: `activity-${index}`,
       }));
     },

@@ -15,7 +15,7 @@ function pipelineTaskResult(r: {
 }
 
 export interface LegacyAgentExecutorDeps {
-  aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateMachine">;
+  aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateAggregateType">;
   analytics: Pick<AnalyticsService, "query" | "aggregate">;
 }
 
@@ -25,17 +25,20 @@ export function createLegacyAgentExecutor(deps: LegacyAgentExecutorDeps): AgentE
   return {
     // Exactly the cases the switch below handles: a type added there without being declared here is a test failure, not a silent fallthrough.
     handles: (type: string) =>
-      ["generate_layout", "generate_content", "generate_machine", "analyze_analytics"].includes(
-        type,
-      ),
+      [
+        "generate_layout",
+        "generate_content",
+        "generate_aggregate_type",
+        "analyze_analytics",
+      ].includes(type),
     async execute(orgId, type, prompt, input) {
       switch (type) {
         case "generate_layout":
           return pipelineTaskResult(await aiPipeline.generateLayout(orgId, prompt, input));
         case "generate_content":
           return pipelineTaskResult(await aiPipeline.generateContent(orgId, "content", prompt));
-        case "generate_machine":
-          return pipelineTaskResult(await aiPipeline.generateMachine(orgId, type, prompt));
+        case "generate_aggregate_type":
+          return pipelineTaskResult(await aiPipeline.generateAggregateType(orgId, type, prompt));
         case "analyze_analytics": {
           const limit = typeof input.limit === "number" ? input.limit : 50;
           const [events, aggregates] = await Promise.all([

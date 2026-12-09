@@ -9,7 +9,7 @@ import { registerVerticalPermissions } from "./vertical-permissions";
 /**
  * The commerce vertical's composition, out of `bootstrap.ts` (which must keep shrinking).
  *
- * Two steps, because the order is forced: the machine domain needs the guards, and the capabilities need the machine domain. The static half has neither dependency, so bootstrap
+ * Two steps, because the order is forced: the aggregate domain needs the guards, and the capabilities need the aggregate domain. The static half has neither dependency, so bootstrap
  * creates it first and hands the finished engine to {@link composeCommerceContribution}.
  */
 export function createCommerceStaticManifest() {

@@ -144,7 +144,7 @@ export function createWorkflowsRoutes(
    *
    * They are not routed through `resolveWorkflowCaller` because they need no tenant permission (the manifest is the
    * published contract; validation is the same judge the builder uses), but they must still say the right thing to a
-   * machine credential — "this surface is not token-authorizable", coded `FORBIDDEN`, as the docs promise.
+   * aggregate credential — "this surface is not token-authorizable", coded `FORBIDDEN`, as the docs promise.
    */
   async function sessionOnlyAnyUser(c: Context): Promise<Response | null> {
     if (isWorkflowToken(bearerToken(c))) {
@@ -273,7 +273,7 @@ export function createWorkflowsRoutes(
   routes.post("/definitions", async (c) => {
     if (!service) return unavailable(c);
     // `writer`: authoring, publishing and retiring are all human acts in the delivered model (RFC-WORKFLOW-005 §D5, §D7).
-    // D7's draft-only widening is recorded as *not delivered* — no agent identity can hold `machines:define` today, so a
+    // D7's draft-only widening is recorded as *not delivered* — no agent identity can hold `runtime:define` today, so a
     // `drafter` mode here would be a branch the real authorization stack can never reach.
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
@@ -364,9 +364,9 @@ export function createWorkflowsRoutes(
       definitionId: result.value.definition.id,
       workflow: result.value.definition.name,
       version: result.value.definition.version,
-      // The machines half of the blast radius (round 2, P1-3): recorded in the evidence chain, where an operator reads a
+      // The runtime half of the blast radius (round 2, P1-3): recorded in the evidence chain, where an operator reads a
       // retirement. The wire projection is unchanged — adding a field to the retire response is a contract/SDK change.
-      machineInstances: result.value.machineInstances,
+      aggregateInstances: result.value.aggregateInstances,
       ...(requestId ? { requestId } : {}),
     });
     return answer(c, "retireDefinition", projectRetireResult(result.value));
@@ -435,7 +435,7 @@ export function createWorkflowsRoutes(
   });
 
   /**
-   * The timeline alone (A3): a machine caller polls this between deliveries.
+   * The timeline alone (A3): an aggregate caller polls this between deliveries.
    *
    * `afterSeq` is exclusive so a poll returns what happened since the last one, and `limit` bounds the page — the
    * cursor is applied by the **store query**, not over a full history read in memory. `hasMore` says whether the

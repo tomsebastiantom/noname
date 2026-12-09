@@ -263,12 +263,14 @@ export function createZitadelProvisioner(): ProvisionerPort {
     async ensureEvalAccount({ orgId, roleKey, accountName }) {
       const admin = config();
       const search = await call<{
-        result?: Array<{ id: string; userName: string; machine?: unknown }>;
+        result?: Array<{ id: string; userName: string; aggregate?: unknown }>;
       }>(admin, "POST", "/management/v1/users/_search", orgId, {
         queries: [{ userNameQuery: { userName: accountName, method: "TEXT_QUERY_METHOD_EQUALS" } }],
         limit: 1,
       });
-      let userId = search.result?.find((user) => user.userName === accountName && user.machine)?.id;
+      let userId = search.result?.find(
+        (user) => user.userName === accountName && user.aggregate,
+      )?.id;
 
       if (!userId) {
         const created = await call<{ userId: string }>(

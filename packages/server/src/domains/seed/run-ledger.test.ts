@@ -26,13 +26,13 @@ describe("previous seed run reporting", () => {
       status: "failed",
       steps: [
         { id: "platform", status: "completed" },
-        { id: "commerce", status: "failed", error: "machine definitions rejected" },
+        { id: "commerce", status: "failed", error: "aggregate definitions rejected" },
       ],
     });
 
     // The step that succeeded is what a resume can skip; the step that failed is what it must retry.
     expect(report).toContain("after platform");
-    expect(report).toContain("commerce: machine definitions rejected");
+    expect(report).toContain("commerce: aggregate definitions rejected");
   });
 
   it("says so when a run recorded no steps", () => {

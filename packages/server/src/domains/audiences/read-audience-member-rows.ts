@@ -8,7 +8,7 @@ import { audienceAssignments, audienceDefinitions } from "./schema";
  * **Why not `AudienceMembershipService`.** It answers two request-time questions — "is this user in an audience?" and "who
  * is in this audience right now?" — and the second returns bare user ids with a `limit`, no window, no timestamps, and no
  * way to page past the page. An export needs the assignment itself (`assignedAt`, `expiresAt`, `revokedAt`,
- * `definitionVersion`, `sourceActivityId`) and a bound the caller controls, so it gets a read port instead of a widened
+ * `typeVersion`, `sourceActivityId`) and a bound the caller controls, so it gets a read port instead of a widened
  * service signature. The service and its adapters are untouched.
  *
  * **Why the audience is required and validated.** An export filtered by an audience key that does not exist would produce
@@ -24,7 +24,7 @@ export interface AudienceMemberRow {
   assignedAt: Date;
   expiresAt: Date | null;
   revokedAt: Date | null;
-  definitionVersion: number;
+  typeVersion: number;
   sourceActivityId: string;
 }
 
@@ -103,7 +103,7 @@ export function createPostgresAudienceMemberRowSource(db: Database): AudienceMem
           assignedAt: audienceAssignments.assignedAt,
           expiresAt: audienceAssignments.expiresAt,
           revokedAt: audienceAssignments.revokedAt,
-          definitionVersion: audienceAssignments.definitionVersion,
+          typeVersion: audienceAssignments.typeVersion,
           sourceActivityId: audienceAssignments.sourceActivityId,
         })
         .from(audienceAssignments)

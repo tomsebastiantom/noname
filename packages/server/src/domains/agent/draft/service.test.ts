@@ -15,7 +15,7 @@ import { APPLY_CLAIM_STALE_MS, createAgentDraftService } from "./service";
 const HUMAN_AUDIT: WriteAudit = { actorType: "human", actorId: "user-1" };
 const ACTOR = {
   userId: "user-1",
-  permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE, PERMISSIONS.MACHINES_DEFINE],
+  permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE, PERMISSIONS.RUNTIME_DEFINE],
 };
 
 interface MemoryStorage extends AgentDraftStorage {
@@ -148,17 +148,20 @@ describe("proposal", () => {
   it("records the catalogue kind and the hash of the live value it was based on", async () => {
     const storage = memoryStorage();
     const base = { root: "old" };
-    const machineApplier = applier({
-      kind: "machine",
-      permission: PERMISSIONS.MACHINES_DEFINE,
+    const aggregateTypeApplier = applier({
+      kind: "aggregate_type",
+      permission: PERMISSIONS.RUNTIME_DEFINE,
       snapshot: vi.fn(async () => base),
     });
-    const service = createAgentDraftService({ storage, appliers: { machine: machineApplier } });
+    const service = createAgentDraftService({
+      storage,
+      appliers: { aggregate_type: aggregateTypeApplier },
+    });
 
     const created = await service.create(
       "org-1",
       {
-        kind: "machine",
+        kind: "aggregate_type",
         agentType: "automation",
         summary: "Define receipt-flow",
         payload: { name: "receipt-flow" },

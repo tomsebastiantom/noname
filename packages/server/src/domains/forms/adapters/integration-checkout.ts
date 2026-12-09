@@ -8,14 +8,14 @@ import type { CheckoutSession, CheckoutSessionInput, FormCheckoutPort } from "..
  * adapter calls (`domains/integrations/operations/stripe.ts`), so there is still **one** provider path and no
  * second payments integration (RFC-FORM-003 §10: "a second payments provider path" is a non-goal).
  *
- * Why not `commerce.checkout` itself: that capability takes a **cart machine instance** (`cart` state machine,
+ * Why not `commerce.checkout` itself: that capability takes a **cart aggregate instance** (`cart` aggregate runtime,
  * guest-cart ownership, `checkout_pending` reservation) and has no way to create a session for a form submission's
  * amount without one. The RFC anticipated exactly this as falsifier 2 ("if `commerce.checkout` cannot be created
  * server-side for a known amount without a cart, E2 needs a commerce change"). The operation binding has no such
  * requirement: it takes the amount, the currency, the metadata and the idempotency key, which is the whole request
  * a hosted checkout session needs.
  *
- * What this adapter deliberately does **not** own: the webhook, the refund path and the provider's state machine.
+ * What this adapter deliberately does **not** own: the webhook, the refund path and the provider's aggregate runtime.
  * Commerce keeps those, and the settlement event is the seam (see `settlement.ts`).
  */
 
@@ -66,7 +66,7 @@ export function createIntegrationFormCheckout(
         currency: input.currency,
         // `client_reference_id` in the provider's request. The submission id is the only reference a reconciliation
         // needs, and it is what the settlement event carries back.
-        machineInstanceId: input.submissionId,
+        aggregateInstanceId: input.submissionId,
         orderRef: input.submissionId,
         successUrl: input.successUrl ?? (origin ? `${origin}/f/${input.formId}/paid` : undefined),
         cancelUrl: input.cancelUrl ?? (origin ? `${origin}/f/${input.formId}` : undefined),

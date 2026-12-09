@@ -6,10 +6,10 @@ import { CHECK_REGISTRY, evaluate, evaluateChecks, manifestChecks } from "./inde
 import { assertRegistryIntegrity } from "./registry";
 import type { Check, CheckContext, EvalClient, ManifestObservation } from "./types";
 
-const machinesDir = mkdtempSync(join(tmpdir(), "eval-registry-"));
+const aggregateTypesDir = mkdtempSync(join(tmpdir(), "eval-registry-"));
 
 writeFileSync(
-  join(machinesDir, "cart.json"),
+  join(aggregateTypesDir, "cart.json"),
   JSON.stringify({
     name: "cart",
     states: {
@@ -20,7 +20,7 @@ writeFileSync(
   }),
 );
 
-afterAll(() => rmSync(machinesDir, { recursive: true, force: true }));
+afterAll(() => rmSync(aggregateTypesDir, { recursive: true, force: true }));
 
 const storedCart = {
   name: "cart",
@@ -111,7 +111,7 @@ const client: EvalClient = {
     if (path.includes("_eval_probe_")) {
       return { ok: false as const, kind: "http", status: 404, error: "HTTP 404" };
     }
-    if (path.startsWith("/api/machines/definitions/")) {
+    if (path.startsWith("/api/runtime/definitions/")) {
       return { ok: true as const, data: { data: storedCart } as T };
     }
     if (path === "/api/documents/page_tree/main") {
@@ -145,7 +145,7 @@ function context(): CheckContext {
   return {
     client,
     tenantSlug: "yogastore",
-    machinesDir,
+    aggregateTypesDir,
     maxRoutes: 20,
     canReadDefinitions: true,
   };
@@ -190,7 +190,7 @@ describe("check registry", () => {
     expect(
       result.checks.filter((c) => c.id.startsWith("B")).every((c) => c.status === "skip"),
     ).toBe(true);
-    expect(result.checks.some((c) => c.id === "M4.machines" && c.status === "pass")).toBe(true);
+    expect(result.checks.some((c) => c.id === "M4.runtime" && c.status === "pass")).toBe(true);
     expect(result.checks.some((c) => c.id === "M1.references" && c.status === "pass")).toBe(true);
     expect(result.checks.some((c) => c.id === "M3.reachability" && c.status === "pass")).toBe(true);
     expect(
@@ -227,12 +227,12 @@ describe("manifest checks are pure", () => {
     const result = await evaluateChecks(manifestChecks, {
       ...context(),
       client: explodingClient,
-      machinesDir: "Z:\\this-directory-does-not-exist",
+      aggregateTypesDir: "Z:\\this-directory-does-not-exist",
       manifest: observation,
     });
 
     expect(result.passed).toBe(true);
-    expect(result.checks.map((check) => check.id).sort()).toEqual(["M4.machines", "M5.vocabulary"]);
+    expect(result.checks.map((check) => check.id).sort()).toEqual(["M4.runtime", "M5.vocabulary"]);
   });
 
   it("fails M4 on transition drift inside the observation", async () => {
@@ -249,7 +249,7 @@ describe("manifest checks are pure", () => {
     });
 
     expect(result.passed).toBe(false);
-    expect(result.checks.find((check) => check.id === "M4.machines")?.status).toBe("fail");
+    expect(result.checks.find((check) => check.id === "M4.runtime")?.status).toBe("fail");
   });
 
   it("skips — never passes — when the caller has no credential", async () => {
@@ -259,7 +259,7 @@ describe("manifest checks are pure", () => {
       manifest: { files: [definition], stored: {}, canReadDefinitions: false },
     });
 
-    const registrations = result.checks.filter((check) => check.detail.includes("MACHINES_DEFINE"));
+    const registrations = result.checks.filter((check) => check.detail.includes("RUNTIME_DEFINE"));
     expect(registrations.length).toBeGreaterThan(0);
     expect(registrations.every((check) => check.status === "skip")).toBe(true);
     expect(result.passed).toBe(true);

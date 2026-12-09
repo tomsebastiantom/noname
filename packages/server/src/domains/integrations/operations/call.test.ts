@@ -37,7 +37,7 @@ describe("integrations.call (SRV-CM-12 §J)", () => {
       callOperation(deps(port), "org-1", "checkout.create", {
         amountMinor: 19.99,
         currency: "CAD",
-        machineInstanceId: "m1",
+        aggregateInstanceId: "m1",
         orderRef: "o1",
       }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 400 });
@@ -84,7 +84,7 @@ describe("integrations.call (SRV-CM-12 §J)", () => {
     await callOperation(deps(port), "org-1", "checkout.create", {
       amountMinor: 9999,
       currency: "cad",
-      machineInstanceId: "m1",
+      aggregateInstanceId: "m1",
       orderRef: "o1",
       idempotencyKey: "idem-1",
     });

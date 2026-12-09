@@ -9,8 +9,8 @@
     "./manifests": "./src/manifests.ts",
     "./commerce": "./src/commerce/index.ts",
     "./commerce/evidence": "./src/commerce/evidence.ts",
-    "./commerce/machines": "./src/commerce/machines/index.ts",
-    "./commerce/machine-contract": "./src/commerce/machine-contract.ts"
+    "./commerce/aggregate-types": "./src/commerce/aggregate-types/index.ts",
+    "./commerce/aggregate-contract": "./src/commerce/aggregate-contract.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

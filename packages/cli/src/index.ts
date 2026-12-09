@@ -40,7 +40,7 @@ program
  * normal network URLs. An engine is only needed to *start the local infrastructure* and to *build
  * images*, and either podman or docker is acceptable.
  *
- * The CLI previously called `docker compose` unconditionally, which fails on a podman-only machine.
+ * The CLI previously called `docker compose` unconditionally, which fails on a podman-only aggregate.
  * Now it detects what is installed: podman first (the development default), docker as the fallback.
  * Neither is required by the runtime.
  */
@@ -87,10 +87,10 @@ program
 
 program
   .command("eval")
-  .description("Verify a tenant's storefront: machine definitions and every published route")
+  .description("Verify a tenant's storefront: aggregate definitions and every published route")
   .option("--tenant <slug>", "tenant slug", process.env.DEMO_STORE_SLUG ?? "yogastore")
   .option("--api-base <url>", "API base URL", process.env.API_BASE ?? "http://localhost:3000")
-  .option("--machines-dir <dir>", "directory holding machine definition JSON files")
+  .option("--runtime-dir <dir>", "directory holding aggregate definition JSON files")
   .option("--max-routes <n>", "cap the number of routes checked", "20")
   .option("--browser-endpoint <ws>", "Playwright server endpoint for tier 2 checks")
   .option("--site <url>", "storefront origin for browser checks")
@@ -105,7 +105,7 @@ program
   .option("--platform-version <v>", "server/platform version for the cache key", "unknown")
   .option("--browser-fleet <v>", "browser fleet version for the cache key", "unknown")
   .option("--mode <mode>", "dev | gate | agent", "dev")
-  .option("--json", "machine-readable output")
+  .option("--json", "structured output")
   .action(async (flags: import("./commands/eval-options").EvalCliFlags) => {
     // Checks live in @noname/eval; this command only applies defaults and prints.
     const { evalCommand } = await import("./commands/eval");

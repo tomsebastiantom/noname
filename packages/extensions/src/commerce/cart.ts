@@ -49,7 +49,7 @@ interface ApiEnvelope<T> {
   data?: T;
 }
 
-export interface MachineInstance {
+export interface AggregateInstance {
   id: string;
   currentState: string;
   /** Optimistic-concurrency revision; a mutation states the one it was computed from (EXT-07). */
@@ -98,20 +98,20 @@ export async function getOrStartCart(): Promise<string> {
     // Prime the publishable key cache so anonymous calls carry it.
     await getPublishableKey();
   }
-  let res = await extensionFetch("/api/machines/cart/start", {
+  let res = await extensionFetch("/api/runtime/cart/start", {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify({ context: { items: [], total: 0, currency: "cad" } }),
   });
   if (guest && res.status === 401) {
     await getPublishableKey(true);
-    res = await extensionFetch("/api/machines/cart/start", {
+    res = await extensionFetch("/api/runtime/cart/start", {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({ context: { items: [], total: 0, currency: "cad" } }),
     });
   }
-  const instance = await parseJson<MachineInstance>(res);
+  const instance = await parseJson<AggregateInstance>(res);
   sessionStorage.setItem(CART_INSTANCE_KEY, instance.id);
   if (guest) sessionStorage.setItem(CART_GUEST_KEY, "1");
   return instance.id;
@@ -131,34 +131,34 @@ export async function mergeGuestCartOnLogin(): Promise<void> {
     sessionStorage.removeItem(CART_GUEST_KEY);
     return;
   }
-  const currentRes = await extensionFetch(`/api/machines/cart/${guestId}`, {
+  const currentRes = await extensionFetch(`/api/runtime/cart/${guestId}`, {
     headers: authHeaders(),
   });
-  const current = await parseJson<MachineInstance>(currentRes);
+  const current = await parseJson<AggregateInstance>(currentRes);
   if (current.currentState !== "active") {
     sessionStorage.removeItem(CART_GUEST_KEY);
     return;
   }
-  const res = await extensionFetch(`/api/machines/cart/${guestId}/claim`, {
+  const res = await extensionFetch(`/api/runtime/cart/${guestId}/claim`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify({}),
   });
-  await parseJson<MachineInstance>(res);
+  await parseJson<AggregateInstance>(res);
   sessionStorage.removeItem(CART_GUEST_KEY);
 }
 
-export async function getCart(): Promise<MachineInstance> {
+export async function getCart(): Promise<AggregateInstance> {
   const id = await getOrStartCart();
-  let res = await extensionFetch(`/api/machines/cart/${id}`, { headers: authHeaders() });
+  let res = await extensionFetch(`/api/runtime/cart/${id}`, { headers: authHeaders() });
   if (res.status === 401) {
     sessionStorage.removeItem(CART_INSTANCE_KEY);
     sessionStorage.removeItem(CART_GUEST_KEY);
     if (!sessionStorage.getItem(STORAGE_TOKEN)) await getPublishableKey(true);
     const freshId = await getOrStartCart();
-    res = await extensionFetch(`/api/machines/cart/${freshId}`, { headers: authHeaders() });
+    res = await extensionFetch(`/api/runtime/cart/${freshId}`, { headers: authHeaders() });
   }
-  return parseJson<MachineInstance>(res);
+  return parseJson<AggregateInstance>(res);
 }
 
 export async function checkout(): Promise<void> {
@@ -188,13 +188,13 @@ async function saveCartItems(
   currency: string,
   expectedRevision: number,
 ): Promise<void> {
-  const res = await extensionFetch(`/api/machines/cart/${instanceId}/addToCart`, {
+  const res = await extensionFetch(`/api/runtime/cart/${instanceId}/addToCart`, {
     method: "POST",
     headers: authHeaders(),
     // The revision is what makes this a delta rather than an overwrite: a stale one is refused, not applied.
     body: JSON.stringify({ items, currency, expectedRevision }),
   });
-  const updated = await parseJson<MachineInstance>(res);
+  const updated = await parseJson<AggregateInstance>(res);
   if (!Array.isArray(updated.context.items)) throw new Error("Cart update failed");
 }
 

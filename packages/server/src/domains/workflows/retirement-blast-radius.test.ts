@@ -5,8 +5,8 @@ import {
 } from "./definition-audit";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type {
-  MachineRetirementBlastRadius,
-  MachineRetirementBlastRadiusPort,
+  AggregateTypeRetirementBlastRadius,
+  AggregateTypeRetirementBlastRadiusPort,
   WorkflowRunnerPorts,
 } from "./ports";
 import { createWorkflowService } from "./service";
@@ -15,11 +15,11 @@ import { createWorkflowService } from "./service";
  * Round 2, **P1-3** — a retirement must answer what it strands, not only what calls it.
  *
  * Under the cutover's one-run-per-transition, archiving a version means every future transition of an instance pinned to the
- * machine version that document serves is refused — and `publishedCallersOf` counts only *workflow* callers, so before this
+ * aggregate version that document serves is refused — and `publishedCallersOf` counts only *workflow* callers, so before this
  * the operator saw nothing. The answer is:
  *
- * - `machineInstances: [...]` when the machines port is wired (counted from live instances, terminal states excluded);
- * - `machineInstances: null` when it is not — "not measured" is not "nothing affected", and an operator acts differently;
+ * - `aggregateInstances: [...]` when the runtime port is wired (counted from live instances, terminal states excluded);
+ * - `aggregateInstances: null` when it is not — "not measured" is not "nothing affected", and an operator acts differently;
  * - computed **before** the CAS, so a read failure cannot leave a retired version nobody answered for;
  * - recorded in the evidence chain (the definition audit), which is where a blast radius is read.
  */
@@ -45,8 +45,8 @@ function ports(): WorkflowRunnerPorts {
 }
 
 function blastRadius(
-  entries: MachineRetirementBlastRadius[],
-): MachineRetirementBlastRadiusPort & { calls: Array<[string, string, number]> } {
+  entries: AggregateTypeRetirementBlastRadius[],
+): AggregateTypeRetirementBlastRadiusPort & { calls: Array<[string, string, number]> } {
   const calls: Array<[string, string, number]> = [];
   return {
     calls,
@@ -65,13 +65,13 @@ async function published(service: ReturnType<typeof createWorkflowService>) {
   return publish.value;
 }
 
-describe("a retirement answers its machine-instance blast radius (P1-3)", () => {
-  it("carries the machine versions the document serves and their live instance counts", async () => {
+describe("a retirement answers its aggregate-instance blast radius (P1-3)", () => {
+  it("carries the aggregate versions the document serves and their live instance counts", async () => {
     const store = createMemoryWorkflowStore();
     const port = blastRadius([
       {
-        machine: "cart",
-        machineVersion: 1,
+        aggregate: "cart",
+        typeVersion: 1,
         documentName: "cart-paid",
         workflowVersion: 1,
         instances: 42,
@@ -81,7 +81,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
       store,
       ports: ports(),
       now: () => T0,
-      machineInstances: port,
+      aggregateInstances: port,
     });
     const version = await published(service);
 
@@ -91,10 +91,10 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     if (!result.ok) return;
     // The count is asked for the *published* version's document, so the mapping is the one that will actually run.
     expect(port.calls).toEqual([[ORG, "cart-paid", version.version]]);
-    expect(result.value.machineInstances).toEqual([
+    expect(result.value.aggregateInstances).toEqual([
       {
-        machine: "cart",
-        machineVersion: 1,
+        aggregate: "cart",
+        typeVersion: 1,
         documentName: "cart-paid",
         workflowVersion: version.version,
         instances: 42,
@@ -102,7 +102,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     ]);
   });
 
-  it("says `null` — not `[]` — when composition did not wire the machines port", async () => {
+  it("says `null` — not `[]` — when composition did not wire the runtime port", async () => {
     const store = createMemoryWorkflowStore();
     const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
     const version = await published(service);
@@ -112,7 +112,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // "Not measured" and "nothing affected" are different answers; collapsing them is how a blast radius becomes a lie.
-    expect(result.value.machineInstances).toBeNull();
+    expect(result.value.aggregateInstances).toBeNull();
   });
 
   it("still retires when the blast-radius read fails — another domain's read has no veto (round 3, P1-1)", async () => {
@@ -121,9 +121,9 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
       store,
       ports: ports(),
       now: () => T0,
-      machineInstances: {
+      aggregateInstances: {
         async forWorkflowVersion() {
-          throw new Error("machines tables unreachable");
+          throw new Error("runtime tables unreachable");
         },
       },
     });
@@ -132,10 +132,10 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     const result = await service.retire(ORG, ACTOR, version.id);
 
     // RFC-005 §D3b chose "retire anyway, answer the blast radius": an emergency retire must not be vetoed by a read of the
-    // machines tables. The answer says `null` — not measured — and the retirement happened.
+    // runtime tables. The answer says `null` — not measured — and the retirement happened.
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.machineInstances).toBeNull();
+    expect(result.value.aggregateInstances).toBeNull();
     expect((await service.getDefinition(ORG, version.id))?.status).toBe("archived");
   });
 
@@ -147,7 +147,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
       now: () => T0,
       // A truncated version read or a refused definition makes the port answer `null`; the service must pass that through
       // rather than turn it into "nothing affected".
-      machineInstances: {
+      aggregateInstances: {
         async forWorkflowVersion() {
           return null;
         },
@@ -159,7 +159,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.machineInstances).toBeNull();
+    expect(result.value.aggregateInstances).toBeNull();
   });
 
   it("keeps the veto where it belongs: the workflow store's own reads still refuse before the CAS", async () => {
@@ -167,7 +167,7 @@ describe("a retirement answers its machine-instance blast radius (P1-3)", () => 
     const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
     const version = await published(service);
     // The retirement's *subject* is this domain's data; a failed read there means no unanswered retirement (the round-1
-    // comment on `callers`), so it keeps the veto the machines read lost.
+    // comment on `callers`), so it keeps the veto the runtime read lost.
     const failing = createWorkflowService({
       store: {
         ...store,
@@ -202,16 +202,16 @@ describe("the blast radius reaches the evidence chain (P1-3)", () => {
     };
   }
 
-  it("records the machine versions and counts in the audit metadata", async () => {
+  it("records the aggregate versions and counts in the audit metadata", async () => {
     const write = vi.fn(async () => undefined);
     const audit = createEvidenceWorkflowDefinitionAudit(write);
 
     await audit(
       auditEvent({
-        machineInstances: [
+        aggregateInstances: [
           {
-            machine: "cart",
-            machineVersion: 1,
+            aggregate: "cart",
+            typeVersion: 1,
             documentName: "cart-paid",
             workflowVersion: 1,
             instances: 7,
@@ -225,8 +225,8 @@ describe("the blast radius reaches the evidence chain (P1-3)", () => {
         action: "workflow.definition.retired",
         subjectType: "workflow_definition",
         metadata: expect.objectContaining({
-          machineInstances: [
-            expect.objectContaining({ machine: "cart", machineVersion: 1, instances: 7 }),
+          aggregateInstances: [
+            expect.objectContaining({ aggregate: "cart", typeVersion: 1, instances: 7 }),
           ],
         }),
       }),
@@ -239,10 +239,10 @@ describe("the blast radius reaches the evidence chain (P1-3)", () => {
       written.push((input.metadata ?? {}) as Record<string, unknown>);
     });
 
-    await audit(auditEvent({ machineInstances: null }));
+    await audit(auditEvent({ aggregateInstances: null }));
     await audit(auditEvent());
 
-    expect(written[0]).toHaveProperty("machineInstances", "not-measured");
-    expect(written[1]).not.toHaveProperty("machineInstances");
+    expect(written[0]).toHaveProperty("aggregateInstances", "not-measured");
+    expect(written[1]).not.toHaveProperty("aggregateInstances");
   });
 });

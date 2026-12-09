@@ -3,9 +3,9 @@ import {
   createCommerceProviderEventMappings,
   createCommerceStaticContribution,
 } from "@noname/verticals/commerce";
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createCutoverTestStack } from "../machines/cutover-test-stack";
+import { createCutoverTestStack } from "../runtime/cutover-test-stack";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import { processProviderEventJob } from "./provider-event-worker";
 import type { ProviderEventMapping, ProviderForwardedEvent } from "./provider-events";
@@ -14,8 +14,8 @@ const { publish } = vi.hoisted(() => ({ publish: vi.fn(async () => undefined) })
 vi.mock("../../kernel/runtime/event-bus", () => ({ eventBus: { publish } }));
 
 /**
- * The provider event worker, against the **production machine path**: the three engine-driven cases below used to build the
- * machine engine over the XState computer and register the commerce guard by hand; since the cutover (L31) the same cart
+ * The provider event worker, against the **production aggregate path**: the three engine-driven cases below used to build the
+ * aggregate engine over the XState computer and register the commerce guard by hand; since the cutover (L31) the same cart
  * transition is computed by the instance's published workflow document, and the guard is the condition inside it. The
  * worker itself is unchanged — this file is its gate, not the computer's (`cutover-money-path.test.ts` owns the cutover's).
  */
@@ -37,7 +37,7 @@ const mapping: ProviderEventMapping = {
   eventType: "checkout.session.completed",
   normalize: () => ({
     event: "PAYMENT_SUCCEEDED",
-    machineInstanceId: "cart-1",
+    aggregateInstanceId: "cart-1",
     params: { paymentRef: "pi-1" },
   }),
 };
@@ -55,7 +55,7 @@ function paidCart(overrides: Record<string, unknown> = {}) {
   return {
     id: "cart-1",
     orgId: "tenant-a",
-    machineName: "cart",
+    aggregateType: "cart",
     currentState: "paid",
     context: { paymentRef: "pi-1" },
     createdAt: new Date(0),
@@ -86,7 +86,7 @@ async function awaitingPaymentCart(
 }
 
 function stripeCheckoutEvent(
-  machineInstanceId: string,
+  aggregateInstanceId: string,
   eventType: string,
   payload: Record<string, unknown>,
 ): ProviderForwardedEvent {
@@ -99,7 +99,7 @@ function stripeCheckoutEvent(
     // Ingress stamps the provider's own time on the event (VER-08); the payload keeps its data object.
     occurredAt: new Date(1_786_000_000 * 1000).toISOString(),
     payload: {
-      client_reference_id: machineInstanceId,
+      client_reference_id: aggregateInstanceId,
       payment_intent: "pi-commerce-integration",
       payment_status: "paid",
       amount_total: 2500,
@@ -111,7 +111,7 @@ function stripeCheckoutEvent(
 }
 
 describe("Commerce payment provider integration", () => {
-  it("maps delayed Stripe settlement through the worker, guarded machine, and order projection", async () => {
+  it("maps delayed Stripe settlement through the worker, guarded aggregate, and order projection", async () => {
     let recordNumber = 0;
     const evidence = {
       appendRecord: vi.fn(async (input: { type: string }) => ({
@@ -126,7 +126,7 @@ describe("Commerce payment provider integration", () => {
     };
     const stack = await createCutoverTestStack({
       orgId: "tenant-a",
-      definitions: [cartMachineDefinition],
+      definitions: [cartAggregateType],
       hooks: { onTransitionComplete: createCommerceOrderProjector(evidence) },
     });
     const cart = await awaitingPaymentCart(stack, {
@@ -140,7 +140,7 @@ describe("Commerce payment provider integration", () => {
     const event = stripeCheckoutEvent(cart.id, "checkout.session.async_payment_succeeded", {});
 
     await processProviderEventJob(event, {
-      machines: stack.engine,
+      runtime: stack.engine,
       mappings: createCommerceProviderEventMappings(),
       receipts,
       cart: CART,
@@ -180,10 +180,10 @@ describe("Commerce payment provider integration", () => {
     expect(receipts.fail).not.toHaveBeenCalled();
   });
 
-  it("leaves unpaid completed sessions out of the paid machine state", async () => {
+  it("leaves unpaid completed sessions out of the paid aggregate state", async () => {
     const stack = await createCutoverTestStack({
       orgId: "tenant-a",
-      definitions: [cartMachineDefinition],
+      definitions: [cartAggregateType],
     });
     const cart = await awaitingPaymentCart(stack, {
       checkoutAmount: 2500,
@@ -196,7 +196,7 @@ describe("Commerce payment provider integration", () => {
     });
 
     await processProviderEventJob(event, {
-      machines: stack.engine,
+      runtime: stack.engine,
       mappings: createCommerceProviderEventMappings(),
       receipts,
       cart: CART,
@@ -212,7 +212,7 @@ describe("Commerce payment provider integration", () => {
   it("keeps mismatched settled callbacks retryable without paying the order", async () => {
     const stack = await createCutoverTestStack({
       orgId: "tenant-a",
-      definitions: [cartMachineDefinition],
+      definitions: [cartAggregateType],
     });
     const cart = await awaitingPaymentCart(stack, {
       checkoutAmount: 2500,
@@ -226,7 +226,7 @@ describe("Commerce payment provider integration", () => {
 
     await expect(
       processProviderEventJob(event, {
-        machines: stack.engine,
+        runtime: stack.engine,
         mappings: createCommerceProviderEventMappings(),
         receipts,
         cart: CART,
@@ -248,7 +248,7 @@ describe("provider event worker post-persistence recovery", () => {
 
   it("replays a correlated paid-cart hook and completes the provider receipt", async () => {
     const receipts = receiptStore();
-    const machines = {
+    const runtime = {
       transition: vi.fn(async () => {
         throw new Error("PAYMENT_SUCCEEDED rejected in paid state");
       }),
@@ -257,16 +257,16 @@ describe("provider event worker post-persistence recovery", () => {
     };
 
     await processProviderEventJob(providerEvent, {
-      machines,
+      runtime,
       mappings: [mapping],
       receipts,
       cart: CART,
     });
 
-    expect(machines.transition).toHaveBeenCalledWith("tenant-a", "cart-1", "PAYMENT_SUCCEEDED", {
+    expect(runtime.transition).toHaveBeenCalledWith("tenant-a", "cart-1", "PAYMENT_SUCCEEDED", {
       paymentRef: "pi-1",
     });
-    expect(machines.replayPersistedTransition).toHaveBeenCalledWith(
+    expect(runtime.replayPersistedTransition).toHaveBeenCalledWith(
       "tenant-a",
       "cart-1",
       "PAYMENT_SUCCEEDED",
@@ -280,7 +280,7 @@ describe("provider event worker post-persistence recovery", () => {
 
   it("does not replay an unrelated paid cart and leaves the receipt retryable", async () => {
     const receipts = receiptStore();
-    const machines = {
+    const runtime = {
       transition: vi.fn(async () => {
         throw new Error("payment transition rejected");
       }),
@@ -290,21 +290,21 @@ describe("provider event worker post-persistence recovery", () => {
 
     await expect(
       processProviderEventJob(providerEvent, {
-        machines,
+        runtime,
         mappings: [mapping],
         receipts,
         cart: CART,
       }),
     ).rejects.toThrow("payment transition rejected");
 
-    expect(machines.replayPersistedTransition).not.toHaveBeenCalled();
+    expect(runtime.replayPersistedTransition).not.toHaveBeenCalled();
     expect(receipts.complete).not.toHaveBeenCalled();
     expect(receipts.fail).toHaveBeenCalledWith(providerEvent, "payment transition rejected");
   });
 
   it("never replays non-cart or non-paid states", async () => {
     const receipts = receiptStore();
-    const machines = {
+    const runtime = {
       transition: vi.fn(async () => {
         throw new Error("rejected");
       }),
@@ -314,12 +314,12 @@ describe("provider event worker post-persistence recovery", () => {
 
     await expect(
       processProviderEventJob(providerEvent, {
-        machines,
+        runtime,
         mappings: [mapping],
         receipts,
         cart: CART,
       }),
     ).rejects.toThrow("rejected");
-    expect(machines.replayPersistedTransition).not.toHaveBeenCalled();
+    expect(runtime.replayPersistedTransition).not.toHaveBeenCalled();
   });
 });

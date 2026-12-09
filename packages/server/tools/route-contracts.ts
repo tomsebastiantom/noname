@@ -197,7 +197,7 @@ export const CONTRACTED_DOMAINS = [
   "packages/server/src/domains/analytics/http",
   "packages/server/src/domains/schedules/http",
   "packages/server/src/domains/release/http",
-  "packages/server/src/domains/machines/http",
+  "packages/server/src/domains/runtime/http",
   "packages/server/src/domains/agent/http",
   "packages/server/src/domains/documents/http",
   "packages/server/src/domains/notifications/http",

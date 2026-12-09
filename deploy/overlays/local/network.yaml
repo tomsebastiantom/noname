@@ -13,7 +13,7 @@
 #
 # ⚠ If you do enable an enforcing CNI locally, two more things break and neither is modelled here on purpose:
 #   1. host → NodePort traffic (`pnpm dev` against postgres:30432 etc.) arrives from the node, not a pod, so it needs
-#      an `ipBlock` for that machine's address — an environment value, not a platform one;
+#      an `ipBlock` for that aggregate's address — an environment value, not a platform one;
 #   2. `kubectl port-forward` and `kubectl exec` still work (they go through the API server / kubelet).
 # Add (1) in your own overlay if you enable enforcement; do not add it here, or the repo would carry one
 # developer's IP.

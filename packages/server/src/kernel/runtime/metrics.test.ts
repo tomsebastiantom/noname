@@ -83,20 +83,20 @@ describe("http metrics", () => {
     // even when two different concrete paths are observed.
     observeHttpRequest({
       method: "GET",
-      route: "/api/machines/cart/:id",
+      route: "/api/runtime/cart/:id",
       status: 200,
       durationSeconds: 0.01,
     });
     observeHttpRequest({
       method: "GET",
-      route: "/api/machines/cart/:id",
+      route: "/api/runtime/cart/:id",
       status: 200,
       durationSeconds: 0.02,
     });
 
     const body = await scrape();
     const series =
-      body.match(/noname_http_requests_total\{[^}]*route="\/api\/machines\/cart\/:id"[^}]*\}/g) ??
+      body.match(/noname_http_requests_total\{[^}]*route="\/api\/runtime\/cart\/:id"[^}]*\}/g) ??
       [];
     expect(new Set(series).size).toBe(1);
   });
@@ -120,13 +120,13 @@ describe("failure counters", () => {
   });
 
   it("counts subscriber failures per event", async () => {
-    eventBusSubscriberFailures.inc({ event: "machine.transition" });
-    eventBusSubscriberFailures.inc({ event: "machine.transition" });
+    eventBusSubscriberFailures.inc({ event: "runtime.transition" });
+    eventBusSubscriberFailures.inc({ event: "runtime.transition" });
     eventBusSubscriberFailures.inc({ event: "flag.evaluated" });
 
     const body = await scrape();
     expect(
-      counterValue(body, 'noname_event_bus_subscriber_failures_total{event="machine.transition"}'),
+      counterValue(body, 'noname_event_bus_subscriber_failures_total{event="runtime.transition"}'),
     ).toBe(2);
     expect(
       counterValue(body, 'noname_event_bus_subscriber_failures_total{event="flag.evaluated"}'),
@@ -138,32 +138,32 @@ describe("failure counters", () => {
 
     const body = await scrape();
     expect(
-      counterValue(body, 'noname_machine_post_commit_hook_failures_total{event="CANCEL_ORDER"}'),
+      counterValue(body, 'noname_runtime_post_commit_hook_failures_total{event="CANCEL_ORDER"}'),
     ).toBe(1);
   });
 
   it("separates webhook outcomes, so a retry is not counted as a failure", async () => {
-    webhookDeliveryOutcomes.inc({ event_type: "machine.transition", outcome: "delivered" });
-    webhookDeliveryOutcomes.inc({ event_type: "machine.transition", outcome: "retrying" });
-    webhookDeliveryOutcomes.inc({ event_type: "machine.transition", outcome: "failed" });
+    webhookDeliveryOutcomes.inc({ event_type: "runtime.transition", outcome: "delivered" });
+    webhookDeliveryOutcomes.inc({ event_type: "runtime.transition", outcome: "retrying" });
+    webhookDeliveryOutcomes.inc({ event_type: "runtime.transition", outcome: "failed" });
 
     const body = await scrape();
     expect(
       counterValue(
         body,
-        'noname_webhook_delivery_outcomes_total{event_type="machine.transition",outcome="delivered"}',
+        'noname_webhook_delivery_outcomes_total{event_type="runtime.transition",outcome="delivered"}',
       ),
     ).toBe(1);
     expect(
       counterValue(
         body,
-        'noname_webhook_delivery_outcomes_total{event_type="machine.transition",outcome="retrying"}',
+        'noname_webhook_delivery_outcomes_total{event_type="runtime.transition",outcome="retrying"}',
       ),
     ).toBe(1);
     expect(
       counterValue(
         body,
-        'noname_webhook_delivery_outcomes_total{event_type="machine.transition",outcome="failed"}',
+        'noname_webhook_delivery_outcomes_total{event_type="runtime.transition",outcome="failed"}',
       ),
     ).toBe(1);
   });

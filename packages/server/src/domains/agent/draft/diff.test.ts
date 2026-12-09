@@ -93,7 +93,7 @@ describe("buildAgentDraftDiff", () => {
   });
 
   it("treats a create whose target now exists as drift, and a missing target as drift", () => {
-    // A machine draft had no base; someone defined it in the meantime.
+    // An aggregate draft had no base; someone defined it in the meantime.
     expect(
       buildAgentDraftDiff({
         base: { name: "flow" },

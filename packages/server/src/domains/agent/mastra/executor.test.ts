@@ -42,7 +42,7 @@ function baseExecutorDeps(layoutCreate: ReturnType<typeof vi.fn>) {
         createdAt: new Date(),
       })),
       generateContent: vi.fn(),
-      generateMachine: vi.fn(),
+      generateAggregateType: vi.fn(),
     },
     layout: {
       create: layoutCreate,
@@ -50,7 +50,7 @@ function baseExecutorDeps(layoutCreate: ReturnType<typeof vi.fn>) {
       get: vi.fn(async () => null),
     },
     content: { create: vi.fn(), updateById: vi.fn() },
-    machines: { define: vi.fn() },
+    runtime: { define: vi.fn() },
     layoutCollabRooms: {
       getSpec: vi.fn(async () => ({ root: "", elements: {} })),
       applySpec: vi.fn(async (_orgId, _id, spec) => spec),
@@ -176,11 +176,11 @@ describe("createMastraExecutor", () => {
       aiPipeline: {
         generateLayout: vi.fn(),
         generateContent: vi.fn(),
-        generateMachine: vi.fn(),
+        generateAggregateType: vi.fn(),
       },
       layout: { create: vi.fn(), update: vi.fn(), get: vi.fn(async () => null) },
       content: { create: vi.fn(), updateById: vi.fn() },
-      machines: { define: vi.fn() },
+      runtime: { define: vi.fn() },
       layoutCollabRooms: {
         getSpec: vi.fn(async () => ({ root: "", elements: {} })),
         applySpec: vi.fn(async (_orgId, _id, spec) => spec),

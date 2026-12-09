@@ -13,7 +13,7 @@ import { index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-o
  * be enough to verify somebody else's address. Same reason for `status_token_hash`: it is a bearer credential
  * for the anonymous status endpoint.
  *
- * `last_error` is diagnosis for operators and is never served: the anonymous status endpoint answers a machine
+ * `last_error` is diagnosis for operators and is never served: the anonymous status endpoint answers an aggregate
  * code (`provisioning_failed`), because provider text can name keys, endpoints or another tenant.
  */
 export const tenantSignups = pgTable(
@@ -41,7 +41,7 @@ export const tenantSignups = pgTable(
     statusTokenHash: text("status_token_hash"),
     /** The tenant this signup became; null until the org exists. */
     orgId: text("org_id"),
-    /** Machine code for a failed setup, safe to serve. Null unless `status = failed`. */
+    /** Aggregate code for a failed setup, safe to serve. Null unless `status = failed`. */
     failureCode: text("failure_code"),
     /** Operator diagnosis only — never returned by an endpoint. */
     lastError: text("last_error"),

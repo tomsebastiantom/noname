@@ -32,7 +32,7 @@ export interface NormalizedProviderEvent {
   sourceEventType: string;
   event: string;
   params: Record<string, unknown>;
-  machineInstanceId?: string;
+  aggregateInstanceId?: string;
   /** Carried through from the forwarded event: the provider's own time, never a clock read (VER-08). */
   occurredAt?: string;
 }
@@ -59,34 +59,34 @@ export interface ProviderEventMapping {
 /** A guard is a named predicate over a forwarded event; the registry refuses two implementations claiming one name (VER-05). */
 export type ProviderEventGuard = (event: ProviderForwardedEvent) => boolean | Promise<boolean>;
 
-/** A guard reference inside a machine definition: which registered guard, with what parameters. */
+/** A guard reference inside an aggregate definition: which registered guard, with what parameters. */
 export interface GuardDefinition {
   type: string;
   params?: Record<string, unknown>;
 }
 
-export interface MachineTransition {
+export interface AggregateTransitionDefinition {
   target: string;
   guard?: GuardDefinition;
   actions?: string[];
 }
 
-export interface MachineState {
-  on?: Record<string, MachineTransition>;
+export interface AggregateStateDefinition {
+  on?: Record<string, AggregateTransitionDefinition>;
   entry?: string[];
   exit?: string[];
   final?: boolean;
 }
 
 /**
- * A state machine's definition — the JSON the verticals own and the engine loads (SRV-EX-01's mirror).
+ * An aggregate runtime's definition — the JSON the verticals own and the engine loads (SRV-EX-01's mirror).
  *
  * Sharing the type is what removes the mirror: the vertical hands this object to the engine, and one declaration means a field added on either side is a compile error on the other.
  */
-export interface MachineDefinition {
+export interface AggregateTypeDefinition {
   name: string;
   initial: string;
-  states: Record<string, MachineState>;
+  states: Record<string, AggregateStateDefinition>;
   /** Current or pinned version; metadata, not part of the stored JSON. */
   version?: number;
 }

@@ -9,10 +9,10 @@ import { createProviderEventRegistry } from "./provider-events";
  * implementation claiming the same name is the collision, and it is typed (`ConflictError`) so the taxonomy ratchet sees a
  * domain error rather than a raw `Error`.
  *
- * The machine-guard half of this file is **gone with the guard registry** (L31, RFC-WORKFLOW-006 §7 step 6.1): the guard a
- * machine transition evaluates is a condition inside the instance's published workflow document, so there is no
+ * The aggregate-guard half of this file is **gone with the guard registry** (L31, RFC-WORKFLOW-006 §7 step 6.1): the guard a
+ * aggregate transition evaluates is a condition inside the instance's published workflow document, so there is no
  * process-global guard map left to collide on. The predicate itself survives as the equivalence oracle in
- * `verticals/commerce/machines/guard-equivalence.test.ts`.
+ * `verticals/commerce/aggregate-types/guard-equivalence.test.ts`.
  */
 function mapping(eventType: string, normalize: () => null = () => null) {
   return { integrationId: "commerce", eventType, normalize } as never;

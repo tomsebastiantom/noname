@@ -44,7 +44,7 @@ function mockDeps(): MastraExecutorDeps {
         tokens: 2,
         createdAt: new Date(),
       })),
-      generateMachine: vi.fn(async () => ({
+      generateAggregateType: vi.fn(async () => ({
         id: "g3",
         orgId: "org-1",
         prompt: "p",
@@ -72,7 +72,7 @@ function mockDeps(): MastraExecutorDeps {
         status: "draft",
       })),
     },
-    machines: {
+    runtime: {
       define: vi.fn(async (_orgId, def) => def),
     },
   } as unknown as MastraExecutorDeps;
@@ -97,7 +97,7 @@ describe("runMockOrchestrate", () => {
         registeredAgentId: "agent-1",
         onBehalfOf: "user-1",
       },
-      ["readAnalytics", "generateLayoutDraft", "generateMachineDraft"],
+      ["readAnalytics", "generateLayoutDraft", "generateAggregateTypeDraft"],
       undefined,
       onDraft,
     );
@@ -107,9 +107,9 @@ describe("runMockOrchestrate", () => {
     expect(output!.steps.length).toBeGreaterThanOrEqual(3);
     expect(output!.artifacts.length).toBeGreaterThanOrEqual(2);
     expect(result.model).toBe("mock-orchestrate");
-    // The proposal is the product of the run: a layout and a machine, both as drafts.
+    // The proposal is the product of the run: a layout and an aggregate, both as drafts.
     expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "layout" }));
-    expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "machine" }));
+    expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "aggregate_type" }));
     // Round-2 review: an artifact carries `draftId` and no `documentId` until apply produces one.
     for (const artifact of output!.artifacts) {
       expect(artifact.draftId).toMatch(/^draft-/);
@@ -117,7 +117,7 @@ describe("runMockOrchestrate", () => {
     }
     // On the parent this mock called layout.create directly; that is the live write F1 removes.
     expect(deps.layout.create).not.toHaveBeenCalled();
-    expect(deps.machines.define).not.toHaveBeenCalled();
+    expect(deps.runtime.define).not.toHaveBeenCalled();
   });
 
   it("reports a missing draft sink instead of falling back to a live write", async () => {

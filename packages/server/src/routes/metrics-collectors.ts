@@ -8,7 +8,7 @@ import { workersEnabled } from "../platform/worker-runtime";
  * Starts the background pieces that feed metrics and the transition relay. Extracted from `bootstrap.ts` (SRV-C-01): both blocks are parameter-only, and neither
  * has anything to do with composing domains.
  */
-export function startMachineTransitionRelay(options: {
+export function startAggregateTransitionDefinitionRelay(options: {
   relay: { start(): void; stop(): Promise<void> };
   registerShutdownTask: (name: string, task: () => Promise<void>) => void;
 }): void {
@@ -16,7 +16,7 @@ export function startMachineTransitionRelay(options: {
   // runs, and stopped on shutdown so a half-marked batch is not abandoned mid-flight.
   if (!workersEnabled()) return;
   options.relay.start();
-  options.registerShutdownTask("machine-transition-relay", () => options.relay.stop());
+  options.registerShutdownTask("aggregate-transition-relay", () => options.relay.stop());
 }
 
 export function registerQueueDepthCollector(): void {

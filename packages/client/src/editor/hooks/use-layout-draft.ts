@@ -16,7 +16,7 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
   const [draft, setDraft] = useState<LayoutDraft | null>(null);
   const [storedSpec, setStoredSpec] = useState<Spec | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  /** The failure's machine-readable code, when the server classified it. */
+  /** The failure's structured code, when the server classified it. */
   const [loadErrorCode, setLoadErrorCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [dirty, setDirty] = useState(false);

@@ -1,4 +1,4 @@
-import type { MachineDefinition, MachineState } from "../../machines/ports";
+import type { AggregateStateDefinition, AggregateTypeDefinition } from "../../runtime/ports";
 import type { AgentArtifact } from "./types";
 
 export interface ArtifactCollector {
@@ -36,10 +36,10 @@ export function extractContentData(response: unknown): Record<string, unknown> {
   return { title: "Generated content", body: String(response ?? "") };
 }
 
-function normalizeMachineState(raw: unknown): MachineState {
+function normalizeAggregateState(raw: unknown): AggregateStateDefinition {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const row = raw as Record<string, unknown>;
-  const state: MachineState = {};
+  const state: AggregateStateDefinition = {};
 
   if (row.on && typeof row.on === "object" && !Array.isArray(row.on)) {
     const on: Record<string, { target: string }> = {};
@@ -61,20 +61,20 @@ function normalizeMachineState(raw: unknown): MachineState {
   return state;
 }
 
-export function extractMachineDefinition(
+export function extractAggregateTypeDefinition(
   response: unknown,
-  machineName: string,
-): MachineDefinition {
+  aggregateType: string,
+): AggregateTypeDefinition {
   if (response && typeof response === "object" && !Array.isArray(response)) {
     const row = response as Record<string, unknown>;
     const name =
-      typeof row.name === "string" && row.name.trim().length > 0 ? row.name.trim() : machineName;
+      typeof row.name === "string" && row.name.trim().length > 0 ? row.name.trim() : aggregateType;
     const initial = typeof row.initial === "string" ? row.initial : "idle";
     const rawStates = row.states;
     if (rawStates && typeof rawStates === "object" && !Array.isArray(rawStates)) {
-      const states: Record<string, MachineState> = {};
+      const states: Record<string, AggregateStateDefinition> = {};
       for (const [stateName, stateRaw] of Object.entries(rawStates as Record<string, unknown>)) {
-        states[stateName] = normalizeMachineState(stateRaw);
+        states[stateName] = normalizeAggregateState(stateRaw);
       }
       if (Object.keys(states).length > 0) {
         return { name, initial, states };
@@ -83,7 +83,7 @@ export function extractMachineDefinition(
   }
 
   return {
-    name: machineName,
+    name: aggregateType,
     initial: "idle",
     states: {
       idle: { on: { start: { target: "active" } } },

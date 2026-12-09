@@ -63,7 +63,7 @@ user action
   → client action or generic capability route
   → server authentication and tenant boundary
   → trusted validation/pricing
-  → machine transition or provider effect
+  → aggregate transition or provider effect
   → persistence/receipt/idempotency
   → worker event processing when asynchronous
   → normalized result
@@ -84,7 +84,7 @@ When debugging a feature, follow:
 2. Network route and request shape.
 3. Edge public-route and proxy behavior.
 4. Origin route and middleware.
-5. Domain service or machine.
+5. Domain service or aggregate.
 6. Persistence/event/worker path.
 7. Response and client refresh.
 8. Evidence or analytics output if applicable.

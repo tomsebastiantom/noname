@@ -328,8 +328,8 @@ export function createAIPipeline(
       return (await callLLM(orgId, prompt, "content", {})).spec;
     },
 
-    async generateMachine(orgId, _machineName, description) {
-      return (await callLLM(orgId, description, "machine", {})).spec;
+    async generateAggregateType(orgId, _aggregateType, description) {
+      return (await callLLM(orgId, description, "aggregate_type", {})).spec;
     },
 
     generateForm,

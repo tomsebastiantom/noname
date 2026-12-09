@@ -16,7 +16,7 @@ Capabilities are generic server execution boundaries. Commerce checkout is a ver
 
 - Pricing is derived and trusted on the server.
 - Capability requests support durable idempotency.
-- Provider effects are separated from machine transitions.
+- Provider effects are separated from aggregate transitions.
 - Results and conflicts are persisted according to the capability contract.
 
 ## Related

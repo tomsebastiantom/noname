@@ -35,16 +35,16 @@ export type WorkflowDefinitionAuditEvent = {
   /** The request, so the audit row joins the trace that made it. */
   requestId?: string;
   /**
-   * A retirement's machine-instance blast radius (RFC-005 §D3b amendment, round 2 P1-3): the machine versions this document
+   * A retirement's aggregate-instance blast radius (RFC-005 §D3b amendment, round 2 P1-3): the aggregate versions this document
    * serves and how many live instances are pinned to each. Recorded here because the evidence chain is where the operator
    * reads a blast radius, and because the HTTP retire projection is a wire contract this lane does not change.
    *
-   * `null` = not measured (the machines port is not wired); absent = not a retirement / nothing to report.
+   * `null` = not measured (the runtime port is not wired); absent = not a retirement / nothing to report.
    */
-  machineInstances?:
+  aggregateInstances?:
     | readonly {
-        machine: string;
-        machineVersion: number;
+        aggregate: string;
+        typeVersion: number;
         documentName: string;
         workflowVersion: number;
         instances: number;
@@ -115,8 +115,8 @@ export function createEvidenceWorkflowDefinitionAudit(
         actorKind: event.actorKind,
         // `null` and absent mean different things (not measured vs not applicable), so the key is written whenever the
         // service answered the question at all.
-        ...(event.machineInstances !== undefined
-          ? { machineInstances: event.machineInstances ?? "not-measured" }
+        ...(event.aggregateInstances !== undefined
+          ? { aggregateInstances: event.aggregateInstances ?? "not-measured" }
           : {}),
       },
       ...(event.requestId ? { correlationId: event.requestId } : {}),

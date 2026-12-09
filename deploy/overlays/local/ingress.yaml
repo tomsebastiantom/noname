@@ -1,6 +1,6 @@
 # Local ingress — HTTP services on Rancher Desktop's Traefik (host ports 80/443).
 #
-# Why: on this machine the host cannot reach Kubernetes NodePorts (Rancher Desktop's WSL backend does not
+# Why: on this aggregate the host cannot reach Kubernetes NodePorts (Rancher Desktop's WSL backend does not
 # publish them; only 80/443 are forwarded by Rancher's host-switch). Traefik *is* reachable on
 # http://localhost/, so HTTP services can share that one port instead of each owning a `kubectl
 # port-forward` process.

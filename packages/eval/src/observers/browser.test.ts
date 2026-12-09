@@ -70,7 +70,7 @@ async function render(visit: PageVisit) {
   return evaluateChecks(renderCheck, {
     client: unusedClient,
     tenantSlug: "yogastore",
-    machinesDir: "",
+    aggregateTypesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
     browser: replay,

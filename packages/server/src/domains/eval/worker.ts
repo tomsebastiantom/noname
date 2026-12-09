@@ -12,8 +12,8 @@ import type { EvalResultStore } from "./ports";
 export type EvalWorkerDeps = {
   evidence: EvidenceService;
   results: EvalResultStore;
-  /** The vertical's machine definitions, from the composition root's manifest (VER-04). Required so a missing wiring fails to compile. */
-  machineDefinitions: NonNullable<EvalJobDeps["machineDefinitions"]>;
+  /** The vertical's aggregate definitions, from the composition root's manifest (VER-04). Required so a missing wiring fails to compile. */
+  aggregateTypes: NonNullable<EvalJobDeps["aggregateTypes"]>;
 };
 
 /**
@@ -31,7 +31,7 @@ export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | nul
       executeEvalJob(job.data, {
         evidence: deps.evidence,
         results: deps.results,
-        machineDefinitions: deps.machineDefinitions,
+        aggregateTypes: deps.aggregateTypes,
       }),
     {
       connection: getRedisConnection(),

@@ -73,22 +73,22 @@ export function defineTools(getExecutor: () => AgentExecutor): Record<string, Ag
         return exec().execute("", "generate_content", params.prompt as string, params);
       },
     },
-    generateMachine: {
-      name: "generateMachine",
+    generateAggregateType: {
+      name: "generateAggregateType",
       description:
-        "Generate a machine definition draft from a description (translated to a workflow document before it can run)",
+        "Generate an aggregate definition draft from a description (translated to a workflow document before it can run)",
       schema: {
         type: "object",
         properties: {
           prompt: {
             type: "string",
-            description: "Description of the machine workflow to generate",
+            description: "Description of the aggregate workflow to generate",
           },
         },
         required: ["prompt"],
       },
       async execute(params) {
-        return exec().execute("", "generate_machine", params.prompt as string, params);
+        return exec().execute("", "generate_aggregate_type", params.prompt as string, params);
       },
     },
     analyzeAnalytics: {
