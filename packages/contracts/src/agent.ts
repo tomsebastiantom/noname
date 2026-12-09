@@ -168,7 +168,7 @@ export type LiveWriteTool = (typeof LIVE_WRITE_TOOLS)[number];
  * `catalogue-live-write-tools` (green from L36) and `catalogue-tools-registered` (green once every named tool exists).
  *
  * The names are the executor's tool ids, not prose. `generateAggregateTypeDraft` is the automation generator's real id:
- * the plan's "machine" vocabulary was the pre-L34 name for the same draft kind (`aggregate_type`) and its tool.
+ * the plan's pre-L34 wording named the same draft kind (`aggregate_type`) and its tool.
  */
 export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
   {

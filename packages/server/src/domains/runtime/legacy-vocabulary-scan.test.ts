@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -157,23 +158,26 @@ export function scanText(
   return violations;
 }
 
-function walk(directory: string, found: string[] = []): string[] {
-  for (const entry of readdirSync(directory)) {
-    if (entry === ".git" || entry === "node_modules") continue;
-    const path = join(directory, entry);
-    if (statSync(path).isDirectory()) {
-      walk(path, found);
-    } else if (SCANNED_EXTENSIONS.some((extension) => entry.endsWith(extension))) {
-      found.push(path);
-    }
-  }
-  return found;
+/**
+ * The files the scan reads: **tracked** files only.
+ *
+ * A filesystem walk also picks up local artifacts — `.playwright-mcp/` page dumps from a UI run, a stray pnpm store, a
+ * generated docusaurus cache — and those carry the old vocabulary because they are snapshots of past pages. Scanning them
+ * made the gate depend on whether a browser run happened in the same checkout (it flapped red after a walk), which is not
+ * a property of the repository. `git ls-files` is the repository, by definition; the structural exclusions then narrow it.
+ */
+function trackedFiles(): string[] {
+  const output = execFileSync("git", ["ls-files", "-z"], { cwd: REPO_ROOT, encoding: "utf8" });
+  return output
+    .split("\0")
+    .filter(Boolean)
+    .filter((path) => SCANNED_EXTENSIONS.some((extension) => path.endsWith(extension)));
 }
 
 export function scanRepository(): Violation[] {
-  return walk(REPO_ROOT)
-    .map((path) => relative(REPO_ROOT, path).split(sep).join("/"))
-    .flatMap((path) => scanText(path, readFileSync(join(REPO_ROOT, path), "utf8")));
+  return trackedFiles().flatMap((path) =>
+    scanText(path, readFileSync(join(REPO_ROOT, path), "utf8")),
+  );
 }
 
 describe("no legacy machine vocabulary survives the rename", () => {

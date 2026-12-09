@@ -5,6 +5,7 @@ import type {
   DocumentStorage,
   LayoutDocumentService,
 } from "../../../../kernel/documents/ports";
+import { ContractError } from "../../../../kernel/errors/domain-error";
 import type { AIPipeline } from "../../../ai-generation/ports";
 import type { AnalyticsService } from "../../../analytics/ports";
 import type { ActivityTypeRegistry } from "../../../audiences/activity-rules";
@@ -252,7 +253,9 @@ export function agentModule(
   const unknown = ids.filter((id) => !(id in AGENT_TOOL_IMPLEMENTATIONS));
   if (unknown.length > 0) {
     // A wiring mistake, not a runtime condition: fail at import, where the lane that made it sees it.
-    throw new Error(`agent tool module names unimplemented tools: ${unknown.join(", ")}`);
+    throw new ContractError(`agent tool module (${unknown.join(", ")})`, [
+      `names unimplemented tools: ${unknown.join(", ")}`,
+    ]);
   }
   return {
     forAgentTypes,
@@ -263,7 +266,10 @@ export function agentModule(
         const factory = AGENT_TOOL_IMPLEMENTATIONS[id];
         // `agentModule` already refused an unknown id at construction; this guard is for the compiler under
         // `noUncheckedIndexedAccess`, and it keeps the invariant checkable in one place.
-        if (!factory) throw new Error(`agent tool module names an unimplemented tool: ${id}`);
+        if (!factory)
+          throw new ContractError(`agent tool module (${id})`, [
+            `names an unimplemented tool: ${id}`,
+          ]);
         tools[id] = factory(deps, scope);
       }
       return tools;

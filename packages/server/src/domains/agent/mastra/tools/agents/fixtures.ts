@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import type { DocumentStorage } from "../../../../../kernel/documents/ports";
+import { ContractError } from "../../../../../kernel/errors/domain-error";
 import type { AIPipeline } from "../../../../ai-generation";
 import type { AgentCollabRuntime } from "../../../collab/agent-collab-runtime";
 import { createArtifactCollector } from "../../artifacts";
@@ -35,14 +36,16 @@ export type F4AgentType = (typeof F4_AGENT_TYPES)[number];
 /** The tool ids an agent type's catalogue line names, sorted. The assertion L38–L43 write their module against. */
 export function expectedToolIdsFor(agentType: string): string[] {
   const entry = AGENT_CATALOGUE.find((candidate) => candidate.type === agentType);
-  if (!entry) throw new Error(`unknown catalogue type: ${agentType}`);
+  if (!entry)
+    throw new ContractError("agent catalogue fixture", [`unknown catalogue type: ${agentType}`]);
   return [...entry.tools].sort();
 }
 
 /** The draft kinds an agent type may propose, sorted. */
 export function expectedDraftKindsFor(agentType: string): string[] {
   const entry = AGENT_CATALOGUE.find((candidate) => candidate.type === agentType);
-  if (!entry) throw new Error(`unknown catalogue type: ${agentType}`);
+  if (!entry)
+    throw new ContractError("agent catalogue fixture", [`unknown catalogue type: ${agentType}`]);
   return [...entry.draftKinds].sort();
 }
 

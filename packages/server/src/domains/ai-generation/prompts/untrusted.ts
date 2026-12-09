@@ -13,6 +13,8 @@
  * person rejects. This helper is what makes that worst case *visible* instead of invisible.
  */
 
+import { noteSwallowed } from "../../../platform/swallowed";
+
 /** The opening delimiter. Exported so the injection test can assert the escape it defends against. */
 export const UNTRUSTED_OPEN = "<<<UNTRUSTED_DATA";
 
@@ -71,8 +73,10 @@ function safeJson(value: unknown, cap: number): string {
   try {
     const json = JSON.stringify(value, null, 2) ?? String(value);
     return json.length > cap ? json.slice(0, cap) : json;
-  } catch {
-    // A circular structure is not worth throwing into a prompt path: say what happened, in the envelope's own words.
+  } catch (cause) {
+    // A circular structure is not worth throwing into a prompt path: record it as swallowed and say what happened, in
+    // the envelope's own words.
+    noteSwallowed("ai-generation.prompts.untrusted", cause);
     return "[unserialisable value]";
   }
 }

@@ -16,7 +16,7 @@ import type { TokenAccumulator } from "../context";
  * nothing in the engine references the aggregate.
  *
  * F4 (D4): the graph is validated before it is proposed, with the same `assertUsableAggregateType` the engine runs, and
- * one bounded retry — so a hallucinated state machine is refused at the proposal instead of at apply.
+ * one bounded retry — so a hallucinated state graph is refused at the proposal instead of at apply.
  */
 export function createGenerateAggregateTypeDraftTool(
   deps: {

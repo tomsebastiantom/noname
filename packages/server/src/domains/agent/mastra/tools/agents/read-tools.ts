@@ -2,7 +2,7 @@ import type { ToolsInput } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import { z } from "zod";
-
+import { ValidationError } from "../../../../../kernel/errors/domain-error";
 import { grantHasPermission } from "../../scope";
 import type { AgentToolDeps, AgentToolScope } from "../registry";
 
@@ -54,12 +54,14 @@ export function resolveReadWindow(
   now: Date = new Date(),
 ): { from: Date; to: Date } {
   const end = to ? new Date(to) : now;
-  if (Number.isNaN(end.getTime())) throw new Error("to is not a valid ISO date");
+  if (Number.isNaN(end.getTime()))
+    throw new ValidationError("window.to", "is not a valid ISO date");
   const start = from ? new Date(from) : new Date(end.getTime() - DEFAULT_READ_WINDOW_DAYS * DAY_MS);
-  if (Number.isNaN(start.getTime())) throw new Error("from is not a valid ISO date");
-  if (start > end) throw new Error("from must be before to");
+  if (Number.isNaN(start.getTime()))
+    throw new ValidationError("window.from", "is not a valid ISO date");
+  if (start > end) throw new ValidationError("window", "from must be before to");
   if (end.getTime() - start.getTime() > MAX_READ_WINDOW_DAYS * DAY_MS) {
-    throw new Error(`the window may span at most ${MAX_READ_WINDOW_DAYS} days`);
+    throw new ValidationError("window", `may span at most ${MAX_READ_WINDOW_DAYS} days`);
   }
   return { from: start, to: end };
 }
