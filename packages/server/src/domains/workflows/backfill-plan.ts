@@ -1,27 +1,27 @@
-import type { MachineDefinition } from "@noname/contracts";
+import type { AggregateTypeDefinition } from "@noname/contracts";
 import { fingerprintOf } from "./canonical";
 import type { WorkflowDefinitionRow } from "./ports";
 import type { GuardTranslation } from "./translate";
-import { translateMachineDefinition } from "./translate";
+import { translateAggregateTypeDefinition } from "./translate";
 import {
   type BackfillAction,
   type BackfillPlan,
   type BackfillSource,
   type BackfillTarget,
   formatBackfillPlan,
-  planMachineBackfill,
+  planAggregateBackfill,
 } from "./translate-backfill";
 import { compareTranslation, formatParityReport, type ParityReport } from "./translate-parity";
 
 /**
  * RFC-WORKFLOW-006 §7 step 2 over a **real read**: the dry-run backfill plan and its gates.
  *
- * `planMachineBackfill` is pure and takes rows; this module is the ~20 lines the RFC said L29 owed: it reads every
- * `machine_definition_versions` row for a tenant (the real table, through `createMachineDefinitionVersionReader`), maps the
+ * `planAggregateBackfill` is pure and takes rows; this module is the ~20 lines the RFC said L29 owed: it reads every
+ * `aggregate_type_versions` row for a tenant (the real table, through `createAggregateTypeVersionReader`), maps the
  * workflow definitions that already exist onto the plan's target shape, and returns the plan **together with** the three
  * gates the migration order requires:
  *
- * - `refused === []` — no definition the target model cannot express (a refused one would leave that machine half-migrated
+ * - `refused === []` — no definition the target model cannot express (a refused one would leave that aggregate half-migrated
  *   with no record beyond the plan);
  * - `collisions === []` — no two source constructs claiming one document name;
  * - **parity green for every source version** — the harness judged the translation it is about to publish, not just that it
@@ -30,18 +30,18 @@ import { compareTranslation, formatParityReport, type ParityReport } from "./tra
  * It writes nothing. `dryRun` is `true` by type in the plan, and this module has no store writer at all: the only calls it
  * makes are `listDefinitionVersions` and `listDefinitions`.
  *
- * **Where the machine-version → workflow-version mapping lives.** The plan *is* the mapping, and it is a projection, not a
- * stored artifact: `PlannedDocument.identity` is `<machine>/v<machineVersion>/<event>` and `PlannedDocument.version` is the
+ * **Where the aggregate-type-version → workflow-version mapping lives.** The plan *is* the mapping, and it is a projection, not a
+ * stored artifact: `PlannedDocument.identity` is `<aggregate>/v<typeVersion>/<event>` and `PlannedDocument.version` is the
  * workflow version that identity resolves to after the plan runs (`create` → 1, `new-version` → N, `publish`/`reuse` → the
- * stored version). {@link machineVersionMapping} renders exactly that map, so L30 can answer "which workflow definition id
+ * stored version). {@link aggregate typeVersionMapping} renders exactly that map, so L30 can answer "which workflow definition id
  * serves cart v1" by re-running this plan (it converges: a half-run leaves `publish`, never a second version) instead of
  * persisting a second source of truth beside the documents. A persisted mapping row is the alternative and is **not**
  * taken in this lane: no applied migration is allowed, and a label smuggled into a `strictObject` document is forbidden by
  * RFC-006 §8. Recorded in `docs/2026-12-08/RFC-WORKFLOW-006-MIGRATION.md` §7 step 2 and in the L29 ledger.
  */
 
-/** The read side of the plan: every definition version of a tenant. Structurally `createMachineDefinitionVersionReader`. */
-export interface MachineVersionSource {
+/** The read side of the plan: every definition version of a tenant. Structurally `createAggregateTypeVersionReader`. */
+export interface AggregateTypeVersionSource {
   listDefinitionVersions(
     orgId: string,
   ): Promise<{ rows: readonly BackfillSource[]; truncated: boolean }>;
@@ -53,7 +53,7 @@ export interface WorkflowDefinitionTargetSource {
 }
 
 export interface BackfillReadDeps {
-  sources: MachineVersionSource;
+  sources: AggregateTypeVersionSource;
   targets: WorkflowDefinitionTargetSource;
   /** The declared guard equivalences the translation needs (the cart's, from `verticals/commerce`). */
   guards?: readonly GuardTranslation[];
@@ -62,8 +62,8 @@ export interface BackfillReadDeps {
 /** The parity harness's verdict for one source definition version. */
 export interface BackfillParityResult {
   orgId: string;
-  machine: string;
-  machineVersion: number;
+  aggregate: string;
+  typeVersion: number;
   /** False when the definition was refused by the translator — there is nothing to judge, and the `refused` gate fails. */
   translated: boolean;
   ok: boolean;
@@ -79,7 +79,7 @@ export interface BackfillParityResult {
  * harness is green for every source version it did translate, **and the read covered the whole estate**.
  *
  * `estateComplete` is a gate and not a warning (round 2, P1-2): the version read is bounded, so a tenant with more versions
- * than the bound produced a plan over *part* of its machines. A warning beside `GATES OK` is a green light over a partial
+ * than the bound produced a plan over *part* of its runtime. A warning beside `GATES OK` is a green light over a partial
  * estate — the exact failure mode the gates exist to prevent — so truncation fails `ok` and the exit code.
  */
 export interface BackfillGates {
@@ -146,7 +146,7 @@ export async function planBackfillOverStores(
     definitions.push(...existing);
   }
 
-  const plan = planMachineBackfill(sources, targets, deps.guards ? { guards: deps.guards } : {});
+  const plan = planAggregateBackfill(sources, targets, deps.guards ? { guards: deps.guards } : {});
   const parity = await parityForSources(sources, deps.guards);
 
   const gates: BackfillGates = {
@@ -166,19 +166,19 @@ export async function planBackfillOverStores(
 }
 
 /** Run the harness for one source version. Exported so a caller can judge a single definition without a plan. */
-export async function parityForMachineVersion(
+export async function parityForAggregateTypeVersion(
   source: BackfillSource,
   guards?: readonly GuardTranslation[],
 ): Promise<BackfillParityResult> {
   const base = {
     orgId: source.orgId,
-    machine: source.name,
-    machineVersion: source.version,
+    aggregate: source.name,
+    typeVersion: source.version,
     assertions: 0,
   };
-  let translated: ReturnType<typeof translateMachineDefinition>;
+  let translated: ReturnType<typeof translateAggregateTypeDefinition>;
   try {
-    translated = translateMachineDefinition(source.definition, guards ? { guards } : {});
+    translated = translateAggregateTypeDefinition(source.definition, guards ? { guards } : {});
   } catch (error) {
     return {
       ...base,
@@ -204,14 +204,14 @@ async function parityForSources(
 ): Promise<BackfillParityResult[]> {
   const results: BackfillParityResult[] = [];
   for (const source of sources) {
-    results.push(await parityForMachineVersion(source, guards));
+    results.push(await parityForAggregateTypeVersion(source, guards));
   }
   return results;
 }
 
 /**
  * The mapping of record: one entry per planned source construct, keyed by **tenant and** the machine identity the plan uses
- * (`<machine>/v<machineVersion>/<event>`), carrying the workflow document name, the version the plan would leave in place,
+ * (`<aggregate>/v<typeVersion>/<event>`), carrying the workflow document name, the version the plan would leave in place,
  * and the action that gets it there.
  *
  * `orgId` is part of the entry (round 2, P1-6): the CLI accepts several tenants, and two tenants' carts produce identical
@@ -220,26 +220,28 @@ async function parityForSources(
  *
  * This is what L30 reads to answer "which workflow version serves cart v1" — by re-running the plan rather than trusting a
  * stored copy (see the module comment for why no mapping row exists in this lane). It yields **name + version**, not a
- * `definitionId`: resolving an id needs the definition rows (`machine-version-map.ts` does it, which is why that module
+ * `definitionId`: resolving an id needs the definition rows (`aggregate-type-version-map.ts` does it, which is why that module
  * exists).
  */
-export interface MachineVersionMappingEntry {
+export interface AggregateTypeVersionMappingEntry {
   orgId: string;
   identity: string;
-  machine: string;
-  machineVersion: number;
+  aggregate: string;
+  typeVersion: number;
   event: string;
   documentName: string;
   workflowVersion: number;
   action: BackfillAction;
 }
 
-export function machineVersionMapping(plan: BackfillPlan): MachineVersionMappingEntry[] {
+export function aggregateTypeVersionMapping(
+  plan: BackfillPlan,
+): AggregateTypeVersionMappingEntry[] {
   return plan.documents.map((document) => ({
     orgId: document.orgId,
     identity: document.identity,
-    machine: document.machine,
-    machineVersion: document.machineVersion,
+    aggregate: document.aggregate,
+    typeVersion: document.typeVersion,
     event: document.event,
     documentName: document.documentName,
     workflowVersion: document.version,
@@ -265,20 +267,20 @@ export function formatBackfillReadResult(result: BackfillReadResult): string {
   if (result.truncatedOrgs.length > 0) {
     // The gate is `estateComplete`; this line says which tenants made it fail and how to fix it.
     lines.push(
-      `ESTATE INCOMPLETE: the definition-version read hit its bound for org(s) ${result.truncatedOrgs.join(", ")}; this plan covers part of the estate and cannot gate a cutover. Raise MACHINE_VERSION_READ_LIMIT (or run the plan per range) and re-run.`,
+      `ESTATE INCOMPLETE: the definition-version read hit its bound for org(s) ${result.truncatedOrgs.join(", ")}; this plan covers part of the estate and cannot gate a cutover. Raise AGGREGATE_TYPE_VERSION_READ_LIMIT (or run the plan per range) and re-run.`,
     );
   }
   lines.push("", formatBackfillPlan(result.plan), "", "Parity:", "");
   for (const row of result.parity) {
     lines.push(
-      `- ${row.machine} v${row.machineVersion}: ${
+      `- ${row.aggregate} v${row.typeVersion}: ${
         row.translated ? `${row.ok ? "OK" : "FAILED"} (${row.assertions} assertions)` : "REFUSED"
       }`,
     );
     for (const difference of row.differences) lines.push(`    ${difference}`);
   }
-  lines.push("", "Machine version → workflow version (the mapping of record):", "");
-  for (const entry of machineVersionMapping(result.plan)) {
+  lines.push("", "Aggregate version → workflow version (the mapping of record):", "");
+  for (const entry of aggregateTypeVersionMapping(result.plan)) {
     // The tenant is printed with the identity: two tenants' carts share an identity, never a row.
     lines.push(
       `- [${entry.orgId}] ${entry.identity} → ${entry.documentName} v${entry.workflowVersion} (${entry.action})`,
@@ -296,4 +298,4 @@ export function formatBackfillReadResult(result: BackfillReadResult): string {
 }
 
 /** Re-exported so a caller that only needs a definition's name/version can state the shape without importing the planner. */
-export type { BackfillSource, BackfillTarget, MachineDefinition };
+export type { AggregateTypeDefinition, BackfillSource, BackfillTarget };

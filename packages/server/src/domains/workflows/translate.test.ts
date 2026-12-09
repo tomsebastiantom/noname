@@ -1,22 +1,22 @@
-import type { MachineDefinition } from "@noname/contracts";
+import type { AggregateTypeDefinition } from "@noname/contracts";
 import {
-  cartMachineDefinition,
-  inventoryMachineDefinition,
-} from "@noname/verticals/commerce/machines";
+  cartAggregateType,
+  inventoryAggregateType,
+} from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { canonicalJson } from "./canonical";
 import { validateWorkflowDocument } from "./document";
 import { compileTransformExpression } from "./expressions";
 import {
+  AggregateTypeTranslationError,
   compareCodepoints,
-  MachineTranslationError,
   TRANSLATED_EFFECT_EXPR,
   TRANSLATED_REASON_PREFIX,
   type TranslatedCondition,
   type TranslationDifferenceCode,
+  translateAggregateTypeDefinition,
+  translateAggregateTypeEvent,
   translatedDocumentName,
-  translateMachineDefinition,
-  translateMachineEvent,
   workflowEventName,
 } from "./translate";
 
@@ -27,7 +27,7 @@ import {
  * reader, the parity harness and the L29 caller all depend on, so a change to it should have to change this test.
  */
 
-const simple: MachineDefinition = {
+const simple: AggregateTypeDefinition = {
   name: "simple",
   initial: "start",
   states: {
@@ -36,7 +36,7 @@ const simple: MachineDefinition = {
   },
 };
 
-const guarded: MachineDefinition = {
+const guarded: AggregateTypeDefinition = {
   name: "payout",
   initial: "waiting",
   version: 4,
@@ -62,25 +62,25 @@ const limitsGuard = {
   condition: { "guard_waiting.limit": { gte: 10 } },
 };
 
-function errorFrom(run: () => unknown): MachineTranslationError {
+function errorFrom(run: () => unknown): AggregateTypeTranslationError {
   try {
     run();
   } catch (error) {
-    if (error instanceof MachineTranslationError) return error;
+    if (error instanceof AggregateTypeTranslationError) return error;
     throw error;
   }
-  throw new Error("expected a MachineTranslationError");
+  throw new Error("expected an AggregateTypeTranslationError");
 }
 
-describe("translating a machine definition", () => {
+describe("translating an aggregate definition", () => {
   it("emits the documented document shape", () => {
-    const translated = translateMachineDefinition(simple);
+    const translated = translateAggregateTypeDefinition(simple);
 
     expect(translated.documents).toHaveLength(1);
     expect(translated.documents[0]?.document).toEqual({
       name: "simple-go",
       description:
-        'Translated from machine definition "simple" v1 (initial: start) for event "go". Input: { state, params, context }; the merged context is the effect_<state> fact.',
+        'Translated from aggregate definition "simple" v1 (initial: start) for event "go". Input: { state, params, context }; the merged context is the effect_<state> fact.',
       trigger: { event: "go" },
       steps: [
         {
@@ -112,7 +112,7 @@ describe("translating a machine definition", () => {
    * read that can.
    */
   it("selects the state by its top-level path, which is the runner's switch scope", () => {
-    const dispatch = translateMachineDefinition(simple).documents[0]?.document.steps[0];
+    const dispatch = translateAggregateTypeDefinition(simple).documents[0]?.document.steps[0];
     if (dispatch?.kind !== "switch")
       throw new Error("a translated document starts with its dispatch");
 
@@ -123,7 +123,7 @@ describe("translating a machine definition", () => {
   });
 
   it("is deterministic and canonical: key order in the definition cannot change the documents", () => {
-    const reordered: MachineDefinition = {
+    const reordered: AggregateTypeDefinition = {
       states: {
         done: { final: true },
         start: { on: { go: { target: "done" } } },
@@ -132,21 +132,21 @@ describe("translating a machine definition", () => {
       name: "simple",
     };
 
-    const first = translateMachineDefinition(simple);
-    const second = translateMachineDefinition(reordered);
+    const first = translateAggregateTypeDefinition(simple);
+    const second = translateAggregateTypeDefinition(reordered);
 
     expect(canonicalJson(second.documents)).toBe(canonicalJson(first.documents));
     expect(second.documents.map((entry) => entry.fingerprint)).toEqual(
       first.documents.map((entry) => entry.fingerprint),
     );
     // Re-translating the same definition cannot mint a new document: the backfill's idempotency depends on this.
-    expect(translateMachineDefinition(simple).documents[0]?.fingerprint).toBe(
+    expect(translateAggregateTypeDefinition(simple).documents[0]?.fingerprint).toBe(
       first.documents[0]?.fingerprint,
     );
   });
 
   it("preserves the definition version in the identity, the description and the report", () => {
-    const translated = translateMachineDefinition(guarded, { guards: [limitsGuard] });
+    const translated = translateAggregateTypeDefinition(guarded, { guards: [limitsGuard] });
 
     expect(translated.report.version).toBe(4);
     expect(translated.documents.map((entry) => entry.identity).sort()).toEqual([
@@ -156,7 +156,7 @@ describe("translating a machine definition", () => {
     expect(translated.documents[0]?.document.description).toContain('"payout" v4');
   });
 
-  it("writes the machine's context merge as the one canonical effect expression", async () => {
+  it("writes the aggregate type's context merge as the one canonical effect expression", async () => {
     const effect = compileTransformExpression(TRANSLATED_EFFECT_EXPR);
     const merged = await effect.evaluate({
       facts: {},
@@ -169,14 +169,14 @@ describe("translating a machine definition", () => {
   });
 
   it("fails the run on a rejected transition instead of ending it successfully", async () => {
-    const rejected = translateMachineDefinition(simple).documents[0]?.document.steps.find(
+    const rejected = translateAggregateTypeDefinition(simple).documents[0]?.document.steps.find(
       (step) => step.id === "rejected",
     );
     expect(rejected?.kind).toBe("transform");
     if (rejected?.kind !== "transform") throw new Error("the rejection step must be a transform");
 
     const expression = compileTransformExpression(rejected.params.expr);
-    // The machine throws `Event go was rejected in state start`; the document raises the same sentence, and the runner
+    // The aggregate throws `Event go was rejected in state start`; the document raises the same sentence, and the runner
     // turns a throwing transform into a failed run — never a `done` with a reason.
     await expect(expression.evaluate({ facts: {}, input: { state: "start" } })).rejects.toThrow(
       "Event go was rejected in state start",
@@ -184,7 +184,7 @@ describe("translating a machine definition", () => {
   });
 
   it("materialises the effective guard params and gates on the declared equivalence", () => {
-    const translated = translateMachineDefinition(guarded, { guards: [limitsGuard] });
+    const translated = translateAggregateTypeDefinition(guarded, { guards: [limitsGuard] });
     const document = translated.documents.find((entry) => entry.event === "approve")?.document;
     const steps = document?.steps ?? [];
 
@@ -204,7 +204,7 @@ describe("translating a machine definition", () => {
   });
 
   it("evaluates an expression equivalence in its own step and switches on the result", () => {
-    const translated = translateMachineDefinition(guarded, {
+    const translated = translateAggregateTypeDefinition(guarded, {
       guards: [
         { guard: "payout.limits.ok", kind: "expression", expr: "facts.guard_waiting.limit >= 10" },
       ],
@@ -227,17 +227,17 @@ describe("translating a machine definition", () => {
   });
 
   it("renames events to the grammar's lower-case vocabulary, and says so", () => {
-    const translated = translateMachineDefinition(cartMachineDefinition, {
+    const translated = translateAggregateTypeDefinition(cartAggregateType, {
       guards: [{ guard: "commerce.payment.matches-checkout", kind: "expression", expr: "true" }],
     });
 
     expect(translated.report.events).toContainEqual({
-      machine: "addToCart",
+      aggregate: "addToCart",
       workflow: "addtocart",
       renamed: true,
     });
     expect(translated.report.events).toContainEqual({
-      machine: "checkout",
+      aggregate: "checkout",
       workflow: "checkout",
       renamed: false,
     });
@@ -247,8 +247,8 @@ describe("translating a machine definition", () => {
     expect(differenceCodes(translated.report.differences)).toContain("event_renamed");
   });
 
-  it("normalises a machine name the grammar's document-name rule cannot carry", () => {
-    const translated = translateMachineDefinition(inventoryMachineDefinition);
+  it("normalises an aggregate name the grammar's document-name rule cannot carry", () => {
+    const translated = translateAggregateTypeDefinition(inventoryAggregateType);
 
     expect(translated.documents.map((entry) => entry.document.name).sort()).toEqual([
       "inventory-reservation-decrement-item",
@@ -263,8 +263,8 @@ describe("translating a machine definition", () => {
     const guards = [
       { guard: "commerce.payment.matches-checkout", kind: "expression" as const, expr: "true" },
     ];
-    for (const definition of [cartMachineDefinition, inventoryMachineDefinition]) {
-      const translated = translateMachineDefinition(definition, { guards });
+    for (const definition of [cartAggregateType, inventoryAggregateType]) {
+      const translated = translateAggregateTypeDefinition(definition, { guards });
       for (const entry of translated.documents) {
         expect(validateWorkflowDocument(entry.document, { driver: "durable" }).valid).toBe(true);
         // No wait/await anywhere: the translated table is synchronous, which is what the inline driver requires.
@@ -274,7 +274,7 @@ describe("translating a machine definition", () => {
   });
 
   it("reports every model difference it cannot erase", () => {
-    const translated = translateMachineDefinition(simple);
+    const translated = translateAggregateTypeDefinition(simple);
 
     expect(differenceCodes(translated.report.differences)).toEqual([
       "run_per_transition",
@@ -286,14 +286,14 @@ describe("translating a machine definition", () => {
   });
 
   it("translates one event on demand, and refuses an event the definition does not have", () => {
-    const translated = translateMachineEvent(guarded, "cancel", { guards: [limitsGuard] });
+    const translated = translateAggregateTypeEvent(guarded, "cancel", { guards: [limitsGuard] });
 
     expect(translated.event).toBe("cancel");
     expect(translated.workflowEvent).toBe("cancel");
     expect(translated.document.trigger).toEqual({ event: "cancel" });
-    expect(() => translateMachineEvent(guarded, "teleport", { guards: [limitsGuard] })).toThrow(
-      /no such event/,
-    );
+    expect(() =>
+      translateAggregateTypeEvent(guarded, "teleport", { guards: [limitsGuard] }),
+    ).toThrow(/no such event/);
   });
 
   it("names the naming rules it applies, so a caller can predict a document's name", () => {
@@ -307,7 +307,7 @@ describe("translating a machine definition", () => {
 });
 
 describe("constructs the translation cannot express are refused by name", () => {
-  function definition(overrides: Partial<MachineDefinition> = {}): MachineDefinition {
+  function definition(overrides: Partial<AggregateTypeDefinition> = {}): AggregateTypeDefinition {
     return {
       name: "probe",
       initial: "a",
@@ -318,8 +318,8 @@ describe("constructs the translation cannot express are refused by name", () => 
 
   const cases: {
     name: string;
-    code: MachineTranslationError["code"];
-    definition: MachineDefinition;
+    code: AggregateTypeTranslationError["code"];
+    definition: AggregateTypeDefinition;
     /** A construct the error must name. */
     construct: string;
   }[] = [
@@ -412,19 +412,19 @@ describe("constructs the translation cannot express are refused by name", () => 
       construct: "foo ← Foo, foo",
     },
     {
-      name: "a machine/event pair whose document name is too long for the grammar",
+      name: "an aggregate/event pair whose document name is too long for the grammar",
       code: "invalid_document_name",
       definition: definition({
-        name: "a-really-long-machine-name-that-leaves-no-room-for-an-event-in-the-document-name",
+        name: "a-really-long-aggregate-type-name-that-leaves-no-room-for-an-event-in-the-document-name",
       }),
       construct:
-        "a-really-long-machine-name-that-leaves-no-room-for-an-event-in-the-document-name-go",
+        "a-really-long-aggregate-type-name-that-leaves-no-room-for-an-event-in-the-document-name-go",
     },
   ];
 
   for (const testCase of cases) {
     it(`refuses ${testCase.name}`, () => {
-      const error = errorFrom(() => translateMachineDefinition(testCase.definition));
+      const error = errorFrom(() => translateAggregateTypeDefinition(testCase.definition));
 
       expect(error.code).toBe(testCase.code);
       expect(error.constructs.join("; ")).toContain(testCase.construct);
@@ -435,7 +435,7 @@ describe("constructs the translation cannot express are refused by name", () => 
 
   it("refuses a guard whose declared equivalence is empty or duplicated", () => {
     const duplicated = errorFrom(() =>
-      translateMachineDefinition(
+      translateAggregateTypeDefinition(
         definition({
           states: {
             a: { on: { go: { target: "b", guard: { type: "probe.guard" } } } },
@@ -454,7 +454,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     expect(duplicated.constructs).toContain("probe.guard");
 
     const empty = errorFrom(() =>
-      translateMachineDefinition(
+      translateAggregateTypeDefinition(
         definition({
           states: {
             a: { on: { go: { target: "b", guard: { type: "probe.guard" } } } },
@@ -468,13 +468,13 @@ describe("constructs the translation cannot express are refused by name", () => 
   });
 
   it("refuses a switch wider than the grammar allows, naming the event", () => {
-    const states: MachineDefinition["states"] = {};
+    const states: AggregateTypeDefinition["states"] = {};
     for (let index = 0; index < 20; index += 1) {
       states[`s${index}`] = { on: { sweep: { target: "sdone" } } };
     }
     states.sdone = { final: true };
     const error = errorFrom(() =>
-      translateMachineDefinition({ name: "wide", initial: "s0", states }),
+      translateAggregateTypeDefinition({ name: "wide", initial: "s0", states }),
     );
 
     expect(error.code).toBe("limit_exceeded");
@@ -485,7 +485,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     // XState reaches a `type: "final"` state with `status: "done"` and then ignores every event on it (verified against
     // xstate v5), so the declared transition is dead config the engine can never take. A document would take it.
     const error = errorFrom(() =>
-      translateMachineDefinition(
+      translateAggregateTypeDefinition(
         definition({
           states: {
             a: { on: { go: { target: "done" } } },
@@ -503,7 +503,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     // `a-b` and `a_b` both become `probe-a-b`: the name is the document's identity in the definitions table, so one
     // would overwrite the other.
     const error = errorFrom(() =>
-      translateMachineDefinition(
+      translateAggregateTypeDefinition(
         definition({
           states: {
             a: { on: { "a-b": { target: "c" }, a_b: { target: "c" } } },
@@ -519,7 +519,7 @@ describe("constructs the translation cannot express are refused by name", () => 
   });
 
   it("refuses a guard equivalence the grammar or the expression parser rejects, naming the guard", () => {
-    const guardedMachine = definition({
+    const guardedAggregateType = definition({
       states: {
         a: { on: { go: { target: "b", guard: { type: "probe.guard" } } } },
         b: { final: true },
@@ -527,7 +527,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     });
 
     const badExpression = errorFrom(() =>
-      translateMachineDefinition(guardedMachine, {
+      translateAggregateTypeDefinition(guardedAggregateType, {
         guards: [{ guard: "probe.guard", kind: "expression", expr: "($broken := " }],
       }),
     );
@@ -536,7 +536,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     expect(badExpression.message).toContain("does not parse");
 
     const nonDeterministic = errorFrom(() =>
-      translateMachineDefinition(guardedMachine, {
+      translateAggregateTypeDefinition(guardedAggregateType, {
         guards: [{ guard: "probe.guard", kind: "expression", expr: "$now() > 0" }],
       }),
     );
@@ -545,7 +545,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     // A condition is judged by the published grammar (not by a mirror of it): an unknown operator and a non-path key
     // are both refusals of the guard, before any document exists.
     const badCondition = errorFrom(() =>
-      translateMachineDefinition(guardedMachine, {
+      translateAggregateTypeDefinition(guardedAggregateType, {
         guards: [
           {
             guard: "probe.guard",
@@ -561,7 +561,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     expect(badCondition.message).toContain("when.guard_a.limit");
 
     const badPath = errorFrom(() =>
-      translateMachineDefinition(guardedMachine, {
+      translateAggregateTypeDefinition(guardedAggregateType, {
         guards: [
           { guard: "probe.guard", kind: "condition", condition: { "Not A Path": 1 } as never },
         ],
@@ -574,7 +574,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     // `input.state` is a legal fact path and the document would carry it verbatim (parity green) — but a switch's scope
     // is `{ ...input, ...facts }`, where the state is the top-level `state`. That is round 3's P0 one level down, so the
     // alias is a named refusal instead of a condition that silently never holds.
-    const guardedMachine = definition({
+    const guardedAggregateType = definition({
       states: {
         a: { on: { go: { target: "b", guard: { type: "probe.guard" } } } },
         b: { final: true },
@@ -588,7 +588,7 @@ describe("constructs the translation cannot express are refused by name", () => 
     ];
     for (const condition of misplacedConditions) {
       const error = errorFrom(() =>
-        translateMachineDefinition(guardedMachine, {
+        translateAggregateTypeDefinition(guardedAggregateType, {
           guards: [{ guard: "probe.guard", kind: "condition", condition }],
         }),
       );
@@ -599,7 +599,7 @@ describe("constructs the translation cannot express are refused by name", () => 
 
     // The correct spelling of the same intent is accepted (and `context.amount` / `guard_a.limit` are the same scope
     // the execution test proves).
-    const accepted = translateMachineDefinition(guardedMachine, {
+    const accepted = translateAggregateTypeDefinition(guardedAggregateType, {
       guards: [
         {
           guard: "probe.guard",
@@ -613,12 +613,12 @@ describe("constructs the translation cannot express are refused by name", () => 
 
   it("orders by codepoint, not by the host's collation", () => {
     // `localeCompare` orders "a" before "Z" under some collations and after it under others; the documents' order and
-    // therefore their fingerprints must not depend on the machine that ran the translation.
+    // therefore their fingerprints must not depend on the aggregate that ran the translation.
     expect(compareCodepoints("Z", "a")).toBeLessThan(0);
     expect(compareCodepoints("a", "Z")).toBeGreaterThan(0);
     expect(compareCodepoints("same", "same")).toBe(0);
 
-    const translated = translateMachineDefinition({
+    const translated = translateAggregateTypeDefinition({
       name: "collate",
       initial: "start",
       states: {
@@ -627,17 +627,17 @@ describe("constructs the translation cannot express are refused by name", () => 
       },
     });
 
-    // Codepoint order of the machine events: "Zulu" (Z = 0x5A) before "alpha" (a = 0x61).
-    expect(translated.report.events.map((entry) => entry.machine)).toEqual(["Zulu", "alpha"]);
+    // Codepoint order of the aggregate events: "Zulu" (Z = 0x5A) before "alpha" (a = 0x61).
+    expect(translated.report.events.map((entry) => entry.aggregate)).toEqual(["Zulu", "alpha"]);
     expect(translated.documents.map((entry) => entry.event)).toEqual(["Zulu", "alpha"]);
   });
 
   it("never returns a partial result: one unexpressible construct fails the whole definition", () => {
-    const translated = translateMachineDefinition(simple);
+    const translated = translateAggregateTypeDefinition(simple);
     expect(translated.documents).toHaveLength(1);
 
     expect(() =>
-      translateMachineDefinition({
+      translateAggregateTypeDefinition({
         name: "mixed",
         initial: "a",
         states: {
@@ -646,7 +646,7 @@ describe("constructs the translation cannot express are refused by name", () => 
           b: { entry: ["notify"], on: { back: { target: "a" } } },
         },
       }),
-    ).toThrow(MachineTranslationError);
+    ).toThrow(AggregateTypeTranslationError);
   });
 });
 

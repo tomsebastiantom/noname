@@ -13,7 +13,7 @@ import type { Check, CheckResult } from "../types";
  *  - the stored cart definition held 4 states while `cart.json` declared 9, which made
  *    cancel/fulfill/refund unreachable through the real path and nothing reported it;
  *  - `inventory_reservation` existed in the database only because it had been inserted by hand, so a
- *    fresh environment had no inventory machine at all.
+ *    fresh environment had no inventory aggregate at all.
  */
 
 function skip(id: string, detail: string): CheckResult {
@@ -29,7 +29,7 @@ function unavailable(id: string, ctx: Parameters<Check["run"]>[0]): CheckResult 
   if (!obs.canReadDefinitions) {
     return skip(
       id,
-      `reading definitions needs MACHINES_DEFINE; pass --token (${obs.files.length} file(s) on disk were not compared)`,
+      `reading definitions needs RUNTIME_DEFINE; pass --token (${obs.files.length} file(s) on disk were not compared)`,
     );
   }
   if (obs.error) {
@@ -66,7 +66,7 @@ const vocabulary: Check["run"] = async (ctx) => {
           status: "fail",
           level: "error",
           subject: file.name,
-          detail: `definition "${file.name}" is not registered — a fresh environment would have no ${file.name} machine, so any capability that drives it fails there while passing locally`,
+          detail: `definition "${file.name}" is not registered — a fresh environment would have no ${file.name} aggregate, so any capability that drives it fails there while passing locally`,
         });
         continue;
       }
@@ -155,9 +155,9 @@ const vocabulary: Check["run"] = async (ctx) => {
   return results;
 };
 
-/** M4.machines — the stored definition agrees with the file, state for state and transition for transition. */
-const machines: Check["run"] = async (ctx) => {
-  const blocked = unavailable("M4.machines", ctx);
+/** M4.runtime — the stored definition agrees with the file, state for state and transition for transition. */
+const runtime: Check["run"] = async (ctx) => {
+  const blocked = unavailable("M4.runtime", ctx);
   if (blocked) return [blocked];
 
   const obs = ctx.manifest!;
@@ -175,7 +175,7 @@ const machines: Check["run"] = async (ctx) => {
 
     if (fileStates.join(",") !== storedStates.join(",")) {
       results.push({
-        id: "M4.machines",
+        id: "M4.runtime",
         status: "fail",
         level: "error",
         subject: file.name,
@@ -199,14 +199,14 @@ const machines: Check["run"] = async (ctx) => {
     results.push(
       wrong.length === 0
         ? {
-            id: "M4.machines",
+            id: "M4.runtime",
             status: "pass",
             level: "error",
             subject: file.name,
             detail: `stored definition agrees with the file (${fileStates.length} states)`,
           }
         : {
-            id: "M4.machines",
+            id: "M4.runtime",
             status: "fail",
             level: "error",
             subject: file.name,
@@ -227,20 +227,20 @@ export const manifestChecks: Check[] = [
       needs: ["api", "manifest"],
       emits: ["M5.vocabulary"],
       description:
-        "every machine definition file is registered, so a fresh environment can load it",
+        "every aggregate definition file is registered, so a fresh environment can load it",
     },
     run: vocabulary,
   },
   {
     meta: {
-      id: "M4.machines",
+      id: "M4.runtime",
       tier: 0,
       defaultLevel: "error",
       needs: ["api", "manifest"],
-      emits: ["M4.machines"],
+      emits: ["M4.runtime"],
       description:
-        "the stored machine definition agrees with the file, state for state and transition for transition",
+        "the stored aggregate definition agrees with the file, state for state and transition for transition",
     },
-    run: machines,
+    run: runtime,
   },
 ];

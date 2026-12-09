@@ -119,7 +119,7 @@ stay that way.
 | `flags` | Supporting | flag definitions and evaluation | no | Has `flags/entity.ts`, but the aggregate is not enforced; the plan's four do not include it. |
 | `forms` | Supporting | form definitions plus submissions with a published version pin | no | A publish already freezes a snapshot (`FormSnapshot`, `forms/index.ts:17`), so the freeze is a script rule today; the plan does not argue it as an aggregate. |
 | `integrations` | Generic | provider adapters (OAuth, LLM, comms) and their event receipts | no | Normalises provider payloads at the edge of the domain (`integrations/provider-events.ts`); no domain rules. |
-| `machines` | Supporting | the instance store (rows + CAS) and the orchestrator around commerce's transitions | no | **No transition computer lives here since L31**: composition injects `createDocumentTransitionComputer`, so a transition executes the instance's pinned published workflow document; the guard a transition evaluates is a condition in that document (the old `registerGuard` registry is deleted), and state lives in rows, not in a root. |
+| `runtime` | Supporting | the instance store (rows + CAS) and the orchestrator around commerce's transitions | no | **No transition computer lives here since L31**: composition injects `createDocumentTransitionComputer`, so a transition executes the instance's pinned published workflow document; the guard a transition evaluates is a condition in that document (the old `registerGuard` registry is deleted), and state lives in rows, not in a root. |
 | `notifications` | Supporting | message, delivery, consent, digest and broadcast plumbing | no | Kept a script here per the plan's four. The code audit argues a `Delivery` aggregate is needed (`SRV-CM-02`); that is a disagreement recorded, not a decision taken. |
 | `preview` | Generic | mints and reads the signed preview cookie | no | Three modules, one concern (`preview/token.ts`, `preview/http/routes.ts`); no persistence. |
 | `release` | Supporting | release artifacts, channels, environments, pointers, retention | no | State is a closed union and promotion goes through the pointer service; the plan does not argue an aggregate for it. |
@@ -132,7 +132,7 @@ stay that way.
 | `workflows` | **Core** | user-authored automations: definition → run → step advance | **yes** | Invariant: a run pins its definition version and only advances while it owns the claim; only `waiting` runs are scanned (`workflows/ports.ts:3`, `workflows/runner.ts:21-32`). |
 
 **26 of 26 domains classified** — 3 Core (`audiences`, `documents`, `workflows`), 12 Supporting
-(`agent`, `attestation`, `auth`, `eval`, `evidence`, `flags`, `forms`, `machines`, `notifications`,
+(`agent`, `attestation`, `auth`, `eval`, `evidence`, `flags`, `forms`, `runtime`, `notifications`,
 `release`, `tenant`, `tenant-registry`), 11 Generic (`ai-generation`, `analytics`, `capabilities`,
 `collab`, `edge`, `integrations`, `preview`, `reports`, `schedules`, `secrets`, `webhooks`).
 

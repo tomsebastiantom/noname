@@ -1847,7 +1847,7 @@ export function validate(files) {
 
     // One Deployment, one controller for spec.replicas. Base carries the fallback HPA; an overlay that adds a
     // ScaledObject must delete that HPA in the same overlay, or a production render runs both and the replica count
-    // flickers between them. This is the machine-checked form of "whoever adds it must delete the corresponding HPA".
+    // flickers between them. This is the executable form of "whoever adds it must delete the corresponding HPA".
     const scalerScope = path.posix.dirname(scaler.file);
     const inheritedHpas = hpas.filter(
       (hpa) =>

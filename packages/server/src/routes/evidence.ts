@@ -5,7 +5,7 @@ import { createEvidenceDomain } from "../domains/evidence";
 import { createEvidencePostgresService } from "../domains/evidence/adapters/postgres";
 
 /**
- * Composes and mounts the evidence domain, returning it and the commerce order projector the machine transition hook needs.
+ * Composes and mounts the evidence domain, returning it and the commerce order projector the aggregate transition hook needs.
  *
  * The permission maps are the interesting part: core lists only its own record and subject types and takes the commerce ones from the vertical (VER-03), so the
  * audit surface has one place where "what may be audited" is declared. Extracted from `bootstrap.ts` (SRV-C-01).

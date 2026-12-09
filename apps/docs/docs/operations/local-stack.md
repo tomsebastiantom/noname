@@ -18,7 +18,7 @@ There are two supported local shapes. Pick one and do not mix them:
 
 | Shape | Infrastructure | Application processes | Use when |
 |---|---|---|---|
-| Rancher Desktop (default on the maintainer machine) | Kubernetes (Rancher Desktop) | host `pnpm` dev servers | day-to-day work, parity with staging |
+| Rancher Desktop (default on the maintainer aggregate) | Kubernetes (Rancher Desktop) | host `pnpm` dev servers | day-to-day work, parity with staging |
 | Podman Compose (contributor path) | `docker-compose.yml` | host `pnpm` dev servers | no Kubernetes installed |
 
 The application never runs inside the cluster locally. Infra runs there; the API, worker, client and edge run on the

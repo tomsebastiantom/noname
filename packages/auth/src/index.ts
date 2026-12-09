@@ -6,7 +6,7 @@ export {
   actorHasPermission,
   type HumanActor,
   intersectAgentPermissions,
-  type MachineActor,
+  type ServiceActor,
 } from "./actors";
 export {
   ACTION_PERMISSIONS,

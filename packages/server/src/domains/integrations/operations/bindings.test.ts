@@ -53,16 +53,16 @@ describe("provider bindings", () => {
     }
   });
 
-  it("sends the order reference and the machine event as Stripe metadata", () => {
+  it("sends the order reference and the aggregate event as Stripe metadata", () => {
     const body = stripeBindings["checkout.create"]!.body!({
       amountMinor: 1999,
       currency: "CAD",
-      machineInstanceId: "m1",
+      aggregateInstanceId: "m1",
       orderRef: "o1",
     }) as string;
 
     expect(body).toContain("client_reference_id=m1");
-    expect(body).toContain("metadata%5BmachineEvent%5D=PAYMENT_SUCCEEDED");
+    expect(body).toContain("metadata%5BaggregateEvent%5D=PAYMENT_SUCCEEDED");
     expect(body).toContain("metadata%5BorderRef%5D=o1");
   });
 

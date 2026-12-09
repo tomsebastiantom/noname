@@ -17,9 +17,9 @@ export function writeAuditFromActor(actor: AuthActor, taskId?: string): WriteAud
       taskId,
     };
   }
-  if (actor.type === "machine") {
+  if (actor.type === "service") {
     return {
-      actorType: "machine",
+      actorType: "service",
       actorId: actor.serviceId,
       taskId,
     };

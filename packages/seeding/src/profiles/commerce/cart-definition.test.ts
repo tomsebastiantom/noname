@@ -1,10 +1,10 @@
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 
 /**
  * `cart.json` is the source of truth for the order lifecycle, but this seeder is its *only*
- * consumer: it POSTs the file to `/api/machines/definitions`, which writes the
- * `machine_definitions` row the engine actually loads. Nothing read this file at test time, so
+ * consumer: it POSTs the file to `/api/runtime/definitions`, which writes the
+ * `aggregate_types` row the engine actually loads. Nothing read this file at test time, so
  * nothing asserted that it still described what the commerce capabilities drive.
  *
  * That asymmetry has already caused a real outage. The stored row carried four states
@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
  * all — the engine rejected their events as unhandled. Nothing reported it, because a definition
  * missing a transition does not error when seeded; it only rejects the event much later, when an
  * operator action fails in the browser. Earlier "verification" of those capabilities had passed
- * only because it wrote to the tables with direct SQL, bypassing the machine layer entirely.
+ * only because it wrote to the tables with direct SQL, bypassing the aggregate layer entirely.
  *
  * These assertions pin the contract the capability layer depends on, deliberately as *required
  * members* rather than a snapshot: adding states or events is fine, removing or renaming one that
@@ -24,7 +24,7 @@ type Transition = { target: string; guard?: { type: string } };
 type StateNode = { on?: Record<string, Transition>; final?: boolean };
 type CartDefinition = { name: string; initial: string; states: Record<string, StateNode> };
 
-const definition = cartMachineDefinition as unknown as CartDefinition;
+const definition = cartAggregateType as unknown as CartDefinition;
 
 /** States the commerce capabilities address by name (order search, cancel, fulfill, refund). */
 const REQUIRED_STATES = [
@@ -74,7 +74,7 @@ function statesReachableFrom(initial: string): Set<string> {
   return seen;
 }
 
-describe("cart machine definition contract", () => {
+describe("cart aggregate definition contract", () => {
   it("declares the name and initial state the seeder and engine assume", () => {
     expect(definition.name).toBe("cart");
     expect(definition.initial).toBe("active");

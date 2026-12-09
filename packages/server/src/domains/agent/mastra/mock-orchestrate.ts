@@ -199,18 +199,18 @@ export async function runMockOrchestrate(
     );
   }
 
-  if (activeTools.includes("generateMachineDraft")) {
-    const machineName = slugFromPrompt(prompt, "orchestrate-automation").replace(
+  if (activeTools.includes("generateAggregateTypeDraft")) {
+    const aggregateType = slugFromPrompt(prompt, "orchestrate-automation").replace(
       /[^a-z0-9_-]/g,
       "-",
     );
     await runStep(
       steps,
-      "generateMachineDraft",
+      "generateAggregateTypeDraft",
       async () => {
         if (!onDraft) return { proposed: false, reason: "draft_sink_unavailable" };
         const definition = {
-          name: machineName,
+          name: aggregateType,
           initial: "idle",
           states: {
             idle: { on: { start: { target: "active" } } },
@@ -219,14 +219,14 @@ export async function runMockOrchestrate(
           },
         };
         const draft = await onDraft({
-          kind: "machine",
-          summary: `Define the "${machineName}" automation`,
+          kind: "aggregate_type",
+          summary: `Define the "${aggregateType}" automation`,
           payload: definition,
         });
-        artifacts.push({ kind: "machine", draftId: draft.id, label: machineName });
-        return { draftId: draft.id, machineName, status: "draft" };
+        artifacts.push({ kind: "aggregate_type", draftId: draft.id, label: aggregateType });
+        return { draftId: draft.id, aggregateType, status: "draft" };
       },
-      () => report("Proposed a machine draft"),
+      () => report("Proposed an aggregate draft"),
     );
   }
 

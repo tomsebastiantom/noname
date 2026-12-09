@@ -1,4 +1,4 @@
-import type { GuardDefinition, MachineDefinition } from "@noname/contracts";
+import type { AggregateTypeDefinition, GuardDefinition } from "@noname/contracts";
 import { canonicalJson, fingerprintOf } from "./canonical";
 import {
   END_TARGET,
@@ -13,24 +13,24 @@ import {
 import { validateTransformExpression } from "./expressions";
 
 /**
- * RFC-WORKFLOW-006 — the `machine definition → workflow document` translator (A5b, lane L28).
+ * RFC-WORKFLOW-006 — the `aggregate definition → workflow document` translator (A5b, lane L28).
  *
- * The translator is **pure**: a machine definition (the JSON `domains/machines` loads) in, workflow documents out.
+ * The translator is **pure**: an aggregate definition (the JSON `domains/runtime` loads) in, workflow documents out.
  * No store, no HTTP, no clock, no randomness — so the same definition always produces identical documents
  * (`canonicalJson`), which is what makes the backfill idempotent and the parity harness meaningful.
  *
  * ## The embedding, because two models are not isomorphic
  *
- * A machine is an **event-multiplexed transition table over a stored state**: `(currentState, event) → target`,
+ * An aggregate is an **event-multiplexed transition table over a stored state**: `(currentState, event) → target`,
  * with the event's params merged into `context`. A workflow document is a **linear process started by one event**.
  * They are not the same object, so the translator picks the one embedding that survives contact with both:
  *
- *   **one document per (machine, event)**, whose input is `{ state, params, context }` and whose job is to compute
+ *   **one document per (aggregate, event)**, whose input is `{ state, params, context }` and whose job is to compute
  *   *one* transition — the transition function, not the instance's lifetime.
  *
- * The alternative (one document per machine, states as steps, transitions as `await` edges) is **not expressible**:
+ * The alternative (one document per aggregate, states as steps, transitions as `await` edges) is **not expressible**:
  * a state with two outgoing events would need an "await any of these events" step, and the grammar has no such
- * construct (`await` names exactly one event). One document per machine is therefore refused by fact, not taste —
+ * construct (`await` names exactly one event). One document per aggregate is therefore refused by fact, not taste —
  * see RFC-006 §2 "what cannot be expressed".
  *
  * ## The document's shape (so a reader — and the parity harness — can follow it without trusting the translator)
@@ -44,7 +44,7 @@ import { validateTransformExpression } from "./expressions";
  *   gate_S   (switch)      only when guarded: the declared equivalence of the guard predicate (a condition inline,
  *                          or `{ check_S: true }` for an expression)
  *                          default                                        → rejected
- *   effect_S (transform)   $merge([input.context, input.params])          (the machine's `assign`)
+ *   effect_S (transform)   $merge([input.context, input.params])          (the aggregate type's `assign`)
  *                          next                                           → settle_T
  *   settle_T (end)         reason: "machine-state:T" / "machine-final:T"  (T's terminal classification)
  *   rejected (transform)   $error("Event <event> was rejected in state " & input.state)
@@ -69,7 +69,7 @@ import { validateTransformExpression } from "./expressions";
  *
  * Every difference between the two models that this embedding cannot erase is **reported** in
  * `TranslationReport.differences`; nothing is dropped silently, and every construct the translator cannot express is
- * a typed `MachineTranslationError` that names it.
+ * a typed `AggregateTypeTranslationError` that names it.
  */
 
 /* -------------------------------------------------------------------------------------------------
@@ -79,16 +79,16 @@ import { validateTransformExpression } from "./expressions";
 /**
  * The input a translated document expects.
  *
- * It is the machine's transition call written as data: the state the instance is in, the event's params, and the
+ * It is the aggregate type's transition call written as data: the state the instance is in, the event's params, and the
  * context it starts from. `event` is deliberately absent — it is the document's own trigger, which is why there is one
- * document per event instead of one per machine.
+ * document per event instead of one per aggregate.
  *
  * The instance's `revision` is deliberately **not** here: the document never reads it, and the pin/idempotency lives
- * where it already does — the machine store's revision and the run's `(definition_id, version)`, with the per-step
+ * where it already does — the aggregate store's revision and the run's `(definition_id, version)`, with the per-step
  * `{runId}:{stepId}` keys a `send`/`export` step mints (RFC-006 §6). A field the document ignores is a field a caller
  * would be wrong to think it had passed.
  */
-export interface MachineTransitionInput {
+export interface AggregateTransitionInput {
   /** A state name of the source definition; selects the row of the transition table. */
   state: string;
   /** The event's params, merged into the context exactly as the engine's `assign` does (params win). */
@@ -101,7 +101,7 @@ export interface MachineTransitionInput {
  * Naming rules (deterministic; the parity harness derives its expectations from the same rules)
  * ---------------------------------------------------------------------------------------------- */
 
-/** The workflow event name a machine event translates to: the grammar's event names are lower-case only. */
+/** The workflow event name an aggregate event translates to: the grammar's event names are lower-case only. */
 export function workflowEventName(event: string): string {
   return event.trim().toLowerCase();
 }
@@ -111,7 +111,7 @@ export function workflowEventName(event: string): string {
  *
  * The documents' order (and therefore their fingerprints) must not depend on the host's locale or ICU build: `String#localeCompare`
  * orders `"Z"` after `"a"` under some collations and before it under others, which would make the same definition
- * translate differently on two machines. Byte/codepoint order is total, cheap and stable.
+ * translate differently on two runtime. Byte/codepoint order is total, cheap and stable.
  */
 export function compareCodepoints(left: string, right: string): number {
   if (left < right) return -1;
@@ -123,14 +123,22 @@ export function compareCodepoints(left: string, right: string): number {
 export const TRANSLATED_DISPATCH_STEP = "dispatch";
 export const TRANSLATED_REJECTED_STEP = "rejected";
 
-/** The `end.reason` prefixes that carry a target state's terminal classification. */
+/**
+ * The `end.reason` prefixes that carry a target state's terminal classification.
+ *
+ * **These two strings keep their original spelling on purpose.** They are the *stored format* of workflow documents
+ * already published: the document computer reads the target state back with `startsWith`, so renaming the prefix
+ * without republishing would make every existing document unresolvable (it would answer "no target state" and every
+ * transition on a live instance would fail). Renaming them is a data migration — re-translate and republish the estate
+ * (`plan:aggregate-backfill --apply`) in the same operation — not a vocabulary edit. Recorded in the L34 ledger.
+ */
 export const TRANSLATED_REASON_PREFIX = {
   state: "machine-state:",
   final: "machine-final:",
 } as const;
 
 /**
- * The machine's context effect, as an expression: `context := { ...context, ...params }`.
+ * The aggregate's context effect, as an expression: `context := { ...context, ...params }`.
  *
  * The engine's transition action is `assign(({context, event}) => ({...context, ...(event.params ?? {})}))`; this is
  * the same merge written in the vocabulary the runner can execute (`$merge` is left-to-right, later wins, and it
@@ -180,9 +188,9 @@ export function translatedRejectionExpr(event: string): string {
  */
 export const TRANSLATION_STATE_RE = /^[a-z][a-z0-9_]{0,55}$/;
 
-/** The document name a machine's event translates to (the grammar's `name` rule). */
-export function translatedDocumentName(machineName: string, event: string): string {
-  return `${slugOf(machineName)}-${slugOf(event)}`;
+/** The document name an aggregate's event translates to (the grammar's `name` rule). */
+export function translatedDocumentName(aggregateType: string, event: string): string {
+  return `${slugOf(aggregateType)}-${slugOf(event)}`;
 }
 
 function slugOf(value: string): string {
@@ -264,12 +272,12 @@ export type TranslationDifferenceCode =
   | "dead_end_state_not_flagged_final";
 
 export interface TranslatedDocument {
-  /** The machine event, exactly as the definition spells it. */
+  /** The aggregate event, exactly as the definition spells it. */
   event: string;
   /** The workflow event the document declares as its trigger (the grammar is lower-case). */
   workflowEvent: string;
   /**
-   * The backfill identity: `<machine>/v<version>/<event>`. Stable across runs, so a dry-run backfill can tell "this
+   * The backfill identity: `<aggregate>/v<version>/<event>`. Stable across runs, so a dry-run backfill can tell "this
    * version was already translated" from "translate it".
    */
   identity: string;
@@ -279,7 +287,7 @@ export interface TranslatedDocument {
 }
 
 export interface TranslationReport {
-  machine: string;
+  aggregate: string;
   /** The definition version the documents were translated from (preserved: a re-translation is a new version). */
   version: number;
   initial: string;
@@ -288,7 +296,7 @@ export interface TranslationReport {
   /** The states flagged `final: true`, sorted. */
   finalStates: string[];
   /** Every event, with the workflow name it became. */
-  events: { machine: string; workflow: string; renamed: boolean }[];
+  events: { aggregate: string; workflow: string; renamed: boolean }[];
   /** How many `(state, event)` rows the documents carry. */
   transitionCount: number;
   /** How many of those rows are guarded. */
@@ -296,7 +304,7 @@ export interface TranslationReport {
   differences: TranslationDifference[];
 }
 
-export interface TranslatedMachine {
+export interface TranslatedAggregateType {
   documents: TranslatedDocument[];
   report: TranslationReport;
 }
@@ -305,8 +313,8 @@ export interface TranslatedMachine {
  * The typed error
  * ---------------------------------------------------------------------------------------------- */
 
-export type MachineTranslationErrorCode =
-  | "invalid_machine_definition"
+export type AggregateTypeTranslationErrorCode =
+  | "invalid_aggregate_type_definition"
   | "invalid_state_id"
   | "unsupported_state_actions"
   | "final_state_with_outgoing_transitions"
@@ -326,16 +334,16 @@ export type MachineTranslationErrorCode =
  * A construct the translation cannot express, **named**.
  *
  * This is the whole "never silently drop" rule: the translator has no partial mode. A definition it cannot translate
- * fails with a code and the list of constructs responsible, so a migration cannot proceed past a machine whose
+ * fails with a code and the list of constructs responsible, so a migration cannot proceed past an aggregate whose
  * meaning it would have quietly changed.
  */
-export class MachineTranslationError extends Error {
-  readonly code: MachineTranslationErrorCode;
+export class AggregateTypeTranslationError extends Error {
+  readonly code: AggregateTypeTranslationErrorCode;
   /** The constructs responsible, e.g. `["active.addToCart.guard: commerce.payment.matches-checkout"]`. */
   readonly constructs: readonly string[];
 
   constructor(
-    code: MachineTranslationErrorCode,
+    code: AggregateTypeTranslationErrorCode,
     message: string,
     constructs: readonly string[] = [],
   ) {
@@ -344,7 +352,7 @@ export class MachineTranslationError extends Error {
         ? `${code}: ${message} — ${constructs.join("; ")}`
         : `${code}: ${message}`,
     );
-    this.name = "MachineTranslationError";
+    this.name = "AggregateTypeTranslationError";
     this.code = code;
     this.constructs = constructs;
   }
@@ -366,7 +374,7 @@ interface ReadState {
   transitions: ReadTransition[];
 }
 
-interface ReadMachine {
+interface ReadAggregateType {
   name: string;
   version: number;
   initial: string;
@@ -381,33 +389,36 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /**
  * Read and validate a definition, collecting **every** problem of one kind before throwing.
  *
- * The read is deliberately a second implementation of the engine's contract (`machines/machine-definition.ts`) rather than an
- * import of it: `domains/machines` is deleted by the next lane, and a translator that depends on the thing it
+ * The read is deliberately a second implementation of the engine's contract (`runtime/aggregate-type-definition.ts`) rather than an
+ * import of it: `domains/runtime` is deleted by the next lane, and a translator that depends on the thing it
  * replaces cannot outlive it. Where the two differ, the difference is stated: this reader must also prove that the
  * *target* model can carry the construct (a state name that is not a step id is fine for XState and not for us).
  */
-function readMachine(definition: MachineDefinition): ReadMachine {
+function readAggregateType(definition: AggregateTypeDefinition): ReadAggregateType {
   if (!isPlainObject(definition)) {
-    throw new MachineTranslationError(
-      "invalid_machine_definition",
-      "a machine definition must be an object",
+    throw new AggregateTypeTranslationError(
+      "invalid_aggregate_type_definition",
+      "an aggregate definition must be an object",
     );
   }
   const name = definition.name;
   const initial = definition.initial;
   const rawStates = definition.states;
   if (typeof name !== "string" || name.length === 0) {
-    throw new MachineTranslationError("invalid_machine_definition", "the definition has no name");
+    throw new AggregateTypeTranslationError(
+      "invalid_aggregate_type_definition",
+      "the definition has no name",
+    );
   }
   if (typeof initial !== "string" || initial.length === 0) {
-    throw new MachineTranslationError(
-      "invalid_machine_definition",
+    throw new AggregateTypeTranslationError(
+      "invalid_aggregate_type_definition",
       `"${name}" has no initial state`,
     );
   }
   if (!isPlainObject(rawStates)) {
-    throw new MachineTranslationError(
-      "invalid_machine_definition",
+    throw new AggregateTypeTranslationError(
+      "invalid_aggregate_type_definition",
       `"${name}" has no states object`,
     );
   }
@@ -417,14 +428,14 @@ function readMachine(definition: MachineDefinition): ReadMachine {
   // 1. A state name must survive as an id suffix and a fact path.
   const badNames = stateNames.filter((state) => !TRANSLATION_STATE_RE.test(state));
   if (badNames.length > 0) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "invalid_state_id",
       `state names must match ${TRANSLATION_STATE_RE.source} (lower-case, digits, underscores) because they become step ids and fact paths`,
       badNames,
     );
   }
   if (!stateNames.includes(initial)) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "unknown_initial_state",
       "the initial state is not declared",
       [initial],
@@ -439,29 +450,35 @@ function readMachine(definition: MachineDefinition): ReadMachine {
   for (const stateName of stateNames) {
     const raw = rawStates[stateName] as unknown;
     if (!isPlainObject(raw)) {
-      throw new MachineTranslationError("invalid_machine_definition", "a state must be an object", [
-        stateName,
-      ]);
+      throw new AggregateTypeTranslationError(
+        "invalid_aggregate_type_definition",
+        "a state must be an object",
+        [stateName],
+      );
     }
     collectActions(raw.entry, `${stateName}.entry`, actionProblems);
     collectActions(raw.exit, `${stateName}.exit`, actionProblems);
     if (raw.final !== undefined && typeof raw.final !== "boolean") {
-      throw new MachineTranslationError("invalid_machine_definition", "`final` must be a boolean", [
-        stateName,
-      ]);
+      throw new AggregateTypeTranslationError(
+        "invalid_aggregate_type_definition",
+        "`final` must be a boolean",
+        [stateName],
+      );
     }
     const rawOn = raw.on ?? {};
     if (!isPlainObject(rawOn)) {
-      throw new MachineTranslationError("invalid_machine_definition", "`on` must be an object", [
-        stateName,
-      ]);
+      throw new AggregateTypeTranslationError(
+        "invalid_aggregate_type_definition",
+        "`on` must be an object",
+        [stateName],
+      );
     }
     const transitions: ReadTransition[] = [];
     for (const event of Object.keys(rawOn).sort()) {
       const transition = rawOn[event] as unknown;
       if (!isPlainObject(transition) || typeof transition.target !== "string") {
-        throw new MachineTranslationError(
-          "invalid_machine_definition",
+        throw new AggregateTypeTranslationError(
+          "invalid_aggregate_type_definition",
           "a transition needs a target",
           [`${stateName}.${event}`],
         );
@@ -485,7 +502,7 @@ function readMachine(definition: MachineDefinition): ReadMachine {
   if (actionProblems.length > 0) {
     // The engine refuses these too ("actions are not executed by this engine"), so a translator that dropped them
     // would migrate a definition the engine would have rejected — a silent widening of what the system accepts.
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "unsupported_state_actions",
       "entry/exit/transition actions have no execution path in either engine; dropping them would change the definition's intent",
       actionProblems,
@@ -493,17 +510,17 @@ function readMachine(definition: MachineDefinition): ReadMachine {
   }
   if (finalWithTransitions.length > 0) {
     // XState reaches a `type: "final"` state with `status: "done"` and then **ignores every event** on it (verified
-    // against xstate v5: the machine builds, the transition is dead config). A document would happily take the edge, so
+    // against xstate v5: the aggregate builds, the transition is dead config). A document would happily take the edge, so
     // translating it would invent behaviour the running system does not have. Neither engine's answer is "the truth"
     // here — the definition contradicts itself — so it is refused rather than silently picked.
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "final_state_with_outgoing_transitions",
       "a state flagged `final: true` declares outgoing transitions; the engine ignores them once the actor is done, so a document would invent a transition the system cannot take",
       finalWithTransitions.map((state) => `${state} (final)`),
     );
   }
   if (targetProblems.length > 0) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "unknown_transition_target",
       "a transition points at a state that is not declared",
       targetProblems,
@@ -524,13 +541,15 @@ function collectActions(value: unknown, where: string, problems: string[]): void
 function readGuard(value: unknown, where: string): GuardDefinition | null {
   if (value === undefined || value === null) return null;
   if (!isPlainObject(value) || typeof value.type !== "string" || value.type.length === 0) {
-    throw new MachineTranslationError("invalid_machine_definition", "a guard needs a `type`", [
-      where,
-    ]);
+    throw new AggregateTypeTranslationError(
+      "invalid_aggregate_type_definition",
+      "a guard needs a `type`",
+      [where],
+    );
   }
   if (value.params !== undefined && !isPlainObject(value.params)) {
-    throw new MachineTranslationError(
-      "invalid_machine_definition",
+    throw new AggregateTypeTranslationError(
+      "invalid_aggregate_type_definition",
       "guard params must be an object",
       [where],
     );
@@ -549,7 +568,7 @@ type SwitchStep = Extract<WorkflowStep, { kind: "switch" }>;
 type SwitchCase = SwitchStep["params"][number];
 
 interface EventName {
-  machine: string;
+  aggregate: string;
   workflow: string;
   renamed: boolean;
 }
@@ -557,26 +576,26 @@ interface EventName {
 /**
  * Translate a whole definition: one document per event, in canonical (sorted) order, plus the report.
  *
- * Throws `MachineTranslationError` — never returns a partial result — when a construct cannot be expressed.
+ * Throws `AggregateTypeTranslationError` — never returns a partial result — when a construct cannot be expressed.
  */
-export function translateMachineDefinition(
-  definition: MachineDefinition,
+export function translateAggregateTypeDefinition(
+  definition: AggregateTypeDefinition,
   options: TranslateOptions = {},
-): TranslatedMachine {
-  const machine = readMachine(definition);
-  if (machine.events.length === 0) {
-    throw new MachineTranslationError(
+): TranslatedAggregateType {
+  const aggregate = readAggregateType(definition);
+  if (aggregate.events.length === 0) {
+    throw new AggregateTypeTranslationError(
       "no_transitions",
-      "a definition with no transition has no event to be triggered by, so a document could express nothing; the migration of such a machine is deletion, not translation",
-      [machine.name],
+      "a definition with no transition has no event to be triggered by, so a document could express nothing; the migration of such an aggregate is deletion, not translation",
+      [aggregate.name],
     );
   }
 
   const guardTable = readGuardTable(options.guards ?? []);
-  const eventNames = readEventNames(machine.events);
+  const eventNames = readEventNames(aggregate.events);
   // Every guarded transition must have a declared equivalence *before* a document is built: a document with a
   // silently missing edge would be the partial translation this module refuses to produce.
-  const missingGuards = machine.states
+  const missingGuards = aggregate.states
     .flatMap((state) =>
       state.transitions
         .filter((transition) => transition.guard && !guardTable.has(transition.guard.type))
@@ -584,7 +603,7 @@ export function translateMachineDefinition(
     )
     .sort();
   if (missingGuards.length > 0) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "unsupported_guard",
       "a guard is a registered server-side predicate with no declarative equivalent; declare one in TranslateOptions.guards",
       missingGuards,
@@ -592,19 +611,19 @@ export function translateMachineDefinition(
   }
 
   for (const entry of eventNames)
-    checkDocumentName(translatedDocumentName(machine.name, entry.machine));
+    checkDocumentName(translatedDocumentName(aggregate.name, entry.aggregate));
   // Two events can slug to one document name (`a-b` and `a_b` both become `probe-a-b`). A name is the document's
   // identity in the definitions table, so a collision would silently overwrite one event with another.
   const byDocumentName = new Map<string, string[]>();
   for (const entry of eventNames) {
-    const name = translatedDocumentName(machine.name, entry.machine);
-    byDocumentName.set(name, [...(byDocumentName.get(name) ?? []), entry.machine]);
+    const name = translatedDocumentName(aggregate.name, entry.aggregate);
+    byDocumentName.set(name, [...(byDocumentName.get(name) ?? []), entry.aggregate]);
   }
   const nameCollisions = [...byDocumentName.entries()]
     .filter(([, events]) => events.length > 1)
     .map(([name, events]) => `${name} ← ${events.join(", ")}`);
   if (nameCollisions.length > 0) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "document_name_collision",
       "two events of this definition produce the same document name, so one would overwrite the other",
       nameCollisions,
@@ -615,16 +634,16 @@ export function translateMachineDefinition(
     {
       code: "run_per_transition",
       detail:
-        "the machine holds one instance across every event; a translated document runs once per event and receives the current state as input.state",
+        "the aggregate holds one instance across every event; a translated document runs once per event and receives the current state as input.state",
     },
     {
       code: "rejection_is_a_run_failure",
       detail:
-        "an unhandled event (or a failed guard) throws to the caller in the machine and fails the run here; neither changes the state",
+        "an unhandled event (or a failed guard) throws to the caller in the aggregate and fails the run here; neither changes the state",
     },
     {
       code: "context_effect_is_a_fact",
-      detail: `the machine mutates context in place; the document records the merged context as the effect_<state> fact and the caller persists it (expr: ${TRANSLATED_EFFECT_EXPR})`,
+      detail: `the aggregate mutates context in place; the document records the merged context as the effect_<state> fact and the caller persists it (expr: ${TRANSLATED_EFFECT_EXPR})`,
     },
     {
       code: "terminal_state_in_end_reason",
@@ -637,15 +656,15 @@ export function translateMachineDefinition(
     differences.push({
       code: "event_renamed",
       detail: `the grammar's event names are lower-case, so ${renamed
-        .map((entry) => `${entry.machine} → ${entry.workflow}`)
+        .map((entry) => `${entry.aggregate} → ${entry.workflow}`)
         .join(", ")}`,
     });
   }
-  const normalised = machine.name !== slugOf(machine.name);
+  const normalised = aggregate.name !== slugOf(aggregate.name);
   if (normalised) {
     differences.push({
       code: "document_name_normalized",
-      detail: `document names must match the grammar's name rule, so "${machine.name}" prefixes documents as "${slugOf(machine.name)}"`,
+      detail: `document names must match the grammar's name rule, so "${aggregate.name}" prefixes documents as "${slugOf(aggregate.name)}"`,
     });
   }
 
@@ -654,40 +673,40 @@ export function translateMachineDefinition(
   let guardCount = 0;
 
   for (const entry of eventNames) {
-    const translated = translateEvent(machine, entry, guardTable);
+    const translated = translateEvent(aggregate, entry, guardTable);
     transitionCount += translated.transitionCount;
     guardCount += translated.guardCount;
     const validated = validateWorkflowDocument(translated.document);
     if (!validated.valid) {
       // The translator must not be able to emit a document the publish gate would refuse: if it can, the bug is here.
-      throw new MachineTranslationError(
+      throw new AggregateTypeTranslationError(
         "invalid_document",
-        `the translated document for "${entry.machine}" is not valid`,
+        `the translated document for "${entry.aggregate}" is not valid`,
         validated.issues.map((issue) => `${issue.path}: ${issue.message}`),
       );
     }
     documents.push({
-      event: entry.machine,
+      event: entry.aggregate,
       workflowEvent: entry.workflow,
-      identity: `${machine.name}/v${machine.version}/${entry.machine}`,
+      identity: `${aggregate.name}/v${aggregate.version}/${entry.aggregate}`,
       fingerprint: fingerprintOf(validated.document),
       document: validated.document,
     });
   }
 
-  // Reachability is a property of the machine, not of one event: report the states no document can lead to.
-  const reachable = reachableStates(machine);
-  const unreachable = machine.states
+  // Reachability is a property of the aggregate, not of one event: report the states no document can lead to.
+  const reachable = reachableStates(aggregate);
+  const unreachable = aggregate.states
     .map((state) => state.name)
     .filter((name) => !reachable.has(name))
     .sort();
   if (unreachable.length > 0) {
     differences.push({
       code: "unreachable_state_not_translated",
-      detail: `declared but unreachable from "${machine.initial}", so no document mentions them: ${unreachable.join(", ")}`,
+      detail: `declared but unreachable from "${aggregate.initial}", so no document mentions them: ${unreachable.join(", ")}`,
     });
   }
-  const deadEnds = machine.states
+  const deadEnds = aggregate.states
     .filter((state) => state.transitions.length === 0 && !state.final)
     .map((state) => state.name)
     .sort();
@@ -697,7 +716,7 @@ export function translateMachineDefinition(
       detail: `no outgoing transition but not flagged final; a document settles them like any other state: ${deadEnds.join(", ")}`,
     });
   }
-  const selfTransitions = machine.states
+  const selfTransitions = aggregate.states
     .filter((state) => state.transitions.some((transition) => transition.target === state.name))
     .map((state) => state.name)
     .sort();
@@ -707,7 +726,7 @@ export function translateMachineDefinition(
       detail: `the engine reports a self-transition whose params change nothing as a rejection; a document always computes the target, and the caller's write path decides: ${selfTransitions.join(", ")}`,
     });
   }
-  for (const entry of machine.states.flatMap((state) =>
+  for (const entry of aggregate.states.flatMap((state) =>
     state.transitions
       .filter((transition) => transition.guard !== null)
       .map((transition) => ({
@@ -727,11 +746,11 @@ export function translateMachineDefinition(
   return {
     documents,
     report: {
-      machine: machine.name,
-      version: machine.version,
-      initial: machine.initial,
-      states: machine.states.map((state) => state.name),
-      finalStates: machine.states.filter((state) => state.final).map((state) => state.name),
+      aggregate: aggregate.name,
+      version: aggregate.version,
+      initial: aggregate.initial,
+      states: aggregate.states.map((state) => state.name),
+      finalStates: aggregate.states.filter((state) => state.final).map((state) => state.name),
       events: eventNames,
       transitionCount,
       guardCount,
@@ -746,15 +765,15 @@ export function translateMachineDefinition(
  * Kept as its own entry point because the migration publishes **per-event** documents (one run per transition), and a
  * dry run must be able to ask "what would this event become" without translating the rest.
  */
-export function translateMachineEvent(
-  definition: MachineDefinition,
+export function translateAggregateTypeEvent(
+  definition: AggregateTypeDefinition,
   event: string,
   options: TranslateOptions = {},
 ): TranslatedDocument {
-  const translated = translateMachineDefinition(definition, options);
+  const translated = translateAggregateTypeDefinition(definition, options);
   const match = translated.documents.find((document) => document.event === event);
   if (!match) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "unsupported_event_name",
       "the definition has no such event",
       [event],
@@ -768,10 +787,10 @@ function readEventNames(events: readonly string[]): EventName[] {
   const entries: EventName[] = events.map((event) => {
     const workflow = workflowEventName(event);
     if (!EVENT_NAME_PATTERN.test(workflow)) bad.push(`${event} → ${workflow}`);
-    return { machine: event, workflow, renamed: workflow !== event };
+    return { aggregate: event, workflow, renamed: workflow !== event };
   });
   if (bad.length > 0) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "unsupported_event_name",
       `an event name must become a valid workflow event (${EVENT_NAME_PATTERN.source})`,
       bad,
@@ -779,16 +798,16 @@ function readEventNames(events: readonly string[]): EventName[] {
   }
   const byWorkflow = new Map<string, string[]>();
   for (const entry of entries) {
-    byWorkflow.set(entry.workflow, [...(byWorkflow.get(entry.workflow) ?? []), entry.machine]);
+    byWorkflow.set(entry.workflow, [...(byWorkflow.get(entry.workflow) ?? []), entry.aggregate]);
   }
   const collisions = [...byWorkflow.entries()]
-    .filter(([, machineNames]) => machineNames.length > 1)
-    .map(([workflow, machineNames]) => `${workflow} ← ${machineNames.join(", ")}`);
+    .filter(([, aggregateTypes]) => aggregateTypes.length > 1)
+    .map(([workflow, aggregateTypes]) => `${workflow} ← ${aggregateTypes.join(", ")}`);
   if (collisions.length > 0) {
     // Two events collapsing into one workflow event would silently drop one of them.
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "event_name_collision",
-      "two machine events translate to the same workflow event name",
+      "two aggregate events translate to the same workflow event name",
       collisions,
     );
   }
@@ -797,9 +816,9 @@ function readEventNames(events: readonly string[]): EventName[] {
 
 function checkDocumentName(name: string): void {
   if (!/^[a-z][a-z0-9-]{1,63}$/.test(name)) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "invalid_document_name",
-      "the machine/event pair does not produce a valid workflow document name",
+      "the aggregate/event pair does not produce a valid workflow document name",
       [name],
     );
   }
@@ -823,13 +842,15 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
   const table = new Map<string, GuardTranslation>();
   for (const translation of translations) {
     if (table.has(translation.guard)) {
-      throw new MachineTranslationError("invalid_guard_equivalence", "a guard is declared twice", [
-        translation.guard,
-      ]);
+      throw new AggregateTypeTranslationError(
+        "invalid_guard_equivalence",
+        "a guard is declared twice",
+        [translation.guard],
+      );
     }
     if (translation.kind === "expression") {
       if (typeof translation.expr !== "string" || translation.expr.trim().length === 0) {
-        throw new MachineTranslationError(
+        throw new AggregateTypeTranslationError(
           "invalid_guard_equivalence",
           "an expression equivalence needs an expr",
           [translation.guard],
@@ -837,7 +858,7 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
       }
       const problem = validateTransformExpression(translation.expr);
       if (problem) {
-        throw new MachineTranslationError("invalid_guard_equivalence", problem, [
+        throw new AggregateTypeTranslationError("invalid_guard_equivalence", problem, [
           translation.guard,
         ]);
       }
@@ -846,7 +867,7 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
         !isPlainObject(translation.condition) ||
         Object.keys(translation.condition).length === 0
       ) {
-        throw new MachineTranslationError(
+        throw new AggregateTypeTranslationError(
           "invalid_guard_equivalence",
           "a condition equivalence needs a condition",
           [translation.guard],
@@ -864,7 +885,7 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
         ],
       });
       if (!probe.valid) {
-        throw new MachineTranslationError(
+        throw new AggregateTypeTranslationError(
           "invalid_guard_equivalence",
           `the declared condition is not a valid workflow condition: ${probe.issues
             .map((issue) => `${issue.path}: ${issue.message}`)
@@ -880,7 +901,7 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
         .filter((path) => RESERVED_CONDITION_PREFIXES.has(path.split(".")[0] ?? ""))
         .map((path) => `${translation.guard}: ${path}`);
       if (misplaced.length > 0) {
-        throw new MachineTranslationError(
+        throw new AggregateTypeTranslationError(
           "invalid_guard_equivalence",
           "a switch condition is evaluated over `{ ...input, ...facts }`, so its paths are top-level: use `state`, `context.x`, `params.x`, or a fact key such as `guard_<state>.x` — an `input.`/`facts.` prefix belongs to a transform's scope and would never match here",
           misplaced,
@@ -892,12 +913,12 @@ function readGuardTable(translations: readonly GuardTranslation[]): Map<string, 
   return table;
 }
 
-function reachableStates(machine: ReadMachine): Set<string> {
-  const seen = new Set([machine.initial]);
-  const queue = [machine.initial];
+function reachableStates(aggregate: ReadAggregateType): Set<string> {
+  const seen = new Set([aggregate.initial]);
+  const queue = [aggregate.initial];
   while (queue.length > 0) {
     const current = queue.shift() as string;
-    const state = machine.states.find((candidate) => candidate.name === current);
+    const state = aggregate.states.find((candidate) => candidate.name === current);
     for (const transition of state?.transitions ?? []) {
       if (!seen.has(transition.target)) {
         seen.add(transition.target);
@@ -909,19 +930,21 @@ function reachableStates(machine: ReadMachine): Set<string> {
 }
 
 function translateEvent(
-  machine: ReadMachine,
+  aggregate: ReadAggregateType,
   name: EventName,
   guardTable: Map<string, GuardTranslation>,
 ): { document: WorkflowDocument; transitionCount: number; guardCount: number } {
-  const sources = machine.states
-    .filter((state) => state.transitions.some((transition) => transition.event === name.machine))
+  const sources = aggregate.states
+    .filter((state) => state.transitions.some((transition) => transition.event === name.aggregate))
     .sort((left, right) => compareCodepoints(left.name, right.name));
   if (sources.length === 0) {
     // Unreachable by construction (events are collected from transitions), kept as a named failure rather than an
     // empty document: an empty `steps` array is not a valid workflow.
-    throw new MachineTranslationError("unsupported_event_name", "no state handles this event", [
-      name.machine,
-    ]);
+    throw new AggregateTypeTranslationError(
+      "unsupported_event_name",
+      "no state handles this event",
+      [name.aggregate],
+    );
   }
 
   const edgeSteps: WorkflowStep[] = [];
@@ -930,7 +953,7 @@ function translateEvent(
   let guardCount = 0;
 
   for (const state of sources) {
-    const transition = state.transitions.find((candidate) => candidate.event === name.machine);
+    const transition = state.transitions.find((candidate) => candidate.event === name.aggregate);
     if (!transition) continue;
     settleTargets.add(transition.target);
     const effectId = translatedEffectStep(state.name);
@@ -941,11 +964,11 @@ function translateEvent(
       guardCount += 1;
       const declaration = guardTable.get(transition.guard.type);
       if (!declaration) {
-        // Unreachable: `translateMachineDefinition` refuses an undeclared guard before any document is built.
-        throw new MachineTranslationError(
+        // Unreachable: `translateAggregateTypeDefinition` refuses an undeclared guard before any document is built.
+        throw new AggregateTypeTranslationError(
           "unsupported_guard",
           "a guard has no declared equivalence",
-          [`${state.name}.${name.machine}.guard: ${transition.guard.type}`],
+          [`${state.name}.${name.aggregate}.guard: ${transition.guard.type}`],
         );
       }
       const guardId = translatedGuardStep(state.name);
@@ -994,16 +1017,16 @@ function translateEvent(
   }
 
   if (dispatchCases.length > WORKFLOW_LIMITS.maxSwitchCases - 1) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "limit_exceeded",
-      `"${name.machine}" is handled by ${dispatchCases.length} states; a switch takes at most ${WORKFLOW_LIMITS.maxSwitchCases} cases including its default`,
-      [name.machine],
+      `"${name.aggregate}" is handled by ${dispatchCases.length} states; a switch takes at most ${WORKFLOW_LIMITS.maxSwitchCases} cases including its default`,
+      [name.aggregate],
     );
   }
   dispatchCases.push({ goto: TRANSLATED_REJECTED_STEP });
 
   const finalStates = new Set(
-    machine.states.filter((state) => state.final).map((state) => state.name),
+    aggregate.states.filter((state) => state.final).map((state) => state.name),
   );
   const settleSteps: WorkflowStep[] = [...settleTargets].sort().map((target) => ({
     id: translatedSettleStep(target),
@@ -1020,23 +1043,23 @@ function translateEvent(
     {
       id: TRANSLATED_REJECTED_STEP,
       kind: "transform",
-      params: { expr: translatedRejectionExpr(name.machine) },
+      params: { expr: translatedRejectionExpr(name.aggregate) },
       next: END_TARGET,
     },
   ];
 
   if (steps.length > WORKFLOW_LIMITS.maxSteps) {
-    throw new MachineTranslationError(
+    throw new AggregateTypeTranslationError(
       "limit_exceeded",
-      `"${name.machine}" needs ${steps.length} steps; a document takes at most ${WORKFLOW_LIMITS.maxSteps}`,
-      [name.machine],
+      `"${name.aggregate}" needs ${steps.length} steps; a document takes at most ${WORKFLOW_LIMITS.maxSteps}`,
+      [name.aggregate],
     );
   }
 
   return {
     document: {
-      name: translatedDocumentName(machine.name, name.machine),
-      description: `Translated from machine definition "${machine.name}" v${machine.version} (initial: ${machine.initial}) for event "${name.machine}". Input: { state, params, context }; the merged context is the effect_<state> fact.`,
+      name: translatedDocumentName(aggregate.name, name.aggregate),
+      description: `Translated from aggregate definition "${aggregate.name}" v${aggregate.version} (initial: ${aggregate.initial}) for event "${name.aggregate}". Input: { state, params, context }; the merged context is the effect_<state> fact.`,
       trigger: { event: name.workflow },
       steps,
     },

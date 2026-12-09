@@ -325,7 +325,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
             eq(audienceDefinitions.status, "active"),
           ),
         );
-      return rows.map((row) => mapVersion(row.audience_definition_versions));
+      return rows.map((row) => mapVersion(row.audience_type_versions));
     },
     async completeActivity(orgId, activityId, changes, at) {
       await db.transaction(async (tx) => {
@@ -340,7 +340,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
                 userId: change.userId,
                 audienceKey: change.audienceKey,
                 sourceActivityId: change.activityId,
-                definitionVersion: change.definitionVersion,
+                typeVersion: change.typeVersion,
                 assignedAt: change.occurredAt,
                 expiresAt: change.expiresAt,
                 revokedAt: null,
@@ -354,7 +354,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
                 ],
                 set: {
                   sourceActivityId: sql`CASE WHEN ${audienceAssignments.assignedAt} <= ${occurredAt} THEN ${change.activityId} ELSE ${audienceAssignments.sourceActivityId} END`,
-                  definitionVersion: sql`CASE WHEN ${audienceAssignments.assignedAt} <= ${occurredAt} THEN ${change.definitionVersion} ELSE ${audienceAssignments.definitionVersion} END`,
+                  typeVersion: sql`CASE WHEN ${audienceAssignments.assignedAt} <= ${occurredAt} THEN ${change.typeVersion} ELSE ${audienceAssignments.typeVersion} END`,
                   assignedAt: sql`GREATEST(${audienceAssignments.assignedAt}, ${occurredAt})`,
                   expiresAt: sql`CASE WHEN ${audienceAssignments.assignedAt} <= ${occurredAt} THEN ${expiresAt} ELSE ${audienceAssignments.expiresAt} END`,
                   revokedAt: sql`CASE WHEN ${audienceAssignments.assignedAt} <= ${occurredAt} THEN NULL ELSE ${audienceAssignments.revokedAt} END`,
@@ -382,7 +382,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
               userId: change.userId,
               audienceKey: change.audienceKey,
               activityId: change.activityId,
-              definitionVersion: change.definitionVersion,
+              typeVersion: change.typeVersion,
               action: change.action,
               occurredAt: change.occurredAt,
               expiresAt: change.expiresAt,
@@ -443,7 +443,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
         userId: row.userId,
         audienceKey: row.audienceKey,
         sourceActivityId: row.sourceActivityId,
-        definitionVersion: row.definitionVersion,
+        typeVersion: row.typeVersion,
         assignedAt: row.assignedAt,
         expiresAt: row.expiresAt,
         revokedAt: row.revokedAt,

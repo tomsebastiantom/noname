@@ -29,7 +29,7 @@ export const audienceDefinitions = pgTable(
 );
 
 export const audienceDefinitionVersions = pgTable(
-  "audience_definition_versions",
+  "audience_type_versions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
@@ -46,16 +46,12 @@ export const audienceDefinitionVersions = pgTable(
     activatedAt: timestamp("activated_at"),
   },
   (t) => ({
-    tenantAudienceVersion: uniqueIndex("audience_definition_versions_tenant_key_version").on(
+    tenantAudienceVersion: uniqueIndex("audience_type_versions_tenant_key_version").on(
       t.orgId,
       t.audienceKey,
       t.version,
     ),
-    tenantActive: index("audience_definition_versions_active").on(
-      t.orgId,
-      t.activityType,
-      t.status,
-    ),
+    tenantActive: index("audience_type_versions_active").on(t.orgId, t.activityType, t.status),
   }),
 );
 
@@ -100,7 +96,7 @@ export const audienceExperienceDecisions = pgTable(
     verifiedUserId: text("verified_user_id").notNull(),
     sessionId: uuid("session_id").notNull(),
     audienceKey: text("audience_key").notNull(),
-    audienceDefinitionVersion: integer("audience_definition_version").notNull(),
+    audienceDefinitionVersion: integer("audience_type_version").notNull(),
     bindingId: uuid("binding_id").notNull(),
     bindingVersion: integer("binding_version").notNull(),
     pageKey: text("page_key").notNull(),
@@ -189,7 +185,7 @@ export const audienceAssignments = pgTable(
     userId: text("user_id").notNull(),
     audienceKey: text("audience_key").notNull(),
     sourceActivityId: text("source_activity_id").notNull(),
-    definitionVersion: integer("definition_version").notNull(),
+    typeVersion: integer("type_version").notNull(),
     assignedAt: timestamp("assigned_at").notNull(),
     expiresAt: timestamp("expires_at"),
     revokedAt: timestamp("revoked_at"),
@@ -218,7 +214,7 @@ export const audienceAssignmentHistory = pgTable(
     userId: text("user_id").notNull(),
     audienceKey: text("audience_key").notNull(),
     activityId: text("activity_id").notNull(),
-    definitionVersion: integer("definition_version").notNull(),
+    typeVersion: integer("type_version").notNull(),
     action: text("action").notNull(),
     occurredAt: timestamp("occurred_at").notNull(),
     expiresAt: timestamp("expires_at"),

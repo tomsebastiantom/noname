@@ -20,13 +20,13 @@ export const stripeBindings: ProviderBindings = {
         mode: "payment",
         success_url: typeof input.successUrl === "string" ? input.successUrl : "",
         cancel_url: typeof input.cancelUrl === "string" ? input.cancelUrl : "",
-        client_reference_id: String(input.machineInstanceId ?? ""),
+        client_reference_id: String(input.aggregateInstanceId ?? ""),
       });
       values.set("line_items[0][price_data][currency]", String(input.currency ?? ""));
       values.set("line_items[0][price_data][unit_amount]", String(input.amountMinor ?? 0));
       values.set("line_items[0][price_data][product_data][name]", "Order payment");
       values.set("line_items[0][quantity]", "1");
-      values.set("metadata[machineEvent]", "PAYMENT_SUCCEEDED");
+      values.set("metadata[aggregateEvent]", "PAYMENT_SUCCEEDED");
       values.set("metadata[orderRef]", String(input.orderRef ?? ""));
       for (const [key, value] of Object.entries(
         (input.metadata as Record<string, string> | undefined) ?? {},

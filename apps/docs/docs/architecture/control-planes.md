@@ -38,16 +38,16 @@ flowchart LR
   client[Web/native client] --> edge[Edge delivery]
   edge --> api[Origin API]
   api --> domain[Domain service]
-  domain --> machine[Machine/capability]
-  machine --> db[(Postgres)]
-  machine --> queue[BullMQ]
+  domain --> aggregate[Aggregate/capability]
+  aggregate --> db[(Postgres)]
+  aggregate --> queue[BullMQ]
   queue --> worker[Async worker]
   worker --> provider[External provider]
   provider --> receipt[Durable receipt]
-  receipt --> machine
+  receipt --> aggregate
 ```
 
-Runtime data includes documents, published versions, machine state/context, capability idempotency, provider receipts, order projections, and other domain state.
+Runtime data includes documents, published versions, aggregate state/context, capability idempotency, provider receipts, order projections, and other domain state.
 
 ## Observation plane
 
@@ -57,7 +57,7 @@ The observation plane tells people and agents what happened.
 flowchart TB
   web[Browser and edge] --> events[Analytics events]
   api[API and workers] --> traces[Traces/logs/metrics]
-  machine[Machines and capabilities] --> evidence[Evidence and audit]
+  aggregate[Aggregate types and capabilities] --> evidence[Evidence and audit]
   web --> replay[Session replay]
   events --> analytics[(ClickHouse)]
   replay --> storage[(Object storage)]

@@ -1,10 +1,10 @@
-import type { MachineDefinition } from "@noname/contracts";
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import type { AggregateTypeDefinition } from "@noname/contracts";
+import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import {
+  aggregateTypeVersionMapping,
   type BackfillReadDeps,
   formatBackfillReadResult,
-  machineVersionMapping,
   planBackfillOverStores,
 } from "./backfill-plan";
 import type { WorkflowDefinitionRow } from "./ports";
@@ -18,12 +18,12 @@ import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
  *
  * 1. the **gates** the migration order requires (`refused === []`, `collisions === []`, parity green) are values computed
  *    from a real plan and a real parity run, and they fail when they should;
- * 2. the **machine-version → workflow-version mapping** is the plan itself — one entry per source construct, with the
+ * 2. the **aggregate-type-version → workflow-version mapping** is the plan itself — one entry per source construct, with the
  *    workflow version each identity resolves to. Re-running the plan against the documents it planned returns the same
  *    versions (`reuse`), which is what lets L30 resolve "cart v1" without a persisted mapping table.
  *
  * The database-gated sibling (`backfill-read.integration.test.ts`) runs the same plan over the real
- * `machine_definition_versions` read.
+ * `aggregate_type_versions` read.
  */
 
 function sourceOf(rows: readonly BackfillSource[]): BackfillReadDeps["sources"] {
@@ -65,25 +65,25 @@ const cartV1: BackfillSource = {
   orgId: "org-1",
   name: "cart",
   version: 1,
-  definition: cartMachineDefinition,
+  definition: cartAggregateType,
 };
 
 /**
- * A second, **different** version of the same machine: v2 archives a paid order.
+ * A second, **different** version of the same aggregate: v2 archives a paid order.
  *
  * The content differs on purpose. Two versions with identical content share a document fingerprint, and the planner then
  * legitimately reuses the newest published copy for both — which would make the mapping assertion below ambiguous rather
  * than wrong. A real v2 has a real change; the fixture has one too.
  */
-const cartV2Definition: MachineDefinition = {
+const cartV2Definition: AggregateTypeDefinition = {
   name: "cart",
   initial: "active",
   version: 2,
   states: {
-    ...cartMachineDefinition.states,
+    ...cartAggregateType.states,
     paid: {
       on: {
-        ...(cartMachineDefinition.states.paid?.on ?? {}),
+        ...(cartAggregateType.states.paid?.on ?? {}),
         ARCHIVE_ORDER: { target: "archived" },
       },
     },
@@ -111,7 +111,7 @@ describe("backfill dry run over stores", () => {
 
     expect(result.plan.dryRun).toBe(true);
     expect(result.plan.sources).toBe(2);
-    // 13 events in the cart machine, one document each, and v2 is a new version of the same 13 documents.
+    // 13 events in the cart aggregate, one document each, and v2 is a new version of the same 13 documents.
     expect(result.plan.counts.create).toBe(14);
     expect(result.plan.counts["new-version"]).toBe(13);
     expect(result.gates).toEqual({
@@ -130,7 +130,7 @@ describe("backfill dry run over stores", () => {
     expect(result.truncatedOrgs).toEqual([]);
   });
 
-  it("maps each machine version to the workflow version it will leave in place", async () => {
+  it("maps each aggregate version to the workflow version it will leave in place", async () => {
     const result = await planBackfillOverStores(
       {
         sources: sourceOf([cartV1, cartV2]),
@@ -140,21 +140,21 @@ describe("backfill dry run over stores", () => {
       ["org-1"],
     );
 
-    const mapping = machineVersionMapping(result.plan);
+    const mapping = aggregateTypeVersionMapping(result.plan);
     expect(mapping).toHaveLength(27);
-    // Every identity is `<machine>/v<version>/<event>` and names its document and its workflow version.
+    // Every identity is `<aggregate>/v<version>/<event>` and names its document and its workflow version.
     for (const entry of mapping) {
-      expect(entry.identity).toBe(`${entry.machine}/v${entry.machineVersion}/${entry.event}`);
+      expect(entry.identity).toBe(`${entry.aggregate}/v${entry.typeVersion}/${entry.event}`);
       expect(entry.documentName.length).toBeGreaterThan(0);
     }
     // v1's documents are authored as v1; v2's shared documents are new versions of the same documents (v2), and the one
     // event v2 adds is a new document name of its own (v1).
     expect(
       mapping
-        .filter((entry) => entry.machineVersion === 1)
+        .filter((entry) => entry.typeVersion === 1)
         .every((entry) => entry.action === "create" && entry.workflowVersion === 1),
     ).toBe(true);
-    const v2 = mapping.filter((entry) => entry.machineVersion === 2);
+    const v2 = mapping.filter((entry) => entry.typeVersion === 2);
     expect(v2.filter((entry) => entry.action === "new-version")).toHaveLength(13);
     expect(
       v2
@@ -180,7 +180,7 @@ describe("backfill dry run over stores", () => {
       ["org-1", "org-2"],
     );
 
-    const mapping = machineVersionMapping(result.plan);
+    const mapping = aggregateTypeVersionMapping(result.plan);
     const paid = mapping.filter((entry) => entry.event === "PAYMENT_SUCCEEDED");
     // Two tenants, two carts: the identity is identical, so the row must carry the org or the mapping is ambiguous — which
     // is exactly where L30 is told to resolve a definitionId from it.
@@ -223,11 +223,11 @@ describe("backfill dry run over stores", () => {
     expect(second.plan.counts.reuse).toBe(27);
     expect(second.gates.ok).toBe(true);
     // The decisive property for L30: identity → workflow version is unchanged by the re-run.
-    const before = machineVersionMapping(first.plan).map((entry) => [
+    const before = aggregateTypeVersionMapping(first.plan).map((entry) => [
       entry.identity,
       entry.workflowVersion,
     ]);
-    const after = machineVersionMapping(second.plan).map((entry) => [
+    const after = aggregateTypeVersionMapping(second.plan).map((entry) => [
       entry.identity,
       entry.workflowVersion,
     ]);
@@ -235,15 +235,15 @@ describe("backfill dry run over stores", () => {
   });
 
   it("fails the refused gate — and names what was refused — instead of planning around it", async () => {
-    const unexpressible: MachineDefinition = {
+    const unexpressible: AggregateTypeDefinition = {
       name: "has-actions",
       initial: "a",
       states: {
-        // The engine rejects entry actions (`machines/machine-definition.ts`) and the translator refuses them by name; a backfill that
-        // skipped this definition would leave the machine unmigrated with no record but this list.
+        // The engine rejects entry actions (`runtime/aggregate-type-definition.ts`) and the translator refuses them by name; a backfill that
+        // skipped this definition would leave the aggregate unmigrated with no record but this list.
         a: { entry: ["notify"], on: { GO: { target: "b" } } },
         b: { final: true },
-      } as MachineDefinition["states"],
+      } as AggregateTypeDefinition["states"],
     };
     const result = await planBackfillOverStores(
       {
@@ -258,7 +258,7 @@ describe("backfill dry run over stores", () => {
     );
 
     expect(result.plan.refused).toHaveLength(1);
-    expect(result.plan.refused[0]?.machine).toBe("has-actions");
+    expect(result.plan.refused[0]?.aggregate).toBe("has-actions");
     expect(result.gates.refusedEmpty).toBe(false);
     expect(result.gates.ok).toBe(false);
     expect(result.parity.filter((row) => row.translated)).toHaveLength(1);
@@ -277,7 +277,7 @@ describe("backfill dry run over stores", () => {
 
     const text = formatBackfillReadResult(result);
     expect(text).toContain("Backfill dry run — gates: OK");
-    expect(text).toContain("Machine version → workflow version (the mapping of record)");
+    expect(text).toContain("Aggregate version → workflow version (the mapping of record)");
     expect(text).toContain("cart/v1/PAYMENT_SUCCEEDED");
     expect(text).toContain("Parity:");
   });

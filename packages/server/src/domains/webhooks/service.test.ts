@@ -81,7 +81,7 @@ describe("deliverOutbound", () => {
             id: "sub-1",
             orgId: "org-1",
             url: "https://example.com/hook",
-            eventTypes: ["machine.transition"],
+            eventTypes: ["runtime.transition"],
             enabled: true,
             description: null,
             consecutiveFailures: 0,
@@ -104,7 +104,7 @@ describe("deliverOutbound", () => {
 
     const result = await service.deliverOutbound(
       "org-1",
-      "machine.transition",
+      "runtime.transition",
       {},
       "org-1:inst-1:7",
     );
@@ -128,14 +128,14 @@ describe("registerWebhookOutboundRouter", () => {
       },
     });
 
-    return { deliverOutbound, machineHandlers: handlers.get("machine.transition") ?? [] };
+    return { deliverOutbound, runtimeHandlers: handlers.get("runtime.transition") ?? [] };
   }
 
-  it("delivers machine.transition events keyed by the transition revision", async () => {
-    const { deliverOutbound, machineHandlers } = await handlersFor();
-    expect(machineHandlers).toHaveLength(1);
+  it("delivers runtime.transition events keyed by the transition revision", async () => {
+    const { deliverOutbound, runtimeHandlers } = await handlersFor();
+    expect(runtimeHandlers).toHaveLength(1);
 
-    await machineHandlers[0]!({
+    await runtimeHandlers[0]!({
       orgId: "org-1",
       instanceId: "inst-1",
       event: "PAY",
@@ -146,7 +146,7 @@ describe("registerWebhookOutboundRouter", () => {
 
     expect(deliverOutbound).toHaveBeenCalledWith(
       "org-1",
-      "machine.transition",
+      "runtime.transition",
       {
         instanceId: "inst-1",
         event: "PAY",
@@ -172,8 +172,8 @@ describe("registerWebhookOutboundRouter", () => {
       revision: 7,
     };
 
-    await first.machineHandlers[0]!(payload);
-    await second.machineHandlers[0]!(payload);
+    await first.runtimeHandlers[0]!(payload);
+    await second.runtimeHandlers[0]!(payload);
 
     const firstKey = first.deliverOutbound.mock.calls[0]?.[3];
     const secondKey = second.deliverOutbound.mock.calls[0]?.[3];
@@ -182,7 +182,7 @@ describe("registerWebhookOutboundRouter", () => {
   });
 
   it("gives two occurrences of the same transition different keys", async () => {
-    const { deliverOutbound, machineHandlers } = await handlersFor();
+    const { deliverOutbound, runtimeHandlers } = await handlersFor();
     const base = {
       orgId: "org-1",
       instanceId: "inst-1",
@@ -191,8 +191,8 @@ describe("registerWebhookOutboundRouter", () => {
       toState: "active",
     };
 
-    await machineHandlers[0]!({ ...base, revision: 4 });
-    await machineHandlers[0]!({ ...base, revision: 5 });
+    await runtimeHandlers[0]!({ ...base, revision: 4 });
+    await runtimeHandlers[0]!({ ...base, revision: 5 });
 
     const keys = deliverOutbound.mock.calls.map((call) => call[3]);
     expect(keys).toEqual(["org-1:inst-1:4", "org-1:inst-1:5"]);
@@ -202,9 +202,9 @@ describe("registerWebhookOutboundRouter", () => {
   it("fails open with a random id when revision is missing", async () => {
     // Reusing a colliding key here would let the unique index drop a real delivery; a duplicate is
     // the lesser failure, so an unknown occurrence is never treated as a repeat.
-    const { deliverOutbound, machineHandlers } = await handlersFor();
+    const { deliverOutbound, runtimeHandlers } = await handlersFor();
 
-    await machineHandlers[0]!({
+    await runtimeHandlers[0]!({
       orgId: "org-1",
       instanceId: "inst-1",
       event: "PAY",

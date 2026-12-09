@@ -42,9 +42,9 @@ export const PERMISSIONS = {
   /** LLM/comms BYOK and external connection settings. */
   INTEGRATIONS_MANAGE: "integrations:manage",
   AGENT_MANAGE: "agent:manage",
-  MACHINES_DEFINE: "machines:define",
-  /** Read machine definitions without being able to change them. Granted to the eval service. */
-  MACHINES_READ: "machines:read",
+  RUNTIME_DEFINE: "runtime:define",
+  /** Read aggregate definitions without being able to change them. Granted to the eval service. */
+  RUNTIME_READ: "runtime:read",
   /** Read the tenant's own audit stream (who changed what). */
   AUDIT_READ: "audit:read",
   /** List report exports and mint download links (RFC-REPORTS-001 §10). */
@@ -123,8 +123,8 @@ export const TENANT_GRANTABLE_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<
   PERMISSIONS.TENANT_MANAGE,
   PERMISSIONS.INTEGRATIONS_MANAGE,
   PERMISSIONS.AGENT_MANAGE,
-  PERMISSIONS.MACHINES_DEFINE,
-  PERMISSIONS.MACHINES_READ,
+  PERMISSIONS.RUNTIME_DEFINE,
+  PERMISSIONS.RUNTIME_READ,
   PERMISSIONS.AUDIT_READ,
   PERMISSIONS.REPORTS_READ,
   PERMISSIONS.REPORTS_EXPORT,
@@ -230,12 +230,12 @@ export const SERVICE_ROLE_PERMISSIONS: Record<string, readonly PermissionKey[]> 
     PERMISSIONS.PLATFORM_AUDIT_READ,
   ],
   eval_operator: [
-    PERMISSIONS.MACHINES_READ,
+    PERMISSIONS.RUNTIME_READ,
     PERMISSIONS.EVAL_TENANT_READ,
     PERMISSIONS.EVAL_RECORD_WRITE,
   ],
   /** Tenant-scoped eval service account: read-only access to that tenant's definitions/config. */
-  eval_reader: [PERMISSIONS.MACHINES_READ],
+  eval_reader: [PERMISSIONS.RUNTIME_READ],
 };
 
 export function permissionsForServiceRoles(roles: Iterable<string>): PermissionKey[] {

@@ -27,7 +27,7 @@ export type SignupDeployment = {
  * console one label deeper (a custom domain) cannot be derived by prefixing.
  *
  * **Fails closed in production.** A derived `localhost` URL in a production process would mail every new customer a
- * link to their own machine; the boot assertion in `mountSignupRoutes` turns that into a startup failure with the
+ * link to their own aggregate; the boot assertion in `mountSignupRoutes` turns that into a startup failure with the
  * variable named, instead of a silent 202 that cannot work.
  */
 export function signupBaseUrl(env: NodeJS.ProcessEnv = process.env): string {

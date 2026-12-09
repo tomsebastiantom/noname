@@ -12,7 +12,7 @@ const CONTEXT = { orgId: "org-1", requestId: "request-1", idempotencyKey: "attem
 
 type Order = {
   id: string;
-  machineName: string;
+  aggregateType: string;
   currentState: string;
   context: Record<string, unknown>;
   revision: number;
@@ -23,7 +23,7 @@ type Order = {
 function paidOrder(overrides: Record<string, unknown> = {}): Order {
   return {
     id: ORDER_ID,
-    machineName: "cart",
+    aggregateType: "cart",
     currentState: "paid",
     context: {
       orderRef: "order:test",
@@ -82,7 +82,7 @@ function harness(
   );
 
   const capabilities = createCommerceCapabilities({
-    machines: { getInstance: async () => current, transition },
+    runtime: { getInstance: async () => current, transition },
     integrations: { call: (async () => ({})) as never },
     checkoutProviders: {},
     ...(refundProviders ? { refundProviders } : {}),
@@ -136,7 +136,7 @@ describe("commerce.orders.refund", () => {
         paymentReference: "pi_123",
         amountMinor: 500,
         integrationId: "stripe",
-        machineInstanceId: ORDER_ID,
+        aggregateInstanceId: ORDER_ID,
         idempotencyKey: `commerce-refund:${ORDER_ID}:1`,
       }),
       expect.anything(),
@@ -286,7 +286,7 @@ describe("Stripe refund adapter", () => {
         paymentReference: "pi_123",
         amountMinor: 1299,
         idempotencyKey: "commerce-refund:order:1",
-        machineInstanceId: ORDER_ID,
+        aggregateInstanceId: ORDER_ID,
         orderRef: "order:test",
       },
       { call: proxy } as never,
@@ -317,7 +317,7 @@ describe("Stripe refund adapter", () => {
           integrationId: "stripe",
           paymentReference: "pi_123",
           idempotencyKey: "k",
-          machineInstanceId: ORDER_ID,
+          aggregateInstanceId: ORDER_ID,
           orderRef: "order:test",
         },
         (async () => ({})) as never,
@@ -355,12 +355,12 @@ describe("refund provider event mappings", () => {
         status: "succeeded",
         amount: 1299,
         currency: "cad",
-        metadata: { machineInstanceId: ORDER_ID },
+        metadata: { aggregateInstanceId: ORDER_ID },
       }),
     );
     expect(normalized).toMatchObject({
       event: "REFUND_CONFIRMED",
-      machineInstanceId: ORDER_ID,
+      aggregateInstanceId: ORDER_ID,
       params: { refundReference: "re_1" },
     });
   });
@@ -370,10 +370,10 @@ describe("refund provider event mappings", () => {
       forwarded("refund.failed", {
         id: "re_2",
         status: "failed",
-        metadata: { machineInstanceId: ORDER_ID },
+        metadata: { aggregateInstanceId: ORDER_ID },
       }),
     );
-    expect(normalized).toMatchObject({ event: "REFUND_FAILED", machineInstanceId: ORDER_ID });
+    expect(normalized).toMatchObject({ event: "REFUND_FAILED", aggregateInstanceId: ORDER_ID });
   });
 
   it("does not transition on a pending refund", () => {
@@ -383,7 +383,7 @@ describe("refund provider event mappings", () => {
         forwarded("refund.updated", {
           id: "re_3",
           status: "pending",
-          metadata: { machineInstanceId: ORDER_ID },
+          metadata: { aggregateInstanceId: ORDER_ID },
         }),
       ),
     ).toBeNull();
@@ -403,7 +403,7 @@ describe("refund provider event mappings", () => {
         forwarded("charge.refunded", {
           refunded: true,
           amount_refunded: 1299,
-          metadata: { machineInstanceId: ORDER_ID },
+          metadata: { aggregateInstanceId: ORDER_ID },
         }),
       ),
     ).toMatchObject({ event: "REFUND_CONFIRMED" });
@@ -416,7 +416,7 @@ describe("refund provider event mappings", () => {
           payment_status: "paid",
           amount_total: 1299,
           currency: "cad",
-          metadata: { machineInstanceId: ORDER_ID },
+          metadata: { aggregateInstanceId: ORDER_ID },
         }),
       ),
     ).toMatchObject({ event: "PAYMENT_SUCCEEDED" });

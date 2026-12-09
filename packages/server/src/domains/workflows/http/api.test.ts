@@ -254,7 +254,7 @@ describe("workflow definitions and runs (P1)", () => {
       type: "human",
       userId: "admin-1",
       userToken: "t",
-      permissions: ["machines:define"],
+      permissions: ["runtime:define"],
       verticalPermissions: ["commerce:orders_view"],
     });
 
@@ -269,16 +269,16 @@ describe("workflow definitions and runs (P1)", () => {
       "org-1",
       { kind: "human", id: "admin-1" },
       expect.objectContaining({ name: "welcome-series" }),
-      ["machines:define", "commerce:orders_view"],
+      ["runtime:define", "commerce:orders_view"],
     );
   });
 
   it("refuses a non-human actor on a writer route", async () => {
     requireActorPermissionMock.mockResolvedValue({
-      type: "machine",
+      type: "service",
       serviceId: "svc-1",
       orgId: "org-1",
-      permissions: ["machines:define"],
+      permissions: ["runtime:define"],
       verticalPermissions: [],
     });
 

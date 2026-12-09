@@ -11,11 +11,11 @@ import * as evidenceSchema from "./domains/evidence/schema";
 import * as flagsSchema from "./domains/flags/schema";
 import * as formsSchema from "./domains/forms/schema";
 import * as providerEventSchema from "./domains/integrations/provider-event-schema";
-import * as machineSchema from "./domains/machines/schema";
 import * as notificationsSchema from "./domains/notifications/schema";
 import * as previewSchema from "./domains/preview/schema";
 import * as releaseSchema from "./domains/release/schema";
 import * as reportsSchema from "./domains/reports/schema";
+import * as runtimeSchema from "./domains/runtime/schema";
 import * as schedulesSchema from "./domains/schedules/schema";
 import * as seedRunsSchema from "./domains/seed/schema";
 import * as tenantInstallsSchema from "./domains/tenant/schema";
@@ -35,7 +35,7 @@ export function createDatabase(connectionString: string) {
       ...evidenceSchema,
       ...capabilitiesSchema,
       ...collabSchema,
-      ...machineSchema,
+      ...runtimeSchema,
       ...flagsSchema,
       ...formsSchema,
       ...agentSchema,

@@ -31,7 +31,7 @@ const sidebars: SidebarsConfig = {
         "concepts/visual-builder",
         "concepts/system-overview",
         "concepts/documents-and-layouts",
-        "concepts/machines-and-xstate",
+        "concepts/runtime-and-aggregates",
         "concepts/analytics-observability-agents",
         "concepts/edge-and-personalization",
         "concepts/workers-and-deployment",
@@ -98,7 +98,7 @@ const sidebars: SidebarsConfig = {
     {
       type: "category",
       label: "API",
-      items: ["reference/api/evidence", "reference/api/machines", "reference/api/capabilities"],
+      items: ["reference/api/evidence", "reference/api/runtime", "reference/api/capabilities"],
     },
     {
       type: "category",

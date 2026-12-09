@@ -10,8 +10,8 @@ import {
 } from "./domains/documents/events";
 import { FlagEvents } from "./domains/flags/events";
 import { FormEvents } from "./domains/forms/events";
-import { MachineEvents } from "./domains/machines/events";
 import { CommsEvents } from "./domains/notifications/events";
+import { RuntimeEvents } from "./domains/runtime/events";
 import { WebhookEvents } from "./domains/webhooks/events";
 
 type ValueOf<T> = T[keyof T];
@@ -28,7 +28,7 @@ export const DOMAIN_EVENT_SOURCES = [
   TenantSettingsEvents,
   FlagEvents,
   FormEvents,
-  MachineEvents,
+  RuntimeEvents,
   CommsEvents,
   WebhookEvents,
 ] as const;
@@ -45,7 +45,7 @@ export type DomainEventName =
   | ValueOf<typeof TenantSettingsEvents>
   | ValueOf<typeof FlagEvents>
   | ValueOf<typeof FormEvents>
-  | ValueOf<typeof MachineEvents>
+  | ValueOf<typeof RuntimeEvents>
   | ValueOf<typeof CommsEvents>
   | ValueOf<typeof WebhookEvents>;
 

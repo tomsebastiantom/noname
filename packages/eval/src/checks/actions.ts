@@ -13,7 +13,7 @@ import type { Check, CheckResult } from "../types";
  *
  * Two results are emitted separately:
  *  - `M2.actions` — vocabulary. Needs no credential and always runs.
- *  - `M2.permissions` — capability wiring. Needs the machine-only `/api/eval/context`; without it the check
+ *  - `M2.permissions` — capability wiring. Needs the runtime-only `/api/eval/context`; without it the check
  *    skips rather than guessing.
  *
  * Tenant-role evaluation (does this tenant’s staff hold the permission?) is still open: the context exposes

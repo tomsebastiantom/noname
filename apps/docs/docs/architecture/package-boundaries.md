@@ -15,7 +15,7 @@ Noname keeps generic platform capability separate from vertical business semanti
 
 ```text
 packages/server/src/domains
-  generic machines, capabilities, integrations, Evidence, documents, auth, persistence ports
+  generic aggregates, capabilities, integrations, Evidence, documents, auth, persistence ports
 
 packages/verticals/src/commerce
   Commerce capabilities, checkout mappings, order projection, provider-neutral semantics

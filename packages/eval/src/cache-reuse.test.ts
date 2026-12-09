@@ -10,7 +10,7 @@ function cachedRun(): EvalResult {
     counts: { pass: 2, fail: 0, skip: 0, unverified: 0, flaky: 0, reused: 0 },
     checks: [
       { id: "R1.resolve", status: "pass", level: "error", detail: "ok" },
-      { id: "M4.machines", status: "pass", level: "error", detail: "ok" },
+      { id: "M4.runtime", status: "pass", level: "error", detail: "ok" },
     ],
   };
 }

@@ -68,14 +68,14 @@ export interface WorkflowTransitionRule {
  * One constant each rather than `PERMISSIONS.…` sprinkled through `http/caller.ts`: the lifecycle table references them,
  * the route guard imports them, and `lifecycle.test.ts` asserts every mutation transition uses the writer key and the
  * read capability is the reader key — so a future transition that needs a *different* permission fails a test instead of
- * quietly riding on `machines:define`.
+ * quietly riding on `runtime:define`.
  *
- * The names are the kernel's existing `machines:*` keys on purpose. Renaming them to `workflows:*` is a permission
+ * The names are the kernel's existing `runtime:*` keys on purpose. Renaming them to `workflows:*` is a permission
  * migration (role grants, live sessions, the client's capability map) and belongs with the deletion of
- * `domains/machines` — RFC-WORKFLOW-005 §D5.
+ * `domains/runtime` — RFC-WORKFLOW-005 §D5.
  */
-export const WORKFLOW_DEFINE_CAPABILITY: PermissionName = PERMISSIONS.MACHINES_DEFINE;
-export const WORKFLOW_READ_CAPABILITY: PermissionName = PERMISSIONS.MACHINES_READ;
+export const WORKFLOW_DEFINE_CAPABILITY: PermissionName = PERMISSIONS.RUNTIME_DEFINE;
+export const WORKFLOW_READ_CAPABILITY: PermissionName = PERMISSIONS.RUNTIME_READ;
 
 export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransitionRule> = {
   author: {
@@ -83,7 +83,7 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
     to: "draft",
     capability: WORKFLOW_DEFINE_CAPABILITY,
     // Human, not "drafter": see §D7. A draft runs nothing, so the *product* could allow agents here — the delivered rule
-    // cannot, because no agent identity can hold `machines:define`. The widening is recorded with its prerequisite.
+    // cannot, because no agent identity can hold `runtime:define`. The widening is recorded with its prerequisite.
     actors: ["human"],
     summary: "Create a new version as a draft. Runs nothing; a human authors and publishes it.",
   },

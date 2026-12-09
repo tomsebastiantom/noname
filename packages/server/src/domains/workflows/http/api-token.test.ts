@@ -109,7 +109,7 @@ describe("scoped workflow token accepted", () => {
       // A scoped credential carries no tenant permissions, so a run it starts can never export.
       [],
     );
-    // The human guard is never consulted on the token path: this is a machine caller, not a session.
+    // The human guard is never consulted on the token path: this is an aggregate caller, not a session.
     expect(requireActorPermissionMock).not.toHaveBeenCalled();
     expect(requireAuthMock).not.toHaveBeenCalled();
   });
@@ -344,7 +344,7 @@ describe("token management routes (session only)", () => {
       type: "human",
       userId: "admin-1",
       userToken: "t",
-      permissions: ["machines:define"],
+      permissions: ["runtime:define"],
       verticalPermissions: [],
     });
   });
@@ -428,7 +428,7 @@ describe("the token surface's refusal codes are the contract's set", () => {
  * token-accepting route therefore cannot be added without either publishing its verb — the first assertion — or
  * failing the behavioral check that the route enforces it.
  */
-describe("the scope map is machine-readable and enforced", () => {
+describe("the scope map is structured and enforced", () => {
   /**
    * The verb a route declares. Read structurally because the table is a union: the session entries have no
    * `tokenScope` key at all, which is the point (that absence is what the first test asserts).
@@ -536,7 +536,7 @@ describe("mint refuses a workflow that does not exist", () => {
       type: "human",
       userId: "admin-1",
       userToken: "t",
-      permissions: ["machines:define"],
+      permissions: ["runtime:define"],
       verticalPermissions: [],
     });
   });

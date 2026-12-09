@@ -11,7 +11,7 @@ export interface TaskAuditRecord {
 export type AgentTaskType =
   | "generate_layout"
   | "generate_content"
-  | "generate_machine"
+  | "generate_aggregate_type"
   | "analyze_analytics"
   | "orchestrate";
 

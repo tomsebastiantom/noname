@@ -12,7 +12,7 @@ import { classifyMigrations } from "../packages/server/src/domains/release/migra
  *
  * `--block-unsafe` is the forward-looking gate: it is meant to run on the migrations a change **adds** (changed files in a PR), because the
  * historical files predate the rule and rewriting an applied migration is worse than the lock it caused.
- *   pnpm migrations:classify --json                  # machine-readable for the release gate
+ *   pnpm migrations:classify --json                  # structured for the release gate
  */
 const args = process.argv.slice(2);
 const blockDestructive = args.includes("--block-destructive");

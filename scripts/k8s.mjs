@@ -261,10 +261,10 @@ const checks = [
         "-t",
         "-A",
         "-c",
-        "select count(*) from machine_definitions",
+        "select count(*) from aggregate_types",
       );
       const n = Number((r.out || "0").trim());
-      return { detail: `machine_definitions=${n}`, pass: n === 2 };
+      return { detail: `aggregate_types=${n}`, pass: n === 2 };
     },
     "2",
   ],
@@ -359,8 +359,8 @@ function buildAndLoad(dockerfile, tag, ignorefile, context) {
 
 async function up({ rebuild = false, skipImages = false } = {}) {
   step("container VM + WSL keep-alive");
-  const machines = must("podman", ["machine", "list", "--format", "{{.Name}} {{.Running}}"]).out;
-  if (!/true/.test(machines)) must("podman", ["machine", "start", "noname"]);
+  const runtime = must("podman", ["service", "list", "--format", "{{.Name}} {{.Running}}"]).out;
+  if (!/true/.test(runtime)) must("podman", ["service", "start", "noname"]);
   if (IS_WIN) {
     const keep = sh("wsl", [
       "-d",

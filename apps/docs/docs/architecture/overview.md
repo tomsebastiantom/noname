@@ -49,7 +49,7 @@ flowchart TB
 | Plane | Question | Examples |
 |---|---|---|
 | Control | Who/what is allowed to define and change the system? | identity, permissions, specs, agents, admin/editor |
-| Runtime/data | How does a user request become a result? | rendering, machines, capabilities, providers, persistence |
+| Runtime/data | How does a user request become a result? | rendering, aggregates, capabilities, providers, persistence |
 | Observation | What happened and how do we know? | analytics, traces, replay, alerts, Evidence |
 
 ## Scale principles

@@ -25,7 +25,7 @@ For public behavior, inspect route allowlisting, host/store resolution, HMAC sig
 
 ## 4. Follow the origin boundary
 
-Find auth, tenant middleware, route validation, domain service, machine transition, or capability execution.
+Find auth, tenant middleware, route validation, domain service, aggregate transition, or capability execution.
 
 ## 5. Follow durable effects
 

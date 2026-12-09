@@ -5,9 +5,9 @@ import { enqueueWorkflowAdvance } from "./event-queue";
 import { startWorkflowEventWorker } from "./event-worker";
 import { createWorkflowsRoutes } from "./http/api";
 import type {
+  AggregateTypeRetirementBlastRadiusPort,
   ExportExpiryHandler,
   ExportHandler,
-  MachineRetirementBlastRadiusPort,
   WorkflowRunnerPorts,
   WorkflowRunStore,
 } from "./ports";
@@ -15,6 +15,12 @@ import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps }
 import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
+export {
+  type AggregateTypeDocumentResolver,
+  type AggregateTypeDocumentResolverOptions,
+  createAggregateTypeDocumentResolver,
+  type ResolvedAggregateTypeDocument,
+} from "./aggregate-type-version-map";
 export {
   applyBackfillPlan,
   type BackfillAppliedDocument,
@@ -26,15 +32,15 @@ export {
   gateRefusal,
 } from "./backfill-apply";
 export {
+  type AggregateTypeVersionMappingEntry,
+  type AggregateTypeVersionSource,
+  aggregateTypeVersionMapping,
   type BackfillGates,
   type BackfillParityResult,
   type BackfillReadDeps,
   type BackfillReadResult,
   formatBackfillReadResult,
-  type MachineVersionMappingEntry,
-  type MachineVersionSource,
-  machineVersionMapping,
-  parityForMachineVersion,
+  parityForAggregateTypeVersion,
   planBackfillOverStores,
   type WorkflowDefinitionTargetSource,
 } from "./backfill-plan";
@@ -126,12 +132,6 @@ export {
   WORKFLOW_READ_CAPABILITY,
   WORKFLOW_TRANSITIONS,
 } from "./lifecycle";
-export {
-  createMachineDocumentResolver,
-  type MachineDocumentResolver,
-  type MachineDocumentResolverOptions,
-  type ResolvedMachineDocument,
-} from "./machine-version-map";
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
@@ -204,28 +204,28 @@ export {
   workflowTokenRecordSchema,
 } from "./token-store";
 export {
+  type AggregateTransitionInput,
+  AggregateTypeTranslationError,
+  type AggregateTypeTranslationErrorCode,
   compareCodepoints,
   type GuardEquivalence,
   type GuardTranslation,
-  type MachineTransitionInput,
-  MachineTranslationError,
-  type MachineTranslationErrorCode,
   TRANSLATED_DISPATCH_STEP,
   TRANSLATED_EFFECT_EXPR,
   TRANSLATED_REASON_PREFIX,
   TRANSLATED_REJECTED_STEP,
   TRANSLATION_STATE_RE,
+  type TranslatedAggregateType,
   type TranslatedCondition,
   type TranslatedConditionValue,
   type TranslatedDocument,
-  type TranslatedMachine,
   type TranslateOptions,
   type TranslationDifference,
   type TranslationDifferenceCode,
   type TranslationReport,
+  translateAggregateTypeDefinition,
+  translateAggregateTypeEvent,
   translatedDocumentName,
-  translateMachineDefinition,
-  translateMachineEvent,
   workflowEventName,
 } from "./translate";
 export {
@@ -237,10 +237,13 @@ export {
   formatBackfillPlan,
   type PlannedDocument,
   type PlanOptions,
-  planMachineBackfill,
+  planAggregateBackfill,
   type RefusedDefinition,
 } from "./translate-backfill";
 export {
+  type AggregateTable,
+  type AggregateTransitionRow,
+  aggregateTypeTable,
   type CompareOptions,
   compareTranslation,
   type ExtractedGuard,
@@ -248,9 +251,6 @@ export {
   type ExtractedTransitionRow,
   extractTranslatedTable,
   formatParityReport,
-  type MachineTable,
-  type MachineTransitionRow,
-  machineTable,
   type ParityCheck,
   type ParityDifference,
   ParityExtractionError,
@@ -288,14 +288,14 @@ export interface WorkflowsDomainOptions {
    */
   definitionAudit?: WorkflowDefinitionAudit;
   /**
-   * The machines half of a retire's blast radius (RFC-WORKFLOW-005 §D3b amendment; review P1-5).
+   * The runtime half of a retire's blast radius (RFC-WORKFLOW-005 §D3b amendment; review P1-5).
    *
-   * An archived document strands every machine instance pinned to the version it serves, and `publishedCallersOf` counts only
+   * An archived document strands every aggregate instance pinned to the version it serves, and `publishedCallersOf` counts only
    * *workflow* callers. Composition supplies
-   * `createMachineRetirementBlastRadius({ sources, workflowDefinitions, guards, instances })`
-   * (`composition/machines.ts`); absent, a retire answers `machineInstances: null` — "not measured" — never an empty list.
+   * `createAggregateTypeRetirementBlastRadius({ sources, workflowDefinitions, guards, instances })`
+   * (`composition/runtime.ts`); absent, a retire answers `aggregateInstances: null` — "not measured" — never an empty list.
    */
-  machineInstances?: MachineRetirementBlastRadiusPort;
+  aggregateInstances?: AggregateTypeRetirementBlastRadiusPort;
 }
 
 /**
@@ -310,7 +310,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.now ? { now: options.now } : {}),
     ...(options.export ? { export: options.export } : {}),
     ...(options.exportExpiry ? { exportExpiry: options.exportExpiry } : {}),
-    ...(options.machineInstances ? { machineInstances: options.machineInstances } : {}),
+    ...(options.aggregateInstances ? { aggregateInstances: options.aggregateInstances } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
   const eventWorker = startWorkflowEventWorker(service);

@@ -104,7 +104,7 @@ describe("C2: recorded permissions keep both vocabularies", () => {
   it("keeps kernel and vertical names and drops junk", () => {
     expect(
       recordedPermissions([
-        "machines:read",
+        "runtime:read",
         "commerce:orders_view",
         "not a permission",
         "a:b:c",
@@ -112,13 +112,13 @@ describe("C2: recorded permissions keep both vocabularies", () => {
         42,
         null,
       ]),
-    ).toEqual(["machines:read", "commerce:orders_view"]);
+    ).toEqual(["runtime:read", "commerce:orders_view"]);
   });
 
   it("reads a run's stored vertical grant back instead of erasing it", () => {
     // This is the exact regression: the Postgres adapter used `.filter(isPermissionKey)`, so a run that recorded
     // `commerce:orders_view` read back as a run that held nothing and every export of `commerce.orders` failed closed.
-    expect(recordedPermissions(["machines:define", "commerce:orders_view"])).toContain(
+    expect(recordedPermissions(["runtime:define", "commerce:orders_view"])).toContain(
       "commerce:orders_view",
     );
   });

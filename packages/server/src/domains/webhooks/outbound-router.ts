@@ -1,11 +1,11 @@
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import { AgentEvents } from "../agent/events";
-import { MachineEvents } from "../machines/events";
 import { CommsEvents } from "../notifications/events";
+import { RuntimeEvents } from "../runtime/events";
 import type { WebhooksService } from "./ports";
 
 export const WebhookPlatformEventTypes = {
-  MACHINE_TRANSITION: "machine.transition",
+  RUNTIME_TRANSITION: "runtime.transition",
   COMMS_SENT: "comms.sent",
   COMMS_FAILED: "comms.failed",
   AGENT_TASK_COMPLETED: "agent.task.completed",
@@ -15,7 +15,7 @@ export function registerWebhookOutboundRouter(deps: {
   webhooks: Pick<WebhooksService, "deliverOutbound">;
   subscribe: EventSubscriber;
 }): void {
-  deps.subscribe(MachineEvents.TRANSITION, async (rawPayload) => {
+  deps.subscribe(RuntimeEvents.TRANSITION, async (rawPayload) => {
     const payload = rawPayload as {
       orgId?: string;
       instanceId?: string;
@@ -44,7 +44,7 @@ export function registerWebhookOutboundRouter(deps: {
 
     await deps.webhooks.deliverOutbound(
       payload.orgId,
-      WebhookPlatformEventTypes.MACHINE_TRANSITION,
+      WebhookPlatformEventTypes.RUNTIME_TRANSITION,
       {
         instanceId: payload.instanceId,
         event: payload.event,

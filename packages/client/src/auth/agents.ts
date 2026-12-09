@@ -30,7 +30,7 @@ export interface AgentStepRecord {
 }
 
 export interface AgentArtifact {
-  kind: "layout" | "content" | "insight" | "machine";
+  kind: "layout" | "content" | "insight" | "aggregate_type";
   documentId?: string;
   label: string;
   revertSpec?: Record<string, unknown>;

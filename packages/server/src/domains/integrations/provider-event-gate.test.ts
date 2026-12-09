@@ -32,7 +32,7 @@ describe("provider event worker gate", () => {
         fail: vi.fn(),
         deleteOlderThan: vi.fn(),
       },
-      machines: { transition, getInstance: vi.fn(), replayPersistedTransition: vi.fn() } as never,
+      runtime: { transition, getInstance: vi.fn(), replayPersistedTransition: vi.fn() } as never,
     });
 
     expect(publish).not.toHaveBeenCalled();

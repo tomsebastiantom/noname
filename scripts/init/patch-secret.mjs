@@ -5,7 +5,7 @@
  * Runs **inside the cluster** as part of the identity Job (deploy/jobs/identity.yaml). It talks to the
  * Kubernetes API directly with the pod's ServiceAccount token — no `kubectl` binary, no image changes,
  * no host involvement. That is what removes the last manual step: previously identity provisioning ran on
- * a developer machine against a `kubectl port-forward`, and the results were copied into the Secret by
+ * a developer aggregate against a `kubectl port-forward`, and the results were copied into the Secret by
  * hand (and into `.env`, `wrangler.toml` and `oidc.json`).
  *
  * RBAC is deliberately narrow (deploy/jobs/identity.yaml): get/patch on this one Secret, and patch on the

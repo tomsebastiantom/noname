@@ -4,7 +4,7 @@
  * Every other apply case runs over the memory store, which proves the *logic* and nothing about the SQL: a version row's
  * `status` transition, `next_version`, the fingerprint the plan compares, and the published-only pin the document computer
  * relies on are all adapter behaviour. This file runs the same two commands an operator runs — dry run, then
- * `--apply --operator` — against `machine_definition_versions` and `workflow_definitions`, and then asserts the converged
+ * `--apply --operator` — against `aggregate_type_versions` and `workflow_definitions`, and then asserts the converged
  * re-plan, which is the exit-code contract's whole point.
  *
  * Skipped unless `DATABASE_URL` points at a live database with `db:migrate` applied:
@@ -13,17 +13,17 @@
  *     pnpm vitest run packages/server/src/domains/workflows/backfill-apply.integration.test.ts
  */
 import { randomUUID } from "node:crypto";
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
-import { createMachineDefinitionVersionReader } from "../machines/adapters/postgres";
-import { machineDefinitionVersions } from "../machines/schema";
+import { createAggregateTypeVersionReader } from "../runtime/adapters/postgres";
+import { aggregateTypeVersions } from "../runtime/schema";
 import { applyBackfillPlan } from "./backfill-apply";
 import { planBackfillOverStores } from "./backfill-plan";
 import { createWorkflowService } from "./service";
 import { createWorkflowPostgresStore } from "./store";
-import { translateMachineDefinition } from "./translate";
+import { translateAggregateTypeDefinition } from "./translate";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -35,22 +35,22 @@ let db: Database;
 describe.skipIf(!databaseUrl)("the apply path over the real store", () => {
   beforeAll(async () => {
     db = createDatabase(databaseUrl as string);
-    // One stored machine definition version — what the reader the operator's command uses reads.
-    await db.insert(machineDefinitionVersions).values({
+    // One stored aggregate definition version — what the reader the operator's command uses reads.
+    await db.insert(aggregateTypeVersions).values({
       orgId: ORG,
-      name: cartMachineDefinition.name,
-      version: cartMachineDefinition.version ?? 1,
+      name: cartAggregateType.name,
+      version: cartAggregateType.version ?? 1,
       definition: {
-        name: cartMachineDefinition.name,
-        initial: cartMachineDefinition.initial,
-        states: cartMachineDefinition.states,
+        name: cartAggregateType.name,
+        initial: cartAggregateType.initial,
+        states: cartAggregateType.states,
       },
     });
   });
 
   afterAll(async () => {
     if (!db) return;
-    await db.delete(machineDefinitionVersions).where(eq(machineDefinitionVersions.orgId, ORG));
+    await db.delete(aggregateTypeVersions).where(eq(aggregateTypeVersions.orgId, ORG));
     await db.$client.end({ timeout: 5 });
   });
 
@@ -59,7 +59,7 @@ describe.skipIf(!databaseUrl)("the apply path over the real store", () => {
     const plan = () =>
       planBackfillOverStores(
         {
-          sources: createMachineDefinitionVersionReader(db),
+          sources: createAggregateTypeVersionReader(db),
           targets: target,
           guards: COMMERCE_GUARD_TRANSLATIONS,
         },
@@ -101,7 +101,7 @@ describe.skipIf(!databaseUrl)("the apply path over the real store", () => {
     expect(second.counts.unchanged).toBe(documents);
 
     // The published-only pin the shadow (and the cutover) rely on: the store resolves the id for a published version.
-    const translated = translateMachineDefinition(cartMachineDefinition, {
+    const translated = translateAggregateTypeDefinition(cartAggregateType, {
       guards: COMMERCE_GUARD_TRANSLATIONS,
     });
     const one = translated.documents[0];

@@ -99,7 +99,7 @@ export async function applyBackfillPlan(deps: BackfillApplyDeps): Promise<Backfi
   if (deps.result.plan.documents.length === 0) {
     return {
       ok: false,
-      reason: "the plan contains no documents to publish (is the machine estate empty?)",
+      reason: "the plan contains no documents to publish (is the aggregate estate empty?)",
       applied,
       counts,
     };

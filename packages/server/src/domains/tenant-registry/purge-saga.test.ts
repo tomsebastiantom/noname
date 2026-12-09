@@ -12,7 +12,7 @@ import {
  *
  * The failures that matter are the ones the old straight-line version could not survive: a crash after the irreversible IdP delete, a
  * documents table big enough to need batching, and a control-plane step whose delete succeeded while its `done` write did not. The
- * drizzle/ZITADEL wiring lives in the composition root; what is decided here is the order and the state machine.
+ * drizzle/ZITADEL wiring lives in the composition root; what is decided here is the order and the aggregate runtime.
  */
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 

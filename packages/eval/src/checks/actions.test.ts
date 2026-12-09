@@ -20,7 +20,7 @@ function context(client: EvalClient, includeDrafts = false): CheckContext {
     client,
     tenantSlug: "yogastore",
     includeDrafts,
-    machinesDir: "",
+    aggregateTypesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
   };
@@ -191,7 +191,7 @@ describe("M2.permissions", () => {
     );
   });
 
-  it("skips the wiring check — never passes it — without the machine context", async () => {
+  it("skips the wiring check — never passes it — without the aggregate context", async () => {
     const result = await run(
       clientWith({
         layouts: [{ key: "admin_orders", action: "cancelOrder" }],

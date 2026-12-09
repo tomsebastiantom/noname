@@ -4,8 +4,8 @@ import type {
   StartInput,
   TransitionComputer,
   TransitionInput,
-} from "../machines/transition-port";
-import type { MachineDocumentResolver } from "./machine-version-map";
+} from "../runtime/transition-port";
+import type { AggregateTypeDocumentResolver } from "./aggregate-type-version-map";
 import type { WorkflowRunEventRow, WorkflowRunStore } from "./ports";
 import { advance } from "./runner";
 import { ENGINE_ACTOR } from "./service";
@@ -14,7 +14,7 @@ import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate"
 /**
  * The **document computer** — the production `TransitionComputer` since the cutover (RFC-WORKFLOW-006 §7 step 5, L31).
  *
- * It answers the port's one question by **executing the translated workflow document** for `(machine version, event)`:
+ * It answers the port's one question by **executing the translated workflow document** for `(aggregate version, event)`:
  * the state, the context and the event's params are the run's input, the document's `dispatch` selects the state, and the
  * merged context and the target state come back out of the run's facts and `end` reason. Nothing about the answer is
  * re-implemented here; the document is the program (RFC-006 §D1/D8) and the runner executes it.
@@ -27,7 +27,7 @@ import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate"
  *   by construction — and the empty port set is what keeps a replayed or re-driven run from an effect too.
  * - **No lifecycle decision.** The run records the platform as its actor (`engine`, RFC-005 §D9), which may start, call and
  *   settle — never author, publish or retire.
- * - **No name resolution.** The document arrives from {@link MachineDocumentResolver}, which is pinned by `definitionId`
+ * - **No name resolution.** The document arrives from {@link AggregateTypeDocumentResolver}, which is pinned by `definitionId`
  *   (the `(name, version)` row). `startRun`'s newest-by-name resolution is exactly what a pinned instance must not get
  *   (RFC-006 §7 step 5's first prerequisite).
  *
@@ -36,13 +36,13 @@ import { TRANSLATED_REASON_PREFIX, TRANSLATED_REJECTED_STEP } from "./translate"
  * | Run fact | Meaning here |
  * |---|---|
  * | `status: done` and the `finished` event's `reason` | the target state: `machine-final:<state>` / `machine-state:<state>` (`TRANSLATED_REASON_PREFIX`) |
- * | `facts["effect_<fromState>"]` | the merged context the machine's `assign` would have written (`$merge([input.context, input.params])`) |
- * | `status: failed` and the `failed` event's `stepId === "rejected"` | **a rejection** — the machine's own rule refused the event (`TRANSLATED_REJECTED_STEP`) |
+ * | `facts["effect_<fromState>"]` | the merged context the aggregate type's `assign` would have written (`$merge([input.context, input.params])`) |
+ * | `status: failed` and the `failed` event's `stepId === "rejected"` | **a rejection** — the aggregate type's own rule refused the event (`TRANSLATED_REJECTED_STEP`) |
  * | `status: failed` at any other step | **a failure** — the computer could not decide; the orchestrator must not report it as a rejection |
  *
  * The rejection is recognised from the **step's identity**, never from the English sentence the rejection step throws
  * (RFC-006 §6's forward risk): the sentence is only carried as the reason text the engine's `ValidationError` reports, with
- * the runner's own `<kind>: ` label removed so it is the machine's sentence word for word (§D3).
+ * the runner's own `<kind>: ` label removed so it is the aggregate type's sentence word for word (§D3).
  */
 
 /** The document for this transition is not **published** for this pin — a named wiring/publishing problem. */
@@ -60,11 +60,11 @@ export class NoTranslatedDocumentError extends Error {
  * Named rather than a bare `Error` so an operator can search for it (round 2, P2: the computer's wiring failures were
  * `throw new Error`).
  */
-export class StaleMachineDocumentMappingError extends Error {
+export class StaleAggregateTypeDocumentMappingError extends Error {
   readonly code = "translated_document_mapping_stale";
   constructor(message: string) {
     super(message);
-    this.name = "StaleMachineDocumentMappingError";
+    this.name = "StaleAggregateTypeDocumentMappingError";
   }
 }
 
@@ -79,8 +79,8 @@ export class MalformedTranslatedDocumentError extends Error {
 
 export interface DocumentComputerDeps {
   store: WorkflowRunStore;
-  /** The pinned `(machine, version, event)` → document lookup (`createMachineDocumentResolver`). */
-  resolver: MachineDocumentResolver;
+  /** The pinned `(aggregate, version, event)` → document lookup (`createAggregateTypeDocumentResolver`). */
+  resolver: AggregateTypeDocumentResolver;
   now?: () => Date;
 }
 
@@ -94,7 +94,7 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
     /**
      * Starting an instance is **not** a transition: the initial state is a value of the definition (RFC-006 §2.3 maps
      * `initial` to "an input `state` value, not a step"), so there is no document to execute and running one would invent
-     * a transition the machine does not have. This is the XState computer's answer too, computed the same way.
+     * a transition the aggregate does not have. This is the XState computer's answer too, computed the same way.
      */
     start({ definition, context }: StartInput): ComputedStart {
       return { state: definition.initial, context: { ...context } };
@@ -102,25 +102,25 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
 
     async compute(input: TransitionInput): Promise<ComputedTransition> {
       const fromState = input.currentState;
-      const machineVersion = input.definition.version ?? 1;
+      const typeVersion = input.definition.version ?? 1;
       const resolved = await deps.resolver.resolve({
         orgId: input.orgId,
-        machine: input.definition.name,
-        machineVersion,
+        aggregate: input.definition.name,
+        typeVersion,
         event: input.event,
       });
       if (!resolved) {
         // A throw, not a `failed`: the computer could not even find the program, which is a wiring/publishing problem an
         // operator must see as such.
         throw new NoTranslatedDocumentError(
-          `no published translated document serves ${input.definition.name} v${machineVersion} event "${input.event}"`,
+          `no published translated document serves ${input.definition.name} v${typeVersion} event "${input.event}"`,
         );
       }
 
       const definition = await deps.store.getDefinition(input.orgId, resolved.definitionId);
       if (!definition) {
         throw new NoTranslatedDocumentError(
-          `translated document ${resolved.documentName} v${resolved.workflowVersion} (${resolved.definitionId}) is mapped for ${input.definition.name} v${machineVersion} event "${input.event}" but is not stored`,
+          `translated document ${resolved.documentName} v${resolved.workflowVersion} (${resolved.definitionId}) is mapped for ${input.definition.name} v${typeVersion} event "${input.event}" but is not stored`,
         );
       }
       // **A pin resolves to a published version or to nothing** (round 2, P1-4). The resolver already filters by status, and
@@ -135,8 +135,8 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
         definition.name !== resolved.documentName ||
         definition.version !== resolved.workflowVersion
       ) {
-        throw new StaleMachineDocumentMappingError(
-          `stale machine→workflow mapping: ${resolved.identity} resolves to ${resolved.documentName} v${resolved.workflowVersion}, but ${resolved.definitionId} is ${definition.name} v${definition.version}`,
+        throw new StaleAggregateTypeDocumentMappingError(
+          `stale aggregate→workflow mapping: ${resolved.identity} resolves to ${resolved.documentName} v${resolved.workflowVersion}, but ${resolved.definitionId} is ${definition.name} v${definition.version}`,
         );
       }
       const firstStep = definition.document.steps[0];
@@ -154,7 +154,7 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
         driver: "inline",
         currentStep: firstStep.id,
         input: {
-          // The document's contract (RFC-006 §3.2): the machine's snapshot in, its merged effect and target out.
+          // The document's contract (RFC-006 §3.2): the aggregate type's snapshot in, its merged effect and target out.
           state: fromState,
           context: input.context,
           params: input.params,
@@ -162,8 +162,8 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           // the receipt an operator reads when a transition is questioned, and the key a future effect step would need for
           // idempotency.
           occurrenceKey: input.occurrenceKey,
-          machine: input.definition.name,
-          machineVersion,
+          aggregate: input.definition.name,
+          typeVersion,
         },
       });
       const claimed =
@@ -185,11 +185,11 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           return {
             status: "failed",
             fromState,
-            error: `translated document ${definition.name} v${definition.version} finished without a machine reason (${reason ?? "none"})`,
+            error: `translated document ${definition.name} v${definition.version} finished without an aggregate reason (${reason ?? "none"})`,
           };
         }
         // The effect fact is the merged context. A document that finishes without one is not the translator's output, so
-        // this is a failure rather than "an empty context": reporting `{}` would silently drop the machine's state.
+        // this is a failure rather than "an empty context": reporting `{}` would silently drop the aggregate type's state.
         const effect = run.facts[`effect_${fromState}`];
         if (typeof effect !== "object" || effect === null || Array.isArray(effect)) {
           return {
@@ -203,7 +203,7 @@ export function createDocumentTransitionComputer(deps: DocumentComputerDeps): Tr
           fromState,
           toState,
           // A plain copy: the runner's fact object is an internal value (it can come back from an expression evaluator
-          // with a non-Object prototype), while the machine context is JSON. Handing the fact straight to a storage
+          // with a non-Object prototype), while the aggregate context is JSON. Handing the fact straight to a storage
           // adapter made Drizzle's column-detection throw on a null-prototype object (found in the L31 merge smoke).
           context: { ...(effect as Record<string, unknown>) },
         };

@@ -18,10 +18,10 @@ import {
   type WorkflowTransition,
 } from "./lifecycle";
 import type {
+  AggregateTypeRetirementBlastRadius,
+  AggregateTypeRetirementBlastRadiusPort,
   ExportExpiryHandler,
   ExportHandler,
-  MachineRetirementBlastRadius,
-  MachineRetirementBlastRadiusPort,
   SubWorkflowRequest,
   SubWorkflowResult,
   WorkflowDefinitionRow,
@@ -85,7 +85,7 @@ export interface StartRunInput {
 /**
  * The engine seam's start input (RFC-WORKFLOW-006 §7 step 5).
  *
- * Deliberately **pinned by `definitionId`**, not by name: `startRun` resolves the newest startable version, so a machine
+ * Deliberately **pinned by `definitionId`**, not by name: `startRun` resolves the newest startable version, so an aggregate
  * instance pinned to v1 would execute v2 after a publish. A caller that already knows which version it means — the
  * cutover, which carries the instance's pinned version — names it, and nothing can move it.
  */
@@ -118,13 +118,13 @@ export interface RetireResult {
   definition: WorkflowDefinitionRow;
   callers: PublishedCallers;
   /**
-   * The machine instances this retirement will strand **after the cutover** (RFC-005 §D3b amendment, round 2 P1-3): under
-   * one-run-per-transition, every future transition of an instance pinned to a listed machine version is refused.
+   * The aggregate instances this retirement will strand **after the cutover** (RFC-005 §D3b amendment, round 2 P1-3): under
+   * one-run-per-transition, every future transition of an instance pinned to a listed aggregate version is refused.
    *
-   * `null` means **not measured** — the composition did not wire the machines port — never "nothing affected". An empty
+   * `null` means **not measured** — the composition did not wire the runtime port — never "nothing affected". An empty
    * array is the measured "nothing affected".
    */
-  machineInstances: MachineRetirementBlastRadius[] | null;
+  aggregateInstances: AggregateTypeRetirementBlastRadius[] | null;
 }
 
 /**
@@ -176,7 +176,7 @@ export interface WorkflowService {
   ): Promise<WorkflowOperation<WorkflowRunView>>;
   /**
    * **The engine seam** (RFC-WORKFLOW-006 §7 step 5): an internal start that names the exact definition version and
-   * records the platform as the actor, with no `machines:define` grant and no name resolution.
+   * records the platform as the actor, with no `runtime:define` grant and no name resolution.
    *
    * It is the same `start` rule as `startRun` — `WORKFLOW_TRANSITIONS.start.actors` lists `engine` beside `human` and
    * `workflow-token` — reached with a descriptor only an in-process caller can construct. The run carries no user
@@ -240,11 +240,11 @@ export interface WorkflowServiceDeps {
   /** Injected by composition: the reports withdrawal seam a gate skip calls (REPORTS-001 §8 rule 3). */
   exportExpiry?: ExportExpiryHandler;
   /**
-   * Injected by composition: how many live machine instances a retirement would strand after the cutover (RFC-005 §D3b
-   * amendment, round 2 P1-3). It reads the machines tables, so it is a composition dependency — absent, the retire answer
+   * Injected by composition: how many live aggregate instances a retirement would strand after the cutover (RFC-005 §D3b
+   * amendment, round 2 P1-3). It reads the runtime tables, so it is a composition dependency — absent, the retire answer
    * says `null` ("not measured") rather than an empty list.
    */
-  machineInstances?: MachineRetirementBlastRadiusPort;
+  aggregateInstances?: AggregateTypeRetirementBlastRadiusPort;
 }
 
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
@@ -425,7 +425,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (!callee) throw new NotFoundError("Published workflow", request.name);
 
     // A child of an **inline** parent must finish inside the parent's tick, so it refuses a parking callee at call time.
-    // A durable parent's child may park and is then resumed by the same machinery as any other durable run.
+    // A durable parent's child may park and is then resumed by the same mechanism as any other durable run.
     const parentRun = await deps.store.getRun(request.orgId, request.parentRunId);
     const driver: WorkflowDriver = parentRun?.driver ?? "durable";
     const validated = validateWorkflowDocument(callee.document, { driver });
@@ -611,7 +611,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   /**
    * The service's own capability gate (RFC-WORKFLOW-005 §D5).
    *
-   * The HTTP edge checks `machines:define` **and** the actor kind, but the edge is not the only caller: a seed, the
+   * The HTTP edge checks `runtime:define` **and** the actor kind, but the edge is not the only caller: a seed, the
    * RFC-006 translator or an agent tool holds the service, not the route. Enforcing the transition's declared actors here
    * is what makes "human only" a rule the domain states rather than a property of one transport.
    */
@@ -634,24 +634,24 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   }
 
   /**
-   * Measure the machine-instance blast radius, **without giving it a veto** (round 3, P1-1).
+   * Measure the aggregate-instance blast radius, **without giving it a veto** (round 3, P1-1).
    *
    * `null` is the answer for every "we could not measure it" case — no port, a failed read, or a port that reports its own
    * data as partial (`null` from `forWorkflowVersion`, round 3 P1-2). The retirement proceeds in all of them: RFC-005 §D3b
    * chose "retire anyway, answer the blast radius", and a read of another domain's tables is not the subject of the act.
    */
-  async function measureMachineBlastRadius(
-    port: MachineRetirementBlastRadiusPort,
+  async function measureAggregateBlastRadius(
+    port: AggregateTypeRetirementBlastRadiusPort,
     orgId: string,
     documentName: string,
     version: number,
-  ): Promise<MachineRetirementBlastRadius[] | null> {
+  ): Promise<AggregateTypeRetirementBlastRadius[] | null> {
     try {
       return await port.forWorkflowVersion(orgId, documentName, version);
     } catch (cause) {
       // Counted, never silent: a blast radius that is always "not measured" is a deployment bug an operator must be able
       // to see, but it is not a reason to leave a bad version live.
-      noteSwallowed("workflows.retire.machine-blast-radius", cause);
+      noteSwallowed("workflows.retire.aggregate-type-blast-radius", cause);
       return null;
     }
   }
@@ -813,19 +813,19 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // retryable. The self-name exclusion makes the pre-image count the post-image count: the version being retired
       // is never its own caller.
       const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), definition.name);
-      // The other half of the blast radius (round 2, P1-3): which machine versions this document serves and how many live
+      // The other half of the blast radius (round 2, P1-3): which aggregate versions this document serves and how many live
       // instances are pinned to each.
       //
-      // **Best-effort, deliberately** (round 3, P1-1): this read is *not* authoritative for the retirement — the machines
+      // **Best-effort, deliberately** (round 3, P1-1): this read is *not* authoritative for the retirement — the runtime
       // tables are a different domain's, and RFC-005 §D3b chose "retire anyway, answer the blast radius" precisely because
       // an incident must not be vetoed by something that is not the retirement's subject. Letting this read throw would
       // hand exactly that veto back (the first version of this code did, by awaiting it before the CAS), so a failure is
       // counted and the answer becomes `null` — "not measured" — while the retirement proceeds. The **workflow-store**
       // reads above keep their veto: those are the subject's own data, and an unanswered retirement is worse than a
       // delayed one.
-      const machineInstances = deps.machineInstances
-        ? await measureMachineBlastRadius(
-            deps.machineInstances,
+      const aggregateInstances = deps.aggregateInstances
+        ? await measureAggregateBlastRadius(
+            deps.aggregateInstances,
             orgId,
             definition.name,
             definition.version,
@@ -842,7 +842,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
-      return { ok: true, value: { definition: retired, callers, machineInstances } };
+      return { ok: true, value: { definition: retired, callers, aggregateInstances } };
     },
 
     listDefinitions(orgId) {

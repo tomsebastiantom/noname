@@ -71,7 +71,7 @@ describe("payment time comes from the event, not the payload", () => {
         id: "ch_1",
         status: "succeeded",
         amount_refunded: 2500,
-        metadata: { machineInstanceId: "cart-1" },
+        metadata: { aggregateInstanceId: "cart-1" },
       },
     });
 

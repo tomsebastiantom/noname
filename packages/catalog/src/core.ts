@@ -236,7 +236,7 @@ export const coreComponentSchemas = {
    *
    * Every string is a prop, like the login form's: the layout is the copy's source of truth at runtime, so a
    * platform that rebrands its signup edits a document instead of a bundler rebuild. `pageBlock: false` because
-   * this is app chrome with a live state machine, not a block a page builder can drop into a storefront page.
+   * this is app chrome with a live aggregate runtime, not a block a page builder can drop into a storefront page.
    */
   SignupForm: {
     props: z.object({

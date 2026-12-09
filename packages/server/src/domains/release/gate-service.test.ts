@@ -59,7 +59,7 @@ const ALL_PASS = [
   { gateKey: "render", status: "pass" },
   { gateKey: "differential", status: "pass" },
   { gateKey: "catalog", status: "pass" },
-  { gateKey: "machine", status: "pass" },
+  { gateKey: "runtime", status: "pass" },
   { gateKey: "contracts", status: "pass" },
   { gateKey: "migration", status: "pass" },
   { gateKey: "environment", status: "pass" },
@@ -146,7 +146,7 @@ async function recordedDifferentialPassRow(
     outcomes: [
       { gateKey: "render", status: "pass" },
       { gateKey: "catalog", status: "pass" },
-      { gateKey: "machine", status: "pass" },
+      { gateKey: "runtime", status: "pass" },
     ],
     actor: "operator-1",
   });
@@ -296,7 +296,7 @@ describe("release gate service", () => {
     // Nothing to attribute it to, so it can neither verify nor block — and it is never counted.
     expect(evaluation.gates.some((row) => (row.gateKey as string) === "not-a-gate")).toBe(false);
     expect(evaluation.counts.verified).toBe(1);
-    // differential, catalog and environment are unverified; machine, contracts and migration are skipped.
+    // differential, catalog and environment are unverified; aggregate, contracts and migration are skipped.
     expect(evaluation.counts.unverified).toBe(6);
     expect(evaluation.decision).toBe("unverified");
   });
@@ -335,7 +335,7 @@ describe("release gate service", () => {
       control: release("rel-1"),
     });
 
-    // The server image changed, so the machine and contracts gates changed too. Contracts crosses a boundary and
+    // The server image changed, so the aggregate and contracts gates changed too. Contracts crosses a boundary and
     // must be verified: an unrun result is a block, not an acknowledgement.
     expect(evaluation.decision).toBe("block");
     expect(evaluation.blockedBy).toContain("contracts");
@@ -344,7 +344,7 @@ describe("release gate service", () => {
       change: "changed",
       reason: "must_verify",
     });
-    expect(evaluation.gates.find((row) => row.gateKey === "machine")).toMatchObject({
+    expect(evaluation.gates.find((row) => row.gateKey === "runtime")).toMatchObject({
       status: "unverified",
       change: "changed",
       // The row says *why* it is unverified - it has not run because its input changed.
@@ -416,7 +416,7 @@ describe("release gate service", () => {
       reason: string;
       basisReleaseId: string | null;
     }>;
-    expect(skips.map((skip) => skip.gateKey).sort()).toEqual(["contracts", "machine", "migration"]);
+    expect(skips.map((skip) => skip.gateKey).sort()).toEqual(["contracts", "migration", "runtime"]);
     for (const skip of skips) {
       expect(skip.skipKey).toMatch(/^[0-9a-f]{64}@rel-2@c1$/);
       expect(skip.reason).toBe("unchanged_since_control");
@@ -792,11 +792,11 @@ describe("release differential run", () => {
       dryRun: true,
     });
 
-    // A client-bundle change makes render/differential/catalog live; environment is always required; machine,
+    // A client-bundle change makes render/differential/catalog live; environment is always required; aggregate,
     // contracts and migration proved unchanged and are skipped, so they are not executed.
     expect(seen).toHaveLength(1);
     expect(seen[0]?.gates).toEqual(["render", "differential", "catalog", "environment"]);
-    expect([...(seen[0]?.skips ?? [])].sort()).toEqual(["contracts", "machine", "migration"]);
+    expect([...(seen[0]?.skips ?? [])].sort()).toEqual(["contracts", "migration", "runtime"]);
     expect(evaluation.dryRun).toBe(true);
     expect(evaluation.skips).toHaveLength(3);
   });
@@ -1167,7 +1167,7 @@ describe("release promotion gate", () => {
       outcomes: [
         { gateKey: "render", status: "pass" },
         { gateKey: "catalog", status: "pass" },
-        { gateKey: "machine", status: "pass" },
+        { gateKey: "runtime", status: "pass" },
       ],
       actor: "operator-1",
     });
@@ -1333,7 +1333,7 @@ describe("release promotion gate", () => {
       outcomes: [
         { gateKey: "render", status: "pass" },
         { gateKey: "catalog", status: "pass" },
-        { gateKey: "machine", status: "pass" },
+        { gateKey: "runtime", status: "pass" },
       ],
       actor: "operator-1",
     });

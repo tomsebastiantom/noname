@@ -49,7 +49,7 @@ export const webhookOutboundDeliveries = pgTable(
     /**
      * Idempotency guard for at-most-once delivery of a given event to a given subscription.
      *
-     * `machine.transition` is published to the event bus, and every process that builds the app
+     * `runtime.transition` is published to the event bus, and every process that builds the app
      * subscribes — each API replica *and* the worker process (`bootstrap.ts` registers the outbound
      * router unconditionally). So one committed transition is handled once per process, which meant
      * N delivery rows and N HTTP POSTs to the customer as soon as the app ran in more than one

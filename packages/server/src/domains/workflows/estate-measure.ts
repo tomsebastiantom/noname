@@ -1,7 +1,7 @@
 /**
  * **The estate measurement's arithmetic, as a value** (RFC-WORKFLOW-006 §13.4.1, L31 round 3).
  *
- * `scripts/measure-machine-shadow-pg.mts` was the gate of record and could not pass its own occurrence gate: it inserted 30
+ * `scripts/measure-runtime-estate-pg.mts` was the gate of record and could not pass its own occurrence gate: it inserted 30
  * instrumentation runs under the same `occurrenceKey` prefix it then counted, so `runs === transitions + 30` always, and its
  * write figure counted inserted rows instead of the §13.3 statement count. A script whose gates are untestable is how that
  * happened, so the counting, the gates and the ceiling moved here — pure functions over plain values — and the script is
@@ -14,7 +14,7 @@
  * | `mismatch` / `rejections` / `failures` / `documents` | **the semantic gate**: each document answer equals its declared edge (target, or a refusal for the guard probe). This is the cutover's evidence of record. |
  * | `runsPersisted` | every compute persisted its run. It is **true by construction** — the script creates one run per compute through the store — so it is a wiring check, not a uniqueness claim. |
  * | `distinctOccurrences` | the occurrence keys the script asked for came back distinct as values. Also by construction for the script's own keys. |
- * | `ceiling` | p95 of the whole compute, against `2 × 14.8 × measuredWriteCostMs`. The **concurrency** property (two attempts racing one occurrence, one commit) is not measurable here: it is covered by `domains/machines/cutover-attempts.test.ts`, which runs without a database. |
+ * | `ceiling` | p95 of the whole compute, against `2 × 14.8 × measuredWriteCostMs`. The **concurrency** property (two attempts racing one occurrence, one commit) is not measurable here: it is covered by `domains/runtime/cutover-attempts.test.ts`, which runs without a database. |
  *
  * ### The write figure, stated honestly
  *
@@ -32,7 +32,7 @@ export const CEILING_HEADROOM = 2;
 /**
  * The `occurrenceKey` prefix of the runs a measurement **counts**.
  *
- * `measure:<machine>-v<version>-<state>-<event>-<n>:1` — one per transition the measurement drives.
+ * `measure:<aggregate>-v<version>-<state>-<event>-<n>:1` — one per transition the measurement drives.
  */
 export const MEASUREMENT_MARKER = "measure:";
 

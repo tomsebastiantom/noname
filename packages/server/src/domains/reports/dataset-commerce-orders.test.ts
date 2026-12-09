@@ -20,7 +20,7 @@ const ROW: OrderRow = {
   minorUnitExponent: 2,
   lineItemCount: 2,
   detailCompleteness: "complete",
-  machineInstanceId: "cart-1",
+  aggregateInstanceId: "cart-1",
   correlationId: "cart-1",
 };
 
@@ -142,7 +142,7 @@ describe("assembleOrderRows", () => {
       minorUnitExponent: 2,
       lineItems: [{ sku: "a" }],
       detailCompleteness: "complete",
-      machineInstanceId: "cart-1",
+      aggregateInstanceId: "cart-1",
     },
     occurredAt: new Date("2026-11-24T10:00:00.000Z"),
     recordedAt: new Date("2026-11-24T10:00:01.000Z"),

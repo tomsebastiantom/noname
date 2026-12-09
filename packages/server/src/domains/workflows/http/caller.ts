@@ -16,10 +16,10 @@ import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../
  * Two credential kinds, one route table.
  *
  * The external API is **the same routes** the admin uses (A3 §1: "reuse the existing routes where they exist"),
- * so the difference between a browser and a machine cannot be a second surface that drifts from the first. It is
+ * so the difference between a browser and an aggregate cannot be a second surface that drifts from the first. It is
  * one function choosing how the caller proved who it is:
  *
- * - **session (JWT)** — `machines:read` to read; `machines:define` + a human identity to write (author, publish, retire,
+ * - **session (JWT)** — `runtime:read` to read; `runtime:define` + a human identity to write (author, publish, retire,
  *   start, resume, cancel). The capability names come from the domain's lifecycle table (`lifecycle.ts`) rather than
  *   from this file, so "who may publish" has one declaration — and the service enforces the same table again, because an
  *   in-process caller never crosses this edge;
@@ -63,8 +63,8 @@ export type WorkflowCaller =
 /**
  * What a **session** caller must hold, and whether it must be a person:
  *
- * - `reader` — `machines:read`, any actor type (a service reads the tenant's runs today);
- * - `writer` — `machines:define` + a human: author, publish, retire, start, resume, cancel. An agent holding the same
+ * - `reader` — `runtime:read`, any actor type (a service reads the tenant's runs today);
+ * - `writer` — `runtime:define` + a human: author, publish, retire, start, resume, cancel. An agent holding the same
  *   permission is not an accountable actor for a transition that changes what every new run executes.
  *
  * There is no `drafter` mode. RFC-WORKFLOW-005 §D7 records why: a draft-only widening ("an agent may propose, a human
@@ -111,7 +111,7 @@ export async function resolveWorkflowCaller(
   if (auth instanceof Response) return auth;
   // Authoring, publishing, retiring and starting are human acts, so an **agent** identity is refused here even when the
   // guard would hand it the capability. The check is explicit rather than implied by the grant table:
-  // `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) contains no `machines:define` today, so an agent is
+  // `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) contains no `runtime:define` today, so an agent is
   // usually stopped by `requireActorPermission` above — but a future grant change must not silently widen the lifecycle,
   // and an in-process caller never reaches this edge at all (the service checks `mayPerform` itself, RFC-005 §D5).
   if (options.session === "writer" && auth.type !== "human") {

@@ -15,7 +15,7 @@ import { resolveAgentGrant } from "../../../kernel/auth/agent-grant-resolver";
 import { verifyZitadelAgentToken } from "../../../kernel/auth/agent-jwt";
 import { resolveAgentIdentity } from "../../../kernel/auth/agent-registry-resolver";
 import { resolveAgentUserInfo } from "../../../kernel/auth/agent-userinfo";
-import { cachedProjectRoles } from "../../../kernel/auth/machine-authorizations";
+import { cachedProjectRoles } from "../../../kernel/auth/service-authorizations";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { recordAgentTokenRejection } from "../../runtime/metrics";
@@ -34,9 +34,9 @@ export function authSubjectFromActor(actor: AuthActor): AuthSubject {
   if (actor.type === "agent") {
     return { type: "Agent", id: actor.agentSlug };
   }
-  if (actor.type === "machine") {
+  if (actor.type === "service") {
     // Keto has no Service namespace. Mapping a service principal to Agent keeps relation tuples valid
-    // until a service namespace exists; machines never reach document/collab authorization today.
+    // until a service namespace exists; runtime never reach document/collab authorization today.
     return { type: "Agent", id: actor.serviceId };
   }
   return { type: "User", id: actor.userId };
@@ -193,7 +193,7 @@ export async function requireAuthenticatedActor(
   // permissions, resolve its grants for this org/project server-side. This is the same rule the platform guard uses.
   //
   // The project depends on which org the caller acts for: a platform service account holds its roles on the
-  // *platform* project, not the tenant project. Resolving against the tenant project made every platform machine
+  // *platform* project, not the tenant project. Resolving against the tenant project made every platform aggregate
   // token permissionless outside `requirePlatformOperator`, so ordinary platform routes (creating a release in the
   // platform org) answered 403.
   if (permissions.length === 0 && projectId) {

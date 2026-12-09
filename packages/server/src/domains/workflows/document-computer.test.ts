@@ -1,18 +1,18 @@
-import type { MachineDefinition } from "@noname/contracts";
-import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import type { AggregateTypeDefinition } from "@noname/contracts";
+import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
-import type { TransitionInput } from "../machines/transition-port";
+import type { TransitionInput } from "../runtime/transition-port";
+import { createAggregateTypeDocumentResolver } from "./aggregate-type-version-map";
 import type { WorkflowDocument } from "./document";
 import {
   createDocumentTransitionComputer,
   NoTranslatedDocumentError,
   translatedTarget,
 } from "./document-computer";
-import { createMachineDocumentResolver } from "./machine-version-map";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowRunEventRow, WorkflowRunRow, WorkflowRunStore } from "./ports";
 import { advance } from "./runner";
-import { translateMachineDefinition } from "./translate";
+import { translateAggregateTypeDefinition } from "./translate";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
 /**
@@ -45,7 +45,7 @@ async function publish(
 }
 
 function sourcesOf(
-  rows: readonly { name: string; version: number; definition: MachineDefinition }[],
+  rows: readonly { name: string; version: number; definition: AggregateTypeDefinition }[],
 ) {
   return {
     async listDefinitionVersions() {
@@ -57,17 +57,17 @@ function sourcesOf(
   };
 }
 
-/** The cart's documents, published, with the resolver that pins `(machine, version, event)`. */
+/** The cart's documents, published, with the resolver that pins `(aggregate, version, event)`. */
 async function cartComputer(options: { published?: boolean } = {}) {
   const store = createMemoryWorkflowStore();
-  const translated = translateMachineDefinition(cartMachineDefinition, {
+  const translated = translateAggregateTypeDefinition(cartAggregateType, {
     guards: COMMERCE_GUARD_TRANSLATIONS,
   });
   if (options.published !== false) {
     for (const document of translated.documents) await publish(store, document.document);
   }
-  const resolver = createMachineDocumentResolver({
-    sources: sourcesOf([{ name: "cart", version: 1, definition: cartMachineDefinition }]),
+  const resolver = createAggregateTypeDocumentResolver({
+    sources: sourcesOf([{ name: "cart", version: 1, definition: cartAggregateType }]),
     workflowDefinitions: store,
     guards: COMMERCE_GUARD_TRANSLATIONS,
     ttlMs: 0,
@@ -86,7 +86,7 @@ interface InputOverrides {
   event?: string;
   params?: Record<string, unknown>;
   context?: Record<string, unknown>;
-  definition?: MachineDefinition;
+  definition?: AggregateTypeDefinition;
   expectedRevision?: number;
 }
 
@@ -96,7 +96,7 @@ function inputOf(overrides: InputOverrides = {}): TransitionInput {
     orgId: ORG,
     instanceId: "11111111-1111-4111-8111-111111111111",
     expectedRevision,
-    definition: overrides.definition ?? cartMachineDefinition,
+    definition: overrides.definition ?? cartAggregateType,
     currentState: overrides.currentState ?? "active",
     context: overrides.context ?? { ownerUserId: "user-1", total: 10 },
     event: overrides.event ?? "addToCart",
@@ -120,7 +120,7 @@ describe("the document computer executes the translated document", () => {
   it("computes every cart transition to the definition's own target, with the engine's context merge", async () => {
     const { computer } = await cartComputer();
     const rows: { state: string; event: string; target: string }[] = [];
-    for (const [state, node] of Object.entries(cartMachineDefinition.states)) {
+    for (const [state, node] of Object.entries(cartAggregateType.states)) {
       for (const [event, transition] of Object.entries(node.on ?? {})) {
         rows.push({ state, event, target: transition.target });
       }
@@ -165,10 +165,10 @@ describe("the document computer executes the translated document", () => {
     expect(computed.reason).not.toContain("transform:");
   });
 
-  it("reports a guard refusal with the same sentence the machine used (the guarded edge the cutover depends on)", async () => {
+  it("reports a guard refusal with the same sentence the aggregate used (the guarded edge the cutover depends on)", async () => {
     const { computer } = await cartComputer();
     // `awaiting_payment` declares PAYMENT_SUCCEEDED with the payment guard; a mismatched amount refuses it, and the refusal is
-    // the machine's own sentence — the assertion the deleted `cause` field used to carry is now a behaviour assertion.
+    // the aggregate type's own sentence — the assertion the deleted `cause` field used to carry is now a behaviour assertion.
     const computed = await computer.compute(
       inputOf({
         currentState: "awaiting_payment",
@@ -197,8 +197,8 @@ describe("the document computer executes the translated document", () => {
       document: document.document,
       createdBy: "l30-test",
     });
-    const resolver = createMachineDocumentResolver({
-      sources: sourcesOf([{ name: "cart", version: 1, definition: cartMachineDefinition }]),
+    const resolver = createAggregateTypeDocumentResolver({
+      sources: sourcesOf([{ name: "cart", version: 1, definition: cartAggregateType }]),
       workflowDefinitions: store,
       guards: COMMERCE_GUARD_TRANSLATIONS,
       ttlMs: 0,
@@ -219,7 +219,7 @@ describe("the document computer executes the translated document", () => {
     // This is the distinguishing read — the step's identity, never the message.
     const store = createMemoryWorkflowStore();
     const definitionId = await publish(store, {
-      name: "broken-machine-go",
+      name: "broken-aggregate-go",
       trigger: { event: "go" },
       steps: [
         {
@@ -235,8 +235,8 @@ describe("the document computer executes the translated document", () => {
       store,
       resolver: {
         resolve: async () => ({
-          identity: "broken-machine/v1/go",
-          documentName: "broken-machine-go",
+          identity: "broken-aggregate/v1/go",
+          documentName: "broken-aggregate-go",
           workflowVersion: 1,
           definitionId,
         }),
@@ -249,7 +249,7 @@ describe("the document computer executes the translated document", () => {
       inputOf({
         event: "go",
         definition: {
-          name: "broken-machine",
+          name: "broken-aggregate",
           initial: "start",
           states: { start: { on: { go: { target: "done" } } }, done: { final: true } },
         },
@@ -274,31 +274,33 @@ describe("the document computer executes the translated document", () => {
     const computed = await computer.compute(inputOf());
     expect(computed.status).toBe("transitioned");
     if (computed.status !== "transitioned") throw new Error("expected a transition");
-    // The context is a machine JSON value, not the runner's internal fact object: a null-prototype effect made Drizzle's
+    // The context is an aggregate JSON value, not the runner's internal fact object: a null-prototype effect made Drizzle's
     // column detection throw on the first real commit after the cutover (found in the L31 merge smoke).
     expect(Object.getPrototypeOf(computed.context)).toBe(Object.prototype);
   });
 
   it("pins the definition version: an instance on v2 executes v2's document, not the newest by name", async () => {
     const store = createMemoryWorkflowStore();
-    const v1 = translateMachineDefinition(cartMachineDefinition, {
+    const v1 = translateAggregateTypeDefinition(cartAggregateType, {
       guards: COMMERCE_GUARD_TRANSLATIONS,
     });
-    const v2Definition: MachineDefinition = {
-      ...cartMachineDefinition,
+    const v2Definition: AggregateTypeDefinition = {
+      ...cartAggregateType,
       version: 2,
       states: {
-        ...cartMachineDefinition.states,
+        ...cartAggregateType.states,
         active: { on: { addToCart: { target: "awaiting_payment" } } },
       },
     };
-    const v2 = translateMachineDefinition(v2Definition, { guards: COMMERCE_GUARD_TRANSLATIONS });
+    const v2 = translateAggregateTypeDefinition(v2Definition, {
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    });
     for (const document of v1.documents) await publish(store, document.document, 1);
     // v2's documents are the same names at version 2 — the plan's `new-version` decision, made explicit here.
     for (const document of v2.documents) await publish(store, document.document, 2);
-    const resolver = createMachineDocumentResolver({
+    const resolver = createAggregateTypeDocumentResolver({
       sources: sourcesOf([
-        { name: "cart", version: 1, definition: cartMachineDefinition },
+        { name: "cart", version: 1, definition: cartAggregateType },
         { name: "cart", version: 2, definition: v2Definition },
       ]),
       workflowDefinitions: store,
@@ -309,7 +311,7 @@ describe("the document computer executes the translated document", () => {
     const computer = createDocumentTransitionComputer({ store, resolver, now: () => T0 });
 
     const onV1 = await computer.compute(
-      inputOf({ definition: { ...cartMachineDefinition, version: 1 }, params: { itemId: "a" } }),
+      inputOf({ definition: { ...cartAggregateType, version: 1 }, params: { itemId: "a" } }),
     );
     expect(onV1).toMatchObject({ status: "transitioned", toState: "active" });
     // v2: the same event moves the cart to awaiting_payment. A name-resolving lookup would have answered v2 for v1.
@@ -323,8 +325,8 @@ describe("the document computer executes the translated document", () => {
     const { computer, store } = await cartComputer();
     const started = await computer.start({
       orgId: ORG,
-      machineName: "cart",
-      definition: cartMachineDefinition,
+      aggregateType: "cart",
+      definition: cartAggregateType,
       context: { ownerUserId: "user-1" },
     });
     expect(started).toEqual({ state: "active", context: { ownerUserId: "user-1" } });
@@ -350,8 +352,8 @@ describe("the document computer's runs", () => {
       context: { ownerUserId: "user-1", total: 10 },
       // The occurrence identity (RFC-006 §6): "which occurrence is this run" is answerable from the run itself.
       occurrenceKey: "11111111-1111-4111-8111-111111111111:3",
-      machine: "cart",
-      machineVersion: 1,
+      aggregate: "cart",
+      typeVersion: 1,
     });
     expect(full.driver).toBe("inline");
     const started = (await eventsOf(store, full)).find((event) => event.type === "run_started");

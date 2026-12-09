@@ -15,7 +15,7 @@ import type { FormPaymentsService } from "./payments";
  * 2. **Settlement is not a flip.** The subscriber passes the provider's amount and currency through; the payments
  *    service refuses a mismatch rather than adopting it, and a replayed event is a no-op.
  *
- * Publishing the event remains commerce's job: it owns the provider webhook and the state machine. The exact diff
+ * Publishing the event remains commerce's job: it owns the provider webhook and the aggregate runtime. The exact diff
  * for that side is in `docs/progress/L5.md` (handoff §C), and the ledger records the dependency as PARTIAL.
  */
 export function registerFormSettlementSubscriber(deps: {

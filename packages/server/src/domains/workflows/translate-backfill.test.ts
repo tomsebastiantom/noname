@@ -1,11 +1,11 @@
-import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
+import { commerceAggregateTypes } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
-import { translateMachineDefinition } from "./translate";
+import { translateAggregateTypeDefinition } from "./translate";
 import {
   type BackfillSource,
   type BackfillTarget,
   formatBackfillPlan,
-  planMachineBackfill,
+  planAggregateBackfill,
 } from "./translate-backfill";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
@@ -15,20 +15,20 @@ import { COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
  * The L29 handoff is "read the definition versions, call this, print it, then execute the plan through the governance
  * lifecycle". These cases pin the four answers a migration needs (create / new-version / publish / reuse), the one it
  * must never take quietly (refuse), and the two round-3 review findings a per-source query got wrong: **two pinned
- * versions of one machine are two versions of one document**, not two creates, and a version authored but never
+ * versions of one aggregate are two versions of one document**, not two creates, and a version authored but never
  * published must be **published**, not re-authored.
  */
 
 const COMMERCE_GUARDS = COMMERCE_GUARD_TRANSLATIONS;
 
-function cartDefinition(): NonNullable<ReturnType<typeof commerceMachineDefinitions.find>> {
-  const cart = commerceMachineDefinitions.find((definition) => definition.name === "cart");
+function cartDefinition(): NonNullable<ReturnType<typeof commerceAggregateTypes.find>> {
+  const cart = commerceAggregateTypes.find((definition) => definition.name === "cart");
   if (!cart) throw new Error("the cart definition must be seeded");
   return cart;
 }
 
 function sources(version = 1): BackfillSource[] {
-  return commerceMachineDefinitions.map((definition) => ({
+  return commerceAggregateTypes.map((definition) => ({
     orgId: "org-1",
     name: definition.name,
     version,
@@ -36,9 +36,9 @@ function sources(version = 1): BackfillSource[] {
   }));
 }
 
-describe("planning the machine → workflow backfill", () => {
-  it("plans one document per machine event and never writes", () => {
-    const plan = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
+describe("planning the aggregate → workflow backfill", () => {
+  it("plans one document per aggregate event and never writes", () => {
+    const plan = planAggregateBackfill(sources(), [], { guards: COMMERCE_GUARDS });
 
     expect(plan.dryRun).toBe(true);
     expect(plan.planVersion).toBe(2);
@@ -56,11 +56,11 @@ describe("planning the machine → workflow backfill", () => {
     });
     expect(plan.documents.every((document) => document.action === "create")).toBe(true);
     expect(plan.documents.every((document) => document.version === 1)).toBe(true);
-    expect(plan.documents.filter((document) => document.machine === "cart")).toHaveLength(13);
+    expect(plan.documents.filter((document) => document.aggregate === "cart")).toHaveLength(13);
   });
 
   it("is idempotent: a re-run against the published results reuses everything", () => {
-    const first = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
+    const first = planAggregateBackfill(sources(), [], { guards: COMMERCE_GUARDS });
     const published: BackfillTarget[] = first.documents.map((document) => ({
       orgId: document.orgId,
       name: document.documentName,
@@ -68,7 +68,7 @@ describe("planning the machine → workflow backfill", () => {
       fingerprint: document.fingerprint,
       published: true,
     }));
-    const second = planMachineBackfill(sources(), published, { guards: COMMERCE_GUARDS });
+    const second = planAggregateBackfill(sources(), published, { guards: COMMERCE_GUARDS });
 
     expect(second.counts).toEqual({
       create: 0,
@@ -83,9 +83,9 @@ describe("planning the machine → workflow backfill", () => {
     expect(second.documents.every((document) => document.document === undefined)).toBe(true);
   });
 
-  it("plans two pinned versions of one machine as two versions of the same documents, not two creates", () => {
+  it("plans two pinned versions of one aggregate as two versions of the same documents, not two creates", () => {
     const cart = cartDefinition();
-    const plan = planMachineBackfill(
+    const plan = planAggregateBackfill(
       [
         { orgId: "org-1", name: "cart", version: 1, definition: { ...cart, version: 1 } },
         { orgId: "org-1", name: "cart", version: 2, definition: { ...cart, version: 2 } },
@@ -104,7 +104,7 @@ describe("planning the machine → workflow backfill", () => {
       (document) => document.documentName === "cart-addtocart",
     );
     expect(
-      addToCart.map((document) => [document.machineVersion, document.action, document.version]),
+      addToCart.map((document) => [document.typeVersion, document.action, document.version]),
     ).toEqual([
       [1, "create", 1],
       [2, "new-version", 2],
@@ -128,7 +128,7 @@ describe("planning the machine → workflow backfill", () => {
   it("publishes a version that was authored but never published (a crash between author and publish)", () => {
     // The crash window is two writes: author succeeds, publish does not. The next run must not mint a v2 for content
     // that already exists at v1 — that is the convergence RFC-006 §4 D6 relies on.
-    const first = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
+    const first = planAggregateBackfill(sources(), [], { guards: COMMERCE_GUARDS });
     const authoredOnly: BackfillTarget[] = first.documents.map((document) => ({
       orgId: document.orgId,
       name: document.documentName,
@@ -136,7 +136,7 @@ describe("planning the machine → workflow backfill", () => {
       fingerprint: document.fingerprint,
       published: false,
     }));
-    const recovery = planMachineBackfill(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
+    const recovery = planAggregateBackfill(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
 
     expect(recovery.counts.publish).toBe(17);
     expect(recovery.counts["new-version"]).toBe(0);
@@ -145,7 +145,7 @@ describe("planning the machine → workflow backfill", () => {
     expect(recovery.documents[0]?.reason).toContain("never published");
 
     // Planning the same recovery twice converges: still publish, never a new version.
-    const twice = planMachineBackfill(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
+    const twice = planAggregateBackfill(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
     expect(twice.counts.publish).toBe(17);
     expect(twice.documents.map((document) => document.version)).toEqual(
       recovery.documents.map((document) => document.version),
@@ -156,7 +156,7 @@ describe("planning the machine → workflow backfill", () => {
     const published: BackfillTarget[] = [
       { orgId: "org-1", name: "cart-addtocart", version: 2, fingerprint: "stale", published: true },
     ];
-    const plan = planMachineBackfill(sources(), published, { guards: COMMERCE_GUARDS });
+    const plan = planAggregateBackfill(sources(), published, { guards: COMMERCE_GUARDS });
     const entry = plan.documents.find((document) => document.documentName === "cart-addtocart");
 
     expect(entry?.action).toBe("new-version");
@@ -167,18 +167,18 @@ describe("planning the machine → workflow backfill", () => {
   });
 
   it("refuses a definition it cannot express, with the code and the constructs", () => {
-    const plan = planMachineBackfill(sources(), []);
+    const plan = planAggregateBackfill(sources(), []);
 
-    // The cart machine's guard has no declaration here: the plan says so instead of migrating the machine unguarded.
+    // The cart aggregate's guard has no declaration here: the plan says so instead of migrating the aggregate unguarded.
     expect(plan.refused).toHaveLength(1);
     expect(plan.refused[0]).toMatchObject({
-      machine: "cart",
-      machineVersion: 1,
+      aggregate: "cart",
+      typeVersion: 1,
       code: "unsupported_guard",
     });
     expect(plan.refused[0]?.constructs.join("; ")).toContain("commerce.payment.matches-checkout");
-    expect(plan.documents.every((document) => document.machine !== "cart")).toBe(true);
-    // The machine that *can* be translated still is: a refusal is per definition, not a whole-plan abort.
+    expect(plan.documents.every((document) => document.aggregate !== "cart")).toBe(true);
+    // The aggregate that *can* be translated still is: a refusal is per definition, not a whole-plan abort.
     expect(plan.documents).toHaveLength(4);
     expect(formatBackfillPlan(plan)).toContain("never skipped");
   });
@@ -206,7 +206,7 @@ describe("planning the machine → workflow backfill", () => {
       },
     };
 
-    const plan = planMachineBackfill([second, first], []);
+    const plan = planAggregateBackfill([second, first], []);
 
     expect(plan.collisions).toHaveLength(1);
     expect(plan.collisions[0]).toMatchObject({ orgId: "org-1", documentName: "a-b-cc" });
@@ -215,12 +215,12 @@ describe("planning the machine → workflow backfill", () => {
     // Deterministic order means the same source wins on every run.
     const planned = plan.documents.filter((document) => document.documentName === "a-b-cc");
     expect(planned).toHaveLength(1);
-    expect(planned[0]?.machine).toBe("a");
+    expect(planned[0]?.aggregate).toBe("a");
     expect(formatBackfillPlan(plan)).toContain("Collisions");
   });
 
   it("carries the declared model differences once, by code and detail", () => {
-    const plan = planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS });
+    const plan = planAggregateBackfill(sources(), [], { guards: COMMERCE_GUARDS });
     const keys = plan.declaredDifferences.map(
       (difference) => `${difference.code}\u0000${difference.detail}`,
     );
@@ -233,7 +233,7 @@ describe("planning the machine → workflow backfill", () => {
 
   it("prints a plan an operator can read before anything is written", () => {
     const text = formatBackfillPlan(
-      planMachineBackfill(sources(), [], { guards: COMMERCE_GUARDS }),
+      planAggregateBackfill(sources(), [], { guards: COMMERCE_GUARDS }),
     );
 
     expect(text).toContain(
@@ -244,8 +244,8 @@ describe("planning the machine → workflow backfill", () => {
 
   it("agrees with a direct translation, event for event", () => {
     const cart = cartDefinition();
-    const translated = translateMachineDefinition(cart, { guards: COMMERCE_GUARDS });
-    const plan = planMachineBackfill(
+    const translated = translateAggregateTypeDefinition(cart, { guards: COMMERCE_GUARDS });
+    const plan = planAggregateBackfill(
       [{ orgId: "org-1", name: "cart", version: 1, definition: cart }],
       [],
       { guards: COMMERCE_GUARDS },

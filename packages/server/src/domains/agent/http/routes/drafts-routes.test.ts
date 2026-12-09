@@ -38,7 +38,7 @@ function draft(overrides: Record<string, unknown> = {}) {
     taskId: "task-1",
     registeredAgentId: "agent-1",
     agentType: "automation",
-    kind: "machine",
+    kind: "aggregate_type",
     status: "draft",
     summary: "Define receipt-flow",
     payload: { name: "receipt-flow" },
@@ -82,7 +82,7 @@ const REGISTRY = {
 function app(withDrafts = true, withSwitches = false) {
   permissions = [
     PERMISSIONS.CONTENT_DRAFT_WRITE,
-    PERMISSIONS.MACHINES_DEFINE,
+    PERMISSIONS.RUNTIME_DEFINE,
     PERMISSIONS.AGENT_MANAGE,
   ];
   const routes = new Hono();
@@ -109,7 +109,7 @@ function app(withDrafts = true, withSwitches = false) {
     reject: vi.fn(async () => draft({ status: "rejected" })),
     rejectForTask: vi.fn(async () => 0),
     permissionFor: vi.fn((kind: string) =>
-      kind === "machine" ? PERMISSIONS.MACHINES_DEFINE : null,
+      kind === "aggregate_type" ? PERMISSIONS.RUNTIME_DEFINE : null,
     ),
   };
   const killSwitchService = {
@@ -163,7 +163,7 @@ describe("draft routes", () => {
     expect(response.status).toBe(200);
     expect(agentCatalogueDtoSchema.safeParse(payload).success).toBe(true);
     expect((payload as { agents: unknown[] }).agents).toHaveLength(8);
-    expect((payload as { draftKinds: string[] }).draftKinds).toContain("machine");
+    expect((payload as { draftKinds: string[] }).draftKinds).toContain("aggregate_type");
   });
 
   it("returns the review diff on the detail route", async () => {
@@ -187,9 +187,9 @@ describe("draft routes", () => {
     expect(draftService.list).toHaveBeenCalledWith("org-1", { registeredAgentIds: [] });
   });
 
-  it("lets a machines-only reviewer read the review surface", async () => {
+  it("lets a runtime-only reviewer read the review surface", async () => {
     const { routes } = app();
-    permissions = [PERMISSIONS.MACHINES_READ];
+    permissions = [PERMISSIONS.RUNTIME_READ];
 
     const response = await routes.request("/drafts/draft-1");
 
@@ -231,7 +231,7 @@ describe("draft routes", () => {
     );
   });
 
-  it("applies with the permission the human machine route requires", async () => {
+  it("applies with the permission the human aggregate route requires", async () => {
     const { routes, draftService } = app();
     const response = await routes.request("/drafts/draft-1/apply", {
       method: "POST",

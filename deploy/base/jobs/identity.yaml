@@ -2,7 +2,7 @@
 #
 # Why this exists: identity provisioning used to require a human on the host:
 #   kubectl port-forward svc/zitadel 8080 → pnpm init:zitadel → regenerate .env.cluster → apply Secret
-# That made the host's `.env` the source of truth for cluster identity, so a fresh clone or a new machine
+# That made the host's `.env` the source of truth for cluster identity, so a fresh clone or a new aggregate
 # could not reproduce the cluster. Here the whole thing runs where the state lives:
 #
 #   1. mount the machine key from the `zitadel-keys` PVC (the file `start-from-init` wrote)

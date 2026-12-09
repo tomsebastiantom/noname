@@ -4,15 +4,15 @@ import {
   formatBackfillApplyResult,
 } from "./backfill-apply";
 import {
+  aggregateTypeVersionMapping,
   type BackfillReadResult,
   formatBackfillReadResult,
-  machineVersionMapping,
 } from "./backfill-plan";
 
 /**
  * RFC-WORKFLOW-006 §7 step 2 — the **dry-run CLI's contract**, as a pure function.
  *
- * Why this is a module and not five statements inside `scripts/plan-machine-backfill.mts` (L29's first shape, defect found
+ * Why this is a module and not five statements inside `scripts/plan-aggregate-backfill.mts` (L29's first shape, defect found
  * by the coordinator's DB run):
  *
  * 1. **The process must always end.** The script built a `postgres` pool (`createDatabase`, `max: 10`) and only ever left
@@ -67,8 +67,8 @@ export type BackfillCliParse =
   | { ok: false; exitCode: BackfillExitCode; message: string };
 
 export const BACKFILL_USAGE =
-  "Usage: DATABASE_URL=… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…] [--rollback]\n" +
-  "       DATABASE_URL=… pnpm --dir packages/server plan:machine-backfill -- <orgId> [orgId…] --apply --operator <id>";
+  "Usage: DATABASE_URL=… pnpm --dir packages/server plan:aggregate-backfill -- <orgId> [orgId…] [--rollback]\n" +
+  "       DATABASE_URL=… pnpm --dir packages/server plan:aggregate-backfill -- <orgId> [orgId…] --apply --operator <id>";
 
 /**
  * Parse what the operator typed, and answer the **exit code before anything is opened**.
@@ -119,7 +119,7 @@ export function parseBackfillCliArgs(
     }
     if (argument.startsWith("-")) {
       // An unknown flag is a usage error rather than a positional: silently treating `--dryrun` as a tenant id would run the
-      // plan for an org that does not exist and read as "no machines to migrate".
+      // plan for an org that does not exist and read as "no runtime to migrate".
       return {
         ok: false,
         exitCode: BACKFILL_EXIT_CODE.noVerdict,
@@ -189,17 +189,19 @@ export async function runBackfillCli(deps: BackfillCliDeps): Promise<BackfillExi
     const result = await deps.plan(deps.request.orgIds);
     for (const line of formatBackfillReadResult(result).split("\n")) deps.log(line);
 
-    // Machine-readable on purpose: the mapping of record is this projection (RFC-006 §12), and L30 reads it from here
+    // Structured on purpose: the mapping of record is this projection (RFC-006 §12), and L30 reads it from here
     // rather than from a table that does not exist.
     deps.log("\n--- mapping (json) ---");
-    for (const line of JSON.stringify(machineVersionMapping(result.plan), null, 2).split("\n")) {
+    for (const line of JSON.stringify(aggregateTypeVersionMapping(result.plan), null, 2).split(
+      "\n",
+    )) {
       deps.log(line);
     }
 
     if (deps.request.rollback) {
       deps.log(
         deps.request.apply
-          ? "\n--rollback: nothing to undo. Publishing is monotonic and a published version is the computation since the cutover (L31): to stop it being used, retire it through the definition service (RFC-005), which now reports the machine instances it would strand."
+          ? "\n--rollback: nothing to undo. Publishing is monotonic and a published version is the computation since the cutover (L31): to stop it being used, retire it through the definition service (RFC-005), which now reports the aggregate instances it would strand."
           : "\n--rollback: a dry run writes nothing, so there is nothing to undo.",
       );
     }

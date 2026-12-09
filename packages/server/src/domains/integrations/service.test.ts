@@ -193,7 +193,7 @@ describe("createIntegrationsService", () => {
           normalize: () => ({
             event: "PAYMENT_SUCCEEDED",
             params: { paymentRef: "cs_123" },
-            machineInstanceId: "inst-1",
+            aggregateInstanceId: "inst-1",
           }),
         },
       ],
@@ -224,7 +224,7 @@ describe("createIntegrationsService", () => {
     });
     const checkoutSession = {
       id: "cs_test_123",
-      metadata: { machineInstanceId: "inst-1" },
+      metadata: { aggregateInstanceId: "inst-1" },
       amount_total: 9999,
       currency: "cad",
     };

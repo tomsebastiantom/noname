@@ -13,7 +13,7 @@ const agentStepRecordSchema = z.object({
 });
 
 const agentArtifactSchema = z.object({
-  kind: z.enum(["layout", "content", "insight", "machine"]),
+  kind: z.enum(["layout", "content", "insight", "aggregate_type"]),
   documentId: z.string().optional(),
   /** The proposal an artifact came from; set until apply produces a document (F1 review round). */
   draftId: z.string().optional(),

@@ -45,8 +45,8 @@ const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
   "domains/documents/publish-document-event.ts": "durable-row",
   "domains/flags/evaluation.ts": "exclusion",
   "domains/integrations/provider-event-worker.ts": "durable-row",
-  "domains/machines/engine.ts": "durable-row",
-  "domains/machines/transition-relay.ts": "outbox",
+  "domains/runtime/engine.ts": "durable-row",
+  "domains/runtime/transition-relay.ts": "outbox",
   "domains/notifications/outbound.ts": "durable-row",
   "domains/notifications/delivery/transitions.ts": "durable-row",
   // The provider callback publishes the normalized delivery outcome (delivered/bounced/failed) after the delivery row and

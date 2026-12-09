@@ -14,7 +14,7 @@ import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate
 import type { AnalyticsService } from "../../analytics/ports";
 import type { LayoutCollabRoomManager } from "../../collab";
 import type { IntegrationsService } from "../../integrations/ports";
-import type { MachineEngine } from "../../machines/ports";
+import type { AggregateRuntime } from "../../runtime/ports";
 import type { SecretsService } from "../../secrets/ports";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
@@ -35,9 +35,9 @@ import { runMockOrchestrate, shouldUseMockOrchestrate } from "./mock-orchestrate
 import { assertOrchestrateOutput, parseOrchestrateOutput } from "./orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "./orchestrate-prompt";
 import { resolvePlannerModel } from "./resolve-planner-model";
+import { createGenerateAggregateTypeDraftTool } from "./tools/generate-aggregate-type-draft";
 import { createGenerateContentDraftTool } from "./tools/generate-content-draft";
 import { createGenerateLayoutDraftTool } from "./tools/generate-layout-draft";
-import { createGenerateMachineDraftTool } from "./tools/generate-machine-draft";
 import { createListFolderDocumentsTool } from "./tools/list-folder-documents";
 import { createNangoTriggerTool } from "./tools/nango-trigger";
 import { createPatchLayoutDraftTool } from "./tools/patch-layout-draft";
@@ -112,14 +112,14 @@ export interface MastraExecutorDeps {
   taskStatus?: { parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void> };
   analytics: Pick<AnalyticsService, "query" | "aggregate">;
   integrations: Pick<IntegrationsService, "triggerOAuthAction">;
-  aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateMachine">;
+  aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateAggregateType">;
   layout: Pick<LayoutDocumentService, "create" | "update" | "get">;
   content: Pick<ContentDocumentService, "create" | "updateById">;
   /**
-   * Kept in the composition even though F1 moved the machine write to the draft applier: removing it would be a
+   * Kept in the composition even though F1 moved the aggregate write to the draft applier: removing it would be a
    * `bootstrap.ts` edit, and the engine is still what `apply` calls (through the agent domain, not this executor).
    */
-  machines: Pick<MachineEngine, "define">;
+  runtime: Pick<AggregateRuntime, "define">;
   layoutCollabRooms: Pick<
     LayoutCollabRoomManager,
     "getSpec" | "applySpec" | "flushPersist" | "broadcastAgentTask"
@@ -183,7 +183,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
           { aiPipeline: deps.aiPipeline, ...sharedToolDeps },
           orgId,
         ),
-        generateMachineDraft: createGenerateMachineDraftTool(
+        generateAggregateTypeDraft: createGenerateAggregateTypeDraftTool(
           {
             aiPipeline: deps.aiPipeline,
             artifacts,

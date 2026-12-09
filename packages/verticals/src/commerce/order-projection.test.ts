@@ -24,8 +24,8 @@ describe("commerce order evidence projection", () => {
     await project({
       orgId: "org-test",
       instance: {
-        id: "machine-1",
-        machineName: "cart",
+        id: "aggregate-1",
+        aggregateType: "cart",
         currentState: "paid",
         context: {
           orderRef: "order-1",
@@ -65,7 +65,7 @@ describe("commerce order evidence projection", () => {
         subjectId: "order-1",
         // The persisted transition wins over the provider stamp (VER-08).
         occurredAt: new Date("2026-09-12T12:00:00.000Z"),
-        idempotencyKey: "commerce:order:machine-1",
+        idempotencyKey: "commerce:order:aggregate-1",
         data: expect.objectContaining({
           amountMinor: 4200,
           currency: "CAD",
@@ -108,8 +108,8 @@ describe("commerce order evidence projection", () => {
     await project({
       orgId: "org-test",
       instance: {
-        id: "machine-1",
-        machineName: "cart",
+        id: "aggregate-1",
+        aggregateType: "cart",
         currentState: "awaiting_payment",
         context: {},
         updatedAt: new Date(),
@@ -129,8 +129,8 @@ describe("commerce order evidence projection", () => {
     const store = evidence();
     const project = createCommerceOrderProjector(store);
     const instance = {
-      id: "machine-1",
-      machineName: "cart",
+      id: "aggregate-1",
+      aggregateType: "cart",
       currentState: "cancelled",
       context: { orderRef: "order-1" },
       revision: 4,
@@ -173,8 +173,8 @@ describe("commerce order evidence projection", () => {
     await project({
       orgId: "org-test",
       instance: {
-        id: "machine-1",
-        machineName: "cart",
+        id: "aggregate-1",
+        aggregateType: "cart",
         currentState: "fulfilled",
         context: { orderRef: "order-1" },
         revision: 4,
@@ -189,8 +189,8 @@ describe("commerce order evidence projection", () => {
     const appended = store.appendRecord.mock.calls[0]?.[0] as
       | { correlationId?: string; causationId?: string }
       | undefined;
-    expect(appended?.correlationId).toBe("machine-1");
-    expect(appended?.causationId).toBe("machine-1:4");
+    expect(appended?.correlationId).toBe("aggregate-1");
+    expect(appended?.causationId).toBe("aggregate-1:4");
     expect(appended?.causationId).not.toBe(appended?.correlationId);
   });
 });
@@ -204,8 +204,8 @@ describe("commerce evidence money (VER-07)", () => {
       run: project({
         orgId: "org-test",
         instance: {
-          id: "machine-1",
-          machineName: "cart",
+          id: "aggregate-1",
+          aggregateType: "cart",
           currentState: "paid",
           context: {
             orderRef: "order-1",

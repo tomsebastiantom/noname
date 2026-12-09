@@ -157,7 +157,7 @@ export function createAudienceService(
               userId: activity.subjectUserId,
               audienceKey: row.audienceKey,
               activityId: activity.activityId,
-              definitionVersion: row.version,
+              typeVersion: row.version,
               action: row.action,
               occurredAt: activity.occurredAt,
               expiresAt,
@@ -183,7 +183,7 @@ export function createAudienceService(
               userId: activity.subjectUserId,
               audienceKey: row.audienceKey,
               activityId: activity.activityId,
-              definitionVersion: row.version,
+              typeVersion: row.version,
               action: "remove",
               occurredAt: activity.occurredAt,
               expiresAt: null,
@@ -255,7 +255,7 @@ export function createAudienceService(
         (item) =>
           item.audienceKey === match.membership.audienceKey &&
           item.sourceActivityId === match.membership.sourceActivityId &&
-          item.definitionVersion === match.membership.definitionVersion,
+          item.typeVersion === match.membership.typeVersion,
       );
       const currentBinding = bindings.find(
         (item) =>
@@ -276,7 +276,7 @@ export function createAudienceService(
         verifiedUserId,
         sessionId,
         audienceKey: currentMembership.audienceKey,
-        audienceDefinitionVersion: currentMembership.definitionVersion,
+        audienceDefinitionVersion: currentMembership.typeVersion,
         bindingId: currentBinding.id,
         bindingVersion: currentBinding.version,
         pageKey: currentBinding.pageKey,

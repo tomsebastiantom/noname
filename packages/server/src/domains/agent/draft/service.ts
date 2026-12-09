@@ -27,7 +27,7 @@ export type AgentDraftEvidenceAudit = (input: {
   orgId: string;
   action: string;
   /** The writer's own vocabulary, so the audit can say "an agent proposed this" rather than "a user". */
-  actorType: "human" | "agent" | "machine";
+  actorType: "human" | "agent" | "service";
   subjectType: string;
   subjectId: string;
   actorId?: string;

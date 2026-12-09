@@ -41,7 +41,7 @@ const COLUMNS = [
   "assigned_at",
   "expires_at",
   "revoked_at",
-  "definition_version",
+  "type_version",
   "source_activity_id",
 ] as const;
 
@@ -116,7 +116,7 @@ export function createAudienceMembersDataset(
           formatInstant(row.assignedAt, spec.timezone),
           formatOptionalInstant(row.expiresAt, spec.timezone),
           formatOptionalInstant(row.revokedAt, spec.timezone),
-          csvValue(row.definitionVersion),
+          csvValue(row.typeVersion),
           csvValue(row.sourceActivityId),
         ]),
       };

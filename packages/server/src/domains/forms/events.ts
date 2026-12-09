@@ -17,7 +17,7 @@ export const FormEvents = {
  * type**, not a domain event. `subscribe()` accepts any string, so the subscriber was simply never called: a paid
  * form would have stayed `awaiting_payment` forever, with no error anywhere.
  *
- * Commerce must emit this name after its provider-event state machine accepts the payment (one event-bus call with
+ * Commerce must emit this name after its provider-event aggregate runtime accepts the payment (one event-bus call with
  * `{orgId, checkoutId, provider, amountMinor, currency, paidAt}`).
  * Both sides import this constant, and `settlement.test.ts` pins the value, so a rename on one side fails a test
  * instead of a customer's payment.

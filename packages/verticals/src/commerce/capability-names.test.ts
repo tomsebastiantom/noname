@@ -15,7 +15,7 @@ import {
  * covers.
  */
 const contribution = createCommerceContribution({
-  machines: {
+  runtime: {
     getInstance: async () => null,
     transition: async () => {
       throw new Error("not used by these assertions");

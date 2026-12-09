@@ -78,7 +78,7 @@ describe("release gate change detection", () => {
     );
 
     expect(gate(plan, "migration")).toMatchObject({ status: "unchanged" });
-    expect(gate(plan, "machine")).toMatchObject({ status: "unchanged" });
+    expect(gate(plan, "runtime")).toMatchObject({ status: "unchanged" });
     expect(gate(plan, "contracts")).toMatchObject({ status: "unchanged" });
   });
 
@@ -92,12 +92,12 @@ describe("release gate change detection", () => {
     expect(gate(plan, "render")).toMatchObject({ status: "unchanged" });
   });
 
-  it("reads the server image for the machine and contract gates, and the worker image for contracts", () => {
+  it("reads the server image for the aggregate and contract gates, and the worker image for contracts", () => {
     const plan = detectGateChanges(
       unit("rel-2", { ...ALL_KINDS, server_image: SERVER_B }),
       unit("rel-1", ALL_KINDS),
     );
-    expect(gate(plan, "machine")).toMatchObject({ status: "changed" });
+    expect(gate(plan, "runtime")).toMatchObject({ status: "changed" });
     expect(gate(plan, "contracts")).toMatchObject({ status: "changed" });
     expect(gate(plan, "environment")).toMatchObject({ status: "changed" });
 
@@ -106,7 +106,7 @@ describe("release gate change detection", () => {
       unit("rel-1", ALL_KINDS),
     );
     expect(gate(workerOnly, "contracts")).toMatchObject({ status: "changed" });
-    expect(gate(workerOnly, "machine")).toMatchObject({ status: "unchanged" });
+    expect(gate(workerOnly, "runtime")).toMatchObject({ status: "unchanged" });
   });
 
   it("marks every required gate changed when the checks catalogue changes", () => {
@@ -252,7 +252,7 @@ describe("release gate change detection", () => {
     );
 
     expect(gate(plan, "render")).toMatchObject({ required: true, status: "changed" });
-    for (const gateKey of ["machine", "contracts", "migration"] as const) {
+    for (const gateKey of ["runtime", "contracts", "migration"] as const) {
       expect(gate(plan, gateKey)).toMatchObject({
         required: false,
         reason: "not_required",
@@ -277,7 +277,7 @@ describe("release gate change detection", () => {
     const plan = detectGateChanges(unit("rel-2", ALL_KINDS), unit("rel-1", ALL_KINDS));
 
     expect(gate(plan, "render").checks).toEqual(["B1.render", "B2.overflow", "B3.a11y"]);
-    expect(gate(plan, "machine").checks).toContain("M4.machines");
+    expect(gate(plan, "runtime").checks).toContain("M4.runtime");
     expect(gate(plan, "migration").checks).toContain("migration.rehearsal");
     expect(plan.gates.every((change) => change.checks.length > 0)).toBe(true);
   });

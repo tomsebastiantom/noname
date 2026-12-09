@@ -5,7 +5,7 @@ import { ApiAuthError, ApiConflictError, ApiFailureError, isAuthError } from "./
  * CON-04: the envelope was a convention, and the client matched on the human message
  * (`msg.includes("Please sign in to edit")`) because most error bodies carried no code.
  */
-describe("api errors carry a machine-readable code", () => {
+describe("api errors carry a structured code", () => {
   it("marks an auth failure by its code, not its wording", () => {
     const fromCode = new ApiFailureError("anything at all", "UNAUTHORIZED", 401);
 

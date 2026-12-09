@@ -104,7 +104,7 @@ export function createTenantProvisioningRoutes(
 
   /**
    * Invite the tenant's first human admin. Separate from creation on purpose: the org must exist first, and the
-   * customer chooses when their admin arrives. `state=ready` means machine-ready; this step is what makes the tenant
+   * customer chooses when their admin arrives. `state=ready` means ready; this step is what makes the tenant
    * usable by people.
    */
   routes.post("/:orgId/invite", async (c) => {
@@ -128,7 +128,7 @@ export function createTenantProvisioningRoutes(
 /**
  * Platform **operator** identity — the human who uses the console.
  *
- * Until this existed the platform org held three machine accounts and no person, so a console would have been a
+ * Until this existed the platform org held three service accounts and no person, so a console would have been a
  * locked room: every route behind it requires `platform_operator` on a platform-org member.
  */
 export function createPlatformOperatorRoutes(deps: {

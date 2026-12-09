@@ -40,7 +40,7 @@ export function createCommerceActivityProjector(publisher: CommerceActivityPubli
 function isPaidCartTransition(transition: CommerceTransitionComplete): boolean {
   return (
     transition.event === "PAYMENT_SUCCEEDED" &&
-    transition.instance.machineName === "cart" &&
+    transition.instance.aggregateType === "cart" &&
     transition.fromState !== "paid" &&
     transition.toState === "paid" &&
     transition.instance.currentState === "paid"
@@ -54,7 +54,7 @@ function persistedOwnerUserId(context: Record<string, unknown>): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-/** Stable across provider deliveries: identifies the persisted machine transition. */
+/** Stable across provider deliveries: identifies the persisted aggregate transition. */
 function commercePaidActivityId(transition: CommerceTransitionComplete): string {
   return [
     COMMERCE_ORDER_PAID_ACTIVITY_TYPE,

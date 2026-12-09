@@ -190,7 +190,7 @@ export async function evalCommand(options: EvalCliOptions): Promise<number> {
       result = await evaluate({
         client,
         tenantSlug: options.tenant,
-        machinesDir: options.machinesDir,
+        aggregateTypesDir: options.aggregateTypesDir,
         maxRoutes: Number.isFinite(options.maxRoutes) ? options.maxRoutes : 20,
         canReadDefinitions: true,
         includeDrafts: options.drafts,

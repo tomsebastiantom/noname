@@ -12,7 +12,7 @@ export const ORCHESTRATE_TOOL_IDS = [
   "nango_trigger",
   "generateLayoutDraft",
   "generateContentDraft",
-  "generateMachineDraft",
+  "generateAggregateTypeDraft",
   "updateDraftField",
   "patchLayoutDraft",
 ] as const;

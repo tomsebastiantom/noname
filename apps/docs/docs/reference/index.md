@@ -13,7 +13,7 @@ Reference pages document exact contracts. They are intentionally compact and sho
 ## API
 
 - [Evidence](./api/evidence)
-- [Machines](./api/machines)
+- [Aggregate types](./api/runtime)
 - [Capabilities](./api/capabilities)
 
 ## Package contracts

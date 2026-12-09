@@ -72,7 +72,7 @@ const run = {
   // The row carries the lease and the actor's permissions today; the contract does not publish them.
   leaseToken: "lease-secret",
   leaseExpiresAt: "2026-12-05T10:02:00.000Z",
-  actorPermissions: ["machines:read"],
+  actorPermissions: ["runtime:read"],
   startedAt: "2026-12-05T10:00:00.000Z",
   finishedAt: null,
   error: null,

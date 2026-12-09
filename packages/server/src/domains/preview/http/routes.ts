@@ -388,7 +388,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     );
   });
 
-  /** Machine-readable state of one link: the editor's "is it approved yet" read. */
+  /** Structured state of one link: the editor's "is it approved yet" read. */
   routes.get("/share/:token/status", async (c) => {
     if (!shares) return shareUnavailable(c);
     const token = c.req.param("token") ?? "";

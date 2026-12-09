@@ -48,7 +48,7 @@ Before writing a fix for a regression or defect:
 
 Rules:
 
-- No compatibility shims, no swallowed errors, no "it works on my machine", no test weakened to pass.
+- No compatibility shims, no swallowed errors, no "it works on my aggregate", no test weakened to pass.
 - Move the code, delete the old path, update every caller in the same change.
 - A fix that leaves two sources of truth is not a fix.
 - If the correct fix is large, **do the large fix**. A partial fix is a regression waiting to be found.

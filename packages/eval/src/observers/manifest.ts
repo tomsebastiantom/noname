@@ -1,21 +1,21 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CheckContext, MachineDefinition, ManifestObservation } from "../types";
+import type { AggregateTypeDefinition, CheckContext, ManifestObservation } from "../types";
 
 /**
  * The manifest observer — tier 0's only I/O.
  *
- * It reads the repository's machine definition files and asks the API for the stored definition of each.
+ * It reads the repository's aggregate definition files and asks the API for the stored definition of each.
  * Checks then compare two plain values. That is the whole point of the seam: `M4`/`M5` must be runnable in a
  * unit test with two objects, and a check must never be the thing that decides how a definition is fetched.
  */
 
-function readMachineFiles(machinesDir: string): MachineDefinition[] {
-  const files = readdirSync(machinesDir).filter((file) => file.endsWith(".json"));
+function readAggregateFiles(aggregateTypesDir: string): AggregateTypeDefinition[] {
+  const files = readdirSync(aggregateTypesDir).filter((file) => file.endsWith(".json"));
   return files.map((file) => {
     const parsed = JSON.parse(
-      readFileSync(join(machinesDir, file), "utf8"),
-    ) as Partial<MachineDefinition>;
+      readFileSync(join(aggregateTypesDir, file), "utf8"),
+    ) as Partial<AggregateTypeDefinition>;
     return {
       name: parsed.name ?? file.replace(/\.json$/, ""),
       states: parsed.states ?? {},
@@ -24,22 +24,22 @@ function readMachineFiles(machinesDir: string): MachineDefinition[] {
 }
 
 export async function loadManifestObservation(ctx: CheckContext): Promise<ManifestObservation> {
-  let files: MachineDefinition[];
+  let files: AggregateTypeDefinition[];
 
   try {
     files =
-      ctx.machineDefinitions !== undefined
-        ? ctx.machineDefinitions.map((definition) => ({
+      ctx.aggregateTypes !== undefined
+        ? ctx.aggregateTypes.map((definition) => ({
             name: definition.name,
             states: definition.states,
           }))
-        : readMachineFiles(ctx.machinesDir);
+        : readAggregateFiles(ctx.aggregateTypesDir);
   } catch (cause) {
     return {
       files: [],
       stored: {},
       canReadDefinitions: ctx.canReadDefinitions,
-      error: `could not read machine definition files: ${cause instanceof Error ? cause.message : String(cause)}`,
+      error: `could not read aggregate definition files: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
 
@@ -47,11 +47,11 @@ export async function loadManifestObservation(ctx: CheckContext): Promise<Manife
     return { files, stored: {}, canReadDefinitions: false };
   }
 
-  const stored: Record<string, MachineDefinition | null> = {};
+  const stored: Record<string, AggregateTypeDefinition | null> = {};
 
   for (const file of files) {
-    const response = await ctx.client.getJson<{ data: MachineDefinition | null }>(
-      `/api/machines/definitions/${encodeURIComponent(file.name)}`,
+    const response = await ctx.client.getJson<{ data: AggregateTypeDefinition | null }>(
+      `/api/runtime/definitions/${encodeURIComponent(file.name)}`,
     );
     if (!response.ok) {
       return {

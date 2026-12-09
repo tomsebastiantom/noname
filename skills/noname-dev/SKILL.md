@@ -13,9 +13,9 @@ whenToUse: >-
 
 # Noname Dev Skill — Restart + Verify
 
-## Step 0 — this machine (read first)
+## Step 0 — this aggregate (read first)
 
-Infra here is **Rancher Desktop (moby)**, not a podman machine: ports are forwarded by `wslrelay` (Zitadel
+Infra here is **Rancher Desktop (moby)**, not a podman aggregate: ports are forwarded by `wslrelay` (Zitadel
 `:8080`, Postgres `:30432`, Redis `:6379` / `:30379`), and **neither `podman` nor `docker` is on PATH**
 (`wsl -e docker` fails). The `podman compose` commands below do not apply on this host.
 
@@ -95,7 +95,7 @@ This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localho
 ## Fifth step: verify in a browser
 
 Prefer the registered MCP tools when they exist (`mcp__browser__navigate|snapshot|click|fill`). If they are **not**
-listed, drive Playwright directly — this recipe is known to work on this machine:
+listed, drive Playwright directly — this recipe is known to work on this aggregate:
 
 ```js
 // node script; resolve playwright-core from the MCP package, and point at the cached Chromium

@@ -26,13 +26,13 @@ type DraftRouteAuth = {
 /**
  * Reading a draft is a review act, not a write: any permission that lets a person act on some draft kind is enough
  * to read the review surface. Apply then re-checks the kind's own permission (the human route's key), so a
- * machines-only reviewer can review machines without holding a content key.
+ * runtime-only reviewer can review runtime without holding a content key.
  */
 const DRAFT_READ_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.CONTENT_DRAFT_WRITE,
   PERMISSIONS.LAYOUT_DRAFT_WRITE,
-  PERMISSIONS.MACHINES_READ,
-  PERMISSIONS.MACHINES_DEFINE,
+  PERMISSIONS.RUNTIME_READ,
+  PERMISSIONS.RUNTIME_DEFINE,
   PERMISSIONS.TENANT_MANAGE,
   PERMISSIONS.AGENT_MANAGE,
 ];

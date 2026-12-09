@@ -4,11 +4,11 @@ import { loadManifestObservation } from "./manifest";
 /**
  * EXT-09: the server job used to read another package's source tree by path, so a move or a compiled deployment
  * broke it silently. Definitions can now be handed in; the directory read remains only for a user-supplied
- * `--machines-dir`.
+ * `--runtime-dir`.
  */
 function context(overrides: Record<string, unknown>) {
   return {
-    machinesDir: "",
+    aggregateTypesDir: "",
     canReadDefinitions: false,
     client: { getJson: vi.fn() },
     ...overrides,
@@ -19,7 +19,7 @@ describe("manifest observation", () => {
   it("uses supplied definitions and never touches the filesystem", async () => {
     const observation = await loadManifestObservation(
       context({
-        machineDefinitions: [
+        aggregateTypes: [
           { name: "cart", states: { active: {} } },
           { name: "inventory_reservation", states: { available: {} } },
         ],
@@ -32,10 +32,10 @@ describe("manifest observation", () => {
 
   it("still reports a bad directory for a caller that passes one", async () => {
     const observation = await loadManifestObservation(
-      context({ machinesDir: "Z:/definitely-not-a-directory" }),
+      context({ aggregateTypesDir: "Z:/definitely-not-a-directory" }),
     );
 
     expect(observation.files).toEqual([]);
-    expect(observation.error).toMatch(/could not read machine definition files/);
+    expect(observation.error).toMatch(/could not read aggregate definition files/);
   });
 });

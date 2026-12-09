@@ -103,7 +103,7 @@ export function createPreviewTraceService(
       {
         at: entry.record.createdAt,
         kind: "share_issued",
-        // The issuer is a member id; the timeline names the role (the id stays machine-readable on the review).
+        // The issuer is a member id; the timeline names the role (the id stays structured on the review).
         actor: MEMBER_LABEL,
         detail: `Review link for ${entry.record.path}`,
       },

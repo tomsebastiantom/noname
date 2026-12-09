@@ -112,44 +112,45 @@ describe("content and template appliers", () => {
   });
 });
 
-describe("machine applier", () => {
+describe("aggregate applier", () => {
   const definition = {
     name: "receipt-flow",
     initial: "idle",
     states: { idle: { on: { start: { target: "done" } } }, done: { final: true } },
   };
 
-  it("defines the machine only when applied", async () => {
+  it("defines the aggregate only when applied", async () => {
     const define = vi.fn(async () => definition);
     const load = vi.fn(async () => {
-      throw new NotFoundError("MachineDefinition", "receipt-flow");
+      throw new NotFoundError("AggregateTypeDefinition", "receipt-flow");
     });
-    const applier = createAgentDraftAppliers({ machines: { define, load } as never }).machine!;
-    const subject = draft({ kind: "machine", payload: definition });
+    const applier = createAgentDraftAppliers({ runtime: { define, load } as never })
+      .aggregate_type!;
+    const subject = draft({ kind: "aggregate_type", payload: definition });
 
-    // The generator used to call define directly; a new machine has no base, so a proposal does not.
+    // The generator used to call define directly; a new aggregate has no base, so a proposal does not.
     expect(await applier.snapshot("org-1", subject)).toBeNull();
     expect(define).not.toHaveBeenCalled();
 
-    // `MachineEngine.define` takes no audit: for machines the trail is the draft row (who approved/applied) plus
+    // `AggregateRuntime.define` takes no audit: for runtime the trail is the draft row (who approved/applied) plus
     // the `agent.draft.applied` evidence row, not a domain write-audit. That is a known limit, not an omission here.
     const result = await applier.apply({ orgId: "org-1", audit: AUDIT, draft: subject });
     expect(define).toHaveBeenCalledWith("org-1", definition);
     expect(result.appliedRef).toBe("receipt-flow");
   });
 
-  it("does not read a storage failure as 'this machine does not exist'", async () => {
+  it("does not read a storage failure as 'this aggregate does not exist'", async () => {
     const applier = createAgentDraftAppliers({
-      machines: {
+      runtime: {
         define: vi.fn(),
         load: vi.fn(async () => {
           throw new Error("connection reset");
         }),
       },
-    }).machine!;
+    }).aggregate_type!;
 
     await expect(
-      applier.snapshot("org-1", draft({ kind: "machine", payload: definition })),
+      applier.snapshot("org-1", draft({ kind: "aggregate_type", payload: definition })),
     ).rejects.toThrow(/connection reset/);
   });
 });
@@ -189,6 +190,6 @@ describe("unwired kinds", () => {
   it("reports no applier rather than inventing a write path", () => {
     const appliers = createAgentDraftAppliers({});
     expect(appliers.layout).toBeUndefined();
-    expect(appliers.machine).toBeUndefined();
+    expect(appliers.aggregate_type).toBeUndefined();
   });
 });

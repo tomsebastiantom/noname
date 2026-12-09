@@ -23,7 +23,7 @@ function aggregateGroupColumn(groupBy: AnalyticsGroupBy | undefined): string {
     case "audienceKey":
       return "audience_key";
     case "audienceDefinitionVersion":
-      return "audience_definition_version";
+      return "audience_type_version";
     case "bindingId":
       return "binding_id";
     case "bindingVersion":
@@ -200,7 +200,7 @@ function toRow(e: AnalyticsEventDTO) {
     schema_id: uuidOrNull(e.schemaId),
     variant_id: stringOrNull(e.variantId),
     audience_key: e.audienceKey,
-    audience_definition_version: e.audienceDefinitionVersion,
+    audience_type_version: e.audienceDefinitionVersion,
     binding_id: e.bindingId,
     binding_version: e.bindingVersion,
     decision_id: e.decisionId,
@@ -222,7 +222,7 @@ function fromRow(row: Record<string, unknown>): AnalyticsEventDTO {
     variantId: row.variant_id ? String(row.variant_id) : null,
     audienceKey: row.audience_key ? String(row.audience_key) : null,
     audienceDefinitionVersion:
-      row.audience_definition_version == null ? null : Number(row.audience_definition_version),
+      row.audience_type_version == null ? null : Number(row.audience_type_version),
     bindingId: row.binding_id ? String(row.binding_id) : null,
     bindingVersion: row.binding_version == null ? null : Number(row.binding_version),
     decisionId: row.decision_id ? String(row.decision_id) : null,
@@ -271,7 +271,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       if (filters.variantId) conditions.push(`variant_id = {variantId:String}`);
       if (filters.audienceKey) conditions.push(`audience_key = {audienceKey:String}`);
       if (filters.audienceDefinitionVersion != null) {
-        conditions.push(`audience_definition_version = {audienceDefinitionVersion:UInt32}`);
+        conditions.push(`audience_type_version = {audienceDefinitionVersion:UInt32}`);
       }
       if (filters.bindingId) conditions.push(`binding_id = {bindingId:String}`);
       if (filters.bindingVersion != null)
@@ -420,7 +420,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
             schema_id as schemaId,
             variant_id as variantId,
             audience_key as audienceKey,
-            audience_definition_version as audienceDefinitionVersion,
+            audience_type_version as audienceDefinitionVersion,
             binding_id as bindingId,
             binding_version as bindingVersion,
             decision_id as decisionId,
@@ -430,7 +430,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
           FROM analytics_events
           WHERE ${conditions.join(" AND ")}
           GROUP BY event_type, schema_id, variant_id, audience_key,
-            audience_definition_version, binding_id, binding_version, decision_id, page_key, locale
+            audience_type_version, binding_id, binding_version, decision_id, page_key, locale
           ORDER BY count DESC
           LIMIT {limit:UInt32}
         `,

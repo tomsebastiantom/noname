@@ -9,7 +9,7 @@ last_verified: 2026-12-08
 source_documents:
   - docs/2026-09-08/XSTATE-REUSE-MIGRATION-PLAN.md
 implementation_evidence:
-  - packages/server/src/composition/machines.ts
+  - packages/server/src/composition/runtime.ts
   - packages/server/src/domains/workflows/document-computer.ts
 ---
 
@@ -44,6 +44,6 @@ persisted state/context, executes the transition, and persists the result.
 
 ## Evidence
 
-- Superseding change: `packages/server/src/composition/machines.ts`,
+- Superseding change: `packages/server/src/composition/runtime.ts` (the composition file, renamed by L34),
   `packages/server/src/domains/workflows/document-computer.ts`,
   `docs/2026-12-08/RFC-WORKFLOW-006-MIGRATION.md` sections 7 and 13.

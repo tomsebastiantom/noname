@@ -1,7 +1,7 @@
 import { execSync } from "node:child_process";
 
 /**
- * The paid leg over HTTP: authenticate through the API's own login endpoint, then issue the cart machine's two transitions against the live `checkout_pending` cart.
+ * The paid leg over HTTP: authenticate through the API's own login endpoint, then issue the cart aggregate's two transitions against the live `checkout_pending` cart.
  *
  * No browser, no scraping, no forged token — the same two calls a payment callback makes, with the demo admin's credential. Whatever the guard decides is the recording.
  */
@@ -60,17 +60,17 @@ if (!token) {
   );
   process.exitCode = 2;
 } else {
-  const started = await post(`/api/machines/cart/${cartId}/checkout_started`, {}, token);
+  const started = await post(`/api/runtime/cart/${cartId}/checkout_started`, {}, token);
   console.log(`checkout_started → ${started.status} ${started.text}`);
   const paid = await post(
-    `/api/machines/cart/${cartId}/PAYMENT_SUCCEEDED`,
+    `/api/runtime/cart/${cartId}/PAYMENT_SUCCEEDED`,
     { amount: 99.99, currency: "CAD" },
     token,
   );
   console.log(`PAYMENT_SUCCEEDED → ${paid.status} ${paid.text}`);
 
   const state = execSync(
-    `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "select current_state from machine_instances where id='${cartId}'"`,
+    `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "select current_state from aggregate_instances where id='${cartId}'"`,
     { encoding: "utf8" },
   ).trim();
   console.log(`cart state now: ${state}`);

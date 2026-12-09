@@ -45,7 +45,7 @@ function context(options: {
   return {
     client,
     tenantSlug: "yogastore",
-    machinesDir: "",
+    aggregateTypesDir: "",
     maxRoutes: 20,
     canReadDefinitions,
     includeDrafts: options.includeDrafts,

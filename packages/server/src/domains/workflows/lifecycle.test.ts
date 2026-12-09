@@ -75,9 +75,9 @@ describe("the definition lifecycle (draft → published → retired)", () => {
 
   it("declares one capability for every lifecycle mutation, so a route cannot enforce a different one", () => {
     // `http/caller.ts` imports these two constants for its guards. If a future transition needs a *different* key, this
-    // assertion fails and points at the guard, instead of the transition silently riding on `machines:define`.
-    expect(WORKFLOW_DEFINE_CAPABILITY).toBe(PERMISSIONS.MACHINES_DEFINE);
-    expect(WORKFLOW_READ_CAPABILITY).toBe(PERMISSIONS.MACHINES_READ);
+    // assertion fails and points at the guard, instead of the transition silently riding on `runtime:define`.
+    expect(WORKFLOW_DEFINE_CAPABILITY).toBe(PERMISSIONS.RUNTIME_DEFINE);
+    expect(WORKFLOW_READ_CAPABILITY).toBe(PERMISSIONS.RUNTIME_READ);
     for (const transition of ["author", "publish", "retire", "start"] as const) {
       expect(WORKFLOW_TRANSITIONS[transition].capability, transition).toBe(
         WORKFLOW_DEFINE_CAPABILITY,
@@ -93,7 +93,7 @@ describe("the definition lifecycle (draft → published → retired)", () => {
 
   it("says who may perform each transition, and applies it", () => {
     // Authoring, publishing and retiring are human acts in the delivered model. D7's draft-only widening ("an agent may
-    // propose, a person publishes") is recorded as **not delivered**: no agent identity can hold `machines:define`, so the
+    // propose, a person publishes") is recorded as **not delivered**: no agent identity can hold `runtime:define`, so the
     // table stays closed rather than carrying a rule no authorization path can reach.
     for (const transition of ["author", "publish", "retire"] as const) {
       expect(WORKFLOW_TRANSITIONS[transition].actors, transition).toEqual(["human"]);

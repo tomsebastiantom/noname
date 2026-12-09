@@ -1,6 +1,6 @@
 /**
  * Optional commerce extension demo: enables commerce in catalog manifest,
- * publishes a storefront-style layout (Hero, ProductCard), and seeds cart machine.
+ * publishes a storefront-style layout (Hero, ProductCard), and seeds cart aggregate.
  * Run after pnpm seed:demo with API server up: pnpm seed:demo:commerce
  */
 import { signHmacIdentity } from "@noname/auth";
@@ -12,9 +12,9 @@ import {
   SEARCH_LAYOUT_KEY,
 } from "@noname/layout-defaults";
 import {
-  cartMachineDefinition,
-  inventoryMachineDefinition,
-} from "@noname/verticals/commerce/machines";
+  cartAggregateType,
+  inventoryAggregateType,
+} from "@noname/verticals/commerce/aggregate-types";
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
 import { loginWithCredentials } from "../../../../server/src/seed";
@@ -469,28 +469,28 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-type MachineDefinitionShape = {
+type AggregateTypeDefinitionShape = {
   name: string;
   initial: string;
   states: Record<string, { on?: Record<string, { target: string }>; final?: boolean }>;
 };
 
 /**
- * Every machine definition the commerce profile seeds.
+ * Every aggregate definition the commerce profile seeds.
  *
  * This list is the whole contract: a file that exists but is not listed here is never written to
- * `machine_definitions`, so the engine cannot load it no matter what the code expects. That is exactly
+ * `aggregate_types`, so the engine cannot load it no matter what the code expects. That is exactly
  * what happened to `inventory.json` — `inventory_reservation` existed in the database only because
- * somebody inserted it by hand, which means a fresh environment (or CI) would have no inventory machine
+ * somebody inserted it by hand, which means a fresh environment (or CI) would have no inventory aggregate
  * at all and `commerce.inventory.reserve` would fail there while passing locally.
  *
- * `seeded-machines.test.ts` asserts this list matches the files on disk, so adding a machine without
+ * `seeded-aggregates.test.ts` asserts this list matches the files on disk, so adding an aggregate without
  * seeding it fails a test instead of a deploy.
  */
-export const SEEDED_MACHINE_FILES = ["cart.json", "inventory.json"] as const;
+export const SEEDED_AGGREGATE_FILES = ["cart.json", "inventory.json"] as const;
 
 /**
- * The stored `machine_definitions` row is the definition the engine actually loads, and this
+ * The stored `aggregate_types` row is the definition the engine actually loads, and this
  * seeding step is the only thing that ever writes it — so "the code and the database agree" is an
  * assumption, not an invariant.
  *
@@ -499,15 +499,15 @@ export const SEEDED_MACHINE_FILES = ["cart.json", "inventory.json"] as const;
  * the real path. Nothing reported it, because a definition that lacks a transition does not error
  * at seed time — it only rejects the event much later, when an operator action fails in the
  * browser. Earlier "verification" of those capabilities had passed only because it wrote to the
- * tables with direct SQL, bypassing the machine layer entirely.
+ * tables with direct SQL, bypassing the aggregate layer entirely.
  *
  * Re-reading what the API stored turns that assumption into a checked postcondition, so a partial
  * or rejected write fails here, loudly, at the moment the drift is introduced.
  */
-async function verifyStoredMachineDefinition(expected: MachineDefinitionShape): Promise<void> {
-  const { data: stored } = await api<{ data: MachineDefinitionShape | null }>(
+async function verifyStoredAggregateType(expected: AggregateTypeDefinitionShape): Promise<void> {
+  const { data: stored } = await api<{ data: AggregateTypeDefinitionShape | null }>(
     "GET",
-    `/api/machines/definitions/${expected.name}`,
+    `/api/runtime/definitions/${expected.name}`,
   );
   if (!stored) {
     throw new Error(
@@ -742,13 +742,13 @@ async function runCommerceSeed(context: SeedContext) {
       : `Publishable key already present (fingerprint ${fingerprint}...); not rotated.`,
   );
 
-  // Seed every machine the commerce capabilities drive, then prove the stored rows match the imported
+  // Seed every aggregate the commerce capabilities drive, then prove the stored rows match the imported
   // definitions. Imported, not read by path: a move cannot silently break the seeder (EXT-09).
-  for (const file of SEEDED_MACHINE_FILES) {
-    const definition = machineDefinitionFor(file);
-    await api("POST", "/api/machines/definitions", definition);
-    await verifyStoredMachineDefinition(definition);
-    console.log(`Machine definition seeded and verified (${definition.name}) from ${file}.`);
+  for (const file of SEEDED_AGGREGATE_FILES) {
+    const definition = aggregateTypeDefinitionFor(file);
+    await api("POST", "/api/runtime/definitions", definition);
+    await verifyStoredAggregateType(definition);
+    console.log(`Aggregate definition seeded and verified (${definition.name}) from ${file}.`);
   }
 
   await ensureProductContentType();
@@ -865,10 +865,10 @@ async function runCommerceSeed(context: SeedContext) {
 
 export { runCommerceSeed };
 
-/** The imported definition for a seeded machine file name. */
-export function machineDefinitionFor(
-  file: (typeof SEEDED_MACHINE_FILES)[number],
-): MachineDefinitionShape {
-  const definition = file === "cart.json" ? cartMachineDefinition : inventoryMachineDefinition;
-  return definition as unknown as MachineDefinitionShape;
+/** The imported definition for a seeded aggregate file name. */
+export function aggregateTypeDefinitionFor(
+  file: (typeof SEEDED_AGGREGATE_FILES)[number],
+): AggregateTypeDefinitionShape {
+  const definition = file === "cart.json" ? cartAggregateType : inventoryAggregateType;
+  return definition as unknown as AggregateTypeDefinitionShape;
 }

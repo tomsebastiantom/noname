@@ -24,7 +24,7 @@ import type { ReleaseArtifactKind, ReleaseDTO } from "./ports";
 export type ReleaseChangeClass =
   | "renderer"
   | "block_catalog"
-  | "machine_definition"
+  | "aggregate_type_definition"
   | "server_domain"
   | "event_api"
   | "schema_migration"
@@ -35,7 +35,7 @@ export type ReleaseGateKey =
   | "render"
   | "differential"
   | "catalog"
-  | "machine"
+  | "runtime"
   | "contracts"
   | "migration"
   | "environment";
@@ -64,7 +64,7 @@ export type ReleaseGateSpec = {
 /**
  * The change-impact map, in the RFC's own order.
  *
- * `machine` reads the server image because machine definitions ship inside it; a definition cannot change without
+ * `aggregate` reads the server image because aggregate definitions ship inside it; a definition cannot change without
  * the artifact that carries it changing. `contracts` reads both the server and the worker image because either can
  * emit an event or serve a route. `environment` reads `config` and is **always required** — a config-only release
  * still needs conformance, and an unchanged one needs it too (§6.8 lists it as a promotion precondition).
@@ -89,9 +89,9 @@ export const RELEASE_GATES: readonly ReleaseGateSpec[] = [
     inputs: ["client_bundle"],
   },
   {
-    key: "machine",
-    changeClasses: ["machine_definition", "server_domain"],
-    checks: ["M4.machines", "B5.behaviour"],
+    key: "runtime",
+    changeClasses: ["aggregate_type_definition", "server_domain"],
+    checks: ["M4.runtime", "B5.behaviour"],
     inputs: ["server_image"],
   },
   {

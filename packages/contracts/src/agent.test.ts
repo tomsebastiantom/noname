@@ -16,7 +16,7 @@ import {
  * The agent wire shapes (CON-01).
  *
  * Shape pins: the routes parsed only after this change. Two things are pinned because both were wrong on the first attempt — the
- * descriptor paths (following the release/machines lesson) and the rejection payload, whose \`revertedLayouts\` are restored specs,
+ * descriptor paths (following the release/runtime lesson) and the rejection payload, whose \`revertedLayouts\` are restored specs,
  * not document ids.
  */
 const TASK = {
@@ -129,7 +129,7 @@ describe("agent wire shapes", () => {
       taskId: "task-1",
       registeredAgentId: "agent-1",
       agentType: "automation",
-      kind: "machine",
+      kind: "aggregate_type",
       status: "draft",
       summary: "Define receipt-flow",
       payload: { name: "receipt-flow" },

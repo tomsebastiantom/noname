@@ -1,7 +1,7 @@
 import { hasPermission, isPermissionKey, PERMISSIONS, type PermissionKey } from "./permissions";
 import type { PermissionName, VerticalPermissionKey } from "./vertical-permissions";
 
-export type ActorType = "human" | "agent" | "machine";
+export type ActorType = "human" | "agent" | "service";
 
 /**
  * A vertical permission the caller holds, kept beside the core set (VER-03 item 7).
@@ -9,7 +9,7 @@ export type ActorType = "human" | "agent" | "machine";
  * Deliberately a second field rather than widening `permissions`: `PermissionKey[]` is the core
  * vocabulary every existing consumer already has, and merging a vertical key into it would either lie
  * about the type or force every consumer to widen. Only humans can hold one (a vertical role key comes
- * from the IdP); agents and machine principals stay core-only.
+ * from the IdP); agents and service principals stay core-only.
  */
 export interface VerticalActorPermissions {
   verticalPermissions?: readonly VerticalPermissionKey[];
@@ -35,16 +35,16 @@ export interface AgentActor extends VerticalActorPermissions {
  *
  * It exists so background work (the eval service first) can hold an explicit, revocable permission set
  * without borrowing a human's JWT. `orgId` scopes it to one tenant; permissions are checked exactly like a
- * human's, so a service token with `machines:read` cannot write definitions.
+ * human's, so a service token with `runtime:read` cannot write definitions.
  */
-export interface MachineActor extends VerticalActorPermissions {
-  type: "machine";
+export interface ServiceActor extends VerticalActorPermissions {
+  type: "service";
   serviceId: string;
   orgId: string;
   permissions: PermissionKey[];
 }
 
-export type AuthActor = HumanActor | AgentActor | MachineActor;
+export type AuthActor = HumanActor | AgentActor | ServiceActor;
 
 /** Platform permissions an agent may ever receive (no publish, admin, or scope). */
 export const AGENT_ALLOWED_PERMISSIONS: readonly PermissionKey[] = [

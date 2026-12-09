@@ -5,19 +5,19 @@
  * which called `getCart()`: a page with a summary and a drawer issued two reads per click, uncoalesced. A mutation now
  * notifies subscribers, and the store coalesces every concurrent read into one request.
  */
-import type { MachineInstance } from "./cart";
+import type { AggregateInstance } from "./cart";
 
-type Listener = (cart: MachineInstance | null) => void;
-type Read = () => Promise<MachineInstance>;
+type Listener = (cart: AggregateInstance | null) => void;
+type Read = () => Promise<AggregateInstance>;
 
 const listeners = new Set<Listener>();
-let snapshot: MachineInstance | null = null;
-let inFlight: Promise<MachineInstance | null> | null = null;
+let snapshot: AggregateInstance | null = null;
+let inFlight: Promise<AggregateInstance | null> | null = null;
 let lastRead: Read | null = null;
 let pendingRefresh = false;
 
 /** The last cart the store delivered, or null before the first read. */
-export function cartSnapshot(): MachineInstance | null {
+export function cartSnapshot(): AggregateInstance | null {
   return snapshot;
 }
 
@@ -27,7 +27,7 @@ export function cartSnapshot(): MachineInstance | null {
  * A *notification* that arrives while a read is in flight schedules exactly one follow-up; a second subscriber asking
  * to read does not, because it is asking about the same state.
  */
-export function refreshCart(read: Read): Promise<MachineInstance | null> {
+export function refreshCart(read: Read): Promise<AggregateInstance | null> {
   lastRead = read;
   if (inFlight) return inFlight;
 
@@ -49,7 +49,7 @@ export function refreshCart(read: Read): Promise<MachineInstance | null> {
 }
 
 /** Notify every subscriber of a committed change. */
-export function notifyCartChanged(cart: MachineInstance | null): void {
+export function notifyCartChanged(cart: AggregateInstance | null): void {
   if (cart) snapshot = cart;
   if (inFlight) {
     pendingRefresh = true;

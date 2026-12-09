@@ -17,7 +17,7 @@ import { projectDefinition, projectDefinitions, projectRetireResult } from "./pr
  *
  * The claims the service alone cannot prove:
  *
- * 1. the authoring routes are `machines:define` **and** a human session — an agent identity is refused even when the
+ * 1. the authoring routes are `runtime:define` **and** a human session — an agent identity is refused even when the
  *    guard would hand it the capability, which is the defense-in-depth half of the service's own `mayPerform` gate;
  * 2. a lifecycle refusal keeps its discriminator (`WORKFLOW_RETIRED`, `WORKFLOW_ALREADY_PUBLISHED`) instead of degrading
  *    to `CONFLICT`, because a retired workflow and a conflicting write send an operator to different places (CON-04);
@@ -25,8 +25,8 @@ import { projectDefinition, projectDefinitions, projectRetireResult } from "./pr
  * 4. the read surface exposes the lifecycle **state** (`status: "archived"`) and nothing beyond the DTO — and answers a
  *    single version by id, so a lifecycle change is observable without scanning the list.
  *
- * D7 (an agent may author a draft) is **not** asserted here as delivered: no agent identity can hold `machines:define`
- * (`AGENT_ALLOWED_PERMISSIONS` has no machines key), so a test proving it against a mock would be asserting a path the
+ * D7 (an agent may author a draft) is **not** asserted here as delivered: no agent identity can hold `runtime:define`
+ * (`AGENT_ALLOWED_PERMISSIONS` has no runtime key), so a test proving it against a mock would be asserting a path the
  * production authorization stack cannot reach. The test below proves the opposite, and that is the honest claim.
  */
 const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
@@ -100,14 +100,14 @@ function actor(type: "human" | "agent" = "human") {
           type: "human",
           userId: "admin-1",
           userToken: "t",
-          permissions: ["machines:define", "machines:read"],
+          permissions: ["runtime:define", "runtime:read"],
           verticalPermissions: [],
         }
       : {
           type: "agent",
           agentSlug: "review-agent",
           orgId: "org-1",
-          permissions: ["machines:define"],
+          permissions: ["runtime:define"],
           verticalPermissions: [],
         },
   );
@@ -144,7 +144,7 @@ describe("the governance routes", () => {
       { kind: "human", id: "admin-1" },
       "def-1",
     );
-    expect(requireActorPermissionMock).toHaveBeenCalledWith(expect.anything(), "machines:define");
+    expect(requireActorPermissionMock).toHaveBeenCalledWith(expect.anything(), "runtime:define");
   });
 
   it("records a publish and a retire in the evidence chain with the actor and the version", async () => {
@@ -189,7 +189,7 @@ describe("the governance routes", () => {
   });
 
   it("refuses an agent identity on the authoring routes even when it holds the capability", async () => {
-    // The guard is mocked to hand the agent `machines:define`; the route's human requirement is what refuses it. That is
+    // The guard is mocked to hand the agent `runtime:define`; the route's human requirement is what refuses it. That is
     // defense in depth over the real grant table (which could not produce this) and over the service's `mayPerform`.
     actor("agent");
     const instance = service();

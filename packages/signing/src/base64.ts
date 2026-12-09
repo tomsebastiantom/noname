@@ -7,7 +7,7 @@
  * Two decoders, because the two inputs have opposite requirements (SIG-02):
  * - **operator-pasted key material** — leniency is a feature: Vault, `openssl` and Wrangler dashboards all paste
  *   different alphabets and padding;
- * - **machine signature fields** — canonical is the requirement: a signature string that verifies under several
+ * - **aggregate signature fields** — canonical is the requirement: a signature string that verifies under several
  *   encodings cannot be compared byte-wise, and any dedupe keyed on its text is bypassable.
  */
 

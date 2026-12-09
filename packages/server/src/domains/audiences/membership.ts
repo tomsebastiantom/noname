@@ -5,7 +5,7 @@ export interface AudienceAssignment {
   userId: string;
   audienceKey: string;
   sourceActivityId: string;
-  definitionVersion: number;
+  typeVersion: number;
   assignedAt: Date;
   expiresAt: Date | null;
   revokedAt: Date | null;
@@ -16,7 +16,7 @@ export interface AssignmentChange {
   userId: string;
   audienceKey: string;
   activityId: string;
-  definitionVersion: number;
+  typeVersion: number;
   action: "assign" | "remove";
   occurredAt: Date;
   expiresAt: Date | null;

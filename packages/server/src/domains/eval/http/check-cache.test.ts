@@ -4,7 +4,7 @@ import { checkResultsCacheSchema, isValidCheckKey } from "./api";
 describe("check cache key", () => {
   it("accepts check ids", () => {
     expect(isValidCheckKey("R1.resolve")).toBe(true);
-    expect(isValidCheckKey("M4.machines")).toBe(true);
+    expect(isValidCheckKey("M4.runtime")).toBe(true);
     expect(isValidCheckKey("B5.behaviour")).toBe(true);
     expect(isValidCheckKey("A11y")).toBe(true);
   });
@@ -21,7 +21,7 @@ describe("check results cache body", () => {
   it("accepts a list of check results", () => {
     const parsed = checkResultsCacheSchema.safeParse([
       { id: "R1.resolve", status: "pass", level: "error" },
-      { id: "M4.machines", status: "skip", level: "warn", detail: "machines dir unavailable" },
+      { id: "M4.runtime", status: "skip", level: "warn", detail: "runtime dir unavailable" },
     ]);
 
     expect(parsed.success).toBe(true);

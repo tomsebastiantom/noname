@@ -5,7 +5,7 @@ import type {
 } from "../../../kernel/documents/ports";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import type { AudienceRuleService } from "../../audiences/activity-rules";
-import type { MachineDefinition, MachineEngine } from "../../machines/ports";
+import type { AggregateRuntime, AggregateTypeDefinition } from "../../runtime/ports";
 import type { AgentDraftDTO, AgentDraftKind } from "./ports";
 
 /**
@@ -45,7 +45,7 @@ export interface AgentDraftApplier {
 export interface AgentDraftApplyServices {
   layout?: Pick<LayoutDocumentService, "create" | "update" | "get">;
   content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
-  machines?: Pick<MachineEngine, "define" | "load">;
+  runtime?: Pick<AggregateRuntime, "define" | "load">;
   audiences?: Pick<AudienceRuleService, "createDefinition" | "getDefinition" | "createVersion">;
 }
 
@@ -167,34 +167,37 @@ function contentApplier(
 }
 
 /**
- * Machine apply: the draft holds the full definition, and applying it defines the workflow.
+ * Aggregate apply: the draft holds the full definition, and applying it defines the workflow.
  *
- * This is the blocker the RFC names ("generate-machine-draft is not wired to the builder's apply path"): the
+ * This is the blocker the RFC names ("generate-aggregate-type-draft is not wired to the builder's apply path"): the
  * generator used to call `define` directly, so an LLM-authored workflow was live before a person saw it. It now
  * proposes; `define` happens here, behind review.
  */
-function machineApplier(
-  service: NonNullable<AgentDraftApplyServices["machines"]>,
+function aggregateTypeApplier(
+  service: NonNullable<AgentDraftApplyServices["runtime"]>,
 ): AgentDraftApplier {
-  const machineName = (draft: AgentDraftDTO): string => stringField(draft.payload, "name");
+  const aggregateType = (draft: AgentDraftDTO): string => stringField(draft.payload, "name");
 
   return {
-    kind: "machine",
-    permission: PERMISSIONS.MACHINES_DEFINE,
+    kind: "aggregate_type",
+    permission: PERMISSIONS.RUNTIME_DEFINE,
     targetDocumentId: () => null,
     proposedValue: (draft) => draft.payload,
     async snapshot(orgId, draft) {
-      const name = machineName(draft);
+      const name = aggregateType(draft);
       try {
         return (await service.load(orgId, name)) as unknown as Record<string, unknown>;
       } catch (err) {
-        // A machine that does not exist yet is a create; every other failure must not be read as "no base".
+        // An aggregate that does not exist yet is a create; every other failure must not be read as "no base".
         if (err instanceof NotFoundError) return null;
         throw err;
       }
     },
     async apply({ orgId, draft }) {
-      const saved = await service.define(orgId, draft.payload as unknown as MachineDefinition);
+      const saved = await service.define(
+        orgId,
+        draft.payload as unknown as AggregateTypeDefinition,
+      );
       return { appliedRef: saved.name };
     },
   };
@@ -260,7 +263,7 @@ export function createAgentDraftAppliers(
     appliers.content = contentApplier("content", services.content);
     appliers.template = contentApplier("template", services.content);
   }
-  if (services.machines) appliers.machine = machineApplier(services.machines);
+  if (services.runtime) appliers.aggregate_type = aggregateTypeApplier(services.runtime);
   if (services.audiences) appliers.audience = audienceApplier(services.audiences);
   return appliers;
 }

@@ -97,7 +97,7 @@ describe("workflow export seam", () => {
   });
 
   it("keeps a vertical key out of the kernel list, so `commerce.orders` can pass its own gate", async () => {
-    // The run actor is the demo admin: kernel `machines:read` + the commerce vertical key. A merged list would either
+    // The run actor is the demo admin: kernel `runtime:read` + the commerce vertical key. A merged list would either
     // lose the vertical grant (kernel-only check) or let a vertical-shaped string satisfy a kernel check (the reports
     // side refuses that direction by shape).
     const d = deps();

@@ -25,13 +25,13 @@ export type ResultLevel = Exclude<Level, "off">;
 export type CheckStatus = "pass" | "fail" | "skip";
 
 export type CheckResult = {
-  /** Stable id from the RFC catalogue, e.g. "M4.machines". */
+  /** Stable id from the RFC catalogue, e.g. "M4.runtime". */
   id: string;
   status: CheckStatus;
   level: ResultLevel;
   /** Human sentence, never a stack trace. */
   detail: string;
-  /** What the check was about (a route, a machine name). */
+  /** What the check was about (a route, an aggregate name). */
   subject?: string;
   /** How many runs were aggregated into this result (RFC §5.1). */
   runs?: number;
@@ -116,7 +116,7 @@ export type EvalClient = Observation;
 export type CheckNeed = "api" | "browser" | "manifest";
 
 export type CheckMeta = {
-  /** Stable group id, e.g. "M4.machines" or "R1.resolve". */
+  /** Stable group id, e.g. "M4.runtime" or "R1.resolve". */
   id: string;
   tier: Tier;
   /** Level used when the caller does not configure one. */
@@ -137,14 +137,14 @@ export type CheckMeta = {
   description: string;
 };
 
-/** A machine definition's state machine, reduced to what the manifest checks compare. */
-export type MachineState = {
+/** An aggregate definition's aggregate runtime, reduced to what the manifest checks compare. */
+export type AggregateStateDefinition = {
   on?: Record<string, { target?: string }>;
 };
 
-export type MachineDefinition = {
+export type AggregateTypeDefinition = {
   name: string;
-  states: Record<string, MachineState>;
+  states: Record<string, AggregateStateDefinition>;
 };
 
 /**
@@ -152,8 +152,8 @@ export type MachineDefinition = {
  * definition. Checks compare these two values and never touch a filesystem or the network themselves.
  */
 export type ManifestObservation = {
-  files: MachineDefinition[];
-  stored: Record<string, MachineDefinition | null>;
+  files: AggregateTypeDefinition[];
+  stored: Record<string, AggregateTypeDefinition | null>;
   /** False means the caller had no credential that can read definitions; checks must skip, not guess. */
   canReadDefinitions: boolean;
   /** Set when the API could not be read; checks report it rather than treating absent rows as "missing". */
@@ -163,18 +163,18 @@ export type ManifestObservation = {
 export type CheckContext = {
   client: Observation;
   tenantSlug: string;
-  /** Local machine definition files — the source of truth the DB must match. */
-  machinesDir: string;
+  /** Local aggregate definition files — the source of truth the DB must match. */
+  aggregateTypesDir: string;
   /**
    * Definitions supplied by the caller instead of read from disk.
    *
-   * The server job and the seeder import them from `@noname/verticals`; only a user-supplied `--machines-dir`
+   * The server job and the seeder import them from `@noname/verticals`; only a user-supplied `--runtime-dir`
    * still needs the filesystem (EXT-09).
    */
-  machineDefinitions?: readonly MachineDefinition[];
+  aggregateTypes?: readonly AggregateTypeDefinition[];
   maxRoutes: number;
   /**
-   * Whether the caller supplied a credential that can satisfy `MACHINES_DEFINE`. False means the
+   * Whether the caller supplied a credential that can satisfy `RUNTIME_DEFINE`. False means the
    * definition checks must report `skip` rather than guess.
    */
   canReadDefinitions: boolean;

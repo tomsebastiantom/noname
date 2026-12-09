@@ -27,7 +27,7 @@ scripts/
 |------|--------|-------------------|
 | First `podman compose up` (fresh postgres volume) | `compose/init-dbs.sh` | Mounted into postgres init |
 | Every `podman compose up` | `compose/ensure-extra-dbs.sh` | `postgres-init-dbs` service |
-| Once per machine / after ZITADEL reset | `init/zitadel-oidc.ts` | `pnpm init:zitadel` |
+| Once per aggregate / after ZITADEL reset | `init/zitadel-oidc.ts` | `pnpm init:zitadel` |
 | After API + DB ready | `seed/demo.ts` | `pnpm seed:demo` |
 | Storefront demo | `seed/demo-commerce.ts` | `pnpm seed:demo:commerce` (optional commerce data) |
 

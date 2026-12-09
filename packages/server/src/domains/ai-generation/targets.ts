@@ -16,7 +16,7 @@
  * context-dependent system prompt from `prompts/form-system.ts`, passed on the request. This entry is
  * the fallback for a caller that supplies none (and the mock provider's answer).
  */
-export const AI_GENERATION_TARGETS = ["layout", "content", "machine", "form"] as const;
+export const AI_GENERATION_TARGETS = ["layout", "content", "aggregate_type", "form"] as const;
 
 export type AIGenerationTarget = (typeof AI_GENERATION_TARGETS)[number];
 
@@ -52,8 +52,8 @@ export const AI_GENERATION_TARGET_REGISTRY: Record<
       slug: prompt.toLowerCase().replace(/\s+/g, "-").slice(0, 50),
     }),
   },
-  machine: {
-    systemPrompt: `${BASE}Generate machine definitions as JSON (they are translated to workflow documents; the platform no longer executes them with XState). Required fields: id (string), initial (string), states (object). Each state has: on (object mapping event names to { target: stateName }). Use states like: idle, active, pending, completed, failed, cancelled.`,
+  aggregate_type: {
+    systemPrompt: `${BASE}Generate aggregate definitions as JSON (they are translated to workflow documents; the platform no longer executes them with XState). Required fields: id (string), initial (string), states (object). Each state has: on (object mapping event names to { target: stateName }). Use states like: idle, active, pending, completed, failed, cancelled.`,
     devResponse: (prompt) => ({
       id: crypto.randomUUID(),
       name: prompt.split(" ").slice(0, 3).join("_"),

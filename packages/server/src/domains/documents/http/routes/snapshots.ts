@@ -43,7 +43,7 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org id required" }, 400);
     const createdBy =
-      "userId" in actor ? actor.userId : "agentId" in actor ? `agent:${actor.agentId}` : "machine";
+      "userId" in actor ? actor.userId : "agentId" in actor ? `agent:${actor.agentId}` : "service";
     return { orgId, createdBy };
   };
 

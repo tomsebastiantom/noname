@@ -27,7 +27,7 @@ const passed: EvalResult = {
   checksVersion: "v1",
   passed: true,
   counts: { pass: 1, fail: 0, skip: 0, unverified: 0 },
-  checks: [{ id: "M4.machines", status: "pass", level: "error", detail: "ok" }],
+  checks: [{ id: "M4.runtime", status: "pass", level: "error", detail: "ok" }],
 };
 
 const blocked: EvalResult = {
