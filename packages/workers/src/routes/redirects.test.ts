@@ -99,7 +99,8 @@ describe("redirect lookup", () => {
       expect.objectContaining({ expirationTtl: expect.any(Number) }),
     );
     // The edge signs the read like every other edge→origin call (the origin may serve only a published map).
-    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string> | undefined;
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit?] | undefined;
+    const headers = call?.[1]?.headers as Record<string, string> | undefined;
     expect(headers?.["x-org-id"]).toBeDefined();
   });
 

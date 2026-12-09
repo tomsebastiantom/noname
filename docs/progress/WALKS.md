@@ -171,6 +171,17 @@ Defects: **DEF-WB-2 (P1)** the forms editor cannot save or publish — `saveBody
 | **G3 signup** | **PASS** — 202 constant, link from the log, verify 200, first poll `ready` with **all five steps incl. `invite`**; directory + provisioning rows `ready`, token consumed | same |
 
 Also recorded: **OBS-WD-2 (P3)** four rapid synthetic reorders in one tab duplicated `intro` rows client-side (React duplicate-key warnings; the persisted row stayed correct, reload fixed it) — suspected `use-layout-collab.ts` `applyLocalSpec`/`lastSpecRef`.
+
+### Results — walk-e (2026-12-09, final walks)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W7 — F1 draft apply** | **PASS** — agent task parked `awaiting_approval` → two tool-approval PUTs 200 → run completed (mock) → draft created → approve 200 → apply 200 `applied` with `appliedRef`; DB `documents` row + `agent_drafts.applied_ref` + 3 `evidence_audit_events`; negative controls: re-apply 409 `AGENT_DRAFT_NOT_APPROVED`, re-approve 409 `AGENT_DRAFT_STATE_CONFLICT` | `docs/progress/walk-e.md` |
+| **W14 — browser half** | **PARTIAL** — read half PASS: panel shows tenant policy `90 days / 10 GB`, usage `28 sessions · 187 chunks · 583 MB`, 20 visitor rows with ZITADEL identity, session expands + plays, storage `stored`; **write half FAIL**: retention controls never render for a `tenant:manage` admin → **DEF-WE-2**. Purge exercised via API (5-day window → 41 chunks / 1 session / 41 blobs removed), policy restored to 90 d / 10 GiB and re-read by the panel | same |
+
+Defects: **DEF-WE-2 (P1)** retention controls missing — the mount effect's `loadedRef` guard + `cancelled` cleanup discards a successful session read on re-render (`SessionReplayAdmin.tsx:191,288-308`); **DEF-WE-1 (P2)** `POST /api/agents/registry` validates the slug **after** inserting → an orphan agent with no owner tuple; **OBS-WE-1** mock content devResponse fails the locale-map validator (`invalid_output`); **OBS-WE-2** tool-approval PUT 503 `origin_timeout` while the approval recorded (D-04 class); **OBS-WE-3** duplicate `MASTRA_ORCHESTRATE_MOCK` line in `.env`; **OBS-WE-4** concurrent merges restarted the API repeatedly (503/504) — re-read `git log -1` before trusting a SHA.
+
+Walk-e also corrected the W7 recipe: `MASTRA_ORCHESTRATE_MOCK=true` replaces only the **planner**; the draft tools still call the AI pipeline, which needs the no-credential double (blank `OPENAI_*`) because the configured model is retired.
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
