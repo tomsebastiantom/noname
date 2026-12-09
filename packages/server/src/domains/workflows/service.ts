@@ -217,18 +217,6 @@ export interface WorkflowService {
     olderThanDays?: number,
     limit?: number,
   ): Promise<{ runs: number; events: number; cutoff: string }>;
-  /**
-   * Delete terminal **shadow** runs (the machine→workflow comparison's own runs, `SHADOW_RUN_MARKER`) older than the cutoff.
-   *
-   * A separate retention from `purgeHistory` because it is a separate population: the shadow's runs are the migration's
-   * measurement cost (≈14.8 rows+events per transition while the flag is on), they belong to no user, and they must be
-   * gone from `workflow_runs` on their own schedule — the same sweep deleting them silently would be indistinguishable from a
-   * retention bug in production history (round 2, P1-12).
-   */
-  purgeShadowRuns(
-    olderThanDays?: number,
-    limit?: number,
-  ): Promise<{ runs: number; events: number; cutoff: string }>;
   /** Waiting-run backlog: waiting count, due count, the oldest deadline, and how many are parked on a child (no deadline). */
   backlog(): Promise<{
     waiting: number;
@@ -1133,14 +1121,6 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async purgeHistory(olderThanDays = 90, limit = 500) {
       const cutoff = new Date(now().getTime() - olderThanDays * 86_400_000);
       const purged = await deps.store.purgeFinishedBefore(cutoff, limit);
-      return { ...purged, cutoff: cutoff.toISOString() };
-    },
-
-    async purgeShadowRuns(olderThanDays = 7, limit = 5_000) {
-      // **Seven days by default, not ninety**: a shadow run is evidence for a bounded migration window, not a user's
-      // history. The higher per-call bound is because they are cheap to remove and numerous while the flag is on.
-      const cutoff = new Date(now().getTime() - olderThanDays * 86_400_000);
-      const purged = await deps.store.purgeShadowRuns(cutoff, limit);
       return { ...purged, cutoff: cutoff.toISOString() };
     },
 

@@ -59,7 +59,7 @@ flowchart LR
   provider --> receipt[Provider event receipt]
   receipt --> queue[BullMQ]
   queue --> worker[Worker normalization]
-  worker --> machine[XState transition]
+  worker --> machine[document-computed transition]
   machine --> state[Persist state/context]
   machine --> evidence[Evidence projection]
   state --> result[UI/result]

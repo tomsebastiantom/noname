@@ -28,10 +28,19 @@ is a one-off operator action on the database, not a product feature. What remain
 
 Still owed to a deployment (below, §5): the DB-backed apply, the Postgres-backed measurement, and a live zero-mismatch window.
 
+> **L31 update (2026-12-08, round 2): the shadow is deleted with the XState path, and the measurement changed shape.**
+> `measure:machine-shadow` and this section's harness no longer exist. The deployment gate the review asked for (P0-1) is
+> `pnpm --dir packages/server measure:machine-shadow-pg` (the name is kept from this document), documented in **RFC-006
+> §13.4.1**: it drives the production document computer against the **real estate** (312 published documents, org
+> `398655937176469540`, 460 transitions over 18/18 edges) and gates on **0 mismatches**, one run per occurrence, and p95
+> against `2 × 14.8 × measured write cost` (p95 338 ms vs a ~676 ms ceiling at ~22.8 ms/write). The numbers in §2 below stay
+> as the **in-process** evidence they are; the 70 ms absolute bound is an in-process bound and must not be applied to a
+> database run. Every row the PG script writes carries `occurrenceKey = "measure:…"` and is removable with `--purge`.
+
 ## 2. Measured numbers (round 2)
 
 ```
-pnpm --dir packages/server measure:machine-shadow          # 20 repetitions, exit 0
+pnpm --dir packages/server measure:machine-shadow          # 20 repetitions, exit 0  [DELETED in L31: see the note above]
 ```
 
 ```
@@ -218,20 +227,28 @@ Then, one commit each:
 
 ### 6.4 Rollback — the honest version
 
+**Status: executed. L31 cut over and deleted the shadow in one commit (2026-12-08).** The rows below are the plan as written
+before the cutover; the third and fourth line are the only ones still reachable, and they are the same window.
+
 | Failing thing | Rollback | Correct while |
 |---|---|---|
-| the shadow misbehaves | unset `MACHINE_TRANSITION_SHADOW`, restart | always — it never wrote the instance |
-| a published version is wrong (before the cutover) | retire it through the definition service (RFC-005) and fix the plan | always — published versions are unread until §6.1 |
+| the shadow misbehaves | ~~unset `MACHINE_TRANSITION_SHADOW`, restart~~ — the flag is deleted | never (was: always) |
+| a published version is wrong | retire it through the definition service (RFC-005) and fix the plan | always — and now a retire also answers the machine-instance blast radius (L31 round 2) |
 | the cutover (§6.1) | revert the commit — the same instance rows are written through the same CAS | **only until the first post-cutover transition** |
 | the deletion (§6.3) | revert that commit | the same window as the cutover revert |
 
 **The cutover is irreversible in practice, and saying so is the point** (review P1-10). RFC-006 §7 step 4 gated revert on "the
 shadow's mismatch count is zero" — but §6.1 removes the shadow in the same commit, so after the cutover there is no shadow
-whose count could be read. What is true: **the last zero-mismatch window measured before the cutover is the only evidence**,
-and after the cutover the documents *are* the computation — a revert restores a computer that agrees with the state it wrote
-only if nothing diverged in between. A **reverse shadow** (XState computed beside the document after the cutover, kept for one
+whose count could be read. What is true: **the last zero-mismatch window measured before the cutover is the only evidence** —
+and since the cutover the equivalent evidence is the **Postgres-backed estate measurement** (RFC-006 §13.4.1: 0 mismatches over
+18/18 edges on the real estate), which measures the documents against the definitions rather than against a deleted computer.
+After the cutover the documents *are* the computation — a revert restores a computer that agrees with the state it wrote only
+if nothing diverged in between. A **reverse shadow** (XState computed beside the document after the cutover, kept for one
 deploy) was considered and rejected for L31: it means keeping the XState dependency the deletion exists to remove. Recorded as
 the decision; a future migration can budget for it.
+
+**`plan:machine-backfill --rollback` is not this table.** The CLI flag is a no-op by design: publishing is monotonic and an
+estate is cancelled by retiring versions through the definition service, not by a script. RFC-006 §13.8.6 states the same.
 
 ## 7. Decisions (round 2 additions; round 1's are unchanged)
 

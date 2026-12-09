@@ -75,7 +75,7 @@ Verify the shortest user journey first, then failure behavior:
 
 - [System overview](../concepts/system-overview)
 - [Documents and layouts](../concepts/documents-and-layouts)
-- [Machines and XState](../concepts/machines-and-xstate)
+- [Machines and the document computer](../concepts/machines-and-xstate)
 - [Package boundaries](./package-boundaries)
 - [Extension lifecycle](./extension-lifecycle)
 - [Verify a checkout](../operations/verify-a-checkout)

@@ -7,6 +7,7 @@ import { createWorkflowsRoutes } from "./http/api";
 import type {
   ExportExpiryHandler,
   ExportHandler,
+  MachineRetirementBlastRadiusPort,
   WorkflowRunnerPorts,
   WorkflowRunStore,
 } from "./ports";
@@ -286,6 +287,15 @@ export interface WorkflowsDomainOptions {
    * unaudited and a production deployment logs a warning at route construction.
    */
   definitionAudit?: WorkflowDefinitionAudit;
+  /**
+   * The machines half of a retire's blast radius (RFC-WORKFLOW-005 §D3b amendment; review P1-5).
+   *
+   * An archived document strands every machine instance pinned to the version it serves, and `publishedCallersOf` counts only
+   * *workflow* callers. Composition supplies
+   * `createMachineRetirementBlastRadius({ sources, workflowDefinitions, guards, instances })`
+   * (`composition/machines.ts`); absent, a retire answers `machineInstances: null` — "not measured" — never an empty list.
+   */
+  machineInstances?: MachineRetirementBlastRadiusPort;
 }
 
 /**
@@ -300,6 +310,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.now ? { now: options.now } : {}),
     ...(options.export ? { export: options.export } : {}),
     ...(options.exportExpiry ? { exportExpiry: options.exportExpiry } : {}),
+    ...(options.machineInstances ? { machineInstances: options.machineInstances } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
   const eventWorker = startWorkflowEventWorker(service);

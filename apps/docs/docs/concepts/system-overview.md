@@ -32,10 +32,10 @@ browser
 
 ## Current authority
 
-XState is the transition authority for machine behavior. Persisted `currentState` and `context` are reloaded into ephemeral actors for each request.
+Machine behavior is computed by the published workflow document for the instance's pinned (machine, version, event); persisted `currentState` and `context` are reloaded and the transition commits with a compare-and-swap. XState is gone (RFC-WORKFLOW-006).
 
 ## Read next
 
 - [Package boundaries](../architecture/package-boundaries)
-- [Machines and XState](./machines-and-xstate)
+- [Machines and the document computer](./machines-and-xstate)
 - [Evidence and provenance](./evidence-and-provenance)

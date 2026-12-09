@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { registerGuard } from "../machines/engine";
 import { createProviderEventRegistry } from "./provider-events";
 
 /**
- * VER-05: both registries were plain maps — `registry.set(...)` and `guards.set(...)` — so two verticals claiming the same
- * provider event, or two modules claiming the same guard name, overwrote each other silently. Which one ran depended on
- * registration order, and nothing said so.
+ * VER-05: the provider-event registry was a plain map (`registry.set(...)`), so two verticals claiming the same provider
+ * event overwrote each other silently. Which one ran depended on registration order, and nothing said so.
  *
  * Re-registering the **same** implementation stays a no-op: bootstrap and tests may run registration twice. A different
  * implementation claiming the same name is the collision, and it is typed (`ConflictError`) so the taxonomy ratchet sees a
  * domain error rather than a raw `Error`.
+ *
+ * The machine-guard half of this file is **gone with the guard registry** (L31, RFC-WORKFLOW-006 §7 step 6.1): the guard a
+ * machine transition evaluates is a condition inside the instance's published workflow document, so there is no
+ * process-global guard map left to collide on. The predicate itself survives as the equivalence oracle in
+ * `verticals/commerce/machines/guard-equivalence.test.ts`.
  */
 function mapping(eventType: string, normalize: () => null = () => null) {
   return { integrationId: "commerce", eventType, normalize } as never;
@@ -43,23 +46,5 @@ describe("provider event registry", () => {
     expect(() => registry.register(mapping("order.created", () => null))).toThrow(
       /commerce\/order\.created/,
     );
-  });
-});
-
-describe("machine guard registry", () => {
-  it("refuses a different guard under an existing name", () => {
-    registerGuard("ver05.test.guard", () => ({ ok: true }));
-
-    // A second definition used to replace the first across every machine that referenced the name.
-    expect(() => registerGuard("ver05.test.guard", () => ({ ok: false }))).toThrow(
-      /already registered/,
-    );
-  });
-
-  it("treats the same guard twice as a no-op", () => {
-    const guard = () => ({ ok: true });
-    registerGuard("ver05.test.idempotent", guard);
-
-    expect(() => registerGuard("ver05.test.idempotent", guard)).not.toThrow();
   });
 });

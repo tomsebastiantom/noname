@@ -1,24 +1,24 @@
 import {
-  createCommerceMachineGuards,
   createCommerceOrderProjector,
   createCommerceProviderEventMappings,
   createCommerceStaticContribution,
 } from "@noname/verticals/commerce";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMachineEngine, registerGuard } from "../machines/engine";
-import type {
-  MachineDefinition,
-  MachineInstanceDTO,
-  MachineStorage,
-  TransitionRecord,
-  TransitionResult,
-} from "../machines/ports";
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCutoverTestStack } from "../machines/cutover-test-stack";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import { processProviderEventJob } from "./provider-event-worker";
 import type { ProviderEventMapping, ProviderForwardedEvent } from "./provider-events";
 
 const { publish } = vi.hoisted(() => ({ publish: vi.fn(async () => undefined) }));
 vi.mock("../../kernel/runtime/event-bus", () => ({ eventBus: { publish } }));
+
+/**
+ * The provider event worker, against the **production machine path**: the three engine-driven cases below used to build the
+ * machine engine over the XState computer and register the commerce guard by hand; since the cutover (L31) the same cart
+ * transition is computed by the instance's published workflow document, and the guard is the condition inside it. The
+ * worker itself is unchanged — this file is its gate, not the computer's (`cutover-money-path.test.ts` owns the cutover's).
+ */
 
 const providerEvent: ProviderForwardedEvent = {
   orgId: "tenant-a",
@@ -64,91 +64,25 @@ function paidCart(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function commerceMachineStorage(): MachineStorage {
-  const definition: MachineDefinition = {
-    name: "cart",
-    initial: "awaiting_payment",
-    states: {
-      awaiting_payment: {
-        on: {
-          PAYMENT_SUCCEEDED: {
-            target: "paid",
-            guard: { type: "commerce.payment.matches-checkout" },
-          },
-        },
-      },
-      paid: { final: true },
-    },
-  };
-  const instances = new Map<string, MachineInstanceDTO>();
-  const transitions: TransitionRecord[] = [];
-  let nextId = 0;
-  return {
-    async findDefinition(_orgId, name) {
-      return name === definition.name ? definition : null;
-    },
-    async saveDefinition(_orgId, saved) {
-      return saved;
-    },
-    async listDefinitions() {
-      return [definition];
-    },
-    async createInstance(orgId, machineName, initialState, context) {
-      const instance: MachineInstanceDTO = {
-        id: `cart-${++nextId}`,
-        orgId,
-        machineName,
-        currentState: initialState,
-        context,
-        revision: 1,
-        createdAt: new Date("2026-10-01T12:00:00.000Z"),
-        updatedAt: new Date("2026-10-01T12:00:00.000Z"),
-      };
-      instances.set(instance.id, instance);
-      return instance;
-    },
-    async findInstance(_orgId, id) {
-      return instances.get(id) ?? null;
-    },
-    async commitTransition(instance, expectedRevision, event, result, params) {
-      const current = instances.get(instance.id);
-      if ((current?.revision ?? 1) !== expectedRevision) throw new Error("stale machine revision");
-      const saved = { ...instance, revision: expectedRevision + 1 };
-      instances.set(instance.id, saved);
-      transitions.push({
-        id: `transition-${transitions.length + 1}`,
-        instanceId: instance.id,
-        event,
-        fromState: result.fromState,
-        toState: result.toState,
-        params,
-        guardResult: {},
-        success: true,
-        createdAt: new Date(),
-      });
-      return saved;
-    },
-    async listInstances(orgId) {
-      return [...instances.values()].filter((instance) => instance.orgId === orgId);
-    },
-    async logTransition(instanceId, event, result: TransitionResult, params) {
-      transitions.push({
-        id: `transition-${transitions.length + 1}`,
-        instanceId,
-        event,
-        fromState: result.fromState,
-        toState: result.toState,
-        params,
-        guardResult: {},
-        success: result.success,
-        error: result.error,
-        createdAt: new Date(),
-      });
-    },
-    async listTransitions(instanceId) {
-      return transitions.filter((transition) => transition.instanceId === instanceId);
-    },
-  };
+/** The same snapshot every case uses: 25.00 CAD reserved, which the provider's callback must match. */
+const CHECKOUT_SNAPSHOT = {
+  schemaVersion: 1,
+  currency: "CAD",
+  minorUnitExponent: 2,
+  totalMinor: 2500,
+  lines: [],
+  capturedAt: "2026-10-01T12:00:00.000Z",
+};
+
+/**
+ * A cart waiting for its provider event: a **live instance** in `awaiting_payment` (the checkout capability put it there),
+ * pinned to cart v1. The cutover does not migrate instances (RFC-006 D7) — it makes their next event execute v1's document.
+ */
+async function awaitingPaymentCart(
+  stack: Awaited<ReturnType<typeof createCutoverTestStack>>,
+  context: Record<string, unknown>,
+) {
+  return stack.storage.createInstance("tenant-a", "cart", "awaiting_payment", context, 1);
 }
 
 function stripeCheckoutEvent(
@@ -177,14 +111,6 @@ function stripeCheckoutEvent(
 }
 
 describe("Commerce payment provider integration", () => {
-  // Registration is once per process now (VER-05): a duplicate name is a collision, not a refresh.
-  beforeAll(() => {
-    registerGuard(
-      "commerce.payment.matches-checkout",
-      createCommerceMachineGuards()["commerce.payment.matches-checkout"],
-    );
-  });
-
   it("maps delayed Stripe settlement through the worker, guarded machine, and order projection", async () => {
     let recordNumber = 0;
     const evidence = {
@@ -198,32 +124,29 @@ describe("Commerce payment provider integration", () => {
       })),
       link: vi.fn(async () => ({ id: "evidence-link", createdAt: new Date() })),
     };
-    const engine = createMachineEngine(commerceMachineStorage(), {
-      onTransitionComplete: createCommerceOrderProjector(evidence),
+    const stack = await createCutoverTestStack({
+      orgId: "tenant-a",
+      definitions: [cartMachineDefinition],
+      hooks: { onTransitionComplete: createCommerceOrderProjector(evidence) },
     });
-    const cart = await engine.start("tenant-a", "cart", {
+    const cart = await awaitingPaymentCart(stack, {
+      ownerUserId: "user-1",
       orderRef: "order:integration-1",
       checkoutAmount: 2500,
       checkoutCurrency: "CAD",
-      checkoutSnapshot: {
-        schemaVersion: 1,
-        currency: "CAD",
-        minorUnitExponent: 2,
-        totalMinor: 2500,
-        lines: [],
-        capturedAt: "2026-10-01T12:00:00.000Z",
-      },
+      checkoutSnapshot: CHECKOUT_SNAPSHOT,
     });
     const receipts = receiptStore();
     const event = stripeCheckoutEvent(cart.id, "checkout.session.async_payment_succeeded", {});
 
     await processProviderEventJob(event, {
-      machines: engine,
+      machines: stack.engine,
       mappings: createCommerceProviderEventMappings(),
       receipts,
+      cart: CART,
     });
 
-    const paid = await engine.getInstance("tenant-a", cart.id);
+    const paid = await stack.engine.getInstance("tenant-a", cart.id);
     expect(paid).toMatchObject({
       currentState: "paid",
       revision: 2,
@@ -258,18 +181,14 @@ describe("Commerce payment provider integration", () => {
   });
 
   it("leaves unpaid completed sessions out of the paid machine state", async () => {
-    const engine = createMachineEngine(commerceMachineStorage());
-    const cart = await engine.start("tenant-a", "cart", {
+    const stack = await createCutoverTestStack({
+      orgId: "tenant-a",
+      definitions: [cartMachineDefinition],
+    });
+    const cart = await awaitingPaymentCart(stack, {
       checkoutAmount: 2500,
       checkoutCurrency: "CAD",
-      checkoutSnapshot: {
-        schemaVersion: 1,
-        currency: "CAD",
-        minorUnitExponent: 2,
-        totalMinor: 2500,
-        lines: [],
-        capturedAt: "2026-10-01T12:00:00.000Z",
-      },
+      checkoutSnapshot: CHECKOUT_SNAPSHOT,
     });
     const receipts = receiptStore();
     const event = stripeCheckoutEvent(cart.id, "checkout.session.completed", {
@@ -277,29 +196,28 @@ describe("Commerce payment provider integration", () => {
     });
 
     await processProviderEventJob(event, {
-      machines: engine,
+      machines: stack.engine,
       mappings: createCommerceProviderEventMappings(),
       receipts,
+      cart: CART,
     });
 
-    expect((await engine.getInstance("tenant-a", cart.id))?.currentState).toBe("awaiting_payment");
+    expect((await stack.engine.getInstance("tenant-a", cart.id))?.currentState).toBe(
+      "awaiting_payment",
+    );
     expect(receipts.complete).toHaveBeenCalledWith(event);
     expect(receipts.fail).not.toHaveBeenCalled();
   });
 
   it("keeps mismatched settled callbacks retryable without paying the order", async () => {
-    const engine = createMachineEngine(commerceMachineStorage());
-    const cart = await engine.start("tenant-a", "cart", {
+    const stack = await createCutoverTestStack({
+      orgId: "tenant-a",
+      definitions: [cartMachineDefinition],
+    });
+    const cart = await awaitingPaymentCart(stack, {
       checkoutAmount: 2500,
       checkoutCurrency: "CAD",
-      checkoutSnapshot: {
-        schemaVersion: 1,
-        currency: "CAD",
-        minorUnitExponent: 2,
-        totalMinor: 2500,
-        lines: [],
-        capturedAt: "2026-10-01T12:00:00.000Z",
-      },
+      checkoutSnapshot: CHECKOUT_SNAPSHOT,
     });
     const receipts = receiptStore();
     const event = stripeCheckoutEvent(cart.id, "checkout.session.completed", {
@@ -308,13 +226,16 @@ describe("Commerce payment provider integration", () => {
 
     await expect(
       processProviderEventJob(event, {
-        machines: engine,
+        machines: stack.engine,
         mappings: createCommerceProviderEventMappings(),
         receipts,
+        cart: CART,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment");
 
-    expect((await engine.getInstance("tenant-a", cart.id))?.currentState).toBe("awaiting_payment");
+    expect((await stack.engine.getInstance("tenant-a", cart.id))?.currentState).toBe(
+      "awaiting_payment",
+    );
     expect(receipts.complete).not.toHaveBeenCalled();
     expect(receipts.fail).toHaveBeenCalledWith(event, expect.any(String));
   });

@@ -44,7 +44,11 @@ export type BackfillExitCode = (typeof BACKFILL_EXIT_CODE)[keyof typeof BACKFILL
 
 export interface BackfillCliInput {
   orgIds: string[];
-  /** `--rollback` is accepted and does nothing but say so: a dry run has nothing to undo. */
+  /**
+   * `--rollback` is accepted and does nothing but say so. A dry run has nothing to undo, and after the cutover (L31) an
+   * applied estate is cancelled by **retiring versions through the definition service**, not by a script — a published
+   * version is the computation, so a "rollback" flag that unpublishes would be a second lifecycle authority.
+   */
   rollback: boolean;
   /**
    * `--apply` — publish the planned documents (RFC-WORKFLOW-006 §7 step 3, L30). Absent means a **dry run**, which is the
@@ -195,7 +199,7 @@ export async function runBackfillCli(deps: BackfillCliDeps): Promise<BackfillExi
     if (deps.request.rollback) {
       deps.log(
         deps.request.apply
-          ? "\n--rollback: nothing to undo. A published version is immutable and is not read by anything until the cutover (L31); to stop it being used, do not cut over."
+          ? "\n--rollback: nothing to undo. Publishing is monotonic and a published version is the computation since the cutover (L31): to stop it being used, retire it through the definition service (RFC-005), which now reports the machine instances it would strand."
           : "\n--rollback: a dry run writes nothing, so there is nothing to undo.",
       );
     }

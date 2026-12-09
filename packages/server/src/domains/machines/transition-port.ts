@@ -1,20 +1,18 @@
 import type { MachineDefinition } from "./ports";
 
 /**
- * The **transition port** — the boundary the cutover swaps, extracted so deleting the XState implementation does not delete
- * the port (RFC-WORKFLOW-006 §7 step 6.0, L30 round 2's P1-8).
+ * The **transition port** — the boundary the cutover swapped (RFC-WORKFLOW-006 §7 step 5/6.1, L31).
  *
- * The split below is the whole point of this file:
- *
- * | Module | What it is | Survives the deletion (§7 step 6)? |
+ * | Module | What it is | After the cutover |
  * |---|---|---|
- * | `transition-port.ts` (this file) | the port, its three-way answer and the occurrence identity | **yes** — the orchestrator and the document computer both speak it |
- * | `transition-computer.ts` | the XState **implementation** of the port (+ the `xstate` dependency) | **no** — step 6.1 deletes it |
- * | `guard-registry.ts` | the named-predicate registry the computers evaluate | **yes** — the guard predicates are the vertical's rules, not the XState path |
- * | `machine-config.ts` | the definition normaliser the orchestrator uses | **yes** |
+ * | `transition-port.ts` (this file) | the port, its three-way answer and the occurrence identity | **stays** — the orchestrator and the document computer both speak it |
+ * | `domains/workflows/document-computer.ts` | the implementation production runs: it executes the published document | **the only implementation** |
+ * | `transition-computer.ts` | the XState implementation of the port (+ the `xstate` dependency) | **deleted** (step 6.1) |
+ * | `guard-registry.ts` | the named-predicate registry the old computer evaluated | **deleted** — the guard is data in the published document |
+ * | `machine-definition.ts` | the shape validation the orchestrator needs | **stays** (replaces `machine-config.ts`'s normaliser) |
  *
- * Before this extraction the port lived inside `transition-computer.ts`, so "delete the transition computer" would have
- * deleted the orchestrator's own type — the deletion order's step 1 was not executable as written.
+ * The port is a module of its own (step 0, L30 round 2) precisely so the deletion could remove the computer without removing
+ * the orchestrator's own type.
  */
 
 /** What starting an instance needs: the definition, its start context and the tenant (a document computer starts a run). */
@@ -29,18 +27,6 @@ export interface ComputedStart {
   state: string;
   context: Record<string, unknown>;
 }
-
-/**
- * Why the machine refused an event. The **cause** is a field rather than a re-derivation from the rejected shape because two
- * of the three are indistinguishable from outside (round 2, P1-7): the engine emits one sentence for all of them, and a
- * comparison that had to guess would excuse a guard divergence on a self-edge as "the self-transition quirk".
- *
- * - `unhandled` — the state declares no transition for this event;
- * - `guard` — the transition exists and its named guard returned false (or was not registered: fail closed);
- * - `self_transition` — the declared edge moves the state to itself with no context change, which the engine reports as a
- *   rejection (RFC-006 §2.2 #10; the translator reports it as `self_transition_written_as_success`).
- */
-export type RejectionCause = "unhandled" | "guard" | "self_transition";
 
 /** What one event does to one instance. Three outcomes, because two would conflate a refusal with a failure. */
 export type ComputedTransition =
@@ -58,10 +44,15 @@ export type ComputedTransition =
       fromState: string;
       /**
        * The sentence the engine reports. It is the computer's because only the computer saw the state it refused in; the
-       * cutover's document computes the same sentence (RFC-006 §D3 requires it word for word).
+       * document computes the same sentence the machine did (RFC-006 §D3 requires it word for word).
+       *
+       * A rejection used to carry a **cause** (`unhandled` / `guard` / `self_transition`) as well. Its only reader was the
+       * shadow's `known_difference` gate, which the cutover deleted (L31 round 2, review P2): the field was written by the
+       * document computer, never persisted and never read, so it is gone rather than kept "for observability". If a
+       * consumer ever needs to tell the three refusals apart, the definition answers it — `states[state].on[event]` is the
+       * declaration — and that is where the cause used to be derived from.
        */
       reason: string;
-      cause: RejectionCause;
     }
   | {
       status: "failed";
@@ -104,27 +95,8 @@ export interface TransitionComputer {
   /**
    * Resolve one event against a definition and a persisted snapshot.
    *
-   * The XState implementation is synchronous internally; `Promise` is in the signature because the cutover's computer
-   * executes a workflow run, which is async.
+   * `Promise` is in the signature because the production computer executes a workflow run; a test double may answer
+   * synchronously.
    */
   compute(input: TransitionInput): ComputedTransition | Promise<ComputedTransition>;
-}
-
-/**
- * The **cause of a rejection**, read from the definition rather than from the answer's shape.
- *
- * Both computers use this, so a comparison of their refusals compares like with like: the engine's reasons and the document's
- * reasons are the same three, derived from the same declaration. A computer may only answer `self_transition` for a
- * definition that declares an unguarded move to the same state — the one refusal that is the engine's write-path quirk
- * (RFC-006 §2.2 #10) and not a definition rule.
- */
-export function rejectionCauseFor(
-  definition: MachineDefinition,
-  state: string,
-  event: string,
-): RejectionCause {
-  const declared = definition.states[state]?.on?.[event];
-  if (!declared) return "unhandled";
-  if (declared.guard) return "guard";
-  return "self_transition";
 }

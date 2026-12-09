@@ -3,10 +3,12 @@ import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
 import {
   buildMachineVersionMap,
+  createMachineDocumentResolver,
   createMachineRetirementBlastRadius,
   indexMachineVersionMap,
   type MachineVersionMapDeps,
 } from "./machine-version-map";
+import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDefinitionRow } from "./ports";
 import { translateMachineDefinition } from "./translate";
 import type { BackfillSource } from "./translate-backfill";
@@ -332,5 +334,242 @@ describe("the retirement blast radius port (P1-3)", () => {
       },
     });
     await expect(port.forWorkflowVersion("org-1", "hand-written", 1)).resolves.toEqual([]);
+  });
+});
+
+/**
+ * The **start pin** (L31 round 2, review P1-4): the resolver answers "which version may a new instance start on" from the
+ * same cached map, and only for a version whose **every** translated event is published.
+ */
+describe("the map's start answer (P1-4)", () => {
+  /** Every document the translator emits for one definition, as stored rows in the given status. */
+  function rowsFor(
+    source: BackfillSource,
+    status: WorkflowDefinitionRow["status"],
+    idPrefix: string,
+  ): WorkflowDefinitionRow[] {
+    const translated = translateMachineDefinition(source.definition, {
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    });
+    return translated.documents.map((entry) =>
+      definitionRow(
+        entry.document.name,
+        source.version,
+        `${idPrefix}-${entry.event}`,
+        status,
+        entry.document,
+      ),
+    );
+  }
+
+  function resolverWith(
+    definitions: readonly WorkflowDefinitionRow[],
+    sources: MachineVersionMapDeps["sources"] = {
+      async listDefinitionVersions() {
+        return { rows: [cartV1, cartV2], truncated: false };
+      },
+    },
+  ) {
+    return createMachineDocumentResolver({
+      sources,
+      workflowDefinitions: {
+        async listDefinitions() {
+          return definitions;
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+  }
+
+  it("answers the newest version whose every event is published", async () => {
+    // v1 fully published; v2 authored but still drafts — the state `define` + a half-run apply leaves behind.
+    const resolver = resolverWith([
+      ...rowsFor(cartV1, "published", "v1"),
+      ...rowsFor(cartV2, "draft", "v2"),
+    ]);
+    await expect(resolver.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBe(1);
+  });
+
+  it("moves to the newest version once every one of its events is published", async () => {
+    const resolver = resolverWith([
+      ...rowsFor(cartV1, "published", "v1"),
+      ...rowsFor(cartV2, "published", "v2"),
+    ]);
+    await expect(resolver.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBe(2);
+  });
+
+  it("answers null — never a guess — when the estate read is truncated or the machine has no documents", async () => {
+    const truncated = createMachineDocumentResolver({
+      sources: {
+        async listDefinitionVersions() {
+          return { rows: [cartV1], truncated: true };
+        },
+      },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return rowsFor(cartV1, "published", "v1");
+        },
+      },
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+    await expect(
+      truncated.startableVersion({ orgId: "org-1", machine: "cart" }),
+    ).resolves.toBeNull();
+
+    const nothingPublished = resolverWith(rowsFor(cartV1, "draft", "v1"));
+    await expect(
+      nothingPublished.startableVersion({ orgId: "org-1", machine: "cart" }),
+    ).resolves.toBeNull();
+    // A machine the tenant does not have is not startable either.
+    await expect(
+      nothingPublished.startableVersion({ orgId: "org-1", machine: "inventory_reservation" }),
+    ).resolves.toBeNull();
+  });
+});
+
+/**
+ * "Publish, then start, without a restart" (L31 round 3, review P2-6).
+ *
+ * Every other start-pin test builds the resolver with `ttlMs: 0`, which skips the production cache and the miss-refresh branch
+ * entirely — the two mechanisms that make a freshly published estate startable without redeploying. This case uses a real TTL
+ * and a controllable clock: a miss inside the TTL rebuilds once (`missRefreshMs` spacing), and the spacing itself is asserted
+ * so a resolver that rebuilt on *every* start could not pass.
+ */
+describe("the start answer refreshes inside its TTL", () => {
+  it("sees a publish without a restart, and respects the miss-refresh spacing", async () => {
+    const store = createMemoryWorkflowStore();
+    const translated = translateMachineDefinition(cartV1.definition, {
+      guards: COMMERCE_GUARD_TRANSLATIONS,
+    });
+    let clock = Date.parse("2026-12-08T12:00:00.000Z");
+    const build = (missRefreshMs: number) =>
+      createMachineDocumentResolver({
+        sources: {
+          async listDefinitionVersions() {
+            return { rows: [cartV1], truncated: false };
+          },
+        },
+        workflowDefinitions: store,
+        guards: COMMERCE_GUARD_TRANSLATIONS,
+        ttlMs: 60_000,
+        missRefreshMs,
+        now: () => clock,
+      });
+
+    // 1. Nothing published yet: the first build caches "not startable".
+    const spaced = build(60_000);
+    await expect(spaced.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBeNull();
+
+    // 2. Publish the whole v1 estate while the process stays up.
+    for (const entry of translated.documents) {
+      const row = await store.createDefinition({
+        orgId: "org-1",
+        name: entry.document.name,
+        version: 1,
+        document: entry.document,
+        createdBy: "start-pin-refresh",
+      });
+      await store.markPublished("org-1", row.id, new Date(clock));
+    }
+
+    // 3. Inside the miss-refresh spacing the cached answer stands (two starts do not become two rebuilds).
+    await expect(spaced.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBeNull();
+    clock += 60_001;
+    await expect(spaced.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBe(1);
+
+    // 4. With no spacing (`missRefreshMs: 0`, what the harness uses) the very next call sees the publish.
+    const eager = build(0);
+    await expect(eager.startableVersion({ orgId: "org-1", machine: "cart" })).resolves.toBe(1);
+  });
+});
+
+/**
+ * **A collision is an incomplete estate** (L31 round 3, review P2-4).
+ *
+ * The plan drops the loser of a document-name collision, so one identity has no document at all. A startability answer built
+ * only from "every mapped event has an id" would then read as complete and could pin a version whose collided event can never
+ * execute — the same class as pinning an unpublished draft. Collisions therefore make the map incomplete, and an incomplete
+ * map refuses the start (`null`), exactly like a truncated read or a refused definition.
+ */
+describe("a document-name collision is never startable", () => {
+  it("answers null instead of pinning a version whose collided event has no document", async () => {
+    // Two machines whose `(machine, event)` pairs slug to the same document name `a-b-cc`.
+    const first: BackfillSource = {
+      orgId: "org-1",
+      name: "a",
+      version: 1,
+      definition: {
+        name: "a",
+        initial: "start",
+        states: { start: { on: { "b-cc": { target: "done" } } }, done: { final: true } },
+      },
+    };
+    const second: BackfillSource = {
+      orgId: "org-1",
+      name: "a-b",
+      version: 1,
+      definition: {
+        name: "a-b",
+        initial: "start",
+        states: { start: { on: { cc: { target: "done" } } }, done: { final: true } },
+      },
+    };
+
+    const built = await buildMachineVersionMap("org-1", {
+      sources: {
+        async listDefinitionVersions() {
+          return { rows: [first, second], truncated: false };
+        },
+      },
+      workflowDefinitions: { async listDefinitions() { return []; } },
+    });
+    expect(built.collisions).toBe(1);
+
+    // Even with `a`'s (single) document published, the estate is not complete: refuse the start rather than pick a side.
+    const translated = translateMachineDefinition(first.definition);
+    const only = translated.documents[0];
+    if (!only) throw new Error("the fixture must translate");
+    const resolver = createMachineDocumentResolver({
+      sources: {
+        async listDefinitionVersions() {
+          return { rows: [first, second], truncated: false };
+        },
+      },
+      workflowDefinitions: {
+        async listDefinitions() {
+          return [
+            {
+              id: "definition-a-b-cc",
+              orgId: "org-1",
+              name: only.document.name,
+              version: 1,
+              status: "published" as const,
+              document: only.document,
+              createdBy: "collision",
+              createdAt: new Date("2026-12-08T12:00:00.000Z"),
+              publishedAt: new Date("2026-12-08T12:00:00.000Z"),
+            },
+          ];
+        },
+      },
+      ttlMs: 0,
+      missRefreshMs: 0,
+    });
+    await expect(resolver.startableVersion({ orgId: "org-1", machine: "a" })).resolves.toBeNull();
+
+    const blastRadius = createMachineRetirementBlastRadius({
+      sources: {
+        async listDefinitionVersions() {
+          return { rows: [first, second], truncated: false };
+        },
+      },
+      workflowDefinitions: { async listDefinitions() { return []; } },
+      instances: { async countPinnedTo() { return 0; } },
+    });
+    await expect(blastRadius.forWorkflowVersion("org-1", only.document.name, 1)).resolves.toBeNull();
   });
 });

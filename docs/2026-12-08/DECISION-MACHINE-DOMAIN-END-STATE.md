@@ -47,6 +47,13 @@ orchestrator's storage?
 
 ## 4. The decision
 
+> **L31 executed this, with one departure it records rather than assumes** (2026-12-08, RFC-006 §13.8.3): the list below
+> names `guard-registry.ts` and `machine-config.ts` as survivors. After the computer swap neither had a production reader —
+> the guard a transition evaluates is a condition inside the published document, and the only reader of the normalised shape
+> was the XState actor builder — so **both were deleted with the computer**, and `machine-definition.ts` (a shape check, not
+> a translation) took the normaliser's place. A registry nothing evaluates is a second source of truth for the payment rule,
+> which is the defect class the L30 P0 belonged to. Everything else below holds exactly as decided, including the tables.
+
 1. **L31 deletes the transition computer** (RFC-006 §7 step 6.1) and **keeps**, in `domains/machines`:
    - `adapters/postgres.ts` — every instance/transition/definition write path, plus `createMachineDefinitionVersionReader` and
      `createMachineInstancePinnedCounter` (which step 6.5/6.7 protect);

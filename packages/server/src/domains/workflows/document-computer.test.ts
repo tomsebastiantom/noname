@@ -1,7 +1,7 @@
 import type { MachineDefinition } from "@noname/contracts";
 import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
-import type { TransitionInput } from "../machines/transition-computer";
+import type { TransitionInput } from "../machines/transition-port";
 import type { WorkflowDocument } from "./document";
 import {
   createDocumentTransitionComputer,
@@ -128,8 +128,8 @@ describe("the document computer executes the translated document", () => {
     expect(rows.length).toBeGreaterThan(0);
 
     for (const row of rows) {
-      // Params that change the context, so the engine's "a self-transition that changed nothing is a rejection" rule cannot
-      // hide a real target behind a rejection (that quirk has its own case in `transition-shadow.test.ts`).
+      // Params that change the context, so a self-edge with no context change cannot be mistaken for a refusal. The
+      // self-transition quirk itself has its own case below.
       const params =
         row.state === "awaiting_payment" && row.event === "PAYMENT_SUCCEEDED"
           ? { amount: 10, currency: "CAD" }
@@ -163,14 +163,12 @@ describe("the document computer executes the translated document", () => {
     // The engine's sentence, word for word (RFC-006 §D3), with the runner's step label removed.
     expect(computed.reason).toBe("Event addToCart was rejected in state paid");
     expect(computed.reason).not.toContain("transform:");
-    // The **cause** comes from the declaration, not the sentence (round 2, P1-7): `paid` declares no `addToCart` edge.
-    expect(computed.cause).toBe("unhandled");
   });
 
-  it("reports a guard refusal with cause `guard`, so a self-edge divergence cannot be excused (P1-7)", async () => {
+  it("reports a guard refusal with the same sentence the machine used (the guarded edge the cutover depends on)", async () => {
     const { computer } = await cartComputer();
-    // `awaiting_payment` declares PAYMENT_SUCCEEDED with the payment guard; a mismatched amount fails it. The XState computer
-    // and the document computer must agree on *why*, and both must say `guard` rather than the generic refusal.
+    // `awaiting_payment` declares PAYMENT_SUCCEEDED with the payment guard; a mismatched amount refuses it, and the refusal is
+    // the machine's own sentence — the assertion the deleted `cause` field used to carry is now a behaviour assertion.
     const computed = await computer.compute(
       inputOf({
         currentState: "awaiting_payment",
@@ -181,7 +179,9 @@ describe("the document computer executes the translated document", () => {
     );
     expect(computed.status).toBe("rejected");
     if (computed.status !== "rejected") return;
-    expect(computed.cause).toBe("guard");
+    expect(computed.reason).toBe("Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment");
+    // No cause field any more (L31 round 2, review P2): a rejection carries the sentence the caller sees and nothing else.
+    expect(computed).not.toHaveProperty("cause");
   });
 
   it("refuses a **draft** version: a pin resolves to a published document or to nothing (P1-4)", async () => {

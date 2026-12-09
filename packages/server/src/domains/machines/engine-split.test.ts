@@ -9,7 +9,6 @@ import {
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { createMachineEngine } from "./engine";
 import { MachineEvents } from "./events";
-import { registerGuard } from "./guard-registry";
 import { createMachineDomain, type MachineDomainDeps } from "./index";
 import type {
   MachineDefinition,
@@ -18,7 +17,6 @@ import type {
   TransitionRecord,
   TransitionResult,
 } from "./ports";
-import { type ComputedTransition, createXStateTransitionComputer } from "./transition-computer";
 import {
   type TransitionComputer,
   type TransitionInput,
@@ -26,19 +24,16 @@ import {
 } from "./transition-port";
 
 /**
- * The engine split (RFC-WORKFLOW-006 §7 step 5) proven from both sides, and the **port the cutover's document computer
- * needs** (round 2, P1-1/P1-5/small-3).
+ * The engine split (RFC-WORKFLOW-006 §7 step 5) proven from the orchestrator's side against the **port production's
+ * document computer implements** (round 2, P1-1/P1-5/small-3).
  *
- * The split is only real if each half can be driven without the other:
+ * The split is only real if the orchestrator owns its half whatever computes the transition — so it is driven here with a
+ * fake computer. Its own responsibilities around the port are asserted too: it awaits an async computer, hands it the
+ * occurrence identity, distinguishes a rejection from a failure, and contract-checks the shape of the answer.
  *
- * - **the orchestrator** must own the rejection log, the CAS commit + transition row, the publish and relay marker, the
- *   post-commit projection hook and replay **whatever computes the transition** — so it is driven here with a fake computer.
- *   Its own responsibilities around the port are asserted too: it awaits an async computer, hands it the occurrence
- *   identity, distinguishes a rejection from a failure, and contract-checks the shape of the answer.
- * - **the computer** must compute from a definition and a snapshot alone — no storage, no bus — so it is tested with no
- *   storage object in scope.
- *
- * `engine.test.ts` remains the behaviour lock for the XState path as a whole; this file is the seam.
+ * The computer itself is no longer tested here: the only implementation is the document computer
+ * (`domains/workflows/document-computer.ts`), gated by `document-computer.test.ts` and by the money path over the real HTTP
+ * routes (`cutover-money-path.test.ts`).
  */
 
 function createStorage(definition: MachineDefinition): MachineStorage & {
@@ -165,7 +160,6 @@ function fakeComputer(
         status: "rejected",
         fromState: input.currentState,
         reason: `Event ${input.event} was rejected in state ${input.currentState}`,
-        cause: "unhandled",
       };
     }
     return {
@@ -190,12 +184,6 @@ function fakeComputer(
     },
   };
 }
-
-const definition: MachineDefinition = {
-  name: "split-probe",
-  initial: "a",
-  states: { a: { on: { go: { target: "b" } } }, b: { final: true } },
-};
 
 /** A definition whose declared states a fake computer can legitimately move between. */
 const fakeStateDefinition: MachineDefinition = {
@@ -501,6 +489,8 @@ describe("composition wiring: the computer is substituted at the domain factory,
     const domain = createMachineDomain({
       storage,
       computer,
+      // The start pin is required on the domain since round 3 (review P2-5): a fake here, the map in composition.
+      startPin: { versionFor: async () => 1 },
       commerce: { cart: { machineName: "cart" } } as unknown as CommerceStaticContribution,
       tenantSettings: { get: async () => ({}) } as unknown as MachineDomainDeps["tenantSettings"],
     });
@@ -515,166 +505,5 @@ describe("composition wiring: the computer is substituted at the domain factory,
     expect(domain.storage).toBe(storage);
     expect(domain.relay).toBeDefined();
     expect(domain.routes).toBeDefined();
-  });
-});
-
-describe("the pure transition computer, with no storage in scope", () => {
-  it("starts on the definition's initial state with the start context", () => {
-    const computer = createXStateTransitionComputer();
-    expect(
-      computer.start({
-        orgId: "org-1",
-        machineName: definition.name,
-        definition,
-        context: { seed: 1 },
-      }),
-    ).toEqual({ state: "a", context: { seed: 1 } });
-  });
-
-  it("computes a transition, merges the params into the context, and stops its actor", () => {
-    const computer = createXStateTransitionComputer();
-    expect(
-      computer.compute({
-        orgId: "org-1",
-        instanceId: "instance-1",
-        expectedRevision: 1,
-        definition,
-        currentState: "a",
-        context: { seed: 1 },
-        event: "go",
-        params: { paid: true },
-        occurrenceKey: "instance-1:1",
-      }),
-    ).toEqual({
-      status: "transitioned",
-      fromState: "a",
-      toState: "b",
-      context: { seed: 1, paid: true },
-    });
-  });
-
-  it("reports an unhandled event as a rejection, with the engine's sentence", () => {
-    const computer = createXStateTransitionComputer();
-    expect(
-      computer.compute({
-        orgId: "org-1",
-        instanceId: "instance-1",
-        expectedRevision: 1,
-        definition,
-        currentState: "a",
-        context: {},
-        event: "unknown",
-        params: {},
-        occurrenceKey: "instance-1:1",
-      }),
-    ).toEqual({
-      status: "rejected",
-      fromState: "a",
-      reason: "Event unknown was rejected in state a",
-      cause: "unhandled",
-    });
-  });
-
-  it("treats a self-transition with no context change as a rejection — the engine's own rule", () => {
-    const selfTransitioning: MachineDefinition = {
-      name: "split-self",
-      initial: "active",
-      states: { active: { on: { touch: { target: "active" } } } },
-    };
-    const computer = createXStateTransitionComputer();
-    expect(
-      computer.compute({
-        orgId: "org-1",
-        instanceId: "instance-1",
-        expectedRevision: 1,
-        definition: selfTransitioning,
-        currentState: "active",
-        context: {},
-        event: "touch",
-        params: {},
-        occurrenceKey: "instance-1:1",
-      }),
-    ).toMatchObject({ status: "rejected" });
-    // ...and with params it *did* move the context, which the engine has always treated as a transition.
-    expect(
-      computer.compute({
-        orgId: "org-1",
-        instanceId: "instance-1",
-        expectedRevision: 1,
-        definition: selfTransitioning,
-        currentState: "active",
-        context: {},
-        event: "touch",
-        params: { touched: true },
-        occurrenceKey: "instance-1:1",
-      }),
-    ).toMatchObject({ status: "transitioned", toState: "active" });
-  });
-
-  it("evaluates guards against the registered registry, merging the guard's own params under the event's", () => {
-    const seen: Record<string, unknown>[] = [];
-    registerGuard("split-probe-guard", ({ params }) => {
-      seen.push(params);
-      return { passed: params.amount === 1000, name: "split-probe-guard" };
-    });
-    const guarded: MachineDefinition = {
-      name: "split-guarded",
-      initial: "awaiting",
-      states: {
-        awaiting: {
-          on: {
-            PAY: { target: "paid", guard: { type: "split-probe-guard", params: { amount: 1 } } },
-          },
-        },
-        paid: { final: true },
-      },
-    };
-    const computer = createXStateTransitionComputer();
-
-    expect(
-      computer.compute({
-        orgId: "org-1",
-        instanceId: "instance-1",
-        expectedRevision: 1,
-        definition: guarded,
-        currentState: "awaiting",
-        context: {},
-        event: "PAY",
-        params: { amount: 1000 },
-        occurrenceKey: "instance-1:1",
-      }),
-    ).toMatchObject({ status: "transitioned", toState: "paid" });
-    // The event's params win, exactly as the engine merged them before the split.
-    expect(seen[0]).toEqual({ amount: 1000 });
-  });
-
-  it("fails closed when a definition names a guard nothing registered", () => {
-    const unknownGuarded: MachineDefinition = {
-      name: "split-unregistered",
-      initial: "awaiting",
-      states: {
-        awaiting: {
-          on: { PAY: { target: "paid", guard: { type: "split-not-registered" } } },
-        },
-        paid: { final: true },
-      },
-    };
-    const computer = createXStateTransitionComputer();
-    // Fail closed, never fail open: the transition does not happen. (This is also what an asynchronous guard
-    // does — XState reports the guard's ValidationError on the actor and leaves the state alone; that
-    // behaviour is the engine's, not the split's, and `engine.test.ts` keeps the original lock on it.)
-    expect(
-      computer.compute({
-        orgId: "org-1",
-        instanceId: "instance-1",
-        expectedRevision: 1,
-        definition: unknownGuarded,
-        currentState: "awaiting",
-        context: {},
-        event: "PAY",
-        params: {},
-        occurrenceKey: "instance-1:1",
-      }),
-    ).toMatchObject({ status: "rejected", fromState: "awaiting" });
   });
 });

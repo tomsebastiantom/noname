@@ -1,159 +1,86 @@
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
 import { ValidationError } from "../../kernel/errors/domain-error";
-import { createMachineEngine } from "./engine";
-import type {
-  MachineDefinition,
-  MachineInstanceDTO,
-  MachineStorage,
-  TransitionRecord,
-  TransitionResult,
-} from "./ports";
+import { createCutoverTestStack } from "./cutover-test-stack";
 
 /**
- * Version pinning: an instance keeps the definition version it started on, even after a newer version is saved.
+ * Version pinning, through the **production** computer: an instance keeps the definition version it started on, so its
+ * transitions execute that version's published document even after a newer version is defined and published.
+ *
+ * This is RFC-WORKFLOW-006 §7 step 5's first prerequisite and the reason the resolver pins a `definitionId` instead of
+ * resolving a document by name: `startRun` takes the newest startable version by name, so a v1 instance would silently run
+ * v2's rules. The case used to be driven by the XState computer; after the cutover the observable difference is *which
+ * document executes*, which is exactly what it asserts.
  */
-function versionedStorage(initial: MachineDefinition) {
-  const versions = new Map<number, MachineDefinition>([[initial.version ?? 1, initial]]);
-  const instances = new Map<string, MachineInstanceDTO>();
-  const transitions: TransitionRecord[] = [];
-  let currentVersion = initial.version ?? 1;
-  let nextId = 0;
+const ORG = "org-engine-versioning";
 
-  const storage = {
-    async findDefinition(_orgId: string, name: string, version?: number) {
-      if (name !== initial.name) return null;
-      return versions.get(version ?? currentVersion) ?? null;
-    },
-    async saveDefinition(_orgId: string, definition: MachineDefinition) {
-      currentVersion += 1;
-      const saved = { ...definition, version: currentVersion };
-      versions.set(currentVersion, saved);
-      return saved;
-    },
-    async listDefinitions() {
-      return [...versions.values()];
-    },
-    async createInstance(
-      orgId: string,
-      machineName: string,
-      initialState: string,
-      context: Record<string, unknown>,
-      definitionVersion: number,
-    ) {
-      const instance: MachineInstanceDTO = {
-        id: `instance-${++nextId}`,
-        orgId,
-        machineName,
-        currentState: initialState,
-        context,
-        revision: 1,
-        definitionVersion,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      instances.set(instance.id, instance);
-      return instance;
-    },
-    async findInstance(_orgId: string, id: string) {
-      return instances.get(id) ?? null;
-    },
-    async commitTransition(
-      instance: MachineInstanceDTO,
-      expectedRevision: number,
-      event: string,
-      result: TransitionResult,
-      params: Record<string, unknown>,
-    ) {
-      const saved = { ...instance, revision: expectedRevision + 1 };
-      instances.set(instance.id, saved);
-      transitions.push({
-        id: `t-${transitions.length + 1}`,
-        instanceId: instance.id,
-        event,
-        fromState: result.fromState,
-        toState: result.toState,
-        params,
-        guardResult: {},
-        success: true,
-        createdAt: new Date(),
-      });
-      return saved;
-    },
-    async listInstances() {
-      return [...instances.values()];
-    },
-    async logTransition(
-      instanceId: string,
-      event: string,
-      result: TransitionResult,
-      params: Record<string, unknown>,
-    ) {
-      transitions.push({
-        id: `t-${transitions.length + 1}`,
-        instanceId,
-        event,
-        fromState: result.fromState,
-        toState: result.toState,
-        params,
-        guardResult: {},
-        success: result.success,
-        error: result.error,
-        createdAt: new Date(),
-      });
-    },
-    async listTransitions() {
-      return transitions;
-    },
-  } as unknown as MachineStorage;
-
-  return { storage, versions };
-}
-
-const v1: MachineDefinition = {
-  name: "pin-probe",
-  initial: "active",
-  version: 1,
+/** v2 of cart: `addToCart` now moves the cart straight to `awaiting_payment` (a rule a v1 instance must not see). */
+const cartV2 = {
+  ...cartMachineDefinition,
+  version: 2,
   states: {
-    active: { on: { advance: { target: "done" } } },
-    done: { final: true },
-  },
-};
-
-const v2: MachineDefinition = {
-  ...v1,
-  states: {
+    ...cartMachineDefinition.states,
     active: {
       on: {
-        advance: { target: "done" },
-        v2only: { target: "done" },
+        ...cartMachineDefinition.states.active?.on,
+        addToCart: { target: "awaiting_payment" },
       },
     },
-    done: { final: true },
   },
-};
+} as typeof cartMachineDefinition;
 
-describe("machine definition version pinning", () => {
-  it("keeps an in-flight instance on its start version", async () => {
-    const { storage } = versionedStorage(v1);
-    const engine = createMachineEngine(storage);
+describe("machine definition version pinning (through the document computer)", () => {
+  it("keeps a live instance on its start version's document after a newer version is published", async () => {
+    const { engine, storage } = await createCutoverTestStack({
+      orgId: ORG,
+      definitions: [cartMachineDefinition, cartV2],
+    });
 
-    const oldInstance = await engine.start("org-1", "pin-probe", {});
-    expect(oldInstance.definitionVersion).toBe(1);
+    // A **live** instance: it started while v1 was the head, so it is pinned to v1 (definition versions are data; the
+    // cutover does not migrate instances — RFC-006 D7). A new instance starts on the newest version.
+    const onV1 = await storage.createInstance(ORG, "cart", "active", {}, 1);
+    const onV2 = await engine.start(ORG, "cart", {});
+    expect(onV2.definitionVersion).toBe(2);
 
-    await engine.define("org-1", v2);
+    // The same event, two versions, two documents: v1 keeps the cart in `active`, v2 moves it to `awaiting_payment`.
+    expect((await engine.transition(ORG, onV1.id, "addToCart")).currentState).toBe("active");
+    expect((await engine.transition(ORG, onV2.id, "addToCart")).currentState).toBe(
+      "awaiting_payment",
+    );
 
-    const newInstance = await engine.start("org-1", "pin-probe", {});
-    expect(newInstance.definitionVersion).toBe(2);
-
-    // The event exists only in v2: the old instance must reject it, the new one must accept it.
-    await expect(engine.transition("org-1", oldInstance.id, "v2only")).rejects.toBeInstanceOf(
+    // v2's `awaiting_payment` declares no `addToCart` edge, so the v2 instance refuses it; the v1 instance still takes its
+    // own v1 edge afterwards — one instance's pin cannot leak into the other's computation.
+    await expect(engine.transition(ORG, onV2.id, "addToCart")).rejects.toBeInstanceOf(
       ValidationError,
     );
-    const advanced = await engine.transition("org-1", newInstance.id, "v2only");
-    expect(advanced.currentState).toBe("done");
+    expect((await engine.transition(ORG, onV1.id, "addToCart")).currentState).toBe("active");
+  });
 
-    // The old instance still follows its own rules.
-    const oldAdvanced = await engine.transition("org-1", oldInstance.id, "advance");
-    expect(oldAdvanced.currentState).toBe("done");
+  it("resolves a pin to the published document of that exact version, not the newest", async () => {
+    // The resolver is the pin; assert it directly so a regression in the map is named here and not only felt through the
+    // engine.
+    const { resolver } = await createCutoverTestStack({
+      orgId: ORG,
+      definitions: [cartMachineDefinition, cartV2],
+    });
+    const v1 = await resolver.resolve({
+      orgId: ORG,
+      machine: "cart",
+      machineVersion: 1,
+      event: "addToCart",
+    });
+    const v2 = await resolver.resolve({
+      orgId: ORG,
+      machine: "cart",
+      machineVersion: 2,
+      event: "addToCart",
+    });
+
+    expect(v1?.workflowVersion).toBe(1);
+    expect(v2?.workflowVersion).toBe(2);
+    expect(v1?.definitionId).toBeTruthy();
+    expect(v2?.definitionId).toBeTruthy();
+    // A name-resolving lookup would answer the same document twice; the pin is an id, so these must differ.
+    expect(v1?.definitionId).not.toBe(v2?.definitionId);
   });
 });
