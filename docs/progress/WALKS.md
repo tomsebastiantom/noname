@@ -118,6 +118,18 @@ Assignment: **walk-a** holds it now (fresh single `/login` tab, may open the edi
 
 If a walk fails, the failure is recorded with its exact reproduction and becomes a fix lane; the row is **not**
 re-labelled as partial and the walk is re-run after the fix.
+
+### Results — walk-c (2026-12-09, merged main)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| W9 capture | **PARTIAL PASS** — upload path fully proven (ticket → presigned PUT → magic-byte refusal `400 application/zip vs image/png`, ticket `rejected/mime_mismatch`, S3 object deleted; valid PNG submit 200 with asset + submission; confirmation mail row `queued` + `confirmation_sent_at`); settlement webhook ingress proven (`200 received`, receipt `completed`) | settlement into a real `awaiting_payment` row **blocked by D-01** (payment form cannot be authored) |
+| W10 share (API) | **PASS** — share 201 → anonymous reviewer page 200 → unknown token 404 → approve 200 (first attempt 503 `origin_timeout`, retry clean) → republish `stale:true` → revoke 200 → page+status 404; DB row `decision=approved`, `revokedAt`, fingerprint | `docs/progress/walk-c.md` |
+| W14 budget (API) | **PASS** — 30 d/5 GiB → 90 d/10 GiB honored (`source:tenant`), out-of-range 400 refused with no write, expiry window purge `76` chunks/rows/blobs, ClickHouse 231→156, S3 242→167, purged chunk 404 | same |
+| W7 drafts | **BLOCKED (environment)** — park → approval → resume works, then the planner failed on a retired model (`openai/stealth/ox-alpha`) and `generate_content` 404; no draft to apply. Local env switched to `MASTRA_ORCHESTRATE_MOCK=true` so the walk can run against the deterministic mock | same |
+| W13 recording | handed to **walk-b** (browser serialization). Replay policy is now **90 d/10 GiB**, 76 old chunks purged, 24 sessions/156 chunks remain; do not call `retention/apply` while recording; purged chunk GET/HEAD → 404 | — |
+
+Defects filed from walk-c: **D-01 (P1)** `fieldConditions()` drops `file`/`price` on `POST/PUT /api/forms` (a payment form cannot be created) → **L45**; **D-02** consequence for W9 settlement; **D-03** default `form-confirmation-required` has no seeded template and `outbound.ts` swallows the `NotFoundError`; **D-04** first anonymous approval hit a 503 `origin_timeout` at the edge (retry clean); **D-05** retired planner model (env fixed for the walk).
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
