@@ -31,5 +31,3 @@ registerAgentModule(localizationModule);
 registerAgentModule(opsModule);
 // L43: migration — the only module that provides `readExternalSite`.
 registerAgentModule(migrationModule);
-
-export const REGISTERED_AGENT_MODULES = true;

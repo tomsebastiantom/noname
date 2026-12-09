@@ -1,12 +1,13 @@
 import { agentModule } from "../registry";
-import { expectedToolIdsFor } from "./fixtures";
 
 /**
  * The localization agent's tool module (F4 §9, §12.4 L41) — this file **is** its catalogue line.
  *
- * The plan gives each of the six agents one file, and the ids come from the contract fixture rather than a local copy, so
- * `AGENT_CATALOGUE.localization.tools` and the tools a localization run can reach cannot disagree: this declaration is
- * checked from both sides by `catalogue-tools-registered.test.ts` and the equality test beside this file.
+ * The plan gives each of the six agents one file, and **the ids are declared literally** (P2 S5): a list derived from
+ * `AGENT_CATALOGUE` through the fixture made the equality test compare the contract with itself, so a catalogue edit
+ * that widened this agent would have moved both sides and stayed green. The declaration below is checked against
+ * `AGENT_CATALOGUE.localization.tools` by `catalogue-tools-registered.test.ts` and by the equality test beside this
+ * file, so neither side can drift silently.
  *
  * **Registration is not an import from `../registry`.** That would close the ESM cycle
  * `registry → localization → registry` and evaluate `agentModule()` before `AGENT_TOOL_IMPLEMENTATIONS` exists (the TDZ
@@ -20,8 +21,20 @@ import { expectedToolIdsFor } from "./fixtures";
  * Nothing in this file writes live state; apply belongs to the human content route and publishing stays the separate
  * publish gate.
  *
+ * The translation tool carries the same per-document `agentCanViewDocument` gate `readDocument` applies (P2 X2): a
+ * delegator scoped away from an entry cannot read it through the translation path either, and the prompt is enveloped
+ * (P1 X1) so the entry's own text arrives as data.
+ *
  * The run's instructions are the localization brief in `ai-generation/prompts/agent-system.ts` (§5.5, the plan's
  * per-agent prompt fragment): only localizable fields are translated, the live entry is updated rather than copied, and
  * legal pages are flagged for a human instead of being translated.
  */
-export const localizationModule = agentModule(["localization"], expectedToolIdsFor("localization"));
+
+/** The localization agent's catalogue tools, sorted: the `localization` entry's `tools`, verbatim. */
+export const LOCALIZATION_TOOL_IDS = [
+  "generateTranslatedContentDraft",
+  "readContentInventory",
+  "readDocument",
+] as const;
+
+export const localizationModule = agentModule(["localization"], LOCALIZATION_TOOL_IDS);

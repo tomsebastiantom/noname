@@ -7,6 +7,11 @@
  * (two separate writes, no actor) the first case fails with the 23502 walk-f reproduced and the second leaves
  * `audience_definitions` holding a definition with no version.
  *
+ * It also carries the migration-0060 test (L54, walk-f DEF-WG-1): the audience assignment-history insert, which every
+ * membership write performs immediately after the assignment (`audiences/adapters/postgres.ts` `completeActivity`). That
+ * write is the agent's audience flow's last live step, and this file is the agent domain's real-database home, so the
+ * parent-failing column check lives beside it instead of inventing a second DB-test harness.
+ *
  * Skipped unless `DATABASE_URL` points at a migrated database.
  */
 import { randomUUID } from "node:crypto";
@@ -18,6 +23,7 @@ import { createDatabase, type Database } from "../../drizzle";
 import { createActivityTypeRegistry } from "../audiences/activity-registry";
 import { createPostgresAudienceStorage } from "../audiences/adapters/postgres";
 import {
+  audienceAssignmentHistory,
   audienceAuditLog,
   audienceDefinitions,
   audienceDefinitionVersions,
@@ -78,6 +84,7 @@ describe.skipIf(!databaseUrl)("an audience draft applies through one audited wri
   });
 
   afterAll(async () => {
+    await db.delete(audienceAssignmentHistory).where(eq(audienceAssignmentHistory.orgId, ORG));
     await db.delete(audienceDefinitionVersions).where(eq(audienceDefinitionVersions.orgId, ORG));
     await db.delete(audienceDefinitions).where(eq(audienceDefinitions.orgId, ORG));
     await db.delete(audienceAuditLog).where(eq(audienceAuditLog.orgId, ORG));
@@ -172,5 +179,34 @@ describe.skipIf(!databaseUrl)("an audience draft applies through one audited wri
     const labels = (rows as unknown as Array<{ label: string }>).map((row) => row.label);
     for (const kind of AGENT_DRAFT_KINDS) expect(labels).toContain(kind);
     // Additive, not a rename: rows created before L34 keep their historical label (recorded in L52's ledger).
+  });
+
+  it("accepts the assignment-history row every membership write inserts (the 0060 rename)", async () => {
+    // DEF-WG-1 (walk-g): the DDL said `audience_assignment_history.definition_version` while `audiences/adapters/
+    // postgres.ts` (completeActivity) and `audiences/schema.ts` already wrote `type_version`, so every membership write
+    // failed `42703 column "type_version" does not exist` and rolled the whole assigning transaction back. 0058 renamed
+    // the column on `audience_assignments` and missed this table; 0060 renames it here.
+    //
+    // This assertion is red on a database migrated to 0059 (the insert cannot name the column) and green at 0060. It
+    // inserts through the schema's own column mapping, so it fails for the same reason the adapter did.
+    const suffix = randomUUID();
+    const values = {
+      orgId: ORG,
+      userId: `user-${suffix}`,
+      audienceKey: `audience-${suffix}`,
+      activityId: `activity-${suffix}`,
+      typeVersion: 1,
+      action: "assign",
+      occurredAt: new Date("2026-12-09T00:00:00.000Z"),
+    };
+    await db.insert(audienceAssignmentHistory).values(values);
+
+    const rows = await db
+      .select()
+      .from(audienceAssignmentHistory)
+      .where(eq(audienceAssignmentHistory.activityId, values.activityId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.typeVersion).toBe(1);
+    expect(rows[0]?.action).toBe("assign");
   });
 });

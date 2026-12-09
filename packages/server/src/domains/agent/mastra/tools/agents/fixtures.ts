@@ -14,9 +14,17 @@ import type { AgentToolDeps, AgentToolReadPorts, AgentToolScope } from "../regis
  * Two jobs, both deliberate:
  *
  * 1. **The expected tool set per catalogue type** — {@link expectedToolIdsFor} reads it from `AGENT_CATALOGUE`, so a
- *    lane's module and the contract cannot disagree: the lane's test asserts `module.ids` equals this list.
+ *    lane's test can hold the *declaration* in the module (literal ids, P2 S5) against the *contract* here. This is
+ *    test-only by construction: no production module imports this file any more, so the equality assertion is a real
+ *    cross-check instead of a fixture compared with itself.
  * 2. **Fake services** — every tool is exercised with fakes, no model, no network (F4 §5.7). Plain functions, not
  *    `vi.fn`, so a fixture can be used from any test file without importing a runner.
+ *
+ * **Why the catalogue helpers stay in this file (T2).** They are two pure functions over `AGENT_CATALOGUE`, and every
+ * agent test that needs them already imports this module for the fakes; splitting them into a third module would add an
+ * import edge without removing one. What T2 objected to was a *production* module deriving its declaration from a test
+ * fixture — that edge is gone (the six modules declare their ids literally), and this file is now imported by tests
+ * only, which is the property that matters.
  *
  * The six F4 agent lanes own one module each; L36 owns this file, which is why no lane has to invent its own fake.
  */
@@ -33,7 +41,12 @@ export const F4_AGENT_TYPES = [
 
 export type F4AgentType = (typeof F4_AGENT_TYPES)[number];
 
-/** The tool ids an agent type's catalogue line names, sorted. The assertion L38–L43 write their module against. */
+/**
+ * The tool ids an agent type's catalogue line names, sorted — **the tests' expectation**, never a module's declaration.
+ *
+ * Each per-agent module writes its ids out literally (`ANALYST_TOOL_IDS`, `OPS_TOOL_IDS`, …) and its test asserts them
+ * equal to this: two independent declarations, so a catalogue edit and a module edit are visible to each other.
+ */
 export function expectedToolIdsFor(agentType: string): string[] {
   const entry = AGENT_CATALOGUE.find((candidate) => candidate.type === agentType);
   if (!entry)

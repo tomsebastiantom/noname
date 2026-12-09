@@ -28,9 +28,9 @@ import {
 describe("per-agent module registration", () => {
   it("registers the ops module through tools/modules", async () => {
     // The one dynamic import that proves the registration side effect: `tools/modules` is what the entry point
-    // (`executor.ts`, `mock-orchestrate.ts`) imports.
-    const aggregator = await import("./modules");
-    expect(aggregator.REGISTERED_AGENT_MODULES).toBe(true);
+    // (`executor.ts`, `mock-orchestrate.ts`) imports. The import is the assertion — a file that exports a boolean to
+    // say "I ran" would be a tautology (P2 T1: `REGISTERED_AGENT_MODULES` was exactly that, and is gone).
+    await import("./modules");
 
     const ops = AGENT_TOOL_MODULES.filter((module) => module.forAgentTypes.includes("ops"));
     expect(ops).toHaveLength(1);

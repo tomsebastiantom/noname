@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it } from "vitest";
+import { ValidationError } from "../../../../../kernel/errors/domain-error";
 import {
   AGENT_TOOL_IMPLEMENTATIONS,
   type AgentToolFactory,
@@ -202,6 +203,69 @@ describe("readReportDataset", () => {
     ).execute({ dataset: "commerce.orders" }, {} as never)) as Record<string, unknown>;
     // `commerce:orders_view` is a *vertical* key: a grant with no vertical permissions cannot satisfy it.
     expect(refused).toMatchObject({ allowed: false, reason: "forbidden" });
+  });
+
+  it("rethows a broken read and never turns a driver message into a refusal (P2 T6)", async () => {
+    // A driver failure is not "your filters were refused": it used to be answered as `dataset_refused` with the
+    // driver's own message, which told the model to narrow a query that never ran and echoed SQL detail into context.
+    const driverError = Object.assign(
+      new Error('relation "orders" does not exist (SQLSTATE 42P01)'),
+      { code: "42P01" },
+    );
+    const broken = fixtureToolDeps({
+      reads: fixtureReadPorts({
+        datasets: () => ({
+          list: () => [],
+          get: () => ({
+            key: "commerce.orders",
+            title: "Orders",
+            permission: "commerce:orders_view" as never,
+            pii: "low",
+            maxRows: 25_000,
+            async resolve() {
+              throw driverError;
+            },
+            async rows() {
+              return { headers: [], rows: [] };
+            },
+          }),
+        }),
+      }),
+    });
+    await expect(
+      execute(broken, "readReportDataset", { dataset: "commerce.orders" }),
+    ).rejects.toThrow(/42P01/);
+
+    // The one error the model *can* act on is the domain's own ValidationError, and its message is ours, not a driver's.
+    const refusing = fixtureToolDeps({
+      reads: fixtureReadPorts({
+        datasets: () => ({
+          list: () => [],
+          get: () => ({
+            key: "commerce.orders",
+            title: "Orders",
+            permission: "commerce:orders_view" as never,
+            pii: "low",
+            maxRows: 25_000,
+            async resolve() {
+              throw new ValidationError("dataset.filters", "from must be before to");
+            },
+            async rows() {
+              return { headers: [], rows: [] };
+            },
+          }),
+        }),
+      }),
+    });
+    const refused = (await execute(refusing, "readReportDataset", {
+      dataset: "commerce.orders",
+    })) as Record<string, unknown>;
+    expect(refused).toMatchObject({
+      allowed: false,
+      reason: "dataset_refused",
+      dataset: "commerce.orders",
+    });
+    expect(String(refused.message)).toContain("from must be before to");
   });
 
   it("clamps the row page to the tool cap and says whether more rows exist", async () => {

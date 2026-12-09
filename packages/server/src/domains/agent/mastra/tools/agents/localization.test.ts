@@ -9,7 +9,7 @@ import { runMockOrchestrate, scriptForCatalogueType } from "../../mock-orchestra
 import { parseOrchestrateOutput } from "../../orchestrate-output";
 // The registration side effect: `modules.ts` imports the per-agent modules and calls `registerAgentModule`, which is
 // what a run does at boot. Importing it here is the lane's wiring assertion.
-import { REGISTERED_AGENT_MODULES } from "../modules";
+import "../modules";
 import { AGENT_TOOL_MODULES, buildRunTools, moduleServes, toolIdsForAgentType } from "../registry";
 import {
   expectedDraftKindsFor,
@@ -240,7 +240,6 @@ describe("the localization module is its catalogue line", () => {
 
 describe("registration through tools/modules.ts (the lane's wiring regression)", () => {
   it("registers the localization module on import, with its catalogue line's ids", () => {
-    expect(REGISTERED_AGENT_MODULES).toBe(true);
     // Exactly one per-agent module serves `localization`, and it is this lane's module — so a duplicate registration or
     // a forgotten `registerAgentModule(...)` call fails here rather than as a run with the wrong tools.
     const perAgent = AGENT_TOOL_MODULES.filter((candidate) =>

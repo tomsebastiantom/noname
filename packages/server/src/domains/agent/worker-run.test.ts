@@ -161,6 +161,23 @@ describe("agent worker run plan", () => {
     expect(seen?.input.allowedTools).toEqual(["readAnalytics"]);
   });
 
+  it("passes an empty legacy allowlist through as no tools (P2 X4)", async () => {
+    // A legacy agent (no catalogue type) whose registration names no tool. It used to reach the executor with
+    // `allowedTools` absent, so the executor fell back to every orchestrate tool — the widest list in the system.
+    let seen: ExecutorCall | undefined;
+    wire({
+      agent: registeredAgent({ agentType: null, slug: "legacy-agent", allowedTools: [] }),
+      execute: async (call) => {
+        seen = call;
+        return { output: { summary: "done" }, model: "m", tokens: 1 };
+      },
+    });
+
+    await processor?.(job);
+
+    expect(seen?.input.allowedTools).toEqual([]);
+  });
+
   it("leaves a parked run awaiting approval instead of failing it", async () => {
     const storage = memoryStorage(taskRow());
     startAgentWorker(
