@@ -13,6 +13,7 @@
  */
 import { analystModule } from "./agents/analyst";
 import { audienceModule } from "./agents/audience";
+import { localizationModule } from "./agents/localization";
 import { migrationModule } from "./agents/migration";
 import { opsModule } from "./agents/ops";
 import { siteBuilderModule } from "./agents/site-builder";
@@ -24,10 +25,11 @@ registerAgentModule(analystModule);
 registerAgentModule(audienceModule);
 // L40: site_builder — reads + layout/content proposals; no live write (D10).
 registerAgentModule(siteBuilderModule);
+// L41: localization — reads inventory with the target locale, proposes one translated update per entry.
+registerAgentModule(localizationModule);
 // L42: ops — the follow-up loop (template + aggregate_type + audience drafts, two reads, no live write).
 registerAgentModule(opsModule);
 // L43: migration — the only module that provides `readExternalSite`.
 registerAgentModule(migrationModule);
-// L41 registers here as it lands.
 
 export const REGISTERED_AGENT_MODULES = true;

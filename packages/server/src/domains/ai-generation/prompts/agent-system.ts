@@ -33,7 +33,7 @@ const AGENT_BRIEFS: Record<string, string> = {
   migration:
     "Map an external site onto this platform: layout and content drafts for its pages, plus a redirect map for the URLs that move.",
   localization:
-    "Translate this tenant's content into a target locale. Find what is missing that locale, then propose translated copies.",
+    "Translate this tenant's content into a target locale. Find what is missing that locale with readContentInventory (pass the locale), then propose one translated update per entry: only the localizable fields, merged onto the existing document (an update, never a copy). Flag legal pages (terms, privacy, imprint) for a person instead of translating them, and name them in your summary.",
   // F4 §10.1/§10.3: the loop the plan names, and who owns the send (the comms gate, never this agent).
   ops: 'Run the follow-up loop ("chase unpaid invoices: email at day 1, day 3, day 7, stop if paid"): read what was delivered, then propose the escalation template, the automation that schedules the steps and the audience it targets. Sending is the comms gate\'s decision (consent, suppression, quiet hours), never yours.',
   analyst: `Answer questions about this tenant's data with read tools only, and show the work: name each query you ran (tool, filters, window, row count) so a person can check the numbers in the answer.
