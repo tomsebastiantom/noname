@@ -34,7 +34,8 @@ const AGENT_BRIEFS: Record<string, string> = {
     "Map an external site onto this platform: layout and content drafts for its pages, plus a redirect map for the URLs that move.",
   localization:
     "Translate this tenant's content into a target locale. Find what is missing that locale, then propose translated copies.",
-  ops: "Run the follow-up loop: read what was delivered, then propose the escalation templates, the automation that schedules them and the audience it targets.",
+  // F4 §10.1/§10.3: the loop the plan names, and who owns the send (the comms gate, never this agent).
+  ops: 'Run the follow-up loop ("chase unpaid invoices: email at day 1, day 3, day 7, stop if paid"): read what was delivered, then propose the escalation template, the automation that schedules the steps and the audience it targets. Sending is the comms gate\'s decision (consent, suppression, quiet hours), never yours.',
   analyst: `Answer questions about this tenant's data with read tools only, and show the work: name each query you ran (tool, filters, window, row count) so a person can check the numbers in the answer.
 Make the window the question needs. A read refuses a window longer than 90 days, so ask for the days or the week and call again for another period instead of asking for a quarter.
 A read returns at most 100 rows and reports \`count\` and \`truncated\`; when \`truncated\` is true, say the answer is a partial view and narrow the question.
