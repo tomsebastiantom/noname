@@ -196,6 +196,16 @@ Walk-e also corrected the W7 recipe: `MASTRA_ORCHESTRATE_MOCK=true` replaces onl
 | **W14 write half** (L51) | **PASS** — controls enabled at 90/10, Save 95 → 200 → reload re-seeds 95 + 21 rows, Apply now 200 all-zero purge, accidental `9095` → 400; restore 90/10. `replay_viewer` negative not run (no credential) | same |
 
 Defects filed → **L52**: DEF-WF-1 (audience apply 500 + orphan), DEF-WF-2 (enum missing `aggregate_type`), DEF-WF-3 (locale-scoped diff), DEF-WF-4 (mock localization hardcodes `contentType:"page"`).
+
+### Results — walk-g re-walks (2026-12-09, after L52 + 0060)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W-F4-2 audience** | **apply PASS / membership environment-blocked** — apply **200 `appliedRef: repeat-buyers-60d@v1`** (was 500 twice); version row `created_by` set; **exactly one** definition (walk-f's orphan reused); second apply **409**; activation 200. Membership tail blocked by **DEF-WG-1** (column drift) and, after 0060, by the environment: `commerce.order.paid` cannot be emitted over HTTP (cart routes 403 provider events) and an anonymous form submission carries no user identity to assign | `docs/progress/walk-g.md` |
+| **W-F4-4 localization** | **PASS** — product translation draft with diff **`$.title.fr-FR: added`** (locale-scoped), apply 200, `title={en-US:"Blue Sneakers", fr-FR:"…"}`, `/api/storefront/content/product?locale=fr-FR` returns the translation and `?locale=en-US` the source; fr-CA refused `locale_not_enabled`; a run without `targetContentType` resolved `product` from the document for both steps | same |
+| **W-F4-5 ops** | **PASS** — run completed with **exactly 3 drafts** (template, **`aggregate_type chase_unpaid_invoices`**, audience); aggregate apply 200 with `appliedRef`, template apply 200, workflow draft 200 → publish 200 → run 200 `done`; comms test-mode `send_skipped reason:"test_mode_blocked"` | same |
+
+Defects: **DEF-WG-1 (P1)** `audience_assignment_history.definition_version` — the L34 rename missed a migration (fixed by **0060**, applied; insert path proven). **OBS-WG-1** `engine.define` authors no workflow document, so L52's "aggregate apply → workflow draft" premise was wrong; the workflow half was produced through the repo's translator + the real human draft/publish routes.
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
