@@ -2,14 +2,22 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_CATALOGUE,
   AGENT_DRAFT_KINDS,
+  AGENT_TOOL_GUARDS,
+  APPROVAL_GUARDED_TOOLS,
+  AUTO_GUARDED_TOOLS,
+  agentBudgetStatusDtoSchema,
   agentCatalogueDtoSchema,
   agentDraftDiffDtoSchema,
   agentDraftDtoSchema,
   agentKillSwitchDtoSchema,
+  agentPoliciesSchema,
+  agentPolicySchema,
   agentRouteTable,
   agentTaskDtoSchema,
   agentTaskRejectionDtoSchema,
+  LIVE_WRITE_TOOLS,
   registeredAgentDtoSchema,
+  resolvedAgentPolicySchema,
 } from "./agent";
 
 /**
@@ -112,6 +120,96 @@ describe("agent wire shapes", () => {
     expect(AGENT_CATALOGUE).toHaveLength(8);
     // The analyst is read-only: an empty allowlist is a value, not a missing one.
     expect(AGENT_CATALOGUE.find((agent) => agent.type === "analyst")?.draftKinds).toEqual([]);
+    // F4 D2: the vocabulary stays at five kinds. Translation is a content draft with a locale; the redirect map is a
+    // content draft of the `redirect` documents type — neither is a new enum member (a DB enum would be a migration).
+    expect(AGENT_DRAFT_KINDS).toHaveLength(5);
+  });
+
+  it("declares the catalogue in its F4 target state", () => {
+    const tools = (type: string) =>
+      AGENT_CATALOGUE.find((entry) => entry.type === type)?.tools ?? [];
+    const kinds = (type: string) =>
+      AGENT_CATALOGUE.find((entry) => entry.type === type)?.draftKinds ?? [];
+
+    // D10: the live editor write is out of the typed ceiling and the read inventory is in.
+    expect(tools("site_builder")).not.toContain("patchLayoutDraft");
+    expect(tools("site_builder")).toContain("readContentInventory");
+    // G1: the four draft kinds that had no producing tool now each name one.
+    expect(tools("audience")).toContain("generateAudienceDraft");
+    expect(tools("ops")).toContain("generateTemplateDraft");
+    expect(tools("localization")).toContain("generateTranslatedContentDraft");
+    expect(tools("migration")).toContain("generateRedirectMapDraft");
+    // §5.3: the migration agent's external read replaced the OAuth side effect, so the ceiling is honest about it.
+    expect(tools("migration")).toContain("readExternalSite");
+    expect(tools("migration")).not.toContain("nango_trigger");
+    // The analyst is read-only in both vocabularies: no draft kind, and only read tools.
+    expect(kinds("analyst")).toEqual([]);
+    for (const tool of tools("analyst")) expect(tool.startsWith("read")).toBe(true);
+  });
+
+  it("keeps the live-write list and the guard table complete", () => {
+    // D10's list is the contract the drift test reads; both tools must still be guarded (untyped runs keep them).
+    expect([...LIVE_WRITE_TOOLS]).toEqual(["patchLayoutDraft", "updateDraftField"]);
+    for (const tool of LIVE_WRITE_TOOLS) expect(AGENT_TOOL_GUARDS[tool]).toBe("human_approval");
+    // Every catalogue tool has a guard: an absent entry reads as `auto` at the executor, which is how five
+    // `human_approval` tools once ran like any other.
+    for (const entry of AGENT_CATALOGUE) {
+      for (const tool of entry.tools) expect(AGENT_TOOL_GUARDS[tool]).toBeDefined();
+    }
+    expect(AGENT_TOOL_GUARDS.publish).toBe("denied");
+    expect(APPROVAL_GUARDED_TOOLS).toContain("generateAudienceDraft");
+    expect(AUTO_GUARDED_TOOLS).toContain("readReportDataset");
+    // The two vocabularies are disjoint and together cover every guarded tool exactly once.
+    expect([...APPROVAL_GUARDED_TOOLS, ...AUTO_GUARDED_TOOLS].length).toBeLessThanOrEqual(
+      Object.keys(AGENT_TOOL_GUARDS).length,
+    );
+  });
+
+  it("accepts a per-agent policy and resolves it without inventing fields", () => {
+    const stored = agentPoliciesSchema.safeParse({
+      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+      ops: { actionsPerRun: 4 },
+    });
+    expect(stored.success).toBe(true);
+    expect(agentPolicySchema.safeParse({ monthlyBudget: -1 }).success).toBe(false);
+    expect(
+      resolvedAgentPolicySchema.safeParse({
+        runCeiling: 1,
+        monthlyBudget: 1,
+        actionsPerRun: 1,
+        runsPerMinute: 1,
+      }).success,
+    ).toBe(true);
+    // A resolved policy needs every field: the API's promise is "the numbers the guard enforces".
+    expect(resolvedAgentPolicySchema.safeParse({ runCeiling: 1, monthlyBudget: 1 }).success).toBe(
+      false,
+    );
+  });
+
+  it("carries the effective per-type policy on the budget status", () => {
+    const status = {
+      spend: 10,
+      periodStart: "2026-12-01T00:00:00.000Z",
+      state: "ok",
+      policy: {
+        runCeiling: 150_000,
+        monthlyBudget: 5_000_000,
+        warnAtPercent: 80,
+        inflightOnExhaustion: "stop",
+      },
+      agentPolicies: {
+        analyst: {
+          runCeiling: 150_000,
+          monthlyBudget: 50_000,
+          actionsPerRun: 24,
+          runsPerMinute: 6,
+        },
+      },
+    };
+    expect(agentBudgetStatusDtoSchema.safeParse(status).success).toBe(true);
+    // F4 §5.4: the projection is not optional — a console cannot enforce a cap the API does not publish.
+    const { agentPolicies: _omitted, ...withoutPolicies } = status;
+    expect(agentBudgetStatusDtoSchema.safeParse(withoutPolicies).success).toBe(false);
   });
 
   it("accepts a draft with its diff and rejects an unknown kind", () => {

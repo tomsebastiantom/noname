@@ -16,7 +16,18 @@
  * context-dependent system prompt from `prompts/form-system.ts`, passed on the request. This entry is
  * the fallback for a caller that supplies none (and the mock provider's answer).
  */
-export const AI_GENERATION_TARGETS = ["layout", "content", "aggregate_type", "form"] as const;
+export const AI_GENERATION_TARGETS = [
+  "layout",
+  "content",
+  "aggregate_type",
+  "form",
+  // F4: the four shapes the six agents propose. Each is a target, not a special case, so its instructions and its
+  // deterministic double live in this one registry — the failure this file exists to prevent (§4 D4).
+  "audience",
+  "template",
+  "translation",
+  "redirect_map",
+] as const;
 
 export type AIGenerationTarget = (typeof AI_GENERATION_TARGETS)[number];
 
@@ -78,6 +89,53 @@ export const AI_GENERATION_TARGET_REGISTRY: Record<
           label: "Email me about future classes",
           consent: { purpose: "marketing", version: "2026-12-05" },
         },
+      ],
+    }),
+  },
+  audience: {
+    systemPrompt: `${BASE}Generate an audience rule as JSON. Required: activityType (string), activityVersion (integer), condition (object), action ("assign" or "remove"), and for "assign" an expiry ({"afterMs": integer} or {"untilRevoked": true, "revokedBy": {"activityType", "activityVersion", "condition"}}). A condition is either {"all": [...]} or {"any": [...]} of clauses {field, operator, value}; operator is one of equals, notEquals, in, gt, gte, lt, lte, exists. Use only fields the activity type registers. Respond with the JSON object only.`,
+    devResponse: () => ({
+      activityType: "forms.submitted",
+      activityVersion: 1,
+      // The one activity type every deployment registers (forms/activity.ts): a double that names an unregistered type
+      // would make every mock audience run refuse as invalid_output, which would hide the tool it is supposed to prove.
+      condition: {
+        all: [
+          { field: "form_version", operator: "gte", value: 1 },
+          { field: "consent_granted", operator: "equals", value: true },
+        ],
+      },
+      action: "assign",
+      expiry: { afterMs: 30 * 24 * 60 * 60 * 1000 },
+    }),
+  },
+  template: {
+    systemPrompt: `${BASE}Generate a notification email template as JSON. Required: template_key (lowercase kebab-case), subject (string, may contain {{variables}}), and spec (a json-render email tree with a root and elements). Optional: category ("transactional", "operational" or "marketing") and channels ({sms:{body}, in_app:{title,body,deepLink}, push:{title,body,deepLink}}) where a deepLink is an app path starting with "/". Respond with the JSON object only.`,
+    devResponse: () => ({
+      template_key: "generated-notification",
+      subject: "Your receipt",
+      category: "transactional",
+      spec: {
+        root: "root",
+        elements: {
+          root: { type: "Container", props: {}, children: [] },
+        },
+      },
+    }),
+  },
+  translation: {
+    systemPrompt: `${BASE}Translate the content entry you are given into the target locale. Return JSON containing only the translatable fields, keeping every key, structure and rich-text shape identical to the source. Never translate identifiers, slugs, URLs or numbers. Respond with the JSON object only.`,
+    devResponse: (prompt) => ({
+      title: `[translated] ${prompt.slice(0, 60)}`,
+      body: prompt.slice(0, 200),
+    }),
+  },
+  redirect_map: {
+    systemPrompt: `${BASE}Generate a redirect map as JSON: {"rules": [{"from": "/old-path", "to": "/new-path", "status": 301 or 308, "enabled": true}]}. Every from/to is a same-origin path beginning with "/" and never "//". One rule per old URL; no chains, no query strings, no external hosts. Respond with the JSON object only.`,
+    devResponse: () => ({
+      rules: [
+        { from: "/old-home", to: "/", status: 301, enabled: true },
+        { from: "/old-about", to: "/about", status: 301, enabled: true },
       ],
     }),
   },

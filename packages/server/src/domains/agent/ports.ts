@@ -107,6 +107,14 @@ export interface AgentTaskStorage {
   }): Promise<ToolApprovalDTO>;
   /** Tokens this org spent since an instant (SRV-EX-09's period aggregate). */
   sumTokensSince(orgId: string, since: Date): Promise<number>;
+  /**
+   * Tokens this org spent on runs of one **catalogue type** since an instant (F4 §5.4).
+   *
+   * A per-agent monthly budget needs a per-agent spend. Reading the org aggregate and calling it "this agent's spend"
+   * would let one chatty automation exhaust an analyst's budget — the exact failure the per-agent policy exists to
+   * prevent. The type is a property of the registration, so this is one join, not a stored duplicate.
+   */
+  sumTokensSinceForAgentType(orgId: string, since: Date, agentType: string): Promise<number>;
   /** Park a run that is waiting for a human decision about these tools (SRV-EX-08). */
   parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */

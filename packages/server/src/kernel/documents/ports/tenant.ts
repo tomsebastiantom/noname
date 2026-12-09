@@ -95,6 +95,21 @@ export interface TenantSettingsDTO {
     inflightOnExhaustion?: "stop" | "finish";
   } | null;
   /**
+   * Per-agent-type policy, keyed by the catalogue type (F4 D5).
+   *
+   * It lives in this document's jsonb rather than in columns on `registered_agents`, so F4 needs **no migration**: a
+   * policy is a property of the agent *shape*, the tenant owns it, and the resolver merges it field by field over
+   * `agentBudget` (so naming only `runsPerMinute` does not silently drop the run ceiling).
+   */
+  agentPolicies?: {
+    [agentType: string]: {
+      runCeiling?: number;
+      monthlyBudget?: number;
+      actionsPerRun?: number;
+      runsPerMinute?: number;
+    };
+  } | null;
+  /**
    * Enabled first-party extension bundles (e.g. "commerce"). This is tenant configuration, not a
    * deployment artifact: the client mounts these at boot and the server uses them for extension
    * dispatch. It replaced the Redis-stored catalog manifest (`extensions` field) on 2026-11-28 —

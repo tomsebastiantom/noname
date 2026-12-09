@@ -117,17 +117,87 @@ export interface FormGenerationResult {
   proposal: FormGenerationProposal;
 }
 
+/**
+ * The targets a **propose** tool generates against (F4 D4).
+ *
+ * The three pre-existing agent targets are here too: the bounded-retry + propose-time-validation shape belongs to the
+ * *propose* path, not to the new targets only. `layout`, `content` and `aggregate_type` keep their `generate*` pipeline
+ * methods for the legacy executors; the draft tools go through {@link AIPipeline.generateDraft}, so there is one retry
+ * implementation instead of four.
+ */
+export const AGENT_GENERATION_TARGETS = [
+  "layout",
+  "content",
+  "aggregate_type",
+  "audience",
+  "template",
+  "translation",
+  "redirect_map",
+] as const;
+
+export type AgentGenerationTarget = (typeof AGENT_GENERATION_TARGETS)[number];
+
+/** The verdict of the applier's own validator, before anything is proposed (F4 D4). */
+export type AgentProposalVerdict = { ok: true } | { ok: false; problems: string[] };
+
+export interface AgentGenerationInput {
+  prompt: string;
+  /** Per-call context for the target's instructions (the target locale, the source entry, …). */
+  context?: Record<string, unknown>;
+  /** Target-specific instructions; the registry entry is the fallback, exactly as for every other target. */
+  systemPrompt?: string;
+  /**
+   * Validate what applying would produce — the same check the human route runs, not a weaker one for agents.
+   *
+   * Async because the content validator reads the tenant's content type and locales; a pure signature would force the
+   * caller to pre-read them and then validate against a stale copy.
+   */
+  validate(candidate: unknown): Promise<AgentProposalVerdict>;
+}
+
+/**
+ * What an agent generation returns: the validated proposal, and what it cost.
+ *
+ * `attempts` and `tokens` cover **every** attempt, so a retry's cost is visible rather than folded into a success that
+ * only mentions the last call (the same contract `FormGenerationResult` keeps).
+ */
+export interface AgentGenerationResult {
+  generationId: string;
+  model: string;
+  tokens: number;
+  attempts: number;
+  /** `mock` = no provider configured, the deterministic double answered. */
+  mode: "live" | "mock";
+  proposal: unknown;
+}
+
 export interface AIPipeline {
   generateLayout(
     orgId: string,
     prompt: string,
     context: Record<string, unknown>,
   ): Promise<AISpecDTO>;
-  generateContent(orgId: string, contentType: string, prompt: string): Promise<AISpecDTO>;
+  generateContent(
+    orgId: string,
+    contentType: string,
+    prompt: string,
+    locale?: string,
+  ): Promise<AISpecDTO>;
   generateAggregateType(
     orgId: string,
     aggregateType: string,
     description: string,
   ): Promise<AISpecDTO>;
   generateForm(orgId: string, input: FormGenerationInput): Promise<FormGenerationResult>;
+  /**
+   * One draft-producing agent target, with propose-time validation and one bounded retry (F4 D4).
+   *
+   * Throws `AgentGenerationInvalidError` when every attempt was refused, so a tool proposes nothing rather than
+   * something a reviewer cannot apply.
+   */
+  generateDraft(
+    orgId: string,
+    target: AgentGenerationTarget,
+    input: AgentGenerationInput,
+  ): Promise<AgentGenerationResult>;
 }

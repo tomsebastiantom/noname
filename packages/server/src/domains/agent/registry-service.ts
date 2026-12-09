@@ -24,28 +24,25 @@ import { noteSwallowed } from "../../platform/swallowed";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import type { AgentProvisionerPort } from "./ports";
+import { createFixedWindowLimiter } from "./rate-limit";
 
-const mintBuckets = new Map<string, { count: number; resetAt: number }>();
+const mintLimiter = createFixedWindowLimiter();
 
-/** Fixed-window, per-agent limiter. Process-local by design; a shared limiter is only needed when replicas grow. */
+/**
+ * Fixed-window, per-agent limiter for minting delegated tokens.
+ *
+ * The window itself is `rate-limit.ts` — the same implementation F4's per-agent `runsPerMinute` draws from, so the
+ * two caps cannot drift in shape (a token storm and a run storm are the same failure).
+ */
 function assertAgentTokenRateLimit(orgId: string, agentId: string): void {
   const limit = Number(process.env.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE ?? 30);
-  if (!Number.isFinite(limit) || limit <= 0) return;
-
-  const key = `${orgId}:${agentId}`;
-  const now = Date.now();
-  const bucket = mintBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    mintBuckets.set(key, { count: 1, resetAt: now + 60_000 });
-    return;
-  }
-  if (bucket.count >= limit) {
+  const verdict = mintLimiter.take(`${orgId}:${agentId}`, limit);
+  if (!verdict.ok) {
     recordAgentTokenRateLimited();
     throw new DomainError("Agent token rate limit exceeded", "RATE_LIMITED", 429, {
-      retryAfterMs: bucket.resetAt - now,
+      retryAfterMs: verdict.retryAfterMs,
     });
   }
-  bucket.count += 1;
 }
 
 function readJti(token: string): string | null {

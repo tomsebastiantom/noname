@@ -28,7 +28,7 @@ export function createAIPipelineDomain(deps: AIPipelineDomainDeps = {}) {
   return { service };
 }
 
-export { AIProviderUnavailableError } from "./errors";
+export { AgentGenerationInvalidError, AIProviderUnavailableError } from "./errors";
 export {
   FormGenerationError,
   FormPromptRejectedError,
@@ -37,8 +37,21 @@ export {
 } from "./form-generation";
 export { applyFormPatch, deriveFormPatch, FormPatchError, formPatchBaseHash } from "./form-patch";
 export { createAIGenerationRoutes } from "./http/routes";
-export type { AIGenerationCapabilities, LLMProvider } from "./ports";
+export {
+  AGENT_GENERATION_TARGETS,
+  type AgentGenerationInput,
+  type AgentGenerationResult,
+  type AgentGenerationTarget,
+  type AgentProposalVerdict,
+  type AIGenerationCapabilities,
+  type AIPipeline,
+  type LLMProvider,
+} from "./ports";
 export { detectPromptInjection } from "./prompts/form-system";
+export { dataEnvelope, UNTRUSTED_CLOSE, UNTRUSTED_OPEN } from "./prompts/untrusted";
 export { createLLMProvider, createLLMProviderForApiKey } from "./providers";
-export type { AIGenerationTarget } from "./targets";
-export { AI_GENERATION_TARGET_REGISTRY, AI_GENERATION_TARGETS } from "./targets";
+export {
+  AI_GENERATION_TARGET_REGISTRY,
+  AI_GENERATION_TARGETS,
+  type AIGenerationTarget,
+} from "./targets";

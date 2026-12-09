@@ -1,4 +1,5 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
+import { type AgentPolicies, agentCatalogueEntry } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
 import type {
@@ -20,7 +21,13 @@ import { createAgentKillSwitchService } from "./kill-switch/service";
 import type { AgentProvisionerPort } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
 import { createAgentService } from "./service";
-import { type AgentBudgetPolicy, periodStart, resolveBudgetPolicy } from "./spend";
+import {
+  type AgentBudgetPolicy,
+  periodStart,
+  resolveAgentPolicies,
+  resolveAgentPolicy,
+  resolveBudgetPolicy,
+} from "./spend";
 import type { AgentExecutor } from "./tools";
 import type { AgentWorkerHooks } from "./worker";
 import { startAgentWorker } from "./worker";
@@ -59,9 +66,12 @@ export interface AgentDomainDeps {
   audiences?: Pick<AudienceRuleService, "createDefinition" | "getDefinition" | "createVersion">;
   /** Folder/document lookup for the document-level half of the human edit check. */
   documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;
-  /** Tenant settings, for the org's own budget policy (SRV-EX-09). */
+  /** Tenant settings, for the org's own budget policy (SRV-EX-09) and the per-agent policy (F4 D5). */
   tenantSettings?: {
-    get(orgId: string): Promise<{ agentBudget?: AgentBudgetPolicyLike | null } | null>;
+    get(orgId: string): Promise<{
+      agentBudget?: AgentBudgetPolicyLike | null;
+      agentPolicies?: AgentPolicies | null;
+    } | null>;
   };
   /** Evidence audit, for spend warnings, kill-switch decisions and draft transitions. */
   evidence?: { audit(input: EvidenceAuditLike): Promise<unknown> };
@@ -211,6 +221,37 @@ export function createAgentDomain(deps: AgentDomainDeps) {
         },
         // The step hook asks what the org has spent since the period start; the same aggregate the guard uses (SRV-EX-09).
         spendSince: (orgId: string, since: Date) => taskStorage.sumTokensSince(orgId, since),
+        /**
+         * F4 D5: one catalogue type's effective policy, its stored overrides over the tenant's org policy.
+         *
+         * The same resolver feeds the pre-enqueue guard, the run start, the per-step cap and the console projection, so
+         * "analyst is capped at 50k tokens" cannot mean four things.
+         */
+        policyForAgentType: async (orgId: string, agentType: string) => {
+          const settings = await deps.tenantSettings?.get(orgId);
+          return resolveAgentPolicy({
+            agentType,
+            stored: settings?.agentPolicies ?? null,
+            orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
+          });
+        },
+        agentPolicies: async (orgId: string) => {
+          const settings = await deps.tenantSettings?.get(orgId);
+          return resolveAgentPolicies({
+            stored: settings?.agentPolicies ?? null,
+            orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
+          });
+        },
+        /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */
+        agentTypeOf: async (orgId: string, registeredAgentId: string | null) => {
+          if (!registeredAgentId) return null;
+          const row = await registryStorage.findById(orgId, registeredAgentId);
+          if (!row) return null;
+          return agentCatalogueEntry(row.agentType ?? row.slug)?.type ?? null;
+        },
+        // F4 §5.4: the per-type period spend the run-start check compares with the type's budget.
+        spendForAgentType: (orgId: string, since: Date, agentType: string) =>
+          taskStorage.sumTokensSinceForAgentType(orgId, since, agentType),
       }
     : undefined;
 
@@ -228,7 +269,14 @@ export function createAgentDomain(deps: AgentDomainDeps) {
         : undefined,
   });
   const worker = startAgentWorker(taskStorage, deps.executor, {
-    budget: budgetDeps,
+    // The worker needs the per-type resolver and the per-type spend, because enforcement point 2 is at run start.
+    budget: budgetDeps
+      ? {
+          policy: budgetDeps.policy,
+          policyForAgentType: budgetDeps.policyForAgentType,
+          spendForAgentType: budgetDeps.spendForAgentType,
+        }
+      : undefined,
     registryStorage,
     killSwitch,
     drafts: draftService,

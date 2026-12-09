@@ -1,10 +1,13 @@
+import type { ToolsInput } from "@mastra/core/agent";
 import { noteSwallowed } from "../../../platform/swallowed";
 import type { AnalyticsService } from "../../analytics/ports";
+import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import type { AgentDraftSink, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
-import { createTokenAccumulator } from "./context";
+import { createTokenAccumulator, parseAgentRunContext } from "./context";
 import type { MastraExecutorDeps } from "./executor";
 import { assertOrchestrateOutput } from "./orchestrate-output";
+import { buildRunTools } from "./tools/registry";
 import type { AgentArtifact, AgentStepRecord } from "./types";
 
 function mockOrchestrateEnabled(): boolean {
@@ -79,20 +82,292 @@ function publishProgress(
 }
 
 /**
+ * One step of a deterministic per-type script.
+ *
+ * `args` is a function of the run, not a constant: a localization step needs the content entry the operator opened, and a
+ * fixed document id would make the mock pass by reading a document that does not exist.
+ */
+export interface MockScriptStep {
+  tool: string;
+  args: (input: Record<string, unknown>, prompt: string, slug: string) => Record<string, unknown>;
+  report: string;
+}
+
+/**
+ * The deterministic script for one catalogue type (F4 gap G8, §5.7).
+ *
+ * It is **draft-only** and it calls the **real tools**, through the same seam a model-backed run uses: a script that
+ * reimplemented the tools would prove the mock, not the tool (§14 "fixture drift"). Reads come first, then exactly one
+ * propose per draft kind the entry names, then a summary — the shape the six agents' live walks record.
+ *
+ * An untyped (editor) run returns no script: that path has its own deterministic script below, because it exercises the
+ * editor prompt and the live-patch tools rather than a catalogue entry.
+ */
+export function scriptForCatalogueType(agentType: string | null): MockScriptStep[] {
+  switch (agentType) {
+    case "analyst":
+      return [
+        { tool: "readAnalytics", args: () => ({ limit: 25 }), report: "Read analytics" },
+        {
+          tool: "readReportDataset",
+          args: () => ({ dataset: "commerce.orders", limit: 10 }),
+          report: "Read the orders dataset",
+        },
+        { tool: "readOrders", args: () => ({ limit: 10 }), report: "Read orders" },
+        { tool: "readReplaySessions", args: () => ({ limit: 5 }), report: "Read replay sessions" },
+        { tool: "readFeatureFlags", args: () => ({ limit: 10 }), report: "Read feature flags" },
+      ];
+    case "audience":
+      return [
+        { tool: "readActivityTypes", args: () => ({}), report: "Read activity types" },
+        {
+          tool: "readReportDataset",
+          args: () => ({ dataset: "audiences.members", limit: 10 }),
+          report: "Read audience members",
+        },
+        {
+          tool: "generateAudienceDraft",
+          args: (_input, prompt, slug) => ({
+            audienceKey: slug,
+            description: prompt.slice(0, 500),
+          }),
+          report: "Proposed an audience draft",
+        },
+      ];
+    case "site_builder":
+      return [
+        {
+          tool: "readContentInventory",
+          args: () => ({ type: "page", limit: 10 }),
+          report: "Read the content inventory",
+        },
+        {
+          tool: "generateLayoutDraft",
+          args: (_input, prompt, slug) => ({ prompt, templateName: slug }),
+          report: "Proposed a layout draft",
+        },
+        {
+          tool: "generateContentDraft",
+          args: (_input, prompt) => ({ prompt, contentType: "page" }),
+          report: "Proposed a content draft",
+        },
+      ];
+    case "localization":
+      return [
+        {
+          tool: "readContentInventory",
+          args: () => ({ type: "page", limit: 10 }),
+          report: "Read the content inventory",
+        },
+        {
+          tool: "generateTranslatedContentDraft",
+          args: (input, prompt) => ({
+            documentId:
+              typeof input.targetContentDocumentId === "string"
+                ? input.targetContentDocumentId
+                : "",
+            contentType: "page",
+            targetLocale: typeof input.targetLocale === "string" ? input.targetLocale : "fr-CA",
+            instructions: prompt.slice(0, 500),
+          }),
+          report: "Proposed a translated content draft",
+        },
+      ];
+    case "migration":
+      return [
+        {
+          tool: "readContentInventory",
+          args: () => ({ type: "page", limit: 10 }),
+          report: "Read the content inventory",
+        },
+        {
+          tool: "generateLayoutDraft",
+          args: (_input, prompt, slug) => ({ prompt, templateName: slug }),
+          report: "Proposed a layout draft",
+        },
+        {
+          tool: "generateContentDraft",
+          args: (_input, prompt) => ({ prompt, contentType: "page" }),
+          report: "Proposed a content draft",
+        },
+        {
+          tool: "generateRedirectMapDraft",
+          args: (_input, prompt) => ({ prompt }),
+          report: "Proposed a redirect map draft",
+        },
+      ];
+    case "ops":
+      return [
+        {
+          tool: "readReportDataset",
+          args: () => ({ dataset: "comms.deliveries", limit: 10 }),
+          report: "Read the deliveries dataset",
+        },
+        { tool: "readDeliveries", args: () => ({ limit: 10 }), report: "Read deliveries" },
+        {
+          tool: "generateTemplateDraft",
+          args: (_input, prompt) => ({ prompt }),
+          report: "Proposed a template draft",
+        },
+        {
+          tool: "generateAggregateTypeDraft",
+          args: (_input, prompt, slug) => ({
+            aggregateType: slug.replace(/[^a-z0-9_-]/g, "-"),
+            description: prompt.slice(0, 500),
+          }),
+          report: "Proposed an aggregate draft",
+        },
+        {
+          tool: "generateAudienceDraft",
+          args: (_input, prompt, slug) => ({
+            audienceKey: slug,
+            description: prompt.slice(0, 500),
+          }),
+          report: "Proposed an audience draft",
+        },
+      ];
+    case "automation":
+      return [
+        {
+          tool: "generateAggregateTypeDraft",
+          args: (_input, prompt, slug) => ({
+            aggregateType: slug.replace(/[^a-z0-9_-]/g, "-"),
+            description: prompt.slice(0, 500),
+          }),
+          report: "Proposed an aggregate draft",
+        },
+        {
+          tool: "generateTemplateDraft",
+          args: (_input, prompt) => ({ prompt }),
+          report: "Proposed a template draft",
+        },
+        {
+          tool: "generateAudienceDraft",
+          args: (_input, prompt, slug) => ({
+            audienceKey: slug,
+            description: prompt.slice(0, 500),
+          }),
+          report: "Proposed an audience draft",
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Run a typed agent's deterministic script against the **real** tools.
+ *
+ * A step whose tool is not in `activeTools` is skipped, not faked: the ceiling decided the run's tool list, and the mock
+ * records what the run could actually do (the same rule the editor script follows).
+ */
+async function runTypedScript(input: {
+  deps: MastraExecutorDeps;
+  orgId: string;
+  prompt: string;
+  input: Record<string, unknown>;
+  activeTools: string[];
+  agentType: string;
+  onProgress?: (output: Record<string, unknown>) => Promise<void>;
+  onDraft?: AgentDraftSink;
+}): Promise<AgentToolResult> {
+  const artifacts = createArtifactCollector();
+  const pipelineTokens = createTokenAccumulator();
+  const steps: AgentStepRecord[] = [];
+  const runContext = parseAgentRunContext(input.orgId, input.input);
+  const collabRuntime = createAgentCollabRuntime();
+
+  const tools: ToolsInput = buildRunTools(
+    input.deps,
+    {
+      orgId: input.orgId,
+      artifacts,
+      tokens: pipelineTokens,
+      runContext,
+      ...(input.onDraft ? { drafts: input.onDraft } : {}),
+      collabRuntime,
+    },
+    input.agentType,
+  );
+  const report = (summary: string) =>
+    publishProgress(input.onProgress, steps, artifacts.list(), summary);
+
+  await report(`Starting the ${input.agentType} mock script…`);
+
+  const script = scriptForCatalogueType(input.agentType).filter((step) =>
+    input.activeTools.includes(step.tool),
+  );
+  const slug = slugFromPrompt(input.prompt, input.agentType);
+
+  for (const step of script) {
+    const tool = tools[step.tool];
+    if (!tool) continue;
+    await runStep(
+      steps,
+      step.tool,
+      async () => {
+        const args = step.args(input.input, input.prompt, slug);
+        // Mastra tools expose `execute(input, options)`; a script has no model to pass options for.
+        return (tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }).execute(
+          args,
+          {} as never,
+        );
+      },
+      () => report(step.report),
+    );
+  }
+
+  try {
+    await collabRuntime.close();
+  } catch (cause) {
+    noteSwallowed("agent.mock-orchestrate#collab-close", cause);
+  }
+
+  const output = assertOrchestrateOutput({
+    summary: `Mock ${input.agentType} script finished (${steps.length} steps). ${input.prompt.slice(0, 120)}`,
+    steps,
+    artifacts: artifacts.list(),
+    stoppedReason: "completed",
+  });
+
+  return {
+    output: output as unknown as Record<string, unknown>,
+    model: "mock-orchestrate",
+    tokens: pipelineTokens.total(),
+  };
+}
+
+/**
  * The deterministic orchestrate script used where no model is available (tests, the live smoke walk).
  *
  * It writes **drafts**, not live state, exactly like the real tools: the point of the mock is to exercise the
  * proposal → review → apply path without a planner, so a live write here would hide the feature it proves.
+ *
+ * F4: a **typed** run gets `scriptForCatalogueType` and the real tools; an **untyped** (editor) run keeps the original
+ * script below, which exercises the editor prompt's discovery-and-patch path.
  */
 export async function runMockOrchestrate(
   deps: MastraExecutorDeps,
   orgId: string,
   prompt: string,
-  _input: Record<string, unknown>,
+  input: Record<string, unknown>,
   activeTools: string[],
   onProgress?: (output: Record<string, unknown>) => Promise<void>,
   onDraft?: AgentDraftSink,
+  agentType: string | null = null,
 ): Promise<AgentToolResult> {
+  if (agentType && scriptForCatalogueType(agentType).length > 0) {
+    return runTypedScript({
+      deps,
+      orgId,
+      prompt,
+      input: { ...input, orgId },
+      activeTools,
+      agentType,
+      ...(onProgress ? { onProgress } : {}),
+      ...(onDraft ? { onDraft } : {}),
+    });
+  }
   const artifacts = createArtifactCollector();
   const pipelineTokens = createTokenAccumulator();
   const steps: AgentStepRecord[] = [];

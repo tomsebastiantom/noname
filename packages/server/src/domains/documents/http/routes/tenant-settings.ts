@@ -9,6 +9,43 @@ import { denyUnless } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "../../deps";
 import { mergeAuthConfig, normalizeAuthConfig } from "../../tenant/auth-config";
 
+type StoredAgentPolicies = NonNullable<
+  Awaited<ReturnType<DocumentsRouteDeps["service"]["tenantSettings"]["get"]>>["agentPolicies"]
+>;
+
+/**
+ * Merge per-agent policies without losing what the caller did not mention (F4 D5).
+ *
+ * The shape is a map of maps, so a one-level spread would replace a whole agent's entry: an operator saving
+ * `{ analyst: { runsPerMinute: 2 } }` from a partial panel would drop that agent's budget, and a panel that renders one
+ * type would drop every other type. Merging both levels is the only shape where "save what I changed" is true.
+ */
+export function mergeAgentPolicies(
+  current: StoredAgentPolicies | null,
+  incoming:
+    | Record<
+        string,
+        {
+          runCeiling?: number;
+          monthlyBudget?: number;
+          actionsPerRun?: number;
+          runsPerMinute?: number;
+        } | null
+      >
+    | undefined,
+): StoredAgentPolicies | null {
+  if (!incoming) return current ?? null;
+  const merged: Record<string, Record<string, number>> = { ...(current ?? {}) };
+  for (const [agentType, entry] of Object.entries(incoming)) {
+    if (entry === null) {
+      delete merged[agentType];
+      continue;
+    }
+    merged[agentType] = { ...(merged[agentType] ?? {}), ...entry };
+  }
+  return merged as StoredAgentPolicies;
+}
+
 export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { tenantSettings } = deps.service;
 
@@ -46,6 +83,19 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         warnAtPercent?: number;
         inflightOnExhaustion?: "stop" | "finish";
       };
+      /**
+       * Per-agent-type caps (F4 D5), keyed by catalogue type. Merged per agent type and per field, like `branding`:
+       * a panel that edits one agent sends one entry, and absent fields fall back rather than resetting the ceiling.
+       */
+      agentPolicies?: Record<
+        string,
+        {
+          runCeiling?: number;
+          monthlyBudget?: number;
+          actionsPerRun?: number;
+          runsPerMinute?: number;
+        }
+      >;
       auth?: {
         providers?: string[];
         idpIds?: Record<string, string>;
@@ -92,6 +142,9 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       agentBudget: body.agentBudget
         ? { ...(current.agentBudget ?? {}), ...body.agentBudget }
         : (current.agentBudget ?? null),
+      // Two levels of merge (F4 D5): an agent type's entry merges over the stored one, so a panel editing `analyst`
+      // cannot erase `ops`, and editing `runsPerMinute` cannot erase `monthlyBudget`. A `null` entry clears one type.
+      agentPolicies: mergeAgentPolicies(current.agentPolicies ?? null, body.agentPolicies),
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
         : current.auth,

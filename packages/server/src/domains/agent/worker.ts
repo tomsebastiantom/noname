@@ -19,7 +19,12 @@ import type { AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
 import { resolveRunAllowedTools } from "./run-tools";
 import type { AgentKillSwitchGuard } from "./service";
-import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
+import {
+  type AgentBudgetPolicy,
+  budgetStateFor,
+  periodStart,
+  type ResolvedAgentPolicy,
+} from "./spend";
 import { requireAgentTask } from "./task-guards";
 import { persistAgentTask } from "./task-lifecycle";
 import type { AgentExecutor } from "./tools";
@@ -27,7 +32,13 @@ import type { AgentExecutor } from "./tools";
 export interface AgentWorkerDeps extends AgentWorkerHooks {
   registryStorage?: AgentRegistryStorage;
   /** The tenant's spend policy, for the run's budget outcome (SRV-EX-09). */
-  budget?: { policy(orgId: string): Promise<AgentBudgetPolicy> };
+  budget?: {
+    policy(orgId: string): Promise<AgentBudgetPolicy>;
+    /** F4 D5: the effective policy for one catalogue type, resolved once at run start. */
+    policyForAgentType?(orgId: string, agentType: string): Promise<ResolvedAgentPolicy | null>;
+    /** F4 §5.4: tokens the org spent on this agent type this period. */
+    spendForAgentType?(orgId: string, since: Date, agentType: string): Promise<number>;
+  };
   /**
    * F2: required, not optional. A worker without the stop check is a worker that runs what the tenant stopped;
    * the composition root always passes it, and `startAgentWorker` refuses to start without it at the type level.
@@ -116,6 +127,47 @@ export async function stopRunIfSwitched(input: {
   return stop;
 }
 
+/**
+ * The run-start policy decision (F4 §5.4, enforcement point 2), extracted so the decision is testable without Redis.
+ *
+ * It resolves the type's policy **once**, records what it found on the run (`usage_budget_state` already exists), and
+ * answers whether the run may start. A blocked run is returned rather than thrown: the worker marks the row failed with
+ * the reason, exactly as it does for a kill switch — a queued run that never starts must say why on its own row.
+ */
+export async function resolveRunStartPolicy(input: {
+  storage: Pick<AgentTaskStorage, "update" | "sumTokensSinceForAgentType">;
+  budget?: AgentWorkerDeps["budget"];
+  orgId: string;
+  taskId: string;
+  agentType: string | null;
+  now?: Date;
+}): Promise<
+  | { ok: true; policy: ResolvedAgentPolicy | null }
+  | { ok: false; policy: ResolvedAgentPolicy; reason: string }
+> {
+  const { storage, budget, orgId, taskId, agentType } = input;
+  if (!agentType || !budget?.policyForAgentType) return { ok: true, policy: null };
+
+  const policy = await budget.policyForAgentType(orgId, agentType);
+  if (!policy) return { ok: true, policy: null };
+
+  const since = periodStart(input.now ?? new Date());
+  const agentSpend = budget.spendForAgentType
+    ? await budget.spendForAgentType(orgId, since, agentType)
+    : 0;
+  // Only "blocked" is a state this check can set; warning is the org guard's job, at enqueue, where a person can act.
+  const state = agentSpend >= policy.monthlyBudget ? "blocked" : "ok";
+  await storage.update(orgId, taskId, { usageBudgetState: state });
+  if (state === "blocked") {
+    return {
+      ok: false,
+      policy,
+      reason: `The ${agentType} agent's budget for this period is exhausted (${agentSpend} of ${policy.monthlyBudget} tokens used); the run was refused before it started`,
+    };
+  }
+  return { ok: true, policy };
+}
+
 export function startAgentWorker(
   storage: AgentTaskStorage,
   executor: AgentExecutor,
@@ -199,6 +251,24 @@ export function startAgentWorker(
             entity.start();
             await persistAgentTask(storage, orgId, entity);
 
+            // F4 §5.4, enforcement point 2: resolve this agent type's policy **once** at run start, record it on the
+            // row, and hand the action ceiling to the executor. Resolving it once is what makes "what the console shows"
+            // and "what stopped this run" the same number even if the tenant edits the policy mid-run.
+            const runPolicy = await resolveRunStartPolicy({
+              storage,
+              ...(deps.budget ? { budget: deps.budget } : {}),
+              orgId,
+              taskId,
+              agentType,
+            });
+            if (!runPolicy.ok) {
+              entity.fail(runPolicy.reason);
+              await persistAgentTask(storage, orgId, entity);
+              span.setAttribute("agent.policy_blocked", agentType as string);
+              return;
+            }
+            const agentPolicy = runPolicy.policy;
+
             try {
               let executorInput: Record<string, unknown> = { ...input, taskId };
               if (row.registeredAgentId) {
@@ -220,6 +290,8 @@ export function startAgentWorker(
                   agentSlug: registeredAgent.slug,
                   agentLabel: registeredAgent.label,
                   onBehalfOf: delegatorUserId,
+                  ...(catalogue ? { agentType: catalogue.type } : {}),
+                  ...(agentPolicy ? { actionCeiling: agentPolicy.actionsPerRun } : {}),
                   ...(allowedTools ? { allowedTools } : {}),
                 };
               }
@@ -237,8 +309,8 @@ export function startAgentWorker(
               // The run's spend outcome (SRV-EX-09): the ceiling stopped it, or the org crossed a threshold once this spend landed.
               if (deps.budget) {
                 const policy = await deps.budget.policy(orgId);
-                const stopped =
-                  (result.output as { stoppedReason?: unknown }).stoppedReason === "token_ceiling";
+                const stopReason = (result.output as { stoppedReason?: unknown }).stoppedReason;
+                const stopped = stopReason === "token_ceiling" || stopReason === "action_ceiling";
                 const spend = await storage.sumTokensSince(orgId, periodStart(new Date()));
                 await storage.update(orgId, taskId, {
                   usageBudgetState: stopped ? "stopped" : budgetStateFor(spend, policy),

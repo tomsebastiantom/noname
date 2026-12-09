@@ -1,4 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { AgentGenerationInvalidError } from "../ai-generation/errors";
+import type {
+  AgentGenerationInput,
+  AgentGenerationResult,
+  AgentGenerationTarget,
+} from "../ai-generation/ports";
 import { createGenerateAggregateTypeDraftTool } from "./mastra/tools/generate-aggregate-type-draft";
 import { createGenerateContentDraftTool } from "./mastra/tools/generate-content-draft";
 import { createGenerateLayoutDraftTool } from "./mastra/tools/generate-layout-draft";
@@ -10,9 +16,45 @@ import { createGenerateLayoutDraftTool } from "./mastra/tools/generate-layout-dr
  * The tools no longer take those services at all (the type is the guard: there is no writer to call), so these
  * cases pin the observable half: a sink produces a draft proposal, and a missing sink produces a refusal rather
  * than a fallback write.
+ *
+ * F4 (D4) moved the generation behind `AIPipeline.generateDraft`, which validates the proposal with the applier's own
+ * validator and retries once. The doubles below run the tool's validator, exactly as the real pipeline does, so these
+ * cases still prove the F1 property (a draft or a refusal, never a write) on the path that actually runs.
  */
 const artifacts = { push: vi.fn(), list: vi.fn(() => []) };
 const tokens = { add: vi.fn(), total: vi.fn(() => 0) };
+
+const PROPOSAL_TARGET: AgentGenerationTarget = "layout";
+
+/** A pipeline double: validates the proposal, then returns it (or throws what the real pipeline would). */
+function pipelineReturning(proposal: unknown, failures = 0) {
+  const generateDraft = vi.fn(
+    async (
+      _orgId: string,
+      target: AgentGenerationTarget,
+      input: AgentGenerationInput,
+    ): Promise<AgentGenerationResult> => {
+      void PROPOSAL_TARGET;
+      const verdict = await input.validate(proposal);
+      if (!verdict.ok || failures > 0) {
+        throw new AgentGenerationInvalidError(
+          target,
+          verdict.ok ? ["refused"] : verdict.problems,
+          2,
+        );
+      }
+      return {
+        generationId: "g1",
+        model: "m",
+        tokens: 7,
+        attempts: 1,
+        mode: "live",
+        proposal,
+      };
+    },
+  );
+  return { generateDraft };
+}
 
 describe("generateAggregateTypeDraft", () => {
   const definition = {
@@ -20,20 +62,10 @@ describe("generateAggregateTypeDraft", () => {
     initial: "idle",
     states: { idle: { on: { start: { target: "done" } } }, done: { final: true } },
   };
-  const aiPipeline = {
-    generateAggregateType: vi.fn(async () => ({
-      id: "g1",
-      orgId: "org-1",
-      prompt: "p",
-      response: definition,
-      model: "m",
-      tokens: 7,
-      createdAt: new Date(),
-    })),
-  };
 
   it("reports an aggregate draft instead of defining one", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-1" }));
+    const aiPipeline = pipelineReturning(definition);
     const tool = createGenerateAggregateTypeDraftTool(
       { aiPipeline, artifacts, tokens, drafts },
       "org-1",
@@ -58,15 +90,32 @@ describe("generateAggregateTypeDraft", () => {
   });
 
   it("refuses instead of writing live when no sink is wired", async () => {
+    const aiPipeline = pipelineReturning(definition);
     const tool = createGenerateAggregateTypeDraftTool({ aiPipeline, artifacts, tokens }, "org-1");
-    aiPipeline.generateAggregateType.mockClear();
     const result = await tool.execute?.(
       { aggregateType: "receipt-flow", description: "d" },
       {} as never,
     );
     expect(result).toEqual({ proposed: false, reason: "draft_sink_unavailable" });
     // No model call either: the tool knows it cannot record a proposal before it spends anything.
-    expect(aiPipeline.generateAggregateType).not.toHaveBeenCalled();
+    expect(aiPipeline.generateDraft).not.toHaveBeenCalled();
+  });
+
+  it("proposes nothing when the graph the model returned cannot be defined (D4)", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-1" }));
+    // `initial` names a state that does not exist: exactly what the engine`s own validator refuses.
+    const aiPipeline = pipelineReturning({
+      name: "broken",
+      initial: "missing",
+      states: { idle: {} },
+    });
+    const tool = createGenerateAggregateTypeDraftTool(
+      { aiPipeline, artifacts, tokens, drafts },
+      "org-1",
+    );
+    const result = await tool.execute?.({ aggregateType: "broken", description: "d" }, {} as never);
+    expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
+    expect(drafts).not.toHaveBeenCalled();
   });
 });
 
@@ -75,17 +124,7 @@ describe("generateLayoutDraft", () => {
     const drafts = vi.fn(async () => ({ id: "draft-2" }));
     const tool = createGenerateLayoutDraftTool(
       {
-        aiPipeline: {
-          generateLayout: vi.fn(async () => ({
-            id: "g2",
-            orgId: "org-1",
-            prompt: "p",
-            response: { root: "r", elements: {} },
-            model: "m",
-            tokens: 3,
-            createdAt: new Date(),
-          })),
-        },
+        aiPipeline: pipelineReturning({ root: "r", elements: {} }),
         artifacts,
         tokens,
         drafts,
@@ -103,6 +142,23 @@ describe("generateLayoutDraft", () => {
     );
     expect(result).toMatchObject({ draftId: "draft-2", kind: "layout" });
   });
+
+  it("proposes nothing for a spec the layout validator refuses — the reviewer never sees it (D4)", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-2" }));
+    const tool = createGenerateLayoutDraftTool(
+      {
+        // `elements` is an array: exactly what the create route's `validateSpec` refuses.
+        aiPipeline: pipelineReturning({ root: "r", elements: [] }),
+        artifacts,
+        tokens,
+        drafts,
+      },
+      "org-1",
+    );
+    const result = await tool.execute?.({ prompt: "a hero", templateName: "hero" }, {} as never);
+    expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
+    expect(drafts).not.toHaveBeenCalled();
+  });
 });
 
 describe("generateContentDraft", () => {
@@ -110,17 +166,7 @@ describe("generateContentDraft", () => {
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
     const tool = createGenerateContentDraftTool(
       {
-        aiPipeline: {
-          generateContent: vi.fn(async () => ({
-            id: "g3",
-            orgId: "org-1",
-            prompt: "p",
-            response: { subject: "Thanks!" },
-            model: "m",
-            tokens: 2,
-            createdAt: new Date(),
-          })),
-        },
+        aiPipeline: pipelineReturning({ subject: "Thanks!" }),
         artifacts,
         tokens,
         drafts,
@@ -140,5 +186,23 @@ describe("generateContentDraft", () => {
       }),
     );
     expect(result).toMatchObject({ draftId: "draft-3", kind: "template" });
+  });
+
+  it("carries the locale into the proposal when one is named (F4 §5.6)", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-4" }));
+    const tool = createGenerateContentDraftTool(
+      { aiPipeline: pipelineReturning({ title: "Bonjour" }), artifacts, tokens, drafts },
+      "org-1",
+    );
+    const result = await tool.execute?.(
+      { prompt: "write the about page", contentType: "page", locale: "fr-CA" },
+      {} as never,
+    );
+    expect(drafts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({ locale: "fr-CA", contentType: "page" }),
+      }),
+    );
+    expect(result).toMatchObject({ locale: "fr-CA" });
   });
 });

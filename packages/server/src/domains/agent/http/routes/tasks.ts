@@ -1,4 +1,9 @@
-import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
+import {
+  PERMISSIONS,
+  type PermissionKey,
+  type VerticalPermissionKey,
+  writeAuditFromActor,
+} from "@noname/auth";
 import {
   APPROVAL_GUARDED_TOOLS,
   agentRouteTable,
@@ -9,7 +14,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../kernel/err
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { requireHumanPermission } from "../../../auth/http/middleware";
+import { requireActorPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
@@ -27,10 +32,34 @@ type TaskRouteAuth = {
   userId: string;
   userToken: string;
   permissions: PermissionKey[];
+  /** The vertical half of the grant (RFC-VERTICAL-PERMISSIONS §3); recorded so an agent read can be bounded by it. */
+  verticalPermissions: VerticalPermissionKey[];
 };
 
 async function requireTaskListAccess(c: Context): Promise<TaskRouteAuth | Response> {
-  return requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+  // The same rule as POST below, plus the vertical half of the grant. `requireHumanPermission` is exactly this guard
+  // with the vertical permissions discarded, so keeping them here is one field, not a broader check.
+  return requireTaskActorAccess(c);
+}
+
+/**
+ * The POST /tasks guard: the same rule as above, plus the vertical permissions it already checks but discards.
+ *
+ * `requireHumanPermission` reads both vocabularies and returns only the kernel list, so the delegator's vertical keys
+ * (`commerce:orders_view`, …) were lost at the point a run was created — which is exactly where F4 needs them: a run
+ * reads with its creator's grant (`AgentActorGrant`). One extra field, no new permission, no broader access.
+ */
+async function requireTaskActorAccess(c: Context): Promise<TaskRouteAuth | Response> {
+  const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+  if (actor instanceof Response) return actor;
+  if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+  return {
+    userId: actor.userId,
+    userToken: actor.userToken,
+    permissions: actor.permissions,
+    // Copied into a mutable array: the actor's list is readonly and the task input must be serialisable as-is.
+    verticalPermissions: [...(actor.verticalPermissions ?? [])],
+  };
 }
 
 async function listFiltersForActor(
@@ -82,18 +111,21 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     const policy = await budget.policy(orgId);
     const since = periodStart(now());
     const spend = await taskStorage.sumTokensSince(orgId, since);
+    // F4 §5.4: the effective per-type policy travels with the org policy, so an operator reads the numbers the guard
+    // enforces rather than a second, console-side interpretation of the stored overrides.
+    const agentPolicies = budget.agentPolicies ? await budget.agentPolicies(orgId) : {};
     return ok(
       c,
       parseWire(
         agentRouteTable.budget.response,
-        { spend, periodStart: since, state: budgetStateFor(spend, policy), policy },
+        { spend, periodStart: since, state: budgetStateFor(spend, policy), policy, agentPolicies },
         "agent budget",
       ),
     );
   });
 
   routes.post("/tasks", async (c) => {
-    const auth = await requireTaskListAccess(c);
+    const auth = await requireTaskActorAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     const body = await c.req.json<{
@@ -138,7 +170,15 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       {
         type: body.type as AgentTaskType,
         prompt: bounded.prompt,
-        input: body.input,
+        // The delegator's grant is recorded by the route, never taken from the body: a client that could claim its own
+        // permissions would make the read ceiling meaningless. Spreading the body first means this always wins.
+        input: {
+          ...(body.input ?? {}),
+          actorGrant: {
+            permissions: auth.permissions,
+            verticalPermissions: auth.verticalPermissions,
+          },
+        },
         registeredAgentId,
       },
       audit,

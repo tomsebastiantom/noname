@@ -5,7 +5,11 @@ import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { AIGenerationStorage } from "./adapters/postgres";
-import { AIProviderUnavailableError, ContentParseError } from "./errors";
+import {
+  AgentGenerationInvalidError,
+  AIProviderUnavailableError,
+  ContentParseError,
+} from "./errors";
 import {
   FormGenerationError,
   FormPromptRejectedError,
@@ -37,6 +41,14 @@ const tracer = trace.getTracer("ai-generation");
 
 /** A retry, not a loop: RFC-FORM-004 §2 rule 2 says "one bounded retry" and §4 rule 4 says once. */
 const FORM_GENERATION_ATTEMPTS = 2;
+
+/**
+ * The same bound for every draft-producing agent tool (F4 D4).
+ *
+ * One retry, not a loop: a model that produced an un-applyable proposal once is worth exactly one more call, and a
+ * second refusal is a fact about the request, not about persistence.
+ */
+const AGENT_GENERATION_ATTEMPTS = 2;
 
 /** One provider call: the persisted row, and whether a configured provider answered it. */
 interface GenerationCall {
@@ -324,8 +336,12 @@ export function createAIPipeline(
       return (await callLLM(orgId, prompt, "layout", context)).spec;
     },
 
-    async generateContent(orgId, _contentType, prompt) {
-      return (await callLLM(orgId, prompt, "content", {})).spec;
+    async generateContent(orgId, contentType, prompt, locale) {
+      // The locale is context for the model, not part of the prompt: the same sentence asked for `fr-CA` must produce
+      // French copy, and the draft payload carries the locale the tool was called with (F4 §5.6).
+      return (
+        await callLLM(orgId, prompt, "content", locale ? { locale, contentType } : { contentType })
+      ).spec;
     },
 
     async generateAggregateType(orgId, _aggregateType, description) {
@@ -333,5 +349,62 @@ export function createAIPipeline(
     },
 
     generateForm,
+
+    /**
+     * A draft-producing agent target: generate → validate what applying would produce → retry once.
+     *
+     * The B4 pattern, generalised (F4 D4): the verdict comes from the **applier's** validator (the content write
+     * pipeline, `validateDefinitionVersion`, the layout spec validator), the retry prompt carries the problems, only
+     * `ContentParseError` and a failed verdict are retryable, and a second refusal refuses the proposal. Nothing is
+     * ever returned unvalidated — that is what keeps a reviewer from being handed output that cannot apply.
+     */
+    async generateDraft(orgId, target, input) {
+      let tokens = 0;
+      let lastProblems: string[] = [];
+      let lastAttempt = 0;
+
+      for (let attempt = 1; attempt <= AGENT_GENERATION_ATTEMPTS; attempt += 1) {
+        lastAttempt = attempt;
+        const attemptPrompt =
+          attempt === 1 || lastProblems.length === 0
+            ? input.prompt
+            : `${input.prompt}\n\nThe previous proposal was rejected: ${lastProblems.slice(0, 5).join("; ")}. Return a corrected JSON object only.`;
+
+        let call: GenerationCall;
+        try {
+          call = await callLLM(
+            orgId,
+            attemptPrompt,
+            target,
+            { ...(input.context ?? {}), attempt },
+            input.systemPrompt,
+          );
+        } catch (error) {
+          // Same classification as the form target: a provider failure is not retryable, model output is.
+          if (error instanceof AIProviderUnavailableError) throw error;
+          if (error instanceof ContentParseError) {
+            lastProblems = ["the response was not valid JSON"];
+            continue;
+          }
+          throw error;
+        }
+
+        tokens += call.spec.tokens;
+        const verdict = await input.validate(call.spec.response);
+        if (verdict.ok) {
+          return {
+            generationId: call.spec.id,
+            model: call.spec.model,
+            tokens,
+            attempts: attempt,
+            mode: call.mode,
+            proposal: call.spec.response,
+          };
+        }
+        lastProblems = verdict.problems;
+      }
+
+      throw new AgentGenerationInvalidError(target, lastProblems, lastAttempt);
+    },
   };
 }

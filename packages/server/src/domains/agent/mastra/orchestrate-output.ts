@@ -26,7 +26,15 @@ export const orchestrateOutputSchema = z.object({
   summary: z.string(),
   steps: z.array(agentStepRecordSchema),
   artifacts: z.array(agentArtifactSchema),
-  stoppedReason: z.enum(["completed", "max_steps", "error", "denied", "token_ceiling"]),
+  stoppedReason: z.enum([
+    "completed",
+    "max_steps",
+    "error",
+    "denied",
+    "token_ceiling",
+    // F4 §5.4: the per-agent action cap, a third stop beside the step limit and the token ceiling.
+    "action_ceiling",
+  ]),
 });
 
 export function parseOrchestrateOutput(value: unknown): OrchestrateOutput | null {

@@ -6,7 +6,7 @@ import {
   createTenantSettingsService,
   resetTenantSettingsCacheForTests,
 } from "../../services/tenant-settings.service";
-import { registerTenantSettingsRoutes } from "./tenant-settings";
+import { mergeAgentPolicies, registerTenantSettingsRoutes } from "./tenant-settings";
 
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 
@@ -249,5 +249,48 @@ describe("tenant settings PUT without a slug (L47 live reproduction)", () => {
         integrations: { nango: { stripe: { connectionId: "yogastore-stripe-test" } } },
       },
     });
+  });
+});
+
+/**
+ * The two-level per-agent policy merge (F4 D5).
+ *
+ * `tenant_settings.agentPolicies` is a map of maps, so a one-level spread replaces a whole agent's entry: an operator
+ * saving `{ analyst: { runsPerMinute: 2 } }` from a partial panel would drop that agent's monthly budget, and a panel
+ * that renders one type would drop every other type. These cases pin the shape that makes "save what I changed" true,
+ * and that an unrelated settings write cannot delete a tenant's caps.
+ */
+describe("mergeAgentPolicies", () => {
+  it("merges one agent's fields without touching its other fields", () => {
+    const merged = mergeAgentPolicies(
+      { analyst: { monthlyBudget: 50_000, runsPerMinute: 10 } },
+      { analyst: { runsPerMinute: 2 } },
+    );
+    expect(merged).toEqual({ analyst: { monthlyBudget: 50_000, runsPerMinute: 2 } });
+  });
+
+  it("keeps other agent types when one is written", () => {
+    const merged = mergeAgentPolicies(
+      { analyst: { runsPerMinute: 2 }, ops: { actionsPerRun: 4 } },
+      { analyst: { monthlyBudget: 1_000 } },
+    );
+    expect(merged).toEqual({
+      analyst: { runsPerMinute: 2, monthlyBudget: 1_000 },
+      ops: { actionsPerRun: 4 },
+    });
+  });
+
+  it("preserves the stored map when the caller sends none", () => {
+    const stored = { analyst: { runsPerMinute: 2 } };
+    expect(mergeAgentPolicies(stored, undefined)).toEqual(stored);
+    expect(mergeAgentPolicies(null, undefined)).toBeNull();
+  });
+
+  it("clears one agent type with an explicit null, and nothing else", () => {
+    const merged = mergeAgentPolicies(
+      { analyst: { runsPerMinute: 2 }, ops: { actionsPerRun: 4 } },
+      { analyst: null },
+    );
+    expect(merged).toEqual({ ops: { actionsPerRun: 4 } });
   });
 });
