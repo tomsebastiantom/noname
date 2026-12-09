@@ -99,7 +99,15 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
 
     if ("slug" in body) {
       if (typeof body.slug !== "string" || body.slug.trim() === "") {
-        return error(c, "Site slug must be a non-empty string", 400);
+        // A coded refusal, not a generic 400: the slug is not an ordinary settings field, and clearing
+        // it is not a settings write at all — releasing a hostname has no replacement to purge, and a
+        // rename belongs to the site-domain service (audit + edge-cache purge + directory) below.
+        return error(
+          c,
+          "Site slug must be a non-empty string; a site-domain change owns the slug (PUT /api/tenants/domain)",
+          400,
+          "slug_not_a_settings_field",
+        );
       }
       const domain = deps.siteDomain;
       if (!domain) return error(c, "Site domain is not configured", 503);
