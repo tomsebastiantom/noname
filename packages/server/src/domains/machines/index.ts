@@ -8,21 +8,30 @@ import type { TransitionComputer } from "./transition-port";
 import { createTransitionRelay } from "./transition-relay";
 
 /**
- * Compile-time gate: **`computer` is required** (L31 round 2, review P2).
+ * Compile-time gates on the production wiring (L31 round 2, P2; extended in round 3 to the start pin).
  *
- * Restoring a default computer (`computer ?? xstateTransitionComputer`, or any other fallback) makes the call below
- * typecheck, the `@ts-expect-error` becomes unused, and `pnpm typecheck` fails — which is the reminder that the cutover's
- * "no fallback" rule is enforced by the type, not by a comment. Never called; the body exists to be typechecked.
+ * Restoring a default computer (`computer ?? xstateTransitionComputer`, or any other fallback) or dropping the start pin
+ * makes one of the calls below typecheck, its `@ts-expect-error` becomes unused, and `pnpm typecheck` fails — which is the
+ * reminder that the cutover's rules are enforced by the type, not by a comment. Never called; the bodies exist to be
+ * typechecked.
  */
-function assertComputerIsRequired(): void {
+function assertCutoverWiringIsRequired(): void {
   // @ts-expect-error - `computer` is required: removing this error means a default computer came back.
   createMachineDomain({
     storage: null as never,
     commerce: null as never,
+    startPin: null as never,
+    tenantSettings: null as never,
+  });
+  // @ts-expect-error - `startPin` is required: removing this error means a start can pin the head definition row again.
+  createMachineDomain({
+    storage: null as never,
+    commerce: null as never,
+    computer: null as never,
     tenantSettings: null as never,
   });
 }
-void assertComputerIsRequired;
+void assertCutoverWiringIsRequired;
 
 /**
  * The machines domain, after the cutover (RFC-WORKFLOW-006 §7 steps 5–6, L31).
@@ -58,10 +67,12 @@ export interface MachineDomainDeps {
    */
   computer: TransitionComputer;
   /**
-   * Which definition version a new instance may pin (L31 round 2, P1-4). Composition answers it from the same version map the
-   * transition path uses; absent is the pre-cutover "start on the head row" behaviour, kept for test doubles only.
+   * Which definition version a new instance may pin (L31 round 2, P1-4; **required** since round 3). Composition answers it
+   * from the same version map the transition path uses. Optional here would have been the same hole the computer had: a
+   * composition that forgets it silently starts on the head definition row, which is the defect the pin exists to close. The
+   * engine keeps it optional for its own fakes; the domain does not.
    */
-  startPin?: MachineStartPin;
+  startPin: MachineStartPin;
   tenantSettings: Pick<TenantSettingsService, "get">;
 }
 
@@ -69,7 +80,7 @@ export function createMachineDomain(deps: MachineDomainDeps) {
   const storage = deps.storage;
   const engine = createMachineEngine(storage, deps.hooks ?? {}, {
     computer: deps.computer,
-    ...(deps.startPin ? { startPin: deps.startPin } : {}),
+    startPin: deps.startPin,
   });
 
   const routes = createMachineRoutes(engine, deps.tenantSettings, deps.commerce.cart.machineName);

@@ -489,6 +489,8 @@ describe("composition wiring: the computer is substituted at the domain factory,
     const domain = createMachineDomain({
       storage,
       computer,
+      // The start pin is required on the domain since round 3 (review P2-5): a fake here, the map in composition.
+      startPin: { versionFor: async () => 1 },
       commerce: { cart: { machineName: "cart" } } as unknown as CommerceStaticContribution,
       tenantSettings: { get: async () => ({}) } as unknown as MachineDomainDeps["tenantSettings"],
     });

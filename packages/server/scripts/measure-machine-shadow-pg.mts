@@ -1,72 +1,111 @@
 #!/usr/bin/env tsx
 /**
- * RFC-WORKFLOW-006 §13.4 — the **Postgres-backed estate measurement**: the cutover's semantic and cost gate on the real
- * database (L31 round 2, review P0-1).
+ * RFC-WORKFLOW-006 §13.4.1 — the **Postgres-backed estate measurement**: the cutover's semantic gate and cost gate on the real
+ * database (L31 round 2; corrected in round 3 after a review found it could not pass its own occurrence gate).
  *
- * The in-memory harness measured the document computer against the XState computer on a laptop. That harness is gone with the
+ * The in-process harness measured the document computer against the XState computer on a laptop. That harness is gone with the
  * XState path, and the question changed: after the cutover the document *is* the computer, so "does it agree with XState" has
- * no meaning. What can still be measured, and is what this script measures, is:
+ * no meaning. What this measures:
  *
  * 1. **the semantic gate** — for every declared `(state, event)` edge of every machine **version the tenant actually has**, on
  *    the real estate (published documents read through `createMachineDefinitionVersionReader` + `createWorkflowPostgresStore`),
- *    the document's answer equals the definition's own declaration: `transitioned` to the declared target, or `rejected` where
- *    the edge's guard refuses. That is the same contract the shadow compared against (the definition was the truth on both
- *    sides), one hop shorter.
- * 2. **the occurrence gate** — one run per transition, distinct `occurrenceKey`s.
- * 3. **the cost gate** — p95 latency against the **deployment ceiling**
- *    `2 × 14.8 × measuredWriteCostMs`, where the write cost is measured here, on this network, from a real INSERT round-trip.
- *    The in-memory harness gated a 70 ms absolute bound because its writes were free; that bound is meaningless against a
- *    NodePort round-trip (~22 ms/write ⇒ ~676 ms of ceiling, so a 338 ms p95 passes with headroom). Reporting the laptop
- *    bound against a database run is exactly the mistake this variant exists to stop.
+ *    the document's answer equals the definition's own declaration: `transitioned` to the declared target, and — for a
+ *    guard-declared edge — `rejected` when the payment is mismatched.
+ * 2. **the cost gate** — p95 latency against the **deployment ceiling** `2 × 14.8 × measuredWriteCostMs`, where the write cost
+ *    is measured here, from a real INSERT round-trip (`estate-measure.ts` states the formula once). The in-process 70 ms bound
+ *    is *not* applied: it measures a laptop with free writes, not this network.
+ * 3. **a wiring check** — every compute persisted its run, under the occurrence key it was given. That is **true by
+ *    construction** (one run per compute through the store), so it is reported as a wiring check; the *concurrency* property
+ *    (two attempts racing one occurrence, one commit) is `domains/machines/cutover-attempts.test.ts`'s and needs no database.
  *
- * Everything it writes is **purgeable by construction**: every run it creates carries
- * `occurrenceKey = "measure:<machine>-v<version>-<state>-<event>-<n>:1"`, so `--purge` (or the printed SQL) removes precisely
- * this script's rows and nothing else. The instance rows are never touched: the script drives the *computer*, not the engine.
+ * **What it writes is purgeable and never counted as production history:** counted transition runs carry
+ * `occurrenceKey = "measure:…"`; the 30 write-cost INSERTs carry `"measure-write-cost:…"` (a disjoint prefix) and are deleted
+ * before the counted population is read. `--purge` removes the counted rows afterwards.
  *
  * Usage:
- *   DATABASE_URL=postgres://… pnpm --dir packages/server measure:machine-shadow-pg [-- --org <orgId>] [-- --reps 20]
- *                                                                          [-- --purge] [-- --json]
+ *   DATABASE_URL=postgres://… pnpm --dir packages/server measure:machine-shadow-pg -- [orgId] [--org <orgId>] [--reps 20]
+ *                                                                          [--purge] [--json]
+ *   (the positional org id is the form the runbook uses; `--org` is accepted too)
  *
  * Exit contract: 0 = every gate passed, 1 = a gate failed, 2 = could not run.
  */
 import "dotenv/config";
+import { sql } from "drizzle-orm";
 import { createDatabase } from "../src/drizzle";
 import {
   createMachineDefinitionVersionReader,
   type MachineDefinitionVersionRowSource,
 } from "../src/domains/machines/adapters/postgres";
 import { createDocumentTransitionComputer } from "../src/domains/workflows/document-computer";
+import {
+  type EstateProbe,
+  measurementLikePattern,
+  summariseEstateMeasure,
+  writeCostLikePattern,
+} from "../src/domains/workflows/estate-measure";
 import { createMachineDocumentResolver } from "../src/domains/workflows/machine-version-map";
 import { createWorkflowPostgresStore } from "../src/domains/workflows/store";
 import { COMMERCE_GUARD_TRANSLATIONS } from "../src/machine-migration";
 
-/**
- * The deployment ceiling's measured-write factor and per-transition write estimate (RFC-006 §13.3): 14.8 rows+events per
- * transition measured on the in-process run, doubled as the headroom factor. Stated once, here, because the number is the
- * budget's only input and a second copy would drift.
- */
-const WRITES_PER_TRANSITION = 14.8;
-const CEILING_HEADROOM = 2;
+/** Real INSERT round-trips used to measure the deployment's write cost (the ceiling's only input). */
 const WRITE_COST_SAMPLES = 30;
-/** The `occurrenceKey` prefix every row this script writes carries — what `--purge` and the report's counts key on. */
-const MARKER = "measure:";
+/** The context a cart's `awaiting_payment` carries, and the params a matching provider callback sends. */
+const PAYMENT_CONTEXT = { checkoutAmount: 2500, checkoutCurrency: "CAD" };
+const PAYMENT_PARAMS = { amount: 2500, currency: "CAD" };
 
-const args = process.argv.slice(2);
-const flag = (name: string): string | undefined => {
-  const index = args.indexOf(`--${name}`);
-  return index === -1 ? undefined : args[index + 1];
-};
-const has = (name: string): boolean => args.includes(`--${name}`);
+function parseArgs(argv: readonly string[]): {
+  org?: string;
+  reps: number;
+  purge: boolean;
+  json: boolean;
+  error?: string;
+} {
+  let org: string | undefined;
+  let reps = 20;
+  let purge = false;
+  let json = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--purge") {
+      purge = true;
+      continue;
+    }
+    if (argument === "--json") {
+      json = true;
+      continue;
+    }
+    if (argument === "--org") {
+      org = argv[index + 1];
+      index += 1;
+      continue;
+    }
+    if (argument === "--reps") {
+      reps = Number(argv[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument !== undefined && !argument.startsWith("--")) {
+      org ??= argument;
+      continue;
+    }
+    return { org, reps, purge, json, error: `unknown argument "${argument}"` };
+  }
+  if (!Number.isInteger(reps) || reps < 1 || reps > 500) {
+    return { org, reps, purge, json, error: `--reps must be an integer 1..500 (got "${reps}")` };
+  }
+  return { org, reps, purge, json };
+}
 
-const ORG = flag("org") ?? process.env.MEASURE_ORG ?? process.env.SHADOW_ORG ?? "398655937176469540";
-const REPETITIONS = Number(flag("reps") ?? process.env.MEASURE_REPS ?? "20");
+const parsed = parseArgs(process.argv.slice(2));
+if (parsed.error) {
+  console.error(parsed.error);
+  process.exit(2);
+}
+const ORG = parsed.org ?? process.env.MEASURE_ORG ?? process.env.SHADOW_ORG ?? "398655937176469540";
+const REPETITIONS = parsed.reps;
 const url = process.env.DATABASE_URL;
 if (!url) {
   console.error("DATABASE_URL is required");
-  process.exit(2);
-}
-if (!Number.isInteger(REPETITIONS) || REPETITIONS < 1 || REPETITIONS > 500) {
-  console.error(`--reps must be an integer 1..500 (got "${flag("reps")}")`);
   process.exit(2);
 }
 
@@ -83,37 +122,42 @@ const resolver = createMachineDocumentResolver({
 });
 const computer = createDocumentTransitionComputer({ store, resolver });
 
-/** Raw SQL, because the script is an operator tool: it counts and deletes its own rows by the marker. */
-async function countRows(sqlText: string): Promise<number> {
-  const rows = (await db.execute(sqlText)) as unknown as { n?: number }[];
+/** Count the rows of a population, by `LIKE` pattern on the occurrence key (parameters, never string interpolation). */
+async function countRuns(likePattern: string): Promise<number> {
+  const rows = (await db.execute(
+    sql`select count(*)::int as n from workflow_runs where org_id = ${ORG} and input->>'occurrenceKey' like ${likePattern}`,
+  )) as unknown as { n?: number }[];
   return rows[0]?.n ?? 0;
 }
 
-async function purge(): Promise<{ runs: number; events: number }> {
-  const events = await countRows(`
-    select count(*)::int as n from workflow_run_events where run_id in (
-      select id from workflow_runs where org_id = '${ORG}' and input->>'occurrenceKey' like '${MARKER}%'
-    )
-  `);
-  await db.execute(`
+async function countEvents(likePattern: string): Promise<number> {
+  const rows = (await db.execute(
+    sql`select count(*)::int as n from workflow_run_events where run_id in (
+      select id from workflow_runs where org_id = ${ORG} and input->>'occurrenceKey' like ${likePattern}
+    )`,
+  )) as unknown as { n?: number }[];
+  return rows[0]?.n ?? 0;
+}
+
+/** Delete a population (events first, then runs) — used for instrumentation before counting, and for `--purge`. */
+async function deletePopulation(likePattern: string): Promise<{ runs: number; events: number }> {
+  const events = await countEvents(likePattern);
+  await db.execute(sql`
     delete from workflow_run_events where run_id in (
-      select id from workflow_runs where org_id = '${ORG}' and input->>'occurrenceKey' like '${MARKER}%'
+      select id from workflow_runs where org_id = ${ORG} and input->>'occurrenceKey' like ${likePattern}
     )
   `);
-  const runs = await countRows(`
-    select count(*)::int as n from workflow_runs
-    where org_id = '${ORG}' and input->>'occurrenceKey' like '${MARKER}%'
-  `);
-  await db.execute(`
-    delete from workflow_runs
-    where org_id = '${ORG}' and input->>'occurrenceKey' like '${MARKER}%'
+  const runs = await countRuns(likePattern);
+  await db.execute(sql`
+    delete from workflow_runs where org_id = ${ORG} and input->>'occurrenceKey' like ${likePattern}
   `);
   return { runs, events };
 }
 
-if (has("purge")) {
-  const purged = await purge();
+if (parsed.purge) {
+  const purged = await deletePopulation(measurementLikePattern());
   console.log(`purged ${purged.runs} measurement run(s) and ${purged.events} event(s) for org ${ORG}`);
+  await db.$client.end({ timeout: 5 });
   process.exit(0);
 }
 
@@ -126,11 +170,13 @@ if (read.truncated) {
   console.error(
     "the definition-version read was truncated, so the estate is only partly visible; refusing to gate a partial estate",
   );
+  await db.$client.end({ timeout: 5 });
   process.exit(2);
 }
-const published = await countRows(
-  `select count(*)::int as n from workflow_definitions where org_id = '${ORG}' and status = 'published'`,
-);
+const publishedRows = (await db.execute(
+  sql`select count(*)::int as n from workflow_definitions where org_id = ${ORG} and status = 'published'`,
+)) as unknown as { n?: number }[];
+const published = publishedRows[0]?.n ?? 0;
 
 /** One declared edge of one definition version: the truth the document must reproduce. */
 interface Edge {
@@ -141,6 +187,7 @@ interface Edge {
   target: string;
   /** The edge is guard-declared, so the same edge also has a refusal probe. */
   guarded: boolean;
+  definition: MachineDefinitionVersionRowSource["definition"];
 }
 const edges: Edge[] = [];
 for (const row of read.rows) {
@@ -153,23 +200,26 @@ for (const row of read.rows) {
         event,
         target: transition.target,
         guarded: Boolean(transition.guard),
+        definition: row.definition,
       });
     }
   }
 }
 if (edges.length === 0) {
   console.error(`no declared edges for org ${ORG}: nothing to measure (is the tenant seeded?)`);
+  await db.$client.end({ timeout: 5 });
   process.exit(2);
 }
 console.log(
   `estate: org ${ORG} · ${read.rows.length} definition version(s) · ${edges.length} declared edge(s) · ${published} published document(s)`,
 );
 console.log(
-  `this run writes ${edges.length * REPETITIONS} real workflow run(s) into org ${ORG}; purge them with --purge`,
+  `this run writes ${edges.length * REPETITIONS} measured transition run(s) into org ${ORG}; purge them with --purge`,
 );
 
 /* ------------------------------------------------------------------------------------------------
- * 2. The measured write cost: a real INSERT round-trip, p95 — the deployment ceiling's only input.
+ * 2. The measured write cost: a real INSERT round-trip, p95 — the ceiling's only input. These rows are
+ *    instrumentation: they carry their own prefix and are deleted before the counted population is read.
  * ---------------------------------------------------------------------------------------------- */
 const writeCosts: number[] = [];
 for (let index = 0; index < WRITE_COST_SAMPLES; index += 1) {
@@ -181,220 +231,152 @@ for (let index = 0; index < WRITE_COST_SAMPLES; index += 1) {
     version: 1,
     driver: "inline",
     currentStep: null,
-    input: { occurrenceKey: `${MARKER}write-cost-${index}:1` },
+    input: { occurrenceKey: `measure-write-cost:${index}:1` },
   });
   writeCosts.push(performance.now() - startedAt);
 }
 writeCosts.sort((left, right) => left - right);
-const measuredWriteCostMs = round(writeCosts[Math.max(0, Math.ceil(writeCosts.length * 0.95) - 1)] ?? 0);
-const ceilingMs = round(CEILING_HEADROOM * WRITES_PER_TRANSITION * measuredWriteCostMs);
+const measuredWriteCostMs = writeCosts[Math.max(0, Math.ceil(writeCosts.length * 0.95) - 1)] ?? 0;
+const purgedInstrumentation = await deletePopulation(writeCostLikePattern());
+console.log(
+  `measured write cost ${Math.round(measuredWriteCostMs * 100) / 100} ms/write (p95 of ${WRITE_COST_SAMPLES} INSERTs); ` +
+    `deleted ${purgedInstrumentation.runs} instrumentation run(s) before counting`,
+);
 
 /* ------------------------------------------------------------------------------------------------
- * 3. Drive every edge, `REPETITIONS` times, through the production computer.
+ * 3. Drive every edge, `REPETITIONS` times, through the production computer; plus a refusal probe per guarded edge.
  * ---------------------------------------------------------------------------------------------- */
-interface Outcome {
-  transitions: number;
-  runs: number;
-  occurrences: Set<string>;
-  mismatch: number;
-  unexpectedRejection: number;
-  guardRefusals: number;
-  failure: number;
-  noDocument: number;
-  latencies: number[];
-  errors: string[];
-}
-const outcome: Outcome = {
-  transitions: 0,
-  runs: 0,
-  occurrences: new Set<string>(),
-  mismatch: 0,
-  unexpectedRejection: 0,
-  guardRefusals: 0,
-  failure: 0,
-  noDocument: 0,
-  latencies: [],
-  errors: [],
-};
-
-/** The context a cart's `awaiting_payment` carries, and the params a matching provider callback would send. */
-const PAYMENT_CONTEXT = { checkoutAmount: 2500, checkoutCurrency: "CAD" };
-const PAYMENT_PARAMS = { amount: 2500, currency: "CAD" };
+const probes: EstateProbe[] = [];
 
 for (const edge of edges) {
-  const definitionRow = read.rows.find(
-    (row) => row.name === edge.machine && row.version === edge.version,
-  );
-  if (!definitionRow) continue;
-
   for (let repetition = 0; repetition < REPETITIONS; repetition += 1) {
-    const occurrenceKey = `${MARKER}${edge.machine}-v${edge.version}-${edge.state}-${edge.event}-${repetition}:1`;
+    const occurrenceKey = `measure:${edge.machine}-v${edge.version}-${edge.state}-${edge.event}-${repetition}:1`;
     const context = edge.state === "awaiting_payment" ? PAYMENT_CONTEXT : { seed: repetition };
     const params = edge.state === "awaiting_payment" ? PAYMENT_PARAMS : {};
-    outcome.transitions += 1;
-    outcome.occurrences.add(occurrenceKey);
-
     const startedAt = performance.now();
+    const base = {
+      edge: `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> ${edge.target}`,
+      occurrenceKey,
+      expected: { kind: "target" as const, target: edge.target },
+    };
     try {
       const computed = await computer.compute({
         orgId: ORG,
         instanceId: occurrenceKey.slice(0, occurrenceKey.lastIndexOf(":")),
         expectedRevision: 1,
-        definition: definitionRow.definition,
+        definition: edge.definition,
         currentState: edge.state,
         context,
         event: edge.event,
         params,
         occurrenceKey,
       });
-      outcome.latencies.push(performance.now() - startedAt);
+      const durationMs = performance.now() - startedAt;
       if (computed.status === "transitioned") {
-        if (computed.toState !== edge.target) {
-          outcome.mismatch += 1;
-          outcome.errors.push(
-            `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> ${computed.toState} (declared ${edge.target})`,
-          );
-        }
+        probes.push({ ...base, durationMs, answered: "transitioned", toState: computed.toState });
       } else if (computed.status === "rejected") {
-        // A rejection is only correct where the machine declares the edge **and** a guard refuses it; with matching payment
-        // params the guarded edge must pass, so a rejection here is either the guard diverging or a broken document.
-        outcome.unexpectedRejection += 1;
-        outcome.errors.push(
-          `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> rejected: ${computed.reason}`,
-        );
+        probes.push({ ...base, durationMs, answered: "rejected", reason: computed.reason });
       } else {
-        outcome.failure += 1;
-        outcome.errors.push(
-          `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> failed: ${computed.error}`,
-        );
+        probes.push({ ...base, durationMs, answered: "failed", error: computed.error });
       }
     } catch (error) {
-      outcome.latencies.push(performance.now() - startedAt);
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("no published translated document")) {
-        outcome.noDocument += 1;
-      } else {
-        outcome.failure += 1;
-      }
-      outcome.errors.push(
-        `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> threw: ${message}`,
-      );
+      probes.push({
+        ...base,
+        durationMs: performance.now() - startedAt,
+        answered: "threw",
+        message: error instanceof Error ? error.message : String(error),
+        missingDocument:
+          error instanceof Error && /no published translated document/.test(error.message),
+      });
     }
   }
 
-  // The guard's refusal half: where the edge is guard-declared, a *mismatched* payment must be refused, never taken.
+  // The guard's refusal half: a guarded edge must refuse a mismatched payment, never take it.
   if (edge.guarded) {
-    const occurrenceKey = `${MARKER}${edge.machine}-v${edge.version}-${edge.state}-${edge.event}-refusal:1`;
-    outcome.transitions += 1;
-    outcome.occurrences.add(occurrenceKey);
+    const occurrenceKey = `measure:${edge.machine}-v${edge.version}-${edge.state}-${edge.event}-refusal:1`;
+    const startedAt = performance.now();
+    const base = {
+      edge: `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> (mismatched payment)`,
+      occurrenceKey,
+      expected: { kind: "refusal" as const },
+    };
     try {
       const computed = await computer.compute({
         orgId: ORG,
         instanceId: occurrenceKey.slice(0, occurrenceKey.lastIndexOf(":")),
         expectedRevision: 1,
-        definition: definitionRow.definition,
+        definition: edge.definition,
         currentState: edge.state,
         context: PAYMENT_CONTEXT,
         event: edge.event,
         params: { amount: 1, currency: "CAD" },
         occurrenceKey,
       });
-      if (computed.status === "rejected") {
-        outcome.guardRefusals += 1;
+      const durationMs = performance.now() - startedAt;
+      if (computed.status === "transitioned") {
+        probes.push({ ...base, durationMs, answered: "transitioned", toState: computed.toState });
+      } else if (computed.status === "rejected") {
+        probes.push({ ...base, durationMs, answered: "rejected", reason: computed.reason });
       } else {
-        outcome.mismatch += 1;
-        outcome.errors.push(
-          `${edge.machine} v${edge.version} ${edge.state} --${edge.event}--> took a mismatched payment (${computed.status})`,
-        );
+        probes.push({ ...base, durationMs, answered: "failed", error: computed.error });
       }
     } catch (error) {
-      outcome.failure += 1;
-      outcome.errors.push(
-        `guard refusal probe threw: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      probes.push({
+        ...base,
+        durationMs: performance.now() - startedAt,
+        answered: "threw",
+        message: error instanceof Error ? error.message : String(error),
+        missingDocument:
+          error instanceof Error && /no published translated document/.test(error.message),
+      });
     }
   }
 }
 
 /* ------------------------------------------------------------------------------------------------
- * 4. Read the run ledger back: one run per transition, and the rows+events it cost.
+ * 4. Read the counted population back and summarise (the arithmetic lives in `estate-measure.ts`).
  * ---------------------------------------------------------------------------------------------- */
-const measurementRuns = await countRows(`
-  select count(*)::int as n from workflow_runs where org_id = '${ORG}' and input->>'occurrenceKey' like '${MARKER}%'
-`);
-const measurementEvents = await countRows(`
-  select count(*)::int as n from workflow_run_events where run_id in (
-    select id from workflow_runs where org_id = '${ORG}' and input->>'occurrenceKey' like '${MARKER}%'
-  )
-`);
-outcome.runs = measurementRuns;
-const writesPerTransition = round((measurementRuns + measurementEvents) / Math.max(1, outcome.transitions));
+const runs = await countRuns(measurementLikePattern());
+const events = await countEvents(measurementLikePattern());
+const summary = summariseEstateMeasure({ probes, runs, events, measuredWriteCostMs });
 
-const sorted = [...outcome.latencies].sort((left, right) => left - right);
-const percentile = (value: number): number =>
-  round(sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * value) - 1))] ?? 0);
-const latency = { p50: percentile(0.5), p95: percentile(0.95), max: round(sorted.at(-1) ?? 0) };
-
-const gates = {
-  mismatch: outcome.mismatch === 0,
-  rejections: outcome.unexpectedRejection === 0,
-  failures: outcome.failure === 0,
-  documents: outcome.noDocument === 0,
-  occurrence: outcome.runs === outcome.transitions,
-  distinctOccurrences: outcome.occurrences.size === outcome.transitions,
-  ceiling: latency.p95 <= ceilingMs,
-};
-
-const summary = {
+const report = {
   org: ORG,
   definitionVersions: read.rows.length,
   publishedDocuments: published,
   edges: edges.length,
-  transitions: outcome.transitions,
-  runs: outcome.runs,
-  distinctOccurrences: outcome.occurrences.size,
-  writesPerTransition,
-  measuredWriteCostMs,
-  ceilingMs,
-  latencyMs: latency,
-  mismatch: outcome.mismatch,
-  unexpectedRejection: outcome.unexpectedRejection,
-  guardRefusals: outcome.guardRefusals,
-  failure: outcome.failure,
-  noDocument: outcome.noDocument,
-  gates,
-  ok: Object.values(gates).every(Boolean),
+  ...summary,
 };
 
-if (has("json")) {
-  console.log(JSON.stringify(summary, null, 2));
+if (parsed.json) {
+  console.log(JSON.stringify(report, null, 2));
 } else {
   console.log("");
   console.log(
     `transitions ${summary.transitions} · coverage ${edges.length}/${edges.length} edges · runs ${summary.runs} · ` +
-      `distinct occurrences ${summary.distinctOccurrences} · writes/transition ${summary.writesPerTransition}`,
+      `distinct occurrences ${summary.distinctOccurrences} · inserted rows+events/transition ${summary.rowsPerTransition}`,
   );
   console.log(
-    `latency p50 ${latency.p50} / p95 ${latency.p95} / max ${latency.max} ms · measured write cost ${measuredWriteCostMs} ms/write · ` +
-      `ceiling ${ceilingMs} ms (${CEILING_HEADROOM} × ${WRITES_PER_TRANSITION} × write cost)`,
+    `latency p50 ${summary.latencyMs.p50} / p95 ${summary.latencyMs.p95} / max ${summary.latencyMs.max} ms · ` +
+      `measured write cost ${summary.measuredWriteCostMs} ms/write · ceiling ${summary.ceilingMs} ms`,
   );
   console.log(
-    `mismatch ${outcome.mismatch} · unexpected rejections ${outcome.unexpectedRejection} · guard refusals ${outcome.guardRefusals} · ` +
-      `failures ${outcome.failure} · missing documents ${outcome.noDocument}`,
+    `mismatch ${summary.mismatch} · unexpected rejections ${summary.unexpectedRejection} · ` +
+      `guard refusals ${summary.guardRefusals} · failures ${summary.failure} · missing documents ${summary.noDocument}`,
   );
-  for (const gate of Object.entries(gates)) {
-    console.log(`gate ${gate[0]}: ${gate[1] ? "ok" : "FAILED"}`);
+  console.log(
+    "note: rows+events/transition is a ROW count; §13.3's 14.8 is a statement count (it includes updates), so they are not comparable",
+  );
+  console.log(
+    "note: runs/occurrence is a wiring check, true by construction; the raced-attempt property is cutover-attempts.test.ts",
+  );
+  for (const [gate, passed] of Object.entries(summary.gates)) {
+    console.log(`gate ${gate}: ${passed ? "ok" : "FAILED"}`);
   }
-  for (const error of outcome.errors.slice(0, 20)) console.log(`  · ${error}`);
-  console.log(
-    `purge with --purge (${summary.runs} run(s), ${measurementEvents} event(s) for org ${ORG})`,
-  );
+  for (const error of summary.errors.slice(0, 20)) console.log(`  · ${error}`);
+  console.log(`purge with --purge (${summary.runs} run(s), ${summary.events} event(s) for org ${ORG})`);
   console.log(summary.ok ? "ESTATE GATES OK" : "ESTATE GATES FAILED");
 }
 
 await db.$client.end({ timeout: 5 });
 process.exit(summary.ok ? 0 : 1);
-
-function round(value: number): number {
-  return Math.round(value * 100) / 100;
-}

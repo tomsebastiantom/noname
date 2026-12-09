@@ -42,11 +42,15 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 987 -> 1006 on 2026-12-08: A5b's shadow composition — the flag, its two store factories and the definition
  * reader have to be built before the workflows domain exists, so they cannot live in `src/machine-shadow.ts` alone.
  * Extraction owed: a `composition/machines.ts` that returns shadow + machine deps; that commit returns this to <=987.
- * **Lowered 1006 -> 992 on 2026-12-08 (L31 round 2): the owed extraction landed.** `composition/machines.ts` now owns the
- * cutover's wiring (one workflow store, the pinned map that answers the transition and start pins, the document computer,
- * the retirement blast radius), so bootstrap pays one composition call plus one variable instead of thirteen lines of
- * factories — measured at 992 by `text.split("\n").length` on the commit that landed it. The reduce-workflows-domain
- * extraction the 987 target was reserved for remains open; that commit returns this to <=980.
+ * **Lowered 1006 -> 992 on 2026-12-08 (L31 round 2): the owed extraction landed** — `composition/machines.ts` owns the
+ * cutover's wiring (one workflow store, the pinned map that answers the transition and start pins, the document computer, the
+ * retirement blast radius). Measured at 992 by `text.split("\n").length` on the commit that landed it.
+ * **The 987 the A5b raise promised was missed by 5 lines**, stated rather than re-promised: the block that remains is the
+ * composition call plus its data flow, and the reduce-workflows-domain extraction (987's owner) is still open — that commit
+ * returns this to <=980.
+ *
+ * Round 3 re-measured after the review's fixes (the start pin and the blast radius left `bootstrap.ts` unchanged; they are in
+ * `composition/machines.ts` and passed in): still 992.
  */
 const MAX_LINES = 992;
 

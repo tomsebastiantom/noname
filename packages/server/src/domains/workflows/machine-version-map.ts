@@ -75,6 +75,11 @@ export interface MachineVersionMapResult {
   truncated: boolean;
   /** Definitions the target model cannot express; they have no entries and a cutover cannot be planned around them. */
   refused: number;
+  /**
+   * Two source constructs claiming one document name (L31 round 3, review P2-4). The plan drops the loser, so the estate is
+   * **not complete**: the collided identity has no document and a version that looks fully published is not.
+   */
+  collisions: number;
 }
 
 /** Build one tenant's map. Deterministic: same rows, same entries. */
@@ -120,6 +125,7 @@ export async function buildMachineVersionMap(
     })),
     truncated,
     refused: plan.refused.length,
+    collisions: plan.collisions.length,
   };
 }
 
@@ -184,7 +190,7 @@ export function createMachineRetirementBlastRadius(
      */
     async forWorkflowVersion(orgId, documentName, version) {
       const index = await buildIndex(orgId, deps);
-      if (index.truncated || index.refused > 0) return null;
+      if (index.truncated || index.refused > 0 || index.collisions > 0) return null;
       const entries = index.map.forWorkflowVersion(documentName, version);
       return Promise.all(
         entries.map(
@@ -310,7 +316,7 @@ export function createMachineDocumentResolver(
       builtAt: now(),
       // A truncated read or a refused definition means the map covers part of the estate: "no entry" for such a tenant
       // is "not known", never "not a translated machine".
-      complete: !built.truncated && built.refused === 0,
+      complete: !built.truncated && built.refused === 0 && built.collisions === 0,
     };
     // Refresh the tenant's insertion order, then evict the oldest beyond the bound.
     cache.delete(orgId);
@@ -410,6 +416,8 @@ interface BlastRadiusIndex {
   truncated: boolean;
   /** Definitions the target model cannot express: their machine versions are absent from the map. */
   refused: number;
+  /** Colliding document names: the map cannot cover the estate, so no answer may claim completeness. */
+  collisions: number;
 }
 
 async function buildIndex(orgId: string, deps: MachineVersionMapDeps): Promise<BlastRadiusIndex> {
@@ -433,5 +441,6 @@ async function buildIndex(orgId: string, deps: MachineVersionMapDeps): Promise<B
     terminalStates,
     truncated: built.truncated,
     refused: built.refused,
+    collisions: built.collisions,
   };
 }

@@ -641,7 +641,7 @@ that changes a consumer-visible event name is out of scope for the deletion.
 | Not done | Why | Trigger to revisit |
 |---|---|---|
 | **The commerce cutover and the `domains/machines` deletion** | **done in L31** (§13.8): the document computer is the only production computer, the XState path and the shadow are deleted, and the money path is proven over the real HTTP routes | — (kept so the row's history is readable) |
-| A **DB-backed** shadow cost (the deployment's p95, write amplification) | §13.3 measures in-process over **all 18 declared edges** (in-memory ports, the real engine and documents): shadow p95 21 ms, ratio 31.6×, 13.8–14.8 rows+events/transition, 0 mismatches. The deployment's numbers need the Postgres store and a running stack, which a lane may not start | §13.4: the harness takes its store as a dependency, so it is a one-file variant with `createWorkflowPostgresStore(db)`, judged against `deploymentCeilingMs(measuredWriteCostMs)` |
+| A **DB-backed** shadow cost (the deployment's p95, write amplification) | §13.3 measures in-process over **all 18 declared edges** (in-memory ports, the real engine and documents): shadow p95 21 ms, ratio 31.6×, 13.8–14.8 rows+events/transition, 0 mismatches. The deployment's numbers need the Postgres store and a running stack, which a lane may not start | §13.4: the harness takes its store as a dependency, so it is a one-file variant with `createWorkflowPostgresStore(db)`, judged against `deploymentCeilingMs(measuredWriteCostMs)` (`domains/workflows/estate-measure.ts`) |
 
 | A `fail` step in the grammar | D3: a vocabulary change coupled to one migration would be a grammar change for a consumer, not a class | a second consumer needs "fail with a reason", or the `$error` step's `transform:` prefix confuses an operator |
 | Cross-field conditions in the grammar (so a guard like the cart's is declarative) | D2: a published-condition-language change, not a translation | a third guard needs a cross-field comparison, or the declared equivalence diverges in the shadow |
@@ -963,7 +963,7 @@ mismatch 0 · known difference 0 · shadow failure 0 · dropped 0 · exit 0
 | Was | Now |
 |---|---|
 | an absolute 25 ms p95 ceiling — a clean machine missed it at 31.3 ms while the same code measured 9–16 ms here | **`p95(shadow)/p95(live)` ratio** (measured 31.567×, ceiling 120×) with a **70 ms** absolute sanity bound (≥2× the worst observation on the reference class: laptop-class dev machine, Node 24, in-memory stores, quiet process). The docs no longer claim the number is "reproducible anywhere"; only the ratio travels |
-| the 25 ms figure derived from `~3 ms × ~8 writes` — the *estimated* write count — while the same file measured 14.8 | the deployment ceiling is a function of the deployment's **measured** write cost: `2 × 14.8 × measuredWriteCostMs` (`deploymentCeilingMs`), stated once in the module; the in-process gate is the ratio |
+| the 25 ms figure derived from `~3 ms × ~8 writes` — the *estimated* write count — while the same file measured 14.8 | the deployment ceiling is a function of the deployment's **measured** write cost: `2 × 14.8 × measuredWriteCostMs` (`deploymentCeilingMs`, now `domains/workflows/estate-measure.ts`), stated once in the module; the in-process gate is the ratio |
 | 5 of 18 documents (no inventory, no self-transitions, one version) | **all 18 edges**, gated as `exercised === enumerated` with the missing ones named; the money path asserts `refunded` ×20 and counts live refusals (=0) |
 
 `14.8` is the money-path transition (1 `createRun` + 1 `claimRun` + 4.6 `saveRun` + 8.2 `appendEvent`, 100-transition round-1
@@ -982,9 +982,10 @@ deployment form is §13.4's item 3.
    exit 0 each time, every row `reuse`). **Done on the local DB in L30** (306 documents) and re-checked in the L31 gate below.
 2. The DB-gated tests: `backfill-read.integration.test.ts` (5) and `backfill-apply.integration.test.ts` (1, new in round 2).
 3. ~~A **Postgres-backed** measurement: the same `measureMachineShadow` with `store: createWorkflowPostgresStore(db)`,
-   judged against `deploymentCeilingMs(measuredWriteCostMs)`.~~ **Done (L31 round 2): see §13.4.1.** The shadow it named is
-   deleted with the XState path, so the command is now `pnpm --dir packages/server measure:machine-shadow-pg` and what it
-   measures is the document path against the estate (the semantic gate) plus the cost against the deployment ceiling.
+   judged against `deploymentCeilingMs(measuredWriteCostMs)`.~~ **Built in L31 (round 2), corrected in round 3, and run by
+   the coordinator — §13.4.1.** The shadow it named is deleted with the XState path, so the command is now
+   `pnpm --dir packages/server measure:machine-shadow-pg`, the ceiling's formula lives in `domains/workflows/estate-measure.ts`
+   (`deploymentCeilingMs`), and the awaited part is the coordinator's **run and exit code**, not the code.
 4. ~~A live smoke with `MACHINE_TRANSITION_SHADOW=1`~~ — the flag and the shadow metrics are deleted with the shadow. The
    live gate is §13.8.6's walk: the money path through the real routes, the guarded payment (both directions) and an invalid
    transition refusing with its named reason.
@@ -997,26 +998,51 @@ the **production computer** against the **real estate**: `createWorkflowPostgres
 `createMachineDefinitionVersionReader(db)` + the resolver, over every declared `(state, event)` edge of every machine
 **version the tenant has**, `--reps` times each, plus a refusal probe per guarded edge (a mismatched payment must be refused).
 
-Run by the coordinator on the seeded tenant (org `398655937176469540`, **312 published documents**), 2026-12-08:
+**Run by the coordinator on 2026-12-08 against the local estate** (org `398655937176469540`), verbatim output and exit code:
 
 ```
-transitions 460 · coverage 18/18 edges · runs 460 · distinct occurrences 460 · writes/transition 13.78
-mismatch 0 · unexpected rejections 0 · guard refusals 1 · failures 0 · missing documents 0
-latency p50 … / p95 338 ms / max … · measured write cost ≈22.8 ms/write · ceiling ≈676 ms
+DATABASE_URL=… pnpm --dir packages/server measure:machine-shadow-pg -- 398655937176469540 --reps 5
+estate: org 398655937176469540 · 36 definition version(s) · 324 declared edge(s) · 312 published document(s)
+measured write cost 50.71 ms/write (p95 of 30 INSERTs); deleted 30 instrumentation run(s) before counting
+transitions 1638 · coverage 324/324 edges · runs 1638 · distinct occurrences 1638 · inserted rows+events/transition 8.37
+latency p50 285.81 / p95 522.53 / max 8037.73 ms · measured write cost 50.71 ms/write · ceiling 1501.16 ms
+mismatch 0 · unexpected rejections 0 · guard refusals 18 · failures 0 · missing documents 0
+ESTATE GATES OK
+exit 0
 ```
 
-| Gate | Verdict |
-|---|---|
-| **semantic** — every document answer equals its declared edge target, and the guarded edge is refused on a mismatch | **0 mismatches, 0 unexpected rejections** (the cutover's semantic gate) |
-| **occurrence** — one run per transition, distinct occurrences | 460/460 |
-| **cost** — p95 against `2 × 14.8 × measured write cost` | 338 ms ≤ 676 ms |
+Notes of record: the run used `--reps 5` (324 edges × 5 plus 18 guard probes = 1638); the `--reps 20` form is the runbook
+default. The 50.71 ms/write is this laptop's NodePort round-trip (the earlier shadow-era run measured ~22.8 ms/write);
+the ceiling is the measured-cost formula `2 × 14.8 × 50.71 ≈ 1501 ms`, so the 522 ms p95 passes with headroom and the
+`max 8037.73 ms` is a single scheduler outlier, not the population. `rows+events/transition 8.37` is a **row** count and
+is not comparable to §13.3's 13.783 **statement** count (which includes updates). The 1638 measurement runs and 12078
+events were purged after the run; the estate's own rows were untouched.
+
+| Gate | How it is computed | Honest meaning |
+|---|---|---|
+| **semantic** | every probe's answer vs its declared edge: `transitioned` to the declared target, and `rejected` for a mismatched guarded payment | **the** gate; a disagreement makes the run fail |
+| **wiring** | runs persisted for the counted population == transitions; distinct `occurrenceKey`s == transitions | **true by construction** (the script creates one run per compute); it proves the store persisted each run, nothing about concurrency |
+| **cost** | p95 of the whole compute against `2 × 14.8 × measuredWriteCostMs` (`estate-measure.ts` states the formula once) | **the only latency gate for a database run**; the in-process 70 ms bound is *not* applied |
+
+**What this measurement does not claim.** The concurrency property — two attempts racing one occurrence, one commit, two runs
+— is not measurable here and is covered by `domains/machines/cutover-attempts.test.ts`, which needs no database. And
+`rowsPerTransition` is **inserted rows + events per transition** (a row count); §13.3's `14.8` is a **statement** count (it
+includes the `saveRun` updates), so the two are different quantities. The earlier round-2 text in this RFC quoted `13.78` as
+if it came from this script: it did not — that figure came from L30's in-process counting store on the pre-cutover harness,
+and it is withdrawn here rather than restated.
 
 **The bound, stated correctly:** the 70 ms absolute ceiling in §13.3 is an **in-process** bound (writes are free there). Against
-Postgres the p95 is ~338 ms, and that is the NodePort write round-trip (~22.8 ms per write × ~14.8 writes), not the algorithm.
-Judging a database run against the laptop bound is the mistake §13.3's `deploymentCeilingMs` formula exists to avoid:
-`2 × 14.8 × measuredWriteCostMs`. The script measures the write cost itself (p95 of a real INSERT round-trip), prints it, and
-gates on the deployment ceiling; the in-process run stays the portable gate (§13.3). Everything the script writes carries
-`occurrenceKey = "measure:…"` and is removable with `--purge`, so a measurement never becomes production history.
+Postgres the p95 is dominated by the write round-trip (the coordinator's pre-cutover run measured ~22.8 ms per write → a
+~676 ms ceiling), not by the algorithm — judging a database run against the laptop bound is the mistake
+`deploymentCeilingMs` exists to avoid. Everything the script writes carries `occurrenceKey = "measure:…"`
+(`"measure-write-cost:…"` for the 30 instrumentation INSERTs, a disjoint prefix that is deleted before counting and never enters
+the population), and `--purge` removes the counted rows, so a measurement never becomes production history.
+
+**Pre-cutover evidence, labelled as such.** Before the cutover the coordinator ran a **different** harness against the same
+estate (312 published documents, 460 transitions over 18/18 edges) and measured **0 mismatches** between the translated
+documents and the XState computer — the cutover decision's evidence of record. That harness was deleted with the XState path,
+so its output is not reproducible and is not this script's output; it is kept as the reason the cutover was taken, not as the
+gate it is measured by.
 
 ### 13.5 Two defects the shadow found, fixed at root cause
 
@@ -1130,7 +1156,7 @@ plus L31's real-endpoint proof; a reverse shadow was rejected with the reasoning
 | `domains/machines/engine-versioning.test.ts` | 2 | a **live** instance pinned to v1 executes v1's document after v2 is published; the resolver answers the pinned `definitionId`. |
 | `domains/machines/start-pin.test.ts` | 4 | the **start pin** (review P1-4): a new instance pins the newest *fully published* version, not the newest definition row; a later publish moves the pin without a restart; a tenant with nothing published gets the named refusal; a half-published version is not startable |
 | `domains/machines/cutover-attempts.test.ts` | 3 | **what an attempt costs** (review P1-7): a race writes two runs for one `occurrenceKey` and commits once; a stale attempt costs no run; a refused attempt writes one run + one log row and changes nothing |
-| `domains/machines/machine-definition.test.ts` | 8 | the shape check that replaced the XState normaliser: missing initial, undeclared target, malformed guard, entry/exit/transition actions refused, non-array action list, and **prototype keys are not states** (`Object.hasOwn`) |
+| `domains/machines/machine-definition.test.ts` | 7 | the shape check that replaced the XState normaliser: missing initial, undeclared target, malformed guard, entry/exit/transition actions refused, non-array action list, and **prototype keys are not states** (`Object.hasOwn`) |
 | `domains/machines/cutover-boundary.test.ts` | 2 | the deletion stays deleted: no `xstate` dependency in `packages/server/package.json`, no `xstate` import anywhere in its `src/` or `scripts/` |
 | `domains/integrations/provider-event-worker.test.ts` | 6 | the worker against the real machine path (delayed settlement, unpaid session, amount mismatch) + the three recovery cases |
 | `domains/machines/cutover-test-stack.ts` | — | the in-memory twin of the production composition (one store, one resolver, one start pin, one domain) every test above drives |
@@ -1152,11 +1178,21 @@ vitest packages/server packages/verticals packages/contracts → see the lane le
 Run it against the seeded tenant used for §13.4.1, **org `398655937176469540`** (a bare host has no org context; every step
 below is scoped to it).
 
-1. `pnpm --dir packages/server plan:machine-backfill -- --org 398655937176469540` → exit **0** (`GATES OK`, every row
+0. **Provisioning precondition (round 3, P2-9): nothing publishes a tenant's estate automatically.** A freshly seeded tenant
+   has `machine_definition_versions` rows and **no** documents, so its first `POST /api/machines/cart/start` answers **400**
+   with `no published translated document set serves any version of machine "cart" … apply the machine backfill` — by design,
+   because an instance on an unpublished version would strand on its first event. The provisioning sequence for a new tenant
+   is: seed → `plan:machine-backfill -- <orgId>` (dry run, `GATES OK`) → `--apply --operator <id>` (publish) → dry run again
+   (every row `reuse`). Only then can carts start. This is an operator step, not a boot hook: publishing is a governance act
+   (RFC-005), and a boot hook would publish whatever the code happened to translate.
+1. `pnpm --dir packages/server plan:machine-backfill -- 398655937176469540` → exit **0** (`GATES OK`, every row
    `reuse`): the estate is still published and converged.
-2. Restart the stack from the merged SHA. Boot must log **no** `MACHINE_TRANSITION_SHADOW` decision; `/metrics` must expose
+2. `pnpm --dir packages/server measure:machine-shadow-pg -- 398655937176469540 --reps 20 --json` → exit **0**
+   (`ESTATE GATES OK`: 0 mismatches, the guarded payment refused, p95 within `2 × 14.8 × measured write cost`); paste the
+   JSON and the exit code into §13.4.1. Then `… -- 398655937176469540 --purge` and confirm the `measure:%` rows are gone.
+3. Restart the stack from the merged SHA. Boot must log **no** `MACHINE_TRANSITION_SHADOW` decision; `/metrics` must expose
    no `noname_machine_shadow_*` series and must still expose `noname_machine_post_commit_hook_failures_total`.
-3. Open the storefront in the DSH browser, start a cart, add an item, run checkout. In the DB, for that instance:
+4. Open the storefront in the DSH browser, start a cart, add an item, run checkout. In the DB, for that instance:
    `select current_state, revision, definition_version from machine_instances where id = '<id>'` = `awaiting_payment`;
    `select id, status, input->>'occurrenceKey' from workflow_runs where org_id = '398655937176469540' and input->>'occurrenceKey' = '<id>:<revision>';`
    → at least one run; and for it
@@ -1164,29 +1200,36 @@ below is scoped to it).
    → `cart-translate…` name with the **same version as `machine_instances.definition_version`** (the pin, not the newest).
    Also `select count(*) from workflow_runs where org_id = '398655937176469540' and input ? '__shadow'` → **0** (the shadow
    left no rows behind; the stamp is deleted).
-4. Deliver the provider's payment event **exactly as the test does**: `checkout.session.completed` with
+5. Deliver the provider's payment event **exactly as the test does**: `checkout.session.completed` with
    `payment_status: "paid"`, `amount_total` = the checkout snapshot's `totalMinor`, the cart id in `client_reference_id`, and
    `payment_intent` set — through the signed provider ingress (Nango forwarding), not the cart route (which answers 403).
    Expect: instance `paid`; the order visible in Orders (projection hook fired); one successful `PAYMENT_SUCCEEDED` row in
    `machine_transitions`; `workflow_runs.input->>'machineVersion'` on that run equals the instance's `definition_version`.
    **This is the P0's live proof.**
-5. Deliver the same event with a different `amount_total`. Expect: the worker/ingress answers a failure, the instance stays
+6. Deliver the same event with a different `amount_total`. Expect: the worker/ingress answers a failure, the instance stays
    `awaiting_payment`, and there is one failed `PAYMENT_SUCCEEDED` row whose `error` is
-   `Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`. **A retry of the same event is safe** — the receipt is
-   left retryable and re-delivering it repeats the refusal without touching the instance (the amplification rule in §13.8.7).
-6. Refund the order through the Orders admin (or `POST /api/capabilities/commerce.orders.refund` with an `Idempotency-Key`):
+   `Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`. **A retry of the same event is safe**: the provider-event
+   receipt is left retryable (SRV-C-03 — a completed receipt short-circuits a re-delivery, a failed one does not), and the
+   occurrence rule (§13.8.7, one commit per `(instanceId, revision)`) bounds what the retry can write.
+7. Refund the order through the Orders admin (or `POST /api/capabilities/commerce.orders.refund` with an `Idempotency-Key`):
    the order reaches `refunded` and the refund's evidence records appear.
-7. `POST /api/machines/cart/<id>/addToCart` on the now-`refunded` cart → **400**
+8. `POST /api/machines/cart/<id>/addToCart` on the now-`refunded` cart → **400**
    `Validation failed for transition: Event addToCart was rejected in state refunded` (an invalid transition refusing with its
    named reason, over the real endpoint).
-8. Regression `node scripts/verify-ui.mjs` → **6/6**.
+9. **The retire answer (round 3, P2-3):** retire a translated document version through the definition service
+   (`POST /api/workflows/definitions/:id/retire`, or the lifecycle route the operator uses). The response must carry a
+   **measured** `machineInstances` list — the machine versions that document serves and how many live instances are pinned to
+   each — not `null`. With live carts pinned, the answer is the runbook: retire only after those instances are terminal or
+   drained, because archiving the document makes every future transition of such an instance refuse.
+10. Regression `node scripts/verify-ui.mjs` → **6/6**.
 
 **Rollback (state it before running):** the cutover is **irreversible in practice**, and the wording is now the same in both
 documents (`A5b-PUBLISH-SHADOW-MEASURE.md` §6.4 carries the identical rule): the commit that removed the shadow is the one
-with no comparison left to consult, so the last zero-mismatch window (§13.4.1's semantic gate: 0 mismatches over 18/18 edges
-on the real estate) is the evidence of record. If it must be reverted, revert composition + deletion **together**; the
-instance rows are consistent because the same CAS wrote them. `plan:machine-backfill --rollback` is not a revert — it is a
-no-op by design (the CLI prints that a published estate has no rollback; retiring versions is an operator action).
+with no comparison left to consult, so the **pre-cutover** zero-mismatch window (the coordinator's 460-transition run over
+18/18 edges, §13.4.1's closing note — not the committed script's output) is the evidence of record. If it must be reverted,
+revert composition + deletion **together**; the instance rows are consistent because the same CAS wrote them.
+`plan:machine-backfill --rollback` is not a revert — it is a no-op by design (the CLI prints that a published estate has no
+rollback; retiring versions is an operator action).
 
 ### 13.8.7 Round 2 — the dual review's findings, closed
 
@@ -1199,7 +1242,7 @@ The cutover's first round was accepted with no code P0; six merge-blocking items
 | **No-op self-transitions changed 400 → 200** (P1-6) | Accepted as an **API change**, recorded in §2.2 #10 and in `apps/docs/docs/reference/api/machines.md`, and asserted both ways over the real routes (`cutover-money-path.test.ts`): the doc takes the edge, the revision advances, the hook runs. The alternative (reject the no-op in the document) was refused: the document cannot know that the merged context equals the old one without a condition the translator would have to invent, and inventing it would make the translation lossy again. |
 | **Refusals pay the full run cost, and a CAS loser leaves a second run** (P1-7) | Recorded as a rule with tests (`cutover-attempts.test.ts`): an occurrence is **one commit**, a run is an **attempt** (2 runs for a raced occurrence, 1 commit); a stale attempt costs nothing (the CAS is checked before the computer); a refused attempt costs one run + one log row (~14 rows+events in total, guest-reachable), and the mitigation — a short-circuit for a declared refusal — is recorded as deliberately undone until an effect step exists. The future effect **claim key is `(instanceId, revision)`**, stated here and in RFC §6's obligation. |
 | **Root `pnpm check` red / ratchet comment false** | `packages/server/package.json` trailing newline restored (root `pnpm check` → 0). The bootstrap ratchet comment stated a lowering nobody measured; it now states the measurement taken (`1006 -> 992`) and the extraction that produced it: **`composition/machines.ts` landed**, which is what the A5b note owed (D-012). |
-| **`machine-definition.ts` had no tests** | `machine-definition.test.ts` (8 cases) ports the deleted normaliser/action suites (missing initial, undeclared target, malformed guard, entry/exit/transition actions, non-array actions) and adds the prototype-key case `Object.hasOwn` exists for. |
+| **`machine-definition.ts` had no tests** | `machine-definition.test.ts` (7 cases) ports the deleted normaliser/action suites (missing initial, undeclared target, malformed guard, entry/exit/transition actions, non-array actions) and adds the prototype-key case `Object.hasOwn` exists for. |
 | **Docs still said XState was the authority** (P2) | `apps/docs` ADR-0005 marked **superseded** with the superseding change named; the machines concept page rewritten (same path, so links resolve); the machines API reference, system overview, building-blocks, platform-capability map, data-flow, trace-a-feature and verify-a-checkout updated; root `package.json` description, `domains/agent/tools.ts`'s tool description and the `ai-generation` machine prompt re-worded; `CONTEXT.md`'s machines row corrected. A5b's deleted `measure:machine-shadow` command now points at `measure:machine-shadow-pg` (§13.4.1). |
 | **The dead `guards` field** (P2) | Removed from `CommerceStaticContribution`/`VerticalManifest` and from `createCommerceStaticContribution`. The predicate survives as the equivalence oracle (`createCommerceMachineGuards()` + `guard-equivalence.test.ts`), which is the only consumer — so "one source of truth" is now true by construction, not by assertion. |
 | **`RejectionCause` had no consumer** (P2) | Deleted from the port, the document computer and the two tests that asserted it; a rejection now carries the sentence the caller sees and nothing else. |

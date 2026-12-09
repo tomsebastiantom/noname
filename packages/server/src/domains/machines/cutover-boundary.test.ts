@@ -35,16 +35,20 @@ describe("the XState path stays deleted", () => {
   });
 
   it("imports xstate nowhere in packages/server source or scripts", () => {
+    // This file is the one exception: it must spell the package name to look for it, so it would find itself.
+    const self = path.basename(__filename);
     const sources = ["src", "scripts"].flatMap((dir) =>
       readdirSync(path.join(SERVER_ROOT, dir), { recursive: true, encoding: "utf8" })
-        .filter((file) => /\.(mts|ts)$/.test(file))
+        .filter((file) => /\.(mts|ts)$/.test(file) && path.basename(file) !== self)
         .map((file) => path.join(SERVER_ROOT, dir, file)),
     );
     expect(sources.length).toBeGreaterThan(100);
 
-    const offenders = sources.filter((file) =>
-      /from\s+["']xstate(\/[^"']*)?["']/.test(readFileSync(file, "utf8")),
-    );
+    // Every way a module can name the package: a static import/export, `require`, or a dynamic `import()`, with or without a
+    // subpath. (Round 3, review P2-8: the first version matched only `from "xstate"` and would have missed the other three.)
+    const importsXstate =
+      /(?:from\s*|require\s*\(\s*|import\s*\(\s*|export\s+\*\s+from\s*)(["'])xstate(?:\/[^"']*)?\1/;
+    const offenders = sources.filter((file) => importsXstate.test(readFileSync(file, "utf8")));
     expect(offenders).toEqual([]);
   });
 });

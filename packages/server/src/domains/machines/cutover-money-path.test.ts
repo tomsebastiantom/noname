@@ -347,7 +347,8 @@ describe("the money path over the real HTTP routes, on the document computer", (
     );
     expect(second.status).toBe(200);
     expect(second.body.data.revision).toBe(first.body.data.revision + 1);
-    // …and `clear` on a cart that has nothing to clear is the other instance of the same rule.
+    // …and `clear` is the other instance of the same rule: it sends no params, so the merged context is unchanged. The cart in
+    // this case does hold `p1` — the point is the *no context change*, not an empty cart.
     const cleared = await send(test.app, `/api/machines/cart/${id}/clear`, {
       expectedRevision: second.body.data.revision,
     });
@@ -358,7 +359,7 @@ describe("the money path over the real HTTP routes, on the document computer", (
     expect(runs.total).toBe(3);
   });
 
-  it("has no fallback: with the documents unpublished the same HTTP transition fails instead of computing", async () => {
+  it("refuses a start with the operator action when no version is published", async () => {
     const unpublished = await createMoneyPathApp({ publish: false });
     // The start pin refuses before an instance exists (review P1-4): a fresh tenant with no published documents gets a named
     // 400 that names the operator action, not a cart id whose every event would fail.
