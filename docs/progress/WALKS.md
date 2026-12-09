@@ -215,6 +215,19 @@ Defects: **DEF-WG-1 (P1)** `audience_assignment_history.definition_version` — 
 | **L37-1 drafts review** | **NOT walked** — needs a pending draft + parked approval at walk time; the review's B3 item stays open until the clear-override fix and this walk are done | — |
 
 Defect: **DEF-L37-1 (P1 for the panel)** `Clear override` is a silent no-op — it closes the form, shows "Override cleared…", and the stored jsonb is unchanged, so an admin cannot remove an override from the UI. Fix lane **L55**.
+
+### Results — walk-h: L37-1 drafts review (2026-12-09)
+
+| Assertion | Result |
+|---|---|
+| structural diff renders | **PASS** — 18f88f9d layout draft: $.children/$.props/$.type added, before null, counts 3/0/0, hasBase:false, drifted:false |
+| approve → apply | **PASS** — approve 200 (badge approved, Apply draft appears), apply 200 → pplied, row left the queue (9→8), pplied_ref set, document created as layout/draft/v1 |
+| drift control | **PASS** — content draft shows Drifted (base vs live hash) and **no Apply**; server also refuses with **409 AGENT_DRAFT_DRIFTED** |
+| parked-run release | **PASS** — run listed with 2 tools Waiting; 2× tool-approval PUT 200 → queue [], run completed, 2 new drafts |
+| queue drift badge | **FAIL** — every row renders Unread (list DTO has no diff; driftUnknownLabel copy-pasted) → DEF-WALKH-2 |
+| queue after a partial decision | **FAIL** — approving 1st of 2 tools collapses the card while the server re-parks 185 ms later → DEF-WALKH-3 |
+
+Also found **DEF-WALKH-1 (P1)**: PUT /api/documents/page/:id is shadowed by the page-tree route — 200 + bogus page-tree row + lost content edit. All three → **L56**. OBS: DEF-WF-3 (locale diff) confirmed fixed ($.title.fr-FR).
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
