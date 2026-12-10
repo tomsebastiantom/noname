@@ -397,9 +397,15 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     // Lifecycle cleanup (H1): a deactivated person must not keep a fetchable profile photo, especially in a public
     // tenant. This runs only after the IdP state is committed, and every failure is recorded rather than surfaced:
     // the account is already deactivated, so failing the action would report a state change that did happen.
+    let removedAvatar: { key: string; version: string } | null = null;
     try {
-      const removedAvatar = await identity.removeAvatar(orgId, targetUserId);
-      if (removedAvatar) {
+      removedAvatar = await identity.removeAvatar(orgId, targetUserId);
+    } catch (cause) {
+      noteSwallowed("auth.user.avatar-cleanup-on-deactivate", cause);
+    }
+
+    if (removedAvatar) {
+      try {
         await recordLifecycle(audit, {
           orgId,
           action: "auth.user.avatar_removed",
@@ -408,9 +414,11 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           extra: { reason: "deactivated" },
           before: { avatarVersion: removedAvatar.version },
         });
+      } catch (cause) {
+        // The cleanup succeeded; only the supplementary audit row failed. Record it under its own site so it is not
+        // confused with a failed byte/pointer cleanup.
+        noteSwallowed("auth.user.avatar-audit-on-deactivate", cause);
       }
-    } catch (cause) {
-      noteSwallowed("auth.user.avatar-cleanup-on-deactivate", cause);
     }
 
     return ok(c, teamRouteTable.deactivate.response.parse({ ok: true }));
@@ -663,17 +671,36 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     // The state check and the write share the deactivation's cross-replica lock (H1 race fix): a deactivation either
     // completes first (this upload then sees INACTIVE and refuses) or waits until this upload finishes and sweeps the
     // new object in its cleanup. A deactivated account with an unexpired token cannot recreate a photo.
-    const stored = await deps.withOrgLock(orgId, async () => {
-      const state = await identity.getTeamUserState(orgId, auth.userId);
-      if (state !== USER_STATE_ACTIVE) {
+    const stored = await deps.withOrgLock(orgId, async (tx) => {
+      const account = await identity.getTeamUserState(orgId, auth.userId);
+      if (!account.resolved) {
+        // The role read passed but the account no longer resolves in the IdP. Refuse the write; this is not a stale
+        // UI state, so it is a 403 rather than a retryable 409.
+        throw new DomainError(
+          "This account no longer resolves in the identity provider.",
+          "AVATAR_ACCOUNT_UNAVAILABLE",
+          403,
+        );
+      }
+      if (account.state === null) {
+        // The IdP answered without a state. That is "could not verify", not "deactivated": a 403 here would tell every
+        // active user their account is inactive (H1 round 3 P3).
+        throw new DomainError(
+          "The account state could not be verified. Try again shortly.",
+          "AVATAR_ACCOUNT_STATE_UNKNOWN",
+          503,
+        );
+      }
+      if (account.state !== USER_STATE_ACTIVE) {
         throw new DomainError(
           "Only an active account can change its profile photo.",
           "AVATAR_ACCOUNT_INACTIVE",
           403,
-          { state },
+          { state: account.state },
         );
       }
-      return identity.uploadAvatar(orgId, auth.userId, upload);
+      // The pointer write uses the lock's connection: no second pool connection is borrowed while the lock is held.
+      return identity.uploadAvatar(orgId, auth.userId, upload, { pointers: tx.avatarPointers });
     });
 
     const email =

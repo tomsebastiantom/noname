@@ -44,14 +44,23 @@ function user(userId: string, role: StaffRole, state: string): TeamUser {
   };
 }
 
+/** A transaction-bound store stand-in; the race test never reaches the upload because the state check refuses first. */
+const txPointers = {
+  get: vi.fn(async () => null),
+  upsert: vi.fn(async () => undefined),
+  insertIfAbsent: vi.fn(async () => true),
+  delete: vi.fn(async () => undefined),
+  deleteByUser: vi.fn(async () => undefined),
+};
+
 /** A serializing stand-in for the injected Postgres advisory lock. */
 function serializingLock() {
   const tails = new Map<string, Promise<void>>();
   const lock: OrgLock = async (orgId, work) => {
     const previous = tails.get(orgId) ?? Promise.resolve();
     const run = previous.then(
-      () => work(),
-      () => work(),
+      () => work({ avatarPointers: txPointers }),
+      () => work({ avatarPointers: txPointers }),
     );
     tails.set(
       orgId,
@@ -109,9 +118,10 @@ describe("deactivation/upload race (H1 round 2)", () => {
       getTeamUserRole: vi.fn(async (_orgId: string, userId: string) =>
         userId === "e1" ? "editor" : null,
       ),
-      getTeamUserState: vi.fn(
-        async (_orgId: string, userId: string) => stateByUser.get(userId) ?? null,
-      ),
+      getTeamUserState: vi.fn(async (_orgId: string, userId: string) => ({
+        resolved: true,
+        state: stateByUser.get(userId) ?? null,
+      })),
       uploadAvatar: vi.fn(async () => ({ key: "avatars/v1/org-1/e1/new", version: "new" })),
     };
 

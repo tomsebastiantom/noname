@@ -28,8 +28,8 @@ import * as workflowsSchema from "./domains/workflows/schema";
 
 export type Database = ReturnType<typeof createDatabase>;
 
-export function createDatabase(connectionString: string) {
-  const client = postgres(connectionString, { max: 10 });
+export function createDatabase(connectionString: string, maxConnections = 10) {
+  const client = postgres(connectionString, { max: maxConnections });
   return drizzle(client, {
     schema: {
       ...documentSchema,

@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import {
+  backfillActionForExisting,
+  backfillActionForState,
+  decideMirroredPointer,
+  parseAvatarBackfillArgs,
+} from "./avatar-backfill";
+
+/**
+ * The pure decisions behind the deploy-critical backfill (H1 round 3).
+ *
+ * The script shell is deliberately thin; these tests are what the gate can prove without a live Postgres/ZITADEL:
+ * `--org` without a value is an error (never "all tenants"), a malformed `--limit` is an error, a mirrored pointer is
+ * copied only when its key still names this org/user/version, and an existing row is never overwritten.
+ */
+
+describe("parseAvatarBackfillArgs", () => {
+  it("defaults to a dry run over all tenants with a bounded limit", () => {
+    expect(parseAvatarBackfillArgs([])).toEqual({
+      ok: true,
+      args: { apply: false, orgIds: null, limit: 1000, allMembers: false },
+    });
+  });
+
+  it("parses --apply, repeated --org and --limit", () => {
+    expect(
+      parseAvatarBackfillArgs(["--apply", "--org", "org-1", "--org", "org-2", "--limit", "25"]),
+    ).toEqual({
+      ok: true,
+      args: { apply: true, orgIds: ["org-1", "org-2"], limit: 25, allMembers: false },
+    });
+  });
+
+  it("parses --all-members for ex-staff avatars", () => {
+    expect(parseAvatarBackfillArgs(["--all-members"])).toEqual({
+      ok: true,
+      args: { apply: false, orgIds: null, limit: 1000, allMembers: true },
+    });
+  });
+
+  it("supports the --org= and --limit= forms", () => {
+    expect(parseAvatarBackfillArgs(["--org=org-1", "--limit=5"])).toEqual({
+      ok: true,
+      args: { apply: false, orgIds: ["org-1"], limit: 5, allMembers: false },
+    });
+  });
+
+  it("errors when --org has no value, instead of treating it as all tenants", () => {
+    expect(parseAvatarBackfillArgs(["--org"])).toMatchObject({ ok: false });
+    expect(parseAvatarBackfillArgs(["--org", "--apply"])).toMatchObject({ ok: false });
+    expect(parseAvatarBackfillArgs(["--org="])).toMatchObject({ ok: false });
+    expect(parseAvatarBackfillArgs(["--org", "  "])).toMatchObject({ ok: false });
+  });
+
+  it("errors on a malformed, zero or negative --limit", () => {
+    for (const value of ["0", "-1", "1.5", "ten", ""]) {
+      expect(parseAvatarBackfillArgs(["--limit", value]), value).toMatchObject({ ok: false });
+      expect(parseAvatarBackfillArgs([`--limit=${value}`]), value).toMatchObject({ ok: false });
+    }
+  });
+
+  it("errors on an unknown argument", () => {
+    expect(parseAvatarBackfillArgs(["--al"])).toMatchObject({ ok: false });
+  });
+});
+
+describe("decideMirroredPointer", () => {
+  it("copies a pointer whose key names this org, user and version", () => {
+    expect(
+      decideMirroredPointer("org-1", "user-1", {
+        key: "avatars/v1/org-1/user-1/v1",
+        version: "v1",
+      }),
+    ).toEqual({ kind: "copy", key: "avatars/v1/org-1/user-1/v1" });
+  });
+
+  it("skips a pointer that names another user/tenant/version", () => {
+    expect(
+      decideMirroredPointer("org-1", "user-1", {
+        key: "avatars/v1/org-1/user-2/v1",
+        version: "v1",
+      }),
+    ).toEqual({ kind: "skip", reason: "mismatch" });
+  });
+
+  it("skips a malformed version without throwing", () => {
+    expect(
+      decideMirroredPointer("org-1", "user-1", {
+        key: "avatars/v1/org-1/user-1/v1",
+        version: "v/1",
+      }),
+    ).toEqual({ kind: "skip", reason: "malformed" });
+  });
+});
+
+describe("backfillActionForExisting", () => {
+  it("never overwrites an existing row", () => {
+    expect(backfillActionForExisting(true)).toBe("skip");
+    expect(backfillActionForExisting(false)).toBe("copy");
+  });
+});
+
+describe("backfillActionForState", () => {
+  it("copies only an active account", () => {
+    expect(backfillActionForState("USER_STATE_ACTIVE")).toBe("copy");
+  });
+
+  it("skips a deactivated account: its metadata and bytes still exist, so copying would resurrect the photo", () => {
+    expect(backfillActionForState("USER_STATE_INACTIVE")).toBe("skip-inactive");
+  });
+
+  it("treats deleted, locked, suspended, initial and unknown states as absent", () => {
+    for (const state of [
+      "USER_STATE_DELETED",
+      "USER_STATE_LOCKED",
+      "USER_STATE_SUSPENDED",
+      "USER_STATE_INITIAL",
+      "USER_STATE_UNSPECIFIED",
+      null,
+      undefined,
+    ]) {
+      expect(backfillActionForState(state), String(state)).toBe("skip-other");
+    }
+  });
+});

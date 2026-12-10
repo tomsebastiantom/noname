@@ -76,13 +76,16 @@ function makeApp(
     avatar?: typeof CURRENT_AVATAR | null;
     object?: { bytes: Buffer; contentType: string } | null;
     pointerFailure?: Error;
-    userState?: string;
+    userState?: string | null;
+    userResolved?: boolean;
+    /** Use a distinct store for the lock's transaction, so the upload's pointer write can be attributed to it. */
+    separateLockStore?: boolean;
   } = {},
 ) {
   let visibility: Visibility = options.visibility ?? "team";
   const staffRoles = new Map((options.staffRoles ?? ["user-1"]).map((id) => [id, "admin"]));
   let avatar = options.avatar ?? null;
-  const userState = options.userState ?? "USER_STATE_ACTIVE";
+  const userState = options.userState === undefined ? "USER_STATE_ACTIVE" : options.userState;
 
   metadata.read.mockImplementation(async () => {
     if (options.pointerFailure) throw options.pointerFailure;
@@ -93,18 +96,27 @@ function makeApp(
   metadata.roles.mockImplementation(async () => new Map(staffRoles));
 
   /** The local projection: the authority for every avatar read. Org- and person-scoped, like the real table. */
-  const pointers = {
-    get: vi.fn(async (_orgId: string, userId: string) => (userId === "user-1" ? avatar : null)),
-    upsert: vi.fn(async (_orgId: string, userId: string, next: typeof CURRENT_AVATAR) => {
-      if (userId === "user-1") avatar = next;
-    }),
-    delete: vi.fn(async (_orgId: string, userId: string) => {
-      if (userId === "user-1") avatar = null;
-    }),
-    deleteByUser: vi.fn(async (userId: string) => {
-      if (userId === "user-1") avatar = null;
-    }),
-  };
+  function createPointerStore() {
+    return {
+      get: vi.fn(async (_orgId: string, userId: string) => (userId === "user-1" ? avatar : null)),
+      upsert: vi.fn(async (_orgId: string, userId: string, next: typeof CURRENT_AVATAR) => {
+        if (userId === "user-1") avatar = next;
+      }),
+      insertIfAbsent: vi.fn(async (_orgId: string, userId: string, next: typeof CURRENT_AVATAR) => {
+        if (userId !== "user-1" || avatar) return false;
+        avatar = next;
+        return true;
+      }),
+      delete: vi.fn(async (_orgId: string, userId: string) => {
+        if (userId === "user-1") avatar = null;
+      }),
+      deleteByUser: vi.fn(async (userId: string) => {
+        if (userId === "user-1") avatar = null;
+      }),
+    };
+  }
+  const pointers = createPointerStore();
+  const txPointers = options.separateLockStore ? createPointerStore() : pointers;
 
   const storage = {
     put: vi.fn(async () => ({ key: CURRENT_AVATAR.key, version: CURRENT_AVATAR.version })),
@@ -122,7 +134,10 @@ function makeApp(
     getFresh: vi.fn(async () => ({ auth: { avatarVisibility: visibility } })),
     upsert: vi.fn(),
   };
-  const getTeamUserState = vi.fn(async () => userState);
+  const getTeamUserState = vi.fn(async () => ({
+    resolved: options.userResolved ?? true,
+    state: userState,
+  }));
   const identity = {
     ...createIdentityService({
       tenantSettings: tenantSettings as never,
@@ -145,7 +160,7 @@ function makeApp(
   registerAuthTeamRoutes(routes, {
     identity,
     tenantSettings: tenantSettings as never,
-    withOrgLock: async (_orgId, work) => work(),
+    withOrgLock: async (_orgId, work) => work({ avatarPointers: txPointers }),
     audit: options.audit === false ? undefined : audit,
     avatarUploadRateLimit: options.rateLimited ? async () => false : undefined,
   });
@@ -154,6 +169,7 @@ function makeApp(
     routes,
     storage,
     pointers,
+    txPointers,
     audit,
     setVisibility: (next: Visibility) => {
       visibility = next;
@@ -234,6 +250,30 @@ describe("POST /:orgId/me/avatar — upload", () => {
     expect(body.code).toBe("AVATAR_ACCOUNT_INACTIVE");
     expect(storage.put).not.toHaveBeenCalled();
     expect(pointers.upsert).not.toHaveBeenCalled();
+  });
+
+  it("answers 503, not a misleading 403, when the IdP omits the account state (H1 round 3)", async () => {
+    const { routes, storage } = makeApp({ userState: null });
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+    const body = (await response.json()) as { code: string };
+
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("AVATAR_ACCOUNT_STATE_UNKNOWN");
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("writes the pointer through the lock's transaction-bound store, not a second pool connection", async () => {
+    const { routes, pointers, txPointers } = makeApp({ separateLockStore: true });
+    const { init } = fileUpload(await png(), "image/png");
+
+    expect((await routes.request("/yogastore/me/avatar", init)).status).toBe(201);
+
+    // The replace read and upsert both ran on the store the lock handed in; the pool-backed store was not touched.
+    expect(txPointers.upsert).toHaveBeenCalledWith("org-1", "user-1", CURRENT_AVATAR);
+    expect(pointers.upsert).not.toHaveBeenCalled();
+    expect(txPointers.get).toHaveBeenCalledWith("org-1", "user-1");
   });
 
   it("refuses a storefront customer with 403 and writes nothing", async () => {

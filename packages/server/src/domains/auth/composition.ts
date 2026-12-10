@@ -51,7 +51,9 @@ export function createOrgLock(db: Database): OrgLock {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
       );
-      return work();
+      // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
+      // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
+      return work({ avatarPointers: createAvatarPointerStore(tx as never) });
     });
 }
 

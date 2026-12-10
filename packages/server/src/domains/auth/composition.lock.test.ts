@@ -39,6 +39,21 @@ describe("createOrgLock", () => {
     expect(events).toEqual(["begin", "lock", "work", "commit"]);
   });
 
+  it("hands the work a pointer store bound to the lock's transaction", async () => {
+    // H1 round 3: the upload writes the pointer on the connection the lock already holds, not a second pool
+    // connection. The store must be built from the transaction callback (`tx.avatarPointers`).
+    const { db } = fakeDatabase();
+    const withOrgLock = createOrgLock(db);
+
+    const store = await withOrgLock("org-1", async (tx) => {
+      expect(typeof tx.avatarPointers.get).toBe("function");
+      expect(typeof tx.avatarPointers.upsert).toBe("function");
+      return tx.avatarPointers;
+    });
+
+    expect(typeof store.insertIfAbsent).toBe("function");
+  });
+
   it("keys the lock on the org id in a namespace the evidence chain does not use", async () => {
     // The evidence chain locks `hashtext(orgId)`; reusing that key here would make every audit write for the org wait
     // behind a lifecycle action's IdP round-trips (and deadlock an audit emitted inside the lock). The two-key form

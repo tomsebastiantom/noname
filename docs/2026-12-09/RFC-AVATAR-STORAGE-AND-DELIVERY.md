@@ -163,10 +163,12 @@ initials when `avatarUrl` is null.
 5. **H1 backfill (one-shot, after `db:migrate`):** the pre-H1 pointers live only in ZITADEL metadata, so a migrated
    tenant renders initials until the mirror is copied. Run the dry run, inspect the counts, then apply:
    `pnpm --filter @noname/server backfill:avatar-pointers` (default dry-run; `-- --org <id> --limit N` for a subset;
-   `-- --apply` to write). It validates every mirrored key against `avatarObjectKey` before copying and skips an
-   existing local row, so it is idempotent.
+   `-- --all-members` to include ex-staff; `-- --apply` to write). It copies only `USER_STATE_ACTIVE` accounts (a
+   deactivated pre-H1 account still 404s), validates every mirrored key against `avatarObjectKey`, uses
+   insert-if-absent, and reports `TRUNCATED` when `--limit` slices a tenant.
 6. Live walk: team mode → upload → replace → delete; public mode → anonymous read 200; switch back to team →
-   anonymous 401; another org 404; old version 404; a pre-H1 avatar still renders after the backfill.
+   anonymous 401; another org 404; old version 404; a pre-H1 **active** avatar still renders after the backfill and a
+   pre-H1 **deactivated** avatar still 404s.
 
 ## 11. Acceptance
 
@@ -224,9 +226,11 @@ then `x-forwarded-for`) through the existing Redis counter; the limiter fails op
   skips an existing row, and is idempotent. Run it after `db:migrate` and before the walk ("a pre-H1 avatar still
   renders"). It was not run in the lane (no live stack).
 - **Key validation on every delete.** Replace and remove recompute the expected key and delete only a pointer that
-  still names this org/user/version. A mismatch or a malformed version is recorded as
-  `noname_swallowed_total{site="auth.avatar-pointer-mismatch"}` and skipped; the read path answers 404 (a recorded
-  dangling pointer) instead of leaking a 400 from `avatarObjectKey`. The prefix sweep still collects orphans.
+  still names this org/user/version. A mismatch is recorded as
+  `noname_swallowed_total{site="auth.avatar-pointer-mismatch"}` and a malformed version as
+  `…{site="auth.avatar-pointer-version"}` — one site per reason, not two names for one event — and both are skipped;
+  the read path answers 404 (a recorded dangling pointer) instead of leaking a 400 from `avatarObjectKey`. The prefix
+  sweep still collects orphans.
 - **Inactive accounts cannot write.** The self upload re-reads the caller's ZITADEL state **inside the deactivation's
   cross-replica org lock** and refuses a non-ACTIVE account with 403 `AVATAR_ACCOUNT_INACTIVE`. A deactivation that
   commits first makes a waiting upload refuse; an upload that commits first is swept by the deactivation cleanup.
@@ -239,6 +243,34 @@ then `x-forwarded-for`) through the existing Redis counter; the limiter fails op
   unavailable notice and a retry, never an "Upload photo" control; a refresh failure keeps the last known image and
   flags it unavailable; the upload response updates the preview immediately.
 
+### H1 round 3 (review fixes, 2026-12-10)
+
+- **Backfill cannot resurrect a deactivated account.** Only `USER_STATE_ACTIVE` members are copied. A deactivated
+  account keeps its metadata and bytes after L60, so copying its pointer would make the photo fetchable again
+  (anonymously in a public tenant) with no cleanup/audit. `DELETED` is treated as absent; `LOCKED`/`SUSPENDED`/
+  `INITIAL`/unknown are skipped and counted (`skippedInactive`, `skippedOther`). The walk now asserts **“a pre-H1
+  active avatar renders; a pre-H1 deactivated avatar still 404s”**.
+- **Ex-staff.** Current staff are enumerated by default; `--all-members` includes every org member (bounded by
+  `--limit`), so an avatar uploaded before a role removal is not silently lost. The default limitation is stated in
+  the script sum-up.
+- **CLI safety.** `--org` without a value exits 2 (never “all tenants”); malformed/zero `--limit` exits 2; the script
+  reports roster total vs selected and prints `TRUNCATED` when `--limit` slices a tenant.
+- **Backfill atomicity.** `--apply` uses `insertIfAbsent` (`INSERT … ON CONFLICT DO NOTHING`), so a concurrent upload's
+  newer version is never reverted. The pure decisions (parser, key validation, state filter, skip-existing) live in
+  `src/domains/auth/avatar-backfill.ts` with unit tests; the script is a thin shell.
+- **One pooled connection.** The self upload's `withOrgLock` now hands its transaction-bound `avatarPointers` store to
+  `uploadAvatar`, so the replace read and the pointer upsert use the connection the lock holds. Previously the pointer
+  store borrowed a second pool connection and 10 concurrent uploads could deadlock. The lock still spans sharp/R2/one
+  IdP state read (recorded below); the second connection is gone.
+- **Unknown state is not inactive.** `getTeamUserState` returns `{resolved, state}`; a missing/omitted state answers
+  503 `AVATAR_ACCOUNT_STATE_UNKNOWN`, not a misleading 403. Non-active states are denied; a missing user is
+  `resolved: false`.
+- **Index.** Migration `0062_h1_avatar_pointer_user_index.sql` adds `auth_avatar_pointers_user_id_idx` for the
+  cross-tenant `deleteByUser(userId)` read (the `(org_id,user_id)` primary key cannot serve it).
+- **Audit vs cleanup metric.** A deactivation cleanup failure records `auth.user.avatar-cleanup-on-deactivate`; a
+  failure writing only the supplementary `avatar_removed` row records `auth.user.avatar-audit-on-deactivate`, so the
+  two are not confused.
+
 **Remaining constraints (recorded, not hidden):**
 
 - **Audit is after the write.** Lifecycle rows (including the new deactivation removal) are written outside the org
@@ -250,10 +282,15 @@ then `x-forwarded-for`) through the existing Redis counter; the limiter fails op
 - **Anonymous limiter is best effort.** `x-client-address` is overwritten by the edge, but a direct-to-origin
   caller can spoof `cf-connecting-ip`/`x-forwarded-for`, and a missing address (no header) has no bucket and proceeds.
   The limiter is abuse control, not an authorization boundary. An anonymous team-mode read is charged before its 401.
-- **Visibility cache trade.** `getAvatarVisibility` deliberately uses `getFresh`, bypassing the 30 s settings cache,
-  so switching back to `team` is immediate for the next request. The cost is one settings read per avatar GET (now
-  behind the per-address admission). Switching to the cached `get` would flip `public → team` up to 30 s late unless
-  the config write also invalidates the cache; that invalidation hook does not exist today.
+- **Visibility cache trade (corrected).** `tenant_settings.service.ts` already evicts the in-process entry on
+  `upsert` and publishes `tenant_settings.updated`; other replicas subscribe and evict, and the 30 s TTL is the
+  backstop for a **lost pub/sub event** (best-effort fan-out), not a missing invalidation hook. The avatar read still
+  uses `getFresh`, so `public → team` is immediate on every replica even if the event is lost. The cost is one settings
+  read per avatar GET, now behind the per-address admission; a cached `get` would be immediate on the writer and
+  near-immediate on subscribers, with a residual stale window bounded by the best-effort fan-out/TTL. Blast radius if
+  that read ever changes: `domains/documents/services/tenant-settings.service.ts` (evict + publish),
+  `domains/documents/events.ts` (`tenant_settings.updated`), `domains/auth/identity-service.ts#avatarVisibilityFor`,
+  `domains/auth/http/routes/team.ts` (avatar GET), and `domains/auth/http/routes/config.ts` (the admin write/audit).
 - **Metadata mirror is eventually consistent.** ZITADEL may lag or miss a mirror write; the local row is still
   correct. `readUserAvatar` is retained for the backfill and a future reconciliation job, not for delivery.
 - **Projection drift is bounded by one writer + the backfill.** Only the upload/remove paths and the explicit backfill

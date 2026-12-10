@@ -435,6 +435,13 @@
       "when": 1796904993830,
       "tag": "0061_h1_auth_avatar_pointers",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796919810044,
+      "tag": "0062_h1_avatar_pointer_user_index",
+      "breakpoints": true
     }
   ]
 }

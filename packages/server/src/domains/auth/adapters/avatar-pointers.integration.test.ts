@@ -58,6 +58,19 @@ describe.skipIf(!databaseUrl)("avatar pointers against a real database", () => {
     await expect(store.get(OTHER_ORG, USER)).resolves.toBeNull();
   });
 
+  it("insertIfAbsent never overwrites a pointer a concurrent upload moved", async () => {
+    await store.upsert(ORG, USER, { key: `avatars/v1/${ORG}/${USER}/new`, version: "new" });
+
+    await expect(
+      store.insertIfAbsent(ORG, USER, { key: `avatars/v1/${ORG}/${USER}/old`, version: "old" }),
+    ).resolves.toBe(false);
+
+    await expect(store.get(ORG, USER)).resolves.toEqual({
+      key: `avatars/v1/${ORG}/${USER}/new`,
+      version: "new",
+    });
+  });
+
   it("deletes one tenant's pointer and every tenant's pointer for a user", async () => {
     await store.upsert(ORG, USER, { key: `avatars/v1/${ORG}/${USER}/v1`, version: "v1" });
     await store.upsert(OTHER_ORG, USER, {

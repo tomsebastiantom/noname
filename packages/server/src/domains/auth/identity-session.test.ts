@@ -80,6 +80,7 @@ function avatarPointers() {
   return {
     get: vi.fn(async () => null),
     upsert: vi.fn(async () => undefined),
+    insertIfAbsent: vi.fn(async () => true),
     delete: vi.fn(async () => undefined),
     deleteByUser: vi.fn(async () => undefined),
   };
@@ -205,9 +206,25 @@ describe("session identity", () => {
       state: "USER_STATE_INACTIVE",
     });
 
-    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toBe(
-      "USER_STATE_INACTIVE",
-    );
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toEqual({
+      resolved: true,
+      state: "USER_STATE_INACTIVE",
+    });
+  });
+
+  it("distinguishes a missing state from an inactive account (H1 round 3)", async () => {
+    findZitadelUserById.mockResolvedValueOnce({ userId: "user-1", state: null });
+
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toEqual({
+      resolved: true,
+      state: null,
+    });
+
+    findZitadelUserById.mockResolvedValueOnce(null);
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toEqual({
+      resolved: false,
+      state: null,
+    });
   });
 
   it("does not swallow an IdP read failure: an outage is not an empty identity", async () => {

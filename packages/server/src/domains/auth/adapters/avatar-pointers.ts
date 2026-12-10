@@ -11,7 +11,14 @@ import { authAvatarPointers } from "../schema";
  * it is never consulted on the delivery path. That split is the whole point of the change: an IdP outage can no longer
  * take down `/session` or an image read, and the two metadata searches per request are gone.
  */
-export function createAvatarPointerStore(db: Database): AvatarPointerStore {
+/**
+ * The database surface the pointer store needs. Narrow on purpose: the same adapter is built over the pool (normal
+ * reads/writes) **and** over a transaction (`tx`) inside the org lock, so the pointer write uses the connection the lock
+ * already holds instead of borrowing a second pooled connection (H1 round 3).
+ */
+export type AvatarPointerDatabase = Pick<Database, "select" | "insert" | "delete">;
+
+export function createAvatarPointerStore(db: AvatarPointerDatabase): AvatarPointerStore {
   return {
     async get(orgId, userId) {
       const [row] = await db
@@ -46,6 +53,23 @@ export function createAvatarPointerStore(db: Database): AvatarPointerStore {
         })
         .returning({ orgId: authAvatarPointers.orgId });
       if (!row) throw new StorageError("Failed to write the avatar pointer");
+    },
+
+    async insertIfAbsent(orgId, userId, pointer) {
+      // Never an update: a concurrent upload is newer than the metadata mirror this backfill is copying.
+      const [row] = await db
+        .insert(authAvatarPointers)
+        .values({
+          orgId,
+          userId,
+          version: pointer.version,
+          objectKey: pointer.key,
+        })
+        .onConflictDoNothing({
+          target: [authAvatarPointers.orgId, authAvatarPointers.userId],
+        })
+        .returning({ orgId: authAvatarPointers.orgId });
+      return Boolean(row);
     },
 
     async delete(orgId, userId) {

@@ -71,6 +71,29 @@ the backfill/reconciliation job). They are not on the delivery path.
 the limiter still fails open and a missing address has no bucket; the visibility read stays `getFresh` (recorded
 trade: immediate `public → team`, one settings read per image, behind admission).
 
+## Round 3 (review fixes)
+
+- **Backfill state filter:** only `USER_STATE_ACTIVE` is copied. A deactivated account keeps its metadata/bytes, and
+  copying its pointer would resurrect the photo (anonymous in a public tenant) without cleanup/audit. `DELETED` is
+  absent; other non-active/unknown states are skipped and counted. Ex-staff are covered by `--all-members`; the default
+  current-staff limitation is printed by the script.
+- **CLI/atomicity:** `--org` without a value and malformed `--limit` exit 2; the run reports roster total vs selected
+  and `TRUNCATED`; `--apply` uses `insertIfAbsent` (ON CONFLICT DO NOTHING) so a concurrent upload wins. Pure decisions
+  moved to `src/domains/auth/avatar-backfill.ts` with unit tests; the script is a thin shell.
+- **Pooled lock:** `withOrgLock` hands a transaction-bound `avatarPointers` store to `uploadAvatar`; the replace read and
+  pointer upsert use the connection the lock holds. This removes the second-connection deadlock at 10 concurrent
+  uploads. The lock still spans sharp/R2/one IdP state read (recorded hold) but cannot borrow a second connection.
+- **Unknown state:** `{resolved, state}` distinguishes missing user, unknown state (503) and inactive (403); a missing
+  state no longer produces a blanket 403.
+- **Index:** `0062_h1_avatar_pointer_user_index.sql` indexes `user_id` for `deleteByUser`.
+- **Metrics:** malformed version and mismatch have one site each (`auth.avatar-pointer-version` vs
+  `auth.avatar-pointer-mismatch`); deactivation cleanup and supplementary-audit failures have separate sites.
+
+**Round-3 consequences:** the lock still holds a connection across sharp/R2/one IdP read (bounded by a single upload,
+and no second checkout); the backfill shell (DB/IdP loop) is typechecked but not unit-tested — its decisions are; the
+visibility cache rationale is corrected: `tenant-settings.service.ts` already evicts in-process and publishes
+`tenant_settings.updated`, so the `getFresh` trade is the best-effort fan-out/TTL, not a missing hook.
+
 ## Alternatives
 
 | Option | Why rejected |

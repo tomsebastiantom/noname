@@ -37,14 +37,21 @@ function user(userId: string, role: StaffRole): TeamUser {
   };
 }
 
-function app(options: { removeAvatar?: () => Promise<{ key: string; version: string } | null> }) {
+function app(options: {
+  removeAvatar?: () => Promise<{ key: string; version: string } | null>;
+  auditFailsOnAvatar?: boolean;
+}) {
   const roster = [user("admin-1", "admin"), user("e1", "editor")];
   const identity = {
     listTeamUsers: vi.fn(async () => roster.map((entry) => ({ ...entry }))),
     deactivateUser: vi.fn(async () => undefined),
     removeAvatar: vi.fn(options.removeAvatar ?? (async () => null)),
   };
-  const audit = vi.fn(async () => undefined);
+  const audit = vi.fn(async (input: { action: string }) => {
+    if (options.auditFailsOnAvatar && input.action === "auth.user.avatar_removed") {
+      throw new Error("audit sink unavailable");
+    }
+  });
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
   routes.use("*", async (c, next) => {
@@ -116,6 +123,31 @@ describe("deactivation avatar cleanup (H1)", () => {
     expect(noteSwallowed).toHaveBeenCalledWith(
       "auth.user.avatar-cleanup-on-deactivate",
       expect.any(Error),
+    );
+  });
+
+  it("records an audit failure separately from a cleanup failure and still completes the deactivation", async () => {
+    const removed = { key: "avatars/v1/org-1/e1/v1", version: "v1" };
+    const { routes, audit } = app({
+      removeAvatar: async () => removed,
+      auditFailsOnAvatar: true,
+    });
+
+    const response = await deactivate(routes);
+
+    // The IdP state and the media cleanup succeeded; only the supplementary avatar row failed.
+    expect(response.status).toBe(200);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "auth.user.avatar_removed" }),
+    );
+    expect(noteSwallowed).toHaveBeenCalledWith(
+      "auth.user.avatar-audit-on-deactivate",
+      expect.any(Error),
+    );
+    // Not mislabelled as a byte/pointer cleanup failure.
+    expect(noteSwallowed).not.toHaveBeenCalledWith(
+      "auth.user.avatar-cleanup-on-deactivate",
+      expect.anything(),
     );
   });
 

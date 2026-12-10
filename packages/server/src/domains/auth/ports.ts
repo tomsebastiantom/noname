@@ -147,6 +147,11 @@ export interface AvatarPointerStore {
   get(orgId: string, userId: string): Promise<AvatarRef | null>;
   /** Point the person at one object. Replaces any existing pointer atomically. */
   upsert(orgId: string, userId: string, pointer: AvatarRef): Promise<void>;
+  /**
+   * Insert only when the person has no row. Returns `true` when this call inserted it, `false` when a row already
+   * existed. The backfill uses it so an `--apply` run cannot overwrite a pointer a concurrent upload just moved.
+   */
+  insertIfAbsent(orgId: string, userId: string, pointer: AvatarRef): Promise<boolean>;
   /** Remove one tenant's pointer. Idempotent: deleting a missing row is not an error. */
   delete(orgId: string, userId: string): Promise<void>;
   /** Remove a person's pointer in every tenant (hard user deletion). */
@@ -252,6 +257,18 @@ export interface AuthConfigUpdate {
   };
 }
 
+/**
+ * The answer to "can this account still change its own photo?".
+ *
+ * `resolved: false` means the IdP no longer has the user; `resolved: true, state: null` means the user exists but the
+ * read did not include a state. The route distinguishes those from a real `USER_STATE_INACTIVE`: an omitted state is a
+ * 503 ("could not verify"), never a misleading 403 that says the account is deactivated.
+ */
+export interface TeamUserState {
+  resolved: boolean;
+  state: string | null;
+}
+
 export interface IdentityService {
   login(input: LoginCredentials): Promise<LoginResponse>;
   verifyMfa(input: MfaVerifyInput): Promise<LoginResult>;
@@ -311,10 +328,10 @@ export interface IdentityService {
    */
   getTeamUserRole(orgId: string, userId: string): Promise<StaffRole | null>;
   /**
-   * The person's ZITADEL state in this org, or `null` when the user does not resolve. Used by the self-avatar writes:
-   * a deactivated account must not be able to recreate a photo with an unexpired token.
+   * The person's ZITADEL state in this org, or `resolved: false` when the user does not resolve. Used by the
+   * self-avatar writes: a deactivated account must not be able to recreate a photo with an unexpired token.
    */
-  getTeamUserState(orgId: string, userId: string): Promise<string | null>;
+  getTeamUserState(orgId: string, userId: string): Promise<TeamUserState>;
   /** The avatar pointer from the local projection, or `null` when there is none. */
   getAvatar(orgId: string, userId: string): Promise<AvatarRef | null>;
   /** The stored bytes for the pointer, or `null` when there is no pointer or the object is gone. */
@@ -327,11 +344,16 @@ export interface IdentityService {
    * Validate, re-encode and store a new avatar, point the local projection at it, write ZITADEL metadata best-effort
    * and delete the previous version. Returns the new pointer. Throws a typed 4xx for bad input and 503 when
    * processing/storage is unavailable; a metadata write-through failure is recorded, not surfaced.
+   *
+   * `options.pointers` is the transaction-bound store the route passes from inside the org lock. Using it for both the
+   * replace read and the upsert keeps the pointer transaction on the connection the lock already holds; without it the
+   * write would borrow a second pool connection while the lock holds one (H1 round 3).
    */
   uploadAvatar(
     orgId: string,
     userId: string,
     input: { bytes: Buffer; declaredMime: string },
+    options?: { pointers?: AvatarPointerStore },
   ): Promise<AvatarRef>;
   /**
    * Clear the local pointer (then best-effort ZITADEL metadata) and delete every stored version. Returns the pointer

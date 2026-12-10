@@ -68,6 +68,13 @@ function pointerStore(
         current = pointer;
       },
     ),
+    insertIfAbsent: vi.fn(
+      async (_orgId: string, _userId: string, pointer: { key: string; version: string }) => {
+        if (current) return false;
+        current = pointer;
+        return true;
+      },
+    ),
     delete: vi.fn(async () => {
       log.calls.push("pointer.delete");
       current = null;
@@ -197,6 +204,33 @@ describe("uploadAvatar", () => {
       orgId: "org-1",
       userId: "user-1",
       version: "old",
+    });
+  });
+
+  it("uses the lock's transaction-bound store for both the replace read and the pointer write (H1 round 3)", async () => {
+    const { identity } = setup();
+    const tx = {
+      get: vi.fn(async () => OLD),
+      upsert: vi.fn(async () => undefined),
+      insertIfAbsent: vi.fn(async () => true),
+      delete: vi.fn(async () => undefined),
+      deleteByUser: vi.fn(async () => undefined),
+    };
+
+    await expect(
+      identity.uploadAvatar(
+        "org-1",
+        "user-1",
+        { bytes: await png(), declaredMime: "image/png" },
+        { pointers: tx },
+      ),
+    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+
+    // One connection: the replace read and the upsert both ran through the store the lock handed in.
+    expect(tx.get).toHaveBeenCalledWith("org-1", "user-1");
+    expect(tx.upsert).toHaveBeenCalledWith("org-1", "user-1", {
+      key: CURRENT_KEY,
+      version: "new",
     });
   });
 
@@ -353,11 +387,10 @@ describe("removeAvatar", () => {
     });
 
     expect(storage.delete).not.toHaveBeenCalled();
-    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
-      orgId: "org-1",
-      userId: "user-1",
-      version: "bad/version",
-    });
+    expect(noteSwallowed).toHaveBeenCalledWith(
+      "auth.avatar-pointer-version",
+      expect.objectContaining({ orgId: "org-1", userId: "user-1", version: "bad/version" }),
+    );
   });
 });
 
@@ -410,11 +443,10 @@ describe("getAvatarImage", () => {
     // `avatarObjectKey` rejects a non-identifier segment; the read path converts that into a dangling pointer.
     await expect(identity.getAvatarImage("org-1", "user-1")).resolves.toBeNull();
     expect(storage.get).not.toHaveBeenCalled();
-    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
-      orgId: "org-1",
-      userId: "user-1",
-      version: "bad/version",
-    });
+    expect(noteSwallowed).toHaveBeenCalledWith(
+      "auth.avatar-pointer-version",
+      expect.objectContaining({ orgId: "org-1", userId: "user-1", version: "bad/version" }),
+    );
   });
 
   it("answers null and records a dangling pointer when the stored object is gone", async () => {

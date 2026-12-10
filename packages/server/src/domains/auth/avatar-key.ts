@@ -13,8 +13,16 @@ export const AVATAR_KEY_PREFIX = "avatars/v1";
 /** ZITADEL org and user ids are opaque identifiers; the key segments must not smuggle a path separator. */
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
 
+/**
+ * Whether one key segment is identifier-shaped. Exported for the backfill's pure decision: it must answer
+ * "malformed" without throwing (and without a silent `catch {`), before it ever builds a storage key.
+ */
+export function isSafeAvatarSegment(value: string): boolean {
+  return SAFE_SEGMENT.test(value);
+}
+
 function assertSafeSegment(field: string, value: string): void {
-  if (!SAFE_SEGMENT.test(value)) {
+  if (!isSafeAvatarSegment(value)) {
     throw new ValidationError(field, `avatar keys require an identifier-shaped ${field}`);
   }
 }
