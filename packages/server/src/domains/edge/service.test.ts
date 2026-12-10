@@ -459,7 +459,8 @@ const ADMIN_SHELL = {
           { id: "home", href: "/admin" },
           { id: "orders", href: "/admin/orders" },
         ],
-        accountSecurityHref: "/admin/settings/security",
+        // The seed's account nav (L59/H2): a real list the route table can filter. There is no raw href prop any more.
+        accountItems: [{ id: "account_security", href: "/admin/settings/security" }],
       },
     },
   },
@@ -548,17 +549,17 @@ describe("edge no-access fallback when a wrapped panel is dropped", () => {
 });
 
 /**
- * ADMIN-ACCESS §2.5 / §5.2: the Account section's "Account security" link was rendered from the raw
- * `accountSecurityHref` shell prop, so no route rule ever saw it. The projection now normalises that single href into
- * the same `accountItems` nav list the sidebar renders, and the shared route table decides it.
+ * ADMIN-ACCESS §2.5 / §5.2: the Account section is a list of nav items (`accountItems`), so the shared route table
+ * decides it like every other entry. The pre-L59 single raw `accountSecurityHref` prop — which no rule ever saw — is
+ * gone from the catalogue schema, the seed and the edge: there is no compatibility normaliser left to resurrect it.
  */
-describe("edge projects the shell account link through the route table", () => {
+describe("edge projects the shell account nav through the route table", () => {
   const pageSpec = {
     root: "panel",
     elements: { panel: { type: "TextBase", props: { content: "Home" } } },
   };
 
-  it("emits a filtered account item, not an unconditional href", async () => {
+  it("keeps the filtered account items the seed declares", async () => {
     const service = createProjectionService({ pageSpec, shellSpec: ADMIN_SHELL });
 
     const result = await service.getSchema("org-1", {
@@ -592,5 +593,35 @@ describe("edge projects the shell account link through the route table", () => {
     } finally {
       ADMIN_ROUTE_PERMISSIONS.account_security = original;
     }
+  });
+
+  it("does not rebuild account nav from a legacy raw href", async () => {
+    // A shell stored before L59 still carries the single href. The edge no longer normalises it: the dead compatibility
+    // surface is gone, and the client's catalogue schema no longer accepts the prop either. A stale document therefore
+    // shows no account section (and needs a re-seed/reconcile), rather than a link no permission rule ever saw.
+    const legacyShell = {
+      root: "shell",
+      elements: {
+        shell: {
+          type: "AdminShell",
+          props: {
+            title: "Admin",
+            navItems: [{ id: "home", href: "/admin" }],
+            accountSecurityHref: "/admin/settings/security",
+          },
+        },
+      },
+    };
+    const service = createProjectionService({ pageSpec, shellSpec: legacyShell });
+
+    const result = await service.getSchema("org-1", {
+      template: "admin_home",
+      permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+    });
+
+    const shellProps = (
+      result.shell as { elements: Record<string, { props: Record<string, unknown> }> }
+    ).elements.shell.props;
+    expect(shellProps.accountItems).toBeUndefined();
   });
 });

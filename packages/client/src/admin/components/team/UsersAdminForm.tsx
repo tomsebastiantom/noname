@@ -20,6 +20,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { useRowDrawer } from "../shared/use-row-drawer";
 import { humanizeUserState, TeamMemberDrawer } from "./TeamMemberDrawer";
 
 type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
@@ -42,7 +43,8 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const loadError = useStateValue(ADMIN_STATE.team.error) as string | null | undefined;
 
   const roleOptions = useMemo(() => assignableStaffRoles(access.session), [access.session]);
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  /** The open drawer's row id + the row element focus returns to (or this table region, if the row was removed). */
+  const { selectedId, openRow, closeRow, fallbackRef } = useRowDrawer<HTMLDivElement>();
   /** An outcome that outlives the drawer (remove-from-store closes it). */
   const [panelNotice, setPanelNotice] = useState<string | null>(null);
 
@@ -57,7 +59,7 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
     }
   }, [role, roleOptions]);
 
-  const selectedUser = users.find((user) => user.userId === selectedUserId) ?? null;
+  const selectedUser = users.find((user) => user.userId === selectedId) ?? null;
 
   async function handleInvite() {
     await submit({
@@ -129,7 +131,7 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
     <div className="flex max-w-3xl flex-col gap-6">
       <AdminWriteScope state={access.state} onRetry={access.retry}>
         <div className="flex flex-col gap-6">
-          <Card>
+          <Card ref={fallbackRef} tabIndex={-1}>
             <CardContent className="pt-6">
               <DataTable
                 columns={columns}
@@ -137,9 +139,10 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
                 rowKey={(row) => row.userId}
                 emptyMessage={labels.emptyTableMessage}
                 rowLabel={(row) => `${labels.manageRowLabel} ${row.email}`}
-                onRowClick={(row) => {
+                rowOpens="dialog"
+                onRowClick={(row, opener) => {
                   setPanelNotice(null);
-                  setSelectedUserId(row.userId);
+                  openRow(row.userId, opener);
                 }}
               />
             </CardContent>
@@ -239,12 +242,12 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
           session={access.session}
           writeState={access.state}
           onRetry={access.retry}
-          onClose={() => setSelectedUserId(null)}
+          onClose={closeRow}
           onActionSuccess={(message) => {
             // The refreshed roster no longer contains a removed member, so the drawer would unmount and lose its own
             // success state; the page keeps the outcome instead.
             setPanelNotice(message);
-            setSelectedUserId(null);
+            closeRow();
           }}
           roleOptions={roleOptions}
         />

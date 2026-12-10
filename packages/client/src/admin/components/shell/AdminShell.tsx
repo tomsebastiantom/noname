@@ -14,8 +14,8 @@ type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell
   settingsItems: { id: string; href: string }[];
   observabilityItems?: { id: string; href: string }[];
   /**
-   * Projected account-section nav (the edge normalises the shell's account href into this list, so the same route table
-   * filters it). `accountSecurityHref` from the catalogue schema is intentionally not rendered any more.
+   * Projected account-section nav: the edge filters the seed's `accountItems` through the same route table as the rest
+   * of the nav. There is no raw href prop (the pre-L59 `accountSecurityHref` was removed in H2).
    */
   accountItems?: { id: string; href: string }[];
   /** Optional account-section label map; `accountSecurityLabel` is the `account_security` entry's label. */

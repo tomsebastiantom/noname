@@ -1,4 +1,4 @@
-import { hasChrome, isTransparent } from "@noname/catalog/capabilities";
+import { isTransparent } from "@noname/catalog/capabilities";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
 import type {
@@ -104,39 +104,6 @@ function hasVisibleContent(spec: Record<string, unknown>): boolean {
   return Object.values(elements).some(
     (element) => typeof element?.type === "string" && !isTransparent(element.type),
   );
-}
-
-/** The nav id the shell's self-service account link carries; the catalogue's account layout declares the same id. */
-const ACCOUNT_SECURITY_NAV_ID = "account_security";
-
-/**
- * The shell's "Account security" link is a single `href` prop, not a nav item, so the nav filter never saw it and the
- * client rendered it unconditionally (ADMIN-ACCESS §2.5) — the one nav entry outside the projection.
- *
- * Normalise it into the same `accountItems` list the filter already walks (it is in `NAV_PROP_NAMES`), so the route
- * table in `@noname/auth` decides it like every other entry and the client renders a filtered list instead of a raw
- * href. Idempotent: an already-normalised shell is returned unchanged.
- */
-function withAccountNavItems(shellSpec: Record<string, unknown>): Record<string, unknown> {
-  const elements = shellSpec.elements as
-    | Record<string, { type?: unknown; props?: Record<string, unknown> }>
-    | undefined;
-  if (!elements) return shellSpec;
-
-  const next = { ...elements };
-  let changed = false;
-  for (const [id, element] of Object.entries(elements)) {
-    if (typeof element?.type !== "string" || !hasChrome(element.type)) continue;
-    const props = element.props ?? {};
-    const href = props.accountSecurityHref;
-    if (typeof href !== "string" || href === "" || Array.isArray(props.accountItems)) continue;
-    next[id] = {
-      ...element,
-      props: { ...props, accountItems: [{ id: ACCOUNT_SECURITY_NAV_ID, href }] },
-    };
-    changed = true;
-  }
-  return changed ? { ...shellSpec, elements: next } : shellSpec;
 }
 
 /**
@@ -536,7 +503,7 @@ async function projectVisibility(input: {
     dropped.push(...projected.dropped);
   }
   if (shellSpec) {
-    const projectedShell = filterSpecForPermissions(withAccountNavItems(shellSpec), permissions);
+    const projectedShell = filterSpecForPermissions(shellSpec, permissions);
     shellSpec = projectedShell.spec ?? shellSpec;
     dropped.push(...projectedShell.dropped);
   }
@@ -560,8 +527,7 @@ async function projectVisibility(input: {
       if (shellSpec) {
         // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
         // unfiltered nav back with the no-access panel.
-        shellSpec =
-          filterSpecForPermissions(withAccountNavItems(shellSpec), permissions).spec ?? shellSpec;
+        shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
       }
     }
   }

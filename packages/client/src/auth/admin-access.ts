@@ -9,7 +9,8 @@ import type { AdminRouteId } from "@noname/layout-defaults";
 import { useCallback, useEffect, useState } from "react";
 import { ADMIN_ROUTE_PATHS } from "./admin-routes";
 import { isLoggedIn } from "./session";
-import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
+import { readSessionSnapshot } from "./session-snapshot";
+import type { AuthSessionStatus } from "./team-users";
 
 /**
  * Admin session and **affordance** helpers.
@@ -28,8 +29,9 @@ import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
  *   - `denied`       a verified session does not — show a read-only surface, never a role message for the page;
  *   - `unavailable`  the read failed or timed out — say "we couldn't check", offer a retry, never claim a denial.
  *
- * The boolean helpers below predate that split and remain for callers the team panels own (L59); new code uses
- * `useAdminRouteState` / `useAdminComponentState`.
+ * Every read here goes through `readSessionSnapshot()` — the same single shared `/session` read the page loader uses
+ * (H2). A panel re-reading the endpoint itself was a second authority: it could disagree with the shell for a tick and
+ * double the request.
  */
 export {
   ADMIN_ROUTE_PATHS,
@@ -42,7 +44,11 @@ export const ANALYTICS_ADMIN_PATH = ADMIN_ROUTE_PATHS.analytics;
 export const REPLAY_ADMIN_PATH = ADMIN_ROUTE_PATHS.replay;
 export const FLAGS_ADMIN_PATH = ADMIN_ROUTE_PATHS.flags;
 
-/** A hung session read must not leave every write surface on "loading" forever. */
+/**
+ * A backstop, not the only bound: the shared read has its own 6 s deadline (`SESSION_SNAPSHOT_TIMEOUT_MS`), so a hung
+ * `/session` reaches this hook as a rejection. This timer covers the case where the shared read is never reached (a
+ * caller stuck before the fetch) and keeps every write surface from sitting on "loading" forever.
+ */
 const SESSION_READ_TIMEOUT_MS = 8_000;
 
 export interface AdminSessionRead {
@@ -53,17 +59,22 @@ export interface AdminSessionRead {
   retry: () => void;
 }
 
-/** The admin session for affordances. One read per mount, revalidated when the tab becomes visible. */
+/** The admin session for affordances. One shared read per document, revalidated when the tab becomes visible. */
 export function useAdminSession(): AdminSessionRead {
   const loggedIn = isLoggedIn();
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<AuthSessionStatus | null>(null);
   const [readToken, setReadToken] = useState(0);
+  /**
+   * An explicit retry: read again from the network, never from the short TTL cache. A caller whose **own write**
+   * changed the identity (the account page's profile/avatar save) must call `invalidateSessionSnapshot()` first — a
+   * retry joins a read that is already open, and that read may have started before the write.
+   */
   const retry = useCallback(() => setReadToken((token) => token + 1), []);
 
   useEffect(() => {
     // `readToken` is the retry trigger: a new value re-runs this effect and issues a fresh read.
-    void readToken;
+    const deliberate = readToken > 0;
     if (!loggedIn) {
       setSession(null);
       setLoading(false);
@@ -71,10 +82,12 @@ export function useAdminSession(): AdminSessionRead {
     }
 
     let cancelled = false;
+    let readSeq = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const settle = (sessionValue: AuthSessionStatus | null) => {
-      if (cancelled) return;
+    const settle = (seq: number, sessionValue: AuthSessionStatus | null) => {
+      // An answer to an older read must not overwrite a newer one (a retry or a revalidation that already landed).
+      if (cancelled || seq !== readSeq) return;
       if (timer !== undefined) globalThis.clearTimeout(timer);
       // Stale-while-revalidate: a refresh that fails must not blank a session we already verified, or every panel
       // flips back to its loading state on tab focus.
@@ -82,20 +95,24 @@ export function useAdminSession(): AdminSessionRead {
       setLoading(false);
     };
 
-    const load = () => {
+    const load = (options: { fresh?: boolean } = {}) => {
+      const seq = ++readSeq;
       if (timer !== undefined) globalThis.clearTimeout(timer);
-      timer = globalThis.setTimeout(() => settle(null), SESSION_READ_TIMEOUT_MS);
-      void fetchAuthSessionStatus()
-        .then((data) => settle(data))
-        .catch(() => settle(null));
+      timer = globalThis.setTimeout(() => settle(seq, null), SESSION_READ_TIMEOUT_MS);
+      void readSessionSnapshot(options).then(
+        (data) => settle(seq, data),
+        () => settle(seq, null),
+      );
     };
 
     setLoading(true);
-    load();
+    load({ fresh: deliberate });
 
     const onVisibility = () => {
+      // A real revalidation: it asks again (a role can change while the tab is hidden) but still joins the shared
+      // read, so several panels becoming visible together remain one request.
       if (document.visibilityState === "visible") {
-        load();
+        load({ fresh: true });
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -201,7 +218,7 @@ export interface AdminRouteSession {
   session: AuthSessionStatus | null;
   /**
    * Whether the route's controls may be used: `true`/`false` from a verified session, `null` while loading **and** when
-   * the session could not be verified. `null` is not a grant — see `useAdminRouteAccess`.
+   * the session could not be verified. `null` is not a grant; a caller that renders a role message from it invents one.
    */
   access: boolean | null;
 }
@@ -223,17 +240,6 @@ export function useAdminRouteSession(routeId: AdminRouteId): AdminRouteSession {
     session,
     access: state === "allowed" ? true : state === "denied" ? false : null,
   };
-}
-
-/**
- * **Deprecated by `useAdminRouteState`.** Boolean affordance kept for the team panels (L59 owns their rewrite).
- *
- * `null` while loading and when the session could not be verified; `true`/`false` only from a verified session. An
- * unknown session used to report a fake grant (`true`), which rendered the full team-management UI with no notice
- * whenever `/session` failed (AUTH-03). Do not use it to gate a page.
- */
-export function useAdminRouteAccess(routeId: AdminRouteId): boolean | null {
-  return useAdminRouteSession(routeId).access;
 }
 
 export function isAnalyticsAdminLink(href: string): boolean {

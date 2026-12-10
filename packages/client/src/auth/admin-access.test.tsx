@@ -2,16 +2,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useAdminRouteAccess, useAdminRouteState } from "./admin-access";
+import { useAdminRouteState } from "./admin-access";
+import { invalidateSessionSnapshot } from "./session-snapshot";
 import type { AuthSessionStatus } from "./team-users";
 
 /**
  * AUTH-03 / ADMIN-ACCESS §5.1: "may not" and "could not establish what you may do" are different answers.
  *
- * `useAdminRouteAccess` returned a boolean, so an unavailable session read (the `/session` request failed, timed out or
- * came back empty) was indistinguishable from a denial and the panel printed a role message for a page the server had
- * already projected in. The state graph below must report the unknown as `unavailable`, and the retry must actually
- * re-issue the read.
+ * A boolean affordance made an unavailable session read (the `/session` request failed, timed out or came back empty)
+ * indistinguishable from a denial, and the panel printed a role message for a page the server had already projected
+ * in. The state graph below must report the unknown as `unavailable`, and the retry must actually re-issue the read.
+ * The read itself is shared (H2): every consumer on the page gets one `/session` answer.
  */
 
 const hoisted = vi.hoisted(() => ({
@@ -71,6 +72,8 @@ async function render(retryRef: { current: (() => void) | null }): Promise<void>
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-l58-token");
+  // The shared snapshot is module state: every test starts from an invalidated read, like a fresh document.
+  invalidateSessionSnapshot();
   hoisted.reads = [];
   latest = null;
   container = document.createElement("div");
@@ -82,6 +85,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  invalidateSessionSnapshot();
 });
 
 describe("useAdminRouteState", () => {
@@ -152,62 +156,26 @@ describe("useAdminRouteState", () => {
 
     expect(latest?.state).toBe("allowed");
   });
-});
 
-/**
- * P2 (review round 2): the deprecated boolean helper reported `true` for an **unavailable** session, so the team panels
- * (still L59's) rendered the full management UI with no notice whenever `/session` failed — a grant invented from an
- * unknown. Until L59 replaces them, `null` (the panels' loading branch) is the interim truth.
- */
-function LegacyProbe({ valueRef }: { valueRef: { current: boolean | null | undefined } }) {
-  valueRef.current = useAdminRouteAccess("users");
-  return <span data-testid="legacy">{String(valueRef.current)}</span>;
-}
-
-async function renderLegacy(valueRef: { current: boolean | null | undefined }): Promise<void> {
-  await act(async () => {
-    root.render(<LegacyProbe valueRef={valueRef} />);
-  });
-}
-
-describe("useAdminRouteAccess (deprecated, team panels)", () => {
-  it("is null while loading", async () => {
-    const valueRef: { current: boolean | null | undefined } = { current: undefined };
-    await renderLegacy(valueRef);
-
-    expect(valueRef.current).toBeNull();
-  });
-
-  it("is null — not a grant — when the session cannot be verified", async () => {
-    const valueRef: { current: boolean | null | undefined } = { current: undefined };
-    await renderLegacy(valueRef);
+  it("shares one /session request between two consumers on the same page", async () => {
+    // Two panels (or the page loader plus a panel) are two consumers of one authority. They used to read the endpoint
+    // independently — two requests, and a window in which the shell and the panel disagreed.
+    const retryRef: { current: (() => void) | null } = { current: null };
     await act(async () => {
-      for (const read of hoisted.reads) read.reject(new Error("HTTP 503"));
-      await Promise.resolve();
+      root.render(
+        <div>
+          <Probe retryRef={retryRef} />
+          <Probe retryRef={{ current: null }} />
+        </div>,
+      );
     });
 
-    expect(valueRef.current).toBeNull();
-  });
+    expect(hoisted.reads).toHaveLength(1);
 
-  it("is true only when a verified session holds the capability", async () => {
-    const valueRef: { current: boolean | null | undefined } = { current: undefined };
-    await renderLegacy(valueRef);
     await act(async () => {
-      for (const read of hoisted.reads) read.resolve({ ...GRANTED, permissions: ["auth:manage"] });
+      for (const read of hoisted.reads) read.resolve(GRANTED);
       await Promise.resolve();
     });
-
-    expect(valueRef.current).toBe(true);
-  });
-
-  it("is false for a verified session without the capability", async () => {
-    const valueRef: { current: boolean | null | undefined } = { current: undefined };
-    await renderLegacy(valueRef);
-    await act(async () => {
-      for (const read of hoisted.reads) read.resolve(DENIED);
-      await Promise.resolve();
-    });
-
-    expect(valueRef.current).toBe(false);
+    expect(latest?.state).toBe("allowed");
   });
 });

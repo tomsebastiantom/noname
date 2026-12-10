@@ -12,11 +12,8 @@ import {
   LOGIN_EVENT,
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
-import {
-  type AuthSessionStatus,
-  fetchAuthSessionStatus,
-  sessionCanDraft,
-} from "../auth/team-users";
+import { invalidateSessionSnapshot, readSessionSnapshot } from "../auth/session-snapshot";
+import { type AuthSessionStatus, sessionCanDraft } from "../auth/team-users";
 import {
   loadCatalogs,
   manifestFingerprint,
@@ -266,6 +263,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     // A fresh login is a fresh authority. A full navigation normally resets these caches anyway; clearing them here keeps
     // "login/logout invalidates the shell" true even when a login flow lands in the same SPA document.
     const onLogin = () => {
+      invalidateSessionSnapshot();
       revalidationRef.current.reset();
       dropAdminCaches();
     };
@@ -301,7 +299,12 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
     if ((adminRoute || editMode) && isLoggedIn() && !softAdminNav) {
       try {
-        const session = await fetchAuthSessionStatus();
+        // The same snapshot the admin panels read: one `/session` answer for the page authority and every affordance.
+        const session = await readSessionSnapshot();
+        // An answer that arrives after a newer navigation must not act: this load's redirects/gates/caches are about a
+        // page the person has already left. Without this, a slow session read could redirect the *new* page (AUTH-05's
+        // out-of-order surface).
+        if (isStale()) return;
         // Establish the authority this shell will be projected for; a later soft nav compares against it.
         revalidationRef.current.observe(session);
         if (editMode && !sessionCanDraft(session)) {
@@ -325,8 +328,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           return;
         }
       } catch (err) {
+        if (isStale()) return;
         if (editMode && isAuthError(err)) {
           clearSession();
+          invalidateSessionSnapshot();
           const redirect = encodeURIComponent(window.location.pathname + window.location.search);
           redirectTo(`/login?redirect=${redirect}`, setLoading, setNavigating);
           return;
@@ -337,8 +342,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       // A cached shell is reused for this navigation, so it must still belong to this session. One read, off the render
       // path: when the fingerprint changed (a role was granted or revoked while the tab was open) the cache is dropped
       // and the page is re-resolved, instead of serving a nav the caller may no longer use. An unchanged fingerprint
-      // does nothing, so this cannot loop.
-      void fetchAuthSessionStatus()
+      // does nothing, so this cannot loop. `fresh` is deliberate: this IS the revalidation, so the short TTL must not
+      // hide a role change on in-document navigation; a concurrent panel read still joins this one request.
+      void readSessionSnapshot({ fresh: true })
         .then((session) => {
           if (isStale()) return;
           if (!revalidationRef.current.observe(session)) return;
@@ -365,7 +371,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
     const headers = apiHeaders();
     const manifestPromise = fetchTenantBootstrap(storeSlug, headers).then((manifest) => {
-      if (!manifest) return null;
+      // A boot document that arrives after a newer navigation describes a document this load no longer owns: caching
+      // its fingerprint (or its publishable key) would make the newer navigation's cache comparison wrong.
+      if (!manifest || isStale()) return null;
       // The boot document carries the public key; keep it in memory for anonymous calls so a
       // rotation is picked up on the next page load instead of living in sessionStorage forever.
       setPublishableKey(manifest.publishableKey ?? null);
@@ -394,12 +402,16 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     if (sessionId) schemaHeaders.set("x-session-id", sessionId);
 
     // One rule for both attempts — the first fetch and the once-retried aborted one; see `handlePanelSpecResponse`.
-    const onSpecResponse = (status: number) =>
+    // A response that belongs to a navigation the person already left must not touch the newer navigation's caches or
+    // sign them out: the status is about the old page. Only the current load may act on it.
+    const onSpecResponse = (status: number) => {
+      if (isStale()) return;
       handlePanelSpecResponse(status, {
         dropCaches: dropAdminCaches,
         reset: () => revalidationRef.current.reset(),
         onUnauthorized: redirectToLoginAfterUnauthorized,
       });
+    };
 
     const specPromise = fetchWithTimeout(
       schemaUrl(storeSlug, schemaQuery),
