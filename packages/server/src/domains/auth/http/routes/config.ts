@@ -4,7 +4,6 @@ import { notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { noteSwallowed } from "../../../../platform/swallowed";
 import { type IdentityRouteDeps, requireAuthManage } from "./deps";
 import { authConfigUpdateSchema } from "./schemas";
 
@@ -42,10 +41,10 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
     // A visibility change is a tenant privacy decision: it must be auditable, and the row must say what changed from
     // what. Read the current policy fresh (the settings read is cached) before the write, not after it.
     const requestedVisibility = body.avatarVisibility;
-    const audit = requestedVisibility ? deps.audit : undefined;
-    if (requestedVisibility && !audit) {
+    const auditWriter = requestedVisibility ? deps.auditWriter : undefined;
+    if (requestedVisibility && !auditWriter) {
       throw new ServiceUnavailableError(
-        "Refusing an avatar visibility change: the audit sink is not configured",
+        "Refusing an avatar visibility change: the transactional audit writer is not configured",
       );
     }
     const previousVisibility = requestedVisibility
@@ -55,43 +54,23 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
     const visibilityEvent = (nextVisibility: string) => ({
       orgId,
       action: "auth.avatar_visibility_changed",
-      actorType: "user" as const,
+      actor: { type: "user" as const, id: auth.userId },
       // A tenant-level setting names the tenant as the subject, so the row is not filed under the admin's own person.
-      subjectType: "tenant",
-      actorId: auth.userId,
-      subjectId: orgId,
-      metadata: {
-        before: { avatarVisibility: previousVisibility },
-        after: { avatarVisibility: nextVisibility },
-      },
+      subject: { type: "tenant", id: orgId },
+      before: { avatarVisibility: previousVisibility },
+      after: { avatarVisibility: nextVisibility },
       idempotencyKey: `avatar:visibility:${orgId}:${previousVisibility}:${nextVisibility}`,
     });
-    const atomicOutbox = requestedVisibility ? deps.auditOutbox : undefined;
     const next = await identity.updateConfig(
       orgId,
       body,
-      atomicOutbox
+      auditWriter
         ? async (nextVisibility, executor) => {
             if (nextVisibility === previousVisibility) return;
-            await atomicOutbox.enqueue(executor, {
-              orgId,
-              topic: "auth.audit",
-              payload: visibilityEvent(nextVisibility),
-            });
+            await auditWriter.auditInTransaction(executor, visibilityEvent(nextVisibility));
           }
         : undefined,
     );
-
-    if (audit && requestedVisibility && previousVisibility !== next.avatarVisibility) {
-      const event = visibilityEvent(next.avatarVisibility);
-      try {
-        await audit(event);
-      } catch (cause) {
-        // The policy change and its outbox row are committed; a direct-sink hiccup must not report the flip as failed.
-        if (!atomicOutbox) throw cause;
-        noteSwallowed("auth.avatar-visibility-audit-deferred", cause);
-      }
-    }
 
     return ok(c, next);
   });

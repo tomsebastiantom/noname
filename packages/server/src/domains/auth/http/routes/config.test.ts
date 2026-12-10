@@ -25,10 +25,9 @@ function appFor(
   callerOrgId: string,
   tenantSettings: { resolveStoreSlug: (slug: string) => Promise<string> },
   options: {
-    audit?: boolean;
+    auditWriter?: boolean;
     currentVisibility?: "team" | "public";
     nextVisibility?: "team" | "public";
-    atomicOutbox?: boolean;
   } = {},
 ) {
   const routes = new Hono();
@@ -38,7 +37,6 @@ function appFor(
     c.set("userId", "admin-1");
     await next();
   });
-  const auditOutbox = { enqueue: vi.fn(async () => undefined) };
   const updateConfig = vi.fn(
     async (
       _orgId: string,
@@ -56,7 +54,10 @@ function appFor(
   const getAvatarVisibility = vi.fn(
     async () => options.currentVisibility ?? options.nextVisibility ?? "team",
   );
-  const audit = vi.fn(async () => undefined);
+  const auditWriter = {
+    audit: vi.fn(async () => undefined),
+    auditInTransaction: vi.fn(async () => undefined),
+  };
   registerAuthConfigRoutes(routes, {
     identity: {
       getConfig: vi.fn(async () => ({ providers: [] })),
@@ -64,10 +65,9 @@ function appFor(
       getAvatarVisibility,
     },
     tenantSettings,
-    audit: options.audit === false ? undefined : audit,
-    auditOutbox: options.atomicOutbox ? auditOutbox : undefined,
+    auditWriter: options.auditWriter === false ? undefined : auditWriter,
   } as never);
-  return { routes, updateConfig, getAvatarVisibility, audit, auditOutbox };
+  return { routes, updateConfig, getAvatarVisibility, auditWriter };
 }
 
 function put(routes: Hono, path: string, body: unknown, headers: Record<string, string> = {}) {
@@ -122,10 +122,14 @@ describe("avatar visibility (L60, RFC D13)", () => {
   });
 
   it("audits a tenant-wide change with actor, tenant and before/after", async () => {
-    const { routes, updateConfig, getAvatarVisibility, audit } = appFor("org-a", tenantSettings, {
-      currentVisibility: "team",
-      nextVisibility: "public",
-    });
+    const { routes, updateConfig, getAvatarVisibility, auditWriter } = appFor(
+      "org-a",
+      tenantSettings,
+      {
+        currentVisibility: "team",
+        nextVisibility: "public",
+      },
+    );
 
     const response = await put(routes, "/tenant-a/config", {
       allowPassword: true,
@@ -137,48 +141,24 @@ describe("avatar visibility (L60, RFC D13)", () => {
     expect(updateConfig).toHaveBeenCalledWith(
       "org-a",
       expect.objectContaining({ avatarVisibility: "public" }),
-      undefined,
+      expect.any(Function),
     );
-    expect(audit).toHaveBeenCalledWith({
-      orgId: "org-a",
-      action: "auth.avatar_visibility_changed",
-      actorType: "user",
-      subjectType: "tenant",
-      actorId: "admin-1",
-      subjectId: "org-a",
-      metadata: {
-        before: { avatarVisibility: "team" },
-        after: { avatarVisibility: "public" },
-      },
-      idempotencyKey: "avatar:visibility:org-a:team:public",
-    });
-  });
-
-  it("queues the visibility audit inside the settings transaction", async () => {
-    const { routes, auditOutbox } = appFor("org-a", tenantSettings, {
-      currentVisibility: "team",
-      nextVisibility: "public",
-      atomicOutbox: true,
-    });
-
-    const response = await put(routes, "/org-a/config", { avatarVisibility: "public" });
-
-    expect(response.status).toBe(200);
-    expect(auditOutbox.enqueue).toHaveBeenCalledWith(
-      expect.any(Object),
+    expect(auditWriter.auditInTransaction).toHaveBeenCalledWith(
+      {},
       expect.objectContaining({
         orgId: "org-a",
-        topic: "auth.audit",
-        payload: expect.objectContaining({
-          action: "auth.avatar_visibility_changed",
-          idempotencyKey: "avatar:visibility:org-a:team:public",
-        }),
+        action: "auth.avatar_visibility_changed",
+        actor: { type: "user", id: "admin-1" },
+        subject: { type: "tenant", id: "org-a" },
+        before: { avatarVisibility: "team" },
+        after: { avatarVisibility: "public" },
+        idempotencyKey: "avatar:visibility:org-a:team:public",
       }),
     );
   });
 
   it("does not audit a save that keeps the same policy", async () => {
-    const { routes, audit } = appFor("org-a", tenantSettings, {
+    const { routes, auditWriter } = appFor("org-a", tenantSettings, {
       currentVisibility: "team",
       nextVisibility: "team",
     });
@@ -189,21 +169,21 @@ describe("avatar visibility (L60, RFC D13)", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(audit).not.toHaveBeenCalled();
+    expect(auditWriter.auditInTransaction).not.toHaveBeenCalled();
   });
 
   it("does not consult or audit the policy for an ordinary auth-config save", async () => {
-    const { routes, getAvatarVisibility, audit } = appFor("org-a", tenantSettings);
+    const { routes, getAvatarVisibility, auditWriter } = appFor("org-a", tenantSettings);
 
     const response = await put(routes, "/tenant-a/config", { allowPassword: false });
 
     expect(response.status).toBe(200);
     expect(getAvatarVisibility).not.toHaveBeenCalled();
-    expect(audit).not.toHaveBeenCalled();
+    expect(auditWriter.auditInTransaction).not.toHaveBeenCalled();
   });
 
-  it("refuses a visibility change when the audit sink is not configured", async () => {
-    const { routes, updateConfig } = appFor("org-a", tenantSettings, { audit: false });
+  it("refuses a visibility change when the transactional audit writer is not configured", async () => {
+    const { routes, updateConfig } = appFor("org-a", tenantSettings, { auditWriter: false });
 
     const response = await put(routes, "/tenant-a/config", { avatarVisibility: "public" });
 

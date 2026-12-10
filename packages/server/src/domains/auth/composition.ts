@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import type { AuditWriter } from "../../kernel/audit/ports";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import { teamRoleAssignments } from "../../kernel/auth/zitadel/authorizations";
 import type {
@@ -9,7 +10,6 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
-import { createPostgresOutboxStore } from "../../kernel/outbox/adapters/postgres";
 import { r2ConfigFromEnv } from "../../kernel/runtime/r2";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
@@ -46,16 +46,20 @@ export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
  * inside it — that is the cost of serializing an external aggregate, and it is bounded by how often an admin changes
  * someone's account.
  */
-export function createOrgLock(db: Database): OrgLock {
+export function createOrgLock(db: Database, auditWriter?: AuditWriter): OrgLock {
   return async (orgId, work) =>
     db.transaction(async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
       );
       // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
-      // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
+      // lock already holds, so they cannot borrow a second pooled connection while the lock is held. Tier 1 audit
+      // can use the same connection, so a role/lifecycle change and its audit commit together.
       return work({
         avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
+        ...(auditWriter
+          ? { auditInTransaction: (event) => auditWriter.auditInTransaction(tx, event) }
+          : {}),
       });
     });
 }
@@ -103,6 +107,8 @@ export function createAuthDomain(deps: {
    * the sink fails to build rather than silently changing accounts. The route layer keeps its defensive refusal.
    */
   audit: NonNullable<IdentityRouteDeps["audit"]>;
+  /** Shared transaction-bound audit writer; absent only in structural fakes. */
+  auditWriter?: AuditWriter;
 }) {
   // The composition default for the private avatar bucket: one place, so bootstrap keeps its line ratchet.
   const avatarConfig = r2ConfigFromEnv();
@@ -127,15 +133,14 @@ export function createAuthDomain(deps: {
       return roleMap.get(userId) ?? null;
     },
   });
-  const auditOutbox = createPostgresOutboxStore(deps.db);
   const routes = createAuthRoutes({
     identity,
     authorization,
     tenantSettings: deps.tenantSettings,
     // One lock per org, arbitrated by Postgres, shared by every lifecycle route in every replica.
-    withOrgLock: createOrgLock(deps.db),
+    withOrgLock: createOrgLock(deps.db, deps.auditWriter),
     audit: deps.audit,
-    auditOutbox,
+    auditWriter: deps.auditWriter,
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).
     avatarUploadRateLimit: createAvatarUploadRateLimit(deps.avatarRateCounter),
     // Anonymous public reads are bounded by the address the edge forwards, not by a person (H1).

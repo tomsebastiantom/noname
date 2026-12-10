@@ -326,7 +326,8 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     // Unchanged rule: which *role* this caller may hand out (admin only for admin; access manager capped).
     await assertCanAssignRole(c, body.role);
 
-    const target = await withOrgLock(orgId, async () => {
+    let auditedInTx = false;
+    const target = await withOrgLock(orgId, async (tx) => {
       const roster = await identity.listTeamUsers(orgId);
       // A role can be granted to a user who is not staff yet (their first role); the person-level guards only apply
       // when there is a current staff role to examine.
@@ -343,17 +344,31 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       }
 
       await identity.updateTeamUserRole(orgId, targetUserId, body.role);
+      if (tx.auditInTransaction) {
+        await tx.auditInTransaction({
+          orgId,
+          action: "auth.user.role_changed",
+          actor: { type: "user", id: actor.userId },
+          subject: { type: "user", id: targetUserId },
+          before: { state: current?.state ?? null, role: current?.role ?? null },
+          after: { state: current?.state ?? null, role: body.role },
+          idempotencyKey: `auth.role_changed:${orgId}:${targetUserId}:${current?.role ?? "none"}:${body.role}`,
+        });
+        auditedInTx = true;
+      }
       return current;
     });
 
-    await recordLifecycle(audit, {
-      orgId,
-      action: "auth.user.role_changed",
-      actorId: actor.userId,
-      target: target ? { userId: targetUserId, email: target.email } : { userId: targetUserId },
-      before: { state: target?.state ?? null, role: target?.role ?? null },
-      after: { state: target?.state ?? null, role: body.role },
-    });
+    if (!auditedInTx) {
+      await recordLifecycle(audit, {
+        orgId,
+        action: "auth.user.role_changed",
+        actorId: actor.userId,
+        target: target ? { userId: targetUserId, email: target.email } : { userId: targetUserId },
+        before: { state: target?.state ?? null, role: target?.role ?? null },
+        after: { state: target?.state ?? null, role: body.role },
+      });
+    }
 
     return ok(c, teamRouteTable.updateRole.response.parse({ ok: true }));
   });

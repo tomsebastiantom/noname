@@ -1,8 +1,6 @@
-import type { EvidenceAuditInput } from "../domains/evidence/ports";
 import { startProvisioningWorker } from "../domains/tenant-registry/provisioning/queue";
 import { createPostgresOutboxStore } from "../kernel/outbox/adapters/postgres";
 import { createOutboxRelay } from "../kernel/outbox/relay";
-import { eventBus } from "../kernel/runtime/event-bus";
 import { workersEnabled } from "../platform/worker-runtime";
 
 /**
@@ -16,7 +14,6 @@ export async function startBackgroundWork(
   notifications: { deliveryRelay: { start(): void } },
   /** The database, so the outbox relay can be built here rather than in the composition root (SRV-C-03). */
   db: Parameters<typeof createPostgresOutboxStore>[0],
-  audit: (input: EvidenceAuditInput) => Promise<unknown>,
 ): Promise<void> {
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
   startProvisioningWorker(provisioningService);
@@ -27,11 +24,7 @@ export async function startBackgroundWork(
 
   // One relay per deployment, like the scheduler: a relay on every replica would re-enqueue the same delivery twice.
   notifications.deliveryRelay.start();
-  // The outbox relay publishes this topic after a committed avatar/visibility change. The evidence audit is
-  // idempotent on the event key, so the direct fast-path audit and a relay retry cannot duplicate a row.
-  eventBus.subscribe("auth.audit", async (payload) => {
-    await audit(payload as EvidenceAuditInput);
-  });
+  // Outbox is for integration events only; local audit is written in the state transaction.
   createOutboxRelay(createPostgresOutboxStore(db)).start();
   await schedules.start().catch((cause) => {
     console.error(`[schedules] failed to start: ${String(cause)}`);

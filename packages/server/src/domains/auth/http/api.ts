@@ -25,8 +25,8 @@ export function createAuthRoutes(deps: {
   /** The cross-replica org lock the lifecycle routes run inside (see `createOrgLock`). */
   withOrgLock: OrgLock;
   audit?: IdentityRouteDeps["audit"];
-  /** Outbox store for an atomic enqueue inside the tenant-settings transaction (visibility only). */
-  auditOutbox?: IdentityRouteDeps["auditOutbox"];
+  /** Shared transaction-bound audit writer. */
+  auditWriter?: IdentityRouteDeps["auditWriter"];
   /** Per-person avatar upload admission; absent means no limit (fake/Redis-less compositions). */
   avatarUploadRateLimit?: IdentityRouteDeps["avatarUploadRateLimit"];
   /** Per-client-address anonymous avatar read admission; absent means no limit (fake/Redis-less compositions). */

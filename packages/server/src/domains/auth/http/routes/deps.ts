@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
+import type { AuditEvent, AuditWriter } from "../../../../kernel/audit/ports";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
-import type { OutboxStore } from "../../../../kernel/outbox/ports";
 import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
 import type { AuthorizationService, AvatarPointerStore, IdentityService } from "../../ports";
 
@@ -23,6 +23,8 @@ import type { AuthorizationService, AvatarPointerStore, IdentityService } from "
  */
 export interface OrgLockTransaction {
   avatarPointers: AvatarPointerStore;
+  /** Tier 1 audit on the lock's connection; absent only in structural fakes. */
+  auditInTransaction?: (event: AuditEvent) => Promise<void>;
 }
 
 /**
@@ -73,8 +75,8 @@ export interface IdentityRouteDeps {
     metadata?: Record<string, unknown>;
     idempotencyKey?: string;
   }) => Promise<void>;
-  /** Outbox store for the atomic enqueue inside the tenant-settings transaction (visibility only). */
-  auditOutbox?: OutboxStore;
+  /** Shared transaction-bound audit writer (RFC — shared audit primitive). */
+  auditWriter?: AuditWriter;
 }
 
 export interface AuthorizationRouteDeps {

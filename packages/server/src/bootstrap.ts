@@ -43,6 +43,7 @@ import { createPostgresDocumentStorage } from "./domains/documents/adapters/post
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeSlugCacheFromEnv } from "./domains/edge/slug-cache";
+import { createLateBoundAuditWriter } from "./domains/evidence/audit-writer";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import type { EvidenceService } from "./domains/evidence/ports";
 import {
@@ -248,8 +249,7 @@ export async function createApp(): Promise<Hono> {
 
   let siteDomains: SiteDomainService | undefined;
   const previewStore = createPostgresPreviewStore(db);
-  // The evidence domain is mounted after the documents routes, so both audit directions are late-bound,
-  // exactly like `siteDomain` below.
+  // The evidence domain mounts after auth/documents; audit directions are late-bound like `siteDomain` below.
   let evidenceAudit: EvidenceService | undefined;
   const previewAudit = {
     listAudit: async (orgId: string, subjectType: string, subjectId: string) =>
@@ -368,6 +368,7 @@ export async function createApp(): Promise<Hono> {
     teams: createContentTeamScope(db),
     authorization,
     avatarRateCounter: redisCounter,
+    auditWriter: createLateBoundAuditWriter(() => evidenceAudit),
     audit: async (input) => {
       await evidence.service.audit({
         orgId: input.orgId,
@@ -984,8 +985,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/auth", auth.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
-  const audit = evidence.service.audit;
-  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db, audit);
+  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db);
 
   return app;
 }
