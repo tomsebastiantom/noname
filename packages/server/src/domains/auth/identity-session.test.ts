@@ -1,0 +1,219 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Identity-service behaviour for L57: what `/session` resolves as the caller's own identity, and the five lifecycle
+ * capabilities the identity port gained.
+ *
+ * The identity read is the ZITADEL v2 `GET /users/{id}` already used by analytics (`kernel/auth/zitadel/users.ts`);
+ * token claims are the documented fallback and are never read from a request. The lifecycle methods delegate; the one
+ * piece of policy here is that removing staff roles clears the project grant instead of deleting the account.
+ */
+const findZitadelUserById = vi.fn();
+const userHasTotpFactor = vi.fn();
+const deactivateUser = vi.fn();
+const reactivateUser = vi.fn();
+const removeTotpFactor = vi.fn();
+const updateUserDisplayName = vi.fn();
+const upsertUserProjectRoles = vi.fn();
+
+vi.mock("../../kernel/auth/zitadel/users", async () => {
+  const actual = await vi.importActual<typeof import("../../kernel/auth/zitadel/users")>(
+    "../../kernel/auth/zitadel/users",
+  );
+  return { ...actual, findZitadelUserById: (...args: unknown[]) => findZitadelUserById(...args) };
+});
+
+vi.mock("./adapters/zitadel/mfa", async () => {
+  const actual =
+    await vi.importActual<typeof import("./adapters/zitadel/mfa")>("./adapters/zitadel/mfa");
+  return { ...actual, userHasTotpFactor: (...args: unknown[]) => userHasTotpFactor(...args) };
+});
+
+vi.mock("./adapters/zitadel/users", async () => {
+  const actual = await vi.importActual<typeof import("./adapters/zitadel/users")>(
+    "./adapters/zitadel/users",
+  );
+  return {
+    ...actual,
+    deactivateUser: (...args: unknown[]) => deactivateUser(...args),
+    reactivateUser: (...args: unknown[]) => reactivateUser(...args),
+    removeTotpFactor: (...args: unknown[]) => removeTotpFactor(...args),
+    updateUserDisplayName: (...args: unknown[]) => updateUserDisplayName(...args),
+  };
+});
+
+vi.mock("../../kernel/auth/zitadel/authorizations", async () => {
+  const actual = await vi.importActual<typeof import("../../kernel/auth/zitadel/authorizations")>(
+    "../../kernel/auth/zitadel/authorizations",
+  );
+  return {
+    ...actual,
+    upsertUserProjectRoles: (...args: unknown[]) => upsertUserProjectRoles(...args),
+  };
+});
+
+vi.mock("../../kernel/runtime/zitadel-project-id", () => ({
+  zitadelProjectId: () => "proj-l57",
+  zitadelProjectIdOrNull: () => "proj-l57",
+}));
+
+const { createIdentityService } = await import("./identity-service");
+
+function service() {
+  return createIdentityService({
+    tenantSettings: {
+      get: vi.fn(async () => ({
+        id: "ts-1",
+        orgId: "org-1",
+        slug: "yogastore",
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        seo: {},
+        integrations: {},
+        auth: {},
+      })),
+      upsert: vi.fn(),
+      resolveStoreSlug: vi.fn(),
+    },
+    assets: {} as never,
+    content: { findByType: vi.fn() },
+  });
+}
+
+describe("session identity", () => {
+  beforeEach(() => {
+    findZitadelUserById.mockReset();
+    userHasTotpFactor.mockReset().mockResolvedValue(true);
+  });
+
+  it("resolves email and display name from the ZITADEL user read", async () => {
+    findZitadelUserById.mockResolvedValueOnce({
+      userId: "user-1",
+      email: "zoe@example.com",
+      displayName: "Zoe Z",
+    });
+
+    const status = await service().getSessionStatus("org-1", "user-1");
+
+    expect(findZitadelUserById).toHaveBeenCalledWith("org-1", "user-1");
+    expect(status).toEqual({
+      userId: "user-1",
+      requireMfaForAdmin: false,
+      mfaEnrolled: true,
+      email: "zoe@example.com",
+      displayName: "Zoe Z",
+      avatarUrl: null,
+    });
+  });
+
+  it("prefers the IdP value over a token claim", async () => {
+    findZitadelUserById.mockResolvedValueOnce({
+      userId: "user-1",
+      email: "idp@example.com",
+      displayName: "IdP Name",
+    });
+
+    const status = await service().getSessionStatus("org-1", "user-1", {
+      email: "claim@example.com",
+      displayName: "Claim Name",
+    });
+
+    expect(status.email).toBe("idp@example.com");
+    expect(status.displayName).toBe("IdP Name");
+  });
+
+  it("falls back to the verified token claims when the IdP has no value", async () => {
+    findZitadelUserById.mockResolvedValueOnce({
+      userId: "user-1",
+      email: null,
+      displayName: null,
+    });
+
+    const status = await service().getSessionStatus("org-1", "user-1", {
+      email: "claim@example.com",
+      displayName: "Claim Name",
+    });
+
+    expect(status.email).toBe("claim@example.com");
+    expect(status.displayName).toBe("Claim Name");
+  });
+
+  it("falls back to claims when the user no longer resolves", async () => {
+    findZitadelUserById.mockResolvedValueOnce(null);
+
+    const status = await service().getSessionStatus("org-1", "user-1", {
+      email: "claim@example.com",
+      displayName: null,
+    });
+
+    expect(status.email).toBe("claim@example.com");
+    expect(status.displayName).toBeNull();
+  });
+
+  it("answers null identity when neither the IdP nor a claim has one", async () => {
+    findZitadelUserById.mockResolvedValueOnce(null);
+
+    const status = await service().getSessionStatus("org-1", "user-1");
+
+    expect(status.email).toBeNull();
+    expect(status.displayName).toBeNull();
+  });
+
+  it("does not swallow an IdP read failure: an outage is not an empty identity", async () => {
+    findZitadelUserById.mockRejectedValueOnce(new Error("ZITADEL unreachable"));
+
+    await expect(service().getSessionStatus("org-1", "user-1")).rejects.toThrow(
+      "ZITADEL unreachable",
+    );
+  });
+});
+
+describe("lifecycle identity methods", () => {
+  beforeEach(() => {
+    deactivateUser.mockReset().mockResolvedValue(undefined);
+    reactivateUser.mockReset().mockResolvedValue(undefined);
+    removeTotpFactor.mockReset().mockResolvedValue(true);
+    updateUserDisplayName.mockReset().mockResolvedValue(undefined);
+    upsertUserProjectRoles.mockReset().mockResolvedValue(undefined);
+    userHasTotpFactor.mockReset().mockResolvedValue(true);
+  });
+
+  it("deactivates and reactivates through the adapter", async () => {
+    const identity = service();
+    await identity.deactivateUser("org-1", "user-1");
+    await identity.reactivateUser("org-1", "user-1");
+
+    expect(deactivateUser).toHaveBeenCalledWith("org-1", "user-1");
+    expect(reactivateUser).toHaveBeenCalledWith("org-1", "user-1");
+  });
+
+  it("removes the staff role by clearing the platform project grant, not the account", async () => {
+    await service().removeStaffRole("org-1", "user-1");
+
+    // The existing writer replaces the grant with exactly this set, so an empty set revokes every staff role.
+    expect(upsertUserProjectRoles).toHaveBeenCalledWith("org-1", "proj-l57", "user-1", []);
+  });
+
+  it("resets a TOTP factor and reports the removal", async () => {
+    const result = await service().resetMfa("org-1", "user-1");
+
+    expect(userHasTotpFactor).toHaveBeenCalledWith("org-1", "user-1");
+    expect(removeTotpFactor).toHaveBeenCalledWith("org-1", "user-1");
+    expect(result).toEqual({ removed: true });
+  });
+
+  it("does not call ZITADEL to remove a factor that is not enrolled", async () => {
+    userHasTotpFactor.mockResolvedValueOnce(false);
+
+    const result = await service().resetMfa("org-1", "user-1");
+
+    expect(removeTotpFactor).not.toHaveBeenCalled();
+    expect(result).toEqual({ removed: false });
+  });
+
+  it("updates the display name through the adapter", async () => {
+    await service().updateProfile("org-1", "user-1", { displayName: "Ada Lovelace" });
+
+    expect(updateUserDisplayName).toHaveBeenCalledWith("org-1", "user-1", "Ada Lovelace");
+  });
+});

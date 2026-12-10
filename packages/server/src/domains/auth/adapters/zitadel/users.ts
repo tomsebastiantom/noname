@@ -1,5 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { getManagementToken, v2Request } from "../../../../kernel/auth/zitadel/management";
+import {
+  getManagementToken,
+  v2Request,
+  v2RequestAllowingNotFound,
+} from "../../../../kernel/auth/zitadel/management";
 import { findZitadelUserIdByEmail } from "../../../../kernel/auth/zitadel/users";
 import {
   ConflictError,
@@ -64,6 +68,57 @@ export async function setPasswordWithVerificationCode(
       changeRequired: false,
     },
     verificationCode,
+  });
+}
+
+/**
+ * Deactivate a user (v2 `POST /v2/users/{id}/deactivate`).
+ *
+ * The account, its content, its audit identities and its MFA enrolment survive; sign-in does not. `reactivateUser`
+ * restores it, which is why this is the offboarding/leave action rather than delete.
+ */
+export async function deactivateUser(orgId: string, userId: string): Promise<void> {
+  await v2Request(orgId, "POST", `/users/${encodeURIComponent(userId)}/deactivate`);
+}
+
+/** Reactivate a deactivated user (v2 `POST /v2/users/{id}/reactivate`). */
+export async function reactivateUser(orgId: string, userId: string): Promise<void> {
+  await v2Request(orgId, "POST", `/users/${encodeURIComponent(userId)}/reactivate`);
+}
+
+/**
+ * Remove a user's TOTP factor (v2 `DELETE /v2/users/{id}/totp`).
+ *
+ * Normalised to a boolean at this boundary: `false` means the factor was already gone, which is the end state the
+ * caller asked for. Only a *not found* is normalised; any other failure propagates, so an IdP outage never looks like
+ * a successful reset.
+ */
+export async function removeTotpFactor(orgId: string, userId: string): Promise<boolean> {
+  const body = await v2RequestAllowingNotFound<unknown>(
+    orgId,
+    "DELETE",
+    `/users/${encodeURIComponent(userId)}/totp`,
+  );
+  return body !== null;
+}
+
+/**
+ * Change a user's display name (v2 `PATCH /v2/users/{id}` with `{ human: { profile: { displayName } } }`).
+ *
+ * `PATCH UpdateUser` is the documented *partial* update. The older `PUT /v2/users/human/{id}` replaces the whole
+ * profile and is deprecated by ZITADEL, so it must not be used to change one field.
+ */
+export async function updateUserDisplayName(
+  orgId: string,
+  userId: string,
+  displayName: string,
+): Promise<void> {
+  const name = displayName.trim();
+  if (!name) {
+    throw new ValidationError("displayName", "Display name is required");
+  }
+  await v2Request(orgId, "PATCH", `/users/${encodeURIComponent(userId)}`, {
+    human: { profile: { displayName: name } },
   });
 }
 

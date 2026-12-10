@@ -117,11 +117,29 @@ export interface AuthConfig {
  * Identity facts about a session. Deliberately *not* the answer the `/session` route returns: what the caller
  * may do (`roles`, `permissions`, `teamRole`) is projected by the authorization service, and keeping those
  * fields off this type is what stops identity from answering an authority question.
+ *
+ * `email`, `displayName` and `avatarUrl` are identity facts, which is why they belong here and not on the
+ * authority projection. `null` is a real answer (the IdP has no value and the token carried none); `avatarUrl` is
+ * null until an avatar exists (owner decision 2026-12-09 #3: initials now, upload later).
  */
 export interface IdentitySessionStatus {
   requireMfaForAdmin: boolean;
   mfaEnrolled: boolean;
   userId: string;
+  email: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+}
+
+/**
+ * The verified token claims that may stand in for an identity fact the IdP did not return.
+ *
+ * Supplied by the caller from a *verified* payload (never from a request body or query): it is a fallback for a
+ * missing IdP value, not a second source of authority.
+ */
+export interface SessionIdentityClaims {
+  email?: string | null;
+  displayName?: string | null;
 }
 
 export interface TeamUser {
@@ -169,7 +187,11 @@ export interface IdentityService {
   register(input: RegisterInput): Promise<{ userId: string }>;
   getConfig(orgId: string): Promise<AuthConfig>;
   updateConfig(orgId: string, patch: AuthConfigUpdate): Promise<AuthConfig>;
-  getSessionStatus(orgId: string, userId: string): Promise<IdentitySessionStatus>;
+  getSessionStatus(
+    orgId: string,
+    userId: string,
+    claims?: SessionIdentityClaims,
+  ): Promise<IdentitySessionStatus>;
   listTeamUsers(orgId: string): Promise<TeamUser[]>;
   /**
    * Invitation is identity, including the staff role it writes: a ZITADEL project role is an attribute of the
@@ -185,6 +207,21 @@ export interface IdentityService {
    * port only says which key to write.
    */
   updateTeamUserRole(orgId: string, userId: string, role: string): Promise<void>;
+
+  // ---- Lifecycle: the actions an admin performs on a person's account (L57) ----
+
+  /** Block sign-in without deleting anything; reversible with `reactivateUser`. */
+  deactivateUser(orgId: string, userId: string): Promise<void>;
+  reactivateUser(orgId: string, userId: string): Promise<void>;
+  /**
+   * Revoke the staff project roles while keeping the ZITADEL account and its storefront/customer access. The
+   * account survives; only the grant that made them staff is cleared.
+   */
+  removeStaffRole(orgId: string, userId: string): Promise<void>;
+  /** Remove the TOTP factor. `removed: false` when no factor was enrolled — the asked-for end state already held. */
+  resetMfa(orgId: string, userId: string): Promise<{ removed: boolean }>;
+  /** Change the IdP display name (the account surface's profile edit; the IdP owns identity, not our DB). */
+  updateProfile(orgId: string, userId: string, input: { displayName: string }): Promise<void>;
   startIdpLogin(input: OAuthStartInput): Promise<{ authorizeUrl: string }>;
   exchangeOAuthCallback(input: OAuthCallbackInput): Promise<LoginResult>;
 }
