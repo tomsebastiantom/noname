@@ -103,6 +103,9 @@ does not report the privacy change as failed.
 - Test: `queues the visibility audit inside the settings transaction`.
 - Gate: `pnpm verify` at `609ecbb5` → **856 files / 5818 tests passed, 20 skipped, exit 0**;
   `verify-ui` **6/6** (server-only change after that UI run).
+- **Follow-up:** [RFC — shared audit primitive and audit/outbox policy](RFC-SHARED-AUDIT-PRIMITIVE.md)
+  proposes replacing this visibility outbox with a transaction-bound audit write and keeping outbox only for
+  integration events. Design only; not implemented.
 
 ## Residuals
 
