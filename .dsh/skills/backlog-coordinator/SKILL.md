@@ -49,6 +49,31 @@ List every row with its status in one command (adapt the parser to `BACKLOG`'s t
 - write the grouping to `PLAN` and tell each worker *why* it waits or runs now;
 - mark owner-only rows blocked with the exact action and evidence — do not invent an agent-side substitute.
 
+### Preferred layout: one state file per run
+
+A single shared `run-state.json` has to be checked for staleness every time. A **run-scoped** layout removes that class
+of problem entirely:
+
+```
+<state-dir>/runs/<run-id>/state.json     # created fresh when that run starts; never reused
+<state-dir>/runs/<run-id>/locks ...      # this run's locks/scratch
+<state-dir>/current-run                  # "<run-id> <status>" pointer for humans/agents
+```
+
+Lifecycle:
+
+1. **Start**: pick a run id (`<YYYY-MM-DD>-<slug>`), `mkdir <state-dir>/runs/<run-id>`, write the first `state.json`
+   (generation 1, `base` = current origin/main, round 0, heartbeat now, empty locks/queue), update `current-run`.
+2. **During**: only this run's files are touched — an older run's directory is inert, so no heartbeat/base check is
+   needed and no stale lease can be adopted.
+3. **Close**: mark `state = complete`, clear lanes/locks, copy `state.json` to the tracked snapshot folder
+   (`<date>-close.json`), set `current-run` to `"<run-id> closed"`.
+4. **Resume** (same run): read `current-run`; if it names a run whose heartbeat is fresh, continue it. If the pointer is
+   missing or names a closed run, or the directory has an old heartbeat, **start a new run id** — never append to a
+   closed run.
+5. A legacy single-file state (like `.dsh/run-state.json`) may be migrated by copying it into a run directory, marking it
+   closed, and starting the next run with a fresh one — once.
+
 ## 2b. Starting a new run — never resume stale state
 
 Before dispatching anything, prove the state file belongs to a live run. A previous run's file is **evidence, not input**.

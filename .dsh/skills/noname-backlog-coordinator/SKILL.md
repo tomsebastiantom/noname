@@ -20,7 +20,7 @@ recipes and traps.
 |---|---|
 | `BACKLOG` | `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md` |
 | `CONTRACT` | `docs/AGENT-OPERATING-CONTRACT.md` (binding; read before the first change) |
-| `STATE` | `.dsh/run-state.json` — **machine state, never committed** (`.dsh/*` is ignored except the repo skills) |
+| `STATE` | `.dsh/runs/<run-id>/state.json` (run-scoped, untracked) + `.dsh/current-run` pointer; the legacy single `.dsh/run-state.json` is deprecated |
 | `LEDGER_DIR` | `docs/progress/<lane>.md` (coordinator: `docs/progress/coordinator.md`) |
 | `PLAN` | `docs/2026-12-04/LANE-PLAN.md`, `REMAINING-WORK-GROUPS.md`, `AGENT-CONTROL-PLANE.md`, `COORDINATOR-CONTINUITY.md` |
 | `GATE_CMD` | `pnpm verify` (typecheck + biome + contracts + full vitest) |
