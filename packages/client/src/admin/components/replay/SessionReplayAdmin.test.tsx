@@ -79,6 +79,9 @@ const GRANTED: AuthSessionStatus = {
   roles: ["admin"],
   permissions: ["session:replay", "tenant:manage"],
   teamRole: "admin",
+  email: "admin@example.com",
+  displayName: "Ada Admin",
+  avatarUrl: null,
 };
 
 /** A replay viewer: may open the panel, may not change the budget. */

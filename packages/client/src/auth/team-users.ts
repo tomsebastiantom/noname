@@ -77,6 +77,135 @@ export async function updateTeamUserRole(userId: string, role: StaffRole): Promi
   });
 }
 
+/**
+ * The L57 lifecycle calls (L59) — one function per `teamRouteTable` descriptor, so no screen hand-builds a URL.
+ *
+ * Each throws the server's own refusal message (409 "already deactivated", 400 last-admin/cap) through `apiFetch`;
+ * the drawer shows it verbatim rather than translating it into a role label.
+ */
+function lifecyclePath(
+  route: Parameters<typeof teamPath>[0],
+  userId: string,
+  method: "POST" | "DELETE",
+): Promise<void> {
+  return apiFetchVoid(teamPath(route, { orgId: requireStoreSlug(), userId }), { method });
+}
+
+export function deactivateTeamUser(userId: string): Promise<void> {
+  return lifecyclePath(teamRouteTable.deactivate, userId, "POST");
+}
+
+export function reactivateTeamUser(userId: string): Promise<void> {
+  return lifecyclePath(teamRouteTable.reactivate, userId, "POST");
+}
+
+export function removeTeamUserFromStore(userId: string): Promise<void> {
+  return lifecyclePath(teamRouteTable.removeRole, userId, "DELETE");
+}
+
+export function sendTeamUserPasswordReset(userId: string): Promise<void> {
+  return lifecyclePath(teamRouteTable.passwordReset, userId, "POST");
+}
+
+export function updateTeamUserProfile(userId: string, displayName: string): Promise<void> {
+  return apiFetchVoid(
+    teamPath(teamRouteTable.updateProfile, { orgId: requireStoreSlug(), userId }),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ displayName }),
+    },
+  );
+}
+
+export async function resetTeamUserMfa(userId: string): Promise<{ removed: boolean }> {
+  const result = await apiFetchDataParsed(
+    teamPath(teamRouteTable.resetMfa, { orgId: requireStoreSlug(), userId }),
+    teamRouteTable.resetMfa.response,
+    { method: "POST" },
+  );
+  return { removed: result.removed };
+}
+
+/**
+ * The caller's own display-name edit (L59). No user id crosses the wire: the server derives the target from the
+ * verified session, so this call cannot rename anyone else even if a caller changes the URL.
+ */
+export async function updateOwnProfile(displayName: string): Promise<void> {
+  await apiFetchVoid(teamPath(teamRouteTable.updateOwnProfile, { orgId: requireStoreSlug() }), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ displayName }),
+  });
+}
+
+/** The ZITADEL state of a user who may sign in (mirrors the server's decision; invites do not count). */
+export const USER_STATE_ACTIVE = "USER_STATE_ACTIVE";
+
+export function isActiveTeamAdmin(user: Pick<TeamUser, "role" | "state">): boolean {
+  return user.role === "admin" && user.state === USER_STATE_ACTIVE;
+}
+
+/** Count people, not rows: the server de-duplicates by user id for the same reason. */
+export function activeAdminCount(
+  users: readonly Pick<TeamUser, "userId" | "role" | "state">[],
+): number {
+  return new Set(users.filter(isActiveTeamAdmin).map((user) => user.userId)).size;
+}
+
+/** A write the drawer offers; the server additionally decides whether it may run. */
+export type TeamMemberWriteAction =
+  | "change_role"
+  | "deactivate"
+  | "reactivate"
+  | "remove_role"
+  | "reset_mfa"
+  | "password_reset"
+  | "profile";
+
+/**
+ * Why a lifecycle control is disabled.
+ *
+ * A **code**, not copy: the drawer renders the spec's `lastAdminReason`/`protectedAdminReason`, so the sentence is
+ * changeable/translatable without touching logic (the props contract's "no user-visible string literals in
+ * components").
+ */
+export type TeamMemberWriteRefusal = "last_admin" | "protected_admin";
+
+/**
+ * The refusal code, or null when the control may be offered.
+ *
+ * This is an **affordance**, not an authority: the server re-checks the same rules (access-manager cap, last-admin
+ * 1→0) inside the org lock and refuses there. The client copy exists so an operator sees the reason on the control
+ * instead of a failed round-trip. The rules mirror `scope/role-assignment.ts` and `scope/last-admin.ts`.
+ */
+export function teamMemberWriteRefusal(input: {
+  actor: AuthSessionStatus | null;
+  users: readonly TeamUser[];
+  target: TeamUser;
+  action: TeamMemberWriteAction;
+  nextRole?: StaffRole;
+}): TeamMemberWriteRefusal | null {
+  const { actor, users, target, action, nextRole } = input;
+  if (!actor) return null;
+
+  // The access-manager cap: only `auth:manage` may act on a store admin.
+  if (target.role === "admin" && !sessionHasPermission(actor, PERMISSIONS.AUTH_MANAGE)) {
+    return "protected_admin";
+  }
+
+  const removesAdmin =
+    action === "deactivate" ||
+    action === "remove_role" ||
+    (action === "change_role" && nextRole !== "admin");
+  if (!removesAdmin || !isActiveTeamAdmin(target)) return null;
+
+  const otherActiveAdmins = activeAdminCount(
+    users.filter((entry) => entry.userId !== target.userId),
+  );
+  return otherActiveAdmins <= 0 ? "last_admin" : null;
+}
+
 export function assignableStaffRoles(session: AuthSessionStatus | null | undefined): StaffRole[] {
   if (sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE)) {
     return STAFF_ROLE_OPTIONS;

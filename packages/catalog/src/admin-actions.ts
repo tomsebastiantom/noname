@@ -246,6 +246,43 @@ export const adminActionSchemas = {
     }),
     description: "Update a team member role",
   },
+  /**
+   * L59's lifecycle vocabulary. Each name matches a `teamRouteTable` descriptor and a handler in
+   * `client/src/core/actions/team.ts`; the server route keeps its own guard (last admin, access-manager cap, 409
+   * state), and the client disables a control only as an affordance.
+   */
+  deactivateTeamUser: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Deactivate a team member: blocks sign-in and keeps their account and content",
+  },
+  reactivateTeamUser: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Reactivate a deactivated team member",
+  },
+  removeTeamUserFromStore: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Remove a person from the store: revokes the staff role, keeps the account",
+  },
+  resetTeamUserMfa: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Remove a team member's TOTP factor so they can enrol a new authenticator",
+  },
+  sendTeamUserPasswordReset: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Send a team member the existing self-service password-reset email",
+  },
+  updateTeamUserProfile: {
+    params: z.object({
+      userId: z.string().min(1),
+      displayName: z.string().trim().min(1).max(200),
+    }),
+    description: "Change a team member's display name (manager route; an admin capability)",
+  },
+  updateOwnProfile: {
+    params: z.object({ displayName: z.string().trim().min(1).max(200) }),
+    description:
+      "Change the signed-in person's own display name — the target is the session, not a parameter",
+  },
   listRoutingPages: {
     description: "List routing page documents",
   },

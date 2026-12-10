@@ -1,0 +1,283 @@
+import { useActions } from "@json-render/react";
+import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule } from "@noname/auth";
+import type { AdminComponentProps } from "@noname/catalog";
+import { storeSlugFromHost } from "@noname/shared";
+import { useEffect, useState } from "react";
+import { useAdminRouteState } from "../../../auth/admin-access";
+import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { Badge } from "../../../components/ui/badge";
+import { Button } from "../../../components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../../../components/ui/card";
+import { Input } from "../../../components/ui/input";
+import { Label } from "../../../components/ui/label";
+import type { ComponentCtx } from "../../../core/components/types";
+import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
+import { initialsFromIdentity, initialsTone } from "./initials";
+
+type AccountAdminProps = AdminComponentProps<"AccountAdminForm">;
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * "Who am I, and what can I do?" (ADMIN-ACCESS §5.3; L59).
+ *
+ * Self-service: every signed-in person may open it (`ADMIN_ROUTE_PERMISSIONS.account` is an explicit `{}`). It reads
+ * identity from L57's `/session` DTO — never from `sessionStorage` — and derives "what you can open" from the shared
+ * route table and the nav labels the spec carries, so it cannot become a second authority. Only the self write
+ * controls sit inside `AdminWriteScope`; identity and abilities stay readable when the session check fails.
+ */
+export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
+  const labels = props;
+  const { execute } = useActions();
+  const access = useAdminRouteState("account");
+  const session = access.session;
+
+  const [displayName, setDisplayName] = useState("");
+  const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
+  const [pending, setPending] = useState<"profile" | "password" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Seeded once per identity; a visibility revalidation must not overwrite an unsaved edit. */
+  const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!session) return;
+    if (session.userId === syncedUserId) return;
+    setDisplayName(session.displayName ?? "");
+    setSavedDisplayName(null);
+    setDirty(false);
+    setSyncedUserId(session.userId);
+  }, [session, syncedUserId]);
+
+  if (access.state === "loading") {
+    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
+  }
+
+  if (!session) {
+    // "Could not verify" is its own answer, not an endless load: show the retry notice and nothing that pretends the
+    // page is still arriving.
+    return (
+      <div className="flex max-w-3xl flex-col gap-6">
+        <AdminWriteStateNotice state={access.state} onRetry={access.retry} />
+      </div>
+    );
+  }
+
+  const shownName = savedDisplayName ?? session.displayName ?? labels.displayNameMissingLabel;
+  const shownEmail = session.email ?? labels.emailMissingLabel;
+  const store = storeSlugFromHost(globalThis.location.hostname) ?? labels.storeUnknownLabel;
+  const initialSeed = session.email ?? shownName;
+  const granted = new Set<string>(session.permissions ?? []);
+  const openAreas = props.areaItems
+    .filter((item) => matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[item.id], granted))
+    .map((item) => ({ id: item.id, label: props.areas[item.id] ?? item.id }));
+
+  async function handleSaveProfile() {
+    setPending("profile");
+    setError(null);
+    setNotice(null);
+    try {
+      await execute({ action: "updateOwnProfile", params: { displayName: displayName.trim() } });
+      setSavedDisplayName(displayName.trim());
+      setNotice(labels.displayNameSavedMessage);
+      setDirty(false);
+      // Identity, role and abilities all come from `/session`; a fresh read is what makes the header reflect the save
+      // (the effect above only reseeds the input when the user changes, so this cannot erase the edit).
+      access.retry();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handlePasswordReset() {
+    if (!session?.email) return;
+    setPending("password");
+    setError(null);
+    setNotice(null);
+    try {
+      await execute({ action: "requestPasswordReset", params: { email: session.email } });
+      setNotice(labels.passwordResetSentMessage);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <div className="flex max-w-3xl flex-col gap-6">
+      <Card>
+        <CardContent className="flex flex-col gap-5 pt-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {labels.identitySectionTitle}
+          </h2>
+          <div className="flex items-center gap-4">
+            <div
+              data-initials
+              aria-hidden="true"
+              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${initialsTone(initialSeed)}`}
+            >
+              {initialsFromIdentity({ displayName: session.displayName, email: session.email })}
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-lg font-semibold">{shownName}</p>
+              <p className="truncate text-sm text-muted-foreground">{shownEmail}</p>
+            </div>
+            <Badge className="ml-auto">{session.teamRole ?? labels.roleFallbackLabel}</Badge>
+          </div>
+
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="font-medium">{labels.emailLabel}</dt>
+              <dd className="text-muted-foreground">{shownEmail}</dd>
+            </div>
+            <div>
+              <dt className="font-medium">{labels.storeLabel}</dt>
+              <dd className="text-muted-foreground">{store}</dd>
+            </div>
+            <div>
+              <dt className="font-medium">{labels.roleLabel}</dt>
+              <dd className="text-muted-foreground">
+                {session.teamRole ?? labels.roleFallbackLabel}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium">{labels.mfaSectionTitle}</dt>
+              <dd>
+                <Badge variant={session.mfaEnrolled ? "default" : "outline"}>
+                  {session.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
+                </Badge>
+              </dd>
+            </div>
+          </dl>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{labels.abilitiesSectionTitle}</CardTitle>
+          <CardDescription>{labels.abilitiesHint}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {openAreas.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{labels.abilitiesEmptyLabel}</p>
+          ) : (
+            <ul data-account-abilities className="flex flex-wrap gap-2">
+              {openAreas.map((area) => (
+                <li key={area.id}>
+                  <Badge variant="outline">{area.label}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-sm text-muted-foreground">{labels.requestAccessLabel}</p>
+        </CardContent>
+      </Card>
+
+      <AdminWriteScope state={access.state} onRetry={access.retry}>
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>{labels.profileSectionTitle}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form
+                className="flex flex-col gap-3 sm:flex-row sm:items-end"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSaveProfile();
+                }}
+              >
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <Label htmlFor="account-display-name">{labels.displayNameLabel}</Label>
+                  <Input
+                    id="account-display-name"
+                    value={displayName}
+                    placeholder={labels.displayNamePlaceholder}
+                    autoComplete="name"
+                    onChange={(event) => {
+                      setDisplayName(event.target.value);
+                      setDirty(true);
+                    }}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  disabled={pending !== null || !dirty || displayName.trim().length === 0}
+                >
+                  {pending === "profile" ? labels.savingLabel : labels.saveDisplayNameLabel}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{labels.mfaSectionTitle}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <Badge variant={session.mfaEnrolled ? "default" : "outline"}>
+                  {session.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
+                </Badge>
+                <a className="text-sm text-primary hover:underline" href={props.securityHref}>
+                  {labels.securityLinkLabel}
+                </a>
+                <span className="text-sm text-muted-foreground">{labels.mfaManageLabel}</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending !== null || !session.email}
+                onClick={() => void handlePasswordReset()}
+              >
+                {pending === "password"
+                  ? labels.passwordResetSendingLabel
+                  : labels.passwordResetLabel}
+              </Button>
+              {!session.email ? (
+                <p className="text-sm text-muted-foreground">
+                  {labels.passwordResetUnavailableLabel}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+        </div>
+      </AdminWriteScope>
+
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            void execute({ action: "logout" });
+          }}
+        >
+          {labels.signOutLabel}
+        </Button>
+      </div>
+
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {notice ? (
+        <Alert>
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ) : null}
+    </div>
+  );
+}

@@ -44,6 +44,15 @@ export const adminShellNavConfig = {
     { id: "replay", href: "/admin/settings/replay" },
     { id: "traces", href: "/admin/settings/traces" },
   ],
+  /**
+   * The Account section's two self-service entries (L59). Declared as a list, not a single raw `accountSecurityHref`:
+   * every item is then filtered by `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav (ADMIN-ACCESS §5.1/§5.2).
+   * `accountSecurityHref` stays for stored shells and the edge's compatibility normalisation; nothing renders it.
+   */
+  accountItems: [
+    { id: "account", href: "/admin/settings/account" },
+    { id: "account_security", href: "/admin/settings/security" },
+  ],
   accountSecurityHref: "/admin/settings/security",
   storefrontHref: "/",
 };
@@ -80,9 +89,64 @@ export const adminShellNavLabels = {
   },
   accountSectionLabel: "Account",
   accountSecurity: "Account security",
+  account: {
+    account: "My account",
+    account_security: "Account security",
+  },
   storefront: "← Site",
   signOut: "Sign out",
   signIn: "Sign in",
+};
+
+/**
+ * "What you can open" on the account page (L59): the same nav ids and display names the shell renders, as a structure
+ * array + label record (the props contract for nav-like data). Derived here, once, so the account page cannot drift
+ * into a second list of admin areas.
+ */
+export const adminAccountAreaItems = [
+  ...adminShellNavConfig.navItems,
+  ...adminShellNavConfig.settingsItems,
+  ...adminShellNavConfig.observabilityItems,
+  ...adminShellNavConfig.accountItems,
+].map(({ id }) => ({ id }));
+
+export const adminAccountAreaLabels: Record<string, string> = {
+  ...adminShellNavLabels.nav,
+  ...adminShellNavLabels.settings,
+  ...adminShellNavLabels.observability,
+  ...adminShellNavLabels.account,
+};
+
+export const adminAccountLabels = {
+  loadingLabel: "Loading your account…",
+  identitySectionTitle: "You",
+  emailLabel: "Email",
+  emailMissingLabel: "No email on file",
+  storeLabel: "Store",
+  storeUnknownLabel: "This store",
+  roleLabel: "Role",
+  roleFallbackLabel: "No staff role",
+  abilitiesSectionTitle: "What you can open",
+  abilitiesEmptyLabel: "No admin areas yet — ask a store admin for access.",
+  abilitiesHint: "Every area listed here is one the server lets this session open.",
+  mfaSectionTitle: "Two-factor authentication",
+  mfaEnabledLabel: "Enabled",
+  mfaOffLabel: "Off",
+  mfaManageLabel: "Manage authenticator",
+  securityLinkLabel: "Account security",
+  profileSectionTitle: "Display name",
+  displayNameLabel: "Display name",
+  displayNameMissingLabel: "No display name",
+  displayNamePlaceholder: "Your name",
+  saveDisplayNameLabel: "Save name",
+  savingLabel: "Saving…",
+  displayNameSavedMessage: "Display name saved.",
+  passwordResetLabel: "Send password reset",
+  passwordResetSendingLabel: "Sending…",
+  passwordResetSentMessage: "Password reset email sent.",
+  passwordResetUnavailableLabel: "No email on file — ask a store admin to set one.",
+  signOutLabel: "Sign out",
+  requestAccessLabel: "Need another area? Ask a store admin to grant it.",
 };
 
 export const draftPublishLabels = {
@@ -354,6 +418,10 @@ export const usersAdminLabels = {
   inviteSectionDescription: "They receive an email to set their password.",
   inviteLabel: "Send invite",
   invitingLabel: "Sending invite…",
+  inviteEmailLabel: "Email",
+  inviteGivenNameLabel: "First name",
+  inviteFamilyNameLabel: "Family name",
+  inviteRoleLabel: "Role",
   inviteSuccessMessage: "Invite sent — they will receive an email to set their password.",
   roleUpdatedMessage: "Role updated.",
   emptyTableMessage: "No team members yet.",
@@ -363,7 +431,38 @@ export const usersAdminLabels = {
   statusColumnHeader: "Status",
   mfaEnabledLabel: "Enabled",
   mfaOffLabel: "Off",
-  forbiddenLabel: "Team members require store admin or access manager role.",
+  manageRowLabel: "Manage",
+  youBadgeLabel: "You",
+  memberDetailTitle: "Team member",
+  identitySectionTitle: "Identity",
+  accessSectionTitle: "Access",
+  actionsSectionTitle: "Actions",
+  roleLabel: "Role",
+  stateLabel: "Status",
+  mfaDetailLabel: "MFA",
+  objectAccessLabel: "Teams & folders",
+  objectAccessHint: "Object access is managed in Content access.",
+  openContentAccessLabel: "Open Content access",
+  displayNameLabel: "Display name",
+  saveDisplayNameLabel: "Save name",
+  savingLabel: "Saving…",
+  displayNameSavedMessage: "Display name saved.",
+  deactivateLabel: "Deactivate",
+  reactivateLabel: "Reactivate",
+  removeFromStoreLabel: "Remove from store",
+  resetMfaLabel: "Reset MFA",
+  sendPasswordResetLabel: "Send password reset",
+  closeLabel: "Close",
+  lastAdminReason: "Add another admin first.",
+  protectedAdminReason: "Only a store admin may perform account actions on a store admin.",
+  stateActionUnavailableNotice:
+    "No lifecycle action is available while this account is in this state.",
+  deletionDeferredNotice: "Deleting an account is not available yet; deactivate instead.",
+  actionDeactivatedMessage: "Member deactivated.",
+  actionReactivatedMessage: "Member reactivated.",
+  actionRemovedMessage: "Member removed from the store.",
+  actionMfaResetMessage: "MFA reset.",
+  actionPasswordResetMessage: "Password reset email sent.",
 };
 
 export const sessionReplayAdminLabels = {
@@ -782,7 +881,6 @@ export const scopeAdminLabels = {
   emptyTeamsMessage: "No teams yet — create one above.",
   helpText:
     "1. Create folders and teams. 2. Connect a folder to a team (edit and/or publish). 3. Add people to the team.",
-  forbiddenLabel: "Content access requires store admin or access manager role.",
 };
 
 export const agentsAdminLabels = {

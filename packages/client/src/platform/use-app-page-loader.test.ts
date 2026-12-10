@@ -52,6 +52,9 @@ const SESSION = {
   mfaEnrolled: true,
   roles: ["editor"],
   permissions: ["content:draft_write", "page:draft_write"],
+  email: "editor@example.com",
+  displayName: "Ed Editor",
+  avatarUrl: null,
 };
 
 describe("admin shell cache invalidation", () => {

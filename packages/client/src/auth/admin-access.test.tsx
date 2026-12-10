@@ -38,6 +38,9 @@ const GRANTED: AuthSessionStatus = {
   mfaEnrolled: true,
   roles: ["admin"],
   permissions: ["flags:write"],
+  email: "admin@example.com",
+  displayName: "Ada Admin",
+  avatarUrl: null,
 };
 
 const DENIED: AuthSessionStatus = {

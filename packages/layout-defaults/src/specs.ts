@@ -4,6 +4,9 @@ import {
   accountCommunicationPrefsLabels,
   accountNotificationsLabels,
   accountSecurityLabels,
+  adminAccountAreaItems,
+  adminAccountAreaLabels,
+  adminAccountLabels,
   adminHomeLinkConfig,
   adminHomeLinkLabels,
   adminShellNavConfig,
@@ -485,10 +488,31 @@ export const adminUsersSpec = adminPanelSpec(["loadTeam", "usersAdmin"], {
   usersAdmin: {
     type: "UsersAdminForm",
     props: panelProps(
-      {},
+      { scopeHref: "/admin/settings/scope" },
       "Team members",
-      "Invite staff and assign roles. Store admin: any role. Access manager: any staff role except admin.",
+      "Invite staff and assign roles. Open a person to deactivate them, reset MFA or send a password reset. Store admin: any role. Access manager: any staff role except admin.",
       usersAdminLabels,
+    ),
+  },
+});
+
+/**
+ * The caller's own account page (L59, ADMIN-ACCESS §5.3). Self-service: identity, role, the admin areas this session
+ * may open (the same nav ids and labels the shell renders) and the account-security link. Registered at
+ * `/admin/settings/account` with `adminRouteId: "account"`.
+ */
+export const adminAccountSpec = adminPanelSpec(["accountAdmin"], {
+  accountAdmin: {
+    type: "AccountAdminForm",
+    props: panelProps(
+      {
+        areaItems: adminAccountAreaItems,
+        areas: adminAccountAreaLabels,
+        securityHref: "/admin/settings/security",
+      },
+      "My account",
+      "Your identity, role and the admin areas you can open.",
+      adminAccountLabels,
     ),
   },
 });

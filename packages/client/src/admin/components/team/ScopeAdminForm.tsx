@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import type {
   CollectionAgentBinding,
   CollectionTeamBinding,
@@ -15,6 +15,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { flattenFoldersForSelect } from "../../folder-tree";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { BindingsSection } from "./scope/bindings-section";
 import { FoldersSection } from "./scope/folders-section";
 import type { ScopeAdminLabels } from "./scope/labels";
@@ -23,7 +24,7 @@ import { TeamsSection } from "./scope/teams-section";
 
 export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const labels = props;
-  const canManageScope = useAdminRouteAccess("scope");
+  const access = useAdminRouteState("scope");
   const catalog = useCatalogSubmit();
   const { submit, run, executeAction, pending, error, success, reset } = catalog;
 
@@ -241,18 +242,6 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
 
   const displayError = mergeCatalogError(error, loadError);
 
-  if (canManageScope === null) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canManageScope === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
-
   if (loading) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
   }
@@ -261,68 +250,73 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
     <div className="flex max-w-2xl flex-col gap-6">
       <p className="text-sm text-muted-foreground">{labels.helpText}</p>
 
-      <FoldersSection
-        labels={labels}
-        pending={pending}
-        uniqueCollections={uniqueCollections}
-        folderOptions={folderOptions}
-        newFolderSlug={newFolderSlug}
-        onNewFolderSlugChange={setNewFolderSlug}
-        newFolderParentId={newFolderParentId}
-        onNewFolderParentIdChange={setNewFolderParentId}
-        onCreateFolder={() => void handleCreateFolder()}
-        onDeleteFolder={(slug) => void handleDeleteFolder(slug)}
-      />
+      {/* The page renders; only the write surface is an affordance (ADMIN-ACCESS §5.1). */}
+      <AdminWriteScope state={access.state} onRetry={access.retry}>
+        <div className="flex flex-col gap-6">
+          <FoldersSection
+            labels={labels}
+            pending={pending}
+            uniqueCollections={uniqueCollections}
+            folderOptions={folderOptions}
+            newFolderSlug={newFolderSlug}
+            onNewFolderSlugChange={setNewFolderSlug}
+            newFolderParentId={newFolderParentId}
+            onNewFolderParentIdChange={setNewFolderParentId}
+            onCreateFolder={() => void handleCreateFolder()}
+            onDeleteFolder={(slug) => void handleDeleteFolder(slug)}
+          />
 
-      <TeamsSection
-        labels={labels}
-        pending={pending}
-        teams={teams}
-        newTeamSlug={newTeamSlug}
-        onNewTeamSlugChange={setNewTeamSlug}
-        onCreateTeam={() => void handleCreateTeam()}
-        onDeleteTeam={(slug) => void handleDeleteTeam(slug)}
-      />
+          <TeamsSection
+            labels={labels}
+            pending={pending}
+            teams={teams}
+            newTeamSlug={newTeamSlug}
+            onNewTeamSlugChange={setNewTeamSlug}
+            onCreateTeam={() => void handleCreateTeam()}
+            onDeleteTeam={(slug) => void handleDeleteTeam(slug)}
+          />
 
-      <BindingsSection
-        labels={labels}
-        pending={pending}
-        bindings={bindings}
-        agentBindings={agentBindings}
-        uniqueCollections={uniqueCollections}
-        teams={teams}
-        collection={collection}
-        onCollectionChange={setCollection}
-        team={team}
-        onTeamChange={setTeam}
-        selectedAccess={selectedAccess}
-        onToggleAccess={(kind, enabled, collectionSlug, teamSlug) =>
-          void handleToggleAccess(kind, enabled, collectionSlug, teamSlug)
-        }
-        onUnbindAgent={handleUnbindAgent}
-      />
+          <BindingsSection
+            labels={labels}
+            pending={pending}
+            bindings={bindings}
+            agentBindings={agentBindings}
+            uniqueCollections={uniqueCollections}
+            teams={teams}
+            collection={collection}
+            onCollectionChange={setCollection}
+            team={team}
+            onTeamChange={setTeam}
+            selectedAccess={selectedAccess}
+            onToggleAccess={(kind, enabled, collectionSlug, teamSlug) =>
+              void handleToggleAccess(kind, enabled, collectionSlug, teamSlug)
+            }
+            onUnbindAgent={handleUnbindAgent}
+          />
 
-      <MembershipSection
-        labels={labels}
-        pending={pending}
-        teams={teams}
-        team={team}
-        onTeamChange={setTeam}
-        membersLoading={membersLoading}
-        teamMembers={teamMembers}
-        usersById={usersById}
-        filteredUsers={filteredUsers}
-        memberSearch={memberSearch}
-        onMemberSearchChange={setMemberSearch}
-        selectedUserIds={selectedUserIds}
-        onToggleUser={toggleSelectedUser}
-        onClearSelection={clearSelectedUsers}
-        publisherSlot={publisherSlot}
-        onPublisherSlotChange={setPublisherSlot}
-        onRevokeMember={(userId, slot) => void handleRevokeMember(userId, slot)}
-        onGrant={() => void handleGrant()}
-        grantButtonLabel={grantButtonLabel}
-      />
+          <MembershipSection
+            labels={labels}
+            pending={pending}
+            teams={teams}
+            team={team}
+            onTeamChange={setTeam}
+            membersLoading={membersLoading}
+            teamMembers={teamMembers}
+            usersById={usersById}
+            filteredUsers={filteredUsers}
+            memberSearch={memberSearch}
+            onMemberSearchChange={setMemberSearch}
+            selectedUserIds={selectedUserIds}
+            onToggleUser={toggleSelectedUser}
+            onClearSelection={clearSelectedUsers}
+            publisherSlot={publisherSlot}
+            onPublisherSlotChange={setPublisherSlot}
+            onRevokeMember={(userId, slot) => void handleRevokeMember(userId, slot)}
+            onGrant={() => void handleGrant()}
+            grantButtonLabel={grantButtonLabel}
+          />
+        </div>
+      </AdminWriteScope>
 
       {displayError && (
         <Alert variant="destructive">

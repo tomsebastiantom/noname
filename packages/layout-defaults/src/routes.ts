@@ -20,6 +20,7 @@ export type AdminRouteId =
   | "login"
   | "users"
   | "scope"
+  | "account"
   | "analytics"
   | "flags"
   | "audiences"

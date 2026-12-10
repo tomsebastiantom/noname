@@ -75,6 +75,12 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminShell: {},
   AdminCollapsibleSection: {},
   AccountSecurityForm: {},
+  /**
+   * The caller's own account page (L59). Self-service like `AccountSecurityForm`: every signed-in person may see their
+   * own identity and abilities, and the page's writes are self-targeted (`PATCH /me/profile`, the password-reset
+   * request). Its data calls are still guarded server-side.
+   */
+  AccountAdminForm: {},
   NoAccessPanel: {},
 
   // dashboard
@@ -180,6 +186,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
    * shell's account link is filtered through this table like every other nav entry.
    */
   account_security: {},
+  /** The account page itself (L59): the caller's own identity, so every signed-in person may open it. */
+  account: {},
   /** Legacy self-service id kept for stored shells; the same self-service classification. */
   security: {},
 };
@@ -218,7 +226,21 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   // flags and team
   toggleBooleanFlag: { all: [PERMISSIONS.FLAGS_WRITE] },
   inviteTeamUser: { all: [PERMISSIONS.AUTH_MANAGE] },
-  updateTeamUserRole: { all: [PERMISSIONS.AUTH_MANAGE] },
+  // The role route accepts `scope:manage` or `auth:manage` (an access manager is capped by role, not refused); the
+  // action table must name the same authority or the projection strips a control the route would allow.
+  updateTeamUserRole: MANAGE_SCOPE_OR_AUTH,
+  /**
+   * L59 lifecycle actions. They are declared in the catalogue so a spec can bind them; the route re-applies its own
+   * guards (access-manager cap, last admin) and the client disables controls only as an affordance.
+   */
+  deactivateTeamUser: MANAGE_SCOPE_OR_AUTH,
+  reactivateTeamUser: MANAGE_SCOPE_OR_AUTH,
+  removeTeamUserFromStore: MANAGE_SCOPE_OR_AUTH,
+  resetTeamUserMfa: MANAGE_SCOPE_OR_AUTH,
+  sendTeamUserPasswordReset: MANAGE_SCOPE_OR_AUTH,
+  updateTeamUserProfile: MANAGE_SCOPE_OR_AUTH,
+  /** Self-service: the account page's own display-name edit, like Account security. */
+  updateOwnProfile: {},
 };
 
 /**

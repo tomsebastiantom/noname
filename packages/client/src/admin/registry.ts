@@ -1,3 +1,4 @@
+import { AccountAdminForm } from "./components/account/AccountAdminForm";
 import { AgentDraftsAdmin } from "./components/agents/AgentDraftsAdmin";
 import { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
 import { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
@@ -32,6 +33,7 @@ import { UsersAdminForm } from "./components/team/UsersAdminForm";
 import { TracesAdmin } from "./components/traces/TracesAdmin";
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
+export { AccountAdminForm } from "./components/account/AccountAdminForm";
 export { AgentDraftsAdmin } from "./components/agents/AgentDraftsAdmin";
 export { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
 export { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
@@ -79,6 +81,7 @@ export const adminComponents = {
   IntegrationsLlmForm,
   IntegrationsOAuthForm,
   LoginBrandingForm,
+  AccountAdminForm,
   AccountSecurityForm,
   UsersAdminForm,
   AgentsAdminForm,

@@ -22,6 +22,7 @@ import {
   accountNotificationsSpec,
   accountSecuritySpec,
   adminAccountSecuritySpec,
+  adminAccountSpec,
   adminAgentPolicySpec,
   adminAgentReviewSpec,
   adminAgentsSpec,
@@ -287,6 +288,20 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/settings/users", requiresAuth: true, adminRouteId: "users" }],
+  },
+  {
+    /**
+     * The caller's own account page (L59, ADMIN-ACCESS §5.3): identity, role, openable areas, MFA state and the
+     * self-service actions. Self-service, so it has its own admin route id and an explicit `{}` rule; the shell's
+     * Account section links to it and to Account security.
+     */
+    key: "admin_account",
+    owner: "product",
+    spec: adminAccountSpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/account", requiresAuth: true, adminRouteId: "account" }],
   },
   {
     key: "admin_agents",

@@ -1,3 +1,4 @@
+import { resolveAuthContextFromVerifiedPayload } from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionAuthorityOps } from "./session-authority";
 
@@ -56,5 +57,23 @@ describe("session authority projection (SRV-ID-05)", () => {
 
     expect(authority).not.toHaveProperty("userId");
     expect(authority).not.toHaveProperty("mfaEnrolled");
+  });
+
+  it("normalizes a storefront-only customer role to a null team role", async () => {
+    // `primaryTeamRole` returns "customer", but the DTO's `teamRole` means a **staff** role (the contract's enum is
+    // staff-only). Leaking "customer" made `/session` fail to parse for a shopper, so the account page had no identity.
+    vi.mocked(resolveAuthContextFromVerifiedPayload).mockResolvedValueOnce({
+      roles: ["customer"],
+      permissions: ["storefront:view"],
+      verticalPermissions: ["commerce:orders_view"],
+    } as never);
+
+    const { projectSessionAuthority } = createSessionAuthorityOps();
+    const authority = await projectSessionAuthority({ userToken: "t", payload: {} });
+
+    expect(authority.roles).toEqual(["customer"]);
+    expect(authority.teamRole).toBeNull();
+    // The permissions are still projected; only the display role is normalized.
+    expect(authority.permissions).toContain("storefront:view");
   });
 });

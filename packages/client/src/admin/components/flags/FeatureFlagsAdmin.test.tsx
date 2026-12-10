@@ -77,6 +77,9 @@ const GRANTED: AuthSessionStatus = {
   mfaEnrolled: true,
   roles: ["flags_manager"],
   permissions: ["flags:write"],
+  email: "flags@example.com",
+  displayName: "Flo Flags",
+  avatarUrl: null,
 };
 
 const VIEWER: AuthSessionStatus = { ...GRANTED, roles: [], permissions: [] };

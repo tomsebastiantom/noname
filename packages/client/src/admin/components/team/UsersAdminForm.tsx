@@ -1,8 +1,8 @@
 import { useStateValue } from "@json-render/react";
+import type { AdminComponentProps } from "@noname/catalog";
 import { useEffect, useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
-import type { AuthSessionStatus, StaffRole, TeamUser } from "../../../auth/team-users";
-import { assignableStaffRoles, fetchAuthSessionStatus } from "../../../auth/team-users";
+import { useAdminRouteState } from "../../../auth/admin-access";
+import { assignableStaffRoles, type StaffRole, type TeamUser } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -18,39 +18,33 @@ import { Label } from "../../../components/ui/label";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { humanizeUserState, TeamMemberDrawer } from "./TeamMemberDrawer";
 
-type UsersAdminLabels = {
-  title: string;
-  description: string | null;
-  loadingLabel: string;
-  inviteSectionTitle: string;
-  inviteSectionDescription: string;
-  inviteLabel: string;
-  invitingLabel: string;
-  inviteSuccessMessage: string;
-  roleUpdatedMessage: string;
-  emptyTableMessage: string;
-  emailColumnHeader: string;
-  roleColumnHeader: string;
-  mfaColumnHeader: string;
-  statusColumnHeader: string;
-  mfaEnabledLabel: string;
-  mfaOffLabel: string;
-  forbiddenLabel: string;
-};
+type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
 
-export function UsersAdminForm({ props }: ComponentCtx<UsersAdminLabels>) {
+/**
+ * Team members (ADMIN-ACCESS §5.5; L59).
+ *
+ * The page renders because the server projected it in — no second route gate, no forbidden-role page. Only the write
+ * surface is an affordance (`useAdminRouteState("users")` + `AdminWriteScope`). A row opens the person's detail
+ * drawer; the table itself is read-first, with a "You" badge on the current user.
+ */
+export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const labels = props;
-  const canManageUsers = useAdminRouteAccess("users");
+  const access = useAdminRouteState("users");
   const catalog = useCatalogSubmit();
   const { submit, pending, error, success, reset } = catalog;
+
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.team.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.team.error) as string | null | undefined;
 
-  const [session, setSession] = useState<AuthSessionStatus | null>(null);
-  const roleOptions = useMemo(() => assignableStaffRoles(session), [session]);
+  const roleOptions = useMemo(() => assignableStaffRoles(access.session), [access.session]);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  /** An outcome that outlives the drawer (remove-from-store closes it). */
+  const [panelNotice, setPanelNotice] = useState<string | null>(null);
 
   const [email, setEmail] = useState("");
   const [givenName, setGivenName] = useState("");
@@ -58,24 +52,12 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminLabels>) {
   const [role, setRole] = useState<StaffRole>("editor");
 
   useEffect(() => {
-    let cancelled = false;
-    void fetchAuthSessionStatus()
-      .then((data) => {
-        if (!cancelled) setSession(data);
-      })
-      .catch(() => {
-        if (!cancelled) setSession(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (roleOptions.length > 0 && !roleOptions.includes(role)) {
-      setRole(roleOptions[0]!);
+      setRole(roleOptions[0] as StaffRole);
     }
   }, [role, roleOptions]);
+
+  const selectedUser = users.find((user) => user.userId === selectedUserId) ?? null;
 
   async function handleInvite() {
     await submit({
@@ -96,45 +78,28 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminLabels>) {
     });
   }
 
-  async function handleRoleChange(userId: string, nextRole: StaffRole) {
-    reset();
-    await submit({
-      action: "updateTeamUserRole",
-      params: { userId, role: nextRole },
-      successMessage: labels.roleUpdatedMessage,
-    });
-  }
-
   const columns: DataTableColumn<TeamUser>[] = [
     {
       key: "email",
       header: labels.emailColumnHeader,
       cell: (row) => (
         <div>
-          <p className="font-medium">{row.email}</p>
-          {row.displayName !== row.email && (
+          <div className="flex items-center gap-2">
+            <p className="font-medium">{row.email}</p>
+            {access.session?.userId === row.userId ? (
+              <Badge variant="outline">{labels.youBadgeLabel}</Badge>
+            ) : null}
+          </div>
+          {row.displayName !== row.email ? (
             <p className="text-xs text-muted-foreground">{row.displayName}</p>
-          )}
+          ) : null}
         </div>
       ),
     },
     {
       key: "role",
       header: labels.roleColumnHeader,
-      cell: (row) => (
-        <select
-          className="rounded-md border border-input bg-background px-2 py-1 text-sm"
-          value={row.role}
-          onChange={(e) => void handleRoleChange(row.userId, e.target.value as StaffRole)}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {roleOptions.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      ),
+      cell: (row) => <Badge variant="outline">{row.role}</Badge>,
     },
     {
       key: "mfa",
@@ -149,26 +114,12 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminLabels>) {
       key: "state",
       header: labels.statusColumnHeader,
       cell: (row) => (
-        <span className="text-sm text-muted-foreground">
-          {row.state.replace(/^USER_STATE_/, "").toLowerCase() || "active"}
-        </span>
+        <span className="text-sm text-muted-foreground">{humanizeUserState(row.state)}</span>
       ),
     },
   ];
 
   const displayError = mergeCatalogError(error, loadError);
-
-  if (canManageUsers === null) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canManageUsers === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
@@ -176,93 +127,128 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminLabels>) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <Card>
-        <CardContent className="pt-6">
-          <DataTable
-            columns={columns}
-            rows={users}
-            rowKey={(row) => row.userId}
-            emptyMessage={labels.emptyTableMessage}
-          />
-        </CardContent>
-      </Card>
-
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle>{labels.inviteSectionTitle}</CardTitle>
-          <CardDescription>{labels.inviteSectionDescription}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleInvite();
-            }}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invite-email">Email</Label>
-              <Input
-                id="invite-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="off"
+      <AdminWriteScope state={access.state} onRetry={access.retry}>
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardContent className="pt-6">
+              <DataTable
+                columns={columns}
+                rows={users}
+                rowKey={(row) => row.userId}
+                emptyMessage={labels.emptyTableMessage}
+                rowLabel={(row) => `${labels.manageRowLabel} ${row.email}`}
+                onRowClick={(row) => {
+                  setPanelNotice(null);
+                  setSelectedUserId(row.userId);
+                }}
               />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="invite-given">First name</Label>
-                <Input
-                  id="invite-given"
-                  value={givenName}
-                  onChange={(e) => setGivenName(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="invite-family">Last name</Label>
-                <Input
-                  id="invite-family"
-                  value={familyName}
-                  onChange={(e) => setFamilyName(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invite-role">Role</Label>
-              <select
-                id="invite-role"
-                className="rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={role}
-                onChange={(e) => setRole(e.target.value as StaffRole)}
-              >
-                {roleOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Button type="submit" disabled={pending}>
-              {pending ? labels.invitingLabel : labels.inviteLabel}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
 
-      {displayError && (
+          <Card className="max-w-xl">
+            <CardHeader>
+              <CardTitle>{labels.inviteSectionTitle}</CardTitle>
+              <CardDescription>{labels.inviteSectionDescription}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  reset();
+                  void handleInvite();
+                }}
+                className="flex flex-col gap-4"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="invite-email">{labels.inviteEmailLabel}</Label>
+                  <Input
+                    id="invite-email"
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="invite-given">{labels.inviteGivenNameLabel}</Label>
+                    <Input
+                      id="invite-given"
+                      value={givenName}
+                      onChange={(event) => setGivenName(event.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="invite-family">{labels.inviteFamilyNameLabel}</Label>
+                    <Input
+                      id="invite-family"
+                      value={familyName}
+                      onChange={(event) => setFamilyName(event.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="invite-role">{labels.inviteRoleLabel}</Label>
+                  <select
+                    id="invite-role"
+                    className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={role}
+                    onChange={(event) => setRole(event.target.value as StaffRole)}
+                  >
+                    {roleOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="submit" disabled={pending}>
+                  {pending ? labels.invitingLabel : labels.inviteLabel}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      </AdminWriteScope>
+
+      {displayError ? (
         <Alert variant="destructive">
           <AlertDescription>{displayError}</AlertDescription>
         </Alert>
-      )}
-      {success && (
+      ) : null}
+      {success ? (
         <Alert>
           <AlertDescription>{success}</AlertDescription>
         </Alert>
-      )}
+      ) : null}
+      {panelNotice ? (
+        <Alert>
+          <AlertDescription>{panelNotice}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {selectedUser ? (
+        <TeamMemberDrawer
+          props={props}
+          emit={() => {}}
+          user={selectedUser}
+          users={users}
+          session={access.session}
+          writeState={access.state}
+          onRetry={access.retry}
+          onClose={() => setSelectedUserId(null)}
+          onActionSuccess={(message) => {
+            // The refreshed roster no longer contains a removed member, so the drawer would unmount and lose its own
+            // success state; the page keeps the outcome instead.
+            setPanelNotice(message);
+            setSelectedUserId(null);
+          }}
+          roleOptions={roleOptions}
+        />
+      ) : null}
     </div>
   );
 }

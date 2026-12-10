@@ -29,6 +29,8 @@ const SHIPPED_PATHS = [
   "/admin/pages",
   "/admin/pages/tree",
   "/admin/platform",
+  // L59: the account page, the only admin URL added after the hand-written table was replaced.
+  "/admin/settings/account",
   "/admin/settings/agents",
   // F4 G7 (L37): the review and policy siblings under the agents surface. Listed here for the same reason as /signup:
   // dropping one from the catalogue must fail this guard instead of silently 404ing the only review surface.
