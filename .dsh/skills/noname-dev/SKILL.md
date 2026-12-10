@@ -1,0 +1,185 @@
+---
+name: noname-dev
+description: >-
+  Restart and verify the Noname local dev stack: check infra (Rancher Desktop; do not wipe
+  volumes by default), start API (:3100, never 3000), edge worker (:8787) and client (:5173),
+  seed demo, then verify in a real browser (MCP or direct Playwright).
+whenToUse: >-
+  Before any noname change: reset infra (down -v / up -d),
+  restart server (:3100), edge (:8787), client (:5173),
+  seed demo, then open browser at yogastore.localhost:5173
+  and run smoke tests through mcp__browser__* tools.
+---
+
+# Noname Dev Skill — Restart + Verify
+
+## Step 0 — this machine (read first)
+
+Infra here is **Rancher Desktop (moby)**, not a podman machine: ports are forwarded by `wslrelay` (Zitadel
+`:8080`, Postgres `:30432`, Redis `:6379` / `:30379`), and **neither `podman` nor `docker` is on PATH**
+(`wsl -e docker` fails). The `podman compose` commands below do not apply on this host.
+
+- **Never wipe volumes by default.** `compose down -v` destroys the dev database; that is a user-requested
+  reset, never part of a smoke test.
+- Check infra first (health ports above). If it answers, **skip the infra reset and init** and go straight to
+  "Third step" — start the app processes.
+- If infra is genuinely down, ask the user to start Rancher Desktop. Do not claim a restart you did not do.
+- `pnpm --filter @noname/server db:push` still applies schema changes and needs only Postgres.
+- **Never rewrite files with PowerShell `Set-Content -Encoding utf8` here.** Windows PowerShell writes a UTF-8 **BOM**
+  and reads UTF-8 as ANSI, so one round-trip both adds a BOM and turns `—` into `â€”`. rspack then refuses to parse
+  `packages/client/package.json` ("JSON parse error: expected value at line 1 column 1") and the storefront renders
+  blank. Use the editor tools; if a rewrite is unavoidable, use
+  `[IO.File]::WriteAllText(path, [IO.File]::ReadAllText(path, [Text.Encoding]::UTF8), (New-Object Text.UTF8Encoding($false)))`.
+
+## First step: reset infra (destructive but clean — only on explicit request)
+
+```bash
+podman compose down -v          # delete filesystem (postgres, clickhouse, zitadel_keys, etc.)
+podman compose up -d           # restart everything
+```
+
+Wait until all healthy (`podman compose ps`). ZITADEL takes ~30s.
+
+## Second step: init auth + DB
+
+```bash
+pnpm init:zitadel              # creates .env ZITADEL_* values + zitadel_keys
+pnpm --filter @noname/server db:push
+```
+
+## Third step: start all three app processes
+
+One command — it frees the ports **by port** (so a stale listener cannot fake "needs another restart"), starts the
+API first, then edge and client, and prints exactly one ready line:
+
+```powershell
+pnpm dev:stack                  # API first, then edge + client  (measured fastest)
+pnpm dev:stack --parallel       # all three at once (loses to contention on 4 cores: 64 s vs 44 s)
+pnpm dev:stack --only api       # one service
+pnpm dev:stack --only client   # compile check only: with no edge running the first /api call kills the dev server
+pnpm dev:stack --no-kill        # refuse to touch an existing listener instead of replacing it
+```
+
+Measured on this machine (4 cores / 16 GB, 2026-11-27): **API ~24–30 s**, **client ~16 s**, **edge ~29 s**;
+staggered total **44 s**, parallel **64 s**. The API goes first because it is the long pole and CPU contention
+costs it more than the overlap saves.
+
+**Readiness per service, not per port.** The client binds `:5173` several seconds before its first bundle exists —
+a TCP check would call it ready ~9 s early and the page would race the build. `dev:stack` waits for the
+`compiled successfully` line for the client and `GET /health 200` for the API and edge. Wait for those signals if
+you start anything by hand.
+
+**Restart only what the change needs.**
+
+| Change | Restart |
+|---|---|
+| `packages/server/src/**` | none — `tsx watch` reloads |
+| `.env*` | **API only** (environment is read at boot) |
+| `packages/client/src/**` | none — rspack HMR |
+| `packages/client/rspack.config.mjs`, proxy/ports | **client** |
+| `packages/workers/src/**` | none — `wrangler dev` reloads |
+| `packages/workers/.dev.vars`, `wrangler.toml` | **edge** |
+| DSH plugin install/update | **restart DSH Desktop** (client bundles load at page boot) |
+| DB schema | `pnpm --filter @noname/server db:migrate`, then the watch reload is enough |
+
+**Two boot-time lines that look like failures and are not.** `[edge-assertion] JWKS unreachable at boot` is a
+fire-and-forget warm-up (`void warmEdgeAssertionKeys()`), and only means the edge worker was not up yet.
+The ~2-minute API boot is bootstrap (env, tracing, 25 domains, BullMQ, Redis fan-out, schedules), not a hang — if
+the page shows the literal text `Error: HTTP 400`, check `/health` and reload rather than restarting.
+
+**Client build speed already applied:** `devtool` is `eval-cheap-module-source-map` in dev (~30 % faster compile
+than full `source-map`), and `packages/client`'s `dev` runs `scripts/ensure-sdk.mjs`, which skips the 3.2 s
+`@noname/browser-sdk` build when its `dist` is current. Do **not** add rspack's persistent cache back: measured
++4.5 s restore against −1.9 s compile on this repo.
+
+**Do not try to make 3000 work.** Windows reserves ports **2964–3063** (WinNAT/Hyper-V), so binding 3000 fails with
+`EACCES` — this is not a code bug and not something to "fix". The chain is fixed by config, not convention:
+
+```
+browser :5173  ->  rspack proxy /api/*  ->  worker :8787  ->  API http://127.0.0.1:3100
+```
+
+`packages/workers/wrangler.toml` pins `API_ORIGIN = "http://127.0.0.1:3100"`, and the client proxies **only `/api/*`**
+(routes outside `/api` are not proxied in dev — put API routes under `/api`).
+
+Add `yogastore.localhost` to `C:\Windows\System32\drivers\etc\hosts` (Chrome maps `*.localhost` itself, so this is only
+needed for curl/other tools):
+
+```
+127.0.0.1  yogastore.localhost
+```
+
+Health through the real chain (should return the tenant's org id):
+
+```powershell
+curl.exe -s --resolve yogastore.localhost:5173:127.0.0.1 `
+  http://yogastore.localhost:5173/api/tenants/resolve/yogastore
+```
+
+## Fourth step: seed demo
+
+```bash
+pnpm seed:demo
+```
+
+This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localhost` / `NonameAdmin1!`).
+
+## Fifth step: verify in a browser
+
+Prefer the registered MCP tools when they exist (`mcp__browser__navigate|snapshot|click|fill`). If they are **not**
+listed, drive Playwright directly — this recipe is known to work on this machine:
+
+```js
+// node script; resolve playwright-core from the MCP package, and point at the cached Chromium
+const mcpEntry = require.resolve("@playwright/mcp");
+const core = require.resolve("playwright-core", { paths: [require("path").dirname(mcpEntry)] });
+const { chromium } = require(core);
+const browser = await chromium.launch({
+  headless: true,
+  executablePath:
+    "C:/Users/TomSebastian/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe",
+});
+```
+
+- Write screenshots to `.playwright-mcp/` (`preview-bar-on.png`, `preview-bar-off.png`, …).
+- Collect `page.on("console")` errors and `page.on("pageerror")`; a blank `#root` with no `/api` requests means the
+  client bundle did not build (check `client-dev.log` for `JSON parse error` — that is the BOM trap above).
+- The app renders "Loading…" until `/api/tenants/resolve/<slug>` and `/api/edge/schema/<slug>` succeed; assert on visible
+  text, not on HTML presence.
+
+**Preview flow (the one this skill was extended for):**
+
+1. Mint a session on the API and open its enter URL **on the host you will browse**:
+   `http://yogastore.localhost:5173/api/preview/enter?token=…` (proxied to the API). It answers `302` and sets
+   `nn_preview` (HttpOnly).
+2. Load `/` — the bar text **"unpublished changes"** must be visible.
+3. Click **Exit preview** — the bar must disappear and the page return to live.
+4. Negative check: open `/` without the cookie and assert the bar is absent.
+
+Smoke-test script (`skills/noname-dev/verify.sh`):
+
+```bash
+#!/bin/bash
+# Verify the full stack after a clean restart
+
+# 1. Health endpoints
+curl -sf http://127.0.0.1:3100/health || exit 1
+curl -sf http://localhost:8080/.well-known/openid-configuration || exit 1
+curl -sf http://localhost:4466/health/ready || exit 1
+
+# 2. Client loads (proxy /api → edge)
+# Open browser MCP and navigate to yogastore.localhost:5173
+# Confirm storefront loads, login page at /login works,
+# admin at /admin renders.
+# Confirm visual editor `/?edit=true` loads.
+
+# 3. API routes (after seed:demo)
+curl -sf -H "x-org-id: 387316114289393674" \
+  http://127.0.0.1:3100/api/tenants/resolve/yogastore || exit 1
+```
+
+## Skill reference files
+
+- `skills/noname-dev/verify.sh` — smoke test script
+- `skills/noname-dev/reference.md` — detailed verification checklist
+- `docs/MANUAL-VERIFICATION-CHECKLIST.md` — repo-level regression checklist
