@@ -32,6 +32,14 @@ recipes and traps.
 Lane worktrees: `C:\Workspace\noname-lane-L<N>`; reuse before creating (≤3); retarget with
 `git fetch && git checkout -B lane/L<M> origin/main && git reset --hard origin/main`.
 
+### Stale state on this repo (2026-12-09 case)
+
+The file left by the previous run was stale: `base c71c3fac` while `origin/main` had moved on, `coordinator.state =
+stopped-per-owner`, heartbeat 2026-12-06, and L25/L27/L30 still flagged `building` although their branches were merged.
+The correct action was: snapshot it (`docs/progress/run-state-snapshots/2026-12-09-stale-before-reset.json`), then write a
+fresh state with `generation+1`, `base` = current `origin/main`, lanes rebuilt from `git worktree list` + merged tags.
+A new Noname run MUST do this — never resume the old file.
+
 ## Stack (this host)
 
 API `:3100` with `RUN_WORKERS=true` · edge `:8787` (exactly one `wrangler dev`; kill stale `workerd`) · client

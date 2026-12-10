@@ -18,7 +18,7 @@ At a **milestone or closure**, per the `backlog-coordinator` skill (§9 "Truth-u
 Copy-Item .dsh\run-state.json docs\progress\run-state-snapshots\<YYYY-MM-DD>-<label>.json
 ```
 
-Use labels like `close`, `wave-2`, `handoff`. Do **not** commit the live file itself and do not edit a snapshot.
+Use labels like `close`, `wave-2`, `handoff`, and `stale-before-reset` when a new run refuses to reuse an old file. Do **not** commit the live file itself and do not edit a snapshot.
 
 ## What a snapshot contains
 

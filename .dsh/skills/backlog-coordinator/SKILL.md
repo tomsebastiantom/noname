@@ -49,6 +49,28 @@ List every row with its status in one command (adapt the parser to `BACKLOG`'s t
 - write the grouping to `PLAN` and tell each worker *why* it waits or runs now;
 - mark owner-only rows blocked with the exact action and evidence — do not invent an agent-side substitute.
 
+## 2b. Starting a new run — never resume stale state
+
+Before dispatching anything, prove the state file belongs to a live run. A previous run's file is **evidence, not input**.
+
+1. **Base drift**: compare `STATE.base` with `git rev-parse --short origin/main`. Different revision ⇒ the state is from an
+   older tree; do not build lanes on it.
+2. **Heartbeat age**: a `coordinator.heartbeatAt` hours/days old with no live worker means the run is dead, whatever
+   `state` says.
+3. **Phantom lanes**: entries still `building`/`claimed` from an earlier date are not evidence of work. Verify against
+   `git worktree list` and `git branch --merged origin/main`; an unmerged branch with no process is idle, not active.
+4. **Snapshot the stale file first** — it is the record of how the previous run ended:
+   `Copy-Item STATE docs/.../run-state-snapshots/<YYYY-MM-DD>-stale-before-reset.json`.
+5. **Write a fresh STATE**, never patch the old one in place: `coordinator.generation = old+1`, `state = running`,
+   `round = 0`, `heartbeat = now`, `base = current origin/main`, `locks = {}`, `queue = []`, and lanes rebuilt from
+   git (worktree list + merged tags) — not from the old claims.
+6. **Record the handover** in the coordinator ledger (`LEDGER_DIR/coordinator.md`): previous run closed at <rev>,
+   snapshot path, new generation, first planned lane.
+7. **On closure**: mark `coordinator.state = complete`, clear lanes/locks, snapshot as `<date>-close.json`, commit the
+   snapshot. Never leave a `building` lane behind — a future run reads that as active work.
+
+Never copy a snapshot back over the live file: it resurrects a stale lease and can fence off the real coordinator.
+
 ## 3. Lane model
 
 - **Reuse worktrees before creating** — a fresh checkout costs a full install and is hard to delete on Windows.
@@ -150,3 +172,4 @@ snapshot is evidence only (never copy a snapshot over the live state — that re
 - [ ] Owner-only rows named with the exact owner action; skip/defer/suspend decisions recorded in the rows.
 - [ ] Closure doc lists honest residuals, environment-blocked cases named individually.
 - [ ] Scratch databases dropped, lanes/disk cleaned, stack healthy, worktrees pruned, state files untracked.
+- [ ] Live `STATE` marked `complete` with no `building` lanes, and a `<date>-close.json` snapshot committed.
