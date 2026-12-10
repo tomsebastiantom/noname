@@ -60,6 +60,53 @@ The first is removed. The second is the reason this RFC exists.
 
 Conflating them makes every audited action look like an integration event.
 
+### 2.4 Inventory — the shared primitive has real reuse
+
+A source scan (`rg` over `packages/server/src`) finds audit writes in **22 files** (including tests and
+composition wiring) across at least ten domains.
+Only two producers write the outbox: documents (five call sites, integration events) and auth visibility
+(one call site, local audit). That is the evidence for a shared audit primitive: most domains already write
+audit directly and each re-implements actor/subject/before-after handling.
+
+| Area | Representative call sites | Today | Candidate tier |
+|---|---|---|---|
+| Auth user lifecycle | `domains/auth/http/routes/team.ts` (`recordLifecycle`: role, deactivate/reactivate, remove role, MFA reset, password reset, invite/profile) | Direct after the org lock | Tier 1 — should join the lock transaction |
+| Auth login / platform access | `domains/auth/http/routes/login.ts`, `domains/auth/platform-access/service.ts` | Direct | Tier 1 (token issuance) |
+| Auth visibility | `domains/auth/http/routes/config.ts` | Settings + `auth.audit` outbox | Tier 1 — should become `auditInTransaction` |
+| Auth avatar photo | `domains/auth/http/routes/team.ts` | Best-effort direct | Tier 0 |
+| Tenant lifecycle | `domains/tenant/site-domain.ts`, `routes/tenant-provisioning.ts`, `routes/tenant-purge.ts`, `tenant-registry/purge-saga.ts` | Direct / saga | Tier 1 |
+| Release | `domains/release/{environment,channel,verdict,pointer}-service.ts` | Direct | Tier 1 (release control) |
+| Agent controls | `domains/agent/kill-switch/service.ts`, `agent/index.ts`, registry/drafts | Direct | Tier 1 (operator controls) |
+| Documents | `domains/documents/adapters/postgres.ts` (five outbox producers), snapshots/asset publish | Outbox (integration) | Tier 2 |
+| Forms | `domains/forms/submissions.service.ts`, forms publish/delete/retention | Direct | Tier 1 for publish/delete; Tier 0/2 per action |
+| Capabilities / MCP | `domains/capabilities/invoke.ts`, `domains/mcp/http/routes.ts` | Direct | Tier 1 (security-sensitive invocation) |
+| Preview / shares / snapshots | `domains/preview/**`, `documents/http/routes/snapshots.ts` | Direct | Tier 1 share/approval; Tier 2 publish |
+| Reports / evaluation | `domains/reports/service.ts` | Direct | Tier 0/1 per action |
+
+The point is not “move all 22 to an outbox.” Most are local audit records that should be written in the
+caller’s transaction; documents are the genuine integration-event producer.
+
+### 2.5 What a shared API should expose (and should not)
+
+Minimum useful surface:
+
+```ts
+createAuditWriter(evidence): AuditWriter
+auditInTransaction(tx, event): Promise<void>
+audit(event): Promise<void>
+```
+
+Plus:
+
+- `AuditEvent` (typed envelope, §6.1),
+- an `AuditAction` catalog and tier map,
+- a request-context adapter (`orgId`, verified actor, correlationId) so callers cannot pass a client-supplied
+  actor,
+- one evidence adapter. No per-domain audit tables.
+
+It should **not** expose a generic `emit()`/outbox API to every feature. Outbox stays in `kernel/outbox` for
+Tier 2 producers.
+
 ## 3. Research and prior art
 
 ### 3.1 Audit logs
@@ -296,6 +343,8 @@ A failed audit is logged; the upload still succeeds. No outbox.
 - Migrate role changes, deactivation, invitations, SSO/provider config, MFA policy, site-domain changes to
   `auditInTransaction` where the state write has a transaction.
 - Where a state write has no transaction, introduce one or explicitly accept `audit()` after commit.
+- First proof actions after visibility: **auth role change** (already inside `withOrgLock`) and **tenant
+  site-domain** (needs a transaction boundary). Those two cover both shapes.
 
 **Phase 4 — cleanup**
 - Remove `AuthAuditEventInput`, `enqueueAudit`, and any dead avatar audit plumbing.
