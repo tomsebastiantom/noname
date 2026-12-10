@@ -10,7 +10,9 @@
 > lane, RFC `docs/2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md`). Owner decisions: hide unopenable nav items;
 > new account page; initials avatar now; deactivate now/delete later; block last-admin 1→0.
 
-**State:** admin-access wave 1 dispatching (L57 server foundation, L58 nav/session correctness); no full gate on this run yet
+**State:** admin-access wave 1 — L57 returned once, dual review found two P1s (in-process last-admin lock vs the
+2–6-replica API; human lifecycle audit rows labelled service/platform.token) plus a swallowed MFA presence read;
+L57 is fixing in round 2. L58 still running. No full gate on this run yet.
 **Branch / SHA:** `main` @ `eb163647`
 **Coordinator:** generation 1, round 0
 **Updated:** 2026-12-09T20:10:00-05:00

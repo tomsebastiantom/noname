@@ -123,8 +123,12 @@ packages/client/src/admin/components/team/**       # users + scope + drawer
 packages/client/src/core/actions/team.ts
 packages/client/src/core/admin-state.ts
 packages/client/src/auth/team-users.ts
-+ the matching tests
+packages/contracts/src/team.ts                    # tighten email/displayName/avatarUrl (optional -> required-nullable) after L57 merges
++ the matching tests, including the two client fixtures that build AuthSessionStatus literals
 ```
+
+The contract tightening is the only L59 edit allowed outside the client/layout paths; L59 owns it once L57 is
+merged, and must update every typed fixture in the same change.
 
 **Must not touch** `packages/contracts/src/team.ts` or server files (L57 owns them); read the contract.
 
