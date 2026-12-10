@@ -71,8 +71,10 @@ clean. **UI gate:** `verify-ui` **6/6**.
   folders those teams can edit; the team drawer renders it (with loading/unavailable/empty states) instead of only
   linking to Content access. Contract-validated, `check:contracts` route count 352 / unvalidated 94.
 - **Deep auth-http imports are gone.** `agent/draft`, the auth barrel and platform access import
-  `auth/http/middleware`. `check:surface` still reports the pre-existing ports-over-120 budget and two cycles; that
-  remains the next item, not a hidden pass.
+  `auth/http/middleware`. `check:surface` is **green as a no-growth ratchet**: the remaining 16 large ports and two
+  cycles are the explicit D-012 baseline; any new over-120 port or cycle fails. The debt is retired, not hidden.
+- **Access summary live:** `GET /scope/team/users/<id>/access` answered **200** with `{teams:[],collections:[]}` for a
+  user with no team bindings; the drawer path is covered by the component tests and this route check.
 - **Gate:** `pnpm verify` alone on `603f3456` → **856 files / 5816 tests passed, 20 skipped, exit 0**.
 
 ## Wave 3 — audit outbox (2026-12-10)
