@@ -111,11 +111,8 @@ export interface EvidenceService {
   appendActivity(input: EvidenceActivityInput): Promise<EvidenceActivity>;
   link(input: EvidenceLinkInput): Promise<EvidenceLink>;
   audit(input: EvidenceAuditInput): Promise<EvidenceAuditEvent>;
-  /**
-   * Write the audit row on the caller's transaction. Optional on the port so structural fakes stay valid; the
-   * Postgres evidence adapter implements it and the shared audit writer refuses a Tier 1 write without it.
-   */
-  auditInTransaction?(tx: AuditExecutor, input: EvidenceAuditInput): Promise<EvidenceAuditEvent>;
+  /** Write the audit row on the caller's transaction; state and audit commit or roll back together. */
+  auditInTransaction(tx: AuditExecutor, input: EvidenceAuditInput): Promise<EvidenceAuditEvent>;
   listRecords(query: EvidenceListQuery): Promise<EvidenceRecord[]>;
   findRecord(orgId: string, recordId: string): Promise<EvidenceRecord | null>;
   listLinks(orgId: string, recordId: string): Promise<EvidenceLink[]>;

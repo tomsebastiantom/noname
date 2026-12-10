@@ -86,13 +86,13 @@ function makeIdentity() {
  * Production's is a Postgres advisory lock (composition.ts); this fake keeps the same contract — one org's
  * read-check-write at a time, release on success *and* on failure — so the route can be tested without a database.
  */
-function serializingLock(auditInTransaction?: (event: unknown) => Promise<void>) {
+function serializingLock() {
   const tails = new Map<string, Promise<void>>();
   const lock: OrgLock = async (orgId, work) => {
     const previous = tails.get(orgId) ?? Promise.resolve();
     const run = previous.then(
-      () => work({ auditInTransaction } as never),
-      () => work({ auditInTransaction } as never),
+      () => work(),
+      () => work(),
     );
     tails.set(
       orgId,
@@ -106,12 +106,11 @@ function serializingLock(auditInTransaction?: (event: unknown) => Promise<void>)
   return vi.fn(lock);
 }
 
-function app(initial: TeamUser[], options: { audit?: boolean; auditInTransaction?: boolean } = {}) {
+function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   roster = initial.map((entry) => ({ ...entry }));
   const identity = makeIdentity();
   const audit = vi.fn(async () => undefined);
-  const auditInTx = vi.fn(async () => undefined);
-  const withOrgLock = serializingLock(options.auditInTransaction ? auditInTx : undefined);
+  const withOrgLock = serializingLock();
 
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
@@ -128,7 +127,7 @@ function app(initial: TeamUser[], options: { audit?: boolean; auditInTransaction
     },
   } as never);
 
-  return { routes, identity, audit, auditInTx, withOrgLock };
+  return { routes, identity, audit, withOrgLock };
 }
 
 type Actor = { actor?: string; permissions?: "admin" | "access_manager" };
@@ -376,30 +375,6 @@ describe("role change audit and guard", () => {
         }),
       }),
     );
-  });
-
-  it("writes the role audit on the lock connection when the writer is available", async () => {
-    const { routes, audit, auditInTx } = app([user("admin-1", "admin"), user("p1", "publisher")], {
-      auditInTransaction: true,
-    });
-
-    const { response } = await call(routes, "/org-1/users/p1/role", {
-      method: "PUT",
-      body: { role: "editor" },
-    });
-
-    expect(response.status).toBe(200);
-    expect(auditInTx).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "auth.user.role_changed",
-        actor: { type: "user", id: "admin-1" },
-        subject: { type: "user", id: "p1" },
-        before: { state: "USER_STATE_ACTIVE", role: "publisher" },
-        after: { state: "USER_STATE_ACTIVE", role: "editor" },
-      }),
-    );
-    // The post-lock fallback must not double-write.
-    expect(audit).not.toHaveBeenCalled();
   });
 
   it("records a first role grant without an empty target email", async () => {

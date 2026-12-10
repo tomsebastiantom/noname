@@ -46,20 +46,16 @@ export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
  * inside it — that is the cost of serializing an external aggregate, and it is bounded by how often an admin changes
  * someone's account.
  */
-export function createOrgLock(db: Database, auditWriter?: AuditWriter): OrgLock {
+export function createOrgLock(db: Database): OrgLock {
   return async (orgId, work) =>
     db.transaction(async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
       );
       // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
-      // lock already holds, so they cannot borrow a second pooled connection while the lock is held. Tier 1 audit
-      // can use the same connection, so a role/lifecycle change and its audit commit together.
+      // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
       return work({
         avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
-        ...(auditWriter
-          ? { auditInTransaction: (event) => auditWriter.auditInTransaction(tx, event) }
-          : {}),
       });
     });
 }
@@ -138,7 +134,7 @@ export function createAuthDomain(deps: {
     authorization,
     tenantSettings: deps.tenantSettings,
     // One lock per org, arbitrated by Postgres, shared by every lifecycle route in every replica.
-    withOrgLock: createOrgLock(deps.db, deps.auditWriter),
+    withOrgLock: createOrgLock(deps.db),
     audit: deps.audit,
     auditWriter: deps.auditWriter,
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).

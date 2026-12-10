@@ -1,11 +1,12 @@
 # RFC — shared audit primitive and audit/outbox policy
 
-**Status:** proposed (design only; no implementation in this RFC)
+**Status:** accepted; implementation slice shipped 2026-12-10 (transaction-bound audit + visibility migration).
+**External actions remain post-write by design; see §6.3a and the policy document.**
 **Date:** 2026-12-10
 **Run:** `2026-12-09-admin-access`
 **Related:** [avatar storage RFC](../2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md),
 [hardening closure](HARDENING-CLOSURE.md), `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`
-**Current code head:** `b2d3f874` (avatar audit simplified; visibility still uses an atomic outbox)
+**Policy:** [AUDIT-AND-OUTBOX-POLICY.md](AUDIT-AND-OUTBOX-POLICY.md) · **Ledger:** [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md)
 
 ## 1. Summary
 
@@ -23,6 +24,26 @@ This RFC proposes one shared primitive:
 The outbox remains a separate mechanism for **integration events that must cross a system boundary**. It is
 not the audit transport. Once the transaction-bound audit exists, the avatar visibility outbox and the
 `auth.audit` background subscription can be removed; profile-photo uploads stay best-effort logs.
+
+## 1a. Implementation status (2026-12-10)
+
+Shipped:
+
+- `AuditWriter` (`kernel/audit/ports.ts`) with `audit` and `auditInTransaction`.
+- Evidence `appendAudit(tx, …)` extraction; `EvidenceService.auditInTransaction` is required.
+- Visibility settings + audit in one tenant-settings transaction.
+- `auth.audit` outbox producer, `auditOutbox`/`enqueueAudit` wiring and the `eventBus.subscribe("auth.audit")`
+  worker subscription removed.
+- Profile photo audit remains best-effort; no outbox.
+- DB-gated rollback test; route tests for the transaction path and audit failure.
+- Policy document and this implementation status.
+
+Deliberately **not** shipped:
+
+- Role/lifecycle migration. The role is a ZITADEL write; a Postgres audit transaction cannot roll it back. It was
+  briefly migrated and reverted after review. It stays post-write until a compensation/outbox design exists.
+- Other Tier 1 actions; they stay post-write until each has a local transaction boundary.
+- Audit retention/export and failed-attempt policy.
 
 ## 2. Context
 
@@ -244,7 +265,7 @@ The evidence adapter remains the only writer of the audit chain. No domain write
 | Tier | Definition | Examples | Required mechanism |
 |---|---|---|---|
 | **0 — self-service** | The person changes their own non-security profile/preference. | Avatar upload/delete, display name, theme, notification preference | State transaction; structured log/metric. Optional best-effort `audit()` if the product wants history. **No outbox.** |
-| **1 — tenant admin / security / privacy** | A privileged actor changes tenant-wide security, privacy, access, or identity policy. | Avatar visibility, SSO/provider config, site domain, MFA policy, role changes, deactivation, invitations | `auditInTransaction` in the **same transaction** as state. Fail closed if audit unavailable. **No outbox unless an external consumer exists.** |
+| **1 — tenant admin / security / privacy** | A privileged actor changes tenant-wide security, privacy, access, or identity policy. | Avatar visibility, SSO/provider config, site domain, MFA policy | `auditInTransaction` in the **same transaction** as local state. Fail closed if audit unavailable. **No outbox unless an external consumer exists.** External actions (role, deactivation) are Tier 1 records but remain post-write until compensation/outbox. |
 | **2 — integration event** | Another system/service must eventually receive a business fact. | Order paid, tenant provisioned, webhook delivery, search index, CDN purge | Transactional outbox + idempotent consumer. Audit may also be Tier 1 if the action is admin/security. |
 | **3 — regulated evidence** | Legal/compliance retention, export, or immutable evidence. | Financial/legal audit trail | Tier 1 audit plus retention/export/immutability policy; outbox only for downstream systems. |
 
@@ -255,6 +276,18 @@ Decision questions for a new action:
 3. Does a system outside this database need the event? → Tier 2 outbox.
 4. Is losing the record acceptable? If no, Tier 1 must be transactional.
 5. Who reads the audit, and for how long? No answer → don’t build a durable audit.
+
+### 6.3a External side effects are not transactional
+
+A DB audit transaction only covers DB state. If the action’s real state is external — ZITADEL role/deactivation,
+Stripe, an email provider, a release registry, a capability execution — the audit cannot roll it back. For those:
+
+- do **not** claim `auditInTransaction` atomicity;
+- choose compensation (restore the previous external state), an outcome outbox after success (accepting a crash
+  window), or a two-phase intent/outcome record;
+- record the choice in the action’s ledger.
+
+Role change is the concrete example: it was migrated in this slice and reverted. It remains post-write.
 
 ### 6.4 Avatar after this RFC
 
@@ -340,11 +373,11 @@ A failed audit is logged; the upload still succeeds. No outbox.
 - Remove avatar-visibility outbox tests; add “no outbox row is written” assertion.
 
 **Phase 3 — other Tier 1 actions**
-- Migrate role changes, deactivation, invitations, SSO/provider config, MFA policy, site-domain changes to
-  `auditInTransaction` where the state write has a transaction.
-- Where a state write has no transaction, introduce one or explicitly accept `audit()` after commit.
-- First proof actions after visibility: **auth role change** (already inside `withOrgLock`) and **tenant
-  site-domain** (needs a transaction boundary). Those two cover both shapes.
+- Migrate only actions whose state is **local Postgres** and already has (or can get) a transaction:
+  site-domain, agent kill switch, forms publish/delete, flags.
+- Do **not** migrate ZITADEL/external actions (role, deactivation, invitations, MFA reset) without compensation
+  or an outcome outbox; see §6.3a. Role change was reverted for this reason.
+- First proof action after visibility should be a local one (site-domain or agent kill switch), not role change.
 
 **Phase 4 — cleanup**
 - Remove `AuthAuditEventInput`, `enqueueAudit`, and any dead avatar audit plumbing.
@@ -381,14 +414,15 @@ A failed audit is logged; the upload still succeeds. No outbox.
 
 ## 12. Acceptance criteria
 
-- [ ] `AuditWriter.auditInTransaction` exists and is covered by a rollback test.
-- [ ] Visibility uses it; a forced audit failure leaves the stored policy unchanged.
-- [ ] No `outbox_events` row is written for visibility.
-- [ ] No `auth.audit` subscription remains; the generic outbox relay still passes its tests.
-- [ ] Profile photo upload/delete audit failure does not fail the action.
-- [ ] Audit event shape is typed; actor/org are never taken from the body.
-- [ ] Policy document lists Tier 0/1/2/3 with at least the existing admin actions.
-- [ ] Full `pnpm verify` and the relevant live walk pass on the migration head.
+- [x] `AuditWriter.auditInTransaction` exists and is covered by a rollback test (DB-gated).
+- [x] Visibility uses it; a forced audit failure prevents the setting write (route test; DB rollback test).
+- [x] No `outbox_events` row is written for visibility (producer removed; no route dependency).
+- [x] No `auth.audit` subscription remains; the generic outbox relay still passes its tests.
+- [x] Profile photo upload/delete audit failure does not fail the action.
+- [x] Audit event shape is typed; actor/org are never taken from the body.
+- [x] Policy document lists Tier 0/1/2/3 with existing admin actions.
+- [ ] Full `pnpm verify` and relevant live walk on the migration head (pending this slice).
+- [x] External action (role) is explicitly not claimed atomic and remains post-write.
 
 ## 13. Decision requested
 
@@ -396,9 +430,6 @@ Adopt the **shared transactional audit primitive** and the tier policy. Treat th
 **integration-event** mechanism only. Migrate the avatar visibility audit off the outbox, then migrate other
 Tier 1 admin actions incrementally.
 
-If accepted, the follow-up implementation lane should be scoped as:
-
-1. evidence `appendAudit` extraction + `AuditWriter`,
-2. visibility migration + outbox/subscription removal,
-3. one second Tier 1 action (role change or SSO config) to prove reuse,
-4. policy doc + full gate.
+Status: the first slice is implemented (evidence `appendAudit` + `AuditWriter`, visibility migration, outbox and
+subscription removal, policy doc). The next step is a **local DB** Tier 1 action (site-domain or agent kill switch),
+not a ZITADEL action. External actions require compensation or outcome-outbox work first.

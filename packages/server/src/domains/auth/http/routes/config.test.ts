@@ -35,8 +35,10 @@ function appFor(
   routes.use("*", async (c, next) => {
     c.set("orgId", callerOrgId);
     c.set("userId", "admin-1");
+    c.set("requestId", "req-1");
     await next();
   });
+  let storedVisibility = options.currentVisibility ?? options.nextVisibility ?? "team";
   const updateConfig = vi.fn(
     async (
       _orgId: string,
@@ -48,12 +50,11 @@ function appFor(
         avatarVisibility: patch.avatarVisibility ?? options.nextVisibility ?? "team",
       };
       if (onWrite) await onWrite(next.avatarVisibility, {});
+      storedVisibility = next.avatarVisibility;
       return next;
     },
   );
-  const getAvatarVisibility = vi.fn(
-    async () => options.currentVisibility ?? options.nextVisibility ?? "team",
-  );
+  const getAvatarVisibility = vi.fn(async () => storedVisibility);
   const auditWriter = {
     audit: vi.fn(async () => undefined),
     auditInTransaction: vi.fn(async () => undefined),
@@ -67,7 +68,13 @@ function appFor(
     tenantSettings,
     auditWriter: options.auditWriter === false ? undefined : auditWriter,
   } as never);
-  return { routes, updateConfig, getAvatarVisibility, auditWriter };
+  return {
+    routes,
+    updateConfig,
+    getAvatarVisibility,
+    auditWriter,
+    storedVisibility: () => storedVisibility,
+  };
 }
 
 function put(routes: Hono, path: string, body: unknown, headers: Record<string, string> = {}) {
@@ -152,9 +159,28 @@ describe("avatar visibility (L60, RFC D13)", () => {
         subject: { type: "tenant", id: "org-a" },
         before: { avatarVisibility: "team" },
         after: { avatarVisibility: "public" },
-        idempotencyKey: "avatar:visibility:org-a:team:public",
+        idempotencyKey: "avatar:visibility:org-a:team:public:req-1",
       }),
     );
+  });
+
+  it("refuses the change when the transactional audit fails", async () => {
+    const { routes, updateConfig, auditWriter, storedVisibility } = appFor(
+      "org-a",
+      tenantSettings,
+      {
+        currentVisibility: "team",
+        nextVisibility: "public",
+      },
+    );
+    auditWriter.auditInTransaction.mockRejectedValueOnce(new Error("audit down"));
+
+    const response = await put(routes, "/org-a/config", { avatarVisibility: "public" });
+
+    expect(response.status).toBe(500);
+    expect(updateConfig).toHaveBeenCalled();
+    // The simulated settings transaction did not commit: the audit callback rejected before the write.
+    expect(storedVisibility()).toBe("team");
   });
 
   it("does not audit a save that keeps the same policy", async () => {

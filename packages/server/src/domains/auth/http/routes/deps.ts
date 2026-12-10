@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
-import type { AuditEvent, AuditWriter } from "../../../../kernel/audit/ports";
+import type { AuditWriter } from "../../../../kernel/audit/ports";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
 import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
@@ -23,8 +23,6 @@ import type { AuthorizationService, AvatarPointerStore, IdentityService } from "
  */
 export interface OrgLockTransaction {
   avatarPointers: AvatarPointerStore;
-  /** Tier 1 audit on the lock's connection; absent only in structural fakes. */
-  auditInTransaction?: (event: AuditEvent) => Promise<void>;
 }
 
 /**

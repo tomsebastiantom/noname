@@ -29,31 +29,9 @@ export function toEvidenceAuditInput(event: AuditEvent): EvidenceAuditInput {
  * `auditInTransaction` is the Tier 1 path: the caller's state transaction includes this insert, so state and audit
  * commit or roll back together. `audit` is the own-transaction path for state that already committed.
  */
-export function createEvidenceAuditWriter(evidence: EvidenceService): AuditWriter {
-  return {
-    async audit(event) {
-      await evidence.audit(toEvidenceAuditInput(event));
-    },
-    async auditInTransaction(tx, event) {
-      if (!evidence.auditInTransaction) {
-        throw new ServiceUnavailableError(
-          "The audit sink cannot join a transaction; refusing an atomic audit write.",
-        );
-      }
-      await evidence.auditInTransaction(tx, toEvidenceAuditInput(event));
-    },
-  };
-}
-
-/**
- * Late-bound writer for composition roots where auth is constructed before the evidence domain is mounted.
- * The returned writer resolves the evidence service on each call; it never caches a stale/null sink.
- */
-export function createLateBoundAuditWriter(
-  getEvidence: () => EvidenceService | undefined,
-): AuditWriter {
+function createWriter(resolve: () => EvidenceService | undefined): AuditWriter {
   const requireEvidence = (): EvidenceService => {
-    const evidence = getEvidence();
+    const evidence = resolve();
     if (!evidence) {
       throw new ServiceUnavailableError("The audit sink is not mounted; refusing an audit write.");
     }
@@ -64,13 +42,21 @@ export function createLateBoundAuditWriter(
       await requireEvidence().audit(toEvidenceAuditInput(event));
     },
     async auditInTransaction(tx, event) {
-      const evidence = requireEvidence();
-      if (!evidence.auditInTransaction) {
-        throw new ServiceUnavailableError(
-          "The audit sink cannot join a transaction; refusing an atomic audit write.",
-        );
-      }
-      await evidence.auditInTransaction(tx, toEvidenceAuditInput(event));
+      await requireEvidence().auditInTransaction(tx, toEvidenceAuditInput(event));
     },
   };
+}
+
+export function createEvidenceAuditWriter(evidence: EvidenceService): AuditWriter {
+  return createWriter(() => evidence);
+}
+
+/**
+ * Late-bound writer for composition roots where auth is constructed before the evidence domain is mounted.
+ * The writer resolves the evidence service on each call; it never caches a stale/null sink.
+ */
+export function createLateBoundAuditWriter(
+  getEvidence: () => EvidenceService | undefined,
+): AuditWriter {
+  return createWriter(getEvidence);
 }

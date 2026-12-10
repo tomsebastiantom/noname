@@ -15,6 +15,7 @@ const event = {
 function fakeEvidence(overrides: Partial<EvidenceService> = {}): EvidenceService {
   return {
     audit: vi.fn(async () => ({})),
+    auditInTransaction: vi.fn(async () => ({})),
     ...overrides,
   } as unknown as EvidenceService;
 }
@@ -51,14 +52,6 @@ describe("shared audit writer", () => {
     expect(auditInTransaction).toHaveBeenCalledWith(
       {},
       expect.objectContaining({ action: "auth.avatar_visibility_changed" }),
-    );
-  });
-
-  it("refuses an atomic write when the adapter cannot join a transaction", async () => {
-    const writer = createEvidenceAuditWriter(fakeEvidence());
-
-    await expect(writer.auditInTransaction({} as never, event)).rejects.toThrow(
-      "cannot join a transaction",
     );
   });
 
