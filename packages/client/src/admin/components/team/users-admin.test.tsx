@@ -351,7 +351,7 @@ describe("UsersAdminForm lifecycle states", () => {
     expect(dialog?.textContent).toContain(state.replace("USER_STATE_", "").toLowerCase());
     expect(buttonByText("Deactivate")).toBeNull();
     expect(buttonByText("Reactivate")).toBeNull();
-    expect(dialog?.textContent).toContain("No lifecycle action is available");
+    expect(dialog?.textContent).toContain("can't be deactivated or reactivated");
   });
 });
 

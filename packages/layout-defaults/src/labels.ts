@@ -456,7 +456,7 @@ export const usersAdminLabels = {
   lastAdminReason: "Add another admin first.",
   protectedAdminReason: "Only a store admin may perform account actions on a store admin.",
   stateActionUnavailableNotice:
-    "No lifecycle action is available while this account is in this state.",
+    "This account can't be deactivated or reactivated in this state.",
   deletionDeferredNotice: "Deleting an account is not available yet; deactivate instead.",
   actionDeactivatedMessage: "Member deactivated.",
   actionReactivatedMessage: "Member reactivated.",
