@@ -321,12 +321,20 @@ describe("deactivate / reactivate", () => {
 describe("remove from store", () => {
   it("clears the staff role without deleting the account and audits the transition", async () => {
     const { routes, identity, audit } = app([user("admin-1", "admin"), user("e1", "editor")]);
+    identity.removeAvatar.mockResolvedValueOnce({ key: "avatars/v1/org-1/e1/v9", version: "v9" });
 
     const { response, body } = await call(routes, "/org-1/users/e1/role", { method: "DELETE" });
 
     expect(response.status).toBe(200);
     expect(body.data).toEqual({ ok: true });
     expect(identity.removeStaffRole).toHaveBeenCalledWith("org-1", "e1");
+    expect(identity.removeAvatar).toHaveBeenCalledWith("org-1", "e1");
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "auth.user.avatar_removed",
+        metadata: expect.objectContaining({ reason: "staff_role_removed" }),
+      }),
+    );
     // The account is still there; only the staff grant is gone.
     expect(identity.removeStaffRole).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledWith(

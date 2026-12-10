@@ -7,6 +7,7 @@ import { assertAdminPanelSpec } from "./admin-layout";
 
 const panelCache = new Map<string, Spec>();
 const inflight = new Map<string, Promise<Spec | null>>();
+let generation = 0;
 
 export function getCachedAdminPanel(template: string): Spec | undefined {
   return panelCache.get(template);
@@ -17,6 +18,7 @@ export function setCachedAdminPanel(template: string, spec: Spec): void {
 }
 
 export function clearAdminPanelCache(): void {
+  generation += 1;
   panelCache.clear();
   inflight.clear();
 }
@@ -61,9 +63,11 @@ export function prefetchAdminPanel(storeSlug: string, href: string): void {
     return;
   }
 
+  const requestedGeneration = generation;
   const promise = fetchAdminPanelSpec(storeSlug, template)
     .then((spec) => {
-      if (spec) panelCache.set(template, spec);
+      // A 401/403 clears the cache while this hover is in flight; its spec belongs to the old authority.
+      if (spec && requestedGeneration === generation) panelCache.set(template, spec);
       return spec;
     })
     .finally(() => {

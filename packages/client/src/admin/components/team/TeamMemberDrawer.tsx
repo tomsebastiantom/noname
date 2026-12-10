@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import type { AdminAccessState } from "../../../auth/admin-access";
 import {
   type AuthSessionStatus,
+  fetchTeamUserAccess,
   type StaffRole,
   type TeamMemberWriteRefusal,
   type TeamUser,
+  type TeamUserAccess,
   teamMemberWriteRefusal,
 } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -64,11 +66,30 @@ export function TeamMemberDrawer({
   const labels = props;
   const { submit, pending, error, success, reset } = useCatalogSubmit();
   const [displayName, setDisplayName] = useState(user.displayName);
+  const [access, setAccess] = useState<{
+    status: "loading" | "ready" | "unavailable";
+    data?: TeamUserAccess;
+  }>({ status: "loading" });
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     closeButtonRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setAccess({ status: "loading" });
+    void fetchTeamUserAccess(user.userId)
+      .then((data) => {
+        if (alive) setAccess({ status: "ready", data });
+      })
+      .catch(() => {
+        if (alive) setAccess({ status: "unavailable" });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user.userId]);
 
   const isSelf = session?.userId === user.userId;
   const canDeactivate = user.state === "USER_STATE_ACTIVE";
@@ -225,6 +246,34 @@ export function TeamMemberDrawer({
             <div className="mt-4">
               <p className="text-sm font-medium">{labels.objectAccessLabel}</p>
               <p className="text-sm text-muted-foreground">{labels.objectAccessHint}</p>
+              {access.status === "loading" ? (
+                <p className="text-sm text-muted-foreground">{labels.accessLoadingLabel}</p>
+              ) : access.status === "unavailable" ? (
+                <p className="text-sm text-muted-foreground">{labels.accessUnavailableLabel}</p>
+              ) : access.data &&
+                access.data.teams.length === 0 &&
+                access.data.collections.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{labels.accessEmptyLabel}</p>
+              ) : access.data ? (
+                <div className="mt-1 flex flex-col gap-2 text-sm">
+                  {access.data.teams.length > 0 ? (
+                    <div>
+                      <p className="font-medium">{labels.accessTeamsLabel}</p>
+                      <p className="text-muted-foreground">
+                        {access.data.teams.map((team) => team.label).join(", ")}
+                      </p>
+                    </div>
+                  ) : null}
+                  {access.data.collections.length > 0 ? (
+                    <div>
+                      <p className="font-medium">{labels.accessCollectionsLabel}</p>
+                      <p className="text-muted-foreground">
+                        {access.data.collections.map((collection) => collection.label).join(", ")}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               <a className="text-sm text-primary hover:underline" href={props.scopeHref}>
                 {labels.openContentAccessLabel}
               </a>

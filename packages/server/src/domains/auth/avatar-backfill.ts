@@ -184,6 +184,14 @@ export function backfillActionForExisting(existing: boolean): "copy" | "skip" {
   return existing ? "skip" : "copy";
 }
 
+/**
+ * A mirror row is only a pointer: copying it without checking the bytes would create a dangling local row. The
+ * shell reads the object before either the dry-run count or the insert.
+ */
+export function backfillObjectAction(found: boolean): "copy" | "skip-missing" {
+  return found ? "copy" : "skip-missing";
+}
+
 export type BackfillStateAction = "copy" | "skip-inactive" | "skip-other";
 
 /**

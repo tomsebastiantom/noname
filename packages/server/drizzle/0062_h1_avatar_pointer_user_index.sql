@@ -1,6 +1,5 @@
--- H1 round 3: the cross-tenant `deleteByUser(userId)` read filters on `user_id` alone, which the
--- `(org_id, user_id)` primary key cannot serve. A dedicated index keeps a hard user deletion from scanning every
--- tenant's pointers. Additive only; no data change.
---
--- Rollback: DROP INDEX "auth_avatar_pointers_user_id_idx"; the primary key is unaffected.
-CREATE INDEX "auth_avatar_pointers_user_id_idx" ON "auth_avatar_pointers" USING btree ("user_id");
+-- H1 round 3 originally added a `user_id` index for the deferred cross-tenant `deleteByUser` read. That was the only
+-- "unsafe" statement in the H1 migration set (a non-concurrent CREATE INDEX), and `deleteByUser` has no production
+-- caller until C2 hard deletion. The index is therefore deferred to the C2 migration, where it can be added with the
+-- hard-delete change under a proper deploy review. This entry is intentionally a no-op so the journal stays stable
+-- for databases that already applied the earlier index; the table's `(org_id, user_id)` primary key is the read path.

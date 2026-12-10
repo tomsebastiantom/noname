@@ -655,7 +655,7 @@ describe("GET /:orgId/users/:userId/avatar — public mode", () => {
     const response = await routes.request("/yogastore/users/user-1/avatar?v=v1");
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
     // "Public" is a route policy, not an auth promotion: the credential is consulted only to decide whether the
     // anonymous bucket applies; the read itself never requires it.
     expect(requireAuthenticatedUserMock).toHaveBeenCalled();

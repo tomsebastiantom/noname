@@ -13,7 +13,7 @@ import { startIdpLogin } from "../../auth/idp-login";
 import { performLogout } from "../../auth/logout";
 import { requireStoreSlug } from "../../auth/org";
 import { isLoggedIn } from "../../auth/session";
-import { fetchAuthSessionStatus } from "../../auth/team-users";
+import { readSessionSnapshot } from "../../auth/session-snapshot";
 import { apiFetchDataParsed } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
@@ -72,7 +72,7 @@ export const authActions = {
       return;
     }
     try {
-      const status = await fetchAuthSessionStatus();
+      const status = await readSessionSnapshot();
       const loaded: AccountSecuritySessionState = {
         loadedAt: Date.now(),
         mfaEnrolled: status.mfaEnrolled,

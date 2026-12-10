@@ -1,4 +1,4 @@
-import { index, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * The authoritative avatar pointer projection (H1).
@@ -21,9 +21,8 @@ export const authAvatarPointers = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
-    // One pointer per person per tenant: an upsert replaces the previous version's address atomically.
+    // One pointer per person per tenant: an upsert replaces the previous version's address atomically. A cross-tenant
+    // `deleteByUser` index is deferred to the C2 hard-delete migration; there is no production caller today.
     pk: primaryKey({ columns: [t.orgId, t.userId] }),
-    // `deleteByUser` spans tenants and filters on the user alone; the composite primary key cannot serve it.
-    userIdx: index("auth_avatar_pointers_user_id_idx").on(t.userId),
   }),
 );

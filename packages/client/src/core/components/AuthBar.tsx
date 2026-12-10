@@ -3,11 +3,8 @@ import { ACCOUNT_NAV_LINKS, accountNavLinkVisible } from "../../auth/account-rou
 import { loadOidcConfig } from "../../auth/config";
 import { performLogout } from "../../auth/logout";
 import { hydrateTokenFromCookie, isLoggedIn } from "../../auth/session";
-import {
-  type AuthSessionStatus,
-  fetchAuthSessionStatus,
-  sessionCanDraft,
-} from "../../auth/team-users";
+import { readSessionSnapshot } from "../../auth/session-snapshot";
+import { type AuthSessionStatus, sessionCanDraft } from "../../auth/team-users";
 import { Button } from "../../components/ui/button";
 
 function editPageHref(): string {
@@ -39,7 +36,7 @@ function AuthBar({ onAuthChange }: Readonly<{ onAuthChange: () => void }>) {
       return;
     }
     setSessionLoading(true);
-    void fetchAuthSessionStatus()
+    void readSessionSnapshot()
       .then((data) => {
         setSession(data);
         setCanDraft(sessionCanDraft(data));

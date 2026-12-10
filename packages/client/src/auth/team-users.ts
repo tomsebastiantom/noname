@@ -9,14 +9,19 @@ import {
 import {
   type AuthSessionStatusDto,
   authSessionStatusSchema,
+  scopePath,
+  scopeRouteTable,
+  type TeamUserAccess,
   type TeamUserDto,
   teamPath,
   teamRouteTable,
+  teamUserAccessSchema,
   teamUsersSchema,
 } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
+export type { TeamUserAccess } from "@noname/contracts";
 export type { StaffRole };
 
 export const STAFF_ROLE_OPTIONS = STAFF_ROLES;
@@ -145,6 +150,14 @@ export async function updateOwnProfile(displayName: string): Promise<void> {
  * `/session` no longer carries avatar fields: a signed-in surface fetches this resource instead, so a profile-photo read
  * does not fail or slow every session. `{ avatarUrl: null, version: null }` means "no avatar — render initials".
  */
+/** A person's read-only content access for the drawer: team memberships and the folders those teams edit. */
+export function fetchTeamUserAccess(userId: string): Promise<TeamUserAccess> {
+  return apiFetchDataParsed(
+    scopePath(scopeRouteTable.userAccess, { orgId: requireStoreSlug(), userId }),
+    teamUserAccessSchema,
+  );
+}
+
 export async function fetchOwnAvatar(): Promise<{
   avatarUrl: string | null;
   version: string | null;

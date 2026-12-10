@@ -486,6 +486,29 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       after: { state: target.state, role: null },
     });
 
+    // Removing the staff role is offboarding from this store: the account stays (storefront access), but its profile
+    // photo must not remain fetchable by the org, especially in a public tenant. Best-effort after the role committed.
+    let removedAvatar: { key: string; version: string } | null = null;
+    try {
+      removedAvatar = await identity.removeAvatar(orgId, targetUserId);
+    } catch (cause) {
+      noteSwallowed("auth.user.avatar-cleanup-on-role-removal", cause);
+    }
+    if (removedAvatar) {
+      try {
+        await recordLifecycle(audit, {
+          orgId,
+          action: "auth.user.avatar_removed",
+          actorId: actor.userId,
+          target,
+          extra: { reason: "staff_role_removed" },
+          before: { avatarVersion: removedAvatar.version },
+        });
+      } catch (cause) {
+        noteSwallowed("auth.user.avatar-audit-on-role-removal", cause);
+      }
+    }
+
     return ok(c, teamRouteTable.removeRole.response.parse({ ok: true }));
   });
 
@@ -862,7 +885,9 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
 
     const etag = `"${image.version}"`;
     const cacheControl =
-      visibility === "public" ? "public, max-age=300, s-maxage=300" : "private, max-age=300";
+      // Public bytes are safe to cache only revalidated: a delete or a switch back to `team` must take effect on the
+      // next request, not after a 5-minute CDN window. ETag/304 keeps the revalidation cheap.
+      visibility === "public" ? "public, max-age=0, must-revalidate" : "private, max-age=300";
     if (c.req.header("if-none-match") === etag) {
       return c.body(null, 304, { ETag: etag, "Cache-Control": cacheControl });
     }

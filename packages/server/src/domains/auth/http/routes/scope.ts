@@ -170,6 +170,38 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     return ok(c, { ok: true });
   });
 
+  routes.get("/:orgId/scope/team/users/:userId/access", async (c) => {
+    const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
+    if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
+    const auth = await requireScopeOrAuthManage(c);
+    if (auth instanceof Response) return auth;
+    const userId = c.req.param("userId");
+    if (!userId) return notFound(c);
+
+    // Read-only summary for the team drawer: memberships first, then the folders those teams can edit. This is
+    // intentionally an affordance (scope manager/admin), not a second permission check.
+    const teams = await authorization.listTeams(orgId);
+    const memberTeams: { slug: string; label: string }[] = [];
+    for (const team of teams) {
+      const members = await authorization.listTeamMembers(orgId, team.slug);
+      if (members.some((member) => member.userId === userId)) memberTeams.push(team);
+    }
+    const teamSlugs = new Set(memberTeams.map((team) => team.slug));
+    const bindings = await authorization.listCollectionTeamBindings(orgId);
+    const collectionSlugs = new Set(
+      bindings
+        .filter((binding) => teamSlugs.has(binding.team))
+        .map((binding) => binding.collection),
+    );
+    const collections = (await authorization.listCollections(orgId)).filter((collection) =>
+      collectionSlugs.has(collection.slug),
+    );
+
+    return ok(c, { teams: memberTeams, collections });
+  });
+
   routes.get("/:orgId/scope/team/:team/members", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);

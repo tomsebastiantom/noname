@@ -35,6 +35,13 @@ export const teamMemberEntrySchema = z.object({
 
 export const teamMembersSchema = z.array(teamMemberEntrySchema);
 
+/** A person's read-only content access: the teams they belong to and the collections those teams can edit. */
+export const teamUserAccessSchema = z.object({
+  teams: scopeCatalogListSchema,
+  collections: scopeCatalogListSchema,
+});
+export type TeamUserAccess = z.infer<typeof teamUserAccessSchema>;
+
 /** A person holding a slot on a document or team: the scope surface returns "User" tuples. */
 export const documentEditorSchema = z.object({ type: z.literal("User"), id: z.string() });
 export const documentEditorsSchema = z.array(documentEditorSchema);
@@ -65,6 +72,10 @@ export const scopeRouteTable = {
     path: "/api/auth/:orgId/scope/collection/:collection/agents/:agent/editors",
   },
   teamMembers: { method: "GET", path: "/api/auth/:orgId/scope/team/:team/members" },
+  userAccess: {
+    method: "GET",
+    path: "/api/auth/:orgId/scope/team/users/:userId/access",
+  },
   teamEditors: { method: "GET", path: "/api/auth/:orgId/scope/team/:team/members" },
   teamEditor: {
     method: "PUT",
@@ -123,6 +134,7 @@ export const scopeResponseSchemas = {
   listBindings: collectionTeamBindingsSchema,
   listAgentBindings: collectionAgentBindingsSchema,
   teamMembers: teamMembersSchema,
+  userAccess: teamUserAccessSchema,
   documentEditors: documentEditorsSchema,
   documentPublishers: documentEditorsSchema,
 } as const;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   backfillActionForExisting,
   backfillActionForState,
+  backfillObjectAction,
   decideMirroredPointer,
   parseAvatarBackfillArgs,
 } from "./avatar-backfill";
@@ -140,6 +141,13 @@ describe("decideMirroredPointer", () => {
         version: "v/1",
       }),
     ).toEqual({ kind: "skip", reason: "malformed" });
+  });
+});
+
+describe("backfillObjectAction", () => {
+  it("never inserts a pointer whose bytes are missing", () => {
+    expect(backfillObjectAction(false)).toBe("skip-missing");
+    expect(backfillObjectAction(true)).toBe("copy");
   });
 });
 

@@ -46,14 +46,20 @@ import { fileURLToPath } from "node:url";
 import {
   backfillActionForExisting,
   backfillActionForState,
+  backfillObjectAction,
   decideMirroredPointer,
   parseAvatarBackfillArgs,
 } from "../src/domains/auth/avatar-backfill";
 import { createAvatarPointerStore } from "../src/domains/auth/adapters/avatar-pointers";
+import {
+  createAvatarStorage,
+  unconfiguredAvatarStorage,
+} from "../src/domains/auth/adapters/r2-avatars";
 import { listOrgUsers, readUserAvatar } from "../src/domains/auth/adapters/zitadel/users";
 import { tenantDirectory } from "../src/domains/tenant-registry/schema";
 import { createDatabase } from "../src/drizzle";
 import { teamRoleAssignments } from "../src/kernel/auth/zitadel/authorizations";
+import { r2ConfigFromEnv } from "../src/kernel/runtime/r2";
 import { zitadelProjectId } from "../src/kernel/runtime/zitadel-project-id";
 
 // The script is invoked outside the API's dotenvx wrapper; load the repo .env so the ZITADEL project/issuer are present.
@@ -76,6 +82,10 @@ if (!databaseUrl) {
 
 const db = createDatabase(databaseUrl);
 const pointers = createAvatarPointerStore(db);
+const avatarConfig = r2ConfigFromEnv();
+const avatarStorage = avatarConfig
+  ? createAvatarStorage(avatarConfig)
+  : unconfiguredAvatarStorage();
 
 async function targetOrgIds(): Promise<string[]> {
   if (orgFilter) return orgFilter;
@@ -99,6 +109,7 @@ interface Summary {
   skippedOther: number;
   mismatched: number;
   malformed: number;
+  missing: number;
   errors: number;
 }
 
@@ -115,6 +126,7 @@ const summary: Summary = {
   skippedOther: 0,
   mismatched: 0,
   malformed: 0,
+  missing: 0,
   errors: 0,
 };
 
@@ -177,6 +189,15 @@ for (const orgId of await targetOrgIds()) {
           continue;
         }
 
+        // The mirror names bytes, but the bytes can be gone (a failed sweep or a manual delete). Do not project a
+        // pointer that would answer 404; the dry run checks the same condition.
+        const object = await avatarStorage.get(decision.key);
+        if (backfillObjectAction(object !== null) === "skip-missing") {
+          summary.missing += 1;
+          console.warn(`  SKIP missing    ${orgId}/${user.userId} version=${mirrored.version}`);
+          continue;
+        }
+
         if (!apply) {
           const existing = await pointers.get(orgId, user.userId);
           if (backfillActionForExisting(existing !== null) === "skip") {
@@ -221,8 +242,8 @@ console.log(
     }, mirrored ${summary.mirrored}`,
     `skipped inactive ${summary.skippedInactive}, skipped other states ${summary.skippedOther}`,
     apply
-      ? `written ${summary.written}, existing ${summary.existing}, mismatched ${summary.mismatched}, malformed ${summary.malformed}, errors ${summary.errors}`
-      : `would write ${summary.wouldWrite}, existing ${summary.existing}, mismatched ${summary.mismatched}, malformed ${summary.malformed}, errors ${summary.errors}`,
+      ? `written ${summary.written}, existing ${summary.existing}, mismatched ${summary.mismatched}, malformed ${summary.malformed}, missing ${summary.missing}, errors ${summary.errors}`
+      : `would write ${summary.wouldWrite}, existing ${summary.existing}, mismatched ${summary.mismatched}, malformed ${summary.malformed}, missing ${summary.missing}, errors ${summary.errors}`,
     apply ? "" : "DRY RUN — nothing was written. Re-run with --apply.",
     allMembers
       ? "Enumerated every org member (--all-members): ex-staff avatars are included."
