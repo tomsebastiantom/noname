@@ -93,13 +93,27 @@ clean. **UI gate:** `verify-ui` **6/6**.
 - **Gate:** `pnpm verify` at `201243ef` → **856 files / 5817 tests passed, 20 skipped, exit 0**;
   `verify-ui` **6/6**.
 
+## Wave 4 — atomic visibility audit (2026-12-10)
+
+The tenant-settings write now accepts an audit callback and runs it on the same transaction as the settings row.
+The auth config route passes the `auth.audit` outbox enqueue, so a committed `avatarVisibility` flip and its audit
+row commit or roll back together. A direct evidence-sink failure after commit is logged and left to the relay; it
+does not report the privacy change as failed.
+
+- `upsertTenantSettings(orgId, data, audit)` wraps the read/merge/write and the callback in one transaction.
+- `updateConfig(orgId, patch, onWrite)` threads the next visibility into that callback.
+- The route's post-write enqueue is used only when no atomic outbox is wired (structural fakes/older compositions).
+- Test: `queues the visibility audit inside the settings transaction`.
+- Gate: `pnpm verify` at `609ecbb5` → **856 files / 5818 tests passed, 20 skipped, exit 0**;
+  `verify-ui` **6/6** (server-only change after that UI run).
+
 ## Residuals
 
-- **Visibility outbox is post-write, not transactional.** The config update and its outbox enqueue are separate
-  writes; a crash between them loses that one audit event. Upload is atomic; remove/deactivate/role are durable
-  post-write. The visibility path needs the tenant-settings transaction exposed to be fully atomic.
-- The audit consumer runs only where `RUN_WORKERS=true`; with no worker, publishes are delayed until one runs (the
-  row remains durable).
+- **Audit consumer deployment dependency.** The outbox relay/consumer runs only where `RUN_WORKERS=true`; with no
+  worker, publishes are delayed until one runs (the row remains durable). Upload and visibility are atomic at the
+  state+outbox layer; remove/deactivate/role are durable post-write (their state and outbox are separate writes).
+- **Manual drawer walk.** The access-summary endpoint was live-checked (200) and component-tested; a full browser
+  walk of the drawer after the final server-only commit was not repeated.
 - Object-access summary and the final cache/session changes were not browser-walked after the last code head; the
   full gate and `verify-ui` 6/6 are the evidence, not a manual drawer walk.
 - Public cache TTL 300 s bounds deletion/switch propagation at a shared cache; no purge hook.
