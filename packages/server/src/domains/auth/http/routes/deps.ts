@@ -23,22 +23,6 @@ import type { AuthorizationService, AvatarPointerStore, IdentityService } from "
  */
 export interface OrgLockTransaction {
   avatarPointers: AvatarPointerStore;
-  /** Enqueue an audit event on the lock's connection, so the avatar change and its audit commit together. */
-  enqueueAudit?: (event: AuthAuditEventInput) => Promise<void>;
-}
-
-/** The audit facts an avatar/visibility change owes the evidence chain; also the outbox payload. */
-export interface AuthAuditEventInput {
-  /** Also the outbox payload shape; the index signature satisfies the generic JSON payload type. */
-  [key: string]: unknown;
-  orgId: string;
-  action: string;
-  actorType: "user" | "service" | "provider" | "system";
-  actorId: string;
-  subjectType: string;
-  subjectId: string;
-  metadata?: Record<string, unknown>;
-  idempotencyKey: string;
 }
 
 /**
@@ -89,9 +73,7 @@ export interface IdentityRouteDeps {
     metadata?: Record<string, unknown>;
     idempotencyKey?: string;
   }) => Promise<void>;
-  /** Durable audit queue for changes whose state write is not already inside the org lock. */
-  enqueueAudit?: (event: AuthAuditEventInput) => Promise<void>;
-  /** The same queue, exposed for an atomic enqueue inside the tenant-settings transaction. */
+  /** Outbox store for the atomic enqueue inside the tenant-settings transaction (visibility only). */
   auditOutbox?: OutboxStore;
 }
 

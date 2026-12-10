@@ -409,20 +409,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     if (removedAvatar) {
       const idempotencyKey = `avatar:removed:${orgId}:${targetUserId}:${removedAvatar.version}`;
       try {
-        await deps.enqueueAudit?.({
-          orgId,
-          action: "auth.user.avatar_removed",
-          actorType: "user",
-          actorId: actor.userId,
-          subjectType: "user",
-          subjectId: targetUserId,
-          metadata: {
-            reason: "deactivated",
-            ...(target.email ? { targetEmail: target.email } : {}),
-            before: { avatarVersion: removedAvatar.version },
-          },
-          idempotencyKey,
-        });
         await recordLifecycle(audit, {
           orgId,
           action: "auth.user.avatar_removed",
@@ -515,20 +501,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     if (removedAvatar) {
       const idempotencyKey = `avatar:removed:${orgId}:${targetUserId}:${removedAvatar.version}`;
       try {
-        await deps.enqueueAudit?.({
-          orgId,
-          action: "auth.user.avatar_removed",
-          actorType: "user",
-          actorId: actor.userId,
-          subjectType: "user",
-          subjectId: targetUserId,
-          metadata: {
-            reason: "staff_role_removed",
-            ...(target.email ? { targetEmail: target.email } : {}),
-            before: { avatarVersion: removedAvatar.version },
-          },
-          idempotencyKey,
-        });
         await recordLifecycle(audit, {
           orgId,
           action: "auth.user.avatar_removed",
@@ -734,7 +706,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     // row whose object is already gone.
     type UploadedAvatar = { stored: AvatarRef; previous: AvatarRef | null };
     const uploadState: { pending: UploadedAvatar | null } = { pending: null };
-    let auditQueued = false;
     let committed: UploadedAvatar;
     try {
       committed = await deps.withOrgLock(orgId, async (tx) => {
@@ -770,22 +741,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           pointers: tx.avatarPointers,
         });
         uploadState.pending = pending;
-        auditQueued = Boolean(tx.enqueueAudit);
-        await tx.enqueueAudit?.({
-          orgId,
-          action: "auth.user.avatar_updated",
-          actorType: "user",
-          actorId: auth.userId,
-          subjectType: "user",
-          subjectId: auth.userId,
-          metadata: {
-            ...(typeof auth.payload.email === "string" && auth.payload.email.trim()
-              ? { targetEmail: auth.payload.email }
-              : {}),
-            after: { avatarVersion: pending.stored.version },
-          },
-          idempotencyKey: `avatar:updated:${orgId}:${auth.userId}:${pending.stored.version}`,
-        });
         return pending;
       });
     } catch (cause) {
@@ -815,9 +770,8 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
         idempotencyKey: `avatar:updated:${orgId}:${auth.userId}:${stored.version}`,
       });
     } catch (cause) {
-      // The outbox row committed with the pointer; a direct-sink hiccup must not turn a successful upload into a 503.
-      if (!auditQueued) throw cause;
-      noteSwallowed("auth.user.avatar-audit-deferred", cause);
+      // A profile photo is not an account-lifecycle change; a failed audit row is logged, not turned into a 503.
+      noteSwallowed("auth.user.avatar-audit-best-effort", cause);
     }
 
     return created(
@@ -846,20 +800,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           ? auth.payload.email
           : undefined;
       const idempotencyKey = `avatar:removed:${orgId}:${auth.userId}:${removed.version}`;
-      const auditQueued = Boolean(deps.enqueueAudit);
-      await deps.enqueueAudit?.({
-        orgId,
-        action: "auth.user.avatar_removed",
-        actorType: "user",
-        actorId: auth.userId,
-        subjectType: "user",
-        subjectId: auth.userId,
-        metadata: {
-          ...(email ? { targetEmail: email } : {}),
-          before: { avatarVersion: removed.version },
-        },
-        idempotencyKey,
-      });
       try {
         await recordLifecycle(audit, {
           orgId,
@@ -870,8 +810,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           idempotencyKey,
         });
       } catch (cause) {
-        if (!auditQueued) throw cause;
-        noteSwallowed("auth.user.avatar-audit-deferred-on-remove", cause);
+        noteSwallowed("auth.user.avatar-audit-best-effort-on-remove", cause);
       }
     }
 

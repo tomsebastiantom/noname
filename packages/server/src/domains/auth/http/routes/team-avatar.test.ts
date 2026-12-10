@@ -160,7 +160,6 @@ function makeApp(
   };
 
   const audit = vi.fn(async () => undefined);
-  const enqueueAudit = vi.fn(async () => undefined);
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
   routes.use("*", async (c, next) => {
@@ -172,7 +171,7 @@ function makeApp(
     tenantSettings: tenantSettings as never,
     withOrgLock: async (_orgId, work) => {
       options.eventLog?.push("lock:begin");
-      const value = await work({ avatarPointers: txPointers, enqueueAudit });
+      const value = await work({ avatarPointers: txPointers });
       options.eventLog?.push("lock:resolved");
       if (options.commitFails) throw new Error("commit failed");
       return value;
@@ -187,7 +186,6 @@ function makeApp(
     pointers,
     txPointers,
     audit,
-    enqueueAudit,
     setVisibility: (next: Visibility) => {
       visibility = next;
     },
@@ -226,7 +224,7 @@ beforeEach(() => {
 
 describe("POST /:orgId/me/avatar — upload", () => {
   it("stores a re-encoded avatar, points the local projection at it, audits the actor and answers the stable URL", async () => {
-    const { routes, storage, pointers, audit, enqueueAudit } = makeApp();
+    const { routes, storage, pointers, audit } = makeApp();
     const { init } = fileUpload(await png(), "image/png");
 
     const response = await routes.request("/yogastore/me/avatar", init);
@@ -255,26 +253,16 @@ describe("POST /:orgId/me/avatar — upload", () => {
       },
       idempotencyKey: "avatar:updated:org-1:user-1:v1",
     });
-    // The audit row is queued on the same transaction as the pointer, so a later evidence failure cannot lose it.
-    expect(enqueueAudit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "auth.user.avatar_updated",
-        idempotencyKey: "avatar:updated:org-1:user-1:v1",
-      }),
-    );
   });
 
-  it("does not fail an upload when the direct audit sink hiccups after the outbox committed", async () => {
-    const { routes, audit, enqueueAudit } = makeApp();
+  it("does not fail an upload when the best-effort audit sink hiccups", async () => {
+    const { routes, audit } = makeApp();
     audit.mockRejectedValueOnce(new Error("evidence sink down"));
     const { init } = fileUpload(await png(), "image/png");
 
     const response = await routes.request("/yogastore/me/avatar", init);
 
     expect(response.status).toBe(201);
-    expect(enqueueAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ idempotencyKey: "avatar:updated:org-1:user-1:v1" }),
-    );
   });
 
   it("finalizes after the lock resolves: mirror, then delete the old object (H1 round 4)", async () => {

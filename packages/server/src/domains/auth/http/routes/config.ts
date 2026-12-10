@@ -84,13 +84,11 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
 
     if (audit && requestedVisibility && previousVisibility !== next.avatarVisibility) {
       const event = visibilityEvent(next.avatarVisibility);
-      const auditQueued = Boolean(atomicOutbox || deps.enqueueAudit);
-      if (!atomicOutbox) await deps.enqueueAudit?.(event);
       try {
         await audit(event);
       } catch (cause) {
         // The policy change and its outbox row are committed; a direct-sink hiccup must not report the flip as failed.
-        if (!auditQueued) throw cause;
+        if (!atomicOutbox) throw cause;
         noteSwallowed("auth.avatar-visibility-audit-deferred", cause);
       }
     }

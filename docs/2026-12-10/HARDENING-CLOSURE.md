@@ -79,19 +79,15 @@ clean. **UI gate:** `verify-ui` **6/6**.
 
 ## Wave 3 — audit outbox (2026-12-10)
 
-- **Upload is transactional.** The audit event is enqueued on the org-lock transaction's connection, so the pointer
-  and the `outbox_events` row (`topic="auth.audit"`) commit together. A direct-sink hiccup after commit no longer turns
-  a successful upload into a 503; the relay finishes it.
-- **Remove/deactivate/role/visibility are durable.** Each queues an idempotent auth-audit event; the direct evidence
-  write remains the fast path and the same `idempotencyKey` makes a relay retry a no-op.
-- **Worker consumer.** `startBackgroundWork` subscribes `auth.audit` to `evidence.service.audit` beside the outbox
-  relay. The evidence adapter dedupes on the key.
-- **Live proof:** an admin upload created
-  `outbox_events` row `a3b3ecb3…` with key
-  `avatar:updated:398655937176469540:398655937177124900:464c6c591a943440846071b6`, `published_at` NULL before the
-  worker relay ran. The avatar was then removed.
-- **Gate:** `pnpm verify` at `201243ef` → **856 files / 5817 tests passed, 20 skipped, exit 0**;
-  `verify-ui` **6/6**.
+- **Profile photos are best-effort audit.** Upload/delete write the normal evidence row directly; a sink failure is
+  logged and the upload still returns 201 (delete 204). A profile photo does not get account-lifecycle machinery.
+- **No avatar outbox.** The pointer write remains bytes → commit → mirror/old-delete, with the lock’s transaction-bound
+  pointer store. The generic `auth.audit` outbox is reserved for the tenant privacy decision.
+- **Worker consumer.** `startBackgroundWork` subscribes `auth.audit` to `evidence.service.audit` for the visibility
+  topic; it is not needed for photo uploads.
+- **Visibility live proof:** the atomic path is covered by `queues the visibility audit inside the settings transaction`;
+  an outbox row is written only when a visibility change commits.
+- **Gate:** see Wave 4.
 
 ## Wave 4 — atomic visibility audit (2026-12-10)
 
@@ -102,22 +98,24 @@ does not report the privacy change as failed.
 
 - `upsertTenantSettings(orgId, data, audit)` wraps the read/merge/write and the callback in one transaction.
 - `updateConfig(orgId, patch, onWrite)` threads the next visibility into that callback.
-- The route's post-write enqueue is used only when no atomic outbox is wired (structural fakes/older compositions).
+- Without an atomic outbox (structural fakes), the route falls back to the direct evidence write; a failure there is
+  still a 503 because the privacy flip has no durable queue.
 - Test: `queues the visibility audit inside the settings transaction`.
 - Gate: `pnpm verify` at `609ecbb5` → **856 files / 5818 tests passed, 20 skipped, exit 0**;
   `verify-ui` **6/6** (server-only change after that UI run).
 
 ## Residuals
 
-- **Audit consumer deployment dependency.** The outbox relay/consumer runs only where `RUN_WORKERS=true`; with no
-  worker, publishes are delayed until one runs (the row remains durable). Upload and visibility are atomic at the
-  state+outbox layer; remove/deactivate/role are durable post-write (their state and outbox are separate writes).
+- **Audit consumer deployment dependency.** The visibility outbox relay/consumer runs only where `RUN_WORKERS=true`;
+  with no worker, publishes are delayed until one runs (the row remains durable). Profile photo audit is a direct
+  best-effort row, not queued.
 - **Manual drawer walk.** The access-summary endpoint was live-checked (200) and component-tested; a full browser
   walk of the drawer after the final server-only commit was not repeated.
 - Object-access summary and the final cache/session changes were not browser-walked after the last code head; the
   full gate and `verify-ui` 6/6 are the evidence, not a manual drawer walk.
-- Public cache TTL 300 s bounds deletion/switch propagation at a shared cache; no purge hook.
-- Backfill does not verify that the object exists before inserting a pointer (read path records a 404).
+- Public avatar reads revalidate (`max-age=0, must-revalidate`); no shared-cache stale window. Team reads remain
+  `private, max-age=300`.
+- Backfill reads the object before inserting; a missing object is skipped and reported.
 - `--limit` truncation exits 0 by design; the runbook requires `truncatedOrgs 0` or the printed `--offset` re-runs.
 - Other direct `/session` display reads (`AuthBar`, security mount) remain; prefetch cache generation is still a
   P2. Object-access membership summary remains a planned endpoint, not a fake panel.
