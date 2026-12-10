@@ -289,6 +289,37 @@ describe("POST /:orgId/me/avatar — upload", () => {
     expect(storage.put).not.toHaveBeenCalled();
   });
 
+  it("caps a chunked upload at the byte limit without buffering the rest of the body", async () => {
+    const { routes, storage } = makeApp();
+    // A ~25 MB source that is pulled lazily: if the route buffered the body before checking, it would read all of it.
+    const chunk = new Uint8Array(64 * 1024).fill(0x41);
+    let produced = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (produced >= 400) {
+          controller.close();
+          return;
+        }
+        produced += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request("http://store.test/yogastore/me/avatar", {
+      method: "POST",
+      // No Content-Length: this is the shape a proxied upload arrives in (chunked).
+      headers: { "content-type": "multipart/form-data; boundary=l60" },
+      body,
+      duplex: "half",
+    } as unknown as RequestInit);
+
+    const response = await routes.fetch(request);
+
+    expect(response.status).toBe(413);
+    expect(storage.put).not.toHaveBeenCalled();
+    // 5 MB + 64 KB framing is about 81 chunks of 64 KB; a buffered body would have pulled all 400.
+    expect(produced).toBeLessThan(120);
+  });
+
   it("refuses a body with no file field", async () => {
     const { routes } = makeApp();
     const form = new FormData();

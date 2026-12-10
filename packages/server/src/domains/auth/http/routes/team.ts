@@ -187,36 +187,88 @@ async function requireAvatarSelfScope(
 
 /**
  * Multipart framing overhead a legitimate upload may add: boundaries, the small per-part headers and the file's
- * `Content-Disposition`. Anything above `AVATAR_MAX_UPLOAD_BYTES + this` is refused from the request headers, before the
- * body is buffered.
+ * `Content-Disposition`. Anything above `AVATAR_MAX_UPLOAD_BYTES + this` is refused before it is buffered.
  */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
+/** The hard ceiling on the bytes this route will ever pull off the wire for one upload. */
+const MAX_AVATAR_REQUEST_BYTES = AVATAR_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES;
+
+function tooLargeAvatar(declaredLength?: number): DomainError {
+  return new DomainError(
+    `Avatar images are limited to ${AVATAR_MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+    "AVATAR_TOO_LARGE",
+    413,
+    { maxBytes: AVATAR_MAX_UPLOAD_BYTES, ...(declaredLength ? { declaredLength } : {}) },
+  );
+}
+
 /**
- * Read the multipart `file` field without buffering an unbounded body.
+ * A `ReadableStream` that forwards bytes until the cap is crossed, then errors.
  *
- * `Content-Length` is checked first: `formData()` reads and parses the whole body, so the 5 MB rule must be enforced
- * before it runs, not only on the extracted file. The media module re-checks the real byte length and magic, because
- * both the header and the multipart declaration are claims.
+ * This is the guard a `Content-Length` check cannot be: the edge rebuilds headers and forwards the body as a stream, so an
+ * upload that arrives through the proxy is chunked and declares no length. `formData()` reads the whole body, so the cap
+ * must live on the stream it reads. Once it trips, the source stops being pulled, which is what keeps an unbounded body
+ * out of memory.
+ */
+function capRequestBytes(
+  source: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): { stream: ReadableStream<Uint8Array>; exceeded: () => boolean } {
+  let seen = 0;
+  let exceeded = false;
+  const capped = source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > maxBytes) {
+          exceeded = true;
+          controller.error(new Error("avatar upload exceeds the byte cap"));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { stream: capped, exceeded: () => exceeded };
+}
+
+/**
+ * Read the multipart `file` field from a body whose size is bounded, whatever the transport says.
+ *
+ * Three layers, cheapest first: a declared `Content-Length` over the cap is refused before any read; the body stream is
+ * then capped so a chunked body (the shape every proxied upload arrives in) cannot buffer past `MAX_AVATAR_REQUEST_BYTES`;
+ * and the media module re-checks the real file length and magic, because headers and multipart declarations are claims.
  */
 async function readMultipartAvatar(c: Context): Promise<{ bytes: Buffer; declaredMime: string }> {
   const declaredLength = Number.parseInt(c.req.header("content-length") ?? "", 10);
-  if (
-    Number.isFinite(declaredLength) &&
-    declaredLength > AVATAR_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES
-  ) {
-    throw new DomainError(
-      `Avatar images are limited to ${AVATAR_MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
-      "AVATAR_TOO_LARGE",
-      413,
-      { maxBytes: AVATAR_MAX_UPLOAD_BYTES, declaredLength },
-    );
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_AVATAR_REQUEST_BYTES) {
+    throw tooLargeAvatar(declaredLength);
   }
+
+  const rawBody = c.req.raw.body;
+  if (!rawBody) {
+    throw new ValidationError("file", "expected a multipart/form-data body");
+  }
+  const { stream, exceeded } = capRequestBytes(rawBody, MAX_AVATAR_REQUEST_BYTES);
+
+  // Re-frame the body so `formData()` parses the capped stream. `Content-Length` is dropped because it describes the
+  // original body, not this re-framed one.
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete("content-length");
+  const cappedRequest = new Request(c.req.raw.url, {
+    method: c.req.raw.method,
+    headers,
+    body: stream,
+    // Node/undici requires this for a streaming request body.
+    duplex: "half",
+  } as unknown as RequestInit);
 
   let form: FormData;
   try {
-    form = await c.req.formData();
+    form = await cappedRequest.formData();
   } catch {
+    if (exceeded()) throw tooLargeAvatar();
     throw new ValidationError("file", "expected a multipart/form-data body");
   }
   const file = form.get("file");
@@ -225,12 +277,7 @@ async function readMultipartAvatar(c: Context): Promise<{ bytes: Buffer; declare
   }
   const blob = file as Blob;
   if (blob.size > AVATAR_MAX_UPLOAD_BYTES) {
-    throw new DomainError(
-      `Avatar images are limited to ${AVATAR_MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
-      "AVATAR_TOO_LARGE",
-      413,
-      { maxBytes: AVATAR_MAX_UPLOAD_BYTES },
-    );
+    throw tooLargeAvatar();
   }
   return {
     bytes: Buffer.from(await blob.arrayBuffer()),

@@ -219,6 +219,64 @@ describe("API proxy optional authentication", () => {
 });
 
 /**
+ * L60 round 3: the proxy forwards the body as a stream and rebuilds headers, so the origin's Content-Length fast path is
+ * only reachable if the edge either refuses an oversized declared upload itself or passes a sane declared length on.
+ */
+describe("avatar upload declared length at the edge (L60)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+    });
+  });
+
+  it("refuses a declared upload over the cap before contacting the origin", async () => {
+    const fetchMock = mockOrigin();
+
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/auth/yogastore/me/avatar",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer user-token",
+          "content-type": "multipart/form-data; boundary=l60",
+          "content-length": String(6 * 1024 * 1024),
+        },
+        body: "x",
+      },
+      env,
+    );
+
+    expect(response.status).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("forwards a sane declared upload length so the origin's guard applies", async () => {
+    const fetchMock = mockOrigin();
+
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/auth/yogastore/me/avatar",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer user-token",
+          "content-type": "multipart/form-data; boundary=l60",
+          "content-length": String(1024 * 1024),
+        },
+        body: "x",
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const headers = new Headers(init.headers);
+    expect(headers.get("content-length")).toBe(String(1024 * 1024));
+  });
+});
+
+/**
  * L60: the avatar read is declared public-with-optional-auth so the **origin** owns the tenant policy. These tests pin
  * both halves at the hop: an anonymous, cookie-less request reaches the origin (a public avatar must not 401 at the
  * edge), and a presented token is validated and forwarded because team mode is enforced by the origin.

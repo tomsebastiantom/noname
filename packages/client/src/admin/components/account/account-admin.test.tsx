@@ -492,7 +492,42 @@ describe("AccountAdminForm avatar (L60)", () => {
     expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
   });
 
-  it("renders the replaced image after an earlier failure, because a new URL is a new answer", async () => {
+  it("recovers on the same instance after a failure: v1 error, v2 revalidation renders and revokes v1", async () => {
+    // v1 loads (an object URL exists), then the image fails to decode: the page shows initials.
+    await renderPage();
+    await settle(WITH_AVATAR);
+    await flush();
+    const v1ObjectUrl = image()?.getAttribute("src") ?? "";
+    expect(v1ObjectUrl).toMatch(/^blob:avatar-/);
+    await act(async () => {
+      image()?.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[data-initials]")).toBeTruthy();
+
+    // The same mounted instance revalidates when the tab becomes visible; the new session carries v2.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    await settle(WITH_AVATAR_V2);
+    await flush();
+
+    const [url] = fetchMock().mock.calls.at(-1) as [string];
+    expect(url).toBe("/api/auth/yogastore/users/user-1/avatar?v=v2");
+    // The state resets per URL: the broken flag cleared, a new object URL exists, initials are gone.
+    expect(image()?.getAttribute("src")).toMatch(/^blob:avatar-/);
+    expect(image()?.getAttribute("src")).not.toBe(v1ObjectUrl);
+    expect(container.querySelector("[data-initials]")).toBeNull();
+    // The previous object URL is revoked when the URL changes, not leaked for the page's lifetime.
+    expect(hoisted.revokeObjectURL).toHaveBeenCalledWith(v1ObjectUrl);
+  });
+
+  it("renders the replaced image after a failed first fetch, because a new URL is a new answer", async () => {
     hoisted.fetchAvatar = async () => {
       throw new Error("network down");
     };

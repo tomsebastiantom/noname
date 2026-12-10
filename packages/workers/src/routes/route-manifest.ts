@@ -667,3 +667,35 @@ export function forwardsCredential(method: string, pathname: string): boolean {
   if (!policy) return true;
   return policy.forwardCredential ?? !policy.optionalAuth;
 }
+
+/**
+ * The origin's avatar upload ceiling, mirrored on the edge: 5 MB of file plus multipart framing (L60).
+ *
+ * The proxy rebuilds headers and forwards the body as a stream, so a proxied upload arrives chunked with no
+ * `Content-Length`. When the caller *does* declare one, the edge can either refuse an oversized upload without sending a
+ * byte upstream or pass the declared length on so the origin's own guard applies. The origin also caps the stream itself;
+ * this is the cheap half of the rule, not the only one.
+ */
+export const AVATAR_UPLOAD_BODY_LIMIT_BYTES = 5 * 1024 * 1024 + 64 * 1024;
+
+const AVATAR_UPLOAD_PATH = /^\/api\/auth\/[^/]+\/me\/avatar$/;
+
+export type AvatarUploadBodyDecision =
+  | { kind: "none" }
+  | { kind: "too_large"; declaredBytes: number }
+  | { kind: "declared"; declaredBytes: number };
+
+export function avatarUploadBodyDecision(
+  method: string,
+  pathname: string,
+  contentLength: string | undefined,
+): AvatarUploadBodyDecision {
+  if (method.toUpperCase() !== "POST" || !AVATAR_UPLOAD_PATH.test(pathname))
+    return { kind: "none" };
+  const declared = Number.parseInt(contentLength ?? "", 10);
+  if (!Number.isFinite(declared) || declared <= 0) return { kind: "none" };
+  if (declared > AVATAR_UPLOAD_BODY_LIMIT_BYTES) {
+    return { kind: "too_large", declaredBytes: declared };
+  }
+  return { kind: "declared", declaredBytes: declared };
+}

@@ -22,6 +22,7 @@ import {
   proxyWebSocketToOrigin,
 } from "./proxy-websocket";
 import {
+  avatarUploadBodyDecision,
   forwardsCredential,
   isPublicRoute,
   isResolveSlugRoute,
@@ -329,6 +330,26 @@ export function createApiProxyRoutes() {
         c.req.header("x-real-ip") ??
         c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
       if (clientAddress) headers.set("x-client-address", clientAddress);
+
+      /**
+       * The avatar upload's declared length (L60). The origin caps the body stream itself; the edge adds the cheap half:
+       * refuse an oversized declared upload before a byte is forwarded, and pass a sane declared length on so the
+       * origin's header guard is not dead code on this path.
+       */
+      const avatarUpload = avatarUploadBodyDecision(
+        c.req.method,
+        pathname,
+        c.req.header("Content-Length"),
+      );
+      if (avatarUpload.kind === "too_large") {
+        return c.json(
+          { error: "Avatar images are limited to 5 MB.", code: "AVATAR_TOO_LARGE" },
+          413,
+        );
+      }
+      if (avatarUpload.kind === "declared") {
+        headers.set("Content-Length", String(avatarUpload.declaredBytes));
+      }
 
       /**
        * Viewer timezone for quiet hours (RFC-COMMS-003). Taken from Cloudflare's request metadata,
