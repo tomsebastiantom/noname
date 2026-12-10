@@ -90,9 +90,11 @@ const CUSTOMER: AuthSessionStatus = {
 let container: HTMLDivElement;
 let root: Root;
 
-async function renderPage(): Promise<void> {
+async function renderPage(overrides: Record<string, unknown> = {}): Promise<void> {
   await act(async () => {
-    root.render(<AccountAdminForm props={accountSpecProps() as never} emit={() => {}} />);
+    root.render(
+      <AccountAdminForm props={{ ...accountSpecProps(), ...overrides } as never} emit={() => {}} />,
+    );
   });
 }
 
@@ -149,6 +151,7 @@ describe("AccountAdminForm identity", () => {
     await renderPage();
     await settle(ADMIN);
 
+    expect(container.textContent).toContain("You");
     expect(container.textContent).toContain("Ada Admin");
     expect(container.textContent).toContain("ada@example.com");
     // Initials avatar, not an image (owner decision #3: initials now, upload later).
@@ -257,6 +260,13 @@ describe("AccountAdminForm security and profile actions", () => {
     expect(hoisted.dispatches).toContainEqual({ action: "logout" });
   });
 
+  it("takes the identity section heading from the spec", async () => {
+    await renderPage({ identitySectionTitle: "Profile" });
+    await settle(ADMIN);
+
+    expect(container.textContent).toContain("Profile");
+  });
+
   it("shows the honest retry state, not a role message, when the session cannot be read", async () => {
     await renderPage();
     await failRead();
@@ -264,6 +274,8 @@ describe("AccountAdminForm security and profile actions", () => {
     expect(container.textContent).toContain("We couldn't check your access.");
     expect(container.textContent).toContain("Retry");
     expect(container.textContent).not.toContain("role");
+    // Unavailable is not "still loading": no spinner sentence may outlive the failed read.
+    expect(container.textContent).not.toContain("Loading your account");
   });
 
   it("shows the server's message when a write is refused", async () => {
@@ -275,11 +287,74 @@ describe("AccountAdminForm security and profile actions", () => {
     await renderPage();
     await settle(ADMIN);
 
+    const input = inputByLabel("Display name");
+    await act(async () => {
+      if (input) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "Ada Unsaved");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
     await act(async () => {
       buttonByText("Save name")?.click();
       await Promise.resolve();
     });
 
     expect(container.textContent).toContain("Validation failed for displayName: too long");
+  });
+
+  it("re-reads /session after a successful save so role, abilities and initials refresh", async () => {
+    await renderPage();
+    await settle(ADMIN);
+    const readsAtMount = hoisted.reads.length;
+
+    const input = inputByLabel("Display name");
+    await act(async () => {
+      if (input) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "Ada Lovelace");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      buttonByText("Save name")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.reads.length).toBeGreaterThan(readsAtMount);
+  });
+
+  it("keeps an unsaved edit when a visibility revalidation replaces the session object", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    const input = inputByLabel("Display name");
+    await act(async () => {
+      if (input) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "Ada Unsaved");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+
+    // The shared hook revalidates on tab focus; a fresh object for the same user must not erase typed text.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      for (const read of hoisted.reads) read.resolve(ADMIN);
+      await Promise.resolve();
+    });
+
+    expect(input?.value).toBe("Ada Unsaved");
   });
 });

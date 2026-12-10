@@ -35,7 +35,8 @@ function app(options: { audit?: boolean } = {}) {
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
   routes.use("*", async (c, next) => {
-    c.set("orgId", "org-1");
+    // The acting org the edge attests; overridable so the cross-tenant guard can be exercised.
+    c.set("orgId", c.req.header("x-test-org") ?? "org-1");
     await next();
   });
   registerAuthTeamRoutes(routes, {
@@ -50,10 +51,15 @@ function app(options: { audit?: boolean } = {}) {
   return { routes, identity, audit, withOrgLock };
 }
 
-async function patchProfile(routes: Hono, path: string, body: unknown) {
+async function patchProfile(
+  routes: Hono,
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
   const response = await routes.request(path, {
     method: "PATCH",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
   return { response, body: (await response.json()) as Record<string, unknown> };
@@ -110,6 +116,22 @@ describe("PATCH /:orgId/me/profile — self only", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({ actorId: "user-1", subjectId: "user-1" }),
     );
+  });
+
+  it("refuses a caller acting for another org (the org join, not just the token)", async () => {
+    const { routes, identity, audit } = app();
+
+    const { response } = await patchProfile(
+      routes,
+      "/org-1/me/profile",
+      { displayName: "Ada" },
+      { "x-test-org": "org-2" },
+    );
+
+    // 404, not 403: the caller has no business knowing whether that tenant exists.
+    expect(response.status).toBe(404);
+    expect(identity.updateProfile).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it("needs no admin capability: the token guard is the whole authority", async () => {

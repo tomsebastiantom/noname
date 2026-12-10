@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTION_PERMISSIONS,
   ADMIN_ROUTE_PERMISSIONS,
   assertCapabilityPermissionReferences,
   COMPONENT_PERMISSIONS,
@@ -100,6 +101,14 @@ describe("capability tables", () => {
     expect(COMPONENT_PERMISSIONS.AccountAdminForm).toEqual({});
     const customer = new Set<string>(expandPermissions(["customer"]));
     expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.account, customer)).toBe(true);
+  });
+
+  it("gates the team role action at the same authority the route accepts", () => {
+    // The route accepts `scope:manage` or `auth:manage`; the action table said admin-only, so the projection would have
+    // stripped a control the access manager is allowed to use (L59 review P2).
+    expect(ACTION_PERMISSIONS.updateTeamUserRole).toEqual({
+      any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
+    });
   });
 
   it("classifies the identity-provider shortcut as auth/content access, not public", () => {

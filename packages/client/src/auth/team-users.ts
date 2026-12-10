@@ -163,16 +163,21 @@ export type TeamMemberWriteAction =
   | "password_reset"
   | "profile";
 
-const LAST_ADMIN_REASON = "Add another admin first.";
-const PROTECTED_ADMIN_REASON = "Only a store admin may perform account actions on a store admin";
+/**
+ * Why a lifecycle control is disabled.
+ *
+ * A **code**, not copy: the drawer renders the spec's `lastAdminReason`/`protectedAdminReason`, so the sentence is
+ * changeable/translatable without touching logic (the props contract's "no user-visible string literals in
+ * components").
+ */
+export type TeamMemberWriteRefusal = "last_admin" | "protected_admin";
 
 /**
- * Why a lifecycle control is disabled, or null when it may be offered.
+ * The refusal code, or null when the control may be offered.
  *
  * This is an **affordance**, not an authority: the server re-checks the same rules (access-manager cap, last-admin
- * 1→0) inside the org lock and refuses there. The client copy exists so an operator sees "Add another admin first"
- * on the control instead of a failed round-trip. The rules mirror `scope/role-assignment.ts` and
- * `scope/last-admin.ts`.
+ * 1→0) inside the org lock and refuses there. The client copy exists so an operator sees the reason on the control
+ * instead of a failed round-trip. The rules mirror `scope/role-assignment.ts` and `scope/last-admin.ts`.
  */
 export function teamMemberWriteRefusal(input: {
   actor: AuthSessionStatus | null;
@@ -180,13 +185,13 @@ export function teamMemberWriteRefusal(input: {
   target: TeamUser;
   action: TeamMemberWriteAction;
   nextRole?: StaffRole;
-}): string | null {
+}): TeamMemberWriteRefusal | null {
   const { actor, users, target, action, nextRole } = input;
   if (!actor) return null;
 
   // The access-manager cap: only `auth:manage` may act on a store admin.
   if (target.role === "admin" && !sessionHasPermission(actor, PERMISSIONS.AUTH_MANAGE)) {
-    return PROTECTED_ADMIN_REASON;
+    return "protected_admin";
   }
 
   const removesAdmin =
@@ -198,7 +203,7 @@ export function teamMemberWriteRefusal(input: {
   const otherActiveAdmins = activeAdminCount(
     users.filter((entry) => entry.userId !== target.userId),
   );
-  return otherActiveAdmins <= 0 ? LAST_ADMIN_REASON : null;
+  return otherActiveAdmins <= 0 ? "last_admin" : null;
 }
 
 export function assignableStaffRoles(session: AuthSessionStatus | null | undefined): StaffRole[] {

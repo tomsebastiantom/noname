@@ -226,7 +226,9 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   // flags and team
   toggleBooleanFlag: { all: [PERMISSIONS.FLAGS_WRITE] },
   inviteTeamUser: { all: [PERMISSIONS.AUTH_MANAGE] },
-  updateTeamUserRole: { all: [PERMISSIONS.AUTH_MANAGE] },
+  // The role route accepts `scope:manage` or `auth:manage` (an access manager is capped by role, not refused); the
+  // action table must name the same authority or the projection strips a control the route would allow.
+  updateTeamUserRole: MANAGE_SCOPE_OR_AUTH,
   /**
    * L59 lifecycle actions. They are declared in the catalogue so a spec can bind them; the route re-applies its own
    * guards (access-manager cap, last admin) and the client disables controls only as an affordance.

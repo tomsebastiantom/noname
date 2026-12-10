@@ -27,12 +27,16 @@ export function createSessionAuthorityOps() {
           allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
         });
 
+      const teamRole = primaryTeamRole(roles);
       return {
         roles,
         // One flat list for the session consumer so a vertical key such as `commerce:orders_view` survives the
         // client's own projection (VER-03 item 7).
         permissions: [...permissions, ...verticalPermissions],
-        teamRole: primaryTeamRole(roles),
+        // `teamRole` means a **staff** role (the DTO enum is staff-only). `primaryTeamRole` also names the
+        // storefront-only `customer`, which must not reach the wire: a shopper-role token would make `/session`
+        // fail to parse and the account page would have no identity. A customer is "no staff role", i.e. `null`.
+        teamRole: teamRole === "customer" ? null : teamRole,
       };
     },
   };

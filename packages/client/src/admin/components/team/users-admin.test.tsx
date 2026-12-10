@@ -91,14 +91,19 @@ function member(
 let container: HTMLDivElement;
 let root: Root;
 
-async function renderPanel(users: TeamUser[]): Promise<void> {
+async function renderPanel(
+  users: TeamUser[],
+  overrides: Record<string, unknown> = {},
+): Promise<void> {
   hoisted.state = {
     [ADMIN_STATE.team.users]: users,
     [ADMIN_STATE.team.loading]: false,
     [ADMIN_STATE.team.error]: null,
   };
   await act(async () => {
-    root.render(<UsersAdminForm props={usersSpecProps() as never} emit={() => {}} />);
+    root.render(
+      <UsersAdminForm props={{ ...usersSpecProps(), ...overrides } as never} emit={() => {}} />,
+    );
   });
 }
 
@@ -132,13 +137,16 @@ async function click(button: HTMLElement | null): Promise<void> {
   });
 }
 
-async function openDrawer(userId: string): Promise<void> {
-  const rows = [...container.querySelectorAll("tbody tr")];
-  const row = rows.find((candidate) =>
+function rowFor(userId: string): HTMLTableRowElement {
+  const row = [...container.querySelectorAll("tbody tr")].find((candidate) =>
     (candidate.textContent ?? "").includes(`${userId}@example.com`),
   );
-  expect(row, `row for ${userId}`).toBeTruthy();
-  await click(row as HTMLElement);
+  if (!row) throw new Error(`no table row for ${userId}`);
+  return row as HTMLTableRowElement;
+}
+
+async function openDrawer(userId: string): Promise<void> {
+  await click(rowFor(userId));
 }
 
 function typeInto(input: HTMLInputElement, value: string): void {
@@ -249,16 +257,10 @@ describe("UsersAdminForm detail drawer", () => {
     });
   });
 
-  it("removes a member from the store and edits a display name", async () => {
+  it("edits a display name and removes a member from the store", async () => {
     await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
     await settle(ADMIN_SESSION);
     await openDrawer("e1");
-
-    await click(buttonByText("Remove from store"));
-    expect(hoisted.dispatches).toContainEqual({
-      action: "removeTeamUserFromStore",
-      params: { userId: "e1" },
-    });
 
     const input = container.querySelector('[role="dialog"] input') as HTMLInputElement | null;
     expect(input).toBeTruthy();
@@ -270,6 +272,13 @@ describe("UsersAdminForm detail drawer", () => {
     expect(hoisted.dispatches).toContainEqual({
       action: "updateTeamUserProfile",
       params: { userId: "e1", displayName: "Eve Editor" },
+    });
+
+    // Remove last: it closes the drawer (and the next test covers the page-level outcome).
+    await click(buttonByText("Remove from store"));
+    expect(hoisted.dispatches).toContainEqual({
+      action: "removeTeamUserFromStore",
+      params: { userId: "e1" },
     });
   });
 
@@ -325,5 +334,105 @@ describe("UsersAdminForm guardrails", () => {
     await click(buttonByText("Deactivate"));
 
     expect(container.textContent).toContain("User is already deactivated");
+  });
+});
+
+describe("UsersAdminForm lifecycle states", () => {
+  it.each([
+    "USER_STATE_INITIAL",
+    "USER_STATE_LOCKED",
+    "USER_STATE_SUSPENDED",
+  ])("offers no lifecycle control for %s and says why", async (state) => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor", state)]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(state.replace("USER_STATE_", "").toLowerCase());
+    expect(buttonByText("Deactivate")).toBeNull();
+    expect(buttonByText("Reactivate")).toBeNull();
+    expect(dialog?.textContent).toContain("No lifecycle action is available");
+  });
+});
+
+describe("UsersAdminForm copy comes from the spec", () => {
+  it("renders the spec's last-admin reason instead of component copy", async () => {
+    await renderPanel([member("user-1", "admin")], {
+      lastAdminReason: "Promote a second admin first.",
+    });
+    await settle(ADMIN_SESSION);
+    await openDrawer("user-1");
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Promote a second admin first.");
+    expect(dialog?.textContent).not.toContain("Add another admin first.");
+  });
+
+  it("shows a page-level success notice when remove-from-store closes the drawer", async () => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    await click(buttonByText("Remove from store"));
+
+    // Removing the member refreshes the roster, so the drawer must not be the only place the outcome lives.
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("Member removed from the store.");
+  });
+});
+
+describe("UsersAdminForm keyboard path", () => {
+  it("makes an onRowClick row focusable, names it, and opens the drawer with Enter and Space", async () => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+
+    const row = rowFor("e1");
+    expect(row.tabIndex).toBe(0);
+    expect(row.getAttribute("aria-label")).toContain("e1@example.com");
+
+    await act(async () => {
+      row.focus();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+
+    await click(buttonByText("Close"));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => {
+      row.focus();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+  });
+
+  it("focuses Close on open and closes on Escape", async () => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    const close = buttonByText("Close");
+    expect(close).toBeTruthy();
+    expect(document.activeElement).toBe(close);
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("shows one access notice and one write scope in the drawer, not one per section", async () => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await failRead();
+    await openDrawer("e1");
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelectorAll("fieldset")).toHaveLength(1);
+    const notices = dialog.textContent?.match(/We couldn't check your access\./g) ?? [];
+    expect(notices).toHaveLength(1);
   });
 });

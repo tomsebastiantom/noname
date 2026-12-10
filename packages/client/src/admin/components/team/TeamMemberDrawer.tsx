@@ -1,9 +1,10 @@
 import type { AdminComponentProps } from "@noname/catalog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AdminAccessState } from "../../../auth/admin-access";
 import {
   type AuthSessionStatus,
   type StaffRole,
+  type TeamMemberWriteRefusal,
   type TeamUser,
   teamMemberWriteRefusal,
 } from "../../../auth/team-users";
@@ -26,6 +27,8 @@ export interface TeamMemberDrawerProps extends ComponentCtx<UsersAdminProps> {
   writeState: AdminAccessState;
   onRetry: () => void;
   onClose: () => void;
+  /** A page-level outcome for an action that closes the drawer (remove from store). */
+  onActionSuccess?: (message: string) => void;
   roleOptions: readonly StaffRole[];
 }
 
@@ -38,10 +41,14 @@ export function humanizeUserState(state: string): string {
  * One person's detail (ADMIN-ACCESS §5.5; L59), opened from a row.
  *
  * Read side: identity, state, MFA, role, and a link to the Content-access data that owns teams/folders. Write side:
- * role, deactivate/reactivate, remove from store, reset MFA, send a password reset, edit the display name — each
- * inside `AdminWriteScope`, each disabling with the server's reason when the server would refuse (last active admin,
- * access manager targeting an admin). There is no delete: owner decision 2026-12-08 defers it, and the drawer says so.
- * Server refusals are shown verbatim (409 already deactivated, 400 cap/last-admin); the server stays the authority.
+ * role, deactivate/reactivate, remove from store, reset MFA, send a password reset, edit the display name. One
+ * `AdminWriteScope` wraps the body (one honest notice, one retry), the close control stays outside its fieldset so a
+ * failed session read cannot trap the operator in the drawer, and every user-visible sentence comes from props.
+ *
+ * Lifecycle controls are state-specific: only ACTIVE can be deactivated and only INACTIVE reactivated; an invite that
+ * was never accepted, a lockout or a suspension shows its state and no transition (the server refuses those with a
+ * typed 409). Server refusals are shown verbatim; the server stays the authority. There is no delete (owner decision
+ * 2026-12-08 defers it), and the drawer says so.
  */
 export function TeamMemberDrawer({
   props,
@@ -51,13 +58,21 @@ export function TeamMemberDrawer({
   writeState,
   onRetry,
   onClose,
+  onActionSuccess,
   roleOptions,
 }: TeamMemberDrawerProps) {
   const labels = props;
   const { submit, pending, error, success, reset } = useCatalogSubmit();
   const [displayName, setDisplayName] = useState(user.displayName);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, []);
 
   const isSelf = session?.userId === user.userId;
+  const canDeactivate = user.state === "USER_STATE_ACTIVE";
+  const canReactivate = user.state === "USER_STATE_INACTIVE";
   const roleRefusal = teamMemberWriteRefusal({
     actor: session,
     users,
@@ -66,12 +81,14 @@ export function TeamMemberDrawer({
     // Any role but admin removes the person from the active-admin count; "editor" is the worst case.
     nextRole: "editor",
   });
-  const deactivateRefusal = teamMemberWriteRefusal({
-    actor: session,
-    users,
-    target: user,
-    action: "deactivate",
-  });
+  const deactivateRefusal = canDeactivate
+    ? teamMemberWriteRefusal({
+        actor: session,
+        users,
+        target: user,
+        action: "deactivate",
+      })
+    : null;
   const removeRefusal = teamMemberWriteRefusal({
     actor: session,
     users,
@@ -101,18 +118,21 @@ export function TeamMemberDrawer({
     action: CoreActionName,
     successMessage: string,
     params: Record<string, unknown> = {},
+    options: { notifyPage?: boolean } = {},
   ): Promise<void> {
     reset();
     await submit({
       action,
       params: { userId: user.userId, ...params },
       successMessage,
+      onSuccess: options.notifyPage ? () => onActionSuccess?.(successMessage) : undefined,
     });
   }
 
-  function refusalNote(reason: string | null) {
-    if (!reason) return null;
-    return <p className="text-xs text-muted-foreground">{reason}</p>;
+  function refusalNote(refusal: TeamMemberWriteRefusal | null) {
+    if (!refusal) return null;
+    const text = refusal === "last_admin" ? labels.lastAdminReason : labels.protectedAdminReason;
+    return <p className="text-xs text-muted-foreground">{text}</p>;
   }
 
   const displayError = mergeCatalogError(error, null);
@@ -124,6 +144,11 @@ export function TeamMemberDrawer({
         aria-modal="true"
         aria-label={labels.memberDetailTitle}
         className="h-full w-full max-w-md overflow-y-auto bg-background p-6 shadow-xl"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          onClose();
+        }}
       >
         <div className="flex items-start gap-3">
           <div
@@ -140,36 +165,37 @@ export function TeamMemberDrawer({
             </div>
             <p className="truncate text-sm text-muted-foreground">{user.email}</p>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          <Button ref={closeButtonRef} type="button" variant="outline" size="sm" onClick={onClose}>
             {labels.closeLabel}
           </Button>
         </div>
 
-        <section className="mt-6">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            {labels.identitySectionTitle}
-          </h3>
-          <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="font-medium">{labels.stateLabel}</dt>
-              <dd className="text-muted-foreground">{humanizeUserState(user.state)}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">{labels.mfaDetailLabel}</dt>
-              <dd>
-                <Badge variant={user.mfaEnrolled ? "default" : "outline"}>
-                  {user.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
-                </Badge>
-              </dd>
-            </div>
-          </dl>
-        </section>
+        {/* One write scope for the drawer body: one notice, one retry. The close control above stays usable. */}
+        <AdminWriteScope state={writeState} onRetry={onRetry}>
+          <section className="mt-6">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              {labels.identitySectionTitle}
+            </h3>
+            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="font-medium">{labels.stateLabel}</dt>
+                <dd className="text-muted-foreground">{humanizeUserState(user.state)}</dd>
+              </div>
+              <div>
+                <dt className="font-medium">{labels.mfaDetailLabel}</dt>
+                <dd>
+                  <Badge variant={user.mfaEnrolled ? "default" : "outline"}>
+                    {user.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
+                  </Badge>
+                </dd>
+              </div>
+            </dl>
+          </section>
 
-        <section className="mt-6">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            {labels.accessSectionTitle}
-          </h3>
-          <AdminWriteScope state={writeState} onRetry={onRetry}>
+          <section className="mt-6">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              {labels.accessSectionTitle}
+            </h3>
             <div className="mt-3 flex flex-col gap-1.5">
               <Label htmlFor="team-member-role">{labels.roleLabel}</Label>
               <select
@@ -195,22 +221,20 @@ export function TeamMemberDrawer({
               </select>
               {refusalNote(roleRefusal)}
             </div>
-          </AdminWriteScope>
 
-          <div className="mt-4">
-            <p className="text-sm font-medium">{labels.objectAccessLabel}</p>
-            <p className="text-sm text-muted-foreground">{labels.objectAccessHint}</p>
-            <a className="text-sm text-primary hover:underline" href={props.scopeHref}>
-              {labels.openContentAccessLabel}
-            </a>
-          </div>
-        </section>
+            <div className="mt-4">
+              <p className="text-sm font-medium">{labels.objectAccessLabel}</p>
+              <p className="text-sm text-muted-foreground">{labels.objectAccessHint}</p>
+              <a className="text-sm text-primary hover:underline" href={props.scopeHref}>
+                {labels.openContentAccessLabel}
+              </a>
+            </div>
+          </section>
 
-        <section className="mt-6">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            {labels.actionsSectionTitle}
-          </h3>
-          <AdminWriteScope state={writeState} onRetry={onRetry}>
+          <section className="mt-6">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              {labels.actionsSectionTitle}
+            </h3>
             <div className="mt-3 flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="team-member-display-name">{labels.displayNameLabel}</Label>
@@ -243,7 +267,7 @@ export function TeamMemberDrawer({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                {user.state === "USER_STATE_ACTIVE" ? (
+                {canDeactivate ? (
                   <>
                     <Button
                       type="button"
@@ -257,7 +281,7 @@ export function TeamMemberDrawer({
                     </Button>
                     {refusalNote(deactivateRefusal)}
                   </>
-                ) : (
+                ) : canReactivate ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -266,6 +290,10 @@ export function TeamMemberDrawer({
                   >
                     {labels.reactivateLabel}
                   </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {labels.stateActionUnavailableNotice}
+                  </p>
                 )}
               </div>
 
@@ -274,7 +302,16 @@ export function TeamMemberDrawer({
                   type="button"
                   variant="outline"
                   disabled={removeRefusal !== null || pending}
-                  onClick={() => void run("removeTeamUserFromStore", labels.actionRemovedMessage)}
+                  onClick={() =>
+                    void run(
+                      "removeTeamUserFromStore",
+                      labels.actionRemovedMessage,
+                      {},
+                      {
+                        notifyPage: true,
+                      },
+                    )
+                  }
                 >
                   {labels.removeFromStoreLabel}
                 </Button>
@@ -307,21 +344,21 @@ export function TeamMemberDrawer({
                 {refusalNote(passwordResetRefusal)}
               </div>
             </div>
-          </AdminWriteScope>
 
-          <p className="mt-4 text-sm text-muted-foreground">{labels.deletionDeferredNotice}</p>
-        </section>
+            <p className="mt-4 text-sm text-muted-foreground">{labels.deletionDeferredNotice}</p>
+          </section>
 
-        {displayError ? (
-          <Alert variant="destructive" className="mt-4">
-            <AlertDescription>{displayError}</AlertDescription>
-          </Alert>
-        ) : null}
-        {success ? (
-          <Alert className="mt-4">
-            <AlertDescription>{success}</AlertDescription>
-          </Alert>
-        ) : null}
+          {displayError ? (
+            <Alert variant="destructive" className="mt-4">
+              <AlertDescription>{displayError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {success ? (
+            <Alert className="mt-4">
+              <AlertDescription>{success}</AlertDescription>
+            </Alert>
+          ) : null}
+        </AdminWriteScope>
       </div>
     </div>
   );

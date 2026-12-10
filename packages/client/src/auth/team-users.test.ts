@@ -169,7 +169,7 @@ describe("last-admin affordance (client mirror of the server rule)", () => {
         target: users[0] as TeamUser,
         action: "deactivate",
       }),
-    ).toBe("Add another admin first.");
+    ).toBe("last_admin");
     expect(
       teamMemberWriteRefusal({
         actor: session(),
@@ -178,7 +178,7 @@ describe("last-admin affordance (client mirror of the server rule)", () => {
         action: "change_role",
         nextRole: "editor",
       }),
-    ).toBe("Add another admin first.");
+    ).toBe("last_admin");
   });
 
   it("allows self-demotion when another active admin remains, and allows non-removing actions", () => {
@@ -215,6 +215,6 @@ describe("last-admin affordance (client mirror of the server rule)", () => {
         target: users[1] as TeamUser,
         action: "reset_mfa",
       }),
-    ).toBe("Only a store admin may perform account actions on a store admin");
+    ).toBe("protected_admin");
   });
 });

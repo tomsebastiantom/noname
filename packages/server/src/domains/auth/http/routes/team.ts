@@ -225,6 +225,15 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
         // ZITADEL refuses "already deactivated" as a provider error; a double-click must not become a 503.
         throw new ConflictError("User is already deactivated", { userId: targetUserId });
       }
+      // Only an active account can be deactivated. INITIAL (invited), LOCKED and SUSPENDED are different states the
+      // product has no transition for; asking ZITADEL anyway turns a typed 409 into a provider 503 and can audit a
+      // change that never happened.
+      if (current.state !== USER_STATE_ACTIVE) {
+        throw new ConflictError(`User is not active (${current.state})`, {
+          userId: targetUserId,
+          state: current.state,
+        });
+      }
       const refusal = lastAdminRefusal({ roster, targetUserId, action: "deactivate" });
       if (refusal) throw new ValidationError("user", refusal);
 
@@ -255,6 +264,14 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       assertCanManageTarget(actor.permissions, current);
       if (current.state === USER_STATE_ACTIVE) {
         throw new ConflictError("User is already active", { userId: targetUserId });
+      }
+      // Reactivation is the inverse of deactivation only: an invite that was never accepted (INITIAL), a lockout or a
+      // suspension is not a deactivation, and ZITADEL would reject the call as a provider error.
+      if (current.state !== USER_STATE_INACTIVE) {
+        throw new ConflictError(`User is not inactive (${current.state})`, {
+          userId: targetUserId,
+          state: current.state,
+        });
       }
 
       await identity.reactivateUser(orgId, targetUserId);

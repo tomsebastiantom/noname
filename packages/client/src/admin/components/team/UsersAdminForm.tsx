@@ -43,6 +43,8 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
 
   const roleOptions = useMemo(() => assignableStaffRoles(access.session), [access.session]);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  /** An outcome that outlives the drawer (remove-from-store closes it). */
+  const [panelNotice, setPanelNotice] = useState<string | null>(null);
 
   const [email, setEmail] = useState("");
   const [givenName, setGivenName] = useState("");
@@ -134,7 +136,11 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
                 rows={users}
                 rowKey={(row) => row.userId}
                 emptyMessage={labels.emptyTableMessage}
-                onRowClick={(row) => setSelectedUserId(row.userId)}
+                rowLabel={(row) => `${labels.manageRowLabel} ${row.email}`}
+                onRowClick={(row) => {
+                  setPanelNotice(null);
+                  setSelectedUserId(row.userId);
+                }}
               />
             </CardContent>
           </Card>
@@ -218,6 +224,11 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
           <AlertDescription>{success}</AlertDescription>
         </Alert>
       ) : null}
+      {panelNotice ? (
+        <Alert>
+          <AlertDescription>{panelNotice}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {selectedUser ? (
         <TeamMemberDrawer
@@ -229,6 +240,12 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
           writeState={access.state}
           onRetry={access.retry}
           onClose={() => setSelectedUserId(null)}
+          onActionSuccess={(message) => {
+            // The refreshed roster no longer contains a removed member, so the drawer would unmount and lose its own
+            // success state; the page keeps the outcome instead.
+            setPanelNotice(message);
+            setSelectedUserId(null);
+          }}
           roleOptions={roleOptions}
         />
       ) : null}

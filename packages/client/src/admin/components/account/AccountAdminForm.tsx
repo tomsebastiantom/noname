@@ -17,7 +17,7 @@ import {
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { ComponentCtx } from "../../../core/components/types";
-import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import { initialsFromIdentity, initialsTone } from "./initials";
 
 type AccountAdminProps = AdminComponentProps<"AccountAdminForm">;
@@ -45,22 +45,30 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   const [pending, setPending] = useState<"profile" | "password" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Seeded once per identity; a visibility revalidation must not overwrite an unsaved edit. */
+  const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     if (!session) return;
+    if (session.userId === syncedUserId) return;
     setDisplayName(session.displayName ?? "");
     setSavedDisplayName(null);
-  }, [session]);
+    setDirty(false);
+    setSyncedUserId(session.userId);
+  }, [session, syncedUserId]);
 
   if (access.state === "loading") {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
   if (!session) {
+    // "Could not verify" is its own answer, not an endless load: show the retry notice and nothing that pretends the
+    // page is still arriving.
     return (
-      <AdminWriteScope state={access.state} onRetry={access.retry}>
-        <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-      </AdminWriteScope>
+      <div className="flex max-w-3xl flex-col gap-6">
+        <AdminWriteStateNotice state={access.state} onRetry={access.retry} />
+      </div>
     );
   }
 
@@ -81,6 +89,10 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
       await execute({ action: "updateOwnProfile", params: { displayName: displayName.trim() } });
       setSavedDisplayName(displayName.trim());
       setNotice(labels.displayNameSavedMessage);
+      setDirty(false);
+      // Identity, role and abilities all come from `/session`; a fresh read is what makes the header reflect the save
+      // (the effect above only reseeds the input when the user changes, so this cannot erase the edit).
+      access.retry();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -107,6 +119,9 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
     <div className="flex max-w-3xl flex-col gap-6">
       <Card>
         <CardContent className="flex flex-col gap-5 pt-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {labels.identitySectionTitle}
+          </h2>
           <div className="flex items-center gap-4">
             <div
               data-initials
@@ -191,12 +206,15 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
                     value={displayName}
                     placeholder={labels.displayNamePlaceholder}
                     autoComplete="name"
-                    onChange={(event) => setDisplayName(event.target.value)}
+                    onChange={(event) => {
+                      setDisplayName(event.target.value);
+                      setDirty(true);
+                    }}
                   />
                 </div>
                 <Button
                   type="submit"
-                  disabled={pending !== null || displayName.trim().length === 0}
+                  disabled={pending !== null || !dirty || displayName.trim().length === 0}
                 >
                   {pending === "profile" ? labels.savingLabel : labels.saveDisplayNameLabel}
                 </Button>
