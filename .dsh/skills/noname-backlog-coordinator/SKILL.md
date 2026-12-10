@@ -73,6 +73,10 @@ temp/Cypress caches; `C:\Workspace\cleanup-lanes.ps1 -NodeModulesOnly`).
 
 ## Scratch (one folder, per run)
 
+Tracked evidence (lane plan, walks, closure) goes to a dated doc folder — `docs/<YYYY-MM-DD>/` is the repo convention
+(e.g. `docs/2026-12-08/`), or beside the spec of record. Only *temporary* files are forbidden as new siblings.
+
+
 Temporary files go to `.dsh/scratch/<run-id>/` — never new top-level dirs such as `tmp/`, `regression/` or
 `<feature>-export/` in `.dsh` or `docs`. Delete the run's scratch at close; `git status` must then show only intentional
 untracked files (the two 2026-12-05 concurrent-writer docs are the known exception).

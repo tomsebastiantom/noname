@@ -49,6 +49,11 @@ List every row with its status in one command (adapt the parser to `BACKLOG`'s t
 - write the grouping to `PLAN` and tell each worker *why* it waits or runs now;
 - mark owner-only rows blocked with the exact action and evidence — do not invent an agent-side substitute.
 
+**Scratch vs evidence.** The "no new top-level siblings" rule is about *temporary* output (`tmp/`, `regression/`,
+`<feature>-export/`). **Tracked evidence is different**: plan, walk and closure documents belong in the repo's normal
+doc place — a new dated folder (`docs/<YYYY-MM-DD>/`) is the project's convention, not junk, and `PLAN`/`WALK_DIR` may
+point there. What must never happen is temporary files landing beside them.
+
 ### Scratch discipline: one folder, per run
 
 Ad-hoc analysis, command output, screenshots and probe files go to **one designated scratch path**, never to new
