@@ -236,3 +236,15 @@ Also found **DEF-WALKH-1 (P1)**: PUT /api/documents/page/:id is shadowed by the 
 
 Total estimate: ~3–4 working days of walks, parallel with the remaining build items (A4, D2 code,
 D5 script run, E3).
+
+### Results — admin access/account/lifecycle (2026-12-10, head `b26bc59f`)
+
+| Walk | Result | Evidence |
+|---|---|---|
+| **W-ADMIN-NAV** | **PASS** — admin full nav + My account; editor Overview/Pages/Content/Forms/Layouts/Agents and no Orders/Auth/Team/Scope; access manager Team + Content access and no Forms; editor deep link to `/admin/settings/scope` renders the NoAccessPanel, not a blank page | [WALK-ADMIN-NAV](../2026-12-09/WALK-ADMIN-NAV.md) |
+| **W-ADMIN-ACCOUNT** | **PASS** — admin `ZA`/name/email/admin/MFA off/21 areas; access manager `CA`/access_manager/5 areas; abilities derived from the shared table | [WALK-ADMIN-ACCOUNT](../2026-12-09/WALK-ADMIN-ACCOUNT.md) |
+| **W-ADMIN-LIFECYCLE** | **PASS** — deactivate trace → login **401** → reactivate → login **200**; self admin deactivate/remove disabled “Add another admin first”; access manager cannot act on an admin; MFA no-factor reset 200 `removed:false`; audit rows `actorType=user`, `subjectType=user` with before/after | [WALK-ADMIN-LIFECYCLE](../2026-12-09/WALK-ADMIN-LIFECYCLE.md) |
+| **verify-ui** | **6/6**, exit 0 | `.dsh/scratch/2026-12-09-admin-access/verify-ui-final.log` |
+
+Not proved live: customer-only nav (no customer account), soft-nav role change without reload, 2→1 demotion (no
+second admin), remove-from-store, hard delete (deferred). Named in each walk doc.
