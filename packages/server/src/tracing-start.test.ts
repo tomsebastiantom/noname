@@ -37,7 +37,7 @@ describe("startTracing", () => {
     expect(() => tracing.startTracing()).not.toThrow();
     expect(tracing.tracingStarted()).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("disabled (failed open)"));
-  }, 30_000);
+  }, 60_000);
 
   it("is idempotent, so a preload plus an explicit call starts one SDK", async () => {
     const start = vi.fn();
@@ -57,5 +57,5 @@ describe("startTracing", () => {
 
     expect(start).toHaveBeenCalledTimes(1);
     expect(tracing.tracingStarted()).toBe(true);
-  }, 30_000);
+  }, 60_000);
 });

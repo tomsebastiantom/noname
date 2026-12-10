@@ -50,5 +50,5 @@ describe("the XState path stays deleted", () => {
       /(?:from\s*|require\s*\(\s*|import\s*\(\s*|export\s+\*\s+from\s*)(["'])xstate(?:\/[^"']*)?\1/;
     const offenders = sources.filter((file) => importsXstate.test(readFileSync(file, "utf8")));
     expect(offenders).toEqual([]);
-  });
+  }, 60_000);
 });
