@@ -4,6 +4,7 @@ import { notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { type IdentityRouteDeps, requireAuthManage } from "./deps";
 import { authConfigUpdateSchema } from "./schemas";
 
@@ -54,10 +55,11 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
     const next = await identity.updateConfig(orgId, body);
 
     if (audit && requestedVisibility && previousVisibility !== next.avatarVisibility) {
-      await audit({
+      const idempotencyKey = `avatar:visibility:${orgId}:${previousVisibility}:${next.avatarVisibility}`;
+      const event = {
         orgId,
         action: "auth.avatar_visibility_changed",
-        actorType: "user",
+        actorType: "user" as const,
         // A tenant-level setting names the tenant as the subject, so the row is not filed under the admin's own person.
         subjectType: "tenant",
         actorId: auth.userId,
@@ -66,7 +68,17 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
           before: { avatarVisibility: previousVisibility },
           after: { avatarVisibility: next.avatarVisibility },
         },
-      });
+        idempotencyKey,
+      };
+      const auditQueued = Boolean(deps.enqueueAudit);
+      await deps.enqueueAudit?.(event);
+      try {
+        await audit(event);
+      } catch (cause) {
+        // The policy change and its outbox row are committed; a direct-sink hiccup must not report the flip as failed.
+        if (!auditQueued) throw cause;
+        noteSwallowed("auth.avatar-visibility-audit-deferred", cause);
+      }
     }
 
     return ok(c, next);

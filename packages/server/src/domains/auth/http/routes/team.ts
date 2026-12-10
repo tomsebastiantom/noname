@@ -130,6 +130,7 @@ async function recordLifecycle(
     before?: Record<string, unknown>;
     after?: Record<string, unknown>;
     extra?: Record<string, unknown>;
+    idempotencyKey?: string;
   },
 ): Promise<void> {
   await audit({
@@ -139,6 +140,7 @@ async function recordLifecycle(
     subjectType: "user",
     actorId: input.actorId,
     subjectId: input.target.userId,
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     metadata: {
       ...(input.extra ?? {}),
       ...(input.target.email ? { targetEmail: input.target.email } : {}),
@@ -405,7 +407,22 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     }
 
     if (removedAvatar) {
+      const idempotencyKey = `avatar:removed:${orgId}:${targetUserId}:${removedAvatar.version}`;
       try {
+        await deps.enqueueAudit?.({
+          orgId,
+          action: "auth.user.avatar_removed",
+          actorType: "user",
+          actorId: actor.userId,
+          subjectType: "user",
+          subjectId: targetUserId,
+          metadata: {
+            reason: "deactivated",
+            ...(target.email ? { targetEmail: target.email } : {}),
+            before: { avatarVersion: removedAvatar.version },
+          },
+          idempotencyKey,
+        });
         await recordLifecycle(audit, {
           orgId,
           action: "auth.user.avatar_removed",
@@ -413,6 +430,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           target,
           extra: { reason: "deactivated" },
           before: { avatarVersion: removedAvatar.version },
+          idempotencyKey,
         });
       } catch (cause) {
         // The cleanup succeeded; only the supplementary audit row failed. Record it under its own site so it is not
@@ -495,7 +513,22 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       noteSwallowed("auth.user.avatar-cleanup-on-role-removal", cause);
     }
     if (removedAvatar) {
+      const idempotencyKey = `avatar:removed:${orgId}:${targetUserId}:${removedAvatar.version}`;
       try {
+        await deps.enqueueAudit?.({
+          orgId,
+          action: "auth.user.avatar_removed",
+          actorType: "user",
+          actorId: actor.userId,
+          subjectType: "user",
+          subjectId: targetUserId,
+          metadata: {
+            reason: "staff_role_removed",
+            ...(target.email ? { targetEmail: target.email } : {}),
+            before: { avatarVersion: removedAvatar.version },
+          },
+          idempotencyKey,
+        });
         await recordLifecycle(audit, {
           orgId,
           action: "auth.user.avatar_removed",
@@ -503,6 +536,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           target,
           extra: { reason: "staff_role_removed" },
           before: { avatarVersion: removedAvatar.version },
+          idempotencyKey,
         });
       } catch (cause) {
         noteSwallowed("auth.user.avatar-audit-on-role-removal", cause);
@@ -700,6 +734,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     // row whose object is already gone.
     type UploadedAvatar = { stored: AvatarRef; previous: AvatarRef | null };
     const uploadState: { pending: UploadedAvatar | null } = { pending: null };
+    let auditQueued = false;
     let committed: UploadedAvatar;
     try {
       committed = await deps.withOrgLock(orgId, async (tx) => {
@@ -731,10 +766,27 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           );
         }
         // The pointer write uses the lock's connection: no second pool connection is borrowed while the lock is held.
-        uploadState.pending = await identity.uploadAvatar(orgId, auth.userId, upload, {
+        const pending = await identity.uploadAvatar(orgId, auth.userId, upload, {
           pointers: tx.avatarPointers,
         });
-        return uploadState.pending;
+        uploadState.pending = pending;
+        auditQueued = Boolean(tx.enqueueAudit);
+        await tx.enqueueAudit?.({
+          orgId,
+          action: "auth.user.avatar_updated",
+          actorType: "user",
+          actorId: auth.userId,
+          subjectType: "user",
+          subjectId: auth.userId,
+          metadata: {
+            ...(typeof auth.payload.email === "string" && auth.payload.email.trim()
+              ? { targetEmail: auth.payload.email }
+              : {}),
+            after: { avatarVersion: pending.stored.version },
+          },
+          idempotencyKey: `avatar:updated:${orgId}:${auth.userId}:${pending.stored.version}`,
+        });
+        return pending;
       });
     } catch (cause) {
       // The transaction did not commit: no pointer row names the new object. Remove the bytes; the old row and its
@@ -753,13 +805,20 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       typeof auth.payload.email === "string" && auth.payload.email.trim()
         ? auth.payload.email
         : undefined;
-    await recordLifecycle(audit, {
-      orgId,
-      action: "auth.user.avatar_updated",
-      actorId: auth.userId,
-      target: email ? { userId: auth.userId, email } : { userId: auth.userId },
-      after: { avatarVersion: stored.version },
-    });
+    try {
+      await recordLifecycle(audit, {
+        orgId,
+        action: "auth.user.avatar_updated",
+        actorId: auth.userId,
+        target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+        after: { avatarVersion: stored.version },
+        idempotencyKey: `avatar:updated:${orgId}:${auth.userId}:${stored.version}`,
+      });
+    } catch (cause) {
+      // The outbox row committed with the pointer; a direct-sink hiccup must not turn a successful upload into a 503.
+      if (!auditQueued) throw cause;
+      noteSwallowed("auth.user.avatar-audit-deferred", cause);
+    }
 
     return created(
       c,
@@ -786,13 +845,34 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
         typeof auth.payload.email === "string" && auth.payload.email.trim()
           ? auth.payload.email
           : undefined;
-      await recordLifecycle(audit, {
+      const idempotencyKey = `avatar:removed:${orgId}:${auth.userId}:${removed.version}`;
+      const auditQueued = Boolean(deps.enqueueAudit);
+      await deps.enqueueAudit?.({
         orgId,
         action: "auth.user.avatar_removed",
+        actorType: "user",
         actorId: auth.userId,
-        target: email ? { userId: auth.userId, email } : { userId: auth.userId },
-        before: { avatarVersion: removed.version },
+        subjectType: "user",
+        subjectId: auth.userId,
+        metadata: {
+          ...(email ? { targetEmail: email } : {}),
+          before: { avatarVersion: removed.version },
+        },
+        idempotencyKey,
       });
+      try {
+        await recordLifecycle(audit, {
+          orgId,
+          action: "auth.user.avatar_removed",
+          actorId: auth.userId,
+          target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+          before: { avatarVersion: removed.version },
+          idempotencyKey,
+        });
+      } catch (cause) {
+        if (!auditQueued) throw cause;
+        noteSwallowed("auth.user.avatar-audit-deferred-on-remove", cause);
+      }
     }
 
     return noContent(c);

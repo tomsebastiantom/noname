@@ -9,6 +9,7 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
+import { createPostgresOutboxStore } from "../../kernel/outbox/adapters/postgres";
 import { r2ConfigFromEnv } from "../../kernel/runtime/r2";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
@@ -46,15 +47,23 @@ export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
  * someone's account.
  */
 export function createOrgLock(db: Database): OrgLock {
+  const outbox = createPostgresOutboxStore(db);
   return async (orgId, work) =>
     db.transaction(async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
       );
       // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
-      // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
+      // lock already holds, so they cannot borrow a second pooled connection while the lock is held. The audit row
+      // travels on the same connection, so a committed avatar change always has a durable audit event.
       return work({
         avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
+        enqueueAudit: (event) =>
+          outbox.enqueue(tx, {
+            orgId: event.orgId,
+            topic: "auth.audit",
+            payload: event,
+          }),
       });
     });
 }
@@ -126,6 +135,14 @@ export function createAuthDomain(deps: {
       return roleMap.get(userId) ?? null;
     },
   });
+  const auditOutbox = createPostgresOutboxStore(deps.db);
+  const enqueueAudit = async (
+    event: Parameters<NonNullable<IdentityRouteDeps["enqueueAudit"]>>[0],
+  ) => {
+    await deps.db.transaction((tx) =>
+      auditOutbox.enqueue(tx, { orgId: event.orgId, topic: "auth.audit", payload: event }),
+    );
+  };
   const routes = createAuthRoutes({
     identity,
     authorization,
@@ -133,6 +150,7 @@ export function createAuthDomain(deps: {
     // One lock per org, arbitrated by Postgres, shared by every lifecycle route in every replica.
     withOrgLock: createOrgLock(deps.db),
     audit: deps.audit,
+    enqueueAudit,
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).
     avatarUploadRateLimit: createAvatarUploadRateLimit(deps.avatarRateCounter),
     // Anonymous public reads are bounded by the address the edge forwards, not by a person (H1).

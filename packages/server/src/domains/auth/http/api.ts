@@ -25,6 +25,8 @@ export function createAuthRoutes(deps: {
   /** The cross-replica org lock the lifecycle routes run inside (see `createOrgLock`). */
   withOrgLock: OrgLock;
   audit?: IdentityRouteDeps["audit"];
+  /** Durable audit queue for changes outside the lock transaction (remove/visibility/lifecycle cleanup). */
+  enqueueAudit?: IdentityRouteDeps["enqueueAudit"];
   /** Per-person avatar upload admission; absent means no limit (fake/Redis-less compositions). */
   avatarUploadRateLimit?: IdentityRouteDeps["avatarUploadRateLimit"];
   /** Per-client-address anonymous avatar read admission; absent means no limit (fake/Redis-less compositions). */

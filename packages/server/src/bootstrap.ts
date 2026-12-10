@@ -377,6 +377,7 @@ export async function createApp(): Promise<Hono> {
         subjectType: input.subjectType ?? "platform.token",
         subjectId: input.subjectId,
         ...(input.metadata ? { metadata: input.metadata } : {}),
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       });
     },
     db,
@@ -413,9 +414,7 @@ export async function createApp(): Promise<Hono> {
   });
   evidenceAudit = evidence.service;
   promoteAudit = (input) => evidence.service.audit(input);
-  // **The cutover** (RFC-WORKFLOW-006 §7 step 5, L31), out of this file (D-012 extraction): one shared workflow store, the
-  // pinned `(aggregate, version, event)` map that answers both the transition pin and the start pin, the document computer,
-  // and the runtime half of a retire's blast radius. A transition here is a published workflow document's execution.
+  // The workflow cutover from D-012 extraction: one store, the version pin map, the document computer and the retire path.
   const runtimeComposition = createRuntimeComposition({
     db,
     tenantSettings: docs.service.tenantSettings,
@@ -985,7 +984,8 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/auth", auth.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
-  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db);
+  const audit = evidence.service.audit;
+  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db, audit);
 
   return app;
 }

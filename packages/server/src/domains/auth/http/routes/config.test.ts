@@ -136,6 +136,7 @@ describe("avatar visibility (L60, RFC D13)", () => {
         before: { avatarVisibility: "team" },
         after: { avatarVisibility: "public" },
       },
+      idempotencyKey: "avatar:visibility:org-a:team:public",
     });
   });
 
