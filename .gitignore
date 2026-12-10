@@ -88,7 +88,12 @@ key.*
 *.key
 
 # Agent harness state — machine-specific, not part of the product.
-.dsh/
+.dsh/*
+# Project skills are configuration, not scratch: the backlog-coordinator skill is versioned.
+!.dsh/skills/
+.dsh/skills/*
+!.dsh/skills/noname-backlog-coordinator/
+!.dsh/skills/noname-backlog-coordinator/SKILL.md
 
 # Kilo was removed on 2026-10-15 (worktrees, branches and kilo.json deleted).
 # Kept as a guard: this exact path previously held copies of packages/workers/.dev.vars,
