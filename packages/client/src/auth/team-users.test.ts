@@ -1,0 +1,220 @@
+// @vitest-environment happy-dom
+import { expandPermissions } from "@noname/auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type AuthSessionStatus,
+  activeAdminCount,
+  deactivateTeamUser,
+  isActiveTeamAdmin,
+  reactivateTeamUser,
+  removeTeamUserFromStore,
+  resetTeamUserMfa,
+  sendTeamUserPasswordReset,
+  type TeamUser,
+  teamMemberWriteRefusal,
+  updateOwnProfile,
+  updateTeamUserProfile,
+} from "./team-users";
+
+/**
+ * The client half of L57's team routes (L59): one function per descriptor in `teamRouteTable`, so no screen
+ * hand-builds a URL, and the server's refusal message reaches the operator unchanged.
+ */
+
+vi.mock("./org", () => ({
+  requireStoreSlug: () => "yogastore",
+}));
+
+function user(
+  userId: string,
+  role: TeamUser["role"] = "editor",
+  state = "USER_STATE_ACTIVE",
+): TeamUser {
+  return {
+    userId,
+    email: `${userId}@example.com`,
+    displayName: userId.toUpperCase(),
+    state,
+    role,
+    mfaEnrolled: false,
+  };
+}
+
+function session(overrides: Partial<AuthSessionStatus> = {}): AuthSessionStatus {
+  return {
+    userId: "user-1",
+    requireMfaForAdmin: false,
+    mfaEnrolled: false,
+    roles: ["admin"],
+    permissions: [...expandPermissions(["admin"])],
+    teamRole: "admin",
+    email: "admin@example.com",
+    displayName: "Ada Admin",
+    avatarUrl: null,
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe("team route calls", () => {
+  it("PATCHes the caller's own profile under /me, never a user id", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: true } }));
+
+    await updateOwnProfile("Ada Lovelace");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/auth/yogastore/me/profile");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ displayName: "Ada Lovelace" });
+  });
+
+  it("posts each lifecycle action to its own descriptor path", async () => {
+    // A fresh Response per call: a mocked Response body can only be read once.
+    fetchMock.mockImplementation(async () => jsonResponse({ data: { ok: true } }));
+    await deactivateTeamUser("e1");
+    await reactivateTeamUser("e1");
+    await removeTeamUserFromStore("e1");
+    await sendTeamUserPasswordReset("e1");
+    await updateTeamUserProfile("e1", "Eve Editor");
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls.map(([url]) => url)).toEqual([
+      "/api/auth/yogastore/users/e1/deactivate",
+      "/api/auth/yogastore/users/e1/reactivate",
+      "/api/auth/yogastore/users/e1/role",
+      "/api/auth/yogastore/users/e1/password-reset",
+      "/api/auth/yogastore/users/e1/profile",
+    ]);
+    expect(calls.map(([, init]) => init.method)).toEqual([
+      "POST",
+      "POST",
+      "DELETE",
+      "POST",
+      "PATCH",
+    ]);
+    expect(JSON.parse(String(calls[4]?.[1].body))).toEqual({ displayName: "Eve Editor" });
+  });
+
+  it("returns the MFA reset outcome from the contract", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: true, removed: false } }));
+
+    await expect(resetTeamUserMfa("e1")).resolves.toEqual({ removed: false });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/auth/yogastore/users/e1/mfa/reset");
+  });
+
+  it("surfaces a 409 'already deactivated' as the server's message, not a generic label", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ error: "User is already deactivated", code: "CONFLICT" }, 409),
+    );
+
+    await expect(deactivateTeamUser("e1")).rejects.toThrow("User is already deactivated");
+  });
+
+  it("surfaces the server's 400 last-admin refusal verbatim", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        {
+          error:
+            "Validation failed for user: Cannot remove the last active store admin — add another admin first",
+          code: "VALIDATION_ERROR",
+        },
+        400,
+      ),
+    );
+
+    await expect(removeTeamUserFromStore("user-1")).rejects.toThrow(
+      "Cannot remove the last active store admin",
+    );
+  });
+});
+
+describe("last-admin affordance (client mirror of the server rule)", () => {
+  it("counts only active admins", () => {
+    const users = [
+      user("a1", "admin"),
+      user("a2", "admin", "USER_STATE_INACTIVE"),
+      user("a3", "admin", "USER_STATE_INITIAL"),
+      user("e1", "editor"),
+    ];
+    expect(activeAdminCount(users)).toBe(1);
+    expect(isActiveTeamAdmin(users[0] as TeamUser)).toBe(true);
+    expect(isActiveTeamAdmin(users[1] as TeamUser)).toBe(false);
+  });
+
+  it("refuses self-demotion and self-deactivation when no other active admin remains", () => {
+    const users = [user("user-1", "admin")];
+    expect(
+      teamMemberWriteRefusal({
+        actor: session(),
+        users,
+        target: users[0] as TeamUser,
+        action: "deactivate",
+      }),
+    ).toBe("Add another admin first.");
+    expect(
+      teamMemberWriteRefusal({
+        actor: session(),
+        users,
+        target: users[0] as TeamUser,
+        action: "change_role",
+        nextRole: "editor",
+      }),
+    ).toBe("Add another admin first.");
+  });
+
+  it("allows self-demotion when another active admin remains, and allows non-removing actions", () => {
+    const users = [user("user-1", "admin"), user("admin-2", "admin")];
+    expect(
+      teamMemberWriteRefusal({
+        actor: session(),
+        users,
+        target: users[0] as TeamUser,
+        action: "change_role",
+        nextRole: "editor",
+      }),
+    ).toBeNull();
+    expect(
+      teamMemberWriteRefusal({
+        actor: session(),
+        users: [user("user-1", "admin")],
+        target: user("user-1", "admin"),
+        action: "reset_mfa",
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses an access manager acting on a store admin", () => {
+    const users = [user("user-1", "admin"), user("admin-2", "admin")];
+    expect(
+      teamMemberWriteRefusal({
+        actor: session({
+          permissions: ["scope:manage"],
+          roles: ["access_manager"],
+          teamRole: "access_manager",
+        }),
+        users,
+        target: users[1] as TeamUser,
+        action: "reset_mfa",
+      }),
+    ).toBe("Only a store admin may perform account actions on a store admin");
+  });
+});

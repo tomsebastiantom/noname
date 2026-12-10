@@ -38,6 +38,8 @@ describe("admin capability classification", () => {
       "AdminShell",
       "AdminCollapsibleSection",
       "AccountSecurityForm",
+      // L59: the caller's own account page — self-service, like Account security.
+      "AccountAdminForm",
       "NoAccessPanel",
     ]);
     const publicComponents = components.filter((type) => {

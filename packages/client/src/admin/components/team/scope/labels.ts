@@ -64,5 +64,4 @@ export type ScopeAdminLabels = {
   emptyFoldersMessage: string;
   emptyTeamsMessage: string;
   helpText: string;
-  forbiddenLabel: string;
 };

@@ -43,23 +43,16 @@ describe("session identity contract", () => {
     expect(parsed.displayName).toBeNull();
   });
 
-  it("accepts an omitted avatarUrl", () => {
-    const { avatarUrl: _avatarUrl, ...withoutAvatar } = SESSION;
-    expect(authSessionStatusSchema.safeParse(withoutAvatar).success).toBe(true);
-  });
-
-  it("still parses a session body from before the identity rollout", () => {
-    // The server always sends email/displayName (null when the IdP has neither), but a client built before that
-    // rollout must keep parsing; the fields are additive, never a renamed authority field.
-    const legacy = {
-      userId: "user-1",
-      requireMfaForAdmin: false,
-      mfaEnrolled: true,
-      roles: ["admin"],
-      permissions: ["auth:manage"],
-      teamRole: "admin",
-    };
-    expect(authSessionStatusSchema.safeParse(legacy).success).toBe(true);
+  it("requires all three identity fields to be present — null is an answer, absence is a failed read", () => {
+    // L59 tightened this after the client fixtures were updated: the server always sends email/displayName/avatarUrl
+    // (null when the IdP has neither), so a body without them is a drifted response, not an older rollout.
+    for (const field of ["email", "displayName", "avatarUrl"] as const) {
+      const { [field]: _omitted, ...withoutField } = SESSION;
+      expect(authSessionStatusSchema.safeParse(withoutField).success, field).toBe(false);
+    }
+    expect(
+      authSessionStatusSchema.safeParse({ ...SESSION, email: null, displayName: null }).success,
+    ).toBe(true);
   });
 
   it("rejects a non-string identity value", () => {
@@ -117,6 +110,19 @@ describe("lifecycle route descriptors", () => {
       userId: "user-1",
     });
     expect(teamRouteTable.invite.response.safeParse({}).success).toBe(false);
+  });
+
+  it("describes the self-service profile path under /me, beside the manager route", () => {
+    // Two authorities, two descriptors: `updateProfile` is the admin/access-manager target, `updateOwnProfile` is the
+    // verified caller editing themselves (no user segment — the server derives it from the session).
+    expect(teamRouteTable.updateOwnProfile).toMatchObject({
+      method: "PATCH",
+      path: "/api/auth/:orgId/me/profile",
+    });
+    expect(teamPath(teamRouteTable.updateOwnProfile, { orgId: "yogastore" })).toBe(
+      "/api/auth/yogastore/me/profile",
+    );
+    expect(teamRouteTable.updateOwnProfile.response.parse({ ok: true })).toEqual({ ok: true });
   });
 
   it("fills org and user parameters, encoding each", () => {

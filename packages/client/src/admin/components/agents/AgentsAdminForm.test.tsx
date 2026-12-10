@@ -106,6 +106,9 @@ const DRAFTER: AuthSessionStatus = {
   mfaEnrolled: true,
   roles: ["editor"],
   permissions: ["content:draft_write"],
+  email: "editor@example.com",
+  displayName: "Ed Editor",
+  avatarUrl: null,
 };
 
 beforeEach(() => {

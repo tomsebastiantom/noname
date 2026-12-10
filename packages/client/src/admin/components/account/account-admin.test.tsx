@@ -1,0 +1,285 @@
+// @vitest-environment happy-dom
+import { expandPermissions } from "@noname/auth";
+import { layoutEntry } from "@noname/layout-defaults";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthSessionStatus } from "../../../auth/team-users";
+import { AccountAdminForm } from "./AccountAdminForm";
+
+/**
+ * The account page (ADMIN-ACCESS §5.3; L59): "who am I, and what can I do?"
+ *
+ * It is the caller's own surface, so it must work for a password, OIDC or MFA login with no extra read: identity,
+ * role, openable areas and MFA state all come from the one `/session` answer (L57's DTO). The page is classified
+ * `account: {}` — a storefront-only customer sees it too — so nothing here may depend on a staff permission.
+ */
+const hoisted = vi.hoisted(() => ({
+  dispatches: [] as Array<{ action: string; params?: Record<string, unknown> }>,
+  execute: undefined as
+    | ((binding: { action: string; params?: Record<string, unknown> }) => Promise<void>)
+    | undefined,
+  reads: [] as Array<{
+    resolve: (status: AuthSessionStatus) => void;
+    reject: (error: unknown) => void;
+  }>,
+}));
+
+vi.mock("@json-render/react", () => ({
+  useActions: () => ({
+    execute: async (binding: { action: string; params?: Record<string, unknown> }) => {
+      hoisted.dispatches.push(binding);
+      await hoisted.execute?.(binding);
+    },
+  }),
+  useStateValue: () => undefined,
+}));
+
+vi.mock("../../../auth/team-users", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/team-users")>();
+  return {
+    ...actual,
+    fetchAuthSessionStatus: () =>
+      new Promise<AuthSessionStatus>((resolve, reject) => {
+        hoisted.reads.push({ resolve, reject });
+      }),
+  };
+});
+
+function accountSpecProps(): Record<string, unknown> {
+  const layout = layoutEntry("admin_account");
+  if (!layout) throw new Error('the layout catalogue has no "admin_account" entry');
+  const spec = layout.spec as {
+    root: string;
+    elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+  };
+  const panel = Object.values(spec.elements).find((element) => element.type === "AccountAdminForm");
+  if (!panel?.props) throw new Error("the admin_account panel element has no props");
+  return panel.props;
+}
+
+const ADMIN: AuthSessionStatus = {
+  userId: "user-1",
+  requireMfaForAdmin: true,
+  mfaEnrolled: true,
+  roles: ["admin"],
+  permissions: [...expandPermissions(["admin"])],
+  teamRole: "admin",
+  email: "ada@example.com",
+  displayName: "Ada Admin",
+  avatarUrl: null,
+};
+
+const EDITOR: AuthSessionStatus = {
+  ...ADMIN,
+  roles: ["editor"],
+  permissions: [...expandPermissions(["editor"])],
+  teamRole: "editor",
+};
+
+const CUSTOMER: AuthSessionStatus = {
+  ...ADMIN,
+  roles: ["customer"],
+  permissions: [...expandPermissions(["customer"])],
+  teamRole: null,
+  mfaEnrolled: false,
+  email: "shopper@example.com",
+  displayName: "Sam Shopper",
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+async function renderPage(): Promise<void> {
+  await act(async () => {
+    root.render(<AccountAdminForm props={accountSpecProps() as never} emit={() => {}} />);
+  });
+}
+
+async function settle(status: AuthSessionStatus): Promise<void> {
+  await act(async () => {
+    for (const read of hoisted.reads) read.resolve(status);
+    await Promise.resolve();
+  });
+}
+
+async function failRead(error = new Error("HTTP 503")): Promise<void> {
+  await act(async () => {
+    for (const read of hoisted.reads) read.reject(error);
+    await Promise.resolve();
+  });
+}
+
+function inputByLabel(text: string): HTMLInputElement | null {
+  const label = [...container.querySelectorAll("label")].find((candidate) =>
+    (candidate.textContent ?? "").includes(text),
+  );
+  if (!label) return null;
+  const id = label.getAttribute("for");
+  return id ? (container.querySelector(`#${id}`) as HTMLInputElement | null) : null;
+}
+
+function buttonByText(text: string): HTMLButtonElement | null {
+  return (
+    ([...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === text,
+    ) as HTMLButtonElement | undefined) ?? null
+  );
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  hoisted.dispatches = [];
+  hoisted.reads = [];
+  hoisted.execute = undefined;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  sessionStorage.clear();
+});
+
+describe("AccountAdminForm identity", () => {
+  it("renders initials, display name, email, role, store and MFA state from the session", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    expect(container.textContent).toContain("Ada Admin");
+    expect(container.textContent).toContain("ada@example.com");
+    // Initials avatar, not an image (owner decision #3: initials now, upload later).
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
+    expect(container.textContent).toContain("Store");
+    expect(container.textContent).toContain("admin");
+    expect(container.textContent).toContain("Enabled");
+  });
+
+  it("derives the initials from the email when the IdP has no name and shows the MFA-off state", async () => {
+    await renderPage();
+    await settle({ ...CUSTOMER, displayName: null });
+
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("SH");
+    expect(container.textContent).toContain("shopper@example.com");
+    expect(container.textContent).toContain("Off");
+  });
+});
+
+describe("AccountAdminForm abilities", () => {
+  it("lists the admin areas the session's permissions open, from the shared route table", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
+    expect(abilities).toContain("Team members");
+    expect(abilities).toContain("Content access");
+  });
+
+  it("gives an editor Content but not Team members", async () => {
+    await renderPage();
+    await settle(EDITOR);
+
+    const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
+    expect(abilities).toContain("Content");
+    expect(abilities).not.toContain("Team members");
+    expect(abilities).not.toContain("Content access");
+  });
+
+  it("gives a storefront-only customer only the two self-service pages", async () => {
+    await renderPage();
+    await settle(CUSTOMER);
+
+    const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
+    expect(abilities).toContain("My account");
+    expect(abilities).toContain("Account security");
+    expect(abilities).not.toContain("Team members");
+  });
+});
+
+describe("AccountAdminForm security and profile actions", () => {
+  it("sends a password reset through the existing self-service request", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    await act(async () => {
+      buttonByText("Send password reset")?.click();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.dispatches).toContainEqual({
+      action: "requestPasswordReset",
+      params: { email: "ada@example.com" },
+    });
+    // The account-security page stays linked (owner decision: the link does not disappear).
+    const securityLink = [...container.querySelectorAll("a")].find(
+      (anchor) => anchor.getAttribute("href") === "/admin/settings/security",
+    );
+    expect(securityLink).toBeTruthy();
+  });
+
+  it("saves the caller's own display name through updateOwnProfile", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    const input = inputByLabel("Display name");
+    expect(input).toBeTruthy();
+    await act(async () => {
+      if (input) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "Ada Lovelace");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      buttonByText("Save name")?.click();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.dispatches).toContainEqual({
+      action: "updateOwnProfile",
+      params: { displayName: "Ada Lovelace" },
+    });
+  });
+
+  it("signs out through the existing logout action", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    await act(async () => {
+      buttonByText("Sign out")?.click();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.dispatches).toContainEqual({ action: "logout" });
+  });
+
+  it("shows the honest retry state, not a role message, when the session cannot be read", async () => {
+    await renderPage();
+    await failRead();
+
+    expect(container.textContent).toContain("We couldn't check your access.");
+    expect(container.textContent).toContain("Retry");
+    expect(container.textContent).not.toContain("role");
+  });
+
+  it("shows the server's message when a write is refused", async () => {
+    hoisted.execute = async (binding) => {
+      if (binding.action === "updateOwnProfile") {
+        throw new Error("Validation failed for displayName: too long");
+      }
+    };
+    await renderPage();
+    await settle(ADMIN);
+
+    await act(async () => {
+      buttonByText("Save name")?.click();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("Validation failed for displayName: too long");
+  });
+});

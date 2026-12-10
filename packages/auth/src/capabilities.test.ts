@@ -92,6 +92,16 @@ describe("capability tables", () => {
     expect(ADMIN_ROUTE_PERMISSIONS.account_security).toEqual({});
   });
 
+  it("classifies the account page as explicit self-service, not unlisted", () => {
+    // The shell's account section now carries two items; both are the caller's own surface, so `{}` is deliberate and
+    // explicit — an unlisted id is indistinguishable from a forgotten one (decision 17).
+    expect(Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, "account")).toBe(true);
+    expect(ADMIN_ROUTE_PERMISSIONS.account).toEqual({});
+    expect(COMPONENT_PERMISSIONS.AccountAdminForm).toEqual({});
+    const customer = new Set<string>(expandPermissions(["customer"]));
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.account, customer)).toBe(true);
+  });
+
   it("classifies the identity-provider shortcut as auth/content access, not public", () => {
     const rule = ADMIN_ROUTE_PERMISSIONS.auth_providers;
     expect(rule).toBeDefined();

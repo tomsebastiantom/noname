@@ -1,6 +1,7 @@
 import type { PermissionKey } from "@noname/auth";
 import { teamRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
+import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import {
   ConflictError,
   NotFoundError,
@@ -111,6 +112,9 @@ function assertCanManageTarget(permissions: Iterable<PermissionKey>, target: Tea
  * the sink's defaults (`service`/`platform.token`) belong to token issuance, not to this. `targetEmail` is copied in
  * when the target is in the roster, because the user it names may later be deleted in the IdP and the id alone would
  * no longer resolve to a person.
+ *
+ * `before` is optional: the self-service profile route does not read the IdP first (it must work for a customer who
+ * is not in the staff roster), so it records only the new value rather than fabricating a previous one.
  */
 async function recordLifecycle(
   audit: AuditSink,
@@ -119,8 +123,8 @@ async function recordLifecycle(
     action: string;
     actorId: string;
     target: { userId: string; email?: string };
-    before: Record<string, unknown>;
-    after: Record<string, unknown>;
+    before?: Record<string, unknown>;
+    after?: Record<string, unknown>;
     extra?: Record<string, unknown>;
   },
 ): Promise<void> {
@@ -134,8 +138,8 @@ async function recordLifecycle(
     metadata: {
       ...(input.extra ?? {}),
       ...(input.target.email ? { targetEmail: input.target.email } : {}),
-      before: input.before,
-      after: input.after,
+      ...(input.before ? { before: input.before } : {}),
+      ...(input.after ? { after: input.after } : {}),
     },
   });
 }
@@ -381,5 +385,51 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     });
 
     return ok(c, teamRouteTable.updateProfile.response.parse({ ok: true }));
+  });
+
+  /**
+   * The caller's own display-name edit (L59, ADMIN-ACCESS §5.3).
+   *
+   * A different authority from the manager route above: there is no `:userId` to point at someone else and no admin
+   * capability — the target **is** the verified session user. It is therefore the one team route that does not take
+   * the org lock: it does not read a roster or count admins, it just updates one profile. Email, username and
+   * password remain separate flows. The audit row names one person twice (actor = subject), which is how
+   * `evidence.listAudit(org, "user", id)` finds a self action.
+   */
+  routes.patch("/:orgId/me/profile", async (c) => {
+    const siteId = c.req.param("orgId");
+    if (!siteId) return notFound(c);
+    const orgId = await resolveRouteOrgId(tenantSettings, siteId);
+    if (!orgId) return notFound(c);
+
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
+
+    const auth = await requireAuthenticatedUser(c);
+    if (auth instanceof Response) return auth;
+
+    const body = parseBody(
+      teamProfileUpdateSchema.safeParse(await c.req.json()),
+      "profile payload",
+    );
+    // Refuse before applying if the change could not be audited (same rule as every lifecycle write).
+    const audit = requireAuditSink(deps);
+
+    await identity.updateProfile(orgId, auth.userId, { displayName: body.displayName });
+
+    const email =
+      typeof auth.payload.email === "string" && auth.payload.email.trim()
+        ? auth.payload.email
+        : undefined;
+    await recordLifecycle(audit, {
+      orgId,
+      action: "auth.user.profile_updated",
+      actorId: auth.userId,
+      // The session is the target and the actor: a self edit has no other person in it.
+      target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+      after: { displayName: body.displayName },
+    });
+
+    return ok(c, teamRouteTable.updateOwnProfile.response.parse({ ok: true }));
   });
 }
