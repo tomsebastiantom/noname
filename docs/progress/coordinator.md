@@ -1,15 +1,18 @@
 # Coordinator — progress
 
-> **RUN CLOSED 2026-12-09.** This ledger is the history of the previous run; the outcome is in
-> docs/2026-12-08/FINAL-CLOSURE.md and the walks index. A future run must start a **fresh state generation**
-> (.dsh/run-state.json is untracked machine state); the closed snapshot is
-> docs/progress/run-state-snapshots/2026-12-09-close.json.
+> **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
+> docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at
+> docs/progress/run-state-snapshots/2026-12-09-close.json. Never resume that file.
+>
+> **CURRENT RUN: `2026-12-09-admin-access`** (generation 1, base `eb163647`) — plan
+> `docs/2026-12-09/LANE-PLAN-ADMIN-ACCESS.md`, live state `.dsh/runs/2026-12-09-admin-access/state.json`,
+> scratch `.dsh/scratch/2026-12-09-admin-access/`. L57/L58 wave 1, L59 wave 2. Owner decisions: hide
+> unopenable nav items; new account page; initials avatar now; deactivate now/delete later; block last-admin 1→0.
 
-**State:** wave-11 (A5b part 2b merged; L31 cutover and L32 signup building); verify 0, regression 6/6
-**Branch / SHA:** `main` @ `1088abb9`; tags through `l19-merged`
-**Coordinator:** generation 1, round 59
-**Updated:** 2026-12-08T18:25:00-05:00
-**Updated:** 2026-12-05T21:10:00-05:00
+**State:** admin-access wave 1 dispatching (L57 server foundation, L58 nav/session correctness); no full gate on this run yet
+**Branch / SHA:** `main` @ `eb163647`
+**Coordinator:** generation 1, round 0
+**Updated:** 2026-12-09T20:10:00-05:00
 
 ## Done
 
