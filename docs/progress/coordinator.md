@@ -10,12 +10,17 @@
 > lane, RFC `docs/2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md`). Owner decisions: hide unopenable nav items;
 > new account page; initials avatar now; deactivate now/delete later; block last-admin 1→0.
 
-**State:** admin-access wave 1 — L57 returned once, dual review found two P1s (in-process last-admin lock vs the
-2–6-replica API; human lifecycle audit rows labelled service/platform.token) plus a swallowed MFA presence read;
-L57 is fixing in round 2. L58 still running. No full gate on this run yet.
-**Branch / SHA:** `main` @ `eb163647`
-**Coordinator:** generation 1, round 0
-**Updated:** 2026-12-09T20:10:00-05:00
+**State:** admin-access wave 1 merged — **L57** `fc31bd7f` (tag `l57-merged`) closes the cross-replica last-admin
+lock, human audit labels and the MFA false-success; **L58** `6c102a56` (tag `l58-merged`) closes the one-authority
+nav, the `forms` rule, the catalogue `accountItems` contract, the honest unavailable state and the no-access shell.
+Full `pnpm verify` on the merge found **2 failures**, both fixed at source in `6a2d8dbc`: bootstrap 994 > 992
+(removed the two-line comment; rationale lives in `deps.ts`) and the legacy-vocabulary scan flagging "state
+machine" in an L58 test comment (now "state graph"). Targeted re-run green; full re-run pending the wave head.
+**L59** (account page + team drawer) is running on `43dd4f4b` + the two gate fixes. L60 (avatar) remains blocked on
+L59.
+**Branch / SHA:** `main` @ `6a2d8dbc`
+**Coordinator:** generation 1, round 4
+**Updated:** 2026-12-09T22:50:00-05:00
 
 ## Done
 
