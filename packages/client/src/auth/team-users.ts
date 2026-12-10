@@ -78,7 +78,7 @@ export async function updateTeamUserRole(userId: string, role: StaffRole): Promi
 }
 
 /**
- * The L57 lifecycle calls (L59) Ã¢â‚¬â€� one function per `teamRouteTable` descriptor, so no screen hand-builds a URL.
+ * The L57 lifecycle calls (L59) — one function per `teamRouteTable` descriptor, so no screen hand-builds a URL.
  *
  * Each throws the server's own refusal message (409 "already deactivated", 400 last-admin/cap) through `apiFetch`;
  * the drawer shows it verbatim rather than translating it into a role label.
@@ -140,11 +140,12 @@ export async function updateOwnProfile(displayName: string): Promise<void> {
 }
 
 /**
- * Upload or replace the caller's own avatar (L60, RFC Ã‚Â§5).
+ * Upload or replace the caller's own avatar (L60, RFC section 5).
  *
  * Multipart, self-only: there is no user id in the URL, so the server's target is the verified session. The response is
- * the **stable route** (`/api/auth/<store>/users/<id>/avatar?v=<version>`) and its version Ã¢â‚¬â€� never a storage URL Ã¢â‚¬â€� so
- * the caller only has to re-read `/session` (or use this URL) to show the new picture.
+ * the stable route (`/api/auth/<store>/users/<id>/avatar?v=<version>`) and its version, never a storage URL. The account
+ * page fetches that route with the session header and renders the bytes (see `AccountAvatar`), because an `<img src>` on
+ * a real domain cannot carry the Authorization header.
  */
 export async function uploadOwnAvatar(file: File): Promise<{ avatarUrl: string; version: string }> {
   const storeSlug = requireStoreSlug();
@@ -201,7 +202,7 @@ export type TeamMemberWriteRefusal = "last_admin" | "protected_admin";
  * The refusal code, or null when the control may be offered.
  *
  * This is an **affordance**, not an authority: the server re-checks the same rules (access-manager cap, last-admin
- * 1Ã¢â€ â€™0) inside the org lock and refuses there. The client copy exists so an operator sees the reason on the control
+ * 1→0) inside the org lock and refuses there. The client copy exists so an operator sees the reason on the control
  * instead of a failed round-trip. The rules mirror `scope/role-assignment.ts` and `scope/last-admin.ts`.
  */
 export function teamMemberWriteRefusal(input: {

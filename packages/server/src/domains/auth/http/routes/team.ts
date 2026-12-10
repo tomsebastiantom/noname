@@ -30,10 +30,10 @@ import { staffInviteSchema, teamProfileUpdateSchema, teamRoleUpdateSchema } from
  *
  * Three guards sit in front of every lifecycle write, and all are server-side (a disabled control is an affordance,
  * not a check):
- *  - **access-manager cap** Ã¢â‚¬â€� may act on every staff member except an admin (`lifecycleTargetRefusal`);
- *  - **state guard** Ã¢â‚¬â€� deactivating an inactive user (or reactivating an active one) is a typed 409, not a provider
+ *  - **access-manager cap** — may act on every staff member except an admin (`lifecycleTargetRefusal`);
+ *  - **state guard** — deactivating an inactive user (or reactivating an active one) is a typed 409, not a provider
  *    503 from ZITADEL's "already in that state" error;
- *  - **last-admin** Ã¢â‚¬â€� may not take active admins from 1 to 0 (`lastAdminRefusal`), with the roster read Ã¢â€ â€™ check Ã¢â€ â€™
+ *  - **last-admin** — may not take active admins from 1 to 0 (`lastAdminRefusal`), with the roster read → check →
  *    write sequence inside the injected per-org lock so two API replicas cannot demote each other to zero.
  *
  * Every action is audited with actor, target and before/after through the existing audit port, *after* the lock is
@@ -156,9 +156,9 @@ type SelfAvatarScope = {
 /**
  * The shared preamble for the two self avatar writes.
  *
- * The target is the **verified session** Ã¢â‚¬â€� there is no `:userId` to tamper with (RFC D3) Ã¢â‚¬â€� and the authority is the
- * person's staff role in *this* org, not a content permission: an avatar is a profile fact, so `content:draft_write`
- * would be the wrong capability and a customer must be refused even though their session is valid.
+ * The target is the verified session: there is no `:userId` to tamper with (RFC D3), and the authority is the person's
+ * staff role in this org, not a content permission. An avatar is a profile fact, so `content:draft_write` would be the
+ * wrong capability and a customer must be refused even though their session is valid.
  */
 async function requireAvatarSelfScope(
   c: Context,
@@ -186,12 +186,33 @@ async function requireAvatarSelfScope(
 }
 
 /**
+ * Multipart framing overhead a legitimate upload may add: boundaries, the small per-part headers and the file's
+ * `Content-Disposition`. Anything above `AVATAR_MAX_UPLOAD_BYTES + this` is refused from the request headers, before the
+ * body is buffered.
+ */
+const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
+
+/**
  * Read the multipart `file` field without buffering an unbounded body.
  *
- * The declared size is checked before `arrayBuffer()` so a hostile upload is refused before it is materialised; the
- * media module re-checks the real byte length and the file's magic, because the multipart headers are a claim.
+ * `Content-Length` is checked first: `formData()` reads and parses the whole body, so the 5 MB rule must be enforced
+ * before it runs, not only on the extracted file. The media module re-checks the real byte length and magic, because
+ * both the header and the multipart declaration are claims.
  */
 async function readMultipartAvatar(c: Context): Promise<{ bytes: Buffer; declaredMime: string }> {
+  const declaredLength = Number.parseInt(c.req.header("content-length") ?? "", 10);
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > AVATAR_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES
+  ) {
+    throw new DomainError(
+      `Avatar images are limited to ${AVATAR_MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      "AVATAR_TOO_LARGE",
+      413,
+      { maxBytes: AVATAR_MAX_UPLOAD_BYTES, declaredLength },
+    );
+  }
+
   let form: FormData;
   try {
     form = await c.req.formData();
@@ -478,10 +499,10 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   });
 
   /**
-   * The caller's own display-name edit (L59, ADMIN-ACCESS Ã‚Â§5.3).
+   * The caller's own display-name edit (L59, ADMIN-ACCESS §5.3).
    *
    * A different authority from the manager route above: there is no `:userId` to point at someone else and no admin
-   * capability Ã¢â‚¬â€� the target **is** the verified session user. It is therefore the one team route that does not take
+   * capability — the target **is** the verified session user. It is therefore the one team route that does not take
    * the org lock: it does not read a roster or count admins, it just updates one profile. Email, username and
    * password remain separate flows. The audit row names one person twice (actor = subject), which is how
    * `evidence.listAudit(org, "user", id)` finds a self action.
@@ -524,11 +545,11 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   });
 
   /**
-   * Upload or replace the caller's own avatar (L60, RFC Ã‚Â§5).
+   * Upload or replace the caller's own avatar (L60, RFC section 5).
    *
    * Order matters: authority and the audit sink first (an unauditable change is refused before any bytes are written),
-   * then the bounded read, then the service's validate Ã¢â€ â€™ re-encode Ã¢â€ â€™ store Ã¢â€ â€™ point Ã¢â€ â€™ delete-old transaction. The response
-   * carries the **stable route** with the new version; a signed storage URL never reaches the client.
+   * then the bounded read, then the service's validate, re-encode, store, point and delete-old transaction. The response
+   * carries the stable route with the new version; a signed storage URL never reaches the client.
    */
   routes.post("/:orgId/me/avatar", async (c) => {
     const scope = await requireAvatarSelfScope(c, deps);
@@ -565,8 +586,8 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   });
 
   /**
-   * Remove the caller's avatar (L60). Idempotent: removing one that does not exist is still a 204 Ã¢â‚¬â€� the asked-for end
-   * state holds Ã¢â‚¬â€� and only an actual removal writes an audit row (`before` carries the version that was dropped).
+   * Remove the caller's avatar (L60). Idempotent: removing one that does not exist is still a 204 (the asked-for end
+   * state holds), and only an actual removal writes an audit row; `before` carries the version that was dropped.
    */
   routes.delete("/:orgId/me/avatar", async (c) => {
     const scope = await requireAvatarSelfScope(c, deps);
@@ -595,13 +616,13 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   /**
    * The stable avatar read (L60, RFC D4/D10/D12).
    *
-   * `avatarVisibility` decides only *who may fetch*: `team` requires a signed-in caller acting for this org and a target
-   * who is on the staff roster; `public` (an explicit, audited tenant decision) serves anonymously with a public cache.
-   * Both paths resolve `:org` and the target, and both answer 404 for a missing avatar, an unknown user, another
-   * tenant's user, or a stale `?v=` Ã¢â‚¬â€� the version is a cache key, so an old URL can never resurrect replaced bytes.
+   * `avatarVisibility` decides only who may fetch: `team` requires a signed-in caller acting for this org and a target on
+   * the staff roster; `public` (an explicit, audited tenant decision) serves anonymously with a public cache. Both paths
+   * resolve `:org` and the target, and both answer 404 for a missing avatar, an unknown or foreign user, or a stale
+   * `?v=`; the version is a cache key, so an old URL can never resurrect replaced bytes.
    *
    * The bytes are streamed from the private bucket. There is no `Location` header and no signed URL in the response, so
-   * the private object address is never handed to the browser.
+   * the private object address is never handed to the browser. The route stays the authority in both modes.
    */
   routes.get("/:orgId/users/:userId/avatar", async (c) => {
     const siteId = c.req.param("orgId");
@@ -614,7 +635,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     const visibility = await identity.getAvatarVisibility(orgId);
     /**
      * In team mode even the refusals are private: a shared cache must not keep a 401/404 for a team avatar and replay it
-     * as if it were a public answer (RFC Ã‚Â§6 "team mode 401/403/404 with `private` cache").
+     * as if it were a public answer (RFC section 6: "team mode 401/403/404 with `private` cache").
      */
     const asTeamResponse = (response: Response): Response => {
       if (visibility === "team") response.headers.set("Cache-Control", "private, max-age=300");

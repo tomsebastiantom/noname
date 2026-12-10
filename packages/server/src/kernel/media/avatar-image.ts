@@ -1,27 +1,30 @@
-import sharp from "sharp";
-import { DomainError, ValidationError } from "../errors/domain-error";
+import { DomainError, ServiceUnavailableError, ValidationError } from "../errors/domain-error";
 
 /**
  * Avatar image validation and re-encoding (RFC-AVATAR-STORAGE-AND-DELIVERY D8).
  *
- * An avatar upload is **untrusted input** and the bytes that reach storage must be bytes this server produced: an
- * allowlist checked twice (declared type and file magic), a byte ceiling, a pixel ceiling that also bounds the decoder
+ * An avatar upload is untrusted input and the bytes that reach storage must be bytes this server produced: an allowlist
+ * checked twice (declared type and file magic), a byte ceiling, a pixel ceiling that also bounds the decoder
  * (`limitInputPixels`, so a decompression bomb is refused before it is decoded), and a re-encode that drops EXIF and
- * every other metadata block. SVG and GIF are refused outright Ã¢â‚¬â€� one is executable XML, the other is animation the
+ * every other metadata block. SVG and GIF are refused outright: one is executable XML, the other is animation the
  * product does not render.
  *
- * The output is a square WebP at most `AVATAR_OUTPUT_DIMENSION` pixels, so the delivered object is bounded regardless
- * of what the source was. This lives in `kernel/` because auth needs the capability and must not import the documents
+ * The output is a square WebP at most `AVATAR_OUTPUT_DIMENSION` pixels, so the delivered object is bounded regardless of
+ * what the source was. This lives in `kernel/` because auth needs the capability and must not import the documents
  * domain's asset pipeline to get it.
+ *
+ * `sharp` is loaded lazily, like the documents domain does: the dependency is declared, but a deployment whose native
+ * binary is missing must boot (the rest of the API is healthy) and answer a typed 503 for an avatar write, rather than
+ * crash every process at import time.
  */
 
-/** Upload ceiling before any decoding (RFC D8: Ã¢â€°Â¤5 MB). */
+/** Upload ceiling before any decoding (RFC D8: max 5 MB). */
 export const AVATAR_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
-/** Largest source edge accepted, both as a metadata check and as the decoder's pixel bound (RFC D8: Ã¢â€°Â¤4096 px). */
+/** Largest source edge accepted, both as a metadata check and as the decoder's pixel bound (RFC D8: max 4096 px). */
 export const AVATAR_MAX_SOURCE_DIMENSION = 4096;
 
-/** Largest stored edge; the account UI renders a 56 px circle, so 512 is generous at 2Ãƒâ€”Ã¢â‚¬â€œ4Ãƒâ€”. */
+/** Largest stored edge; the account UI renders a 56 px circle, so 512 is generous at 2x-4x. */
 export const AVATAR_OUTPUT_DIMENSION = 512;
 
 /** The one content type this module writes. */
@@ -37,8 +40,29 @@ export interface PreparedAvatarImage {
   height: number;
 }
 
+type SharpFactory = (input?: Buffer, options?: Record<string, unknown>) => any;
+type SharpModule = { default: SharpFactory };
+
+let sharpModule: SharpModule | null | undefined;
+
+async function loadSharp(): Promise<SharpFactory> {
+  if (sharpModule === undefined) {
+    try {
+      sharpModule = (await import("sharp")) as unknown as SharpModule;
+    } catch {
+      sharpModule = null;
+    }
+  }
+  if (!sharpModule) {
+    throw new ServiceUnavailableError(
+      "Avatar processing is unavailable: the image encoder is not installed in this deployment",
+    );
+  }
+  return sharpModule.default;
+}
+
 /**
- * The image type the bytes actually are, from their magic number Ã¢â‚¬â€� never from the filename or the multipart header.
+ * The image type the bytes actually are, from their magic number, never from the filename or the multipart header.
  *
  * SVG and GIF are named rather than folded into "unknown" so the refusal can say what it refused; a caller that
  * uploaded an SVG is told so instead of being told its file "is not a JPEG/PNG/WebP".
@@ -109,9 +133,9 @@ function assertSupportedDeclaration(declaredMime: string): AvatarSourceType {
 /**
  * Validate and re-encode an upload. The returned bytes are the only bytes that may be stored.
  *
- * Every refusal is typed: 413 for the byte ceiling, 415 for a type the product does not accept (including SVG/GIF and
- * a declared/actual mismatch), 400 for unreadable or over-large dimensions. A corrupt image is a client problem, not
- * a server error, which is why `sharp`'s own exception is translated rather than propagated as a 500.
+ * Every refusal is typed: 413 for the byte ceiling, 415 for a type the product does not accept (including SVG/GIF and a
+ * declared/actual mismatch), 400 for unreadable or over-large dimensions, 503 when the encoder is missing. A corrupt
+ * image is a client problem, not a server error, which is why the encoder's own exception is translated.
  */
 export async function prepareAvatarImage(input: {
   bytes: Buffer;
@@ -165,6 +189,7 @@ export async function prepareAvatarImage(input: {
     );
   }
 
+  const sharp = await loadSharp();
   try {
     // `limitInputPixels` makes the decoder refuse an image whose pixel count could exhaust memory, before allocating it.
     const source = sharp(bytes, {
@@ -184,8 +209,8 @@ export async function prepareAvatarImage(input: {
       );
     }
 
-    // `rotate()` with no argument applies the EXIF orientation and, because nothing calls `withMetadata`, the rewritten
-    // file carries no EXIF/ICC/XMP block at all. Deep-zoom avatars are square so the UI never letterboxes a face.
+    // `rotate()` applies the EXIF orientation and, because nothing calls `withMetadata`, the rewritten file carries no
+    // EXIF/ICC/XMP block at all. Crop to a square so the UI never letterboxes a face.
     const encoded = await sharp(bytes, {
       limitInputPixels: AVATAR_MAX_SOURCE_DIMENSION * AVATAR_MAX_SOURCE_DIMENSION,
       failOn: "error",

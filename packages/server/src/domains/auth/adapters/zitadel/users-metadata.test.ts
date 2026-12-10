@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * The avatar pointer in ZITADEL user metadata (RFC D5).
  *
- * The endpoints are the three verified against the running instance (ADMIN-ACCESS Ã‚Â§5.4): set `POST Ã¢â‚¬Â¦/metadata`, search
- * `POST Ã¢â‚¬Â¦/metadata/search` with a key filter, delete `DELETE Ã¢â‚¬Â¦/metadata?keys=`. The adapter is the seam that turns those
- * into `avatarKey` + `avatarVersion`; these tests pin the request shapes, the base64 encoding, and the two rules the
- * rest of the domain relies on: a 404 is "no avatar", every other failure propagates.
+ * The endpoints are the three verified against the running instance (ADMIN-ACCESS section 5.4): set `POST .../metadata`,
+ * search `POST .../metadata/search` with a key filter, delete `DELETE .../metadata?keys=`. The adapter is the seam that
+ * turns those into `avatarKey` + `avatarVersion`; these tests pin the request shapes, the base64 encoding, and the two
+ * rules the rest of the domain relies on: a 404 is "no avatar", every other failure propagates.
  */
 const v2Request = vi.fn();
 const v2RequestAllowingNotFound = vi.fn();
@@ -82,7 +82,7 @@ describe("readUserAvatar", () => {
     await expect(readUserAvatar("org-1", "user-1")).resolves.toEqual({ key: "k", version: "v" });
   });
 
-  it("answers null when the user has no avatar Ã¢â‚¬â€� a 404 from the IdP is not an error", async () => {
+  it("answers null when the user has no avatar; a 404 from the IdP is not an error", async () => {
     v2RequestAllowingNotFound.mockResolvedValue(null);
 
     await expect(readUserAvatar("org-1", "user-1")).resolves.toBeNull();

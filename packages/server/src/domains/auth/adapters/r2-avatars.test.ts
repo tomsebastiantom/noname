@@ -6,13 +6,8 @@ import {
 } from "@aws-sdk/client-s3";
 import { describe, expect, it, vi } from "vitest";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
-import {
-  AVATAR_KEY_PREFIX,
-  avatarObjectKey,
-  avatarUserPrefix,
-  createAvatarStorage,
-  unconfiguredAvatarStorage,
-} from "./r2-avatars";
+import { AVATAR_KEY_PREFIX, avatarObjectKey, avatarUserPrefix } from "../avatar-key";
+import { createAvatarStorage, unconfiguredAvatarStorage } from "./r2-avatars";
 
 /**
  * The private avatar bucket adapter (RFC D1/D2/D12).
@@ -125,7 +120,7 @@ describe("createAvatarStorage.get", () => {
     expect(command.input).toEqual({ Bucket: "noname-assets", Key: "avatars/v1/org-1/user-1/v1" });
   });
 
-  it("answers null when the object is gone â€” a deleted avatar is not an error", async () => {
+  it("answers null when the object is gone — a deleted avatar is not an error", async () => {
     const notFound = Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" });
     const client = fakeClient(() => {
       throw notFound;

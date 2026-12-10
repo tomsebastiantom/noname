@@ -120,6 +120,7 @@ describe("ScopeAdminForm access split", () => {
           displayName: "Ada Admin",
           avatarUrl: null,
           avatarVersion: null,
+          avatarVisibility: "team",
         });
       await Promise.resolve();
     });

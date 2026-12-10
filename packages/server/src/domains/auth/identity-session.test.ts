@@ -122,6 +122,7 @@ describe("session identity", () => {
       email: "zoe@example.com",
       displayName: "Zoe Z",
       avatarVersion: null,
+      avatarVisibility: "team",
     });
   });
 

@@ -3,7 +3,7 @@ import {
   AVATAR_UPLOAD_WINDOW_MS,
   AVATAR_UPLOADS_PER_WINDOW,
   createAvatarUploadRateLimit,
-} from "./avatar-rate-limit"; /** * Upload admission (RFC Ã‚Â§7). A fixed-window counter, keyed per person, and it fails **open**: the limiter exists to bound * storage abuse, not to turn a Redis hiccup into "nobody can change their photo". */
+} from "./avatar-rate-limit"; /** * Upload admission (RFC §7). A fixed-window counter, keyed per person, and it fails **open**: the limiter exists to bound * storage abuse, not to turn a Redis hiccup into "nobody can change their photo". */
 
 describe("createAvatarUploadRateLimit", () => {
   it("is absent when the composition has no counter", () => {

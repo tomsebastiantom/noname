@@ -54,6 +54,7 @@ function session(overrides: Partial<AuthSessionStatus> = {}): AuthSessionStatus 
     displayName: "Ada Admin",
     avatarUrl: null,
     avatarVersion: null,
+    avatarVisibility: "team",
     ...overrides,
   };
 }
@@ -184,7 +185,7 @@ describe("team route calls", () => {
       jsonResponse(
         {
           error:
-            "Validation failed for user: Cannot remove the last active store admin Ã¢â‚¬â€� add another admin first",
+            "Validation failed for user: Cannot remove the last active store admin — add another admin first",
           code: "VALIDATION_ERROR",
         },
         400,

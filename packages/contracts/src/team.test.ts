@@ -26,6 +26,7 @@ const SESSION = {
   displayName: "Ada Admin",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team" as const,
 };
 
 describe("session identity contract", () => {
@@ -35,6 +36,7 @@ describe("session identity contract", () => {
     expect(parsed.displayName).toBe("Ada Admin");
     expect(parsed.avatarUrl).toBeNull();
     expect(parsed.avatarVersion).toBeNull();
+    expect(parsed.avatarVisibility).toBe("team");
     // The authority fields are unchanged.
     expect(parsed.roles).toEqual(["admin"]);
     expect(parsed.permissions).toEqual(["auth:manage"]);
@@ -53,11 +55,17 @@ describe("session identity contract", () => {
     expect(parsed.displayName).toBeNull();
   });
 
-  it("requires every identity field to be present Ã¢â‚¬â€� null is an answer, absence is a failed read", () => {
+  it("requires every identity field to be present: null is an answer, absence is a failed read", () => {
     // L59 tightened this after the client fixtures were updated: the server always sends email/displayName/avatarUrl
     // (null when the IdP has neither), so a body without them is a drifted response, not an older rollout. L60 adds
-    // avatarVersion on the same rule.
-    for (const field of ["email", "displayName", "avatarUrl", "avatarVersion"] as const) {
+    // avatarVersion and the tenant visibility policy on the same rule.
+    for (const field of [
+      "email",
+      "displayName",
+      "avatarUrl",
+      "avatarVersion",
+      "avatarVisibility",
+    ] as const) {
       const { [field]: _omitted, ...withoutField } = SESSION;
       expect(authSessionStatusSchema.safeParse(withoutField).success, field).toBe(false);
     }
@@ -66,12 +74,15 @@ describe("session identity contract", () => {
     ).toBe(true);
   });
 
-  it("rejects a non-string identity value", () => {
+  it("rejects a non-string identity value and an unknown visibility policy", () => {
     expect(authSessionStatusSchema.safeParse({ ...SESSION, email: 42 }).success).toBe(false);
     expect(authSessionStatusSchema.safeParse({ ...SESSION, avatarUrl: 42 }).success).toBe(false);
     expect(authSessionStatusSchema.safeParse({ ...SESSION, avatarVersion: 42 }).success).toBe(
       false,
     );
+    expect(
+      authSessionStatusSchema.safeParse({ ...SESSION, avatarVisibility: "everyone" }).success,
+    ).toBe(false);
   });
 });
 
@@ -159,7 +170,7 @@ describe("lifecycle route descriptors", () => {
 
   it("describes the self-service profile path under /me, beside the manager route", () => {
     // Two authorities, two descriptors: `updateProfile` is the admin/access-manager target, `updateOwnProfile` is the
-    // verified caller editing themselves (no user segment Ã¢â‚¬â€� the server derives it from the session).
+    // verified caller editing themselves (no user segment — the server derives it from the session).
     expect(teamRouteTable.updateOwnProfile).toMatchObject({
       method: "PATCH",
       path: "/api/auth/:orgId/me/profile",

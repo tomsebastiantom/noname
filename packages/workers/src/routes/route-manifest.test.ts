@@ -133,6 +133,25 @@ describe("route manifest", () => {
     expect(policyFor("POST", "/api/documents/content-types")).toBeNull();
   });
 
+  it("lets an anonymous avatar read reach the origin, which owns the visibility policy (L60)", () => {
+    // A tenant that chose `public` must serve avatars without a session. If the edge fell through to the authenticated
+    // default, the origin would never be asked and a public avatar would 401 at the edge. A presented token still
+    // validates and is forwarded, because the origin is the authority for team mode.
+    const policy = policyFor("GET", "/api/auth/yogastore/users/user-1/avatar");
+    expect(policy?.public).toBe(true);
+    expect(policy?.optionalAuth).toBe(true);
+    expect(policy?.forwardCredential).toBe(true);
+    expect(policy?.orgFrom).toBe("path");
+    expect(policy?.stripOrg).toBe("none");
+    expect(siteIdFromPolicy(policy!, "/api/auth/yogastore/users/user-1/avatar")).toBe("yogastore");
+    expect(forwardsCredential("GET", "/api/auth/yogastore/users/user-1/avatar")).toBe(true);
+    // Exact: the upload/delete routes and a deeper path stay authenticated.
+    expect(policyFor("POST", "/api/auth/yogastore/me/avatar")).toBeNull();
+    expect(policyFor("DELETE", "/api/auth/yogastore/me/avatar")).toBeNull();
+    expect(policyFor("GET", "/api/auth/yogastore/users/user-1/avatar/extra")).toBeNull();
+    expect(policy?.pattern.test("/api/auth/yogastore/users/user-1/avatar?v=v1")).toBe(false);
+  });
+
   it("declares the per-site redirect map read public and path-resolved (F4 D7 / L44)", () => {
     // The edge fetches a site's published map before answering a request. A redirect is storefront data, so the
     // caller is anonymous and the tenant comes from the path — the same shape as the schema read beside it.

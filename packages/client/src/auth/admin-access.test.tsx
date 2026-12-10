@@ -42,6 +42,7 @@ const GRANTED: AuthSessionStatus = {
   displayName: "Ada Admin",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team",
 };
 
 const DENIED: AuthSessionStatus = {

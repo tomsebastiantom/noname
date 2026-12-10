@@ -29,6 +29,9 @@ const hoisted = vi.hoisted(() => ({
   removeOwnAvatar: undefined as (() => Promise<void>) | undefined,
   uploaded: [] as File[],
   removals: 0,
+  fetchAvatar: undefined as ((url: string, init?: RequestInit) => Promise<Response>) | undefined,
+  createObjectURL: undefined as ((blob: Blob) => string) | undefined,
+  revokeObjectURL: undefined as ((url: string) => void) | undefined,
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -85,6 +88,7 @@ const ADMIN: AuthSessionStatus = {
   displayName: "Ada Admin",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team",
 };
 
 const EDITOR: AuthSessionStatus = {
@@ -156,6 +160,22 @@ beforeEach(() => {
   hoisted.removeOwnAvatar = undefined;
   hoisted.uploaded = [];
   hoisted.removals = 0;
+  hoisted.fetchAvatar = undefined;
+  let sequence = 0;
+  hoisted.createObjectURL = vi.fn(() => `blob:avatar-${++sequence}`);
+  hoisted.revokeObjectURL = vi.fn();
+  URL.createObjectURL = hoisted.createObjectURL as never;
+  URL.revokeObjectURL = hoisted.revokeObjectURL as never;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (hoisted.fetchAvatar) return hoisted.fetchAvatar(url, init);
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { "content-type": "image/webp" },
+      });
+    }),
+  );
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -165,6 +185,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 describe("AccountAdminForm identity", () => {
@@ -386,9 +407,29 @@ describe("AccountAdminForm avatar (L60)", () => {
     avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1",
     avatarVersion: "v1",
   };
+  const WITH_AVATAR_V2: AuthSessionStatus = {
+    ...ADMIN,
+    avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v2",
+    avatarVersion: "v2",
+  };
 
   function fileInput(): HTMLInputElement | null {
     return container.querySelector("[data-avatar-file-input]");
+  }
+
+  function image(): HTMLImageElement | null {
+    return container.querySelector("img[data-avatar]") as HTMLImageElement | null;
+  }
+
+  function fetchMock(): ReturnType<typeof vi.fn> {
+    return globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+  }
+
+  async function flush(): Promise<void> {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
   }
 
   async function chooseFile(file: File): Promise<void> {
@@ -402,34 +443,79 @@ describe("AccountAdminForm avatar (L60)", () => {
     });
   }
 
-  it("renders the uploaded image instead of initials", async () => {
+  it("fetches the stable avatar route with the session header and renders an object URL", async () => {
     await renderPage();
     await settle(WITH_AVATAR);
+    await flush();
 
-    const image = container.querySelector("img[data-avatar]") as HTMLImageElement | null;
-    expect(image?.getAttribute("src")).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
+    // An <img src> cannot carry Authorization outside *.localhost, so the route is fetched by the client instead.
+    const [url, init] = fetchMock().mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer lane-l59-token");
+    expect(hoisted.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(image()?.getAttribute("src")).toBe("blob:avatar-1");
     expect(container.querySelector("[data-initials]")).toBeNull();
   });
 
-  it("keeps initials when the session has no avatar", async () => {
+  it("keeps initials when the session has no avatar and makes no image request", async () => {
     await renderPage();
     await settle(ADMIN);
+    await flush();
 
     expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
-    expect(container.querySelector("img[data-avatar]")).toBeNull();
+    expect(image()).toBeNull();
+    expect(fetchMock()).not.toHaveBeenCalled();
   });
 
-  it("falls back to initials when the image fails to load", async () => {
+  it("falls back to initials when the avatar request is refused", async () => {
+    hoisted.fetchAvatar = async () => new Response("no", { status: 401 });
     await renderPage();
     await settle(WITH_AVATAR);
+    await flush();
 
-    const image = container.querySelector("img[data-avatar]") as HTMLImageElement;
+    expect(image()).toBeNull();
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
+  });
+
+  it("falls back to initials when the fetched image cannot be decoded", async () => {
+    await renderPage();
+    await settle(WITH_AVATAR);
+    await flush();
+
+    const img = image();
+    expect(img).toBeTruthy();
     await act(async () => {
-      image.dispatchEvent(new Event("error"));
+      img?.dispatchEvent(new Event("error"));
       await Promise.resolve();
     });
 
     expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
+  });
+
+  it("renders the replaced image after an earlier failure, because a new URL is a new answer", async () => {
+    hoisted.fetchAvatar = async () => {
+      throw new Error("network down");
+    };
+    await renderPage();
+    await settle(WITH_AVATAR);
+    await flush();
+    expect(container.querySelector("[data-initials]")).toBeTruthy();
+
+    hoisted.fetchAvatar = undefined;
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await renderPage();
+    await settle(WITH_AVATAR_V2);
+    await flush();
+
+    const [url] = fetchMock().mock.calls.at(-1) as [string];
+    expect(url).toBe("/api/auth/yogastore/users/user-1/avatar?v=v2");
+    // The failed attempt created no object URL; the successful one did, and the image is shown again.
+    expect(hoisted.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(image()?.getAttribute("src")).toMatch(/^blob:avatar-/);
+    expect(container.querySelector("[data-initials]")).toBeNull();
   });
 
   it("offers upload to staff with no avatar", async () => {
@@ -445,6 +531,7 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("offers replace and remove once an avatar exists", async () => {
     await renderPage();
     await settle(WITH_AVATAR);
+    await flush();
 
     expect(buttonByText("Replace photo")).toBeTruthy();
     expect(buttonByText("Remove photo")).toBeTruthy();
@@ -453,12 +540,31 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("hides the avatar control from a storefront customer", async () => {
     await renderPage();
     await settle(CUSTOMER);
+    await flush();
 
     expect(buttonByText("Upload photo")).toBeNull();
     expect(buttonByText("Replace photo")).toBeNull();
     expect(fileInput()).toBeNull();
     // Reads still see the deterministic mark.
     expect(container.querySelector("[data-initials]")?.textContent).toBe("SS");
+  });
+
+  it("words the visibility hint for the policy actually in force", async () => {
+    await renderPage();
+    await settle({ ...ADMIN, avatarVisibility: "public" });
+    expect(container.querySelector("[data-avatar-visibility-hint]")?.textContent).toContain(
+      "public",
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await renderPage();
+    await settle({ ...ADMIN, avatarVisibility: "team" });
+    expect(container.querySelector("[data-avatar-visibility-hint]")?.textContent).toContain(
+      "signed-in members of this store",
+    );
   });
 
   it("uploads the chosen file and re-reads /session so the preview shows the new version", async () => {
@@ -478,6 +584,7 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("removes the avatar and re-reads /session", async () => {
     await renderPage();
     await settle(WITH_AVATAR);
+    await flush();
     const readsAtMount = hoisted.reads.length;
 
     await act(async () => {

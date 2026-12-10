@@ -40,6 +40,10 @@ export const teamUsersSchema = z.array(teamUserSchema);
  * `avatarUrl` is the **stable read route** with `?v=<avatarVersion>` (L60, RFC D6): it never expires, it is not a signed
  * capability, and the client must never build a storage URL of its own. `avatarVersion` is also sent on its own so the
  * client can cache-bust or compare without parsing the URL.
+ *
+ * `avatarVisibility` is the tenant policy in force (L60, RFC D11), so the account page can say whether the photo is
+ * team-only or public without a second request. It is policy, not identity, but `/session` is the one read that always
+ * happens for the signed-in surface.
  */
 export const authSessionStatusSchema = z.object({
   userId: z.string(),
@@ -52,6 +56,7 @@ export const authSessionStatusSchema = z.object({
   displayName: z.string().nullable(),
   avatarUrl: z.string().nullable(),
   avatarVersion: z.string().nullable(),
+  avatarVisibility: z.enum(["team", "public"]),
 });
 
 /** A successful avatar upload: the stable route to fetch it, and the version it was stored under. */

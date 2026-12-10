@@ -219,6 +219,56 @@ describe("API proxy optional authentication", () => {
 });
 
 /**
+ * L60: the avatar read is declared public-with-optional-auth so the **origin** owns the tenant policy. These tests pin
+ * both halves at the hop: an anonymous, cookie-less request reaches the origin (a public avatar must not 401 at the
+ * edge), and a presented token is validated and forwarded because team mode is enforced by the origin.
+ */
+describe("public avatar read through the edge (L60)", () => {
+  const AVATAR_URL = "http://store.test/api/auth/yogastore/users/user-1/avatar?v=v1";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lets an incognito, cookie-less read through with no identity and the path-resolved tenant", async () => {
+    vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
+    const fetchMock = mockOrigin();
+
+    const response = await createApiProxyRoutes().request(AVATAR_URL, { headers: {} }, env);
+
+    expect(response.status).toBe(200);
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    expect(target).toBe("http://origin.test/api/auth/yogastore/users/user-1/avatar?v=v1");
+    expect(headers.get("x-org-id")).toBe("org-1");
+    expect(headers.get("x-user-id")).toBe("");
+    expect(headers.has("authorization")).toBe(false);
+  });
+
+  it("validates a presented token and forwards it, so team mode can be enforced at the origin", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+    });
+    const fetchMock = mockOrigin();
+
+    const response = await createApiProxyRoutes().request(
+      AVATAR_URL,
+      { headers: { Authorization: "Bearer user-token" } },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(parseToken).toHaveBeenCalledOnce();
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-user-id")).toBe("user-1");
+    // The origin's read route checks the session itself; the edge must not turn this lane assertion-only.
+    expect(headers.get("authorization")).toBe("Bearer user-token");
+  });
+});
+
+/**
  * Audit 0.3 — regression coverage for the forged-JWT path (report 05 §7.3).
  *
  * The original chain was: a ROUTE_POLICIES entry skipped the edge JWT check, so a

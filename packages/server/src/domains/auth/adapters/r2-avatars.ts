@@ -8,17 +8,19 @@ import {
   PutObjectCommand,
   type S3Client,
 } from "@aws-sdk/client-s3";
-import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../../kernel/runtime/r2";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { avatarObjectKey, avatarUserPrefix } from "../avatar-key";
 import type { AvatarRef, AvatarStorage } from "../ports";
 
 /**
  * Avatar object storage over the **private** bucket only (RFC D1/D2/D12).
  *
- * Key layout is `avatars/v1/<orgId>/<userId>/<version>`: the org and user segments keep tenants and people in disjoint
- * namespaces, and the random version gives each write a fresh address. That is what makes replace/delete deterministic
- * (unlike the documents domain's content-addressed keys) and what lets the stable read route cache-bust with `?v=`.
+ * Key layout is `avatars/v1/<orgId>/<userId>/<version>` (see `avatar-key.ts`): the org and user segments keep tenants and
+ * people in disjoint namespaces, and the random version gives each write a fresh address. That is what makes
+ * replace/delete deterministic (unlike the documents domain's content-addressed keys) and what lets the stable read
+ * route cache-bust with `?v=`.
  *
  * There is no `promote()` and no public bucket in this adapter. Public avatar *delivery* is a tenant policy on the read
  * route (RFC D12), so the bytes never leave this private bucket.
@@ -26,31 +28,6 @@ import type { AvatarRef, AvatarStorage } from "../ports";
  * `unconfiguredAvatarStorage()` is the composition's answer when R2 is not configured: every operation is a typed 503,
  * so a deployment without storage still boots and refuses an upload honestly instead of writing placeholder rows.
  */
-export const AVATAR_KEY_PREFIX = "avatars/v1";
-
-/** ZITADEL org and user ids are opaque identifiers; the key segments must not smuggle a path separator. */
-const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
-
-function assertSafeSegment(field: string, value: string): void {
-  if (!SAFE_SEGMENT.test(value)) {
-    throw new ValidationError(field, `avatar keys require an identifier-shaped ${field}`);
-  }
-}
-
-export function avatarObjectKey(orgId: string, userId: string, version: string): string {
-  assertSafeSegment("orgId", orgId);
-  assertSafeSegment("userId", userId);
-  assertSafeSegment("version", version);
-  return `${AVATAR_KEY_PREFIX}/${orgId}/${userId}/${version}`;
-}
-
-/** Every version of one person's avatar lives under this prefix. */
-export function avatarUserPrefix(orgId: string, userId: string): string {
-  assertSafeSegment("orgId", orgId);
-  assertSafeSegment("userId", userId);
-  return `${AVATAR_KEY_PREFIX}/${orgId}/${userId}/`;
-}
-
 export interface R2AvatarStorageOptions {
   /** Injected in tests; the composition root leaves it out. */
   client?: S3Client;

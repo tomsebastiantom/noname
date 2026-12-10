@@ -83,6 +83,7 @@ const GRANTED: AuthSessionStatus = {
   displayName: "Ada Admin",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team",
 };
 
 /** A replay viewer: may open the panel, may not change the budget. */

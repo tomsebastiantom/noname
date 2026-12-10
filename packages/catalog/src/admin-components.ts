@@ -354,6 +354,8 @@ export const adminComponentSchemas = {
       avatarUploadingLabel: z.string(),
       avatarRemovingLabel: z.string(),
       avatarHint: z.string(),
+      avatarHintTeam: z.string(),
+      avatarHintPublic: z.string(),
       avatarUpdatedMessage: z.string(),
       avatarRemovedMessage: z.string(),
       avatarTooLargeLabel: z.string(),

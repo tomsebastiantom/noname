@@ -110,6 +110,7 @@ const DRAFTER: AuthSessionStatus = {
   displayName: "Ed Editor",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team",
 };
 
 beforeEach(() => {

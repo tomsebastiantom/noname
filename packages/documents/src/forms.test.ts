@@ -428,7 +428,7 @@ describe("defaultFormPresentation", () => {
 });
 
 /**
- * The capture types' sibling boundaries (RFC-FORM-003 �3.1��3.5).
+ * The capture types' sibling boundaries (RFC-FORM-003 sections 3.1-3.5).
  *
  * These are the cases that make the wire and the validator agree about the two *reference* types: a file answer is
  * a claim the server finalizes (never bytes), a payment answer is the server's own record (never the request's), and

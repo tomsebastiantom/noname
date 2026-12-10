@@ -321,7 +321,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   // The contact port double opt-in and opt-out ride: the notifications contact store owns the consent ledger and the
-  // suppression list, so forms writes through it rather than owning a second one (RFC-FORM-003 Ã‚Â§3.5).
+  // suppression list, so forms writes through it rather than owning a second one (RFC-FORM-003 §3.5).
   const formContact: FormContactPort = {
     async findByEmail(orgId, email) {
       const contact = await notifications.storage.findContactByAddress(orgId, "email", email);
@@ -833,12 +833,12 @@ export async function createApp(): Promise<Hono> {
       },
       rows: (orgId, formId, limit) => formSubmissionsRepository.exportRows(orgId, formId, limit),
     },
-    // The three read ports RFC-REPORTS-001 Ã‚Â§5 registers. Without these the datasets are registered but answer 503
+    // The three read ports RFC-REPORTS-001 §5 registers. Without these the datasets are registered but answer 503
     // (a visible composition fault): C1 is only real once they are wired (L2 wiring point 1).
     orders: createPostgresOrderRowSource(db),
     audienceMembers: createPostgresAudienceMemberRowSource(db),
     deliveries: createPostgresDeliveryRowSource(db),
-    // RFC Ã‚Â§10: a withdrawal's when-and-why goes to the tenant audit stream. The port is `Promise<unknown>`, so the
+    // RFC §10: a withdrawal's when-and-why goes to the tenant audit stream. The port is `Promise<unknown>`, so the
     // documented one-line sink compiles (L2 wiring point 4).
     audit: async (input) => {
       await evidence.service.audit(input);
@@ -862,7 +862,7 @@ export async function createApp(): Promise<Hono> {
     publicAppUrl: process.env.PUBLIC_APP_URL,
   });
 
-  // C2: a gate-skipped send withdraws the export link it carried (REPORTS-001 Ã‚Â§8 rule 3); its only call site.
+  // C2: a gate-skipped send withdraws the export link it carried (REPORTS-001 §8 rule 3); its only call site.
   const reportsExportExpiry = createExportExpiryHandler(reports.service);
 
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
@@ -880,7 +880,7 @@ export async function createApp(): Promise<Hono> {
         return memberships.map((membership) => membership.audienceKey);
       },
     },
-    // The reports seam (RFC-REPORTS-001 Ã‚Â§8): the handler is created above this point, so the port is the handler itself.
+    // The reports seam (RFC-REPORTS-001 §8): the handler is created above this point, so the port is the handler itself.
     export: reportsExportHandler,
     // C2: a gate-skipped send withdraws the file it carried; the callback subscriber resolves `await` on a delivery.
     exportExpiry: reportsExportExpiry,

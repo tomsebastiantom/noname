@@ -109,14 +109,14 @@ const formFieldSchema = z.object({
       policyHref: z.string().max(500).optional(),
     })
     .optional(),
-  /** `file` policy: the ticket is minted from this, so it is part of the frozen contract (RFC-FORM-003 Â§3.2). */
+  /** `file` policy: the ticket is minted from this, so it is part of the frozen contract (RFC-FORM-003 §3.2). */
   file: z
     .object({
       maxBytes: z.number().int().positive().optional(),
       allowedMimes: z.array(z.string().min(1).max(120)).optional(),
     })
     .optional(),
-  /** `payment` price in minor units, pinned in the version (RFC-FORM-003 Â§3.3). */
+  /** `payment` price in minor units, pinned in the version (RFC-FORM-003 §3.3). */
   price: z
     .object({
       amountMinor: z.number().int().nonnegative(),
@@ -125,7 +125,7 @@ const formFieldSchema = z.object({
     })
     .optional(),
   /**
-   * Logic (Â§3.1 of RFC-FORM-002). Carried as `z.unknown()` on purpose: the grammar (node shapes, operator set,
+   * Logic (§3.1 of RFC-FORM-002). Carried as `z.unknown()` on purpose: the grammar (node shapes, operator set,
    * limits, forward references) is owned by `validateFormLogic` in `@noname/documents`, which the service runs on
    * create, update and publish. Spelling it again here would be a second grammar to drift from — and a `z.object`
    * would *strip* the keys silently, which is the one outcome that loses an operator's logic without an error.
@@ -239,7 +239,7 @@ export const WIRE_FIELD_COVERAGE: {
 /**
  * Types the logic sections at the boundary.
  *
- * The wire schema bounds their *count* (`z.unknown()`); their *grammar* is validated by `validateFormDefinition` â†’
+ * The wire schema bounds their *count* (`z.unknown()`); their *grammar* is validated by `validateFormDefinition` ->
  * `validateFormLogic` inside the service, which is the only place that can decide forward references, limits and
  * arithmetic. This function is therefore a declaration, not a second parser — and it is one named place rather than
  * a cast per call site.
@@ -699,7 +699,7 @@ export function createFormsRoutes(
       ...(query.lastDays ? { lastDays: query.lastDays } : {}),
       ...(query.limit ? { limit: query.limit } : {}),
     });
-    // A file with a hidden missing tail is worse than an error (RFC-REPORTS-001 Â§6).
+    // A file with a hidden missing tail is worse than an error (RFC-REPORTS-001 §6).
     if (result.truncated) {
       return c.json(
         {

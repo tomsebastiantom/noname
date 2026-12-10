@@ -70,6 +70,7 @@ const ADMIN_SESSION: AuthSessionStatus = {
   displayName: "Ada Admin",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team",
 };
 
 function member(

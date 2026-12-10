@@ -55,6 +55,7 @@ import {
 } from "./adapters/zitadel/users";
 import { resolveProviderIconUrls } from "./asset-url";
 import { assertPasswordResetEnabled } from "./auth-flow-guards";
+import { avatarObjectKey } from "./avatar-key";
 import {
   credentialsFromPatch,
   IDP_PROVIDER_IDS,
@@ -68,7 +69,7 @@ import type { AuthConfig, AvatarStorage, IdentityService } from "./ports";
 /**
  * The identity service: ZITADEL people, sessions, MFA, password flows, the login configuration and IdP login.
  *
- * Nothing here answers "what may this person do" â€” that is the authorization service (`authorization-service.ts`).
+ * Nothing here answers "what may this person do" — that is the authorization service (`authorization-service.ts`).
  * The one place the two meet is `/session`, where the route asks this service for the identity facts and the
  * authorization service for the projection, and returns them as one JSON body (SRV-ID-05).
  *
@@ -83,7 +84,7 @@ export function createIdentityService(deps: {
   avatarStorage: AvatarStorage;
   notifications?: Pick<NotificationsService, "notify">;
   /**
-   * Write-through (RFC-COMMS-001 Â§4.1): creating a ZITADEL user also creates the comms contact.
+   * Write-through (RFC-COMMS-001 §4.1): creating a ZITADEL user also creates the comms contact.
    * The contact row is a projection for sending; it must not wait for the first message.
    */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
@@ -143,8 +144,8 @@ export function createIdentityService(deps: {
       allowPasswordReset: allowPassword && auth.allowPasswordReset !== false,
       requireMfaForAdmin: auth.requireMfaForAdmin === true,
       // The tenant avatar policy (D11) is part of the auth surface: the admin settings panel edits it and the avatar
-      // route enforces it. Exposing it on the public login config is harmless â€” it names who may read avatars, not a
-      // secret â€” and it is the same read the settings panel already performs.
+      // route enforces it. Exposing it on the public login config is harmless — it names who may read avatars, not a
+      // secret — and it is the same read the settings panel already performs.
       avatarVisibility: auth.avatarVisibility,
       providerLabels: publicProviderLabels(providers, providerLabels),
       providerIcons: await resolveProviderIconUrls(orgId, providers, providerIconAssets, assets),
@@ -205,7 +206,7 @@ export function createIdentityService(deps: {
       if (userId) {
         await requestPasswordResetEmail(input.orgId, userId, passwordResetUrlTemplate(slug));
       }
-      // Always succeed â€” do not reveal whether the email exists.
+      // Always succeed — do not reveal whether the email exists.
     },
 
     async confirmPasswordReset(input) {
@@ -326,7 +327,7 @@ export function createIdentityService(deps: {
     },
 
     async getSessionStatus(orgId, userId, claims) {
-      // Four independent reads, one round of latency. A failed identity read is *not* swallowed (contract Â§3): a
+      // Four independent reads, one round of latency. A failed identity read is *not* swallowed (contract §3): a
       // 404 is already normalised to null by the kernel reader (a deleted user is a real answer) and anything else
       // propagates, so an IdP outage cannot arrive at the client as an empty identity. The avatar metadata read follows
       // the same rule: a 404 means "no avatar", an outage is a failed session, never the false fact "no avatar".
@@ -346,6 +347,9 @@ export function createIdentityService(deps: {
         // Identity carries the pointer's version; the route builds the stable URL from the request's site segment and
         // this version (D6). A signed URL never appears here.
         avatarVersion: avatar?.version ?? null,
+        // The tenant policy is read by the same `loadAuth` this method already performs, so surfacing it costs no extra
+        // read and the client can word "team" vs "public" truthfully.
+        avatarVisibility: auth.avatarVisibility,
       };
     },
 
@@ -355,7 +359,7 @@ export function createIdentityService(deps: {
       const users = await listOrgUsers(orgId);
       const teamUsers = users.filter((user) => roleMap.has(user.userId));
 
-      // One Zitadel call per user for the MFA column â€” Zitadel's search API has no
+      // One Zitadel call per user for the MFA column — Zitadel's search API has no
       // "authentication factors for N users" batch endpoint, so this fans out with bounded
       // concurrency rather than either a `for` loop (O(n) sequential latency) or an unbounded
       // `Promise.all` (risks tripping Zitadel's per-org rate limit on large teams).
@@ -455,10 +459,24 @@ export function createIdentityService(deps: {
       // `?v=` is a cache key, not a capability: a stale version is refused so a cached URL can never resurrect bytes
       // that a replace/delete removed. No version (a direct read) serves the current pointer.
       if (expectedVersion && expectedVersion !== avatar.version) return null;
+      // The metadata store is writable by an operator or another writer, so the pointer is not trusted as a path. A key
+      // that does not name THIS org/user/version is a dangling or injected pointer: never read it, record it, answer 404
+      // so the client falls back to initials. This is the cross-tenant/cross-user read guard.
+      if (avatar.key !== avatarObjectKey(orgId, userId, avatar.version)) {
+        noteSwallowed("auth.avatar-pointer-mismatch", { orgId, userId, version: avatar.version });
+        return null;
+      }
       const object = await avatarStorage.get(avatar.key);
-      // A pointer whose object is gone is a broken avatar, not a 500: answer "no image" so the client falls back to
-      // initials and the dangling pointer stays visible in the logs of the storage read, not in a stack trace.
-      if (!object) return null;
+      if (!object) {
+        // A pointer whose object is gone is a broken avatar, not a 500: answer "no image" so the client falls back to
+        // initials, and record it -- silence here would make a half-finished replace look healthy.
+        noteSwallowed("auth.avatar-object-missing", {
+          orgId,
+          userId,
+          version: avatar.version,
+        });
+        return null;
+      }
       return { ...object, version: avatar.version };
     },
 

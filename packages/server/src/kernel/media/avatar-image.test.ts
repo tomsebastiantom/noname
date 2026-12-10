@@ -12,10 +12,10 @@ import {
 /**
  * Avatar upload validation (RFC-AVATAR-STORAGE-AND-DELIVERY D8).
  *
- * The property these tests exist for is that the bytes which reach storage are **not the bytes the client sent**: the
- * module decides by file magic, refuses SVG/GIF, caps size and pixels, and re-encodes to a bounded square WebP with no
- * metadata. Real encoders are used (sharp both makes the fixtures and reads the output) so the checks are against actual
- * image files, not hand-written headers.
+ * The property these tests exist for is that the bytes which reach storage are not the bytes the client sent: the module
+ * decides by file magic, refuses SVG/GIF, caps size and pixels, and re-encodes to a bounded square WebP with no metadata.
+ * Real encoders are used (sharp both makes the fixtures and reads the output) so the checks are against actual image
+ * files, not hand-written headers.
  */
 
 async function image(
@@ -63,7 +63,7 @@ describe("sniffImageType", () => {
   });
 });
 
-describe("prepareAvatarImage Ã¢â‚¬â€� accepted formats are re-encoded", () => {
+describe("prepareAvatarImage: accepted formats are re-encoded", () => {
   it.each([
     "jpeg",
     "png",
@@ -107,7 +107,7 @@ describe("prepareAvatarImage Ã¢â‚¬â€� accepted formats are re-encoded
   });
 });
 
-describe("prepareAvatarImage Ã¢â‚¬â€� refusals are typed", () => {
+describe("prepareAvatarImage: refusals are typed", () => {
   it("refuses SVG with 415 and says what it refused", async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>');
     await expect(

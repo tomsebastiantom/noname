@@ -184,6 +184,8 @@ export interface IdentitySessionStatus {
   email: string | null;
   displayName: string | null;
   avatarVersion: string | null;
+  /** The tenant policy in force, so the account page can word its hint for what actually happens (L60). */
+  avatarVisibility: AvatarVisibility;
 }
 
 /**

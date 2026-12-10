@@ -56,6 +56,7 @@ const SESSION = {
   displayName: "Ed Editor",
   avatarUrl: null,
   avatarVersion: null,
+  avatarVisibility: "team" as const,
 };
 
 describe("admin shell cache invalidation", () => {

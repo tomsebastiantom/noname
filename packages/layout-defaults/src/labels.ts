@@ -11,8 +11,8 @@ export const siteDomainLabels = {
   slugPlaceholder: "your-store",
   hint: "Lowercase letters, numbers and hyphens; a reserved name cannot be claimed.",
   saveLabel: "Save domain",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
-  loadingLabel: "LoadingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
+  loadingLabel: "Loading…",
   successMessage: "Site address saved.",
   renameMayHaveLanded:
     "The rename may have been saved, but the edge cache could not be refreshed. Check the address and try saving again.",
@@ -46,7 +46,7 @@ export const adminShellNavConfig = {
   ],
   /**
    * The Account section's two self-service entries (L59). Declared as a list, not a single raw `accountSecurityHref`:
-   * every item is then filtered by `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav (ADMIN-ACCESS Ã‚Â§5.1/Ã‚Â§5.2).
+   * every item is then filtered by `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav (ADMIN-ACCESS §5.1/§5.2).
    * `accountSecurityHref` stays for stored shells and the edge's compatibility normalisation; nothing renders it.
    */
   accountItems: [
@@ -93,7 +93,7 @@ export const adminShellNavLabels = {
     account: "My account",
     account_security: "Account security",
   },
-  storefront: "Ã¢â€ ï¿½ Site",
+  storefront: "← Site",
   signOut: "Sign out",
   signIn: "Sign in",
 };
@@ -118,7 +118,7 @@ export const adminAccountAreaLabels: Record<string, string> = {
 };
 
 export const adminAccountLabels = {
-  loadingLabel: "Loading your accountÃ¢â‚¬Â¦",
+  loadingLabel: "Loading your account…",
   identitySectionTitle: "You",
   emailLabel: "Email",
   emailMissingLabel: "No email on file",
@@ -127,7 +127,7 @@ export const adminAccountLabels = {
   roleLabel: "Role",
   roleFallbackLabel: "No staff role",
   abilitiesSectionTitle: "What you can open",
-  abilitiesEmptyLabel: "No admin areas yet Ã¢â‚¬â€� ask a store admin for access.",
+  abilitiesEmptyLabel: "No admin areas yet — ask a store admin for access.",
   abilitiesHint: "Every area listed here is one the server lets this session open.",
   mfaSectionTitle: "Two-factor authentication",
   mfaEnabledLabel: "Enabled",
@@ -139,21 +139,23 @@ export const adminAccountLabels = {
   displayNameMissingLabel: "No display name",
   displayNamePlaceholder: "Your name",
   saveDisplayNameLabel: "Save name",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   displayNameSavedMessage: "Display name saved.",
   passwordResetLabel: "Send password reset",
-  passwordResetSendingLabel: "SendingÃ¢â‚¬Â¦",
+  passwordResetSendingLabel: "Sending…",
   passwordResetSentMessage: "Password reset email sent.",
-  passwordResetUnavailableLabel: "No email on file Ã¢â‚¬â€� ask a store admin to set one.",
+  passwordResetUnavailableLabel: "No email on file — ask a store admin to set one.",
   signOutLabel: "Sign out",
   requestAccessLabel: "Need another area? Ask a store admin to grant it.",
   avatarSectionTitle: "Profile photo",
   uploadAvatarLabel: "Upload photo",
   replaceAvatarLabel: "Replace photo",
   removeAvatarLabel: "Remove photo",
-  avatarUploadingLabel: "UploadingÃ¢â‚¬Â¦",
-  avatarRemovingLabel: "RemovingÃ¢â‚¬Â¦",
-  avatarHint: "JPEG, PNG or WebP, up to 5 MB. Your photo is shown to your team.",
+  avatarUploadingLabel: "Uploading...",
+  avatarRemovingLabel: "Removing...",
+  avatarHint: "JPEG, PNG or WebP, up to 5 MB.",
+  avatarHintTeam: "Your photo is shown to signed-in members of this store.",
+  avatarHintPublic: "Your photo is public: anyone with the link can load it.",
   avatarUpdatedMessage: "Profile photo updated.",
   avatarRemovedMessage: "Profile photo removed.",
   avatarTooLargeLabel: "That image is larger than 5 MB. Choose a smaller one.",
@@ -162,9 +164,9 @@ export const adminAccountLabels = {
 
 export const draftPublishLabels = {
   saveLabel: "Save draft",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   publishLabel: "Save & publish",
-  publishingLabel: "PublishingÃ¢â‚¬Â¦",
+  publishingLabel: "Publishing…",
 };
 
 export const documentFolderLabels = {
@@ -172,7 +174,7 @@ export const documentFolderLabels = {
   folderPlaceholder: "Marketing",
   folderNoneLabel: "No folder",
   folderHint:
-    "One folder per document. Team access is granted on folders in Settings Ã¢â€ â€™ Content access.",
+    "One folder per document. Team access is granted on folders in Settings → Content access.",
 };
 
 export const documentShareLabels = {
@@ -180,13 +182,13 @@ export const documentShareLabels = {
   shareHint: "Give a team member edit access to this document only.",
   shareUserLabel: "Team member",
   shareGrantLabel: "Share",
-  shareGrantingLabel: "SharingÃ¢â‚¬Â¦",
+  shareGrantingLabel: "Sharing…",
   shareRevokeLabel: "Remove",
-  shareRevokingLabel: "RemovingÃ¢â‚¬Â¦",
+  shareRevokingLabel: "Removing…",
   shareGrantSuccessMessage: "Access granted.",
   shareRevokeSuccessMessage: "Access removed.",
   shareEmptyMessage: "Not shared with anyone directly yet.",
-  shareLoadingLabel: "Loading share listÃ¢â‚¬Â¦",
+  shareLoadingLabel: "Loading share list…",
 };
 
 export const documentPublisherShareLabels = {
@@ -194,25 +196,25 @@ export const documentPublisherShareLabels = {
   publisherShareHint: "Grant publish permission on this document only.",
   publisherShareUserLabel: "Team member",
   publisherShareGrantLabel: "Grant publish",
-  publisherShareGrantingLabel: "GrantingÃ¢â‚¬Â¦",
+  publisherShareGrantingLabel: "Granting…",
   publisherShareRevokeLabel: "Remove",
-  publisherShareRevokingLabel: "RemovingÃ¢â‚¬Â¦",
+  publisherShareRevokingLabel: "Removing…",
   publisherShareGrantSuccessMessage: "Publish access granted.",
   publisherShareRevokeSuccessMessage: "Publish access removed.",
   publisherShareEmptyMessage: "No direct publish grants yet.",
-  publisherShareLoadingLabel: "Loading publish accessÃ¢â‚¬Â¦",
+  publisherShareLoadingLabel: "Loading publish access…",
 };
 
 export const mediaFieldLabels = {
   uploadFileLabel: "Upload file",
-  uploadingLabel: "UploadingÃ¢â‚¬Â¦",
+  uploadingLabel: "Uploading…",
   pickExistingLabel: "Pick existing",
-  loadingAssetsLabel: "LoadingÃ¢â‚¬Â¦",
+  loadingAssetsLabel: "Loading…",
   clearLabel: "Clear",
 };
 
 export const referenceFieldLabels = {
-  entriesLoadingLabel: "Loading entriesÃ¢â‚¬Â¦",
+  entriesLoadingLabel: "Loading entries…",
   emptyLabel: "No {type} entries yet.",
   selectedPrefix: "Selected:",
   missingTargetMessage:
@@ -223,39 +225,39 @@ export const accountSecurityLabels = {
   title: "Two-factor authentication",
   description: "Use an authenticator app for an extra sign-in step after your password.",
   signInRequiredDescription: "Sign in to manage your account security settings.",
-  signInLinkLabel: "Sign in Ã¢â€ â€™",
-  backToStorefrontLabel: "Ã¢â€ ï¿½ Back to storefront",
+  signInLinkLabel: "Sign in →",
+  backToStorefrontLabel: "← Back to storefront",
   enabledBadgeLabel: "Enabled",
   enabledDescription: "Your account is protected with an authenticator app.",
-  checkingLabel: "Checking security settingsÃ¢â‚¬Â¦",
+  checkingLabel: "Checking security settings…",
   mfaRequiredAlert:
     "Your store requires an authenticator app before you can use the admin dashboard.",
   idleDescription: "Add an authenticator app for an extra sign-in step after your password.",
   idleButtonLabel: "Set up authenticator app",
-  idleButtonPendingLabel: "StartingÃ¢â‚¬Â¦",
+  idleButtonPendingLabel: "Starting…",
   setupDescription:
     "Scan the QR code with Google Authenticator, Authy, or a similar app. Or enter the secret manually.",
   qrAltText: "TOTP QR code",
   verificationCodeLabel: "Verification code",
   verificationCodePlaceholder: "123456",
   confirmSetupLabel: "Confirm setup",
-  confirmSetupPendingLabel: "VerifyingÃ¢â‚¬Â¦",
+  confirmSetupPendingLabel: "Verifying…",
   enabledStepDescription:
     "Sign-in may ask for a code from your authenticator app after your password.",
-  continueToAdminLabel: "Continue to admin Ã¢â€ â€™",
+  continueToAdminLabel: "Continue to admin →",
 };
 
 export const authSettingsLabels = {
   saveLabel: "Save settings",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
-  loadingLabel: "Loading auth settingsÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
+  loadingLabel: "Loading auth settings…",
   successMessage: "Auth settings saved.",
   socialProvidersLegend: "Social providers",
   configuredBadgeLabel: "Configured in ZITADEL",
   saveHelperText:
     "Save registers providers in ZITADEL for this org and stores IdP references in platform settings. Secrets are never returned to the browser after save.",
   authProvidersLinkText:
-    "Manage provider enable, button label, and icon in Content Ã¢â€ â€™ auth_provider.",
+    "Manage provider enable, button label, and icon in Content → auth_provider.",
   allowPasswordLabel: "Allow email and password sign-in",
   allowPasswordResetLabel: "Allow forgot-password reset emails",
   allowSignUpLabel: "Allow customers to create accounts on /login",
@@ -263,13 +265,13 @@ export const authSettingsLabels = {
   requireMfaLabel: "Require authenticator app (MFA) for admin access",
   mfaHelperText: "When enabled, team members must enroll at Account security before using /admin.",
   avatarVisibilityLegend: "Profile photos",
-  avatarVisibilityTeamLabel: "Visible to signed-in team members only",
-  avatarVisibilityPublicLabel: "Public Ã¢â‚¬â€� anyone can fetch a profile photo",
+  avatarVisibilityTeamLabel: "Visible to signed-in members of this store",
+  avatarVisibilityPublicLabel: "Public: anyone can fetch a profile photo",
   avatarVisibilityTeamHint:
     "Only signed-in members of this store can load avatars. This is the default.",
   avatarVisibilityPublicWarning:
     "Public avatars can be fetched by anyone, with or without signing in, and a cache may keep serving one for up to 5 minutes after you switch back to team.",
-  loginAppearanceLinkText: "Edit login appearance Ã¢â‚¬â€� title, logo, and brand copy on /login.",
+  loginAppearanceLinkText: "Edit login appearance — title, logo, and brand copy on /login.",
   googleLabel: "Google",
   githubLabel: "GitHub",
   appleLabel: "Apple",
@@ -283,12 +285,12 @@ export const authSettingsLabels = {
 };
 
 export const integrationsCommsDeliveriesLabels = {
-  loadingLabel: "Loading deliveriesÃ¢â‚¬Â¦",
+  loadingLabel: "Loading deliveries…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   emptyLabel: "No deliveries yet.",
   refreshLabel: "Refresh",
   retryLabel: "Retry",
-  retryingLabel: "RetryingÃ¢â‚¬Â¦",
+  retryingLabel: "Retrying…",
   statusFilterLabel: "Status",
   allStatusesLabel: "All",
   columns: {
@@ -304,15 +306,15 @@ export const integrationsCommsDeliveriesLabels = {
 };
 
 export const integrationsCommsContactsLabels = {
-  loadingLabel: "Loading peopleÃ¢â‚¬Â¦",
+  loadingLabel: "Loading people…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   emptyLabel: "No people yet.",
   refreshLabel: "Refresh",
   explainLabel: "Why send?",
-  explainingLabel: "CheckingÃ¢â‚¬Â¦",
+  explainingLabel: "Checking…",
   decisionAllowedLabel: "The gate allows this message.",
   decisionBlockedLabel: "Blocked",
-  observeTitle: "Observe mode Ã¢â‚¬â€� these would have been blocked in the last 7 days",
+  observeTitle: "Observe mode — these would have been blocked in the last 7 days",
   observeEmptyLabel: "Nothing would have been blocked.",
   observeBlockedLabel: "would have been blocked",
   unsubscribeLabel: "Unsubscribe",
@@ -328,7 +330,7 @@ export const integrationsCommsContactsLabels = {
 };
 
 export const integrationsCommsInboxLabels = {
-  loadingLabel: "Loading inboxÃ¢â‚¬Â¦",
+  loadingLabel: "Loading inbox…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   emptyLabel: "No notifications yet.",
   refreshLabel: "Refresh",
@@ -352,7 +354,7 @@ export const accountNotificationsLabels = {
 };
 
 export const integrationsWebhooksLabels = {
-  loadingLabel: "Loading webhooksÃ¢â‚¬Â¦",
+  loadingLabel: "Loading webhooks…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   emptyLabel: "No webhook subscriptions yet.",
   refreshLabel: "Refresh",
@@ -361,16 +363,16 @@ export const integrationsWebhooksLabels = {
   eventTypesHelper: "Comma-separated. Use * to receive all event types.",
   descriptionLabel: "Description (optional)",
   createLabel: "Add subscription",
-  creatingLabel: "AddingÃ¢â‚¬Â¦",
+  creatingLabel: "Adding…",
   deleteLabel: "Delete",
-  deletingLabel: "DeletingÃ¢â‚¬Â¦",
+  deletingLabel: "Deleting…",
   enabledLabel: "Enabled",
   disabledLabel: "Disabled",
   signingSecretLabel: "Signing secret is generated automatically and stored in Vault.",
   deliveriesTitle: "Outbound delivery log",
   deliveriesEmptyLabel: "No outbound deliveries yet.",
   retryLabel: "Retry",
-  retryingLabel: "RetryingÃ¢â‚¬Â¦",
+  retryingLabel: "Retrying…",
   columns: {
     url: "URL",
     events: "Events",
@@ -385,7 +387,7 @@ export const integrationsWebhooksLabels = {
 };
 
 export const integrationsCommsLabels = {
-  loadingLabel: "Loading comms settingsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading comms settings…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   providerLabel: "Email provider",
   apiKeyLabel: "API key (optional BYOK)",
@@ -397,12 +399,12 @@ export const integrationsCommsLabels = {
   mailgunDomainLabel: "Mailgun sending domain",
   mailgunDomainPlaceholder: "mg.yourstore.com",
   saveLabel: "Save comms settings",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   successMessage: "Comms settings saved.",
 };
 
 export const integrationsLlmLabels = {
-  loadingLabel: "Loading LLM settingsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading LLM settings…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   providerLabel: "LLM provider",
   apiKeyLabel: "API key (optional BYOK)",
@@ -413,15 +415,15 @@ export const integrationsLlmLabels = {
   allowPlatformFallbackHelper:
     "When enabled, use the platform OpenAI/Anthropic env key if no org key is set.",
   saveLabel: "Save LLM settings",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   successMessage: "LLM settings saved.",
 };
 
 export const integrationsOAuthLabels = {
-  loadingLabel: "Loading external integrationsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading external integrations…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   connectLabel: "Connect",
-  connectingLabel: "Opening connectÃ¢â‚¬Â¦",
+  connectingLabel: "Opening connect…",
   connectedLabel: "Connected",
   notConfiguredLabel: "External integrations are not available on this server yet.",
   emptyLabel: "No external integrations are available for this organization yet.",
@@ -431,16 +433,16 @@ export const integrationsOAuthLabels = {
 };
 
 export const usersAdminLabels = {
-  loadingLabel: "Loading team membersÃ¢â‚¬Â¦",
+  loadingLabel: "Loading team members…",
   inviteSectionTitle: "Invite team member",
   inviteSectionDescription: "They receive an email to set their password.",
   inviteLabel: "Send invite",
-  invitingLabel: "Sending inviteÃ¢â‚¬Â¦",
+  invitingLabel: "Sending invite…",
   inviteEmailLabel: "Email",
   inviteGivenNameLabel: "First name",
   inviteFamilyNameLabel: "Family name",
   inviteRoleLabel: "Role",
-  inviteSuccessMessage: "Invite sent Ã¢â‚¬â€� they will receive an email to set their password.",
+  inviteSuccessMessage: "Invite sent — they will receive an email to set their password.",
   roleUpdatedMessage: "Role updated.",
   emptyTableMessage: "No team members yet.",
   emailColumnHeader: "Email",
@@ -463,7 +465,7 @@ export const usersAdminLabels = {
   openContentAccessLabel: "Open Content access",
   displayNameLabel: "Display name",
   saveDisplayNameLabel: "Save name",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   displayNameSavedMessage: "Display name saved.",
   deactivateLabel: "Deactivate",
   reactivateLabel: "Reactivate",
@@ -483,7 +485,7 @@ export const usersAdminLabels = {
 };
 
 export const sessionReplayAdminLabels = {
-  loadingLabel: "Loading replay sessionsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading replay sessions…",
   empty: "No replay sessions yet. Browse the storefront with replay enabled to record sessions.",
   sessionColumnHeader: "Session",
   userColumnHeader: "User",
@@ -494,20 +496,20 @@ export const sessionReplayAdminLabels = {
   clearSearchLabel: "Clear",
   identifiedMidSessionLabel: "Identified mid-session",
   previewTitle: "Session detail",
-  previewLoadingLabel: "Loading chunkÃ¢â‚¬Â¦",
+  previewLoadingLabel: "Loading chunk…",
   loadChunkLabel: "Load chunk",
   playSessionLabel: "Play session",
-  playerLoadingLabel: "Loading replayÃ¢â‚¬Â¦",
+  playerLoadingLabel: "Loading replay…",
   forbiddenLabel: "Session replay requires the replay viewer or store admin role.",
   noChunksLabel: "No stored chunks for this session.",
 };
 
 export const analyticsEventsAdminLabels = {
-  loadingLabel: "Loading analyticsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading analytics…",
   emptyEvents: "No events yet. Browse the storefront to generate analytics.",
   emptyAggregations: "No aggregations yet.",
   refreshLabel: "Refresh",
-  refreshingLabel: "RefreshingÃ¢â‚¬Â¦",
+  refreshingLabel: "Refreshing…",
   forbiddenLabel: "Analytics requires the analyst or store admin role.",
   aggregationsTitle: "Events by type",
   aggregationsDescription: "Counts grouped by event type for this org.",
@@ -522,10 +524,10 @@ export const analyticsEventsAdminLabels = {
 };
 
 export const ordersAdminLabels = {
-  loadingLabel: "Loading ordersÃ¢â‚¬Â¦",
+  loadingLabel: "Loading orders…",
   emptyLabel: "No orders match these filters.",
   refreshLabel: "Refresh",
-  refreshingLabel: "RefreshingÃ¢â‚¬Â¦",
+  refreshingLabel: "Refreshing…",
   forbiddenLabel: "Orders require the commerce orders view or manage permission.",
   orderColumnHeader: "Order",
   amountColumnHeader: "Amount",
@@ -535,7 +537,7 @@ export const ordersAdminLabels = {
   detailsTitle: "Order details",
   detailsDescription: "Immutable commerce evidence linked to this order.",
   linksTitle: "Related evidence",
-  linksLoadingLabel: "Loading related evidenceÃ¢â‚¬Â¦",
+  linksLoadingLabel: "Loading related evidence…",
   noLinksLabel: "No related evidence links.",
   searchLabel: "Search orders",
   searchPlaceholder: "Order reference or payment reference",
@@ -566,13 +568,13 @@ export const ordersAdminLabels = {
   cancelButtonLabel: "Cancel order",
   cancelReasonLabel: "Reason for cancellation",
   cancelConfirmLabel: "Cancel this order? This will not automatically issue a refund.",
-  cancellingLabel: "CancellingÃ¢â‚¬Â¦",
+  cancellingLabel: "Cancelling…",
   fulfillButtonLabel: "Mark fulfilled",
   fulfillmentReferenceLabel: "Fulfillment reference",
   carrierLabel: "Carrier",
   trackingNumberLabel: "Tracking number",
   fulfillConfirmLabel: "Mark this order fulfilled?",
-  fulfillingLabel: "Saving fulfillmentÃ¢â‚¬Â¦",
+  fulfillingLabel: "Saving fulfillment…",
   actionSuccessLabel: "Order updated.",
   reasonRequiredLabel: "Enter a cancellation reason of at least 3 characters.",
   evidenceRecordsLabel: "Immutable order evidence",
@@ -585,11 +587,11 @@ export const ordersAdminLabels = {
 export const loginBrandingLabels = {
   ...draftPublishLabels,
   saveLabel: "Save appearance",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   previewLoginLabel: "Preview login",
   draftSavedMessage: "Login appearance saved.",
   publishedMessage: "Login appearance saved.",
-  loadingLabel: "Loading login settingsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading login settings…",
   forbiddenLabel: "Login appearance requires the store admin role.",
 };
 
@@ -601,10 +603,10 @@ export const contentAdminLabels = {
   ...documentShareLabels,
   ...documentPublisherShareLabels,
   deleteLabel: "Delete",
-  deletingLabel: "DeletingÃ¢â‚¬Â¦",
+  deletingLabel: "Deleting…",
   createDraftLabel: "Create draft",
-  creatingLabel: "CreatingÃ¢â‚¬Â¦",
-  loadingLabel: "Loading contentÃ¢â‚¬Â¦",
+  creatingLabel: "Creating…",
+  loadingLabel: "Loading content…",
   entryCreatedMessage: "Entry created as draft.",
   entrySavedMessage: "Entry saved as draft.",
   entryPublishedMessage: "Entry published.",
@@ -618,19 +620,19 @@ export const layoutAdminLabels = {
   ...documentFolderLabels,
   ...documentShareLabels,
   ...documentPublisherShareLabels,
-  loadingLabel: "Loading layoutsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading layouts…",
   draftSavedMessage: "Layout saved as draft.",
   publishedMessage: "Layout published. Site and login will use the new spec on next load.",
   forbiddenLabel: "Layout admin requires draft write access.",
-  allLayoutsLinkLabel: "Ã¢â€ ï¿½ All layouts",
+  allLayoutsLinkLabel: "← All layouts",
   contentRefLabel: "contentRef (optional)",
-  contentRefPlaceholder: "product:uuid or page:uuid Ã¢â‚¬â€� CMS merge on storefront",
+  contentRefPlaceholder: "product:uuid or page:uuid — CMS merge on storefront",
   contentRefHint: "Storefront templates only. Login/admin specs usually leave this empty.",
   specJsonLabel: "json-render spec (JSON)",
   templateMetaTemplateLabel: "Template:",
   templateMetaSegmentLabel: "Segment:",
   templateMetaStatusLabel: "Status:",
-  metaSeparator: "Ã‚Â·",
+  metaSeparator: "·",
   emptyLayoutsMessage: "No layout templates yet. Seed with pnpm seed:demo.",
   templateColumnHeader: "Template",
   statusColumnHeader: "Status",
@@ -642,21 +644,21 @@ export const layoutAdminLabels = {
 
 export const pageEntryAdminLabels = {
   saveLabel: "Save",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   pageSavedMessage: "Page document saved.",
   createLabel: "Create",
-  creatingLabel: "CreatingÃ¢â‚¬Â¦",
-  loadingLabel: "Loading pagesÃ¢â‚¬Â¦",
-  editUrlTreeLabel: "Edit URL tree Ã¢â€ â€™",
-  allPagesLinkLabel: "Ã¢â€ ï¿½ All pages",
+  creatingLabel: "Creating…",
+  loadingLabel: "Loading pages…",
+  editUrlTreeLabel: "Edit URL tree →",
+  allPagesLinkLabel: "← All pages",
   urlTreeLinkLabel: "URL tree",
   pageKeyLabel: "Page key",
-  statusSeparator: " Ã‚Â· ",
+  statusSeparator: " · ",
   layoutRefLabel: "Layout template",
   layoutRefPlaceholder: "home",
   contentRefLabel: "Content ref",
   contentRefPlaceholder: "page:uuid or product:uuid",
-  contentRefHint: "Optional. Format: type:id Ã¢â‚¬â€� merged into layout via $state on the edge.",
+  contentRefHint: "Optional. Format: type:id — merged into layout via $state on the edge.",
   newPageTitle: "New page document",
   newPageDescription: "Key used by page_tree entries (e.g. home, product-demo)",
   newPageKeyLabel: "Page key",
@@ -673,21 +675,21 @@ export const pageEntryAdminLabels = {
 
 export const pageTreeAdminLabels = {
   saveTreeLabel: "Save page tree",
-  savingTreeLabel: "SavingÃ¢â‚¬Â¦",
+  savingTreeLabel: "Saving…",
   treeSavedMessage: "Page tree saved.",
   addEntryLabel: "Add entry",
   removeEntryLabel: "Remove entry",
-  pageDocumentsLinkLabel: "Ã¢â€ ï¿½ Page documents",
-  treeLoadingLabel: "Loading page treeÃ¢â‚¬Â¦",
+  pageDocumentsLinkLabel: "← Page documents",
+  treeLoadingLabel: "Loading page tree…",
   forbiddenLabel: "Page tree admin requires draft write access.",
 };
 
 export const featureFlagsAdminLabels = {
-  loadingLabel: "Loading flagsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading flags…",
   empty: "No flags yet.",
   onLabel: "On",
   offLabel: "Off",
-  togglingLabel: "SavingÃ¢â‚¬Â¦",
+  togglingLabel: "Saving…",
   forbiddenLabel: "Feature flags require the flags manager or store admin role.",
 };
 
@@ -695,14 +697,14 @@ export const audiencesAdminLabels = {
   title: "Audiences",
   description:
     "Define reusable tenant-owned groups from trusted registered activities, then bind published experiences by page and locale.",
-  loadingLabel: "Loading audience configurationÃ¢â‚¬Â¦",
+  loadingLabel: "Loading audience configuration…",
   emptyLabel: "No audiences yet. Create a stable audience key to author your first rule.",
   forbiddenLabel: "Audience management requires tenant management access.",
   createTitle: "Audience definition",
   keyLabel: "Stable audience key",
   keyPlaceholder: "recent_buyer",
   createLabel: "Create audience",
-  createPendingLabel: "CreatingÃ¢â‚¬Â¦",
+  createPendingLabel: "Creating…",
   ruleTitle: "Draft rule",
   activityLabel: "Registered activity",
   fieldLabel: "Registered field",
@@ -714,7 +716,7 @@ export const audiencesAdminLabels = {
   removeLabel: "Remove membership",
   expiryDaysLabel: "Expiry (days)",
   saveDraftLabel: "Create draft version",
-  savePendingLabel: "SavingÃ¢â‚¬Â¦",
+  savePendingLabel: "Saving…",
   validateLabel: "Validate draft",
   activateLabel: "Activate",
   archiveLabel: "Archive audience",
@@ -761,7 +763,7 @@ export const adminHomeLinkLabels: Record<string, { label: string; description: s
     label: "Identity providers",
     description: "Custom OAuth/OIDC providers (schema-driven CMS entries)",
   },
-  layout: { label: "Layouts", description: "Edit json-render templates (home, login, Ã¢â‚¬Â¦)" },
+  layout: { label: "Layouts", description: "Edit json-render templates (home, login, …)" },
   users: {
     label: "Team members",
     description:
@@ -806,10 +808,10 @@ export const adminHomeLinkLabels: Record<string, { label: string; description: s
 };
 
 export const tracesAdminLabels = {
-  loadingLabel: "Loading tracesÃ¢â‚¬Â¦",
+  loadingLabel: "Loading traces…",
   empty: "No traces recorded yet.",
   refreshLabel: "Refresh",
-  refreshingLabel: "RefreshingÃ¢â‚¬Â¦",
+  refreshingLabel: "Refreshing…",
   forbiddenLabel: "You do not have permission to view traces.",
   operationColumnHeader: "Operation",
   durationColumnHeader: "Duration",
@@ -819,7 +821,7 @@ export const tracesAdminLabels = {
   traceIdColumnHeader: "Trace ID",
   detailTitle: "Trace detail",
   detailHint: "Select a trace to inspect its span waterfall.",
-  detailLoadingLabel: "Loading spansÃ¢â‚¬Â¦",
+  detailLoadingLabel: "Loading spans…",
   detailEmptyLabel: "No spans recorded for this trace.",
   okLabel: "OK",
   errorLabel: "Error",
@@ -831,39 +833,39 @@ export const tracesAdminLabels = {
 };
 
 export const scopeAdminLabels = {
-  loadingLabel: "LoadingÃ¢â‚¬Â¦",
+  loadingLabel: "Loading…",
   folderLabel: "Folder",
   folderPlaceholder: "e.g. legal",
-  folderSelectLabel: "Select folderÃ¢â‚¬Â¦",
+  folderSelectLabel: "Select folder…",
   teamLabel: "Team",
   teamPlaceholder: "e.g. content-team",
-  teamSelectLabel: "Select teamÃ¢â‚¬Â¦",
+  teamSelectLabel: "Select team…",
   createFolderLabel: "Add folder",
-  creatingFolderLabel: "AddingÃ¢â‚¬Â¦",
+  creatingFolderLabel: "Adding…",
   createTeamLabel: "Add team",
-  creatingTeamLabel: "AddingÃ¢â‚¬Â¦",
-  bindingLabel: "SavingÃ¢â‚¬Â¦",
+  creatingTeamLabel: "Adding…",
+  bindingLabel: "Saving…",
   editAccessLabel: "Edit",
   publishAccessLabel: "Publish",
   accessOnLabel: "On",
   accessOffLabel: "Off",
   bindingsListTitle: "Current access",
-  emptyBindingsMessage: "No rules yet Ã¢â‚¬â€� pick a folder and team below, then turn access on.",
+  emptyBindingsMessage: "No rules yet — pick a folder and team below, then turn access on.",
   deleteFolderLabel: "Delete folder",
   deleteTeamLabel: "Delete team",
-  deletingLabel: "DeletingÃ¢â‚¬Â¦",
+  deletingLabel: "Deleting…",
   deleteSuccessMessage: "Deleted.",
   deleteFolderConfirm:
     "Delete this folder? Documents in it will have no folder, and teams will lose access to it.",
   deleteTeamConfirm: "Delete this team? Members lose folder access granted through this team.",
   userLabel: "Add people",
-  memberSearchPlaceholder: "Search by name or emailÃ¢â‚¬Â¦",
+  memberSearchPlaceholder: "Search by name or email…",
   noMemberMatchesMessage: "No matching people.",
-  memberNoneSelectedLabel: "No one selected Ã¢â‚¬â€� pick from the list.",
+  memberNoneSelectedLabel: "No one selected — pick from the list.",
   memberSelectedLabel: "selected",
   clearSelectionLabel: "Clear all",
   membersListTitle: "People on this team",
-  emptyMembersMessage: "Nobody on this team yet Ã¢â‚¬â€� add someone below.",
+  emptyMembersMessage: "Nobody on this team yet — add someone below.",
   memberNameColumnHeader: "Person",
   orgRoleColumnHeader: "Org role",
   onTeamColumnHeader: "On team as",
@@ -873,14 +875,14 @@ export const scopeAdminLabels = {
   removePublisherLabel: "Remove publisher",
   grantOnePersonLabel: "Add 1 person to team",
   grantManyPeopleLabel: "Add {count} people to team",
-  grantingLabel: "SavingÃ¢â‚¬Â¦",
+  grantingLabel: "Saving…",
   revokeLabel: "Remove from team",
-  revokingLabel: "RemovingÃ¢â‚¬Â¦",
+  revokingLabel: "Removing…",
   grantSuccessMessage: "Saved.",
   revokeSuccessMessage: "Removed.",
   foldersSectionTitle: "Folders",
   foldersSectionHint:
-    "Group content by area (Marketing, Legal, Ã¢â‚¬Â¦). Each page or layout belongs to one folder.",
+    "Group content by area (Marketing, Legal, …). Each page or layout belongs to one folder.",
   teamsSectionTitle: "Teams",
   teamsSectionHint: "Named groups of people who work on content together.",
   bindingsSectionTitle: "Folder access",
@@ -889,20 +891,19 @@ export const scopeAdminLabels = {
   agentLabel: "Agent",
   agentBindingsListTitle: "Agent folder access",
   emptyAgentBindingsMessage:
-    "No agents have folder access yet Ã¢â‚¬â€� grant access on Settings Ã¢â€ â€™ Agents.",
+    "No agents have folder access yet — grant access on Settings → Agents.",
   removeAgentBindingLabel: "Remove",
   membershipSectionTitle: "Team members",
   membershipSectionHint:
-    "Pick a team, then add org members. Org role (from Settings Ã¢â€ â€™ Users) must allow editing or publishing. Editor = draft on folders this team can access; publisher = can go live too.",
-  emptyFoldersMessage:
-    "No folders yet Ã¢â‚¬â€� create one above or pick a folder when editing content.",
-  emptyTeamsMessage: "No teams yet Ã¢â‚¬â€� create one above.",
+    "Pick a team, then add org members. Org role (from Settings → Users) must allow editing or publishing. Editor = draft on folders this team can access; publisher = can go live too.",
+  emptyFoldersMessage: "No folders yet — create one above or pick a folder when editing content.",
+  emptyTeamsMessage: "No teams yet — create one above.",
   helpText:
     "1. Create folders and teams. 2. Connect a folder to a team (edit and/or publish). 3. Add people to the team.",
 };
 
 export const agentsAdminLabels = {
-  loadingLabel: "Loading agentsÃ¢â‚¬Â¦",
+  loadingLabel: "Loading agents…",
   forbiddenLabel: "Agents require content draft access.",
   registrySectionTitle: "Registered agents",
   registrySectionDescription:
@@ -910,19 +911,19 @@ export const agentsAdminLabels = {
   slugLabel: "Slug",
   labelLabel: "Display name",
   registerLabel: "Register agent",
-  registeringLabel: "RegisteringÃ¢â‚¬Â¦",
+  registeringLabel: "Registering…",
   registerSuccessMessage: "Agent registered.",
   deleteLabel: "Delete",
   deleteConfirm: "Delete agent {slug}? This revokes all folder access.",
   deleteSuccessMessage: "Agent deleted.",
   mintTokenLabel: "Mint token",
-  mintingLabel: "MintingÃ¢â‚¬Â¦",
-  mintSuccessMessage: "Copy this token now Ã¢â‚¬â€� it won't be shown again.",
+  mintingLabel: "Minting…",
+  mintSuccessMessage: "Copy this token now — it won't be shown again.",
   tokenExpiresLabel: "Expires",
   grantFolderLabel: "Grant folder editor access",
   grantFolderSuccessMessage: "Folder access granted.",
   folderSelectLabel: "Folder",
-  emptyRegistryMessage: "No agents yet Ã¢â‚¬â€� register one above.",
+  emptyRegistryMessage: "No agents yet — register one above.",
   tasksSectionTitle: "Agent tasks",
   tasksSectionDescription: "Review completed agent work before it goes live.",
   emptyTasksMessage: "No agent tasks yet.",
@@ -941,11 +942,11 @@ export const agentsAdminLabels = {
     "Task review requires store admin or ownership of the agent linked to the task.",
   createTaskSectionTitle: "Run orchestrate task",
   createTaskSectionDescription:
-    "Example: Ã¢â‚¬Å“Summarize last weekÃ¢â‚¬â„¢s signups and draft a hero layout.Ã¢â‚¬ï¿½ The agent runs analytics Ã¢â€ â€™ layout/content drafts; you approve before publish.",
+    "Example: “Summarize last week’s signups and draft a hero layout.” The agent runs analytics → layout/content drafts; you approve before publish.",
   taskPromptLabel: "Prompt",
   taskAgentLabel: "Agent",
   createTaskLabel: "Run task",
-  creatingTaskLabel: "StartingÃ¢â‚¬Â¦",
+  creatingTaskLabel: "Starting…",
   createTaskSuccessMessage: "Task queued.",
   viewTaskLabel: "View",
   stepsSectionTitle: "Steps",
@@ -955,7 +956,7 @@ export const agentsAdminLabels = {
   stepStatusOkLabel: "ok",
   stepStatusDeniedLabel: "denied",
   stepStatusErrorLabel: "error",
-  runningTaskLabel: "Task is running Ã¢â‚¬â€� refreshing every few secondsÃ¢â‚¬Â¦",
+  runningTaskLabel: "Task is running — refreshing every few seconds…",
   approvalsSectionTitle: "Tool approvals",
   approveToolLabel: "Approve",
   rejectToolLabel: "Reject",
@@ -973,17 +974,17 @@ export const agentsAdminLabels = {
   budgetSaveLabel: "Save budget",
   budgetSavedLabel: "Budget saved",
   // F4 G7: the two sibling panels under this surface. They are linked from here because neither is its own sidebar
-  // item (the nav id stays `agents`) Ã¢â‚¬â€� a URL-only panel nobody can reach is not a review surface.
-  reviewPanelLinkLabel: "Review drafts and tool approvals Ã¢â€ â€™",
-  policyPanelLinkLabel: "Per-agent policy and kill switches Ã¢â€ â€™",
+  // item (the nav id stays `agents`) — a URL-only panel nobody can reach is not a review surface.
+  reviewPanelLinkLabel: "Review drafts and tool approvals →",
+  policyPanelLinkLabel: "Per-agent policy and kill switches →",
 };
 
-/** F4 G7 draft review panel (`AgentDraftsAdmin`) Ã¢â‚¬â€� all copy carried by the layout spec. */
+/** F4 G7 draft review panel (`AgentDraftsAdmin`) — all copy carried by the layout spec. */
 export const agentDraftsAdminLabels = {
   title: "Agent drafts",
   description:
-    "Every change an agent proposed, with the structural diff against live state. Approve, then apply Ã¢â‚¬â€� a drifted draft is refused instead of overwriting someone else's edit.",
-  loadingLabel: "Loading draft reviewsÃ¢â‚¬Â¦",
+    "Every change an agent proposed, with the structural diff against live state. Approve, then apply — a drifted draft is refused instead of overwriting someone else's edit.",
+  loadingLabel: "Loading draft reviews…",
   forbiddenLabel: "Draft review requires a draft-writing, runtime or agent-management permission.",
   draftsSectionTitle: "Pending drafts",
   draftsSectionDescription:
@@ -1028,7 +1029,7 @@ export const agentDraftsAdminLabels = {
     "The live value changed after this draft was written, so apply is refused. Ask the agent to propose again.",
   approvalsSectionTitle: "Tool approvals",
   approvalsSectionDescription:
-    "Runs parked because a guarded tool Ã¢â‚¬â€� a proposal, a live write or an external action Ã¢â‚¬â€� needs a person's decision per run.",
+    "Runs parked because a guarded tool — a proposal, a live write or an external action — needs a person's decision per run.",
   approvalsForbiddenLabel: "This section needs content draft access:",
   emptyApprovalsLabel: "No run is waiting for a tool decision.",
   approvalRunLabel: "Parked run",
@@ -1043,12 +1044,12 @@ export const agentDraftsAdminLabels = {
     "Approving the last outstanding tool resumes and enqueues the run; deciding a tool against it keeps the run parked.",
 };
 
-/** F4 G5/G7 policy panel (`AgentPolicyForm`) Ã¢â‚¬â€� all copy carried by the layout spec. */
+/** F4 G5/G7 policy panel (`AgentPolicyForm`) — all copy carried by the layout spec. */
 export const agentPolicyAdminLabels = {
   title: "Agent policy",
   description:
     "The numbers the guard enforces for each agent type, its stored overrides, and the stop switches. Policy is tenant configuration, not a schema change.",
-  loadingLabel: "Loading agent policyÃ¢â‚¬Â¦",
+  loadingLabel: "Loading agent policy…",
   forbiddenLabel: "Agent policy requires auth or agent management access.",
   spendSectionTitle: "Spend this period",
   spendLabel: "Tokens spent / monthly budget",
@@ -1075,7 +1076,7 @@ export const agentPolicyAdminLabels = {
   killOffLabel: "Running",
   editPolicyLabel: "Edit policy",
   savePolicyLabel: "Save policy",
-  savingPolicyLabel: "SavingÃ¢â‚¬Â¦",
+  savingPolicyLabel: "Saving…",
   cancelLabel: "Cancel",
   clearOverrideLabel: "Clear override",
   invalidPolicyNumberLabel: "Each filled cap must be a positive whole number; nothing was saved.",
@@ -1107,11 +1108,11 @@ export const accountCommunicationPrefsLabels = {
   description: "Choose how this store may contact you.",
   signInRequiredDescription: "Sign in to manage your notification preferences.",
   signInLinkLabel: "Sign in",
-  loadingLabel: "Loading preferencesÃ¢â‚¬Â¦",
+  loadingLabel: "Loading preferences…",
   saveLabel: "Save preferences",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   successMessage: "Preferences saved.",
-  inboxLinkLabel: "View notification inbox Ã¢â€ â€™",
+  inboxLinkLabel: "View notification inbox →",
   channelsSectionTitle: "Channels",
   categoriesSectionTitle: "Message types",
   timezoneSectionTitle: "Time zone",
@@ -1150,7 +1151,7 @@ export const accountCommunicationPrefsLabels = {
 
 /**
  * Form builder panel copy. One panel, three views: the list, the field editor, and a form's submissions.
- * All of it is layout copy Ã¢â‚¬â€� the component renders these strings and never invents one.
+ * All of it is layout copy — the component renders these strings and never invents one.
  */
 export const formsAdminLabels = {
   empty: "No forms yet. Create one to start collecting answers.",
@@ -1188,13 +1189,13 @@ export const formsAdminLabels = {
   notFoundLabel: "That form is no longer available.",
 };
 
-/** Public form page (`/f/<slug>`) Ã¢â‚¬â€� the canonical shareable URL for a published form. */
+/** Public form page (`/f/<slug>`) — the canonical shareable URL for a published form. */
 export const formPageLabels = {
   submitLabel: "Send",
-  submittingLabel: "SendingÃ¢â‚¬Â¦",
-  successMessage: "Thanks Ã¢â‚¬â€� we have your answer.",
+  submittingLabel: "Sending…",
+  successMessage: "Thanks — we have your answer.",
   errorMessage: "Something went wrong. Please check the highlighted fields and try again.",
-  loadingLabel: "Loading formÃ¢â‚¬Â¦",
+  loadingLabel: "Loading form…",
   unavailableMessage: "This form is not available.",
   closedMessage: "This form is no longer accepting responses.",
 };
@@ -1217,9 +1218,9 @@ export const visualEditorShellLabels = {
   lastEditAgentLabel: "Agent",
   lastEditSomeoneLabel: "Someone",
   saveLabel: "Save draft",
-  savingLabel: "SavingÃ¢â‚¬Â¦",
+  savingLabel: "Saving…",
   publishLabel: "Publish",
-  publishingLabel: "PublishingÃ¢â‚¬Â¦",
+  publishingLabel: "Publishing…",
   publishAdminOnlyHint: "Publish (admin only)",
   chromeRailTitle: "Editor tools",
   hideToolbarLabel: "Hide editor toolbar",
@@ -1227,9 +1228,9 @@ export const visualEditorShellLabels = {
   pendingBlockHelpText:
     "For a new block preview, use Save to page in the right panel first (or Save draft commits it too).",
   uploadFileLabel: "Upload file",
-  uploadingLabel: "UploadingÃ¢â‚¬Â¦",
+  uploadingLabel: "Uploading…",
   pickExistingLabel: "Pick existing",
-  loadingAssetsLabel: "Loading assetsÃ¢â‚¬Â¦",
+  loadingAssetsLabel: "Loading assets…",
   clearLabel: "Clear",
   layoutBadgeLabel: "Layout",
   contentBadgeLabel: "Content",
@@ -1237,15 +1238,14 @@ export const visualEditorShellLabels = {
   scopeLayoutBody: "block structure and layout fields apply to all pages using this template.",
   scopeContentTitle: "Page content:",
   scopeContentBody: "fields marked Content in the panel save for this page only.",
-  scopeNoContentBody:
-    "This page has no linked content entry Ã¢â‚¬â€� all fields save to the layout.",
+  scopeNoContentBody: "This page has no linked content entry — all fields save to the layout.",
   propsSelectBlockHint:
     "Select a block on the page, or drop one from the palette. Use Save to page in this panel for new blocks; Save draft in the top bar for everything else.",
   propsElementMissing: "Selected element not found in layout.",
   propsNoFieldsHint: "No editor fields for this component yet.",
-  propsPendingHint: "Preview only Ã¢â‚¬â€� not saved until you commit.",
+  propsPendingHint: "Preview only — not saved until you commit.",
   propsSaveToPageLabel: "Save to page",
-  propsSavingLabel: "SavingÃ¢â‚¬Â¦",
+  propsSavingLabel: "Saving…",
   propsSaveToPageHelp:
     "Commits this block to the layout and runs the same save as Save draft above.",
   propsCancelLabel: "Cancel",
@@ -1254,7 +1254,7 @@ export const visualEditorShellLabels = {
   propsRemoveHelp:
     "Removes this block from the page layout when you save. Does not delete CMS content.",
   propsNoContentRef: "This page has no content entry linked.",
-  propsLoadingContent: "Loading contentÃ¢â‚¬Â¦",
+  propsLoadingContent: "Loading content…",
   propsFieldSaveHint: "Saved with Save draft in the top bar.",
   blocksPanelTitle: "Blocks",
   layersPanelTitle: "Layers",
@@ -1266,45 +1266,45 @@ export const visualEditorShellLabels = {
   layerTreeDragTemplate: "Drag {label}",
   layerTreeExpandTemplate: "Expand {label} children",
   layerTreeCollapseTemplate: "Collapse {label} children",
-  loadingLayoutHint: "Loading layout for editÃ¢â‚¬Â¦",
-  loadingEditorHint: "Loading editorÃ¢â‚¬Â¦",
+  loadingLayoutHint: "Loading layout for edit…",
+  loadingEditorHint: "Loading editor…",
   labelsMissingHint:
-    "Editor chrome labels missing Ã¢â‚¬â€� seed or publish the visual_editor layout (VisualEditorShell.props).",
+    "Editor chrome labels missing — seed or publish the visual_editor layout (VisualEditorShell.props).",
   closePanelLabel: "Close",
   leftPanelsAriaLabel: "Left panels",
   rightPanelsAriaLabel: "Right panels",
   resizePanelAriaLabel: "Resize panel",
   chromeRailAriaLabel: "Editor toolbar collapsed",
-  chromeRailSaveErrorTitle: "Save error Ã¢â‚¬â€� expand to view",
+  chromeRailSaveErrorTitle: "Save error — expand to view",
   publishPermissionTitle: "Publish requires admin permission",
   propsBlockSuffix: "block",
-  paletteCatalogSuffix: "in catalog Ã‚Â· drag blocks into Pinned to keep them handy.",
-  palettePinnedAriaLabel: "Pinned blocks Ã¢â‚¬â€� drop here to pin",
+  paletteCatalogSuffix: "in catalog · drag blocks into Pinned to keep them handy.",
+  palettePinnedAriaLabel: "Pinned blocks — drop here to pin",
   palettePinnedTitle: "Pinned",
   palettePinnedEmpty: "Drop a block here to pin it.",
-  palettePinsLoading: "Loading pinsÃ¢â‚¬Â¦",
+  palettePinsLoading: "Loading pins…",
   paletteAllBlocksTitle: "All blocks",
-  paletteFilterPlaceholder: "Filter all blocksÃ¢â‚¬Â¦",
+  paletteFilterPlaceholder: "Filter all blocks…",
   paletteFilterAriaLabel: "Filter all blocks",
   paletteNoMatchPrefix: "No blocks match",
-  paletteAllPinnedHint: "Every block is pinned Ã¢â‚¬â€� unpin one to see it here.",
+  paletteAllPinnedHint: "Every block is pinned — unpin one to see it here.",
   paletteUnpinLabel: "Unpin",
   paletteDragToAddHint: "Drag to canvas or into Pinned, or click to add",
   palettePinOnlyHint: "Drag to pin; add editor defaults to use on canvas.",
   layerTreeAriaLabel: "Layer tree",
-  layerTreeHint: "Drag Ã¢Â Â¿ left to reorder. Chevron right expands or collapses children.",
+  layerTreeHint: "Drag ⠿ left to reorder. Chevron right expands or collapses children.",
   layerTreeEmpty: "No layout structure loaded.",
   layerTreeRootMissing: "Layout root missing.",
   layerTreeExpandedTitle: "Expanded",
   layerTreeCollapsedTitle: "Collapsed",
   canvasAriaLabel:
-    "Visual editor canvas Ã¢â‚¬â€� click a block to select it, Delete to remove, or drop a block from the palette",
+    "Visual editor canvas — click a block to select it, Delete to remove, or drop a block from the palette",
   canvasBlockFallbackLabel: "Block",
   dropInsideEmptyTemplate: "Drop {block} inside {parent}",
   dropAtTopTemplate: "Drop {block} at top of {parent}",
   dropAtBottomTemplate: "Drop {block} at bottom of {parent}",
-  dropAtSlotTemplate: "Drop {block} Ã¢â‚¬â€� slot {slot} in {parent}",
-  saveConflictMessage: "Someone else saved this layout Ã¢â‚¬â€� refresh to see their changes.",
+  dropAtSlotTemplate: "Drop {block} — slot {slot} in {parent}",
+  saveConflictMessage: "Someone else saved this layout — refresh to see their changes.",
   refreshLayoutLabel: "Refresh",
   runAgentLabel: "Run agent",
   runAgentDisabledHint: "Save or load a layout draft before running an agent.",
@@ -1312,11 +1312,11 @@ export const visualEditorShellLabels = {
   runAgentDialogBody:
     "The agent joins live collab on this layout while it works. Review drafts before publish.",
   runAgentSelectLabel: "Agent",
-  runAgentSelectPlaceholder: "Choose an agentÃ¢â‚¬Â¦",
+  runAgentSelectPlaceholder: "Choose an agent…",
   runAgentPromptLabel: "Prompt",
-  runAgentPromptPlaceholder: "Ask the agent to change something on this pageÃ¢â‚¬Â¦",
+  runAgentPromptPlaceholder: "Ask the agent to change something on this page…",
   runAgentSubmitLabel: "Start task",
-  runAgentSubmittingLabel: "StartingÃ¢â‚¬Â¦",
+  runAgentSubmittingLabel: "Starting…",
   runAgentStartedLabel: "Agent task started",
   agentPanelTitle: "Assistant",
   openAgentPanelLabel: "Assistant",
@@ -1329,11 +1329,11 @@ export const visualEditorShellLabels = {
   agentLiveUndoHint:
     "This change is already live on the canvas. Undo restores the previous version.",
   agentUndoLabel: "Undo",
-  agentContinueHint: "Reply below Ã¢â‚¬â€� each message starts a new agent turn.",
+  agentContinueHint: "Reply below — each message starts a new agent turn.",
   agentStatusReplyLabel: "Reply",
   agentEmptyHint:
-    "Ask a question or describe a change. Follow up in the box below Ã¢â‚¬â€� no Approve button needed until the agent edits drafts.",
-  agentRunningLabel: "RunningÃ¢â‚¬Â¦",
+    "Ask a question or describe a change. Follow up in the box below — no Approve button needed until the agent edits drafts.",
+  agentRunningLabel: "Running…",
   agentActivityTitle: "Activity",
   agentActivityExpandLabel: "Show steps",
   agentActivityCollapseLabel: "Hide steps",
@@ -1344,14 +1344,14 @@ export const visualEditorShellLabels = {
   agentRejectLabel: "Reject",
   agentPeerBadgeLabel: "agent",
   agentConsoleTitle: "Console",
-  agentConsoleQueuedLabel: "Task queuedÃ¢â‚¬Â¦",
-  agentConsoleStartingLabel: "Starting orchestrationÃ¢â‚¬Â¦",
-  agentConsoleCollabLabel: "Joining live collab on this layoutÃ¢â‚¬Â¦",
-  agentConsoleReadingLabel: "Reading page and layout contextÃ¢â‚¬Â¦",
-  agentConsolePlanningLabel: "Planning changesÃ¢â‚¬Â¦",
-  agentConsoleToolsLabel: "Running toolsÃ¢â‚¬Â¦",
-  agentConsoleThinkingLabel: "ThinkingÃ¢â‚¬Â¦",
-  agentConsoleWorkingLabel: "WorkingÃ¢â‚¬Â¦",
+  agentConsoleQueuedLabel: "Task queued…",
+  agentConsoleStartingLabel: "Starting orchestration…",
+  agentConsoleCollabLabel: "Joining live collab on this layout…",
+  agentConsoleReadingLabel: "Reading page and layout context…",
+  agentConsolePlanningLabel: "Planning changes…",
+  agentConsoleToolsLabel: "Running tools…",
+  agentConsoleThinkingLabel: "Thinking…",
+  agentConsoleWorkingLabel: "Working…",
   agentStatusPendingLabel: "Queued",
   agentStatusRunningLabel: "Working",
   agentStatusDoneLabel: "Done",

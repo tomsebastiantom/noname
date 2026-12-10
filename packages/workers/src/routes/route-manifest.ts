@@ -167,6 +167,26 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     resolveSlug: false,
     forwardSessionId: false,
   },
+  /**
+   * The stable avatar read (L60, RFC D4/D12).
+   *
+   * The **origin** decides whether this is team-only or public (`auth.avatarVisibility`), so the edge must not require a
+   * token: doing that would 401 a public avatar before the origin could answer. `optionalAuth` still validates a token
+   * that is presented, and `forwardCredential: true` hands that token to the origin, which is the authority for team mode;
+   * an anonymous request is signed with the edge's empty identity, exactly like the schema read. The tenant comes from the
+   * path (that is the `:org` the origin resolves), never from the Host.
+   */
+  {
+    method: GET,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/users\/[^/]+\/avatar$/,
+    public: true,
+    optionalAuth: true,
+    forwardCredential: true,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
 
   // --- browser SDK ingest (anonymous; org from Host, client orgId stripped) -----------------------
   {

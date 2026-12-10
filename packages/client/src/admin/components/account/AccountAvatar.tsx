@@ -1,19 +1,25 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiHeaders } from "../../../auth/session";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { removeOwnAvatar, uploadOwnAvatar } from "../../../auth/team-users";
 import { Button } from "../../../components/ui/button";
 import { initialsFromIdentity, initialsTone } from "./initials";
 
 /**
- * The account page's profile picture (L60, RFC §8).
+ * The account page's profile picture (L60, RFC section 8).
  *
  * Two halves, deliberately: a **preview** that every signed-in person sees (uploaded image or the deterministic initials
  * fallback) and a **control** that only staff see. Upload is staff-only on the server; a customer's session has no
  * `teamRole`, so the control is not rendered at all rather than rendered disabled.
  *
- * After an upload or a removal the page re-reads `/session` (`onChanged`): the preview then renders the URL the server
- * minted (`?v=<version>`), so the browser never builds a storage address and a replaced image cannot linger in the cache
- * under the same URL.
+ * The preview does not put the avatar URL in an `<img src>`. The read route authenticates with the session header, and a
+ * browser image request carries no `Authorization` (the `.localhost` cookie rescue does not exist on a real domain), so
+ * an `<img src>` would 401 and silently fall back to initials while the page said "updated". Instead the bytes are
+ * fetched with `apiHeaders()` and rendered from an object URL that is revoked when the URL changes or the page unmounts.
+ * A failed fetch (or a decode error) is a recorded fallback to initials, not a lie about the upload.
+ *
+ * After an upload or a removal the page re-reads `/session` (`onChanged`): the preview then fetches the new versioned URL,
+ * so a replaced image cannot linger under the same address.
  */
 export interface AccountAvatarLabels {
   uploadAvatarLabel: string;
@@ -22,6 +28,8 @@ export interface AccountAvatarLabels {
   avatarUploadingLabel: string;
   avatarRemovingLabel: string;
   avatarHint: string;
+  avatarHintTeam: string;
+  avatarHintPublic: string;
   avatarUpdatedMessage: string;
   avatarRemovedMessage: string;
   avatarTooLargeLabel: string;
@@ -38,19 +46,50 @@ function errorMessage(error: unknown): string {
 
 export function AccountAvatarPreview({
   session,
-}: Readonly<{ session: Pick<AuthSessionStatus, "avatarUrl" | "displayName" | "email"> }>) {
+}: Readonly<{
+  session: Pick<AuthSessionStatus, "avatarUrl" | "displayName" | "email">;
+}>) {
+  const avatarUrl = session.avatarUrl;
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
   const seed = session.email ?? session.displayName ?? "";
 
-  if (session.avatarUrl && !broken) {
+  useEffect(() => {
+    // A new URL is a new answer: forget the previous failure and object URL before fetching.
+    setBroken(false);
+    setObjectUrl(null);
+    if (!avatarUrl) return;
+
+    let cancelled = false;
+    let created: string | null = null;
+    void (async () => {
+      try {
+        const response = await fetch(avatarUrl, { headers: apiHeaders() });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const blob = await response.blob();
+        if (cancelled) return;
+        created = URL.createObjectURL(blob);
+        setObjectUrl(created);
+      } catch {
+        if (!cancelled) setBroken(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [avatarUrl]);
+
+  if (avatarUrl && objectUrl && !broken) {
     return (
       <img
         data-avatar
-        src={session.avatarUrl}
+        key={avatarUrl}
+        src={objectUrl}
         alt=""
         aria-hidden="true"
         className="h-14 w-14 shrink-0 rounded-full object-cover"
-        // A pointer whose object is gone (or a storage hiccup) degrades to initials rather than a broken-image icon.
         onError={() => setBroken(true)}
       />
     );
@@ -72,7 +111,7 @@ export function AccountAvatarControls({
   labels,
   onChanged,
 }: Readonly<{
-  session: Pick<AuthSessionStatus, "avatarUrl" | "teamRole">;
+  session: Pick<AuthSessionStatus, "avatarUrl" | "teamRole" | "avatarVisibility">;
   labels: AccountAvatarLabels;
   onChanged: () => void;
 }>) {
@@ -123,6 +162,9 @@ export function AccountAvatarControls({
     }
   }
 
+  const visibilityHint =
+    session.avatarVisibility === "public" ? labels.avatarHintPublic : labels.avatarHintTeam;
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -148,8 +190,11 @@ export function AccountAvatarControls({
             {pending === "remove" ? labels.avatarRemovingLabel : labels.removeAvatarLabel}
           </Button>
         ) : null}
-        <p className="text-xs text-muted-foreground">{labels.avatarHint}</p>
       </div>
+      <p className="text-xs text-muted-foreground">{labels.avatarHint}</p>
+      <p data-avatar-visibility-hint className="text-xs text-muted-foreground">
+        {visibilityHint}
+      </p>
 
       <input
         ref={fileRef}
