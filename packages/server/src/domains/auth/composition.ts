@@ -9,8 +9,10 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
+import { r2ConfigFromEnv } from "../../kernel/runtime/r2";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
+import { createAvatarStorage, unconfiguredAvatarStorage } from "./adapters/r2-avatars";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { createAuthorizationService } from "./authorization-service";
@@ -80,7 +82,7 @@ export function createAuthDomain(deps: {
    * `AvatarStorage` port and never on the documents asset pipeline (RFC D2). A deployment without R2 passes the
    * refusing adapter, so the rest of auth still builds.
    */
-  avatarStorage: AvatarStorage;
+  avatarStorage?: AvatarStorage;
   /** Optional fixed-window counter for upload admission; absent means no limit (a fake or a Redis-less deployment). */
   avatarRateCounter?: AvatarRateCounter;
   notifications?: Pick<NotificationsService, "notify">;
@@ -92,7 +94,12 @@ export function createAuthDomain(deps: {
    */
   audit: NonNullable<IdentityRouteDeps["audit"]>;
 }) {
-  const identity = createIdentityService(deps);
+  // The composition default for the private avatar bucket: one place, so bootstrap keeps its line ratchet.
+  const avatarConfig = r2ConfigFromEnv();
+  const avatarStorage =
+    deps.avatarStorage ??
+    (avatarConfig ? createAvatarStorage(avatarConfig) : unconfiguredAvatarStorage());
+  const identity = createIdentityService({ ...deps, avatarStorage });
   const tuples = deps.authorization;
   const authorization = createAuthorizationService({
     db: deps.db,

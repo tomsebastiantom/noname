@@ -12,6 +12,7 @@ import {
 import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
 import { AVATAR_MAX_UPLOAD_BYTES } from "../../../../kernel/media/avatar-image";
 import { assertActingOrg } from "../../../../platform/acting-org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import type { TeamUser } from "../../ports";
@@ -267,8 +268,9 @@ async function readMultipartAvatar(c: Context): Promise<{ bytes: Buffer; declare
   let form: FormData;
   try {
     form = await cappedRequest.formData();
-  } catch {
+  } catch (cause) {
     if (exceeded()) throw tooLargeAvatar();
+    noteSwallowed("auth.avatar-multipart", cause);
     throw new ValidationError("file", "expected a multipart/form-data body");
   }
   const file = form.get("file");

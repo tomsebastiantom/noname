@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../platform/swallowed";
 import { DomainError, ServiceUnavailableError, ValidationError } from "../errors/domain-error";
 
 /**
@@ -43,22 +44,17 @@ export interface PreparedAvatarImage {
 type SharpFactory = (input?: Buffer, options?: Record<string, unknown>) => any;
 type SharpModule = { default: SharpFactory };
 
-let sharpModule: SharpModule | null | undefined;
-
 async function loadSharp(): Promise<SharpFactory> {
-  if (sharpModule === undefined) {
-    try {
-      sharpModule = (await import("sharp")) as unknown as SharpModule;
-    } catch {
-      sharpModule = null;
-    }
-  }
-  if (!sharpModule) {
+  try {
+    // Node caches the module; no module-scope mutable cache is needed (and the module-state gate forbids one).
+    const loaded = (await import("sharp")) as unknown as SharpModule;
+    return loaded.default;
+  } catch (cause) {
+    noteSwallowed("auth.avatar-sharp-unavailable", cause);
     throw new ServiceUnavailableError(
       "Avatar processing is unavailable: the image encoder is not installed in this deployment",
     );
   }
-  return sharpModule.default;
 }
 
 /**
