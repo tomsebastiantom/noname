@@ -180,8 +180,8 @@ export const teamRouteTable = {
  * The stable avatar **read** route (L60, RFC D4).
  *
  * It is not in `teamRouteTable` because its response is image bytes, not JSON — there is no payload schema to declare.
- * The URL is always produced by the server (`/session` and the upload response), never assembled from storage details,
- * and the `v` query is a cache key (a stale value is a 404), not a capability.
+ * The URL is always produced by the server (`GET /me/avatar` and the upload response), never assembled from storage
+ * details, and the `v` query is a cache key (a stale value is a 404), not a capability.
  */
 export const teamAvatarReadRoute = {
   method: "GET",
@@ -190,7 +190,7 @@ export const teamAvatarReadRoute = {
 
 /**
  * The stable avatar URL for one person, addressed by the **site segment** the browser uses (a store slug), not the
- * resolved org id — the read route resolves the segment the same way `/session` did.
+ * resolved org id — the image read route resolves the same segment `/session` resolves.
  */
 export function teamAvatarUrl(siteId: string, userId: string, version: string): string {
   const path = teamPath(teamAvatarReadRoute, { orgId: siteId, userId });

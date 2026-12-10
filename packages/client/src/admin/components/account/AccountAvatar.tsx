@@ -35,7 +35,18 @@ export interface AccountAvatarLabels {
   avatarRemovedMessage: string;
   avatarTooLargeLabel: string;
   avatarUnsupportedTypeLabel: string;
+  avatarUnavailableLabel: string;
+  avatarRetryLabel: string;
 }
+
+/**
+ * The three answers the self-avatar read can give (H1 round 2).
+ *
+ * `unknown` is not `none`: a failed `/me/avatar` read must not render "Upload photo" as if the person had no photo.
+ * The page keeps the last known `value`/`none` on a refresh failure and flags it unavailable; only a first read that
+ * actually answered "none" offers the upload control.
+ */
+export type AccountAvatarState = "unknown" | "none" | "value";
 
 /** The same limits the server enforces; checked here only to fail fast with a friendlier sentence. */
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -111,17 +122,21 @@ export function AccountAvatarPreview({
 }
 
 export function AccountAvatarControls({
-  avatarUrl,
+  avatarState,
+  unavailable,
   teamRole,
   avatarVisibility,
   labels,
   onChanged,
+  onRetry,
 }: Readonly<{
-  avatarUrl: string | null;
+  avatarState: AccountAvatarState;
+  unavailable: boolean;
   teamRole: AuthSessionStatus["teamRole"];
   avatarVisibility: AuthSessionStatus["avatarVisibility"];
   labels: AccountAvatarLabels;
-  onChanged: () => void;
+  onChanged: (next: { avatarUrl: string; version: string } | null) => void;
+  onRetry: () => void;
 }>) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<"upload" | "remove" | null>(null);
@@ -144,9 +159,10 @@ export function AccountAvatarControls({
     }
     setPending("upload");
     try {
-      await uploadOwnAvatar(file);
+      const result = await uploadOwnAvatar(file);
       setNotice(labels.avatarUpdatedMessage);
-      onChanged();
+      // The write already answered with the new stable route: show it immediately, then let the page re-read.
+      onChanged({ avatarUrl: result.avatarUrl, version: result.version });
     } catch (err) {
       // The server's typed refusal (415/413/429) is the truth; show it verbatim.
       setError(errorMessage(err));
@@ -162,7 +178,7 @@ export function AccountAvatarControls({
     try {
       await removeOwnAvatar();
       setNotice(labels.avatarRemovedMessage);
-      onChanged();
+      onChanged(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -175,48 +191,65 @@ export function AccountAvatarControls({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending !== null}
-          onClick={() => fileRef.current?.click()}
-        >
-          {pending === "upload"
-            ? labels.avatarUploadingLabel
-            : avatarUrl
-              ? labels.replaceAvatarLabel
-              : labels.uploadAvatarLabel}
-        </Button>
-        {avatarUrl ? (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={pending !== null}
-            onClick={() => void handleRemove()}
-          >
-            {pending === "remove" ? labels.avatarRemovingLabel : labels.removeAvatarLabel}
-          </Button>
-        ) : null}
-      </div>
-      <p className="text-xs text-muted-foreground">{labels.avatarHint}</p>
-      <p data-avatar-visibility-hint className="text-xs text-muted-foreground">
-        {visibilityHint}
-      </p>
+      {unavailable ? (
+        <p data-avatar-unavailable className="text-sm text-muted-foreground">
+          {labels.avatarUnavailableLabel}
+        </p>
+      ) : null}
 
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="hidden"
-        data-avatar-file-input
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void handleFile(file);
-          // Allow choosing the same file again after a refusal.
-          event.target.value = "";
-        }}
-      />
+      {avatarState === "unknown" ? (
+        // No answer yet (or the first read failed): never render "Upload photo" as if the person had none.
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" onClick={onRetry}>
+            {labels.avatarRetryLabel}
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending !== null}
+              onClick={() => fileRef.current?.click()}
+            >
+              {pending === "upload"
+                ? labels.avatarUploadingLabel
+                : avatarState === "value"
+                  ? labels.replaceAvatarLabel
+                  : labels.uploadAvatarLabel}
+            </Button>
+            {avatarState === "value" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending !== null}
+                onClick={() => void handleRemove()}
+              >
+                {pending === "remove" ? labels.avatarRemovingLabel : labels.removeAvatarLabel}
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground">{labels.avatarHint}</p>
+          <p data-avatar-visibility-hint className="text-xs text-muted-foreground">
+            {visibilityHint}
+          </p>
+
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            data-avatar-file-input
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void handleFile(file);
+              // Allow choosing the same file again after a refusal.
+              event.target.value = "";
+            }}
+          />
+        </>
+      )}
 
       {error ? (
         <p role="alert" className="text-sm text-destructive">

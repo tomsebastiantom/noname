@@ -160,6 +160,8 @@ export const adminAccountLabels = {
   avatarRemovedMessage: "Profile photo removed.",
   avatarTooLargeLabel: "That image is larger than 5 MB. Choose a smaller one.",
   avatarUnsupportedTypeLabel: "Choose a JPEG, PNG or WebP image.",
+  avatarUnavailableLabel: "We couldn't check your current photo. Reconnect and try again.",
+  avatarRetryLabel: "Try again",
 };
 
 export const draftPublishLabels = {

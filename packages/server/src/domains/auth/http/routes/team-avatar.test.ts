@@ -76,11 +76,13 @@ function makeApp(
     avatar?: typeof CURRENT_AVATAR | null;
     object?: { bytes: Buffer; contentType: string } | null;
     pointerFailure?: Error;
+    userState?: string;
   } = {},
 ) {
   let visibility: Visibility = options.visibility ?? "team";
   const staffRoles = new Map((options.staffRoles ?? ["user-1"]).map((id) => [id, "admin"]));
   let avatar = options.avatar ?? null;
+  const userState = options.userState ?? "USER_STATE_ACTIVE";
 
   metadata.read.mockImplementation(async () => {
     if (options.pointerFailure) throw options.pointerFailure;
@@ -120,13 +122,18 @@ function makeApp(
     getFresh: vi.fn(async () => ({ auth: { avatarVisibility: visibility } })),
     upsert: vi.fn(),
   };
-  const identity = createIdentityService({
-    tenantSettings: tenantSettings as never,
-    assets: {} as never,
-    content: { findByType: vi.fn() },
-    avatarPointers: pointers,
-    avatarStorage: storage,
-  });
+  const getTeamUserState = vi.fn(async () => userState);
+  const identity = {
+    ...createIdentityService({
+      tenantSettings: tenantSettings as never,
+      assets: {} as never,
+      content: { findByType: vi.fn() },
+      avatarPointers: pointers,
+      avatarStorage: storage,
+    }),
+    // The upload route reads the caller's ZITADEL state under the org lock (H1); the real service calls the same read.
+    getTeamUserState,
+  };
 
   const audit = vi.fn(async () => undefined);
   const routes = new Hono();
@@ -214,6 +221,19 @@ describe("POST /:orgId/me/avatar — upload", () => {
         after: { avatarVersion: "v1" },
       },
     });
+  });
+
+  it("refuses a deactivated account with an unexpired token (H1 round 2)", async () => {
+    const { routes, storage, pointers } = makeApp({ userState: "USER_STATE_INACTIVE" });
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+    const body = (await response.json()) as { code: string };
+
+    expect(response.status).toBe(403);
+    expect(body.code).toBe("AVATAR_ACCOUNT_INACTIVE");
+    expect(storage.put).not.toHaveBeenCalled();
+    expect(pointers.upsert).not.toHaveBeenCalled();
   });
 
   it("refuses a storefront customer with 403 and writes nothing", async () => {
@@ -544,6 +564,9 @@ describe("GET /:orgId/users/:userId/avatar — team mode", () => {
 describe("GET /:orgId/users/:userId/avatar — public mode", () => {
   it("serves anonymously with a public cache when the tenant chose public", async () => {
     requireAuthenticatedUserMock.mockClear();
+    requireAuthenticatedUserMock.mockResolvedValueOnce(
+      Response.json({ error: "Authentication required" }, { status: 401 }),
+    );
     const { routes } = makeApp({
       visibility: "public",
       avatar: CURRENT_AVATAR,
@@ -554,8 +577,9 @@ describe("GET /:orgId/users/:userId/avatar — public mode", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300");
-    // "Public" is a route policy, not an auth promotion: no token guard ran for this read.
-    expect(requireAuthenticatedUserMock).not.toHaveBeenCalled();
+    // "Public" is a route policy, not an auth promotion: the credential is consulted only to decide whether the
+    // anonymous bucket applies; the read itself never requires it.
+    expect(requireAuthenticatedUserMock).toHaveBeenCalled();
   });
 
   it("switching back to team makes the next anonymous read a 401", async () => {
@@ -582,6 +606,9 @@ describe("GET /:orgId/users/:userId/avatar — public mode", () => {
 
   it("404s another tenant's user because their pointer row does not exist in this org", async () => {
     requireAuthenticatedUserMock.mockClear();
+    requireAuthenticatedUserMock.mockResolvedValueOnce(
+      Response.json({ error: "Authentication required" }, { status: 401 }),
+    );
     // The fake store is org-scoped: only (org-1, user-1) exists.
     const { routes } = makeApp({
       visibility: "public",
@@ -592,7 +619,8 @@ describe("GET /:orgId/users/:userId/avatar — public mode", () => {
     const response = await routes.request("/yogastore/users/stranger-from-org-2/avatar");
 
     expect(response.status).toBe(404);
-    // Public mode is not an org bypass: no token guard runs, and the user still has to exist in this org.
-    expect(requireAuthenticatedUserMock).not.toHaveBeenCalled();
+    // Public mode is not an org bypass: the user still has to exist in this org. The credential check only decided
+    // that this request had no same-org identity to exempt from the anonymous bucket.
+    expect(requireAuthenticatedUserMock).toHaveBeenCalled();
   });
 });

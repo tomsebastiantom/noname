@@ -63,7 +63,13 @@ import {
   publicProviderLabels,
   resolveIdpUpdate,
 } from "./idp-registry";
-import type { AuthConfig, AvatarPointerStore, AvatarStorage, IdentityService } from "./ports";
+import type {
+  AuthConfig,
+  AvatarPointerStore,
+  AvatarRef,
+  AvatarStorage,
+  IdentityService,
+} from "./ports";
 
 /**
  * The identity service: ZITADEL people, sessions, MFA, password flows, the login configuration and IdP login.
@@ -174,6 +180,26 @@ export function createIdentityService(deps: {
       ? tenantSettings.getFresh(orgId)
       : tenantSettings.get(orgId));
     return normalizeAuthConfig(settings.auth).avatarVisibility;
+  }
+
+  /**
+   * The stored key for a pointer **only when it still names this org/user/version**.
+   *
+   * A row is writable by an operator or a migration, so it is never trusted as a path: a mismatched key would delete
+   * or read another person's object, and a malformed version (`bad/version`) makes `avatarObjectKey` throw a 400-shaped
+   * validation error. Both cases are recorded and answered as a dangling pointer (404), never as a bad request or a
+   * delete of an arbitrary key.
+   */
+  function verifiedPointerKey(orgId: string, userId: string, pointer: AvatarRef): string | null {
+    try {
+      const expected = avatarObjectKey(orgId, userId, pointer.version);
+      if (pointer.key !== expected) return null;
+      return expected;
+    } catch (cause) {
+      // A malformed version is a corrupt row, not a client error: record it and let the caller answer "dangling pointer".
+      noteSwallowed("auth.avatar-pointer-key", cause);
+      return null;
+    }
   }
 
   return {
@@ -461,6 +487,13 @@ export function createIdentityService(deps: {
       return roleMap.get(userId) ?? null;
     },
 
+    async getTeamUserState(orgId, userId) {
+      // One user read, not the full roster (which fans out an MFA query per member). A 404 is `null`: the caller's
+      // account no longer resolves, so a self-avatar write must be refused rather than treated as active.
+      const identity = await findZitadelUserById(orgId, userId);
+      return identity?.state ?? null;
+    },
+
     getAvatar: (orgId, userId) => avatarPointers.get(orgId, userId),
 
     async getAvatarImage(orgId, userId, expectedVersion) {
@@ -472,13 +505,14 @@ export function createIdentityService(deps: {
       // that a replace/delete removed. No version (a direct read) serves the current pointer.
       if (expectedVersion && expectedVersion !== avatar.version) return null;
       // The row is writable by an operator or a migration, so the pointer is not trusted as a path. A key that does not
-      // name THIS org/user/version is a dangling or injected pointer: never read it, record it, answer 404 so the client
-      // falls back to initials. This is the cross-tenant/cross-user read guard.
-      if (avatar.key !== avatarObjectKey(orgId, userId, avatar.version)) {
+      // name THIS org/user/version — or a malformed version — is a dangling or injected pointer: never read it, record
+      // it, answer 404 so the client falls back to initials. This is the cross-tenant/cross-user read guard.
+      const key = verifiedPointerKey(orgId, userId, avatar);
+      if (!key) {
         noteSwallowed("auth.avatar-pointer-mismatch", { orgId, userId, version: avatar.version });
         return null;
       }
-      const object = await avatarStorage.get(avatar.key);
+      const object = await avatarStorage.get(key);
       if (!object) {
         // A pointer whose object is gone is a broken avatar, not a 500: answer "no image" so the client falls back to
         // initials, and record it -- silence here would make a half-finished replace look healthy.
@@ -528,11 +562,21 @@ export function createIdentityService(deps: {
 
       if (current && current.key !== stored.key) {
         // Replace = new version + delete old (D7). The pointer already moved, so a failed cleanup is recorded, not
-        // surfaced: `deleteAllForUser`/remove will collect the remainder.
-        try {
-          await avatarStorage.delete(current.key);
-        } catch (cause) {
-          noteSwallowed("auth.avatar-replace-delete", cause);
+        // surfaced: `deleteAllForUser`/remove will collect the remainder. The old key is deleted only after it is
+        // verified to name this person; a corrupt row must not delete an arbitrary object.
+        const oldKey = verifiedPointerKey(orgId, userId, current);
+        if (!oldKey) {
+          noteSwallowed("auth.avatar-pointer-mismatch", {
+            orgId,
+            userId,
+            version: current.version,
+          });
+        } else {
+          try {
+            await avatarStorage.delete(oldKey);
+          } catch (cause) {
+            noteSwallowed("auth.avatar-replace-delete", cause);
+          }
         }
       }
 
@@ -545,6 +589,22 @@ export function createIdentityService(deps: {
       // readable. Then the prefix sweep removes every version, including orphans from a failed replace.
       if (current) {
         await avatarPointers.delete(orgId, userId);
+        // The stored key is only deleted after it is verified to name this person. A corrupt row is recorded and skipped;
+        // the prefix sweep below still collects every object under <org>/<user>.
+        const key = verifiedPointerKey(orgId, userId, current);
+        if (!key) {
+          noteSwallowed("auth.avatar-pointer-mismatch", {
+            orgId,
+            userId,
+            version: current.version,
+          });
+        } else {
+          try {
+            await avatarStorage.delete(key);
+          } catch (cause) {
+            noteSwallowed("auth.avatar-remove-delete", cause);
+          }
+        }
         // The external mirror is best effort and only touched when a local pointer existed: the row is gone, so a
         // metadata outage cannot resurrect the avatar, and a no-op remove (or a deactivation of someone with no photo)
         // costs no IdP call.

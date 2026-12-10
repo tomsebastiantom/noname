@@ -29,10 +29,12 @@ const hoisted = vi.hoisted(() => ({
   removeOwnAvatar: undefined as (() => Promise<void>) | undefined,
   uploaded: [] as File[],
   removals: 0,
-  ownAvatar: { avatarUrl: null, version: null } as {
-    avatarUrl: string | null;
-    version: string | null;
-  },
+  ownAvatar: { avatarUrl: null, version: null } as
+    | {
+        avatarUrl: string | null;
+        version: string | null;
+      }
+    | Error,
   avatarReads: 0,
   fetchAvatar: undefined as ((url: string, init?: RequestInit) => Promise<Response>) | undefined,
   createObjectURL: undefined as ((blob: Blob) => string) | undefined,
@@ -69,6 +71,7 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
     },
     fetchOwnAvatar: async () => {
       hoisted.avatarReads += 1;
+      if (hoisted.ownAvatar instanceof Error) throw hoisted.ownAvatar;
       return hoisted.ownAvatar;
     },
   };
@@ -488,6 +491,78 @@ describe("AccountAdminForm avatar (L60/H1)", () => {
     expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
     expect(image()).toBeNull();
     expect(fetchMock()).not.toHaveBeenCalled();
+  });
+
+  it("shows an unavailable notice and no Upload control when the first self-avatar read fails", async () => {
+    hoisted.ownAvatar = new Error("HTTP 500");
+    await renderPage();
+    await settle(ADMIN);
+    await flush();
+
+    // `unknown` is not `none`: the page must not offer Upload as if there were no photo.
+    expect(buttonByText("Upload photo")).toBeNull();
+    expect(fileInput()).toBeNull();
+    expect(container.querySelector("[data-avatar-unavailable]")?.textContent).toContain(
+      "check your current photo",
+    );
+    expect(buttonByText("Try again")).toBeTruthy();
+  });
+
+  it("retries after a failed first read and then offers Upload when the answer is 'none'", async () => {
+    hoisted.ownAvatar = new Error("timeout");
+    await renderPage();
+    await settle(ADMIN);
+    await flush();
+
+    hoisted.ownAvatar = { avatarUrl: null, version: null };
+    await act(async () => {
+      buttonByText("Try again")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(buttonByText("Upload photo")).toBeTruthy();
+    expect(fileInput()).toBeTruthy();
+    expect(container.querySelector("[data-avatar-unavailable]")).toBeNull();
+  });
+
+  it("keeps the last known avatar when a refresh fails, and says it is unavailable", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
+    await renderPage();
+    await settle(ADMIN);
+    await flush();
+    const v1ObjectUrl = image()?.getAttribute("src");
+
+    hoisted.ownAvatar = new Error("offline");
+    await revalidate({ ...ADMIN });
+
+    // The known value is not replaced by "none": the image and its controls stay, with a notice.
+    expect(image()?.getAttribute("src")).toBe(v1ObjectUrl);
+    expect(buttonByText("Replace photo")).toBeTruthy();
+    expect(buttonByText("Remove photo")).toBeTruthy();
+    expect(container.querySelector("[data-avatar-unavailable]")?.textContent).toContain(
+      "check your current photo",
+    );
+  });
+
+  it("shows the uploaded version even when the follow-up self-avatar read fails", async () => {
+    hoisted.ownAvatar = { avatarUrl: null, version: null };
+    await renderPage();
+    await settle(ADMIN);
+    await flush();
+
+    // The upload write succeeds and returns the new stable route; the refresh that follows fails.
+    hoisted.ownAvatar = new Error("refresh failed");
+    await chooseFile(new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" }));
+    await flush();
+
+    const [url] = fetchMock().mock.calls.at(-1) as [string];
+    expect(url).toBe("/avatar?v=new");
+    expect(image()?.getAttribute("src")).toMatch(/^blob:avatar-/);
+    expect(buttonByText("Replace photo")).toBeTruthy();
+    expect(container.querySelector("[data-avatar-unavailable]")?.textContent).toContain(
+      "check your current photo",
+    );
   });
 
   it("falls back to initials when the avatar image request is refused", async () => {

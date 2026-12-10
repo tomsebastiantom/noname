@@ -1,3 +1,4 @@
+import { hashClientAddress } from "../../platform/client-address";
 import { noteSwallowed } from "../../platform/swallowed";
 
 /**
@@ -59,9 +60,12 @@ export interface AvatarReadAdmission {
   retryAfterSeconds: number;
 }
 
-export type AvatarAnonymousReadRateLimit = (clientAddress: string) => Promise<AvatarReadAdmission>;
+export type AvatarAnonymousReadRateLimit = (
+  orgId: string,
+  clientAddress: string,
+) => Promise<AvatarReadAdmission>;
 
-/** 120 anonymous reads per client address per minute. A page renders a few; enumeration needs orders of magnitude more. */
+/** 120 anonymous reads per client address per tenant per minute. A page renders a few; enumeration needs orders more. */
 export const AVATAR_ANON_READS_PER_WINDOW = 120;
 export const AVATAR_ANON_READ_WINDOW_MS = 60 * 1000;
 
@@ -71,12 +75,15 @@ export function createAvatarAnonymousReadRateLimit(
 ): AvatarAnonymousReadRateLimit | undefined {
   if (!counter) return undefined;
 
-  return async (clientAddress) => {
+  return async (orgId, clientAddress) => {
     try {
       const nowMs = now();
       const windowIndex = Math.floor(nowMs / AVATAR_ANON_READ_WINDOW_MS);
+      // The bucket is scoped by tenant and keyed by a per-tenant hash: one tenant's addresses cannot exhaust another's
+      // allowance, and the raw client address is never written to Redis.
+      const addressHash = hashClientAddress(clientAddress, orgId) ?? "unknown";
       const count = await counter.increment(
-        `auth:avatar-read:${clientAddress}:${windowIndex}`,
+        `auth:avatar-read:${orgId}:${addressHash}:${windowIndex}`,
         AVATAR_ANON_READ_WINDOW_MS * 2,
       );
       if (count <= AVATAR_ANON_READS_PER_WINDOW) {
@@ -97,15 +104,19 @@ export function createAvatarAnonymousReadRateLimit(
 /**
  * The client address the edge forwarded, or `null` when the request carries none.
  *
- * `x-client-address` is the edge's own observation (it overwrites any client-supplied value); the `x-forwarded-for`
- * first hop is the fallback for a direct call or another proxy. A missing address is not an error: the read simply has
- * no bucket to charge and proceeds, which keeps the limiter from becoming an availability dependency.
+ * `x-client-address` is the edge's own observation (it overwrites any client-supplied value and maps
+ * `cf-connecting-ip`/`x-real-ip` into it); `cf-connecting-ip` is read directly for a deployment whose origin sits
+ * behind Cloudflare without the edge. The `x-forwarded-for` first hop is the last fallback. A missing address is not an
+ * error: the read simply has no bucket to charge and proceeds, which keeps the limiter from becoming an availability
+ * dependency.
  */
 export function clientAddressFromHeaders(headers: {
   get(name: string): string | null | undefined;
 }): string | null {
   const edgeAddress = headers.get("x-client-address")?.trim();
   if (edgeAddress) return edgeAddress;
+  const cloudflareAddress = headers.get("cf-connecting-ip")?.trim();
+  if (cloudflareAddress) return cloudflareAddress;
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return forwarded || null;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { hashClientAddress } from "../../platform/client-address";
 import {
   AVATAR_ANON_READ_WINDOW_MS,
   AVATAR_ANON_READS_PER_WINDOW,
@@ -12,9 +13,9 @@ import {
 /**
  * Avatar admission (RFC §7; the anonymous read bucket is H1).
  *
- * Upload admission is per person; the public read bucket is per client address because an anonymous request has no
- * person to key on. Both are fixed-window counters and both fail **open**: the limiter exists to bound abuse, not to
- * turn a Redis hiccup into "nobody can change or see their photo".
+ * Upload admission is per person; the public read bucket is per client address **and tenant**, keyed by a per-tenant
+ * address hash so the raw address is never written. Both are fixed-window counters and both fail **open**: the limiter
+ * exists to bound abuse, not to turn a Redis hiccup into "nobody can change or see their photo".
  */
 
 describe("createAvatarUploadRateLimit", () => {
@@ -71,35 +72,45 @@ describe("createAvatarAnonymousReadRateLimit (H1)", () => {
     const admit = createAvatarAnonymousReadRateLimit(counter, now);
 
     for (let index = 0; index < AVATAR_ANON_READS_PER_WINDOW; index += 1) {
-      await expect(admit?.("203.0.113.7")).resolves.toEqual({
+      await expect(admit?.("org-1", "203.0.113.7")).resolves.toEqual({
         allowed: true,
         retryAfterSeconds: 0,
       });
     }
-    await expect(admit?.("203.0.113.7")).resolves.toEqual({
+    await expect(admit?.("org-1", "203.0.113.7")).resolves.toEqual({
       allowed: false,
       retryAfterSeconds: 30,
     });
   });
 
-  it("keys the bucket by address and fixed window, so one client cannot exhaust another", async () => {
+  it("keys the bucket by tenant and a per-tenant hash of the address, never the raw address", async () => {
     const counter = { increment: vi.fn(async () => 1) };
     const admit = createAvatarAnonymousReadRateLimit(
       counter,
       () => AVATAR_ANON_READ_WINDOW_MS * 2 + 5,
     );
-    await admit?.("203.0.113.7");
-    await admit?.("198.51.100.9");
+    await admit?.("org-1", "203.0.113.7");
+    await admit?.("org-2", "203.0.113.7");
+    const firstHash = hashClientAddress("203.0.113.7", "org-1");
+    const secondHash = hashClientAddress("203.0.113.7", "org-2");
+
+    expect(firstHash).toBeDefined();
+    expect(secondHash).toBeDefined();
+    expect(firstHash).not.toBe(secondHash);
     expect(counter.increment).toHaveBeenNthCalledWith(
       1,
-      "auth:avatar-read:203.0.113.7:2",
+      `auth:avatar-read:org-1:${firstHash}:2`,
       AVATAR_ANON_READ_WINDOW_MS * 2,
     );
     expect(counter.increment).toHaveBeenNthCalledWith(
       2,
-      "auth:avatar-read:198.51.100.9:2",
+      `auth:avatar-read:org-2:${secondHash}:2`,
       AVATAR_ANON_READ_WINDOW_MS * 2,
     );
+    // The bucket key does not contain the address in clear text.
+    for (const [key] of counter.increment.mock.calls) {
+      expect(key).not.toContain("203.0.113.7");
+    }
   });
 
   it("fails open when the counter is unavailable", async () => {
@@ -109,7 +120,7 @@ describe("createAvatarAnonymousReadRateLimit (H1)", () => {
       }),
     };
     const admit = createAvatarAnonymousReadRateLimit(counter);
-    await expect(admit?.("203.0.113.7")).resolves.toEqual({
+    await expect(admit?.("org-1", "203.0.113.7")).resolves.toEqual({
       allowed: true,
       retryAfterSeconds: 0,
     });
@@ -127,6 +138,14 @@ describe("clientAddressFromHeaders", () => {
         headers({ "x-client-address": "203.0.113.7", "x-forwarded-for": "198.51.100.9" }),
       ),
     ).toBe("203.0.113.7");
+  });
+
+  it("reads cf-connecting-ip directly when the edge header is absent", () => {
+    expect(
+      clientAddressFromHeaders(
+        headers({ "cf-connecting-ip": "192.0.2.44", "x-forwarded-for": "198.51.100.9" }),
+      ),
+    ).toBe("192.0.2.44");
   });
 
   it("falls back to the first forwarded hop", () => {

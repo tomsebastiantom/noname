@@ -178,6 +178,28 @@ describe("uploadAvatar", () => {
     expect(writeUserAvatar).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses to delete a corrupt previous key on replace, and records it", async () => {
+    const { identity, storage, log } = setup({
+      pointers: { current: { key: "avatars/v1/org-1/user-2/old", version: "old" } },
+    });
+
+    await expect(
+      identity.uploadAvatar("org-1", "user-1", {
+        bytes: await png(),
+        declaredMime: "image/png",
+      }),
+    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+
+    // The new pointer moved and the new object exists; the old row's key was never passed to storage.
+    expect(log.calls).toEqual(["storage.put", "pointer.upsert:new"]);
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
+      orgId: "org-1",
+      userId: "user-1",
+      version: "old",
+    });
+  });
+
   it("removes the new object when the local pointer cannot be written, and keeps the old pointer", async () => {
     const { identity, pointers, storage, log } = setup({
       pointers: { current: OLD, upsertFails: true },
@@ -257,8 +279,13 @@ describe("removeAvatar", () => {
     await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual(OLD);
 
     expect(pointers.delete).toHaveBeenCalledWith("org-1", "user-1");
-    // Pointer first: clearing it stops delivery even if the byte sweep fails.
-    expect(log.calls).toEqual(["pointer.delete", "storage.deleteAllForUser"]);
+    // Pointer first, then the validated direct delete and the sweep: clearing the row stops delivery even if the
+    // object deletion fails.
+    expect(log.calls).toEqual([
+      "pointer.delete",
+      "storage.delete:avatars/v1/org-1/user-1/old",
+      "storage.deleteAllForUser",
+    ]);
     expect(clearUserAvatar).toHaveBeenCalledWith("org-1", "user-1");
   });
 
@@ -287,8 +314,50 @@ describe("removeAvatar", () => {
 
     await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual(OLD);
 
-    expect(log.calls).toEqual(["pointer.delete", "storage.deleteAllForUser"]);
+    expect(log.calls).toEqual([
+      "pointer.delete",
+      "storage.delete:avatars/v1/org-1/user-1/old",
+      "storage.deleteAllForUser",
+    ]);
     expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-metadata-clear", expect.any(Error));
+  });
+
+  it("never deletes a corrupt key; it records the mismatch and still sweeps the user prefix", async () => {
+    const { identity, storage, pointers } = setup({
+      pointers: { current: { key: "avatars/v1/org-1/user-2/old", version: "old" } },
+    });
+
+    await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual({
+      key: "avatars/v1/org-1/user-2/old",
+      version: "old",
+    });
+
+    expect(pointers.delete).toHaveBeenCalledWith("org-1", "user-1");
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(storage.deleteAllForUser).toHaveBeenCalledWith("org-1", "user-1");
+    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
+      orgId: "org-1",
+      userId: "user-1",
+      version: "old",
+    });
+  });
+
+  it("treats a malformed version as a recorded dangling pointer, not a bad request", async () => {
+    const { identity, storage } = setup({
+      pointers: { current: { key: "avatars/v1/org-1/user-1/bad", version: "bad/version" } },
+    });
+
+    await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual({
+      key: "avatars/v1/org-1/user-1/bad",
+      version: "bad/version",
+    });
+
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
+      orgId: "org-1",
+      userId: "user-1",
+      version: "bad/version",
+    });
   });
 });
 
@@ -330,6 +399,21 @@ describe("getAvatarImage", () => {
       orgId: "org-1",
       userId: "user-1",
       version: "new",
+    });
+  });
+
+  it("answers 404-shaped null for a malformed version instead of throwing a 400", async () => {
+    const { identity, storage } = setup({
+      pointers: { current: { key: "avatars/v1/org-1/user-1/bad", version: "bad/version" } },
+    });
+
+    // `avatarObjectKey` rejects a non-identifier segment; the read path converts that into a dangling pointer.
+    await expect(identity.getAvatarImage("org-1", "user-1")).resolves.toBeNull();
+    expect(storage.get).not.toHaveBeenCalled();
+    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
+      orgId: "org-1",
+      userId: "user-1",
+      version: "bad/version",
     });
   });
 

@@ -360,6 +360,9 @@ export const adminComponentSchemas = {
       avatarRemovedMessage: z.string(),
       avatarTooLargeLabel: z.string(),
       avatarUnsupportedTypeLabel: z.string(),
+      /** H1 round 2: the self-avatar read failed; never render "Upload photo" as if there were none. */
+      avatarUnavailableLabel: z.string(),
+      avatarRetryLabel: z.string(),
       /** Structure + display names for "what you can open", derived from the shipped admin nav. */
       areaItems: z.array(z.object({ id: z.string() })),
       areas: z.record(z.string(), z.string()),

@@ -23,6 +23,7 @@
     "verify:comms-outbox": "tsx scripts/verify-comms-outbox.mts",
     "verify:bundle-offload": "tsx scripts/verify-bundle-offload.mts",
     "plan:aggregate-backfill": "tsx scripts/plan-aggregate-backfill.mts",
+    "backfill:avatar-pointers": "tsx scripts/backfill-avatar-pointers.mts",
     "measure:runtime-estate-pg": "tsx scripts/measure-runtime-estate-pg.mts",
     "replay:retention": "tsx scripts/replay-retention.mts",
     "check:private-bucket": "tsx scripts/check-private-bucket.mts",

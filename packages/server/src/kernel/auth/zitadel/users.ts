@@ -16,6 +16,12 @@ export interface ZitadelUserIdentity {
   userId: string;
   email: string | null;
   displayName: string | null;
+  /**
+   * The v2 user state (`USER_STATE_ACTIVE`, `USER_STATE_INACTIVE`, …), when the read returned one.
+   *
+   * Auth's self-avatar writes use it to refuse a deactivated account with an unexpired token; analytics ignores it.
+   */
+  state: string | null;
 }
 
 /**
@@ -25,6 +31,7 @@ export interface ZitadelUserIdentity {
 type ZitadelUserBody = {
   user?: {
     userId?: string;
+    state?: string;
     human?: {
       profile?: { givenName?: string; familyName?: string; displayName?: string };
       email?: { email?: string };
@@ -36,6 +43,7 @@ export function identityFromUserRow(
   row:
     | {
         userId?: string;
+        state?: string;
         human?: {
           profile?: { givenName?: string; familyName?: string; displayName?: string };
           email?: { email?: string };
@@ -53,7 +61,7 @@ export function identityFromUserRow(
     [profile?.givenName, profile?.familyName].filter(Boolean).join(" ").trim() ||
     null;
 
-  return { userId, email, displayName };
+  return { userId, email, displayName, state: row?.state?.trim() || null };
 }
 
 export async function findZitadelUserById(

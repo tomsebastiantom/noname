@@ -310,6 +310,11 @@ export interface IdentityService {
    * avatar is a profile capability, not a CMS write, and a customer must not reach it through `content:draft_write`.
    */
   getTeamUserRole(orgId: string, userId: string): Promise<StaffRole | null>;
+  /**
+   * The person's ZITADEL state in this org, or `null` when the user does not resolve. Used by the self-avatar writes:
+   * a deactivated account must not be able to recreate a photo with an unexpired token.
+   */
+  getTeamUserState(orgId: string, userId: string): Promise<string | null>;
   /** The avatar pointer from the local projection, or `null` when there is none. */
   getAvatar(orgId: string, userId: string): Promise<AvatarRef | null>;
   /** The stored bytes for the pointer, or `null` when there is no pointer or the object is gone. */

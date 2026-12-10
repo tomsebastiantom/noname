@@ -199,6 +199,17 @@ describe("session identity", () => {
     expect(status.displayName).toBeNull();
   });
 
+  it("reads the person's state for a self-avatar write (H1 round 2)", async () => {
+    findZitadelUserById.mockResolvedValueOnce({
+      userId: "user-1",
+      state: "USER_STATE_INACTIVE",
+    });
+
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toBe(
+      "USER_STATE_INACTIVE",
+    );
+  });
+
   it("does not swallow an IdP read failure: an outage is not an empty identity", async () => {
     findZitadelUserById.mockRejectedValueOnce(new Error("ZITADEL unreachable"));
 

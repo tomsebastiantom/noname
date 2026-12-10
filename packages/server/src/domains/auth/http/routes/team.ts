@@ -660,7 +660,21 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     }
 
     const upload = await readMultipartAvatar(c);
-    const stored = await identity.uploadAvatar(orgId, auth.userId, upload);
+    // The state check and the write share the deactivation's cross-replica lock (H1 race fix): a deactivation either
+    // completes first (this upload then sees INACTIVE and refuses) or waits until this upload finishes and sweeps the
+    // new object in its cleanup. A deactivated account with an unexpired token cannot recreate a photo.
+    const stored = await deps.withOrgLock(orgId, async () => {
+      const state = await identity.getTeamUserState(orgId, auth.userId);
+      if (state !== USER_STATE_ACTIVE) {
+        throw new DomainError(
+          "Only an active account can change its profile photo.",
+          "AVATAR_ACCOUNT_INACTIVE",
+          403,
+          { state },
+        );
+      }
+      return identity.uploadAvatar(orgId, auth.userId, upload);
+    });
 
     const email =
       typeof auth.payload.email === "string" && auth.payload.email.trim()
@@ -734,6 +748,45 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     const targetUserId = c.req.param("userId");
     if (!targetUserId) return notFound(c);
 
+    // Resolve the credential before the policy read: a same-org authenticated caller is the only one exempt from the
+    // anonymous bucket. A valid token from ANOTHER org is still an anonymous public read for this tenant (and must not
+    // bypass its bucket); an invalid/stale token is anonymous too. The guard is cheap without a token (it returns 401
+    // before any verification), and it is the one authority on whether the caller is authenticated.
+    let sameOrgAuth: {
+      userId: string;
+      userToken: string;
+      payload: Record<string, unknown>;
+    } | null = null;
+    const credentialFailure = await requireAuthenticatedUser(c);
+    const crossTenant = credentialFailure instanceof Response ? null : assertActingOrg(c, orgId);
+    if (!(credentialFailure instanceof Response) && !crossTenant) {
+      sameOrgAuth = credentialFailure;
+    }
+
+    /**
+     * Charge one anonymous read to the client address the edge forwarded. Returns the refusal when the bucket is
+     * exhausted, or `null` when the read may proceed (no limiter, no address, under the limit, or counter outage).
+     *
+     * Charged **before** the tenant visibility read: a flood must not reach the settings read (H1). The bucket is scoped
+     * by org and keyed by a per-tenant address hash, so one tenant's addresses cannot exhaust another's allowance.
+     */
+    const chargeAnonymousRead = async (): Promise<Response | null> => {
+      if (!deps.avatarAnonymousReadRateLimit) return null;
+      const clientAddress = clientAddressFromHeaders(c.req.raw.headers);
+      if (!clientAddress) return null;
+      const admission = await deps.avatarAnonymousReadRateLimit(orgId, clientAddress);
+      if (admission.allowed) return null;
+      const refusal = error(c, "Too many avatar requests. Try again shortly.", 429);
+      refusal.headers.set("Retry-After", String(admission.retryAfterSeconds));
+      refusal.headers.set("Cache-Control", "no-store");
+      return refusal;
+    };
+
+    if (!sameOrgAuth) {
+      const refusal = await chargeAnonymousRead();
+      if (refusal) return refusal;
+    }
+
     const visibility = await identity.getAvatarVisibility(orgId);
     /**
      * In team mode even the refusals are private: a shared cache must not keep a 401/404 for a team avatar and replay it
@@ -744,41 +797,13 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       return response;
     };
 
-    const hasCredential = Boolean(
-      c.req.header("authorization") || c.req.query("access_token")?.trim(),
-    );
-    /**
-     * Charge one anonymous public read to the client address the edge forwarded. Returns the refusal when the bucket
-     * is exhausted, or `null` when the read may proceed (no limiter, no address, under the limit, or counter outage).
-     */
-    const chargeAnonymousRead = async (): Promise<Response | null> => {
-      if (!deps.avatarAnonymousReadRateLimit) return null;
-      const clientAddress = clientAddressFromHeaders(c.req.raw.headers);
-      if (!clientAddress) return null;
-      const admission = await deps.avatarAnonymousReadRateLimit(clientAddress);
-      if (admission.allowed) return null;
-      const refusal = error(c, "Too many avatar requests. Try again shortly.", 429);
-      refusal.headers.set("Retry-After", String(admission.retryAfterSeconds));
-      refusal.headers.set("Cache-Control", "no-store");
-      return refusal;
-    };
-
     if (visibility === "team") {
-      const crossTenant = assertActingOrg(c, orgId);
-      if (crossTenant) return asTeamResponse(crossTenant);
-      const auth = await requireAuthenticatedUser(c);
-      if (auth instanceof Response) return asTeamResponse(auth);
-    } else {
-      // Public mode is optional-auth: a presented credential is verified only to decide whether this read is
-      // anonymous. An invalid/stale token still gets the public answer, but it is charged to the address like any
-      // anonymous caller — otherwise a bogus header would be a free bypass of the bucket. A missing address (a direct
-      // call without the edge header) has no bucket and proceeds, so the limiter cannot become an outage.
-      const authenticated = hasCredential
-        ? !((await requireAuthenticatedUser(c)) instanceof Response)
-        : false;
-      if (!authenticated) {
-        const refusal = await chargeAnonymousRead();
-        if (refusal) return refusal;
+      if (!sameOrgAuth) {
+        // Invalid/missing credential → 401; a valid token from another org → 404. Neither is a grant, and neither is
+        // charged differently (the bucket already ran above).
+        if (credentialFailure instanceof Response) return asTeamResponse(credentialFailure);
+        if (crossTenant) return asTeamResponse(crossTenant);
+        return asTeamResponse(error(c, "Authentication required", 401));
       }
     }
 

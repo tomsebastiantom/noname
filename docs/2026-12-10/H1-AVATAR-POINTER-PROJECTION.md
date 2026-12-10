@@ -44,11 +44,32 @@ auth_avatar_pointers(
   `loadAuth` read already answers `requireMfaForAdmin`).
 - **Lifecycle:** after a successful deactivation, remove the pointer and bytes best-effort; failures are recorded and
   never fail the deactivation. A real removal writes `auth.user.avatar_removed` with `reason: "deactivated"`.
-- **Read scaling:** anonymous public reads are charged to the forwarded client address (`x-client-address`, then the
-  first `x-forwarded-for` hop) through the existing Redis counter; 429 with `Retry-After`, fail-open.
+- **Read scaling:** every read that is not a same-org authenticated caller is charged before the tenant policy read to
+  the forwarded client address (`x-client-address`, then `cf-connecting-ip`, then the first `x-forwarded-for` hop),
+  through the existing Redis counter. The bucket is scoped by tenant and keyed by the per-tenant
+  `hashClientAddress` (raw address never stored); 429 with `Retry-After`, fail-open.
 
-The ZITADEL metadata functions remain as a **mirror** (`writeUserAvatar`, `clearUserAvatar`, and `readUserAvatar` for a
-future reconciliation job). They are not on the delivery path.
+The ZITADEL metadata functions remain as a **mirror** (`writeUserAvatar`, `clearUserAvatar`, and `readUserAvatar` for
+the backfill/reconciliation job). They are not on the delivery path.
+
+## Round 2 (review fixes)
+
+- **Backfill:** pre-H1 pointers live only in the metadata mirror. A one-shot script
+  (`packages/server/scripts/backfill-avatar-pointers.mts`) copies them into the projection: roster → `readUserAvatar`
+  → key validation → upsert. Dry-run by default, `--org`/`--limit`, `--apply`, skips an existing row. It is the deploy
+  step between `db:migrate` and the walk.
+- **Corrupt pointers:** replace/remove recompute `avatarObjectKey(org,user,version)` and delete only a verified key; a
+  mismatch or malformed version is recorded and skipped, and the read path answers 404 rather than throwing a 400.
+- **Inactive accounts:** self-upload re-reads the caller's state inside the deactivation org lock and refuses
+  non-ACTIVE with 403 `AVATAR_ACCOUNT_INACTIVE`; the race test proves a waiting upload cannot recreate a photo.
+- **Limiter:** charged before the visibility read, scoped by tenant, keyed by `hashClientAddress`; every non-same-org
+  read is charged (valid foreign token included). The edge maps `cf-connecting-ip` to `x-client-address`.
+- **Client:** `unknown | none | value`; a failed read never renders "Upload photo" over an existing photo, and a
+  refresh failure keeps the last known image.
+
+**Round-2 consequences:** the backfill is an operational step that must run after the migration (not run in the lane);
+the limiter still fails open and a missing address has no bucket; the visibility read stays `getFresh` (recorded
+trade: immediate `public → team`, one settings read per image, behind admission).
 
 ## Alternatives
 

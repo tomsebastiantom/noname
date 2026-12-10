@@ -160,8 +160,13 @@ initials when `avatarUrl` is null.
 4. **H1 (2026-12-10, same wave):** the pointer moved to `auth_avatar_pointers`; `/session` dropped the avatar pair;
    `GET /me/avatar` added; the image route dropped the metadata and roster reads; anonymous public reads gained a
    per-address limiter; deactivation removes the avatar best-effort. Migration `0061_h1_auth_avatar_pointers.sql`.
-5. Live walk: team mode → upload → replace → delete; public mode → anonymous read 200; switch back to team →
-   anonymous 401; another org 404; old version 404.
+5. **H1 backfill (one-shot, after `db:migrate`):** the pre-H1 pointers live only in ZITADEL metadata, so a migrated
+   tenant renders initials until the mirror is copied. Run the dry run, inspect the counts, then apply:
+   `pnpm --filter @noname/server backfill:avatar-pointers` (default dry-run; `-- --org <id> --limit N` for a subset;
+   `-- --apply` to write). It validates every mirrored key against `avatarObjectKey` before copying and skips an
+   existing local row, so it is idempotent.
+6. Live walk: team mode → upload → replace → delete; public mode → anonymous read 200; switch back to team →
+   anonymous 401; another org 404; old version 404; a pre-H1 avatar still renders after the backfill.
 
 ## 11. Acceptance
 
@@ -207,8 +212,32 @@ the authority. The write order is **bytes → local pointer → best-effort meta
 remove clears the local row, then the mirror, then sweeps. Reads resolve the local row and the tenant policy only.
 `/session` no longer carries `avatarUrl`/`avatarVersion`; the account page reads `GET /me/avatar`. Deactivation
 removes the avatar after the IdP state is committed, best-effort and audited with `reason: "deactivated"`.
-Anonymous public reads are charged to the address the edge forwards (`x-client-address`, then `x-forwarded-for`)
-through the existing Redis counter; the limiter fails open and answers 429 + `Retry-After`.
+Anonymous public reads are charged to the address the edge forwards (`x-client-address`, then `cf-connecting-ip`,
+then `x-forwarded-for`) through the existing Redis counter; the limiter fails open and answers 429 + `Retry-After`.
+
+### H1 round 2 (review fixes, 2026-12-10)
+
+- **Backfill.** Pre-H1 pointers live only in the metadata mirror. A one-shot script
+  (`packages/server/scripts/backfill-avatar-pointers.mts`, `pnpm --filter @noname/server backfill:avatar-pointers`)
+  enumerates each tenant's staff roster, reads the mirror, validates the key against
+  `avatarObjectKey(org,user,version)`, and upserts the local row. It is dry-run by default, has `--org`/`--limit`,
+  skips an existing row, and is idempotent. Run it after `db:migrate` and before the walk ("a pre-H1 avatar still
+  renders"). It was not run in the lane (no live stack).
+- **Key validation on every delete.** Replace and remove recompute the expected key and delete only a pointer that
+  still names this org/user/version. A mismatch or a malformed version is recorded as
+  `noname_swallowed_total{site="auth.avatar-pointer-mismatch"}` and skipped; the read path answers 404 (a recorded
+  dangling pointer) instead of leaking a 400 from `avatarObjectKey`. The prefix sweep still collects orphans.
+- **Inactive accounts cannot write.** The self upload re-reads the caller's ZITADEL state **inside the deactivation's
+  cross-replica org lock** and refuses a non-ACTIVE account with 403 `AVATAR_ACCOUNT_INACTIVE`. A deactivation that
+  commits first makes a waiting upload refuse; an upload that commits first is swept by the deactivation cleanup.
+- **Limiter.** It is charged **before** the tenant visibility/settings read; it is scoped by `orgId` and keyed by the
+  per-tenant `hashClientAddress` (raw address never written); every read that is not a **same-org** authenticated
+  caller is charged, including a valid token from another tenant and an invalid token (no header bypass). A missing
+  address still has no bucket (fail-open). The edge maps `cf-connecting-ip` to `x-client-address`; the origin also
+  reads `cf-connecting-ip` directly.
+- **Client.** The self-avatar read is a three-state `unknown | none | value`: an initial read failure shows an
+  unavailable notice and a retry, never an "Upload photo" control; a refresh failure keeps the last known image and
+  flags it unavailable; the upload response updates the preview immediately.
 
 **Remaining constraints (recorded, not hidden):**
 
@@ -219,9 +248,16 @@ through the existing Redis counter; the limiter fails open and answers 429 + `Re
   switch back to `team` is immediate for uncached requests, but a shared cache can serve a stale 200 for up to the
   TTL. A CDN in front must be purged on delete or accept the TTL.
 - **Anonymous limiter is best effort.** `x-client-address` is overwritten by the edge, but a direct-to-origin
-  caller can spoof their own bucket, and a missing address (no header) has no bucket and proceeds. The limiter is
-  abuse control, not an authorization boundary.
+  caller can spoof `cf-connecting-ip`/`x-forwarded-for`, and a missing address (no header) has no bucket and proceeds.
+  The limiter is abuse control, not an authorization boundary. An anonymous team-mode read is charged before its 401.
+- **Visibility cache trade.** `getAvatarVisibility` deliberately uses `getFresh`, bypassing the 30 s settings cache,
+  so switching back to `team` is immediate for the next request. The cost is one settings read per avatar GET (now
+  behind the per-address admission). Switching to the cached `get` would flip `public → team` up to 30 s late unless
+  the config write also invalidates the cache; that invalidation hook does not exist today.
 - **Metadata mirror is eventually consistent.** ZITADEL may lag or miss a mirror write; the local row is still
-  correct. `readUserAvatar` is retained for a future reconciliation job, not for delivery.
-- **Projection drift is bounded by one writer.** Only the upload/remove paths write the row; a row whose key does
-  not match the object layout is treated as dangling (404 + recorded) rather than read.
+  correct. `readUserAvatar` is retained for the backfill and a future reconciliation job, not for delivery.
+- **Projection drift is bounded by one writer + the backfill.** Only the upload/remove paths and the explicit backfill
+  write the row; a row whose key does not match the object layout is treated as dangling (404 + recorded), and its
+  bytes are never deleted through that key.
+- **Removing the staff role keeps the avatar.** Deactivation is the offboarding action that cleans media; "remove from
+  store" keeps the ZITADEL account and its storefront access.

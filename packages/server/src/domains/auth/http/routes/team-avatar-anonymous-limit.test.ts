@@ -4,11 +4,12 @@ import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import { registerAuthTeamRoutes } from "./team";
 
 /**
- * Anonymous avatar reads are rate-limited per client address (H1, RFC §7).
+ * Anonymous avatar reads are rate-limited per client address and tenant (H1).
  *
- * The edge forwards the address it observed as `x-client-address`; a direct/proxied call may only have
- * `x-forwarded-for`. The limiter is admission, not the read: a refusal must not consult the pointer or storage, and an
- * authenticated request (which the edge forwards a token for) is not charged to a shared anonymous bucket.
+ * The edge forwards the address it observed as `x-client-address` (mapping `cf-connecting-ip`); a direct/proxied call
+ * may only have `cf-connecting-ip` or `x-forwarded-for`. The bucket is charged **before** the tenant visibility read,
+ * for every read that is not a same-org authenticated caller — including a valid token from another tenant and an
+ * invalid token. A refusal must not consult the pointer or storage.
  */
 const requireAuthenticatedUserMock = vi.fn();
 
@@ -26,21 +27,27 @@ function app(options: {
   image?: typeof IMAGE | null;
   admission?: { allowed: boolean; retryAfterSeconds: number } | Error;
 }) {
+  const calls: string[] = [];
   const readLimit = vi.fn(async () => {
+    calls.push("limit");
     if (options.admission instanceof Error) throw options.admission;
     return options.admission ?? { allowed: true, retryAfterSeconds: 0 };
   });
   const getAvatarImage = vi.fn(async () => (options.image === undefined ? IMAGE : options.image));
   const getTeamUserRole = vi.fn(async () => "admin");
+  const getAvatarVisibility = vi.fn(async () => {
+    calls.push("visibility");
+    return options.visibility ?? "public";
+  });
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
   routes.use("*", async (c, next) => {
-    c.set("orgId", "org-1");
+    c.set("orgId", c.req.header("x-test-org") ?? "org-1");
     await next();
   });
   registerAuthTeamRoutes(routes, {
     identity: {
-      getAvatarVisibility: vi.fn(async () => options.visibility ?? "public"),
+      getAvatarVisibility,
       getAvatarImage,
       getTeamUserRole,
     },
@@ -50,7 +57,7 @@ function app(options: {
     withOrgLock: async (_orgId, work) => work(),
     avatarAnonymousReadRateLimit: readLimit,
   } as never);
-  return { routes, readLimit, getAvatarImage, getTeamUserRole };
+  return { routes, readLimit, getAvatarImage, getTeamUserRole, getAvatarVisibility, calls };
 }
 
 beforeEach(() => {
@@ -62,14 +69,16 @@ beforeEach(() => {
 });
 
 describe("anonymous avatar read admission (H1)", () => {
-  it("charges the address the edge observed and serves under the limit", async () => {
-    const { routes, readLimit } = app({});
+  it("charges the address the edge observed, before the visibility read, and serves under the limit", async () => {
+    const { routes, readLimit, calls } = app({});
     const response = await routes.request("/yogastore/users/user-1/avatar?v=v1", {
       headers: { "x-client-address": "203.0.113.7" },
     });
 
     expect(response.status).toBe(200);
-    expect(readLimit).toHaveBeenCalledWith("203.0.113.7");
+    expect(readLimit).toHaveBeenCalledWith("org-1", "203.0.113.7");
+    // H1 round 2: the settings/visibility read is behind admission.
+    expect(calls).toEqual(["limit", "visibility"]);
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300");
   });
 
@@ -79,11 +88,20 @@ describe("anonymous avatar read admission (H1)", () => {
       headers: { "x-forwarded-for": "198.51.100.9, 10.0.0.1" },
     });
 
-    expect(readLimit).toHaveBeenCalledWith("198.51.100.9");
+    expect(readLimit).toHaveBeenCalledWith("org-1", "198.51.100.9");
   });
 
-  it("refuses over the limit with 429, Retry-After and no storage read", async () => {
-    const { routes, getAvatarImage } = app({
+  it("accepts cf-connecting-ip directly when the edge header is absent", async () => {
+    const { routes, readLimit } = app({});
+    await routes.request("/yogastore/users/user-1/avatar", {
+      headers: { "cf-connecting-ip": "192.0.2.44" },
+    });
+
+    expect(readLimit).toHaveBeenCalledWith("org-1", "192.0.2.44");
+  });
+
+  it("refuses over the limit with 429, Retry-After and no visibility or storage read", async () => {
+    const { routes, getAvatarImage, getAvatarVisibility } = app({
       admission: { allowed: false, retryAfterSeconds: 17 },
     });
     const response = await routes.request("/yogastore/users/user-1/avatar?v=v1", {
@@ -94,10 +112,11 @@ describe("anonymous avatar read admission (H1)", () => {
     expect(response.headers.get("Retry-After")).toBe("17");
     // A shared cache must not keep the refusal for the next client behind the same address.
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(getAvatarVisibility).not.toHaveBeenCalled();
     expect(getAvatarImage).not.toHaveBeenCalled();
   });
 
-  it("does not charge a request that presents a token: the edge forwards the credential", async () => {
+  it("does not charge a same-org authenticated request: the edge forwards the credential", async () => {
     requireAuthenticatedUserMock.mockResolvedValue({
       userId: "user-1",
       userToken: "token",
@@ -110,6 +129,25 @@ describe("anonymous avatar read admission (H1)", () => {
 
     expect(response.status).toBe(200);
     expect(readLimit).not.toHaveBeenCalled();
+  });
+
+  it("charges a valid token from another org: it is an anonymous read of this tenant", async () => {
+    requireAuthenticatedUserMock.mockResolvedValue({
+      userId: "foreign-1",
+      userToken: "token",
+      payload: { sub: "foreign-1" },
+    });
+    const { routes, readLimit } = app({});
+    const response = await routes.request("/yogastore/users/user-1/avatar", {
+      headers: {
+        authorization: "Bearer foreign-token",
+        "x-test-org": "org-2",
+        "x-client-address": "203.0.113.7",
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(readLimit).toHaveBeenCalledWith("org-1", "203.0.113.7");
   });
 
   it("charges a public read that presents an invalid token, so a bogus header is not a bypass", async () => {
@@ -125,7 +163,7 @@ describe("anonymous avatar read admission (H1)", () => {
     expect(getAvatarImage).not.toHaveBeenCalled();
   });
 
-  it("does not apply to team mode, where the caller is authenticated", async () => {
+  it("does not apply to a team-mode caller: the credential is verified and the read is private", async () => {
     requireAuthenticatedUserMock.mockResolvedValue({
       userId: "user-1",
       userToken: "token",
@@ -134,6 +172,7 @@ describe("anonymous avatar read admission (H1)", () => {
     const { routes, readLimit } = app({ visibility: "team" });
 
     expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(200);
+    // Same-org authenticated: not charged. (An anonymous team read is charged before the 401 by design.)
     expect(readLimit).not.toHaveBeenCalled();
   });
 
