@@ -1,7 +1,7 @@
 import { hasPermission, type PermissionKey, type WriteAudit } from "@noname/auth";
 import { type AgentDraftKind, agentCatalogueEntry } from "@noname/contracts";
 import { hasDocumentEditGrant } from "../../../kernel/auth/document-edit";
-import { isStoreAdmin } from "../../../kernel/auth/http/guards";
+import { isStoreAdmin } from "../../auth/http/middleware";
 import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
 import {
