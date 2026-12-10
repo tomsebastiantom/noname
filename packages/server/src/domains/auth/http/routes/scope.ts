@@ -1,3 +1,4 @@
+import { scopeResponseSchemas } from "@noname/contracts";
 import type { Hono } from "hono";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
@@ -199,7 +200,7 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
       collectionSlugs.has(collection.slug),
     );
 
-    return ok(c, { teams: memberTeams, collections });
+    return ok(c, scopeResponseSchemas.userAccess.parse({ teams: memberTeams, collections }));
   });
 
   routes.get("/:orgId/scope/team/:team/members", async (c) => {
