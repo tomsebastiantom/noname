@@ -26,6 +26,7 @@ recipes and traps.
 | `GATE_CMD` | `pnpm verify` (typecheck + biome + contracts + full vitest) |
 | `UI_CMD` | `node scripts/verify-ui.mjs` → 6/6 |
 | `WALK_DIR` | `docs/2026-12-08/WALK-<row>.md`, indexed in `docs/progress/WALKS.md` |
+| state snapshots | docs/progress/run-state-snapshots/<date>-close.json at each milestone (live file stays untracked) |
 | closure | `docs/2026-12-08/FINAL-CLOSURE.md` |
 
 Lane worktrees: `C:\Workspace\noname-lane-L<N>`; reuse before creating (≤3); retarget with

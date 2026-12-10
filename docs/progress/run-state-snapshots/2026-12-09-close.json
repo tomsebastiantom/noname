@@ -1,0 +1,239 @@
+{
+  "updatedAt": "2026-12-09T04:16:16.924Z",
+  "updatedBy": "coordinator",
+  "base": "c71c3fac",
+  "rules": "Coordinator-only writes. A lane reads this file; it never edits it. A gate claim absent here does not exist.",
+  "stack": {
+    "generation": 17,
+    "sha": "b0d139ba",
+    "api": 3100,
+    "edge": 8787,
+    "client": 5173,
+    "healthy": true,
+    "note": "verify 0, regression 6/6"
+  },
+  "locks": {},
+  "queue": [],
+  "lanes": {
+    "L1": {
+      "state": "merged",
+      "name": "forms-logic",
+      "wave": 1,
+      "branch": "lane/L1",
+      "worktree": "C:/Workspace/noname-lane-L1",
+      "sha": "ee8a0b3e",
+      "gates": {},
+      "evidence": [],
+      "startedAt": "2026-12-05T03:40:16.781Z"
+    },
+    "L2": {
+      "state": "merged",
+      "name": "reports-datasets",
+      "wave": 1,
+      "branch": "lane/L2",
+      "worktree": "C:/Workspace/noname-lane-L2",
+      "sha": "28299a1a",
+      "gates": {},
+      "evidence": [],
+      "startedAt": "2026-12-05T03:40:16.781Z"
+    },
+    "L3": {
+      "state": "merged",
+      "name": "release-detection",
+      "wave": 1,
+      "branch": "lane/L3",
+      "worktree": "C:/Workspace/noname-lane-L3",
+      "sha": "e29183b0",
+      "gates": {},
+      "evidence": [],
+      "startedAt": "2026-12-05T03:40:16.781Z"
+    },
+    "L4": {
+      "state": "merged",
+      "sha": "756bf57b",
+      "tag": "l4-merged"
+    },
+    "L5": {
+      "state": "merged",
+      "sha": "8e9eb1d2",
+      "tag": "l5-merged"
+    },
+    "L6": {
+      "state": "merged",
+      "sha": "17f908bf",
+      "tag": "l6-merged"
+    },
+    "L7": {
+      "state": "merged",
+      "sha": "623536a5"
+    },
+    "L8": {
+      "state": "merged",
+      "sha": "623536a5"
+    },
+    "L9": {
+      "state": "merged",
+      "sha": "623536a5"
+    },
+    "L10": {
+      "state": "merged",
+      "sha": "360625c2"
+    },
+    "L11": {
+      "state": "merged",
+      "sha": "360625c2"
+    },
+    "L12": {
+      "state": "merged",
+      "sha": "360625c2"
+    },
+    "L13": {
+      "state": "merged",
+      "sha": "38174c02"
+    },
+    "L14": {
+      "state": "merged",
+      "sha": "38174c02"
+    },
+    "L15": {
+      "state": "merged",
+      "sha": "38174c02"
+    },
+    "L16": {
+      "state": "merged",
+      "sha": "6636ad73"
+    },
+    "L17": {
+      "state": "merged",
+      "sha": "6636ad73"
+    },
+    "L18": {
+      "state": "merged",
+      "sha": "1088abb9"
+    },
+    "L19": {
+      "state": "merged",
+      "sha": "1088abb9"
+    },
+    "L21": {
+      "state": "merged",
+      "sha": "1088abb9"
+    },
+    "L23": {
+      "state": "merged",
+      "sha": "9f3c0f6e"
+    },
+    "L24": {
+      "state": "merged",
+      "sha": "ee7f3460",
+      "note": "A3; walk partly live, blocked by E-01"
+    },
+    "L25": {
+      "state": "building",
+      "name": "workflow-governance",
+      "wave": 9,
+      "branch": "lane/L25",
+      "worktree": "C:/Workspace/noname-lane-L25",
+      "sha": "2c59b1c4",
+      "gates": {},
+      "evidence": [],
+      "startedAt": "2026-12-08T13:00:51.449Z"
+    },
+    "L26": {
+      "state": "merged",
+      "sha": "3b4ae525"
+    },
+    "L27": {
+      "state": "building",
+      "name": "eval-navigation-fail",
+      "wave": 9,
+      "branch": "lane/L27",
+      "worktree": "C:/Workspace/noname-lane-L27",
+      "sha": "0d02e5fc",
+      "gates": {},
+      "evidence": [],
+      "startedAt": "2026-12-08T15:43:47.596Z"
+    },
+    "L28": {
+      "state": "merged",
+      "sha": "a650a245"
+    },
+    "L29": {
+      "state": "merged",
+      "sha": "b0d139ba"
+    },
+    "L30": {
+      "state": "building",
+      "name": "machine-shadow",
+      "wave": 10,
+      "branch": "lane/L30",
+      "worktree": "C:/Workspace/noname-lane-L30",
+      "sha": "7852cef8",
+      "gates": {},
+      "evidence": [],
+      "startedAt": "2026-12-08T20:23:15.329Z"
+    },
+    "L31": {
+      "state": "merged",
+      "sha": "69e12106",
+      "tag": "l31-merged"
+    },
+    "L32": {
+      "state": "merged",
+      "sha": "cf3943c8"
+    },
+    "L33": {
+      "state": "merged",
+      "sha": "4a630ade"
+    },
+    "L34": {
+      "state": "merged",
+      "sha": "0405cf07"
+    },
+    "L35": {
+      "state": "merged",
+      "sha": "c87ec5af"
+    },
+    "L47": {
+      "state": "merged",
+      "sha": "3bde3b1e"
+    }
+  },
+  "coordinator": {
+    "owner": "lead",
+    "generation": 1,
+    "round": 68,
+    "heartbeatAt": "2026-12-06T05:49:25.790Z",
+    "leaseExpiresAt": null,
+    "note": "generation fences stale writers; a successor must acquire generation+1 and be verified before the old one stops",
+    "state": "stopped-per-owner"
+  },
+  "suspended": [
+    "E5",
+    "E6",
+    "E7",
+    "G4"
+  ],
+  "walks": {
+    "A5": {
+      "status": "passed",
+      "doc": "docs/2026-12-08/WALK-A5-CUTOVER.md",
+      "at": "2026-12-09T03:08:59.889Z"
+    },
+    "G3": {
+      "status": "passed",
+      "doc": "docs/2026-12-08/WALK-G3-SIGNUP.md",
+      "at": "2026-12-09T03:50:11.748Z"
+    }
+  },
+  "browser": {
+    "lease": "walk-a",
+    "typicalTabs": 1,
+    "maxTabs": 3,
+    "note": "W1 uses two editor tabs; close extras rather than accumulating; end each lane with one neutral tab",
+    "tabs": [
+      "http://yogastore.localhost:5173/login"
+    ],
+    "rule": "clean start (close previous tabs), <=3 tabs during a walk, close extras, one neutral tab on handoff"
+  }
+}

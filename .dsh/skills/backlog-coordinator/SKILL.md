@@ -129,6 +129,17 @@ honest residuals).
 | A lane reports an unknown revision | main merge not pushed | push before basing the lane |
 | Tests pass, product path fails | in-memory fakes bypassed the adapter | every change gets a live walk from the merged revision |
 
+## 10b. Snapshot the state at milestones
+
+STATE stays untracked, but at a milestone/closure commit a **read-only copy** so the run history is reviewable:
+
+`powershell
+Copy-Item .dsh\run-state.json docs/progress/run-state-snapshots/<YYYY-MM-DD>-<label>.json
+`
+
+Label it close / wave-N / handoff; add a README.md beside it stating that the live file is the input and a
+snapshot is evidence only (never copy a snapshot over the live state — that resurrects stale leases).
+
 ## 11. Completion checklist
 
 - [ ] Every non-suspended row VERIFIED with a walk linked from the walk index.
