@@ -53,6 +53,28 @@ clean. **UI gate:** `verify-ui` **6/6**.
   authority change, a hung read times out and retries.
 - `verify-ui` **6/6** re-run on this final head (login, admin, orders, editor, content enum).
 
+## Wave 2 — remaining review items (2026-12-10)
+
+- **Client `/session` authorities closed.** `AuthBar` and the account-security mount now read the shared
+  snapshot; only the deliberate pre-write checks remain fresh. Prefetch gained a generation guard so a stale hover
+  response cannot repopulate the panel cache after a 401/403 clear.
+- **Public avatar cache is revalidated.** Public reads answer `Cache-Control: public, max-age=0, must-revalidate`
+  (ETag/304), so a delete or a switch back to `team` takes effect on the next request instead of after a 300 s
+  window. Tests pin the new header.
+- **Backfill verifies the bytes.** Before a dry-run count or insert it reads the object; missing bytes are counted
+  and skipped (`backfillObjectAction`), so the projection cannot gain a known-dangling pointer.
+- **Role removal is now offboarding.** `DELETE /users/:id/role` removes the avatar pointer/bytes after the role
+  commits and audits `reason:"staff_role_removed"`, with cleanup/audit failures recorded separately.
+- **The 0062 migration is deploy-safe.** It is now an intentional no-op; the optional `user_id` index is deferred to
+  the C2 hard-delete migration. The classifier reports **0 unsafe** for `0061`+`0062`.
+- **Object access is a real summary.** `GET /scope/team/users/:id/access` returns the person's teams and the
+  folders those teams can edit; the team drawer renders it (with loading/unavailable/empty states) instead of only
+  linking to Content access. Contract-validated, `check:contracts` route count 352 / unvalidated 94.
+- **Deep auth-http imports are gone.** `agent/draft`, the auth barrel and platform access import
+  `auth/http/middleware`. `check:surface` still reports the pre-existing ports-over-120 budget and two cycles; that
+  remains the next item, not a hidden pass.
+- **Gate:** `pnpm verify` alone on `603f3456` → **856 files / 5816 tests passed, 20 skipped, exit 0**.
+
 ## Residuals
 
 - Audit is still written after the change (L57/L60 residual); no outbox.
