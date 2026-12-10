@@ -71,6 +71,12 @@ calls; ESM registry cycle (aggregator imports the registry first); rename migrat
 “machine” (say “host”/“state graph”); pnpm hardlinks mean lane deletion frees little (prune store, clear npm/pip/
 temp/Cypress caches; `C:\Workspace\cleanup-lanes.ps1 -NodeModulesOnly`).
 
+## Close: archive then delete
+
+Copy `.dsh/runs/<run-id>/state.json` to `docs/progress/run-state-snapshots/<date>-close.json`, **commit it**, then
+delete `.dsh/runs/<run-id>` (and any legacy `.dsh/run-state.json`) and clear `.dsh/current-run`. `.dsh` keeps only
+`skills/`, `scratch/`, `tmp/` afterwards.
+
 ## Finish line
 
 `pnpm verify` 0 · `pnpm -r build` 0 · `verify-ui` **6/6** · A5 + G3 re-walked on the head · every non-suspended row

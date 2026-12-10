@@ -49,6 +49,22 @@ List every row with its status in one command (adapt the parser to `BACKLOG`'s t
 - write the grouping to `PLAN` and tell each worker *why* it waits or runs now;
 - mark owner-only rows blocked with the exact action and evidence — do not invent an agent-side substitute.
 
+### Closing a run: archive first, then delete the live state
+
+At closure the run directory is **moved out of the working area**; the snapshot is the archive:
+
+1. Mark `state = complete`, clear lanes/locks, note the closure in the coordinator ledger.
+2. `Copy-Item <state-dir>/runs/<run-id>/state.json docs/.../run-state-snapshots/<date>-close.json`.
+3. **Commit the snapshot** (and any stale-before-reset snapshot) — archiving before deleting is the point: nothing is
+   lost, and git is the retention policy.
+4. **Delete** `<state-dir>/runs/<run-id>` (and any legacy single-file state), reset the `current-run` pointer to the
+   closed run id or remove it.
+5. Verify the working area is clean: the state dir holds only skills/scratch/tmp — no run directories, no live state.
+
+Rationale: a finished run's state is evidence, not input. Keeping it in the (untracked) working area invites the exact
+stale-resume mistake the run-scoped layout exists to prevent, and dead directories accumulate. If a later audit needs the
+control panel, it is in git at the snapshot path.
+
 ### Preferred layout: one state file per run
 
 A single shared `run-state.json` has to be checked for staleness every time. A **run-scoped** layout removes that class
@@ -197,4 +213,5 @@ snapshot is evidence only (never copy a snapshot over the live state — that re
 - [ ] Owner-only rows named with the exact owner action; skip/defer/suspend decisions recorded in the rows.
 - [ ] Closure doc lists honest residuals, environment-blocked cases named individually.
 - [ ] Scratch databases dropped, lanes/disk cleaned, stack healthy, worktrees pruned, state files untracked.
-- [ ] Live `STATE` marked `complete` with no `building` lanes, and a `<date>-close.json` snapshot committed.
+- [ ] Live `STATE` marked `complete` with no `building` lanes, and a `<date>-close.json` snapshot **committed**.
+- [ ] Run directory deleted from the working area after archiving; state dir holds no live state or dead run dirs.
