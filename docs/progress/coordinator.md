@@ -18,10 +18,15 @@ exit 0**. `verify-ui` **6/6**. Live walks **W-ADMIN-NAV / ACCOUNT / LIFECYCLE PA
 `actorType=user`, `subjectType=user` with before/after. Deferred with owners: customer-only nav, soft-nav role
 change, 2→1 demotion/remove-store live, drawer focus restore, object-access membership summary, `DataTable` shared
 keyboard widening, L58 stale-response P2.
-**L60** (avatar storage/delivery + tenant public/team policy) is running on `deddcb40`; it is the only open lane.
-**Branch / SHA:** `main` @ `deddcb40`
-**Coordinator:** generation 1, round 6
-**Updated:** 2026-12-10T01:05:00-05:00
+**L60** (avatar storage/delivery + tenant public/team policy) merged at `86a51da7`, ratchet/import follow-ups
+`2b7afe7e`/`5776d0c6`, tag `l60-merged`. Full `pnpm verify` on `5776d0c6`: **846 files / 5718 tests passed,
+18 skipped, exit 0**; `verify-ui` **6/6**; **W-AVATAR PASS** (upload/show, replace old 404, team 200/anon 401
+`private`, public 200 `public`, switch-back 401, remove 404/initials, SVG 415, 6 MB 413, user/user + user/tenant
+audit). Closure: [`docs/2026-12-09/CLOSURE-ADMIN-ACCESS.md`](../2026-12-09/CLOSURE-ADMIN-ACCESS.md). All four
+admin lanes are merged, gated and walked; remaining items are the recorded P2/P3 residuals, not blockers.
+**Branch / SHA:** `main` @ `447379d1` (closure doc after this line)
+**Coordinator:** generation 1, round 8
+**Updated:** 2026-12-10T05:10:00-05:00
 
 ## Done
 
