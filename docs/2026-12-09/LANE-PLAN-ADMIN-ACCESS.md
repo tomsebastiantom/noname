@@ -130,6 +130,7 @@ packages/client/src/admin/components/team/**       # users + scope + drawer
 packages/client/src/core/actions/team.ts
 packages/client/src/core/admin-state.ts
 packages/client/src/auth/team-users.ts
+packages/auth/src/capabilities.ts                 # account:{} self-service nav rule (one line + test)
 packages/contracts/src/team.ts                    # tighten email/displayName/avatarUrl (optional -> required-nullable) after L57 merges
 packages/server/src/domains/auth/http/routes/team.ts  # self-only PATCH /me/profile (one route)
 + the matching tests, including every client fixture that builds AuthSessionStatus literals
