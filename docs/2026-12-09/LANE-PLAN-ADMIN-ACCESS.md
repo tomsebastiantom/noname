@@ -135,13 +135,16 @@ packages/client/src/auth/team-users.ts
 
 **Behaviour**
 
-- Private R2 bucket, prefix `avatars/v1/<org>/<userId>/<version>`; no public promotion.
+- Private R2 bucket, prefix `avatars/v1/<org>/<userId>/<version>`; **no public bucket promotion**.
 - `AvatarStorage` port (put/delete/signedUrl) implemented by an R2 adapter; auth does not import documents.
-- Self-only `POST /api/auth/:org/me/avatar`; `DELETE` to remove; stable authenticated
+- Self-only `POST /api/auth/:org/me/avatar`; `DELETE` to remove; stable
   `GET /api/auth/:org/users/:userId/avatar?v=<version>`; `/session` returns `avatarUrl` + `avatarVersion`.
+- **Tenant visibility** `avatarVisibility: "team" | "public"`, default `team`; admin-only toggle in Auth settings
+  with a warning + audit. Public mode is the **same route** (no auth, `public` cache), not a public bucket.
 - Per-user versioned key; replace deletes the old version; delete/deactivate deletes all versions.
 - Re-encode and validate: JPEG/PNG/WebP, ≤5 MB, ≤4096 px, no SVG/GIF, strip EXIF; rate-limit; audit.
 - Initials fallback; optional OIDC `picture` off by default; no Gravatar.
+- **One lane, both modes:** no separate public-delivery lane; a CDN can be layered in later.
 
 **Paths**
 
@@ -151,7 +154,9 @@ packages/server/src/domains/auth/identity-service.ts      # avatar orchestration
 packages/server/src/domains/auth/http/routes/team.ts      # upload/read/delete routes
 packages/server/src/domains/auth/http/routes/session.ts   # avatarUrl/avatarVersion
 packages/server/src/composition/**                        # R2 adapter wiring
+packages/server/src/kernel/documents/ports.ts             # tenant settings shape (auth.avatarVisibility)
 packages/client/src/admin/components/account/**           # upload/replace/remove control
+packages/client/src/admin/components/auth-settings/**     # tenant visibility toggle + warning
 packages/client/src/auth/team-users.ts                    # avatar API client
 packages/contracts/src/team.ts                            # avatar fields (only if not already added by L57)
 + tests
@@ -195,7 +200,7 @@ the coordinator's.
 | `W-ADMIN-NAV` | admin sees Content access/Forms; editor loses both; access manager sees Content access, not Forms; direct `/admin/settings/scope` as editor renders no-access, not a blank shell; hard reload after a role change updates the nav |
 | `W-ADMIN-ACCOUNT` | `/admin/settings/account` shows name/email/role/abilities/MFA for password, OIDC and MFA logins; initials fallback works |
 | `W-ADMIN-LIFECYCLE` | deactivate a demo user → login blocked → reactivate → login works; remove role → no staff nav; last-admin self-demotion rejected with “add another admin first”; audit rows show actor/target. Use a disposable org/test path for the 1→0 case, never the demo admin |
-| `W-AVATAR` | upload JPEG/PNG/WebP → account shows it → replace → old object gone → delete → initials; anonymous and other-org reads 401/404; oversized/SVG refused |
+| `W-AVATAR` | team mode: upload JPEG/PNG/WebP → account shows it → replace → old object gone → delete → initials; anonymous and other-org reads 401/404; oversized/SVG refused. Public mode: toggle → anonymous read 200 with `public` cache → toggle back → anonymous 401 |
 
 Walk evidence: commands, URLs, observed text/values, IDs, DB rows, and what is **not** proved. Index in
 `docs/progress/WALKS.md`; only then flip the row to VERIFIED.
@@ -204,6 +209,9 @@ Walk evidence: commands, URLs, observed text/values, IDs, DB rows, and what is *
 
 - **L58 touches many panels.** Mechanical, but the access/write split needs care: remove the route denial, keep
   the write affordance. If it grows, split the non-team panels into a follow-up lane rather than weakening gating.
+- **L60 now carries both modes.** Public mode is route-level, so it does not add a bucket/promotion path, but the
+  tenant toggle, warning, audit and cache matrix do add surface. Keep it one lane; if it overruns, cut the
+  optional OIDC fallback first, not the privacy controls.
 - **Session contract is shared.** L59 must not invent fields; read L57's contract.
 - **Last-admin live test** can lock the demo org if the guard is wrong. Prove the 1→0 case in tests/scratch; the
   live walk only checks the disabled control and a 2→1 demotion on a disposable org.
