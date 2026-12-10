@@ -47,6 +47,15 @@
   `pnpm layouts:reset --yes` + re-seed must be run, which deletes every layout document including tenant-owned
   customisations (data loss). Not run by the H2 lane.
 
+## Hardening wave (2026-12-10)
+
+The follow-up H1/H2 wave removed the structural causes behind the residuals above: avatar delivery moved to a
+local Postgres projection and off `/session`; the upload lock uses one transaction-bound connection; deactivation
+cleans media and blocks re-upload; anonymous reads are tenant-scoped, hashed and limited before the settings read;
+the client has one shared `/session` snapshot with a deadline and stale-response guards; and row focus/dead
+surface are fixed. Full gate **856 files / 5815 tests, 20 skipped, exit 0**; `verify-ui` **6/6**; live H1 checks
+and DB-gated tests pass. See [HARDENING-CLOSURE](../2026-12-10/HARDENING-CLOSURE.md) for evidence and residuals.
+
 ## Reproduce
 
 ```powershell

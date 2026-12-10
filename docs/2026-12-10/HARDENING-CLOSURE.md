@@ -1,0 +1,68 @@
+# Hardening closure — avatar read path, session authority and focus (2026-12-10)
+
+**Base:** `0fab21ee` (the admin-access closure) · **Merged:** H1 `ca556ec1`, H2 `ef094f34`, tree-scan timeout
+`aa335634`, backfill CLI `b6a4afe8` · **Tag:** `hardening-merged` at `b6a4afe8`.
+**Full gate:** `pnpm verify` alone → **856 files / 5815 tests passed, 20 skipped, exit 0**; contracts 351/94; biome
+clean. **UI gate:** `verify-ui` **6/6**.
+
+## Root causes and fixes
+
+| Root cause | Fix |
+|---|---|
+| **Avatar metadata on the `/session` hot path.** Every admin page paid two ZITADEL metadata searches, and a metadata outage 503'd every session. | `auth_avatar_pointers` Postgres projection is the read authority; `/session` no longer carries avatar fields or reads metadata. `GET /me/avatar` is a separate self resource. Migrations `0061`/`0062`; DB-gated pointer/pool tests pass. |
+| **Every avatar image read repeated metadata + target roster + fresh settings.** | The read resolves the local pointer and tenant visibility only; no IdP metadata and no target-roster read. Stable `?v=`/ETag/304, `private`/`public` cache, 404 stale/missing, no signed URL. |
+| **Upload held a pooled advisory-lock transaction and then borrowed a second pool connection** — a burst could exhaust the pool. | The lock hands a transaction-bound pointer store; upload uses it for read + upsert. DB-gated max-1-pool test proves two concurrent uploads complete. Finalize (mirror + old-object delete) runs **after** the pointer commit; a commit failure discards only the new bytes. |
+| **Deactivation left pointer and bytes behind**, and a still-valid token could re-upload. | Deactivation removes pointer + bytes best-effort and audits `auth.user.avatar_removed` `reason:"deactivated"`; self-upload re-reads state inside the lock and returns 403 `AVATAR_ACCOUNT_INACTIVE`. |
+| **Public avatar reads had no abuse bound and charged after the settings read.** | Anonymous reads are limited **before** visibility, per `orgId` + hashed client address (no cleartext IP), 120/min, fail-open, 429 + `Retry-After` + `no-store`. |
+| **Pre-H1 avatars lived only in ZITADEL metadata.** | One-shot `backfill:avatar-pointers` (dry-run default, `--offset`, `--all-members`, `--strict`, `insertIfAbsent`), skipping only `INACTIVE`/`DELETED`; scripts are now typechecked and load the repo `.env`. |
+| **Two client `/session` authorities** and stale responses. | One shared snapshot (single in-flight, 2 s TTL, generation guard, 6 s deadline, retry after timeout), used by the loader and panels; soft-nav revalidation is `fresh`; stale session/spec/bootstrap writes are dropped. |
+| **Row-click drawer dropped focus** and the fix initially stole focus on mount. | `DataTable` records the opener; Close/Escape restores it; remove-from-store focuses the table region; first mount moves nothing; `aria-haspopup` only on dialog rows. |
+| **Dead compatibility surface.** | `useAdminRouteAccess` and `accountSecurityHref` deleted from catalogue, seed and edge normaliser. |
+
+## Evidence
+
+### Database / deploy
+
+- `pnpm --filter @noname/server db:migrate` → applied `0061` + `0062` (fresh Postgres forward).
+- DB-gated `avatar-pointers.integration`, `composition.lock.pool.integration`, `composition.lock.integration` → **6/6 passed**.
+- Backfill dry-run/apply on `yogastore`: **staff 9, selected 9, mirrored 0, written 0, errors 0**, `truncatedOrgs 0`.
+  There are no pre-H1 metadata avatars in this dev estate (the L60 walk ended with a remove), so the “pre-H1 avatar
+  renders” leg is recorded as not applicable rather than falsely green. The backfill was fixed after this run to
+  load `.env` and exit explicitly (dry-run/apply otherwise hung after the summary); the final dry-run/apply above
+  used the fixed script.
+
+### Live H1
+
+- `/session` keys: `userId, requireMfaForAdmin, mfaEnrolled, roles, permissions, teamRole, email, displayName,
+  avatarVisibility` — **no avatar fields**.
+- `GET /me/avatar` → `{null,null}` before upload; after upload → pair.
+- Upload 64×64 PNG → **201** stable URL/version; GET → **200 `image/webp`**, `private, max-age=300`, ETag.
+- Trace user upload → admin deactivate → avatar GET **404**; audit
+  `auth.user.avatar_removed` with `reason:"deactivated"`; deactivated token upload → **403
+  AVATAR_ACCOUNT_INACTIVE**; reactivate 200.
+- Public mode + `cf-connecting-ip: 203.0.113.9` → **120×200, 1×429**, `Retry-After: 50`, `Cache-Control: no-store`;
+  switched back to `team` and removed the demo avatar.
+
+### Client
+
+- `verify-ui` **6/6** on the hardened stack.
+- H2 unit evidence: mount focus unchanged, Close/Escape restores the opener, remove focuses the region, soft-nav
+  issues exactly one fresh `/session` and re-resolves on an authority change, a hung read times out and retries.
+- A separate browser walk of the focus/soft-nav gestures was not repeated after the final script-only commit; the
+  behaviors are covered by the failing-on-parent component/order tests and the full gate. Recorded, not hidden.
+
+## Residuals
+
+- Audit is still written after the change (L57/L60 residual); no outbox.
+- Public cache TTL 300 s bounds deletion/switch propagation at a shared cache; no purge hook.
+- Backfill does not verify that the object exists before inserting a pointer (read path records a 404).
+- `--limit` truncation exits 0 by design; the runbook requires `truncatedOrgs 0` or the printed `--offset` re-runs.
+- Other direct `/session` display reads (`AuthBar`, security mount) remain; prefetch cache generation is still a
+  P2. Object-access membership summary remains a planned endpoint, not a fake panel.
+- No per-person storage quota; removing the staff role does not remove the avatar (deactivation is offboarding).
+- The local dev DB uses the fresh `:30435` Postgres forward; the default `:30432` WSL relay was resetting.
+
+## Files
+
+- [H1 ledger](../progress/H1.md) · [H1 projection note](H1-AVATAR-POINTER-PROJECTION.md) · [H2 ledger](../progress/H2.md)
+- [W-AVATAR walk](../2026-12-09/WALK-AVATAR.md) · [admin closure](../2026-12-09/CLOSURE-ADMIN-ACCESS.md)

@@ -24,9 +24,16 @@ keyboard widening, L58 stale-response P2.
 `private`, public 200 `public`, switch-back 401, remove 404/initials, SVG 415, 6 MB 413, user/user + user/tenant
 audit). Closure: [`docs/2026-12-09/CLOSURE-ADMIN-ACCESS.md`](../2026-12-09/CLOSURE-ADMIN-ACCESS.md). All four
 admin lanes are merged, gated and walked; remaining items are the recorded P2/P3 residuals, not blockers.
-**Branch / SHA:** `main` @ `447379d1` (closure doc after this line)
-**Coordinator:** generation 1, round 8
-**Updated:** 2026-12-10T05:10:00-05:00
+**Hardening wave H1/H2** merged after the closure: `ca556ec1` (local avatar projection, `/session` decoupling,
+lifecycle/pool/limiter), `ef094f34` (one session snapshot, stale guards, focus-safe rows), `aa335634`
+(tree-scan guard budgets), `b6a4afe8` (backfill `.env`/exit). Full `pnpm verify` alone on `b6a4afe8`:
+**856 files / 5815 tests passed, 20 skipped, exit 0**; `verify-ui` 6/6; migrations 0061/0062 applied; DB-gated
+pointer/pool/lock **6/6**; backfill dry-run/apply staff 9/mirrored 0/errors 0; H1 live session/`me/avatar`/deactivation/
+limiter pass. Tag `hardening-merged`. Remaining items are the H1 rows 23–26 and H2 direct-read/prefetch notes in
+[HARDENING-CLOSURE](../2026-12-10/HARDENING-CLOSURE.md).
+**Branch / SHA:** `main` @ `b6a4afe8`
+**Coordinator:** generation 1, round 10
+**Updated:** 2026-12-10T14:15:00-05:00
 
 ## Done
 
