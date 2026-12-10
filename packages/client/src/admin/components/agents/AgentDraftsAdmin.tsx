@@ -1,6 +1,6 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { useMemo } from "react";
-import { useAdminComponentAccess } from "../../../auth/admin-access";
+import { useAdminComponentState } from "../../../auth/admin-access";
 import type { AgentDraft, AgentTask, ToolApproval } from "../../../auth/agents";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -15,6 +15,7 @@ import {
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import { approvalRows } from "./agent-approval-model";
 import type { AgentDraftsAdminLabels } from "./agent-draft-labels";
@@ -52,9 +53,8 @@ function changeVariant(change: "added" | "removed" | "changed"): BadgeVariant {
  * `PUT /tasks/:id/tool-approvals` for decisions. Approving a run's last outstanding tool makes the server resume and
  * enqueue it (SRV-EX-08); the panel re-reads the queue and the run leaves the list, which is the visible proof.
  */
-export function AgentDraftsAdmin({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
+function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
   const labels = props;
-  const canAccess = useAdminComponentAccess("AgentDraftsAdmin");
   const catalog = useCatalogSubmit();
   const { submit, error, success } = catalog;
   const { execute } = useActions();
@@ -142,15 +142,7 @@ export function AgentDraftsAdmin({ props }: ComponentCtx<AgentDraftsAdminLabels>
     [labels, selectedDraftId, submit, catalog.pending],
   );
 
-  if (canAccess === false) {
-    return (
-      <Alert>
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (canAccess === null || loading) {
+  if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
@@ -469,5 +461,18 @@ export function AgentDraftsAdmin({ props }: ComponentCtx<AgentDraftsAdminLabels>
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the review controls
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function AgentDraftsAdmin(props: ComponentCtx<AgentDraftsAdminLabels>) {
+  const write = useAdminComponentState("AgentDraftsAdmin");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <AgentDraftsAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

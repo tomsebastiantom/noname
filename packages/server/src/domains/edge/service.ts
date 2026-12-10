@@ -1,3 +1,4 @@
+import { hasChrome, isTransparent } from "@noname/catalog/capabilities";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
 import type {
@@ -73,16 +74,69 @@ function rootChildCount(spec: Record<string, unknown> | null): number {
 /**
  * Did the caller end up with nothing to see?
  *
- * `null` after projection means the root itself was withheld. A root that had children before projection and
- * has none after it means every block the caller was allowed to see is gone. A root that had no children to
- * begin with is a structural problem in the document, not a permission outcome, and must not be answered with
- * the no-access fallback.
+ * `null` after projection means the root itself was withheld. A root that had children before projection and has none
+ * after it means every block the caller was allowed to see is gone.
+ *
+ * A third case is the one a deep link produces (ADMIN-ACCESS §2.4): most admin panels are a `StackBase` root with
+ * `[MountAction, Panel]`. `MountAction` is deliberately not in `ACTION_PERMISSIONS` — a data load is not a write — and
+ * a stack is transparent, so when the panel component is dropped the root still has one child and the child-count test
+ * was blind to it: the caller got an empty page inside the shell instead of the honest no-access panel. "Nothing to
+ * see" is therefore a **structural** question: every surviving element is a transparent wrapper, and something was
+ * actually removed. Both facts come from the catalogue's capabilities, not from component names.
+ *
+ * A root that had no children to begin with is a structural problem in the document, not a permission outcome, and
+ * must not be answered with the no-access fallback.
  */
 function nothingVisibleAfterProjection(
   rootChildrenBefore: number,
   projected: Record<string, unknown> | null,
+  droppedCount: number,
 ): boolean {
-  return !projected || (rootChildrenBefore > 0 && rootChildCount(projected) === 0);
+  if (!projected) return true;
+  if (rootChildrenBefore > 0 && rootChildCount(projected) === 0) return true;
+  return droppedCount > 0 && !hasVisibleContent(projected);
+}
+
+/** Whether any surviving element is content of its own (a transparent wrapper — stack, mount action — is not). */
+function hasVisibleContent(spec: Record<string, unknown>): boolean {
+  const elements = spec.elements as Record<string, { type?: unknown }> | undefined;
+  if (!elements) return false;
+  return Object.values(elements).some(
+    (element) => typeof element?.type === "string" && !isTransparent(element.type),
+  );
+}
+
+/** The nav id the shell's self-service account link carries; the catalogue's account layout declares the same id. */
+const ACCOUNT_SECURITY_NAV_ID = "account_security";
+
+/**
+ * The shell's "Account security" link is a single `href` prop, not a nav item, so the nav filter never saw it and the
+ * client rendered it unconditionally (ADMIN-ACCESS §2.5) — the one nav entry outside the projection.
+ *
+ * Normalise it into the same `accountItems` list the filter already walks (it is in `NAV_PROP_NAMES`), so the route
+ * table in `@noname/auth` decides it like every other entry and the client renders a filtered list instead of a raw
+ * href. Idempotent: an already-normalised shell is returned unchanged.
+ */
+function withAccountNavItems(shellSpec: Record<string, unknown>): Record<string, unknown> {
+  const elements = shellSpec.elements as
+    | Record<string, { type?: unknown; props?: Record<string, unknown> }>
+    | undefined;
+  if (!elements) return shellSpec;
+
+  const next = { ...elements };
+  let changed = false;
+  for (const [id, element] of Object.entries(elements)) {
+    if (typeof element?.type !== "string" || !hasChrome(element.type)) continue;
+    const props = element.props ?? {};
+    const href = props.accountSecurityHref;
+    if (typeof href !== "string" || href === "" || Array.isArray(props.accountItems)) continue;
+    next[id] = {
+      ...element,
+      props: { ...props, accountItems: [{ id: ACCOUNT_SECURITY_NAV_ID, href }] },
+    };
+    changed = true;
+  }
+  return changed ? { ...shellSpec, elements: next } : shellSpec;
 }
 
 /**
@@ -474,18 +528,20 @@ async function projectVisibility(input: {
   if (!permissions) return { layoutSpec, shellSpec, renderAs, shellRef, dropped };
 
   const rootChildrenBefore = rootChildCount(layoutSpec);
+  let layoutDroppedCount = 0;
   if (layoutSpec) {
     const projected = filterSpecForPermissions(layoutSpec, permissions);
     layoutSpec = projected.spec;
+    layoutDroppedCount = projected.dropped.length;
     dropped.push(...projected.dropped);
   }
   if (shellSpec) {
-    const projectedShell = filterSpecForPermissions(shellSpec, permissions);
+    const projectedShell = filterSpecForPermissions(withAccountNavItems(shellSpec), permissions);
     shellSpec = projectedShell.spec ?? shellSpec;
     dropped.push(...projectedShell.dropped);
   }
 
-  if (nothingVisibleAfterProjection(rootChildrenBefore, layoutSpec)) {
+  if (nothingVisibleAfterProjection(rootChildrenBefore, layoutSpec, layoutDroppedCount)) {
     // Nothing this caller may see: send the honest fallback layout instead of an empty shell (decision 19).
     const fallback = await layout.resolve(
       siteId,
@@ -504,7 +560,8 @@ async function projectVisibility(input: {
       if (shellSpec) {
         // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
         // unfiltered nav back with the no-access panel.
-        shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
+        shellSpec =
+          filterSpecForPermissions(withAccountNavItems(shellSpec), permissions).spec ?? shellSpec;
       }
     }
   }

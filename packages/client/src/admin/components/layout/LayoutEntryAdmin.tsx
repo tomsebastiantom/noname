@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -20,6 +20,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { parseCollectionId } from "../../document-folder";
 import { layoutTemplateFromPath, parseSpecJson } from "../../layout-entries";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
@@ -220,9 +221,8 @@ function LayoutEntryDetailFields({
   );
 }
 
-export function LayoutEntryAdmin({ props }: LayoutEntryAdminProps) {
+function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
   const labels = props;
-  const canAccessLayout = useAdminRouteAccess("layout");
   const segment = props.segment || "default";
   const templateName = layoutTemplateFromPath(window.location.pathname);
   const loadParams = useMemo(() => ({ templateName, segment }), [templateName, segment]);
@@ -233,18 +233,6 @@ export function LayoutEntryAdmin({ props }: LayoutEntryAdminProps) {
   const loadError = useStateValue(ADMIN_STATE.layout.error) as string | null | undefined;
 
   const layouts = loaded?.mode === "list" ? loaded.layouts : [];
-
-  if (canAccessLayout === null) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canAccessLayout === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
@@ -323,5 +311,18 @@ export function LayoutEntryAdmin({ props }: LayoutEntryAdminProps) {
       segment={segment}
       loadError={loadError}
     />
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the editing surface
+ * (ADMIN-ACCESS §5.1). Publishing is already gated by the load response (`canPublish`), not by route access.
+ */
+export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
+  const write = useAdminRouteState("layout");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <LayoutEntryAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

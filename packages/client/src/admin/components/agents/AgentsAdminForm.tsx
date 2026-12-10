@@ -1,12 +1,15 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { useEffect, useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import {
+  type AdminAccessState,
+  routeAccessState,
+  useAdminSession,
+} from "../../../auth/admin-access";
 import type { AgentTask, RegisteredAgent } from "../../../auth/agents";
 import { type AgentBudgetStatus, loadAgentBudget, saveAgentBudget } from "../../../auth/agents";
 import { fetchScopeCollections, type ScopeCatalogEntry } from "../../../auth/document-scope";
 import {
   type AuthSessionStatus,
-  fetchAuthSessionStatus,
   PERMISSIONS,
   sessionHasPermission,
 } from "../../../auth/team-users";
@@ -25,6 +28,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { flattenFoldersForSelect } from "../../folder-tree";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
 import { CreateTaskForm } from "./create-task-form";
@@ -33,9 +37,18 @@ import { RegistryCard } from "./registry-card";
 import { taskColumns } from "./task-columns";
 import { TaskDetail } from "./task-detail";
 
-export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
+/**
+ * The panel body receives the **wrapper's single** session read. It used to fetch `/session` itself, so a failed read
+ * emptied the ownership set and rendered the ownership role message (AUTH-03 one level down) while doubling the request
+ * per mount. Ownership scoping still needs a verified identity — it just must not call an unknown one a denial.
+ */
+type AgentsAdminFormBodyProps = ComponentCtx<AgentsAdminLabels> & {
+  session: AuthSessionStatus | null;
+  writeState: AdminAccessState;
+};
+
+function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBodyProps) {
   const labels = props;
-  const canAccess = useAdminRouteAccess("agents");
   const catalog = useCatalogSubmit();
   const { submit, error, success } = catalog;
   const { execute } = useActions();
@@ -72,7 +85,6 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
     | null
     | undefined;
 
-  const [session, setSession] = useState<AuthSessionStatus | null>(null);
   const [folders, setFolders] = useState<ScopeCatalogEntry[]>([]);
   const [slug, setSlug] = useState("");
   const [label, setLabel] = useState("");
@@ -128,13 +140,6 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchAuthSessionStatus()
-      .then((data) => {
-        if (!cancelled) setSession(data);
-      })
-      .catch(() => {
-        if (!cancelled) setSession(null);
-      });
     void fetchScopeCollections()
       .then((data) => {
         if (!cancelled) setFolders(data);
@@ -168,15 +173,7 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
     return () => window.clearInterval(timer);
   }, [execute, selectedTaskDetail?.status, selectedTaskId]);
 
-  if (canAccess === false) {
-    return (
-      <Alert>
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (canAccess === null || loading) {
+  if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
@@ -258,7 +255,7 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
           <CardDescription>{labels.tasksSectionDescription}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {!canSeeTasks ? (
+          {writeState === "unavailable" || writeState === "loading" ? null : !canSeeTasks ? (
             <Alert>
               <AlertDescription>{labels.tasksForbiddenLabel}</AlertDescription>
             </Alert>
@@ -375,5 +372,20 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the agent controls
+ * (ADMIN-ACCESS §5.1). **One** session read for the whole panel: the wrapper owns it and passes the session to the body,
+ * which used to fetch its own copy and print the ownership role message when that copy failed.
+ */
+export function AgentsAdminForm(props: ComponentCtx<AgentsAdminLabels>) {
+  const { loading, session, retry } = useAdminSession();
+  const writeState = routeAccessState("agents", loading, session);
+  return (
+    <AdminWriteScope state={writeState} onRetry={retry}>
+      <AgentsAdminFormBody {...props} session={session} writeState={writeState} />
+    </AdminWriteScope>
   );
 }

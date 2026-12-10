@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { type ReactNode, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -15,6 +15,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import type { FlagRow } from "../../../data/flags";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 
 function flagValue(flag: FlagRow): unknown {
   const rule = flag.targeting.find((r) => r.priority === 0) ?? flag.targeting[0];
@@ -59,7 +60,8 @@ type FeatureFlagsLabels = {
 
 export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
   const labels = props;
-  const canWriteFlags = useAdminRouteAccess("flags");
+  // The panel is in the document, so the page may open; the state only decides whether the write controls may be used.
+  const write = useAdminRouteState("flags");
   const catalog = useCatalogSubmit();
   const { submit, error } = catalog;
 
@@ -80,68 +82,58 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
 
   const displayError = mergeCatalogError(error, loadError);
 
-  if (canWriteFlags === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canWriteFlags === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
-
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>{labels.title}</CardTitle>
-        {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {displayError ? (
-          <Alert variant="destructive">
-            <AlertDescription>{displayError}</AlertDescription>
-          </Alert>
-        ) : null}
-        {flagListBody(loading, flags, labels, () => (
-          <ul className="divide-y rounded-md border">
-            {flags.map((flag) => {
-              const value = flagValue(flag);
-              const isOn = value === true;
-              return (
-                <li
-                  key={flag.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-sm font-medium">{flag.key}</p>
-                    {flag.description ? (
-                      <p className="text-sm text-muted-foreground">{flag.description}</p>
-                    ) : null}
-                    <div className="mt-1 flex gap-2">
-                      <Badge variant="outline">{flag.type}</Badge>
-                      <Badge variant={isOn ? "default" : "secondary"}>
-                        {isOn ? labels.onLabel : labels.offLabel}
-                      </Badge>
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>{labels.title}</CardTitle>
+          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {displayError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{displayError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {flagListBody(loading, flags, labels, () => (
+            <ul className="divide-y rounded-md border">
+              {flags.map((flag) => {
+                const value = flagValue(flag);
+                const isOn = value === true;
+                return (
+                  <li
+                    key={flag.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-mono text-sm font-medium">{flag.key}</p>
+                      {flag.description ? (
+                        <p className="text-sm text-muted-foreground">{flag.description}</p>
+                      ) : null}
+                      <div className="mt-1 flex gap-2">
+                        <Badge variant="outline">{flag.type}</Badge>
+                        <Badge variant={isOn ? "default" : "secondary"}>
+                          {isOn ? labels.onLabel : labels.offLabel}
+                        </Badge>
+                      </div>
                     </div>
-                  </div>
-                  {flag.type === "boolean" ? (
-                    <Button
-                      type="button"
-                      variant={isOn ? "outline" : "default"}
-                      disabled={toggling === flag.id}
-                      onClick={() => void toggleBoolean(flag)}
-                    >
-                      {booleanToggleLabel(toggling === flag.id, isOn, labels)}
-                    </Button>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        ))}
-      </CardContent>
-    </Card>
+                    {flag.type === "boolean" ? (
+                      <Button
+                        type="button"
+                        variant={isOn ? "outline" : "default"}
+                        disabled={toggling === flag.id}
+                        onClick={() => void toggleBoolean(flag)}
+                      >
+                        {booleanToggleLabel(toggling === flag.id, isOn, labels)}
+                      </Button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
+        </CardContent>
+      </Card>
+    </AdminWriteScope>
   );
 }

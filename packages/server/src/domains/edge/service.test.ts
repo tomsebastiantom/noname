@@ -1,3 +1,4 @@
+import { ADMIN_ROUTE_PERMISSIONS, PERMISSIONS } from "@noname/auth";
 import { strictEdgeSchemaResponseSchema } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -367,5 +368,229 @@ describe("Edge serving never depends on analytics (SRV-DO-02)", () => {
     await expect(
       service.recordExperienceRendered("org-1", "user-1", sessionId, decisionId),
     ).resolves.toBe(true);
+  });
+});
+
+/**
+ * ADMIN-ACCESS §2.4 / decision 19. A panel deep link whose **public wrapper root survives** a dropped content component
+ * used to render a blank page inside the shell: `StackBase` is transparent and `MountAction` carries no permission, so
+ * `[MountAction, Panel]` still had one child and the "nothing visible" test never fired. The fallback must be decided by
+ * the catalogue's transparent/structural capability, not by a child count or a hardcoded component name.
+ */
+function createProjectionService(input: {
+  pageSpec: Record<string, unknown>;
+  shellSpec: Record<string, unknown>;
+  noAccessSpec?: Record<string, unknown>;
+}) {
+  const noAccessSpec = input.noAccessSpec ?? {
+    root: "panel",
+    elements: {
+      panel: { type: "NoAccessPanel", props: { title: "No access", description: "Ask an admin." } },
+    },
+  };
+  const layout = {
+    async resolve(_orgId: string, template: string) {
+      if (template === "admin_shell") {
+        return {
+          templateName: template,
+          segment: "default",
+          version: 1,
+          spec: input.shellSpec,
+          contentRef: null,
+          renderAs: "panel" as const,
+          shellRef: null,
+          conflicts: [],
+        };
+      }
+      if (template === "no_access") {
+        return {
+          templateName: template,
+          segment: "default",
+          version: 1,
+          spec: noAccessSpec,
+          contentRef: null,
+          renderAs: "panel" as const,
+          shellRef: "admin_shell",
+          conflicts: [],
+        };
+      }
+      return {
+        templateName: template,
+        segment: "default",
+        version: 1,
+        spec: input.pageSpec,
+        contentRef: null,
+        renderAs: "panel" as const,
+        shellRef: "admin_shell",
+        conflicts: [],
+      };
+    },
+  } as unknown as LayoutDocumentService;
+  const content = { resolve: vi.fn(), findByType: vi.fn() } as unknown as ContentDocumentService;
+  const tenantSettings = {
+    async get() {
+      return { defaultLocale: "en-US" };
+    },
+  } as unknown as TenantSettingsService;
+  const pages = { resolveByUrl: vi.fn() } as unknown as PageTreeService;
+  const audiences = {
+    getActiveMemberships: vi.fn(async () => []),
+    resolveExperience: vi.fn(async () => null),
+    resolveAudienceBinding: vi.fn(async () => null),
+    createExperienceDecision: vi.fn(),
+    markExperienceDecisionRendered: vi.fn(),
+  } as unknown as AudienceMembershipService & AudienceExperienceDeliveryService;
+  const flags = { evaluate: vi.fn(async () => []) } as unknown as FlagService;
+  const analytics = {
+    ingestServerEvent: vi.fn(async () => undefined),
+  } as unknown as AnalyticsService;
+
+  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages);
+}
+
+const ADMIN_SHELL = {
+  root: "shell",
+  elements: {
+    shell: {
+      type: "AdminShell",
+      props: {
+        title: "Admin",
+        navItems: [
+          { id: "home", href: "/admin" },
+          { id: "orders", href: "/admin/orders" },
+        ],
+        accountSecurityHref: "/admin/settings/security",
+      },
+    },
+  },
+};
+
+function componentTypes(spec: Record<string, unknown> | null): string[] {
+  const elements = (spec?.elements ?? {}) as Record<string, { type?: unknown }>;
+  return Object.values(elements).flatMap((element) =>
+    typeof element?.type === "string" ? [element.type] : [],
+  );
+}
+
+describe("edge no-access fallback when a wrapped panel is dropped", () => {
+  const wrappedPanel = {
+    root: "panel",
+    elements: {
+      panel: { type: "StackBase", props: {}, children: ["mount", "orders"] },
+      mount: { type: "MountAction", props: { action: "loadOrdersAdmin" } },
+      orders: { type: "OrdersAdmin", props: {} },
+    },
+  };
+
+  it("serves the no-access panel when only the transparent wrapper and a read action survive", async () => {
+    const service = createProjectionService({ pageSpec: wrappedPanel, shellSpec: ADMIN_SHELL });
+
+    const result = await service.getSchema("org-1", {
+      template: "admin_orders",
+      permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+    });
+
+    expect(componentTypes(result.layout)).toContain("NoAccessPanel");
+    expect(componentTypes(result.layout)).not.toContain("OrdersAdmin");
+    expect(result.dropped.map((entry) => entry.component)).toContain("OrdersAdmin");
+
+    // The fallback is still served INSIDE the projected shell: a no-access page whose nav leaked every admin item would
+    // be the same bug one level up. The nav must be filtered for this session, and the self-service account link is the
+    // one entry that survives it.
+    const shell = result.shell as {
+      root?: string;
+      elements?: Record<string, { type?: string; props?: Record<string, unknown> }>;
+    } | null;
+    expect(shell).not.toBeNull();
+    const shellRoot = shell?.root ? shell.elements?.[shell.root] : undefined;
+    expect(shellRoot?.type).toBe("AdminShell");
+    expect(shellRoot?.props?.navItems).toEqual([]);
+    expect(shellRoot?.props?.accountItems).toEqual([
+      { id: "account_security", href: "/admin/settings/security" },
+    ]);
+  });
+
+  it("still serves the no-access panel when the root itself is withheld", async () => {
+    const rootDropped = {
+      root: "orders",
+      elements: { orders: { type: "OrdersAdmin", props: {} } },
+    };
+    const service = createProjectionService({ pageSpec: rootDropped, shellSpec: ADMIN_SHELL });
+
+    const result = await service.getSchema("org-1", {
+      template: "admin_orders",
+      permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+    });
+
+    expect(componentTypes(result.layout)).toContain("NoAccessPanel");
+  });
+
+  it("keeps a page that still has real content after a sibling is dropped", async () => {
+    const partly = {
+      root: "panel",
+      elements: {
+        panel: { type: "StackBase", props: {}, children: ["mount", "orders", "notice"] },
+        mount: { type: "MountAction", props: { action: "loadOrdersAdmin" } },
+        orders: { type: "OrdersAdmin", props: {} },
+        notice: { type: "TextBase", props: { content: "This page is being set up." } },
+      },
+    };
+    const service = createProjectionService({ pageSpec: partly, shellSpec: ADMIN_SHELL });
+
+    const result = await service.getSchema("org-1", {
+      template: "admin_orders",
+      permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+    });
+
+    expect(componentTypes(result.layout)).not.toContain("NoAccessPanel");
+    expect(componentTypes(result.layout)).toContain("TextBase");
+  });
+});
+
+/**
+ * ADMIN-ACCESS §2.5 / §5.2: the Account section's "Account security" link was rendered from the raw
+ * `accountSecurityHref` shell prop, so no route rule ever saw it. The projection now normalises that single href into
+ * the same `accountItems` nav list the sidebar renders, and the shared route table decides it.
+ */
+describe("edge projects the shell account link through the route table", () => {
+  const pageSpec = {
+    root: "panel",
+    elements: { panel: { type: "TextBase", props: { content: "Home" } } },
+  };
+
+  it("emits a filtered account item, not an unconditional href", async () => {
+    const service = createProjectionService({ pageSpec, shellSpec: ADMIN_SHELL });
+
+    const result = await service.getSchema("org-1", {
+      template: "admin_home",
+      permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+    });
+
+    const shellProps = (
+      result.shell as { elements: Record<string, { props: Record<string, unknown> }> }
+    ).elements.shell.props;
+    expect(shellProps.accountItems).toEqual([
+      { id: "account_security", href: "/admin/settings/security" },
+    ]);
+  });
+
+  it("removes the account item when its route rule is not satisfied", async () => {
+    const original = ADMIN_ROUTE_PERMISSIONS.account_security;
+    ADMIN_ROUTE_PERMISSIONS.account_security = { all: [PERMISSIONS.AUTH_MANAGE] };
+    try {
+      const service = createProjectionService({ pageSpec, shellSpec: ADMIN_SHELL });
+
+      const result = await service.getSchema("org-1", {
+        template: "admin_home",
+        permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+      });
+
+      const shellProps = (
+        result.shell as { elements: Record<string, { props: Record<string, unknown> }> }
+      ).elements.shell.props;
+      expect(shellProps.accountItems).toEqual([]);
+    } finally {
+      ADMIN_ROUTE_PERMISSIONS.account_security = original;
+    }
   });
 });

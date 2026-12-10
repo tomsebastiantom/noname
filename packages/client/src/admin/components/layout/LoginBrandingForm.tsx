@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -11,6 +11,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import type { LoginBrandingValues } from "../../../data/login-branding";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 
 type LoginBrandingConfig = {
   segment: string;
@@ -169,9 +170,8 @@ function LoginBrandingFields({
   );
 }
 
-export function LoginBrandingForm({ props }: LoginBrandingFormProps) {
+function LoginBrandingFormBody({ props }: LoginBrandingFormProps) {
   const labels = props;
-  const canManageAuth = useAdminRouteAccess("login");
   const segment = props.segment || "default";
   const loadParams = useMemo(() => ({ segment }), [segment]);
   useMountAction("loadLoginBranding", loadParams);
@@ -182,18 +182,6 @@ export function LoginBrandingForm({ props }: LoginBrandingFormProps) {
     | undefined;
   const loading = (useStateValue(ADMIN_STATE.loginBranding.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.loginBranding.error) as string | null | undefined;
-
-  if (canManageAuth === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canManageAuth === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
@@ -216,5 +204,18 @@ export function LoginBrandingForm({ props }: LoginBrandingFormProps) {
         loadError={loadError}
       />
     </div>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the editing surface
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function LoginBrandingForm(props: LoginBrandingFormProps) {
+  const write = useAdminRouteState("login");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <LoginBrandingFormBody {...props} />
+    </AdminWriteScope>
   );
 }

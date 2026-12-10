@@ -1,6 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { useEffect, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -94,7 +93,6 @@ function SpanWaterfall({
 
 export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>) {
   const labels = props;
-  const canViewTraces = useAdminRouteAccess("traces");
   const { execute } = useActions();
   const [copied, setCopied] = useState(false);
 
@@ -112,13 +110,13 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
   const detailError = useStateValue(ADMIN_STATE.traces.detailError) as string | null | undefined;
 
   useEffect(() => {
-    if (canViewTraces !== true) return;
+    // The panel is in the document, so the server already allowed it; the detail request stays API-guarded server-side.
     const params = new URLSearchParams(window.location.search);
     const traceId = params.get("traceId")?.trim().toLowerCase() ?? "";
     if (!/^[0-9a-f]{32}$/.test(traceId)) return;
     if (selectedTraceId === traceId) return;
     void execute({ action: "loadTraceDetail", params: { traceId } });
-  }, [canViewTraces, execute, selectedTraceId]);
+  }, [execute, selectedTraceId]);
 
   const traceColumns: DataTableColumn<TraceSummaryDto>[] = [
     {
@@ -180,17 +178,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     }
   }
 
-  if (canViewTraces === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canViewTraces === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
+  // No route-level gate: the projection is the authority for "may I open this?", and traces is a read-only surface.
 
   return (
     <div className="space-y-6">

@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import {
   createWebhookSubscription,
   deleteWebhookSubscription,
@@ -23,6 +23,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 
 type WebhookSubscriptionsLabels = {
   title: string;
@@ -201,9 +202,8 @@ function OutboundDeliveriesTable({
   );
 }
 
-export function WebhookSubscriptionsAdmin({ props }: ComponentCtx<WebhookSubscriptionsLabels>) {
+function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscriptionsLabels>) {
   const labels = props;
-  const canAccess = useAdminRouteAccess("integrations");
   const { executeAction } = useCatalogSubmit();
   useMountAction("loadWebhookSubscriptions", {});
   useMountAction("loadWebhookOutboundDeliveries", {});
@@ -238,23 +238,6 @@ export function WebhookSubscriptionsAdmin({ props }: ComponentCtx<WebhookSubscri
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  if (canAccess === false) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">{labels.forbiddenLabel}</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (canAccess === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
 
   async function refreshAll() {
     await Promise.all([
@@ -383,5 +366,18 @@ export function WebhookSubscriptionsAdmin({ props }: ComponentCtx<WebhookSubscri
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the webhook controls
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function WebhookSubscriptionsAdmin(props: ComponentCtx<WebhookSubscriptionsLabels>) {
+  const write = useAdminRouteState("integrations");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <WebhookSubscriptionsAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

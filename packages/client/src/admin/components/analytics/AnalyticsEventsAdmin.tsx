@@ -1,5 +1,4 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -61,7 +60,6 @@ type AnalyticsEventsLabels = {
 
 export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsEventsLabels>>) {
   const labels = props;
-  const canViewAnalytics = useAdminRouteAccess("analytics");
   const { execute } = useActions();
 
   const events =
@@ -118,17 +116,8 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
     await execute({ action: "loadAnalyticsAdmin" });
   }
 
-  if (canViewAnalytics === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canViewAnalytics === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
+  // No route-level gate: this panel is only in the document because the edge projected it for this session
+  // (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md). Analytics is read-only, so there is no write affordance to narrow.
 
   return (
     <div className="space-y-6">

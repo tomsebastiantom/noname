@@ -2,7 +2,7 @@ import { useStateValue } from "@json-render/react";
 import type { CommsProviderName } from "@noname/contracts";
 import { COMMS_EMAIL_PROVIDERS, COMMS_SMS_PROVIDERS } from "@noname/contracts";
 import { useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -19,6 +19,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 
 type IntegrationsCommsLabels = {
   title: string;
@@ -164,9 +165,8 @@ function IntegrationsCommsFields({
   );
 }
 
-export function IntegrationsCommsForm({ props }: ComponentCtx<IntegrationsCommsLabels>) {
+export function IntegrationsCommsFormBody({ props }: ComponentCtx<IntegrationsCommsLabels>) {
   const labels = props;
-  const canAccess = useAdminRouteAccess("integrations");
 
   useMountAction("loadIntegrationsComms");
 
@@ -180,20 +180,6 @@ export function IntegrationsCommsForm({ props }: ComponentCtx<IntegrationsCommsL
     | string
     | null
     | undefined;
-
-  if (!canAccess) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">{labels.forbiddenLabel}</p>
-        </CardContent>
-      </Card>
-    );
-  }
 
   return (
     <Card>
@@ -209,5 +195,18 @@ export function IntegrationsCommsForm({ props }: ComponentCtx<IntegrationsCommsL
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the editing surface
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function IntegrationsCommsForm(props: ComponentCtx<IntegrationsCommsLabels>) {
+  const write = useAdminRouteState("integrations");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <IntegrationsCommsFormBody {...props} />
+    </AdminWriteScope>
   );
 }

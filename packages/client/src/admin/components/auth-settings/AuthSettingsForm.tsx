@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import type { AuthProvider } from "../../../auth/auth-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
@@ -16,6 +16,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AuthAppleProviderSection } from "./apple-provider-section";
 import { AuthCredentialProviderSection } from "./credential-provider-section";
 import { cmsProviderEnabled, cmsProviderName } from "./form-utils";
@@ -272,9 +273,8 @@ function AuthSettingsFields({
   );
 }
 
-export function AuthSettingsForm({ props }: AuthSettingsFormProps) {
+function AuthSettingsFormBody({ props }: AuthSettingsFormProps) {
   const labels = props;
-  const canManageAuth = useAdminRouteAccess("auth");
   useMountAction("loadAuthSettings");
 
   const loaded = useStateValue(ADMIN_STATE.authSettings.loaded) as
@@ -283,18 +283,6 @@ export function AuthSettingsForm({ props }: AuthSettingsFormProps) {
     | undefined;
   const loading = (useStateValue(ADMIN_STATE.authSettings.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.authSettings.error) as string | null | undefined;
-
-  if (canManageAuth === null) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canManageAuth === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
@@ -319,5 +307,18 @@ export function AuthSettingsForm({ props }: AuthSettingsFormProps) {
         />
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the editing surface
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function AuthSettingsForm(props: AuthSettingsFormProps) {
+  const write = useAdminRouteState("auth");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <AuthSettingsFormBody {...props} />
+    </AdminWriteScope>
   );
 }

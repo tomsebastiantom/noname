@@ -150,6 +150,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   home: { any: STAFF_PERMISSION_ANY },
   pages: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
   content: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+  // Forms is content-shaped, like `FormsAdmin` itself: drafters author, publishing is a separate action capability.
+  forms: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   layout: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
   orders: { all: [COMMERCE_ORDERS_VIEW] },
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
@@ -166,6 +168,19 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   replay: { all: [PERMISSIONS.SESSION_REPLAY] },
   traces: { all: [PERMISSIONS.TRACES_VIEW] },
   platform: READ_PLATFORM,
+  /**
+   * The dashboard shortcut to identity-provider entries. Letting a storefront-only customer see it was one of the
+   * "unlisted = public" holes (AUTH nav completeness): the entry is content an editor may author, and auth-sensitive,
+   * so it is granted to either capability.
+   */
+  auth_providers: { any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.CONTENT_DRAFT_WRITE] },
+  /**
+   * Self-service: MFA, sessions and password live on the caller's own account, so every signed-in person may open it.
+   * An **explicit** `{}` matters — an unlisted id is indistinguishable from a forgotten one (decision 17), and the
+   * shell's account link is filtered through this table like every other nav entry.
+   */
+  account_security: {},
+  /** Legacy self-service id kept for stored shells; the same self-service classification. */
   security: {},
 };
 
