@@ -109,6 +109,7 @@ const DRAFTER: AuthSessionStatus = {
   email: "editor@example.com",
   displayName: "Ed Editor",
   avatarUrl: null,
+  avatarVersion: null,
 };
 
 beforeEach(() => {

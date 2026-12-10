@@ -26,6 +26,7 @@ import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createPostgresAudienceMemberRowSource } from "./domains/audiences/read-audience-member-rows";
+import { createAvatarStorage, unconfiguredAvatarStorage } from "./domains/auth/adapters/r2-avatars";
 import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
 import {
   capabilityEntries,
@@ -368,6 +369,11 @@ export async function createApp(): Promise<Hono> {
     secretStore,
     teams: createContentTeamScope(db),
     authorization,
+    // The avatar bucket is the private one: no documents row, no public promotion (RFC D1/D12). Without R2 config the
+    // refusing adapter keeps boot green and makes an avatar write an honest 503 instead of a silent no-op.
+    avatarStorage: r2 ? createAvatarStorage(r2) : unconfiguredAvatarStorage(),
+    // Same Redis fixed-window counter the forms admission path uses; absent/failing means fail open.
+    avatarRateCounter: redisCounter,
     audit: async (input) => {
       await evidence.service.audit({
         orgId: input.orgId,

@@ -1,14 +1,16 @@
 import type { PermissionKey } from "@noname/auth";
-import { teamRouteTable } from "@noname/contracts";
+import { teamAvatarUrl, teamRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import {
   ConflictError,
+  DomainError,
   NotFoundError,
   ServiceUnavailableError,
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
-import { created, notFound, ok } from "../../../../kernel/http/respond";
+import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
+import { AVATAR_MAX_UPLOAD_BYTES } from "../../../../kernel/media/avatar-image";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
@@ -28,10 +30,10 @@ import { staffInviteSchema, teamProfileUpdateSchema, teamRoleUpdateSchema } from
  *
  * Three guards sit in front of every lifecycle write, and all are server-side (a disabled control is an affordance,
  * not a check):
- *  - **access-manager cap** — may act on every staff member except an admin (`lifecycleTargetRefusal`);
- *  - **state guard** — deactivating an inactive user (or reactivating an active one) is a typed 409, not a provider
+ *  - **access-manager cap** Ã¢â‚¬â€� may act on every staff member except an admin (`lifecycleTargetRefusal`);
+ *  - **state guard** Ã¢â‚¬â€� deactivating an inactive user (or reactivating an active one) is a typed 409, not a provider
  *    503 from ZITADEL's "already in that state" error;
- *  - **last-admin** — may not take active admins from 1 to 0 (`lastAdminRefusal`), with the roster read → check →
+ *  - **last-admin** Ã¢â‚¬â€� may not take active admins from 1 to 0 (`lastAdminRefusal`), with the roster read Ã¢â€ â€™ check Ã¢â€ â€™
  *    write sequence inside the injected per-org lock so two API replicas cannot demote each other to zero.
  *
  * Every action is audited with actor, target and before/after through the existing audit port, *after* the lock is
@@ -142,6 +144,77 @@ async function recordLifecycle(
       ...(input.after ? { after: input.after } : {}),
     },
   });
+}
+
+/** What a self-service avatar route needs: the site segment (for the delivered URL), the resolved org and the caller. */
+type SelfAvatarScope = {
+  siteId: string;
+  orgId: string;
+  auth: { userId: string; userToken: string; payload: Record<string, unknown> };
+};
+
+/**
+ * The shared preamble for the two self avatar writes.
+ *
+ * The target is the **verified session** Ã¢â‚¬â€� there is no `:userId` to tamper with (RFC D3) Ã¢â‚¬â€� and the authority is the
+ * person's staff role in *this* org, not a content permission: an avatar is a profile fact, so `content:draft_write`
+ * would be the wrong capability and a customer must be refused even though their session is valid.
+ */
+async function requireAvatarSelfScope(
+  c: Context,
+  deps: IdentityRouteDeps,
+): Promise<SelfAvatarScope | Response> {
+  const siteId = c.req.param("orgId");
+  if (!siteId) return notFound(c);
+  const orgId = await resolveRouteOrgId(deps.tenantSettings, siteId);
+  if (!orgId) return notFound(c);
+
+  const crossTenant = assertActingOrg(c, orgId);
+  if (crossTenant) return crossTenant;
+
+  const auth = await requireAuthenticatedUser(c);
+  if (auth instanceof Response) return auth;
+
+  const role = await deps.identity.getTeamUserRole(orgId, auth.userId);
+  if (!role) {
+    // 403, not 404: the caller is known and authenticated; they are simply not a member of staff. Customers render
+    // initials and never see the control.
+    return error(c, "Only team members can change their profile photo.", 403);
+  }
+
+  return { siteId, orgId, auth };
+}
+
+/**
+ * Read the multipart `file` field without buffering an unbounded body.
+ *
+ * The declared size is checked before `arrayBuffer()` so a hostile upload is refused before it is materialised; the
+ * media module re-checks the real byte length and the file's magic, because the multipart headers are a claim.
+ */
+async function readMultipartAvatar(c: Context): Promise<{ bytes: Buffer; declaredMime: string }> {
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    throw new ValidationError("file", "expected a multipart/form-data body");
+  }
+  const file = form.get("file");
+  if (!file || typeof file === "string" || typeof (file as Blob).arrayBuffer !== "function") {
+    throw new ValidationError("file", "a multipart file field named 'file' is required");
+  }
+  const blob = file as Blob;
+  if (blob.size > AVATAR_MAX_UPLOAD_BYTES) {
+    throw new DomainError(
+      `Avatar images are limited to ${AVATAR_MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      "AVATAR_TOO_LARGE",
+      413,
+      { maxBytes: AVATAR_MAX_UPLOAD_BYTES },
+    );
+  }
+  return {
+    bytes: Buffer.from(await blob.arrayBuffer()),
+    declaredMime: blob.type || "application/octet-stream",
+  };
 }
 
 export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): void {
@@ -405,10 +478,10 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   });
 
   /**
-   * The caller's own display-name edit (L59, ADMIN-ACCESS §5.3).
+   * The caller's own display-name edit (L59, ADMIN-ACCESS Ã‚Â§5.3).
    *
    * A different authority from the manager route above: there is no `:userId` to point at someone else and no admin
-   * capability — the target **is** the verified session user. It is therefore the one team route that does not take
+   * capability Ã¢â‚¬â€� the target **is** the verified session user. It is therefore the one team route that does not take
    * the org lock: it does not read a roster or count admins, it just updates one profile. Email, username and
    * password remain separate flows. The audit row names one person twice (actor = subject), which is how
    * `evidence.listAudit(org, "user", id)` finds a self action.
@@ -448,5 +521,133 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     });
 
     return ok(c, teamRouteTable.updateOwnProfile.response.parse({ ok: true }));
+  });
+
+  /**
+   * Upload or replace the caller's own avatar (L60, RFC Ã‚Â§5).
+   *
+   * Order matters: authority and the audit sink first (an unauditable change is refused before any bytes are written),
+   * then the bounded read, then the service's validate Ã¢â€ â€™ re-encode Ã¢â€ â€™ store Ã¢â€ â€™ point Ã¢â€ â€™ delete-old transaction. The response
+   * carries the **stable route** with the new version; a signed storage URL never reaches the client.
+   */
+  routes.post("/:orgId/me/avatar", async (c) => {
+    const scope = await requireAvatarSelfScope(c, deps);
+    if (scope instanceof Response) return scope;
+    const { siteId, orgId, auth } = scope;
+    const audit = requireAuditSink(deps);
+
+    if (deps.avatarUploadRateLimit && !(await deps.avatarUploadRateLimit(orgId, auth.userId))) {
+      return error(c, "Too many photo uploads. Try again in a few minutes.", 429);
+    }
+
+    const upload = await readMultipartAvatar(c);
+    const stored = await identity.uploadAvatar(orgId, auth.userId, upload);
+
+    const email =
+      typeof auth.payload.email === "string" && auth.payload.email.trim()
+        ? auth.payload.email
+        : undefined;
+    await recordLifecycle(audit, {
+      orgId,
+      action: "auth.user.avatar_updated",
+      actorId: auth.userId,
+      target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+      after: { avatarVersion: stored.version },
+    });
+
+    return created(
+      c,
+      teamRouteTable.uploadAvatar.response.parse({
+        avatarUrl: teamAvatarUrl(siteId, auth.userId, stored.version),
+        version: stored.version,
+      }),
+    );
+  });
+
+  /**
+   * Remove the caller's avatar (L60). Idempotent: removing one that does not exist is still a 204 Ã¢â‚¬â€� the asked-for end
+   * state holds Ã¢â‚¬â€� and only an actual removal writes an audit row (`before` carries the version that was dropped).
+   */
+  routes.delete("/:orgId/me/avatar", async (c) => {
+    const scope = await requireAvatarSelfScope(c, deps);
+    if (scope instanceof Response) return scope;
+    const { orgId, auth } = scope;
+    const audit = requireAuditSink(deps);
+
+    const removed = await identity.removeAvatar(orgId, auth.userId);
+    if (removed) {
+      const email =
+        typeof auth.payload.email === "string" && auth.payload.email.trim()
+          ? auth.payload.email
+          : undefined;
+      await recordLifecycle(audit, {
+        orgId,
+        action: "auth.user.avatar_removed",
+        actorId: auth.userId,
+        target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+        before: { avatarVersion: removed.version },
+      });
+    }
+
+    return noContent(c);
+  });
+
+  /**
+   * The stable avatar read (L60, RFC D4/D10/D12).
+   *
+   * `avatarVisibility` decides only *who may fetch*: `team` requires a signed-in caller acting for this org and a target
+   * who is on the staff roster; `public` (an explicit, audited tenant decision) serves anonymously with a public cache.
+   * Both paths resolve `:org` and the target, and both answer 404 for a missing avatar, an unknown user, another
+   * tenant's user, or a stale `?v=` Ã¢â‚¬â€� the version is a cache key, so an old URL can never resurrect replaced bytes.
+   *
+   * The bytes are streamed from the private bucket. There is no `Location` header and no signed URL in the response, so
+   * the private object address is never handed to the browser.
+   */
+  routes.get("/:orgId/users/:userId/avatar", async (c) => {
+    const siteId = c.req.param("orgId");
+    if (!siteId) return notFound(c);
+    const orgId = await resolveRouteOrgId(tenantSettings, siteId);
+    if (!orgId) return notFound(c);
+    const targetUserId = c.req.param("userId");
+    if (!targetUserId) return notFound(c);
+
+    const visibility = await identity.getAvatarVisibility(orgId);
+    /**
+     * In team mode even the refusals are private: a shared cache must not keep a 401/404 for a team avatar and replay it
+     * as if it were a public answer (RFC Ã‚Â§6 "team mode 401/403/404 with `private` cache").
+     */
+    const asTeamResponse = (response: Response): Response => {
+      if (visibility === "team") response.headers.set("Cache-Control", "private, max-age=300");
+      return response;
+    };
+
+    if (visibility === "team") {
+      const crossTenant = assertActingOrg(c, orgId);
+      if (crossTenant) return asTeamResponse(crossTenant);
+      const auth = await requireAuthenticatedUser(c);
+      if (auth instanceof Response) return asTeamResponse(auth);
+      // The target must be a member of staff in this org. In public mode the org-scoped metadata read resolves the user
+      // instead: a foreign id 404s at the IdP, and adding a roster call to an anonymous route would be a DoS lever.
+      const targetRole = await identity.getTeamUserRole(orgId, targetUserId);
+      if (!targetRole) return asTeamResponse(notFound(c));
+    }
+
+    const image = await identity.getAvatarImage(orgId, targetUserId, c.req.query("v") || undefined);
+    if (!image) return asTeamResponse(notFound(c));
+
+    const etag = `"${image.version}"`;
+    const cacheControl =
+      visibility === "public" ? "public, max-age=300, s-maxage=300" : "private, max-age=300";
+    if (c.req.header("if-none-match") === etag) {
+      return c.body(null, 304, { ETag: etag, "Cache-Control": cacheControl });
+    }
+
+    return c.body(new Uint8Array(image.bytes), 200, {
+      "Cache-Control": cacheControl,
+      ETag: etag,
+      "Content-Type": image.contentType,
+      "Content-Length": String(image.bytes.length),
+      "X-Content-Type-Options": "nosniff",
+    });
   });
 }

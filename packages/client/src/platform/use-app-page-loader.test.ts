@@ -55,6 +55,7 @@ const SESSION = {
   email: "editor@example.com",
   displayName: "Ed Editor",
   avatarUrl: null,
+  avatarVersion: null,
 };
 
 describe("admin shell cache invalidation", () => {

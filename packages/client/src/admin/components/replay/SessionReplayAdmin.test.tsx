@@ -82,6 +82,7 @@ const GRANTED: AuthSessionStatus = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarUrl: null,
+  avatarVersion: null,
 };
 
 /** A replay viewer: may open the panel, may not change the budget. */

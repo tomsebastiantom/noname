@@ -119,6 +119,7 @@ describe("ScopeAdminForm access split", () => {
           email: "admin@example.com",
           displayName: "Ada Admin",
           avatarUrl: null,
+          avatarVersion: null,
         });
       await Promise.resolve();
     });

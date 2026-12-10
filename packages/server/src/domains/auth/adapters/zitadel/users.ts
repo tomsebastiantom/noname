@@ -10,6 +10,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
+import type { AvatarRef } from "../../ports";
 
 interface ZitadelUserRow {
   userId?: string;
@@ -241,4 +242,109 @@ export { zitadelIssuer } from "../../../../kernel/runtime/zitadel-issuer";
 /** @internal test hook */
 export async function managementTokenForTests(): Promise<string> {
   return getManagementToken();
+}
+
+// ---------------------------------------------------------------------------
+// Avatar pointer in ZITADEL user metadata (RFC-AVATAR-STORAGE-AND-DELIVERY D5)
+//
+// Metadata is a per-user key/value store and is the only place the pointer lives: no users table, no migration, and the
+// pointer follows the person through invites/deactivations. It is not a secret store — the value is an object key and a
+// random version, never a signed URL and never bytes.
+//
+// The three endpoints are the ones verified against the running instance (ADMIN-ACCESS §5.4): set
+// `POST /v2/users/{id}/metadata`, search `POST /v2/users/{id}/metadata/search` with a `keyFilter`, delete
+// `DELETE /v2/users/{id}/metadata?keys=<key>`.
+// ---------------------------------------------------------------------------
+
+export const AVATAR_KEY_METADATA = "avatarKey";
+export const AVATAR_VERSION_METADATA = "avatarVersion";
+
+interface UserMetadataEntry {
+  key?: string;
+  /** base64 in the JSON mapping (a proto `bytes` field). */
+  value?: string;
+}
+
+interface UserMetadataListBody {
+  /**
+   * ZITADEL's v2 list messages name the repeated field after the thing being listed; its metadata response has carried
+   * both spellings across builds and the compose image is not pinned (ADMIN-ACCESS §5.4 caveat). Reading both is how a
+   * build difference cannot silently turn "there is an avatar" into "no avatar" — and a miss is only ever `null`.
+   */
+  result?: UserMetadataEntry[];
+  metadata?: UserMetadataEntry[];
+}
+
+function metadataValue(entry: UserMetadataEntry | undefined): string | null {
+  if (!entry?.value) return null;
+  const decoded = Buffer.from(entry.value, "base64").toString("utf8").trim();
+  return decoded === "" ? null : decoded;
+}
+
+async function searchUserMetadata(
+  orgId: string,
+  userId: string,
+  key: string,
+): Promise<string | null> {
+  const body = await v2RequestAllowingNotFound<UserMetadataListBody>(
+    orgId,
+    "POST",
+    `/users/${encodeURIComponent(userId)}/metadata/search`,
+    {
+      filters: [{ keyFilter: { key, method: "TEXT_FILTER_METHOD_EQUALS" } }],
+    },
+  );
+  // A 404 means the user is not in this org (or no longer exists): "no avatar" is the honest answer, not an error.
+  if (!body) return null;
+  const entries = body.result ?? body.metadata ?? [];
+  return metadataValue(entries.find((entry) => entry.key === key));
+}
+
+/**
+ * The person's avatar pointer, or `null` when they have none.
+ *
+ * A missing user (404) normalises to `null`; every other metadata failure propagates, so a broken IdP read can never
+ * reach the session as the false fact "this person has no avatar" (the L57 identity rule: an outage is not an answer).
+ */
+export async function readUserAvatar(orgId: string, userId: string): Promise<AvatarRef | null> {
+  const [key, version] = await Promise.all([
+    searchUserMetadata(orgId, userId, AVATAR_KEY_METADATA),
+    searchUserMetadata(orgId, userId, AVATAR_VERSION_METADATA),
+  ]);
+  if (!key || !version) return null;
+  return { key, version };
+}
+
+/** Point the user at one object. One call, so a partial pointer cannot be observed. */
+export async function writeUserAvatar(
+  orgId: string,
+  userId: string,
+  avatar: AvatarRef,
+): Promise<void> {
+  await v2Request(orgId, "POST", `/users/${encodeURIComponent(userId)}/metadata`, {
+    metadata: [
+      { key: AVATAR_KEY_METADATA, value: Buffer.from(avatar.key, "utf8").toString("base64") },
+      {
+        key: AVATAR_VERSION_METADATA,
+        value: Buffer.from(avatar.version, "utf8").toString("base64"),
+      },
+    ],
+  });
+}
+
+/**
+ * Remove the pointer.
+ *
+ * Two single-key deletes rather than one multi-key delete: the verified form (ADMIN-ACCESS §5.4) is the single-key one,
+ * and each delete is idempotent, so a failure between them leaves at worst the version key behind — never a dangling
+ * pointer to an object that is about to be deleted.
+ */
+export async function clearUserAvatar(orgId: string, userId: string): Promise<void> {
+  for (const key of [AVATAR_KEY_METADATA, AVATAR_VERSION_METADATA]) {
+    await v2Request(
+      orgId,
+      "DELETE",
+      `/users/${encodeURIComponent(userId)}/metadata?keys=${encodeURIComponent(key)}`,
+    );
+  }
 }

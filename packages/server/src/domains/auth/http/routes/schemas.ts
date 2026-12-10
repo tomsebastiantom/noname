@@ -28,6 +28,11 @@ export const authConfigUpdateSchema = z.object({
   allowSignUp: z.boolean().optional(),
   allowPasswordReset: z.boolean().optional(),
   requireMfaForAdmin: z.boolean().optional(),
+  /**
+   * Tenant avatar exposure (L60, RFC D11–D13). Admin-only by the route's `auth:manage` guard; the route audits a
+   * change and never accepts it as a self-service toggle.
+   */
+  avatarVisibility: z.enum(["team", "public"]).optional(),
   googleOAuth: z
     .object({
       clientId: z.string().min(1),

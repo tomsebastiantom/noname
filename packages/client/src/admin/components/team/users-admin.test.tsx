@@ -69,6 +69,7 @@ const ADMIN_SESSION: AuthSessionStatus = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarUrl: null,
+  avatarVersion: null,
 };
 
 function member(

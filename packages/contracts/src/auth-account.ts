@@ -45,6 +45,11 @@ export const authConfigSchema = z.object({
   allowSignUp: z.boolean(),
   allowPasswordReset: z.boolean(),
   requireMfaForAdmin: z.boolean().optional(),
+  /**
+   * The tenant avatar exposure policy (L60, RFC D11). Optional on the wire so an older server that has not shipped the
+   * field still parses; the panel treats absence as `team`, the same default the server applies.
+   */
+  avatarVisibility: z.enum(["team", "public"]).optional(),
   providerLabels: z.record(z.string(), z.string()).optional(),
   providerIconAssets: z.record(z.string(), z.object({ documentId: z.string() })).optional(),
 });

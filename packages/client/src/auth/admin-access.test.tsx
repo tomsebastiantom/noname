@@ -41,6 +41,7 @@ const GRANTED: AuthSessionStatus = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarUrl: null,
+  avatarVersion: null,
 };
 
 const DENIED: AuthSessionStatus = {

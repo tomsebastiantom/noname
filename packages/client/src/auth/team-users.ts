@@ -78,7 +78,7 @@ export async function updateTeamUserRole(userId: string, role: StaffRole): Promi
 }
 
 /**
- * The L57 lifecycle calls (L59) — one function per `teamRouteTable` descriptor, so no screen hand-builds a URL.
+ * The L57 lifecycle calls (L59) Ã¢â‚¬â€� one function per `teamRouteTable` descriptor, so no screen hand-builds a URL.
  *
  * Each throws the server's own refusal message (409 "already deactivated", 400 last-admin/cap) through `apiFetch`;
  * the drawer shows it verbatim rather than translating it into a role label.
@@ -139,6 +139,31 @@ export async function updateOwnProfile(displayName: string): Promise<void> {
   });
 }
 
+/**
+ * Upload or replace the caller's own avatar (L60, RFC Ã‚Â§5).
+ *
+ * Multipart, self-only: there is no user id in the URL, so the server's target is the verified session. The response is
+ * the **stable route** (`/api/auth/<store>/users/<id>/avatar?v=<version>`) and its version Ã¢â‚¬â€� never a storage URL Ã¢â‚¬â€� so
+ * the caller only has to re-read `/session` (or use this URL) to show the new picture.
+ */
+export async function uploadOwnAvatar(file: File): Promise<{ avatarUrl: string; version: string }> {
+  const storeSlug = requireStoreSlug();
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetchDataParsed(
+    teamPath(teamRouteTable.uploadAvatar, { orgId: storeSlug }),
+    teamRouteTable.uploadAvatar.response,
+    { method: "POST", body },
+  );
+}
+
+/** Remove the caller's avatar and every stored version (L60). The server answers 204. */
+export async function removeOwnAvatar(): Promise<void> {
+  await apiFetchVoid(teamPath(teamRouteTable.removeAvatar, { orgId: requireStoreSlug() }), {
+    method: "DELETE",
+  });
+}
+
 /** The ZITADEL state of a user who may sign in (mirrors the server's decision; invites do not count). */
 export const USER_STATE_ACTIVE = "USER_STATE_ACTIVE";
 
@@ -176,7 +201,7 @@ export type TeamMemberWriteRefusal = "last_admin" | "protected_admin";
  * The refusal code, or null when the control may be offered.
  *
  * This is an **affordance**, not an authority: the server re-checks the same rules (access-manager cap, last-admin
- * 1→0) inside the org lock and refuses there. The client copy exists so an operator sees the reason on the control
+ * 1Ã¢â€ â€™0) inside the org lock and refuses there. The client copy exists so an operator sees the reason on the control
  * instead of a failed round-trip. The rules mirror `scope/role-assignment.ts` and `scope/last-admin.ts`.
  */
 export function teamMemberWriteRefusal(input: {

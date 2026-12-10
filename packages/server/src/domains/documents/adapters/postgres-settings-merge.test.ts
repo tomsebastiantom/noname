@@ -12,7 +12,12 @@ import { mergeTenantSettingsData } from "./postgres";
  * break: read → rename → branding write.
  */
 
-const AUTH: TenantAuthConfig = { providers: [], idpIds: {}, allowPassword: true };
+const AUTH: TenantAuthConfig = {
+  providers: [],
+  idpIds: {},
+  allowPassword: true,
+  avatarVisibility: "team",
+};
 
 function write(overrides: Partial<TenantSettingsUpsert> = {}): TenantSettingsUpsert {
   return {

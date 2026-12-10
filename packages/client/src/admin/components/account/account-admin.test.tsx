@@ -23,6 +23,12 @@ const hoisted = vi.hoisted(() => ({
     resolve: (status: AuthSessionStatus) => void;
     reject: (error: unknown) => void;
   }>,
+  uploadOwnAvatar: undefined as
+    | ((file: File) => Promise<{ avatarUrl: string; version: string }>)
+    | undefined,
+  removeOwnAvatar: undefined as (() => Promise<void>) | undefined,
+  uploaded: [] as File[],
+  removals: 0,
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -43,6 +49,16 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
       new Promise<AuthSessionStatus>((resolve, reject) => {
         hoisted.reads.push({ resolve, reject });
       }),
+    uploadOwnAvatar: (file: File) => {
+      hoisted.uploaded.push(file);
+      return hoisted.uploadOwnAvatar
+        ? hoisted.uploadOwnAvatar(file)
+        : Promise.resolve({ avatarUrl: "/avatar?v=new", version: "new" });
+    },
+    removeOwnAvatar: () => {
+      hoisted.removals += 1;
+      return hoisted.removeOwnAvatar ? hoisted.removeOwnAvatar() : Promise.resolve();
+    },
   };
 });
 
@@ -68,6 +84,7 @@ const ADMIN: AuthSessionStatus = {
   email: "ada@example.com",
   displayName: "Ada Admin",
   avatarUrl: null,
+  avatarVersion: null,
 };
 
 const EDITOR: AuthSessionStatus = {
@@ -135,6 +152,10 @@ beforeEach(() => {
   hoisted.dispatches = [];
   hoisted.reads = [];
   hoisted.execute = undefined;
+  hoisted.uploadOwnAvatar = undefined;
+  hoisted.removeOwnAvatar = undefined;
+  hoisted.uploaded = [];
+  hoisted.removals = 0;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -356,5 +377,152 @@ describe("AccountAdminForm security and profile actions", () => {
     });
 
     expect(input?.value).toBe("Ada Unsaved");
+  });
+});
+
+describe("AccountAdminForm avatar (L60)", () => {
+  const WITH_AVATAR: AuthSessionStatus = {
+    ...ADMIN,
+    avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1",
+    avatarVersion: "v1",
+  };
+
+  function fileInput(): HTMLInputElement | null {
+    return container.querySelector("[data-avatar-file-input]");
+  }
+
+  async function chooseFile(file: File): Promise<void> {
+    const input = fileInput();
+    if (!input) throw new Error("the avatar file input is not rendered");
+    await act(async () => {
+      Object.defineProperty(input, "files", { configurable: true, value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it("renders the uploaded image instead of initials", async () => {
+    await renderPage();
+    await settle(WITH_AVATAR);
+
+    const image = container.querySelector("img[data-avatar]") as HTMLImageElement | null;
+    expect(image?.getAttribute("src")).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
+    expect(container.querySelector("[data-initials]")).toBeNull();
+  });
+
+  it("keeps initials when the session has no avatar", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
+    expect(container.querySelector("img[data-avatar]")).toBeNull();
+  });
+
+  it("falls back to initials when the image fails to load", async () => {
+    await renderPage();
+    await settle(WITH_AVATAR);
+
+    const image = container.querySelector("img[data-avatar]") as HTMLImageElement;
+    await act(async () => {
+      image.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
+  });
+
+  it("offers upload to staff with no avatar", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    expect(buttonByText("Upload photo")).toBeTruthy();
+    expect(buttonByText("Replace photo")).toBeNull();
+    expect(buttonByText("Remove photo")).toBeNull();
+    expect(fileInput()).toBeTruthy();
+  });
+
+  it("offers replace and remove once an avatar exists", async () => {
+    await renderPage();
+    await settle(WITH_AVATAR);
+
+    expect(buttonByText("Replace photo")).toBeTruthy();
+    expect(buttonByText("Remove photo")).toBeTruthy();
+  });
+
+  it("hides the avatar control from a storefront customer", async () => {
+    await renderPage();
+    await settle(CUSTOMER);
+
+    expect(buttonByText("Upload photo")).toBeNull();
+    expect(buttonByText("Replace photo")).toBeNull();
+    expect(fileInput()).toBeNull();
+    // Reads still see the deterministic mark.
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("SS");
+  });
+
+  it("uploads the chosen file and re-reads /session so the preview shows the new version", async () => {
+    await renderPage();
+    await settle(ADMIN);
+    const readsAtMount = hoisted.reads.length;
+    const file = new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" });
+
+    await chooseFile(file);
+
+    expect(hoisted.uploaded).toHaveLength(1);
+    expect(hoisted.uploaded[0]?.name).toBe("me.png");
+    expect(container.textContent).toContain("Profile photo updated.");
+    expect(hoisted.reads.length).toBeGreaterThan(readsAtMount);
+  });
+
+  it("removes the avatar and re-reads /session", async () => {
+    await renderPage();
+    await settle(WITH_AVATAR);
+    const readsAtMount = hoisted.reads.length;
+
+    await act(async () => {
+      buttonByText("Remove photo")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.removals).toBe(1);
+    expect(container.textContent).toContain("Profile photo removed.");
+    expect(hoisted.reads.length).toBeGreaterThan(readsAtMount);
+  });
+
+  it("shows the server's refusal when the upload is rejected", async () => {
+    hoisted.uploadOwnAvatar = async () => {
+      throw new Error("SVG avatars are not accepted. Upload a JPEG, PNG or WebP image.");
+    };
+    await renderPage();
+    await settle(ADMIN);
+
+    // Accepted client-side by type, so the refusal shown is the server's own sentence.
+    await chooseFile(new File([new Uint8Array([1])], "photo.png", { type: "image/png" }));
+
+    expect(container.textContent).toContain("SVG avatars are not accepted.");
+  });
+
+  it("refuses an oversized file before the request and says why", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    await chooseFile(
+      new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.jpg", { type: "image/jpeg" }),
+    );
+
+    expect(hoisted.uploaded).toHaveLength(0);
+    expect(container.textContent).toContain("larger than 5 MB");
+  });
+
+  it("refuses a type the server would reject before the request", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    await chooseFile(new File([new Uint8Array([1])], "anim.gif", { type: "image/gif" }));
+
+    expect(hoisted.uploaded).toHaveLength(0);
+    expect(container.textContent).toContain("Choose a JPEG, PNG or WebP image.");
   });
 });
