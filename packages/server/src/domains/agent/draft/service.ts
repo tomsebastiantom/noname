@@ -1,7 +1,6 @@
 import { hasPermission, type PermissionKey, type WriteAudit } from "@noname/auth";
 import { type AgentDraftKind, agentCatalogueEntry } from "@noname/contracts";
 import { hasDocumentEditGrant } from "../../../kernel/auth/document-edit";
-import { isStoreAdmin } from "../../auth/http/middleware";
 import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
 import {
@@ -12,6 +11,7 @@ import {
   ValidationError,
 } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { isStoreAdmin } from "../../auth/http/middleware";
 import type { AgentDraftApplier } from "./appliers";
 import { type AgentDraftDiff, buildAgentDraftDiff, hashAgentDraftValue } from "./diff";
 import type {

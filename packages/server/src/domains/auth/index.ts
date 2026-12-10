@@ -1,15 +1,4 @@
 // One middleware surface (check:surface): re-export the guards/deny/platform entry point, not the deep modules.
-export {
-  authSubjectFromActor,
-  denyUnless,
-  type PlatformOperator,
-  requireActorPermission,
-  requireAuthenticatedActor,
-  requireAuthenticatedUser,
-  requireHumanPermission,
-  requirePermission,
-  requirePlatformOperator,
-} from "./http/middleware";
 export type {
   AuthNamespace,
   AuthorizationPort,
@@ -21,6 +10,17 @@ export {
   denyUnlessCollectionAccess,
   denyUnlessDocumentAccess,
 } from "./http/deny-unless-document-access";
+export {
+  authSubjectFromActor,
+  denyUnless,
+  type PlatformOperator,
+  requireActorPermission,
+  requireAuthenticatedActor,
+  requireAuthenticatedUser,
+  requireHumanPermission,
+  requirePermission,
+  requirePlatformOperator,
+} from "./http/middleware";
 export type {
   AuthorizationService,
   IdentityService,
