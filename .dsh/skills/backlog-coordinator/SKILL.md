@@ -51,8 +51,11 @@ List every row with its status in one command (adapt the parser to `BACKLOG`'s t
 
 ## 3. Lane model
 
-- **Reuse worktrees before creating** (a fresh checkout costs a full install and is hard to delete on Windows).
-  Retarget: `git fetch && git checkout -B lane/<id> origin/main && git reset --hard origin/main`.
+- **Reuse worktrees before creating** — a fresh checkout costs a full install and is hard to delete on Windows.
+  Retarget a finished one instead of making a folder:
+  git fetch && git checkout -B lane/<id> origin/main && git reset --hard origin/main.
+  Rules: keep at most **3** lane dirs; never reuse a worktree whose branch has **unmerged** work (it must already be
+  merged / tagged); delete a used-up dir only when no lane is running in it — never delete an active worktree.
 - **Push the integrator's main before basing a new lane.** An unpushed merge is invisible to the lane and it
   silently starts from stale code.
 - Fresh worker agent per lane, `cwd` = the lane worktree; it owns `LEDGER_DIR/<lane>.md` exclusively.
