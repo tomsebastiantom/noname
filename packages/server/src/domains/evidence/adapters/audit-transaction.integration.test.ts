@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -38,7 +37,8 @@ suite("evidence auditInTransaction (database)", () => {
       }),
     ).rejects.toThrow("rollback");
 
-    const [row] = await client`select count(*)::int as n from evidence_audit_events where org_id = ${orgId}`;
+    const [row] =
+      await client`select count(*)::int as n from evidence_audit_events where org_id = ${orgId}`;
     expect(row.n).toBe(0);
   });
 
@@ -55,7 +55,8 @@ suite("evidence auditInTransaction (database)", () => {
       });
     });
 
-    const [row] = await client`select count(*)::int as n from evidence_audit_events where org_id = ${orgId}`;
+    const [row] =
+      await client`select count(*)::int as n from evidence_audit_events where org_id = ${orgId}`;
     expect(row.n).toBe(1);
   });
 });
