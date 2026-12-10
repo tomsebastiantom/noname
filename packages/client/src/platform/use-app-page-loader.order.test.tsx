@@ -112,6 +112,15 @@ const SESSION: AuthSessionStatus = {
   avatarVisibility: "team",
 };
 
+/** The same person after a demotion: a different role and permission set, i.e. a different shell authority. */
+const EDITOR_SESSION: AuthSessionStatus = {
+  ...SESSION,
+  roles: ["editor"],
+  permissions: ["content:draft_write"],
+  email: "editor@example.com",
+  displayName: "Ed Editor",
+};
+
 /** A standalone page spec; the ordering bug is independent of shell/panel composition. */
 function pageBody(label: string) {
   return {
@@ -320,6 +329,30 @@ describe("useAppPageLoader out-of-order responses", () => {
     await respondBootstrap(0, "key-a");
     expect(hoisted.setPublishableKey).toHaveBeenCalledTimes(1);
     expect(hoisted.setPublishableKey).not.toHaveBeenCalledWith("key-a");
+    expect(specLabel()).toBe("content");
+  });
+
+  it("revalidates a cached shell with a fresh read and re-resolves when the authority changed", async () => {
+    // A hard load caches the shell/authority for the admin session.
+    await renderPath("/admin/pages");
+    await resolveRead(0, SESSION);
+    expect(hoisted.schemaRequests).toHaveLength(1);
+    await respondSchema(0, 200, pageBody("pages"));
+    expect(specLabel()).toBe("pages");
+
+    // A soft navigation reuses the cached shell — but it must REVALIDATE the authority, not answer from the TTL cache.
+    await renderPath("/admin/content");
+    expect(hoisted.reads).toHaveLength(2);
+    expect(hoisted.schemaRequests).toHaveLength(2);
+
+    // The fresh answer is a demotion. The fingerprint changes, so the cached shell/panels are dropped and the page is
+    // resolved again for the new authority (the re-resolve reuses the fresh answer: no third session request).
+    await resolveRead(1, EDITOR_SESSION);
+    expect(hoisted.schemaRequests).toHaveLength(3);
+    expect(hoisted.schemaRequests[2]?.url).toContain(encodeURIComponent("/admin/content"));
+    expect(hoisted.reads).toHaveLength(2);
+
+    await respondSchema(2, 200, pageBody("content"));
     expect(specLabel()).toBe("content");
   });
 });

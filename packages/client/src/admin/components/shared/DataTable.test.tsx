@@ -204,6 +204,19 @@ describe("DataTable row activation", () => {
     expect(document.activeElement).toBe(row);
   });
 
+  it("does not move focus on first mount, before any drawer has opened", async () => {
+    // A close restores focus; a mount is not a close. Focus must stay exactly where it was (the document body here) until
+    // a row is opened — the first fallback implementation focused the table region on mount, stealing focus from
+    // whatever the person was doing.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => {
+      root.render(<EntryTable entries={ENTRIES} />);
+    });
+
+    expect(container.querySelector('[data-testid="entry-region"]')).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("moves focus to the table region when the drawer's action removed the row", async () => {
     await act(async () => {
       root.render(<RemovableEntryTable />);

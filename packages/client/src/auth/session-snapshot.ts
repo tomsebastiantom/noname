@@ -42,7 +42,7 @@ export const SESSION_SNAPSHOT_TTL_MS = 2_000;
 export const SESSION_SNAPSHOT_TIMEOUT_MS = 6_000;
 
 /** Why a shared read failed when the socket never answered. Callers treat it like any other unavailable read. */
-export class SessionReadTimeoutError extends Error {
+class SessionReadTimeoutError extends Error {
   constructor() {
     super("The session check timed out.");
     this.name = "SessionReadTimeoutError";

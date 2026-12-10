@@ -43,9 +43,14 @@ export function useRowDrawer<T extends HTMLElement = HTMLElement>(): RowDrawer<T
 
   useEffect(() => {
     if (selectedId !== null) return;
+
     const opener = openerRef.current;
+    // No opener means no drawer was opened from this table (first mount, or a programmatic empty selection): a mount is
+    // not a close, so focus must stay where the person was. A *detached* opener is still truthy, so remove-from-store
+    // (the drawer's own action deleted the row) still reaches the fallback below.
+    if (!opener) return;
     openerRef.current = null;
-    if (opener?.isConnected) {
+    if (opener.isConnected) {
       opener.focus();
       return;
     }
