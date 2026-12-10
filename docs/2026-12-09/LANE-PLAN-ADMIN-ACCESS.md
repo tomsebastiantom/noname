@@ -2,6 +2,7 @@
 
 **Run:** `2026-12-09-admin-access` · **Base:** `eb163647` (`origin/main`) · **Coordinator:** lead, generation 1
 **Spec of record:** [`docs/2026-12-05/ADMIN-ACCESS-AND-USER-MANAGEMENT-UX.md`](../2026-12-05/ADMIN-ACCESS-AND-USER-MANAGEMENT-UX.md)
+**Avatar RFC:** [`docs/2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md`](RFC-AVATAR-STORAGE-AND-DELIVERY.md) (L60, separate lane)
 **Status vocabulary:** `OPEN → BUILT (walk owed) → VERIFIED`; no “partial”.
 
 ## 1. Inputs
@@ -127,18 +128,52 @@ packages/client/src/auth/team-users.ts
 
 **Must not touch** `packages/contracts/src/team.ts` or server files (L57 owns them); read the contract.
 
+### L60 — avatar storage and delivery (wave 3, separate lane, worktree reuse after L59)
+
+**Depends on:** L57 (session identity) and L59 (account UI). **RFC:**
+[`RFC-AVATAR-STORAGE-AND-DELIVERY.md`](RFC-AVATAR-STORAGE-AND-DELIVERY.md).
+
+**Behaviour**
+
+- Private R2 bucket, prefix `avatars/v1/<org>/<userId>/<version>`; no public promotion.
+- `AvatarStorage` port (put/delete/signedUrl) implemented by an R2 adapter; auth does not import documents.
+- Self-only `POST /api/auth/:org/me/avatar`; `DELETE` to remove; stable authenticated
+  `GET /api/auth/:org/users/:userId/avatar?v=<version>`; `/session` returns `avatarUrl` + `avatarVersion`.
+- Per-user versioned key; replace deletes the old version; delete/deactivate deletes all versions.
+- Re-encode and validate: JPEG/PNG/WebP, ≤5 MB, ≤4096 px, no SVG/GIF, strip EXIF; rate-limit; audit.
+- Initials fallback; optional OIDC `picture` off by default; no Gravatar.
+
+**Paths**
+
+```
+packages/server/src/domains/auth/ports.ts                 # AvatarStorage port
+packages/server/src/domains/auth/identity-service.ts      # avatar orchestration
+packages/server/src/domains/auth/http/routes/team.ts      # upload/read/delete routes
+packages/server/src/domains/auth/http/routes/session.ts   # avatarUrl/avatarVersion
+packages/server/src/composition/**                        # R2 adapter wiring
+packages/client/src/admin/components/account/**           # upload/replace/remove control
+packages/client/src/auth/team-users.ts                    # avatar API client
+packages/contracts/src/team.ts                            # avatar fields (only if not already added by L57)
++ tests
+```
+
+**Do not** reuse `packages/server/src/domains/documents/**` or the document asset route; if a shared image
+helper is needed, extract it to a kernel media module as a named refactor, not an auth→documents import.
+
 ## 4. Dependency and merge order
 
 ```
 L57 ──┐
-      ├──> L59
+      ├──> L59 ──> L60
 L58 ──┘
 ```
 
 - Wave 1 dispatches L57 and L58 together (disjoint paths).
 - Merge L57, then L58 (or vice versa) after each dual review and the coordinator's gates.
 - Retarget L24 from the merged `origin/main`, then dispatch L59.
-- Never merge on a red full gate; tag each merge `l57-merged`, `l58-merged`, `l59-merged`.
+- After L59 merges, reuse the free worktree (L24 or L25) for L60; the avatar UI shares the account surface, so
+  it is sequential, not parallel.
+- Never merge on a red full gate; tag each merge `l57-merged`, `l58-merged`, `l59-merged`, `l60-merged`.
 
 ## 5. Gates
 
@@ -147,6 +182,7 @@ L58 ──┘
 | L57 scoped | `pnpm --filter @noname/server typecheck`; `pnpm --filter @noname/contracts typecheck`; `npx vitest run packages/server/src/domains/auth packages/contracts`; `npx biome check <changed paths>` |
 | L58 scoped | `pnpm --filter @noname/client typecheck`; `pnpm --filter @noname/auth test`; `npx vitest run packages/server/src/domains/edge`; `npx biome check <changed paths>` |
 | L59 scoped | `pnpm --filter @noname/client typecheck`; layout/registry completeness tests; `npx biome check <changed paths>` |
+| L60 scoped | `pnpm --filter @noname/server typecheck`; `pnpm --filter @noname/client typecheck`; avatar port/adapter/route tests; `npx biome check <changed paths>` |
 | Coordinator | `pnpm verify` · `pnpm -r build` · `node scripts/verify-ui.mjs` 6/6 |
 
 Every lane states which tests fail on the parent and records the command + exit code in its ledger. Full suite is
@@ -159,6 +195,7 @@ the coordinator's.
 | `W-ADMIN-NAV` | admin sees Content access/Forms; editor loses both; access manager sees Content access, not Forms; direct `/admin/settings/scope` as editor renders no-access, not a blank shell; hard reload after a role change updates the nav |
 | `W-ADMIN-ACCOUNT` | `/admin/settings/account` shows name/email/role/abilities/MFA for password, OIDC and MFA logins; initials fallback works |
 | `W-ADMIN-LIFECYCLE` | deactivate a demo user → login blocked → reactivate → login works; remove role → no staff nav; last-admin self-demotion rejected with “add another admin first”; audit rows show actor/target. Use a disposable org/test path for the 1→0 case, never the demo admin |
+| `W-AVATAR` | upload JPEG/PNG/WebP → account shows it → replace → old object gone → delete → initials; anonymous and other-org reads 401/404; oversized/SVG refused |
 
 Walk evidence: commands, URLs, observed text/values, IDs, DB rows, and what is **not** proved. Index in
 `docs/progress/WALKS.md`; only then flip the row to VERIFIED.
@@ -176,9 +213,9 @@ Walk evidence: commands, URLs, observed text/values, IDs, DB rows, and what is *
 
 ## 8. Definition of done
 
-- [ ] L57, L58, L59 merged and tagged; each with dual review and delta re-review.
+- [ ] L57, L58, L59, L60 merged and tagged; each with dual review and delta re-review.
 - [ ] `pnpm verify` 0, `pnpm -r build` 0, `verify-ui` 6/6 on the final head.
-- [ ] Three walks recorded + indexed; every row VERIFIED.
+- [ ] Four walks recorded + indexed; every row VERIFIED.
 - [ ] Owner decisions recorded; deletion and avatar upload named as deferred.
 - [ ] Run state closed: snapshot committed, `.dsh/runs/2026-12-09-admin-access` and the run scratch deleted,
       `.dsh/current-run` points at the closed run.

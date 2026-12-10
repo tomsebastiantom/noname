@@ -6,8 +6,9 @@
 >
 > **CURRENT RUN: `2026-12-09-admin-access`** (generation 1, base `eb163647`) — plan
 > `docs/2026-12-09/LANE-PLAN-ADMIN-ACCESS.md`, live state `.dsh/runs/2026-12-09-admin-access/state.json`,
-> scratch `.dsh/scratch/2026-12-09-admin-access/`. L57/L58 wave 1, L59 wave 2. Owner decisions: hide
-> unopenable nav items; new account page; initials avatar now; deactivate now/delete later; block last-admin 1→0.
+> scratch `.dsh/scratch/2026-12-09-admin-access/`. L57/L58 wave 1, L59 wave 2, **L60 avatar** wave 3 (separate
+> lane, RFC `docs/2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md`). Owner decisions: hide unopenable nav items;
+> new account page; initials avatar now; deactivate now/delete later; block last-admin 1→0.
 
 **State:** admin-access wave 1 dispatching (L57 server foundation, L58 nav/session correctness); no full gate on this run yet
 **Branch / SHA:** `main` @ `eb163647`
