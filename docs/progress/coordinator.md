@@ -10,17 +10,18 @@
 > lane, RFC `docs/2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md`). Owner decisions: hide unopenable nav items;
 > new account page; initials avatar now; deactivate now/delete later; block last-admin 1→0.
 
-**State:** admin-access wave 1 merged — **L57** `fc31bd7f` (tag `l57-merged`) closes the cross-replica last-admin
-lock, human audit labels and the MFA false-success; **L58** `6c102a56` (tag `l58-merged`) closes the one-authority
-nav, the `forms` rule, the catalogue `accountItems` contract, the honest unavailable state and the no-access shell.
-Full `pnpm verify` on the merge found **2 failures**, both fixed at source in `6a2d8dbc`: bootstrap 994 > 992
-(removed the two-line comment; rationale lives in `deps.ts`) and the legacy-vocabulary scan flagging "state
-machine" in an L58 test comment (now "state graph"). Targeted re-run green; full re-run pending the wave head.
-**L59** (account page + team drawer) is running on `43dd4f4b` + the two gate fixes. L60 (avatar) remains blocked on
-L59.
-**Branch / SHA:** `main` @ `6a2d8dbc`
-**Coordinator:** generation 1, round 4
-**Updated:** 2026-12-09T22:50:00-05:00
+**State:** admin wave 1+2 merged and walked. **L57** `fc31bd7f` (last-admin DB advisory lock, human audit labels,
+MFA false-success), **L58** `6c102a56` (one-authority nav, `forms`, `accountItems`, honest unavailable/no-access),
+**L59** `b26bc59f` (account page, team drawer, self profile route, state matrix, customer `teamRole`), tags
+`l57-merged`/`l58-merged`/`l59-merged`. Full `pnpm verify` on `b26bc59f`: **836 files / 5580 tests, 18 skipped,
+exit 0**. `verify-ui` **6/6**. Live walks **W-ADMIN-NAV / ACCOUNT / LIFECYCLE PASS** on `b26bc59f`; audit rows are
+`actorType=user`, `subjectType=user` with before/after. Deferred with owners: customer-only nav, soft-nav role
+change, 2→1 demotion/remove-store live, drawer focus restore, object-access membership summary, `DataTable` shared
+keyboard widening, L58 stale-response P2.
+**L60** (avatar storage/delivery + tenant public/team policy) is running on `deddcb40`; it is the only open lane.
+**Branch / SHA:** `main` @ `deddcb40`
+**Coordinator:** generation 1, round 6
+**Updated:** 2026-12-10T01:05:00-05:00
 
 ## Done
 
