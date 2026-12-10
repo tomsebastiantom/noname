@@ -46,10 +46,12 @@ clean. **UI gate:** `verify-ui` **6/6**.
 ### Client
 
 - `verify-ui` **6/6** on the hardened stack.
-- H2 unit evidence: mount focus unchanged, Close/Escape restores the opener, remove focuses the region, soft-nav
-  issues exactly one fresh `/session` and re-resolves on an authority change, a hung read times out and retries.
-- A separate browser walk of the focus/soft-nav gestures was not repeated after the final script-only commit; the
-  behaviors are covered by the failing-on-parent component/order tests and the full gate. Recorded, not hidden.
+- H2 live focus walk (headless Chrome, signed-in admin): `/admin/settings/users` settles with
+  `document.activeElement === BODY` (no mount focus steal); focusing the trace row and pressing Enter opens the
+  dialog; Escape returns `activeElement` to `TR[aria-label="Manage trace@zitadel.localhost"]`. **PASS.**
+- H2 unit evidence: Close/remove restore, soft-nav issues exactly one fresh `/session` and re-resolves on an
+  authority change, a hung read times out and retries.
+- `verify-ui` **6/6** re-run on this final head (login, admin, orders, editor, content enum).
 
 ## Residuals
 

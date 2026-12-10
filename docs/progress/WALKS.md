@@ -275,6 +275,6 @@ deactivation byte cleanup (recorded residual). Full evidence: [WALK-AVATAR](../2
 | DB-gated pointer/lock/pool tests | **6/6 passed** |
 | Backfill dry-run/apply | staff 9 / mirrored 0 / errors 0; no pre-H1 avatars exist |
 | H1 live | `/session` has no avatar fields; `/me/avatar` pair/nulls; upload 201; read 200 webp `private`; deactivation 404 + upload 403 + `reason:"deactivated"` audit; public limiter 120×200 → 429 `Retry-After:50` |
-| H2 | mount focus no-op, Close/Escape/remove restore, one fresh soft-nav read, hung-read timeout/retry (tests); `verify-ui` login/edit paths |
+| H2 | live: mount focus `BODY`, Enter opens row dialog, Escape returns to the row; tests cover Close/remove restore, one fresh soft-nav read, hung-read timeout/retry; `verify-ui` 6/6 |
 
 Evidence: [HARDENING-CLOSURE](../2026-12-10/HARDENING-CLOSURE.md).
