@@ -58,14 +58,18 @@ packages/server/src/domains/auth/adapters/zitadel/users.ts
 packages/server/src/domains/auth/http/routes/team.ts
 packages/server/src/domains/auth/http/routes/session.ts
 packages/server/src/domains/auth/http/routes/schemas.ts
-packages/server/src/domains/auth/http/routes/deps.ts        # only if a guard needs it
+packages/server/src/domains/auth/http/routes/deps.ts
+packages/server/src/domains/auth/http/api.ts                 # required withOrgLock wiring (review R1)
+packages/server/src/domains/auth/composition.ts              # createOrgLock + required audit sink (R1/R2)
+packages/server/src/bootstrap.ts                             # audit actor/subject labels (R2)
 packages/server/src/domains/auth/scope/last-admin.ts        # new
-packages/server/src/domains/auth/scope/role-assignment.ts   # only if the refusal belongs here
+packages/server/src/domains/auth/scope/role-assignment.ts
 + the matching tests
 ```
 
-**No** client/layout/edge changes. No migration unless a lane proves an audit store is missing; use the existing
-audit port first.
+**Widened after dual review (2026-12-09):** `bootstrap.ts`, `composition.ts`, `http/api.ts` and `routes/deps.ts`
+carry the cross-replica advisory lock and the audit actor/subject labels. No client/layout/edge changes. No
+migration (the lock is an existing Postgres feature); use the existing audit port.
 
 ### L58 — nav/session correctness (wave 1, worktree `noname-lane-L23`, branch `lane/L58`)
 

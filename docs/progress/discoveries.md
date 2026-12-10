@@ -27,6 +27,8 @@ lanes may add a row for something outside their scope but do not fix it.
 | **D-019** | 2026-12-08 L25 build | RFC-WORKFLOW-005 §D7 ("an agent may author a draft") | a non-human identity can hold the capability the draft-only rule would need | **no non-human actor can hold `machines:define`**: agent tokens intersect with `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50-72`, no machines key) and the HTTP guard re-intersects with the recorded grant (`kernel/auth/http/guards.ts:152-157`), while service-account project roles do not carry it (`packages/auth/src/permissions.ts:219-239`). The delivery decision is therefore **D7 not delivered** (the lifecycle declares authoring human-only) rather than a route mode no real authorization path can reach | **Out-of-scope gap** (authorization model, not the workflows domain; needs a security review) | P2 | coordinator + auth owner | a security-reviewed **draft-only** capability (a new `workflows:draft` key granted to agents — never `machines:define`, which also gates the legacy machine definitions); then D7 becomes one row in the lifecycle table plus a route mode | **OPEN** |
 | **D-020** | 2026-12-08 L34 gate | `pnpm docs:check` (docs-site anchors/links/cited paths) | green on `main` | red on the lane base with **13 cited-path errors**, every one a path that does not exist at `HEAD` either (`packages/client/src/catalog.ts`, `packages/server/src/shared/org.ts`, `packages/workers/src/renderer.ts`, `packages/workers/src/routes/public-routes.ts`, `packages/server/src/domains/auth/verified-token{,.test}.ts`), so the docs site has drifted from the tree independently of this lane. L34 fixed the two errors it caused (the renamed concepts-page link, and ADR-0005 citing the composition file by its new name) | **Out-of-scope defect** (documentation drift) | P2 | coordinator | one docs pass: repoint or delete the six dead paths (`catalog.ts` moved, `shared/org.ts` → `platform/org.ts`, `workers/renderer.ts` and `routes/public-routes.ts` no longer exist, `auth/verified-token*` moved), then make `docs:check` part of a wave gate | **OPEN** |
 
+| **D-021** | 2026-12-09 L57 dual review | admin lifecycle: `/session`, last-admin lock, audit rows, MFA reset | one authority + a lock that holds across replicas + human audit labels + no false-success reset | round 1 was in-process only, labelled human rows as service/token, and could return 200 `removed:false` after a failed factors read; round 2 fixed all three (DB advisory lock, `user`/`user`, removal-first) | **In-scope gap** (closed P1s; residuals listed in §D-021) | P2 (residuals) | coordinator / L59 | audit atomicity/order, DB-gated lock test in the gate, unknown MFA state, locked/suspended guards, pool cost | **OPEN** |
+
 ## D-001 — demo admin loses the orders panel
 
 **Evidence (read, not inferred):**
@@ -62,6 +64,33 @@ returns when the project id or user is missing, and nothing verifies the *result
 
 **Why it looked like a code defect.** The panel's guard is correct; it projected the surface away because the JWT
 did not carry the key. The defect is in the demo's data/role provisioning, not in the projection.
+
+## D-021 — L57 lifecycle residuals (P2; owner coordinator/L59)
+
+Dual review closed the P1s (cross-replica advisory lock, human audit labels, false-success MFA reset); these
+residuals are recorded with an owner and target rather than left in lane prose.
+
+- **Audit after the write is not atomic.** A ZITADEL action can succeed and the evidence append fail (5xx); a retry
+  now hits the 409 state guard with no row. Owner: coordinator, target: audit outbox or an observed-state row
+  before L60 closes.
+- **Audit order can invert** against state order because the row is written after the org lock is released. Owner:
+  coordinator/L59 if the drawer renders an ordered timeline; target: pass `occurredAt` captured inside the lock.
+- **The cross-replica proof is DB-gated and skipped by default.** Owner: coordinator, target: run
+  `composition.lock.integration.test.ts` with `DATABASE_URL` in the gate (it passed alone and in parallel on
+  review); a future key/scope regression must not stay green by skipping.
+- **`before.mfaEnrolled` can be false on a failed factors read** (the roster read still swallows). Owner: L57
+  follow-up, target: omit or null the field when unknown.
+- **LOCKED/SUSPENDED targets** pass the exact-match state guards and become a provider 503; there is no unlock
+  surface. Owner: L59 drawer + L57 follow-up, target: allow-list guards and a typed 409 naming the state.
+- **`resetMfa` depends on ZITADEL answering 404 for "no factor".** Owner: coordinator walk, target: add
+  "reset MFA with no factor → 200 `removed:false` + audit" to `W-ADMIN-LIFECYCLE`.
+- **The lock holds one pool connection across IdP calls**; password-reset additionally acquires tenant settings
+  from the same pool on a cold cache. Owner: coordinator, target: dedicated lock pool or move password-reset out
+  of the lock if saturation is measured.
+- **Bootstrap audit defaulting is code-proven only.** Owner: coordinator, target: composition-level test when the
+  harness exists.
+- **Session identity fields stay optional** until L59 tightens them and updates the two client fixtures (plan
+  updated; L59 owns the contract edit).
 
 ## D-002 — lane-worktree typecheck false positives
 
