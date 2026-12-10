@@ -26,18 +26,24 @@
 - `team-lifecycle.test.ts`: role change remains post-write (no false atomic claim).
 - `bootstrap-size`: 992 ratchet preserved.
 
-## Known gaps
+## Known gaps and deferred options
 
-- Other local Tier 1 actions (site-domain, agent kill switch, forms publish/delete, flags) are still post-write
-  or use their own audit sinks; migrate only after a transaction boundary exists.
-- External actions (ZITADEL lifecycle, provisioning, release registry, capabilities) need compensation or outbox.
-- Audit retention/export, failed-attempt auditing, and the action catalog beyond the policy doc are open.
+The full matrix, all four external mechanisms (A post-write, B compensation, C outcome outbox, D intent/outcome),
+and pickup IDs are in [AUDIT-CALL-SITE-MIGRATION.md](../2026-12-10/AUDIT-CALL-SITE-MIGRATION.md).
+
+- Local Tier 1 still to migrate: agent kill switch (`AUDIT-LOCAL-1`), site-domain (`AUDIT-LOCAL-2`), forms
+  publish/delete (`AUDIT-LOCAL-3`); flags only if audited (`AUDIT-LOCAL-4`).
+- External actions stay **Option A — post-write** now: auth lifecycle (`AUDIT-EXT-1`), provisioning/purge
+  (`AUDIT-EXT-2`), release registry (`AUDIT-EXT-3`), capability/MCP (`AUDIT-EXT-4`). B/C/D are documented,
+  not implemented.
+- Request-context adapter (`AUDIT-CTX-1`) and full admin live walk (`AUDIT-WALK-1`) are open.
+- Retention/export (`AUDIT-RET-1`) and failed-attempt policy (`AUDIT-FAIL-1`) are policy-only placeholders.
 - No manual browser walk for this server-only change; full gate + route tests are the evidence.
 
 ## Resume
 
-Start from the final commit reported with this file’s handoff. Next safe migration is a **local DB Tier 1**
-action with an existing transaction (`site-domain` or agent kill switch), not a ZITADEL action. Re-run:
+Start from the final commit reported with this file’s handoff. The next safe migration is a **local DB Tier 1**
+action (`AUDIT-LOCAL-1` agent kill switch or `AUDIT-LOCAL-2` site-domain), not a ZITADEL action. Re-run:
 
 ```powershell
 pnpm verify

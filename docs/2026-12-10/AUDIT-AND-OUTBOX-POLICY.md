@@ -1,6 +1,7 @@
 # Policy — audit vs outbox
 
-**Status:** accepted · **Date:** 2026-12-10 · **RFC:** [shared audit primitive](RFC-SHARED-AUDIT-PRIMITIVE.md)
+**Status:** accepted · **Date:** 2026-12-10 · **RFC:** [shared audit primitive](RFC-SHARED-AUDIT-PRIMITIVE.md) ·
+**Call-site plan:** [AUDIT-CALL-SITE-MIGRATION.md](AUDIT-CALL-SITE-MIGRATION.md)
 
 This is the one-page rule a feature owner applies before adding audit or an outbox.
 
@@ -45,9 +46,20 @@ Do **not** use `auditInTransaction` for an action whose real state is external:
 
 - If audit fails after the external call, the external state is already changed; the DB transaction rolls back only
   the audit.
-- Options: compensate (restore the previous external state), or write an outbox outcome after the external success
-  and accept the crash window, or use a two-phase intent/outcome record.
+- Current choice is **Option A: post-write audit with the gap documented**.
+- Deferred options, with feasibility and pickup IDs, are in
+  [AUDIT-CALL-SITE-MIGRATION.md §4](AUDIT-CALL-SITE-MIGRATION.md#4-external-action-options-pick-up-later):
+  - **B — compensation** (role/deactivate only; impossible for password/MFA/email),
+  - **C — outcome outbox** (release/provisioning/notifications; crash window),
+  - **D — two-phase intent/outcome** (purge/provisioning sagas; new reconciler).
 - Record which option was chosen; never describe it as atomic.
+
+## Retention, export, failed attempts
+
+- No retention/purge job is implemented; audit rows are retained indefinitely (accepted gap).
+- Platform audit export already supports NDJSON; tenant-scoped export is `AUDIT-RET-1`.
+- Failed attempts are **not audited by default**; opt in only for security-sensitive refusals with
+  `outcome: "refused"` (`AUDIT-FAIL-1`).
 
 ## Code map
 

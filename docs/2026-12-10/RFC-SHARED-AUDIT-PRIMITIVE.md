@@ -6,7 +6,9 @@
 **Run:** `2026-12-09-admin-access`
 **Related:** [avatar storage RFC](../2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md),
 [hardening closure](HARDENING-CLOSURE.md), `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`
-**Implementation head:** `6b93b7c3` · **Policy:** [AUDIT-AND-OUTBOX-POLICY.md](AUDIT-AND-OUTBOX-POLICY.md) · **Ledger:** [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md)
+**Implementation head:** `6b93b7c3` · **Policy:** [AUDIT-AND-OUTBOX-POLICY.md](AUDIT-AND-OUTBOX-POLICY.md) ·
+**Call-site plan/backlog:** [AUDIT-CALL-SITE-MIGRATION.md](AUDIT-CALL-SITE-MIGRATION.md) ·
+**Ledger:** [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md)
 
 ## 1. Summary
 

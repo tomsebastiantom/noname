@@ -106,7 +106,8 @@ does not report the privacy change as failed.
 - **Follow-up:** [RFC — shared audit primitive and audit/outbox policy](RFC-SHARED-AUDIT-PRIMITIVE.md)
   proposes replacing this visibility outbox with a transaction-bound audit write and keeping outbox only for
   integration events. **Implemented for visibility:** the outbox producer and `auth.audit` subscription are
-  removed; external ZITADEL actions remain post-write. See [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md).
+  removed; external ZITADEL actions remain post-write. See [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md) and
+  the [call-site matrix/backlog](AUDIT-CALL-SITE-MIGRATION.md).
 
 ## Residuals
 
