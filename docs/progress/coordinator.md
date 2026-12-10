@@ -1,5 +1,10 @@
 # Coordinator — progress
 
+> **RUN CLOSED 2026-12-09.** This ledger is the history of the previous run; the outcome is in
+> docs/2026-12-08/FINAL-CLOSURE.md and the walks index. A future run must start a **fresh state generation**
+> (.dsh/run-state.json is untracked machine state); the closed snapshot is
+> docs/progress/run-state-snapshots/2026-12-09-close.json.
+
 **State:** wave-11 (A5b part 2b merged; L31 cutover and L32 signup building); verify 0, regression 6/6
 **Branch / SHA:** `main` @ `1088abb9`; tags through `l19-merged`
 **Coordinator:** generation 1, round 59
