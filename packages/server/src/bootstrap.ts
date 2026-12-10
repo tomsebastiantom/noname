@@ -372,8 +372,6 @@ export async function createApp(): Promise<Hono> {
       await evidence.service.audit({
         orgId: input.orgId,
         action: input.action,
-        // The sink's default is the platform-token row (login's `platform.token.issued` passes neither field and stays
-        // byte-identical); a user lifecycle action names `user`/`user` explicitly.
         actorType: input.actorType ?? "service",
         actorId: input.actorId,
         subjectType: input.subjectType ?? "platform.token",

@@ -10,7 +10,7 @@ import type { AuthSessionStatus } from "./team-users";
  *
  * `useAdminRouteAccess` returned a boolean, so an unavailable session read (the `/session` request failed, timed out or
  * came back empty) was indistinguishable from a denial and the panel printed a role message for a page the server had
- * already projected in. The state machine below must report the unknown as `unavailable`, and the retry must actually
+ * already projected in. The state graph below must report the unknown as `unavailable`, and the retry must actually
  * re-issue the read.
  */
 

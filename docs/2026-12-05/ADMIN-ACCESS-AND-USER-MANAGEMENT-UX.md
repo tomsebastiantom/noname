@@ -110,7 +110,7 @@ Measured against the real config:
 | `scope` | yes | removed for editor/analyst/customer (correct) |
 | `forms` | **no** | **kept for every role, including `customer`** |
 | `domain` | yes | removed for non-tenant managers (correct) |
-| `workflows` | yes | removed without machine permission (correct) |
+| `workflows` | yes | removed without workflow permission (correct) |
 | `security` | yes | public by design (`{}`, self-service MFA) |
 | `auth_providers` (dashboard card) | **no** | always shown |
 | `account_security` (dashboard card) | **no** | always shown |
