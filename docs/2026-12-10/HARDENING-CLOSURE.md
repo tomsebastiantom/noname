@@ -75,9 +75,31 @@ clean. **UI gate:** `verify-ui` **6/6**.
   remains the next item, not a hidden pass.
 - **Gate:** `pnpm verify` alone on `603f3456` → **856 files / 5816 tests passed, 20 skipped, exit 0**.
 
+## Wave 3 — audit outbox (2026-12-10)
+
+- **Upload is transactional.** The audit event is enqueued on the org-lock transaction's connection, so the pointer
+  and the `outbox_events` row (`topic="auth.audit"`) commit together. A direct-sink hiccup after commit no longer turns
+  a successful upload into a 503; the relay finishes it.
+- **Remove/deactivate/role/visibility are durable.** Each queues an idempotent auth-audit event; the direct evidence
+  write remains the fast path and the same `idempotencyKey` makes a relay retry a no-op.
+- **Worker consumer.** `startBackgroundWork` subscribes `auth.audit` to `evidence.service.audit` beside the outbox
+  relay. The evidence adapter dedupes on the key.
+- **Live proof:** an admin upload created
+  `outbox_events` row `a3b3ecb3…` with key
+  `avatar:updated:398655937176469540:398655937177124900:464c6c591a943440846071b6`, `published_at` NULL before the
+  worker relay ran. The avatar was then removed.
+- **Gate:** `pnpm verify` at `201243ef` → **856 files / 5817 tests passed, 20 skipped, exit 0**;
+  `verify-ui` **6/6**.
+
 ## Residuals
 
-- Audit is still written after the change (L57/L60 residual); no outbox.
+- **Visibility outbox is post-write, not transactional.** The config update and its outbox enqueue are separate
+  writes; a crash between them loses that one audit event. Upload is atomic; remove/deactivate/role are durable
+  post-write. The visibility path needs the tenant-settings transaction exposed to be fully atomic.
+- The audit consumer runs only where `RUN_WORKERS=true`; with no worker, publishes are delayed until one runs (the
+  row remains durable).
+- Object-access summary and the final cache/session changes were not browser-walked after the last code head; the
+  full gate and `verify-ui` 6/6 are the evidence, not a manual drawer walk.
 - Public cache TTL 300 s bounds deletion/switch propagation at a shared cache; no purge hook.
 - Backfill does not verify that the object exists before inserting a pointer (read path records a 404).
 - `--limit` truncation exits 0 by design; the runbook requires `truncatedOrgs 0` or the printed `--offset` re-runs.
