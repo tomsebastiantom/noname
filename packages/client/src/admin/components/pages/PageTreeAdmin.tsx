@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -17,6 +17,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { type PageTreeEntry, ROUTING_DEFAULT_LOCALE } from "../../../data/routing-entries";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 
 function emptyEntry(): PageTreeEntry {
   return {
@@ -178,9 +179,8 @@ function PageTreeFields({
   );
 }
 
-export function PageTreeAdmin({ props }: PageTreeAdminProps) {
+function PageTreeAdminBody({ props }: PageTreeAdminProps) {
   const labels = props;
-  const canAccessPages = useAdminRouteAccess("pages");
   const locale = props.locale || ROUTING_DEFAULT_LOCALE;
 
   const treePages = useStateValue(ADMIN_STATE.routing.treePages) as PageTreeEntry[] | undefined;
@@ -190,18 +190,6 @@ export function PageTreeAdmin({ props }: PageTreeAdminProps) {
   const loadError = useStateValue(ADMIN_STATE.routing.treeError) as string | null | undefined;
 
   useMountAction("loadMainTree");
-
-  if (canAccessPages === null) {
-    return <p className="text-sm text-muted-foreground">{labels.treeLoadingLabel}</p>;
-  }
-
-  if (canAccessPages === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.treeLoadingLabel}</p>;
@@ -225,5 +213,18 @@ export function PageTreeAdmin({ props }: PageTreeAdminProps) {
         loadError={loadError}
       />
     </div>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the tree editor
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function PageTreeAdmin(props: PageTreeAdminProps) {
+  const write = useAdminRouteState("pages");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <PageTreeAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

@@ -1,7 +1,7 @@
 import { useStateValue } from "@json-render/react";
 import { HOME_LAYOUT_KEY } from "@noname/layout-defaults";
 import { useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -20,6 +20,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { type RoutingPageView, routingPageKeyFromPath } from "../../../data/routing-entries";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 
 type PageEntryLabels = {
@@ -155,9 +156,8 @@ function PageEntryDetailFields({
   );
 }
 
-export function PageEntryAdmin({ props }: PageEntryAdminProps) {
+function PageEntryAdminBody({ props }: PageEntryAdminProps) {
   const labels = props;
-  const canAccessPages = useAdminRouteAccess("pages");
   const pageKey = routingPageKeyFromPath(window.location.pathname);
   const createCatalog = useCatalogSubmit();
   const loadAction = pageKey ? "loadRoutingPage" : "listRoutingPages";
@@ -188,18 +188,6 @@ export function PageEntryAdmin({ props }: PageEntryAdminProps) {
   }
 
   const listDisplayError = mergeCatalogError(createCatalog.error, loadError);
-
-  if (canAccessPages === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canAccessPages === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
@@ -315,5 +303,18 @@ export function PageEntryAdmin({ props }: PageEntryAdminProps) {
       labels={labels}
       loadError={loadError}
     />
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the page editor
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function PageEntryAdmin(props: PageEntryAdminProps) {
+  const write = useAdminRouteState("pages");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <PageEntryAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

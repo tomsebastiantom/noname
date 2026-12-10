@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { type CommsDeliveryRow, retryCommsDelivery } from "../../../auth/notifications-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
@@ -15,6 +15,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 
 type CommsDeliveriesLabels = {
   title: string;
@@ -137,9 +138,8 @@ function DeliveriesTable({
   );
 }
 
-export function CommsDeliveriesAdmin({ props }: ComponentCtx<CommsDeliveriesLabels>) {
+function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>) {
   const labels = props;
-  const canAccess = useAdminRouteAccess("integrations");
   const { executeAction } = useCatalogSubmit();
 
   useMountAction("loadCommsDeliveries", {});
@@ -159,24 +159,6 @@ export function CommsDeliveriesAdmin({ props }: ComponentCtx<CommsDeliveriesLabe
 
   function reload() {
     void executeAction("loadCommsDeliveries", { status: statusFilter || undefined });
-  }
-
-  if (canAccess === false) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">{labels.forbiddenLabel}</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (canAccess === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
   return (
@@ -226,5 +208,18 @@ export function CommsDeliveriesAdmin({ props }: ComponentCtx<CommsDeliveriesLabe
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the delivery controls
+ * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
+ */
+export function CommsDeliveriesAdmin(props: ComponentCtx<CommsDeliveriesLabels>) {
+  const write = useAdminRouteState("integrations");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <CommsDeliveriesAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

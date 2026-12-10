@@ -8,7 +8,7 @@ import {
   STAFF_PERMISSION_ANY,
   verticalPermissionReferences,
 } from "./capabilities";
-import { PERMISSIONS, type PermissionKey } from "./permissions";
+import { expandPermissions, PERMISSIONS, type PermissionKey } from "./permissions";
 
 const granted = (...permissions: PermissionKey[]) => new Set<string>(permissions);
 
@@ -70,28 +70,34 @@ describe("capability tables", () => {
     });
   });
 
-  it("classifies every admin nav id the seeds use", () => {
-    const seededNavIds = [
-      "home",
-      "pages",
-      "content",
-      "layout",
-      "orders",
-      "auth",
-      "integrations",
-      "users",
-      "scope",
-      "login",
-      "agents",
-      "audiences",
-      "analytics",
-      "flags",
-      "replay",
-      "traces",
-      "platform",
-      "security",
-    ];
-    for (const id of seededNavIds) expect(ADMIN_ROUTE_PERMISSIONS[id]).toBeDefined();
+  it("classifies forms exactly like the FormsAdmin panel it opens", () => {
+    // A nav item that opens a panel must not be a weaker gate than the panel: unlisted ids are public, which showed
+    // Forms to every role including a storefront-only customer (ADMIN-ACCESS §2.5).
+    expect(ADMIN_ROUTE_PERMISSIONS.forms).toBeDefined();
+    expect(ADMIN_ROUTE_PERMISSIONS.forms).toEqual(COMPONENT_PERMISSIONS.FormsAdmin);
+    expect(ADMIN_ROUTE_PERMISSIONS.forms).toEqual({ all: [PERMISSIONS.CONTENT_DRAFT_WRITE] });
+  });
+
+  it("keeps forms for a drafter and withholds it from a storefront-only customer", () => {
+    const editor = new Set<string>(expandPermissions(["editor"]));
+    const customer = new Set<string>(expandPermissions(["customer"]));
+
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.forms, editor)).toBe(true);
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.forms, customer)).toBe(false);
+  });
+
+  it("classifies the account-security link as explicit self-service, not unlisted", () => {
+    // `{}` is a deliberate public rule; an unlisted id is indistinguishable from a forgotten one (decision 17).
+    expect(Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, "account_security")).toBe(true);
+    expect(ADMIN_ROUTE_PERMISSIONS.account_security).toEqual({});
+  });
+
+  it("classifies the identity-provider shortcut as auth/content access, not public", () => {
+    const rule = ADMIN_ROUTE_PERMISSIONS.auth_providers;
+    expect(rule).toBeDefined();
+    expect(rule).toEqual({ any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.CONTENT_DRAFT_WRITE] });
+    // A storefront-only customer must not receive the dashboard card for it.
+    expect(matchesPermissionRule(rule, new Set(expandPermissions(["customer"])))).toBe(false);
   });
 
   it("derives the staff-wide rule from role bundles, so it cannot drift", () => {

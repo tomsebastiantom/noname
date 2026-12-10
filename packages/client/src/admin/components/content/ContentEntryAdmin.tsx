@@ -1,9 +1,8 @@
 import { useStateValue } from "@json-render/react";
 import { useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import type { MediaFieldLabels } from "../../../components/content/MediaFieldInput";
 import type { ReferenceFieldLabels } from "../../../components/content/ReferenceFieldInput";
-import { Alert, AlertDescription } from "../../../components/ui/alert";
 import {
   Card,
   CardContent,
@@ -24,6 +23,7 @@ import {
   isEditableField,
 } from "../../content-entries";
 import { folderScopeIds } from "../../folder-tree";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { ContentEntryCreateForm } from "./content-entry-create-form";
 import { ContentEntryEditor } from "./content-entry-editor";
 import { ContentEntryTypeList } from "./content-entry-type-list";
@@ -239,9 +239,8 @@ function ContentEntryEntriesPanel({
   );
 }
 
-export function ContentEntryAdmin({ props }: ContentEntryAdminProps) {
+function ContentEntryAdminBody({ props }: ContentEntryAdminProps) {
   const labels = props;
-  const canAccessContent = useAdminRouteAccess("content");
   const locale = props.locale || CONTENT_DEFAULT_LOCALE;
   const contentType = contentTypeFromPath(window.location.pathname);
   const loadParams = useMemo(() => ({ contentType, locale }), [contentType, locale]);
@@ -253,18 +252,6 @@ export function ContentEntryAdmin({ props }: ContentEntryAdminProps) {
 
   const types = loaded?.mode === "types" ? loaded.types : [];
   const schema = loaded?.mode === "entries" ? (loaded.schema ?? null) : null;
-
-  if (canAccessContent === null) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canAccessContent === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
 
   if (loading) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
@@ -303,5 +290,18 @@ export function ContentEntryAdmin({ props }: ContentEntryAdminProps) {
       loadParams={loadParams}
       loadError={loadError}
     />
+  );
+}
+
+/**
+ * The page may open whenever the projection included it; the write scope only narrows the editing surface
+ * (ADMIN-ACCESS §5.1). This panel used to render a role message here whenever the second session read failed.
+ */
+export function ContentEntryAdmin(props: ContentEntryAdminProps) {
+  const write = useAdminRouteState("content");
+  return (
+    <AdminWriteScope state={write.state} onRetry={write.retry}>
+      <ContentEntryAdminBody {...props} />
+    </AdminWriteScope>
   );
 }

@@ -9,9 +9,14 @@ import {
   clearSession,
   hydrateTokenFromCookie,
   isLoggedIn,
+  LOGIN_EVENT,
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
-import { fetchAuthSessionStatus, sessionCanDraft } from "../auth/team-users";
+import {
+  type AuthSessionStatus,
+  fetchAuthSessionStatus,
+  sessionCanDraft,
+} from "../auth/team-users";
 import {
   loadCatalogs,
   manifestFingerprint,
@@ -61,6 +66,85 @@ export function isAbortError(error: unknown): boolean {
 export function prefetchFailureMessage(error: unknown): string | null {
   if (isAbortError(error)) return "This page took too long to load. Reload to try again.";
   return null;
+}
+
+/**
+ * A stable description of **whose authority** a projected shell belongs to.
+ *
+ * The admin shell and every panel spec are cached for the SPA lifetime (`adminShellCacheRef`, `adminPanelCache`). The
+ * shell is filtered for the session that requested it, so reusing it after a role change serves a nav the caller may no
+ * longer use (ADMIN-ACCESS §2.3). Comparing this fingerprint is what makes a cached shell provably *this* session's.
+ *
+ * Permissions and roles are sorted: the server's array order carries no meaning and must not look like a change.
+ */
+export function sessionPermissionFingerprint(
+  session: AuthSessionStatus | null | undefined,
+): string {
+  if (!session) return "anonymous";
+  const roles = [...(session.roles ?? [])].sort().join(",");
+  const permissions = [...(session.permissions ?? [])].sort().join(",");
+  return `${session.userId}|${roles}|${permissions}`;
+}
+
+/**
+ * Whether a panel-load response invalidates the cached shell: 401 means the identity is gone, 403 means this session no
+ * longer satisfies a projection rule — both are evidence that the cached nav is stale. A 500 is not.
+ */
+export function panelLoadInvalidatesAdminCaches(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+/**
+ * What a panel-spec response means for the cached shell, in one place.
+ *
+ * Both the first attempt and the one retry after an aborted budget call this, so the two paths cannot disagree: the
+ * retry used to check only `res.ok`, which skipped the session reset on a 401 and the shell invalidation on a 403.
+ */
+export function handlePanelSpecResponse(
+  status: number,
+  effects: {
+    dropCaches: () => void;
+    reset: () => void;
+    onUnauthorized: () => void;
+  },
+): void {
+  if (status === 401) {
+    effects.reset();
+    effects.dropCaches();
+    effects.onUnauthorized();
+    return;
+  }
+  if (panelLoadInvalidatesAdminCaches(status)) effects.dropCaches();
+}
+
+export interface AdminShellRevalidation {
+  /** Record a session read; true when a shell cached for the previous authority must be dropped. */
+  observe(session: AuthSessionStatus | null): boolean;
+  /** Forget the baseline (login/logout): the next observation establishes a new identity. */
+  reset(): void;
+}
+
+/**
+ * Stateful fingerprint comparison for the shell cache.
+ *
+ * The first observation establishes the baseline and invalidates nothing (nothing is cached yet). A failed read is not
+ * evidence that the authority changed — it is not recorded, so a transient `/session` failure cannot throw away a shell
+ * that is still correct.
+ */
+export function createAdminShellRevalidation(): AdminShellRevalidation {
+  let previous: string | null = null;
+  return {
+    observe(session) {
+      if (!session) return false;
+      const next = sessionPermissionFingerprint(session);
+      const changed = previous !== null && previous !== next;
+      previous = next;
+      return changed;
+    },
+    reset() {
+      previous = null;
+    },
+  };
 }
 
 /** The page-spec endpoint for a tenant, built once so the retry cannot drift from the first attempt. */
@@ -161,10 +245,33 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const contentRef = useRef<Spec | AdminShellProps | null>(null);
   const loadSeqRef = useRef(0);
   const adminShellCacheRef = useRef<{ shellRef: string; props: AdminShellProps } | null>(null);
+  /** The authority the cached shell belongs to; see `createAdminShellRevalidation`. */
+  const revalidationRef = useRef(createAdminShellRevalidation());
   const catalogHashRef = useRef<string | null>(null);
   /** Which surface the registry in state was composed for — null until a registry is chosen for a surface. */
   const registrySurfaceRef = useRef<"storefront" | "admin" | null>(null);
   const [, startPanelTransition] = useTransition();
+
+  /**
+   * Drop everything derived from a projected shell: the cached shell, the cached panel specs and the reference that made
+   * the next load "soft" (so the next load asks the edge for a newly projected shell instead of reusing the old one).
+   */
+  const dropAdminCaches = useCallback(() => {
+    adminShellCacheRef.current = null;
+    contentRef.current = null;
+    clearAdminPanelCache();
+  }, []);
+
+  useEffect(() => {
+    // A fresh login is a fresh authority. A full navigation normally resets these caches anyway; clearing them here keeps
+    // "login/logout invalidates the shell" true even when a login flow lands in the same SPA document.
+    const onLogin = () => {
+      revalidationRef.current.reset();
+      dropAdminCaches();
+    };
+    window.addEventListener(LOGIN_EVENT, onLogin);
+    return () => window.removeEventListener(LOGIN_EVENT, onLogin);
+  }, [dropAdminCaches]);
 
   const loadPage = useCallback(async () => {
     const loadSeq = ++loadSeqRef.current;
@@ -182,6 +289,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     }
 
     if ((adminRoute || editMode) && !isLoggedIn()) {
+      // Logged out: no cached shell may survive into the next sign-in.
+      revalidationRef.current.reset();
+      dropAdminCaches();
       const redirect = encodeURIComponent(window.location.pathname + window.location.search);
       redirectTo(`/login?redirect=${redirect}`, setLoading, setNavigating);
       return;
@@ -192,6 +302,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     if ((adminRoute || editMode) && isLoggedIn() && !softAdminNav) {
       try {
         const session = await fetchAuthSessionStatus();
+        // Establish the authority this shell will be projected for; a later soft nav compares against it.
+        revalidationRef.current.observe(session);
         if (editMode && !sessionCanDraft(session)) {
           const url = new URL(window.location.href);
           url.searchParams.delete("edit");
@@ -221,6 +333,19 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         }
         // Session check failed — still load page; API calls will 401 if needed.
       }
+    } else if (softAdminNav && isLoggedIn()) {
+      // A cached shell is reused for this navigation, so it must still belong to this session. One read, off the render
+      // path: when the fingerprint changed (a role was granted or revoked while the tab was open) the cache is dropped
+      // and the page is re-resolved, instead of serving a nav the caller may no longer use. An unchanged fingerprint
+      // does nothing, so this cannot loop.
+      void fetchAuthSessionStatus()
+        .then((session) => {
+          if (isStale()) return;
+          if (!revalidationRef.current.observe(session)) return;
+          dropAdminCaches();
+          void loadPage();
+        })
+        .catch(() => undefined);
     }
 
     if (softAdminNav) {
@@ -268,15 +393,21 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     const sessionId = getBrowserSessionId();
     if (sessionId) schemaHeaders.set("x-session-id", sessionId);
 
+    // One rule for both attempts — the first fetch and the once-retried aborted one; see `handlePanelSpecResponse`.
+    const onSpecResponse = (status: number) =>
+      handlePanelSpecResponse(status, {
+        dropCaches: dropAdminCaches,
+        reset: () => revalidationRef.current.reset(),
+        onUnauthorized: redirectToLoginAfterUnauthorized,
+      });
+
     const specPromise = fetchWithTimeout(
       schemaUrl(storeSlug, schemaQuery),
       { headers: schemaHeaders },
       HTTP_BUDGETS.prefetch,
     ).then(async (res) => {
-      if (res.status === 401) {
-        redirectToLoginAfterUnauthorized();
-        throw new ApiAuthError();
-      }
+      onSpecResponse(res.status);
+      if (res.status === 401) throw new ApiAuthError();
       if (!res.ok) {
         throw new Error(
           res.status === 403 && previewAudience
@@ -299,7 +430,17 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
             { headers: schemaHeaders },
             HTTP_BUDGETS.prefetch,
           ).then(async (res) => {
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            // Same 401/403 handling as the first attempt: the retry is a second chance at the fetch, not a different
+            // contract.
+            onSpecResponse(res.status);
+            if (res.status === 401) throw new ApiAuthError();
+            if (!res.ok) {
+              throw new Error(
+                res.status === 403 && previewAudience
+                  ? "Preview requires a tenant admin sign-in"
+                  : `HTTP ${res.status}`,
+              );
+            }
             return edgeSchemaResponseSchema.parse(((await res.json()) as { data?: unknown }).data);
           });
         }),
@@ -445,7 +586,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         setNavigating(false);
       }
     }
-  }, [storeSlug, template, adminRoute, editMode, platformRoute, pathname]);
+  }, [storeSlug, template, adminRoute, editMode, platformRoute, pathname, dropAdminCaches]);
 
   useEffect(() => {
     if (layoutRenderAs === "editor") {

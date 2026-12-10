@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
 import type { ComponentCtx } from "../../../core/components/types";
 import { getPathname, subscribeAppLocation } from "../../../platform/app-navigation";
@@ -13,7 +13,13 @@ type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell
   navItems: { id: string; href: string }[];
   settingsItems: { id: string; href: string }[];
   observabilityItems?: { id: string; href: string }[];
-  accountSecurityHref: string;
+  /**
+   * Projected account-section nav (the edge normalises the shell's account href into this list, so the same route table
+   * filters it). `accountSecurityHref` from the catalogue schema is intentionally not rendered any more.
+   */
+  accountItems?: { id: string; href: string }[];
+  /** Optional account-section label map; `accountSecurityLabel` is the `account_security` entry's label. */
+  account?: Record<string, string>;
   storefrontHref: string;
 };
 
@@ -23,7 +29,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     navItems,
     settingsItems,
     observabilityItems,
-    accountSecurityHref,
+    accountItems,
+    account,
     storefrontHref,
     title,
     description,
@@ -55,8 +62,9 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
         observabilitySectionLabel={observabilitySectionLabel}
         observabilityItems={resolveNavItems(observabilityItems ?? [], observability ?? {})}
         accountSectionLabel={accountSectionLabel}
+        accountItems={accountItems}
+        account={account}
         accountSecurityLabel={accountSecurity}
-        accountSecurityHref={accountSecurityHref}
         storefrontLabel={storefront}
         storefrontHref={storefrontHref}
         signOutLabel={signOut}

@@ -185,11 +185,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   // `execute` identity on every dispatch (json-render memoises its action context over `loadingActions`), so the
   // effect's cleanup cancelled the fetch it had just started and the `loadedRef` early return meant it was never
   // re-issued — a session read that **succeeded** was dropped and the retention controls never rendered (DEF-WE-2).
-  const {
-    loading: sessionLoading,
-    session,
-    access: canViewReplay,
-  } = useAdminRouteSession("replay");
+  const { loading: sessionLoading, session } = useAdminRouteSession("replay");
   // Retention writes need tenant:manage (the route enforces it); the panel is read-only for a replay viewer.
   const canManageRetention = sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE);
   // A settled-but-unknown session (the read failed or timed out) is not "you lack the role"; say so instead.
@@ -460,17 +456,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const expanded =
     visibleVisitors.find((visitor) => visitor.visitorKey === expandedVisitor) ?? null;
 
-  if (canViewReplay === null) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (canViewReplay === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
+  // No route-level gate: the panel is in the document because the edge projected it for this session. The session read
+  // above exists only for the retention write affordance below (tenant:manage), which is narrower than the panel.
 
   return (
     <div className="space-y-6">

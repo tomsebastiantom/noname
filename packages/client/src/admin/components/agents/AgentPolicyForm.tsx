@@ -1,9 +1,9 @@
 import { useStateValue } from "@json-render/react";
 import { AGENT_CATALOGUE, type AgentPolicies } from "@noname/contracts";
 import { useMemo, useState } from "react";
-import { useAdminComponentAccess, useAdminSession } from "../../../auth/admin-access";
+import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
 import type { AgentBudgetStatus, AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
-import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
+import { PERMISSIONS } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -18,6 +18,7 @@ import { Input } from "../../../components/ui/input";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { AgentPolicyAdminLabels } from "./agent-policy-labels";
 import {
@@ -49,10 +50,9 @@ type KillSwitchRow = {
  */
 export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>) {
   const labels = props;
-  const canAccess = useAdminComponentAccess("AgentPolicyForm");
   const catalog = useCatalogSubmit();
   const { submit, error, success } = catalog;
-  const { session } = useAdminSession();
+  const { loading: sessionLoading, session, retry: retrySession } = useAdminSession();
 
   const budget = useStateValue(ADMIN_STATE.agentPolicy.budget) as
     | AgentBudgetStatus
@@ -75,8 +75,12 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
   const [formValues, setFormValues] = useState<PolicyFormValues>(policyFormValues(null));
   const [invalidFields, setInvalidFields] = useState<PolicyField[]>([]);
 
-  const canEditPolicy = sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE);
-  const canManageSwitches = sessionHasPermission(session, PERMISSIONS.AGENT_MANAGE);
+  // A narrower write permission than the panel's own gate: policy edits need auth:manage, switches need
+  // agent:manage. The state keeps "not allowed" apart from "could not check" (AUTH-03).
+  const policyWrite = permissionAccessState(sessionLoading, session, PERMISSIONS.AUTH_MANAGE);
+  const switchesWrite = permissionAccessState(sessionLoading, session, PERMISSIONS.AGENT_MANAGE);
+  const canEditPolicy = policyWrite === "allowed";
+  const canManageSwitches = switchesWrite === "allowed";
   // A refused switch read is not a reason to offer a toggle whose current state we cannot show.
   const switchesReadable = !killSwitchesError;
 
@@ -200,15 +204,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
     return rows;
   }, [registry, killSwitches]);
 
-  if (canAccess === false) {
-    return (
-      <Alert>
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (canAccess === null || loading) {
+  if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
@@ -268,7 +264,9 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
           <CardDescription>{labels.policySectionDescription}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!canEditPolicy ? (
+          {policyWrite === "unavailable" ? (
+            <AdminWriteStateNotice state="unavailable" onRetry={retrySession} />
+          ) : !canEditPolicy ? (
             <Alert>
               <AlertDescription>{labels.policyForbiddenLabel}</AlertDescription>
             </Alert>
@@ -389,6 +387,9 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
           <CardDescription>{labels.killSwitchesSectionDescription}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {switchesWrite === "unavailable" ? (
+            <AdminWriteStateNotice state="unavailable" onRetry={retrySession} />
+          ) : null}
           {killSwitchesError ? (
             <Alert>
               <AlertDescription>

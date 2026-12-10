@@ -24,8 +24,14 @@ export type AdminNavProps = {
   observabilitySectionLabel?: string;
   observabilityItems?: AdminNavItem[];
   accountSectionLabel?: string;
+  /**
+   * Account-section items, **already filtered by the server projection** (they are nav entries like any other, and the
+   * shell's account link used to be a raw `href` prop that no rule ever saw — ADMIN-ACCESS §2.5).
+   */
+  accountItems?: { id: string; href: string }[];
+  /** Optional label map for the account section; `accountSecurityLabel` is the `account_security` entry's label. */
+  account?: Record<string, string>;
   accountSecurityLabel: string;
-  accountSecurityHref: string;
   storefrontLabel: string;
   storefrontHref: string;
   signOutLabel: string;
@@ -91,11 +97,19 @@ export function AdminNav(props: AdminNavProps) {
     prefetchAdminPanel(storeSlug, href);
   };
 
-  // Items arrive already filtered: the server projects the shell per permission (RFC 2026-11-16).
+  // Items arrive already filtered: the server projects the shell per permission (RFC 2026-11-16). That applies to the
+  // account section too — its items are `accountItems` from the projection, never a raw href.
   const navItems = props.navItems;
   const observabilityItems = props.observabilityItems ?? [];
   const observabilityIds = new Set(observabilityItems.map((item) => item.id));
   const settingsItems = props.settingsItems.filter((item) => !observabilityIds.has(item.id));
+  const accountItems = (props.accountItems ?? []).map((item) => ({
+    id: item.id,
+    href: item.href,
+    label:
+      props.account?.[item.id] ??
+      (item.id === "account_security" ? props.accountSecurityLabel : item.id),
+  }));
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col overflow-y-auto border-r bg-muted/30">
@@ -154,18 +168,21 @@ export function AdminNav(props: AdminNavProps) {
           </>
         ) : null}
 
-        {props.accountSectionLabel ? (
+        {props.accountSectionLabel && accountItems.length > 0 ? (
           <p className="mb-1 mt-4 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {props.accountSectionLabel}
           </p>
         ) : null}
-        <AdminNavLink
-          href={props.accountSecurityHref}
-          active={props.activeNav === "account_security"}
-          onPrefetch={() => prefetch(props.accountSecurityHref)}
-        >
-          {props.accountSecurityLabel}
-        </AdminNavLink>
+        {accountItems.map((item) => (
+          <AdminNavLink
+            key={item.id}
+            href={item.href}
+            active={props.activeNav === item.id}
+            onPrefetch={() => prefetch(item.href)}
+          >
+            {item.label}
+          </AdminNavLink>
+        ))}
         <AdminNavLink
           href={props.storefrontHref}
           active={false}

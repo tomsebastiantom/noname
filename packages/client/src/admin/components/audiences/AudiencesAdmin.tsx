@@ -1,6 +1,11 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { useEffect, useMemo, useState } from "react";
-import { useAdminRouteAccess } from "../../../auth/admin-access";
+import {
+  permissionAccessState,
+  routeAccessState,
+  useAdminSession,
+} from "../../../auth/admin-access";
+import { PERMISSIONS } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -34,6 +39,7 @@ import {
   formatAttributionWindowDays,
   isRegisteredPredicate,
 } from "../../audience-authoring";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { previewStorefrontUrl } from "./preview-url";
 
 type AudiencesLabels = {
@@ -127,10 +133,16 @@ function aggregateCount(
     : `<${minimumSampleSize} (suppressed)`;
 }
 
-export function AudiencesAdmin({ props }: Readonly<ComponentCtx<AudiencesLabels>>) {
+/**
+ * The body receives the **wrapper's single** session read (`canViewAnalytics`). Reading the session again here doubled
+ * the request per mount and let the two affordances disagree; the write state itself is applied by `AdminWriteScope`.
+ */
+type AudiencesAdminBodyProps = Readonly<ComponentCtx<AudiencesLabels>> & {
+  canViewAnalytics: boolean;
+};
+
+function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps) {
   const labels = props;
-  const canManage = useAdminRouteAccess("audiences");
-  const canViewAnalytics = useAdminRouteAccess("analytics");
   const { execute } = useActions();
   const definitions =
     (useStateValue(ADMIN_STATE.audiences.definitions) as AudienceDefinition[] | undefined) ?? [];
@@ -293,16 +305,6 @@ export function AudiencesAdmin({ props }: Readonly<ComponentCtx<AudiencesLabels>
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : String(error));
     }
-  }
-
-  if (canManage === null)
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  if (canManage === false) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{labels.forbiddenLabel}</AlertDescription>
-      </Alert>
-    );
   }
 
   return (
@@ -893,6 +895,24 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The page opens because the projection included it; the write scope only narrows the authoring surface
+ * (ADMIN-ACCESS §5.1). One session read feeds both affordances: editing (`tenant:manage`) and the aggregate metrics
+ * (`analytics:view`). When the read fails, the shared "We couldn't check your access." notice replaces the quietly
+ * hidden metrics instead of a role message.
+ */
+export function AudiencesAdmin(props: Readonly<ComponentCtx<AudiencesLabels>>) {
+  const { loading, session, retry } = useAdminSession();
+  const state = routeAccessState("audiences", loading, session);
+  const canViewAnalytics =
+    permissionAccessState(loading, session, PERMISSIONS.ANALYTICS_VIEW) === "allowed";
+  return (
+    <AdminWriteScope state={state} onRetry={retry}>
+      <AudiencesAdminBody {...props} canViewAnalytics={canViewAnalytics} />
+    </AdminWriteScope>
   );
 }
 
