@@ -11,6 +11,37 @@ whenToUse: >-
   and run smoke tests through mcp__browser__* tools.
 ---
 
+## Seeded test accounts (permission matrix)
+
+Source of truth: `packages/seeding/src/profiles/platform/demo-users.ts` (`ZITADEL_DEMO_*_PASSWORD` env can override).
+All are on the **yogastore** tenant and log in at `http://yogastore.localhost:5173/login` (verified 2026-12-09).
+
+| Account | Password | What it can do |
+|---|---|---|
+| `admin@zitadel.localhost` | `NonameAdmin1!` | store **admin** — everything in the tenant |
+| `editor@zitadel.localhost` | `NonameEditor1!` | store-wide **editor** (Keto `Store#editors`) |
+| `marketing@zitadel.localhost` | `NonameMarketing1!` | editor **scoped to the "marketing" folder** only |
+| `publisher@zitadel.localhost` | `NonamePublisher1!` | **publisher** of marketing-folder docs (Team#publishers + folder bind) |
+| `access@zitadel.localhost` | `NonameAccess1!` | **access_manager** — folders, teams, bindings, invite (all staff except admin) |
+| `analyst@zitadel.localhost` | `NonameAnalyst1!` | **analyst** — analytics only (org-wide, no doc scope) |
+| `replay@zitadel.localhost` | `NonameReplay1!` | **replay_viewer** — session replay only |
+| `flags@zitadel.localhost` | `NonameFlags1!` | **flags_manager** — feature flags only |
+| `trace@zitadel.localhost` | `NonameTrace1!` | **trace_viewer** — distributed traces only |
+
+**No human "platform user" exists.** The platform surface (`/admin/platform`, schedules, release operator) requires the
+`platform_operator` role, which is held by a **ZITADEL service account using private-key JWT** (created by
+`scripts/init/zitadel-oidc.ts`; key path in `RELEASE_OPERATOR_KEY_PATH`, default `zitadel_keys/release-operator-sa.json`).
+A tenant admin is refused there **by design** — test the platform surface with the service-account token, not a password.
+
+Login needs **ZITADEL :8080** forwarded to `svc/zitadel`; if every login 500s/503s while `/health` is 200, the forward died:
+
+```powershell
+kubectl -n noname port-forward svc/zitadel 8080:8080
+kubectl -n noname port-forward svc/postgres 30432:5432
+kubectl -n noname port-forward svc/clickhouse 30124:8123
+kubectl -n noname port-forward svc/s3 30900:9000
+```
+
 # Noname Dev Skill — Restart + Verify
 
 ## Step 0 — this machine (read first)

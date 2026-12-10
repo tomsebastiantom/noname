@@ -42,6 +42,10 @@ A new Noname run MUST do this — never resume the old file.
 
 ## Stack (this host)
 
+Test accounts: `admin@zitadel.localhost` / `NonameAdmin1!` (tenant admin) plus the seeded role matrix (editor, marketing,
+publisher, access, analyst, replay, flags, trace) — full table in the **noname-dev** skill; platform surface needs the
+`platform_operator` **service account**, not a password (see `packages/seeding/src/profiles/platform/demo-users.ts`).
+
 API `:3100` with `RUN_WORKERS=true` · edge `:8787` (exactly one `wrangler dev`; kill stale `workerd`) · client
 `:5173` (`yogastore.localhost`) · Postgres `:30432` (`app`, `noname`/`noname_dev`) · Redis `:30379` ·
 ClickHouse `:30124` (query with `-u noname:noname_dev`, `app.analytics_events`) · S3 `:30900`
