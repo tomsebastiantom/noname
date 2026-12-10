@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
-export interface RowDrawer {
+export interface RowDrawer<T extends HTMLElement = HTMLElement> {
   /** The row id whose drawer is open, or null. */
   selectedId: string | null;
   /**
    * `DataTable`'s `onRowClick` handler: open the drawer for `id` and remember the row element that opened it.
    */
   openRow: (id: string, opener: HTMLElement | null) => void;
-  /** Close the drawer; focus returns to the opener on the next commit. */
+  /** Close the drawer; focus returns to the opener (or the fallback region) on the next commit. */
   closeRow: () => void;
+  /**
+   * Attach to the table's stable container (the row's region). It receives focus when the opener no longer exists —
+   * a close that follows the drawer's own "remove from store" action removes the row it came from.
+   */
+  fallbackRef: RefObject<T | null>;
 }
 
 /**
@@ -21,11 +26,13 @@ export interface RowDrawer {
  *
  * The id, not the row object, is stored: a refreshed roster can replace the object (or remove it, when the drawer's own
  * action removed the person), and the caller must render the drawer from current data. A detached opener is never
- * focused — after "remove from store" the row is gone and focus must not jump to nowhere.
+ * focused; when it is gone, focus lands on the caller's stable region (made programmatically focusable here, because a
+ * silent no-op focus would leave the person at the document top).
  */
-export function useRowDrawer(): RowDrawer {
+export function useRowDrawer<T extends HTMLElement = HTMLElement>(): RowDrawer<T> {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const fallbackRef = useRef<T | null>(null);
 
   const openRow = useCallback((id: string, opener: HTMLElement | null) => {
     openerRef.current = opener;
@@ -37,10 +44,18 @@ export function useRowDrawer(): RowDrawer {
   useEffect(() => {
     if (selectedId !== null) return;
     const opener = openerRef.current;
-    if (!opener) return;
     openerRef.current = null;
-    if (opener.isConnected) opener.focus();
+    if (opener?.isConnected) {
+      opener.focus();
+      return;
+    }
+    const fallback = fallbackRef.current;
+    if (!fallback) return;
+    // `focus()` on a non-focusable element silently does nothing; `tabIndex=-1` keeps it out of the tab order but lets
+    // the programmatic move work even when the caller did not mark it.
+    if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
+    fallback.focus();
   }, [selectedId]);
 
-  return { selectedId, openRow, closeRow };
+  return { selectedId, openRow, closeRow, fallbackRef };
 }

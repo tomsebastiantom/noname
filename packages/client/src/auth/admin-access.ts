@@ -44,7 +44,11 @@ export const ANALYTICS_ADMIN_PATH = ADMIN_ROUTE_PATHS.analytics;
 export const REPLAY_ADMIN_PATH = ADMIN_ROUTE_PATHS.replay;
 export const FLAGS_ADMIN_PATH = ADMIN_ROUTE_PATHS.flags;
 
-/** A hung session read must not leave every write surface on "loading" forever. */
+/**
+ * A backstop, not the only bound: the shared read has its own 6 s deadline (`SESSION_SNAPSHOT_TIMEOUT_MS`), so a hung
+ * `/session` reaches this hook as a rejection. This timer covers the case where the shared read is never reached (a
+ * caller stuck before the fetch) and keeps every write surface from sitting on "loading" forever.
+ */
 const SESSION_READ_TIMEOUT_MS = 8_000;
 
 export interface AdminSessionRead {

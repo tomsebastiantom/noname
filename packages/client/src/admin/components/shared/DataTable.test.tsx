@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useEffect, useRef } from "react";
+import { act, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DataTable, type DataTableColumn } from "./DataTable";
@@ -28,7 +28,11 @@ let container: HTMLDivElement;
 let root: Root;
 
 /** The drawer-shaped half: it moves focus to its own control on open, like every real drawer does. */
-function EntryDrawer({ entry, onClose }: Readonly<{ entry: Entry; onClose: () => void }>) {
+function EntryDrawer({
+  entry,
+  onClose,
+  onRemove,
+}: Readonly<{ entry: Entry; onClose: () => void; onRemove: () => void }>) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
@@ -39,6 +43,9 @@ function EntryDrawer({ entry, onClose }: Readonly<{ entry: Entry; onClose: () =>
       <button ref={closeRef} type="button" onClick={onClose}>
         Close
       </button>
+      <button type="button" onClick={onRemove}>
+        Remove
+      </button>
       <p>{entry.label}</p>
     </div>
   );
@@ -46,11 +53,12 @@ function EntryDrawer({ entry, onClose }: Readonly<{ entry: Entry; onClose: () =>
 
 /** A content-entry-shaped caller: a master–detail selection, no team code involved. */
 function EntryTable({ entries }: Readonly<{ entries: Entry[] }>) {
-  const { selectedId, openRow, closeRow } = useRowDrawer();
+  const { selectedId, openRow, closeRow, fallbackRef } = useRowDrawer<HTMLDivElement>();
   const selected = entries.find((entry) => entry.id === selectedId) ?? null;
 
   return (
-    <div>
+    // The stable region a close returns to when the row itself was removed (remove-from-store).
+    <div ref={fallbackRef} data-testid="entry-region">
       <DataTable
         columns={COLUMNS}
         rows={entries}
@@ -59,7 +67,40 @@ function EntryTable({ entries }: Readonly<{ entries: Entry[] }>) {
         rowOpens="dialog"
         onRowClick={(entry, opener) => openRow(entry.id, opener)}
       />
-      {selected ? <EntryDrawer entry={selected} onClose={closeRow} /> : null}
+      {selected ? (
+        <EntryDrawer entry={selected} onClose={closeRow} onRemove={() => undefined} />
+      ) : null}
+    </div>
+  );
+}
+
+/** The same table when the drawer's own action removes the row it was opened from. */
+function RemovableEntryTable() {
+  const [entries, setEntries] = useState<Entry[]>(ENTRIES);
+  const { selectedId, openRow, closeRow, fallbackRef } = useRowDrawer<HTMLDivElement>();
+  const selected = entries.find((entry) => entry.id === selectedId) ?? null;
+
+  return (
+    <div ref={fallbackRef} data-testid="entry-region">
+      <DataTable
+        columns={COLUMNS}
+        rows={entries}
+        rowKey={(entry) => entry.id}
+        rowLabel={(entry) => `Open ${entry.label}`}
+        rowOpens="dialog"
+        onRowClick={(entry, opener) => openRow(entry.id, opener)}
+      />
+      {selected ? (
+        <EntryDrawer
+          entry={selected}
+          onClose={closeRow}
+          onRemove={() => {
+            // Remove-then-close in one commit: the row the drawer came from no longer exists when focus is restored.
+            setEntries((current) => current.filter((entry) => entry.id !== selected.id));
+            closeRow();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -76,6 +117,14 @@ function closeButton(): HTMLButtonElement | null {
   return (
     ([...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Close",
+    ) as HTMLButtonElement | undefined) ?? null
+  );
+}
+
+function removeButton(): HTMLButtonElement | null {
+  return (
+    ([...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Remove",
     ) as HTMLButtonElement | undefined) ?? null
   );
 }
@@ -153,6 +202,28 @@ describe("DataTable row activation", () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     // The keyboard user is back on the row they came from, not at the top of the document.
     expect(document.activeElement).toBe(row);
+  });
+
+  it("moves focus to the table region when the drawer's action removed the row", async () => {
+    await act(async () => {
+      root.render(<RemovableEntryTable />);
+    });
+
+    const row = rowFor("Second entry");
+    await click(row);
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Second entry");
+
+    // "Remove from store" deletes the row and closes the drawer in the same commit: there is no opener left to restore.
+    await click(removeButton());
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect([...container.querySelectorAll("tbody tr")].map((tr) => tr.textContent)).not.toContain(
+      "Second entry",
+    );
+
+    // Focus must not fall to <body>: it lands on the stable table region instead.
+    const region = container.querySelector('[data-testid="entry-region"]');
+    expect(region).toBeTruthy();
+    expect(document.activeElement).toBe(region);
   });
 
   it("does not announce a popup on a row that only selects or navigates", async () => {

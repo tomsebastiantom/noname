@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   invalidateSessionSnapshot,
   readSessionSnapshot,
+  SESSION_SNAPSHOT_TIMEOUT_MS,
   SESSION_SNAPSHOT_TTL_MS,
 } from "./session-snapshot";
 import type { AuthSessionStatus } from "./team-users";
@@ -111,6 +112,18 @@ describe("the shared /session read", () => {
     await expect(retry).resolves.toBe(SESSION_B);
   });
 
+  it("lets a plain consumer join a revalidation that is already in flight", async () => {
+    // The loader's soft-nav revalidation is `fresh` (it must not be answered from the TTL); a panel mounting at the same
+    // moment is plain. They are still one request: `fresh` means "do not use the cache", not "open a second request".
+    const revalidation = readSessionSnapshot({ fresh: true });
+    const panel = readSessionSnapshot();
+
+    expect(hoisted.fetches).toHaveLength(1);
+    hoisted.fetches[0]?.resolve(SESSION_A);
+    await expect(revalidation).resolves.toBe(SESSION_A);
+    await expect(panel).resolves.toBe(SESSION_A);
+  });
+
   it("does not cache a failed read, so the next consumer asks again", async () => {
     const failed = readSessionSnapshot();
     hoisted.fetches[0]?.reject(new Error("HTTP 503"));
@@ -120,6 +133,28 @@ describe("the shared /session read", () => {
     expect(hoisted.fetches).toHaveLength(2);
     hoisted.fetches[1]?.resolve(SESSION_A);
     await expect(retried).resolves.toBe(SESSION_A);
+  });
+
+  it("bounds a hung read and lets a retry start a new request", async () => {
+    // `/session` has no fetch timeout: one dead socket must not wedge every consumer and every Retry on the same
+    // promise for the life of the document.
+    vi.useFakeTimers();
+    const hung = readSessionSnapshot();
+    expect(hoisted.fetches).toHaveLength(1);
+
+    vi.advanceTimersByTime(SESSION_SNAPSHOT_TIMEOUT_MS);
+    await expect(hung).rejects.toThrow(/timed out/i);
+
+    const retry = readSessionSnapshot();
+    expect(hoisted.fetches).toHaveLength(2);
+    hoisted.fetches[1]?.resolve(SESSION_B);
+    await expect(retry).resolves.toBe(SESSION_B);
+
+    // A response that arrives after the deadline is not an answer we waited for: it must not replace the snapshot.
+    hoisted.fetches[0]?.resolve(SESSION_A);
+    await Promise.resolve();
+    await expect(readSessionSnapshot()).resolves.toBe(SESSION_B);
+    expect(hoisted.fetches).toHaveLength(2);
   });
 
   it("re-reads after an explicit invalidation (a self-profile or avatar write)", async () => {

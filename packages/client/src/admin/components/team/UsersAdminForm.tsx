@@ -43,8 +43,8 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const loadError = useStateValue(ADMIN_STATE.team.error) as string | null | undefined;
 
   const roleOptions = useMemo(() => assignableStaffRoles(access.session), [access.session]);
-  /** The open drawer's row id + the row element focus returns to when it closes. */
-  const { selectedId, openRow, closeRow } = useRowDrawer();
+  /** The open drawer's row id + the row element focus returns to (or this table region, if the row was removed). */
+  const { selectedId, openRow, closeRow, fallbackRef } = useRowDrawer<HTMLDivElement>();
   /** An outcome that outlives the drawer (remove-from-store closes it). */
   const [panelNotice, setPanelNotice] = useState<string | null>(null);
 
@@ -131,7 +131,7 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
     <div className="flex max-w-3xl flex-col gap-6">
       <AdminWriteScope state={access.state} onRetry={access.retry}>
         <div className="flex flex-col gap-6">
-          <Card>
+          <Card ref={fallbackRef} tabIndex={-1}>
             <CardContent className="pt-6">
               <DataTable
                 columns={columns}

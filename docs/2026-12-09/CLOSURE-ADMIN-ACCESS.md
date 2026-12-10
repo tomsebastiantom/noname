@@ -36,9 +36,16 @@
   quota/`Last-Modified`, public read has no per-client limiter, anonymous team-tenant read reaches origin before
   401 (accepted), deactivation does not delete bytes (primitive ready), `AvatarService` seam.
 - **L58 cleanup:** `useAdminRouteAccess` is call-site-free; `accountSecurityHref` retained; stale-response guard in
-  `use-app-page-loader.ts` is deferred (see D-022 / L58 ledger).
+  `use-app-page-loader.ts` is deferred (see D-022 / L58 ledger). *H2 (2026-12-10): all three are done — the dead
+  helper and prop are deleted, and the loader guards each resume point; see `docs/progress/H2.md`.*
 - **L60 layout note:** `admin_account`/`admin_auth` are product-owned; a stale published override needs a layout
   reconcile before the new avatar props show. The walk used the current catalogue.
+  *Correction (2026-12-10, H2 review):* reconcile does **not** touch product-owned documents — it reports them as
+  `productDocs` and exits 1 while one exists (`scripts/layouts.ts:93`,
+  `packages/server/src/domains/documents/services/layout-defaults.ts:28-53`). A stale published `admin_shell` /
+  `admin_account` / `admin_auth` override must be **deleted** (then the product layout resolves from the catalogue), or
+  `pnpm layouts:reset --yes` + re-seed must be run, which deletes every layout document including tenant-owned
+  customisations (data loss). Not run by the H2 lane.
 
 ## Reproduce
 

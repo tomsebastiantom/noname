@@ -22,7 +22,12 @@ const hoisted = vi.hoisted(() => ({
     reject: (error: unknown) => void;
   }>,
   schemaRequests: [] as Array<{ url: string; resolve: (response: Response) => void }>,
+  /** Bootstrap (tenant manifest) requests, recorded only when `deferBootstrap` is on. */
+  bootstrapRequests: [] as Array<{ url: string; resolve: (response: Response) => void }>,
+  deferBootstrap: false,
   redirect: vi.fn(),
+  setPublishableKey: vi.fn(),
+  loadCatalogs: vi.fn(async () => ({ registry: {}, actionHandlerFactories: [] })),
 }));
 
 vi.mock("../auth/session", () => ({
@@ -54,9 +59,13 @@ vi.mock("./browser-observability", () => ({
 }));
 
 vi.mock("../catalog-loader", () => ({
-  loadCatalogs: async () => ({ registry: {}, actionHandlerFactories: [] }),
+  loadCatalogs: hoisted.loadCatalogs,
   manifestFingerprint: (manifest: unknown) => JSON.stringify(manifest ?? null),
   platformRegistryFor: async () => ({}),
+}));
+
+vi.mock("../core/publishable-key", () => ({
+  setPublishableKey: hoisted.setPublishableKey,
 }));
 
 vi.mock("./registry", () => ({
@@ -79,8 +88,12 @@ vi.mock("@noname/http", async (importOriginal) => {
           hoisted.schemaRequests.push({ url, resolve });
           return;
         }
-        // The tenant bootstrap is not what this test exercises: a 404 means "no catalogue refresh", which is the
-        // cheapest path to a page spec.
+        if (hoisted.deferBootstrap) {
+          hoisted.bootstrapRequests.push({ url, resolve });
+          return;
+        }
+        // The tenant bootstrap is not what most of these tests exercise: a 404 means "no catalogue refresh", which is
+        // the cheapest path to a page spec.
         resolve(new Response("{}", { status: 404 }));
       }),
   };
@@ -175,6 +188,24 @@ async function respondSchema(
   });
 }
 
+async function respondBootstrap(index: number, publishableKey: string): Promise<void> {
+  await act(async () => {
+    hoisted.bootstrapRequests[index]?.resolve(
+      new Response(
+        JSON.stringify({
+          data: {
+            platform: { version: "1.0.0", hash: `hash-${publishableKey}` },
+            extensions: [],
+            publishableKey,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    await flush();
+  });
+}
+
 function specLabel(): string | undefined {
   const spec = latest?.spec as
     | { elements?: Record<string, { props?: Record<string, unknown> }> }
@@ -189,7 +220,11 @@ beforeEach(() => {
   invalidateSessionSnapshot();
   hoisted.reads = [];
   hoisted.schemaRequests = [];
+  hoisted.bootstrapRequests = [];
+  hoisted.deferBootstrap = false;
   hoisted.redirect.mockClear();
+  hoisted.setPublishableKey.mockClear();
+  hoisted.loadCatalogs.mockClear();
   latest = null;
   container = document.createElement("div");
   document.body.append(container);
@@ -249,6 +284,42 @@ describe("useAppPageLoader out-of-order responses", () => {
     await respondSchema(0, 401, null);
 
     expect(hoisted.redirect).not.toHaveBeenCalled();
+    expect(specLabel()).toBe("content");
+  });
+
+  it("ignores a bootstrap document that resolves after the newer navigation's", async () => {
+    // The manifest carries the publishable key and the catalogue fingerprint. A boot document for an abandoned page
+    // must not overwrite either: the newer navigation already recorded its own, and a late write would make the next
+    // soft-nav fingerprint comparison wrong.
+    hoisted.deferBootstrap = true;
+
+    await renderPath("/admin/pages");
+    await resolveRead(0, SESSION);
+    // The first navigation now owns one bootstrap request and one page request, both still open.
+    expect(hoisted.bootstrapRequests).toHaveLength(1);
+    expect(hoisted.schemaRequests).toHaveLength(1);
+
+    await renderPath("/admin/content");
+    // The shared snapshot answers the second navigation (the parent issues a second read instead).
+    for (const read of hoisted.reads.slice(1)) read.resolve(SESSION);
+    await act(async () => {
+      await flush();
+    });
+    expect(hoisted.bootstrapRequests).toHaveLength(2);
+    expect(hoisted.schemaRequests).toHaveLength(2);
+
+    // The newer navigation answers fully: its manifest, then its page.
+    await respondBootstrap(1, "key-b");
+    await respondSchema(1, 200, pageBody("content"));
+    expect(specLabel()).toBe("content");
+    expect(hoisted.setPublishableKey).toHaveBeenCalledTimes(1);
+    expect(hoisted.setPublishableKey).toHaveBeenLastCalledWith("key-b");
+    expect(hoisted.loadCatalogs).toHaveBeenCalledTimes(1);
+
+    // The abandoned navigation's boot document lands afterwards. It must not write the key or the fingerprint.
+    await respondBootstrap(0, "key-a");
+    expect(hoisted.setPublishableKey).toHaveBeenCalledTimes(1);
+    expect(hoisted.setPublishableKey).not.toHaveBeenCalledWith("key-a");
     expect(specLabel()).toBe("content");
   });
 });

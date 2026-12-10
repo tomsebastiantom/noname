@@ -1,14 +1,18 @@
 import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
 
 /**
- * **One** `/session` read per document (H2).
+ * **One** `/session` read for the **admin page authority and write-affordance** consumers (H2).
  *
- * Two consumers already ask the same question — the page loader (authority fingerprint / MFA gate) and every admin
- * panel's write affordance (`useAdminSession`) — and each used to call the endpoint itself. Two reads of one authority
- * can disagree for a tick (the shell projected for one answer, the panel gating on another), they double the request,
- * and a slow first answer can land after a newer one and overwrite it. The fix is not "share a React context": it is
- * one in-memory snapshot with a single in-flight promise, so the request exists once and both callers observe the same
+ * Two consumers ask the same question — the page loader (authority fingerprint / MFA gate) and every admin panel's
+ * write affordance (`useAdminSession`) — and each used to call the endpoint itself. Two reads of one authority can
+ * disagree for a tick (the shell projected for one answer, the panel gating on another), they double the request, and
+ * a slow first answer can land after a newer one and overwrite it. The fix is not "share a React context": it is one
+ * in-memory snapshot with a single in-flight promise, so the request exists once and both callers observe the same
  * object.
+ *
+ * Scope, deliberately: this is the identity answer the admin shell and its affordances are gated on. `AuthBar`
+ * (storefront identity) and the account-security mount still call `fetchAuthSessionStatus` directly; they render a
+ * different surface and are recorded as remaining direct reads in `docs/progress/H2.md`, not silently claimed here.
  *
  * Deliberately **not** `sessionStorage`: a stored identity is a second source of truth that survives a sign-out or a
  * different tab's sign-in. The token already lives in storage (`auth/session.ts`); the answer to "who is this" does
@@ -18,11 +22,32 @@ import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
  *  - a fresh snapshot (younger than {@link SESSION_SNAPSHOT_TTL_MS}) is served without a request;
  *  - concurrent callers join the same in-flight promise, so a burst is one fetch;
  *  - a **failed** read is never cached — "we couldn't check" must be re-askable and must not decay into "denied";
+ *  - a **hung** read is bounded here, not only by the consuming hook: one dead socket must not wedge every consumer and
+ *    every Retry on the same promise forever ({@link SESSION_SNAPSHOT_TIMEOUT_MS}); the timed-out read is forgotten, so
+ *    the next call starts a new request;
  *  - {@link invalidateSessionSnapshot} makes the next caller read again and, crucially, makes any response that was
  *    already in flight unusable: a response started in an older generation cannot overwrite a newer snapshot
  *    (a self-profile save in one panel, an avatar change in another, a login/logout).
  */
 export const SESSION_SNAPSHOT_TTL_MS = 2_000;
+
+/**
+ * The shared read's own deadline.
+ *
+ * `fetchAuthSessionStatus` (`apiFetchDataParsed` → `fetch`) has no timeout, so an in-flight promise can stay pending
+ * indefinitely. Without a bound here, every consumer joins a dead socket and `Retry` joins the same promise — the hook's
+ * 8 s timer would fire but the shared read would still be wedged for the rest of the document's life. Set below the
+ * hook's timer so this is the primary bound and the hook timer stays the backstop.
+ */
+export const SESSION_SNAPSHOT_TIMEOUT_MS = 6_000;
+
+/** Why a shared read failed when the socket never answered. Callers treat it like any other unavailable read. */
+export class SessionReadTimeoutError extends Error {
+  constructor() {
+    super("The session check timed out.");
+    this.name = "SessionReadTimeoutError";
+  }
+}
 
 interface SessionSnapshot {
   session: AuthSessionStatus;
@@ -44,21 +69,35 @@ export interface SessionSnapshotOptions {
 }
 
 function startRead(readGeneration: number): Promise<AuthSessionStatus> {
-  const promise = fetchAuthSessionStatus().then((session) => {
+  /** Set by the deadline: a response that arrives afterwards is not an answer we waited for, so it is not cached. */
+  let timedOut = false;
+  const responsePromise = fetchAuthSessionStatus().then((session) => {
     // A response from before an invalidation describes an identity we already know changed. It still answers its own
     // caller (that read was real), but it must not become the snapshot: the next consumer would see the stale answer.
-    if (readGeneration === generation) {
+    // The same applies to a response that lost the race with the deadline.
+    if (!timedOut && readGeneration === generation) {
       snapshot = { session, readAt: Date.now(), generation: readGeneration };
     }
     return session;
   });
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = globalThis.setTimeout(() => {
+      timedOut = true;
+      reject(new SessionReadTimeoutError());
+    }, SESSION_SNAPSHOT_TIMEOUT_MS);
+  });
+
+  const promise = Promise.race([responsePromise, deadline]);
   inFlight = { promise, generation: readGeneration };
-  const clear = () => {
+  const settle = () => {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+    // On timeout this is what lets a Retry start a new request instead of joining the dead one.
     if (inFlight?.promise === promise) inFlight = null;
   };
   // Settle the bookkeeping on both outcomes without creating an unhandled rejection.
-  void promise.then(clear, clear);
+  void promise.then(settle, settle);
   return promise;
 }
 

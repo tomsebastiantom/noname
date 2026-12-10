@@ -342,8 +342,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       // A cached shell is reused for this navigation, so it must still belong to this session. One read, off the render
       // path: when the fingerprint changed (a role was granted or revoked while the tab was open) the cache is dropped
       // and the page is re-resolved, instead of serving a nav the caller may no longer use. An unchanged fingerprint
-      // does nothing, so this cannot loop.
-      void readSessionSnapshot()
+      // does nothing, so this cannot loop. `fresh` is deliberate: this IS the revalidation, so the short TTL must not
+      // hide a role change on in-document navigation; a concurrent panel read still joins this one request.
+      void readSessionSnapshot({ fresh: true })
         .then((session) => {
           if (isStale()) return;
           if (!revalidationRef.current.observe(session)) return;
