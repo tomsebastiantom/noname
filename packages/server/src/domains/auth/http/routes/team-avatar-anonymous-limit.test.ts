@@ -79,7 +79,7 @@ describe("anonymous avatar read admission (H1)", () => {
     expect(readLimit).toHaveBeenCalledWith("org-1", "203.0.113.7");
     // H1 round 2: the settings/visibility read is behind admission.
     expect(calls).toEqual(["limit", "visibility"]);
-    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
   });
 
   it("falls back to the first forwarded hop when the edge header is absent", async () => {
