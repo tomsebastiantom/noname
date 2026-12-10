@@ -248,3 +248,19 @@ D5 script run, E3).
 
 Not proved live: customer-only nav (no customer account), soft-nav role change without reload, 2→1 demotion (no
 second admin), remove-from-store, hard delete (deferred). Named in each walk doc.
+
+### Result — W-AVATAR (2026-12-10, head `5776d0c6`)
+
+| Step | Result |
+|---|---|
+| upload → show | **PASS** — 201 stable URL/version, preview `<img>` from blob, initials gone |
+| replace | **PASS** — new version; old `?v=` 404 |
+| team read | **PASS** — session 200 `image/webp`, `private, max-age=300`, ETag, nosniff; anonymous 401 private |
+| public read | **PASS** — anonymous 200 `image/webp`, `public, max-age=300, s-maxage=300`; switch back team → 401 |
+| remove | **PASS** — initials return, `/session` `avatarUrl:null`, removed URL 404 |
+| refusals | **PASS** — SVG 415, 6 MB 413 |
+| audit | **PASS** — `user`/`user` for profile writes, `user`/`tenant` for visibility, before/after |
+| verify-ui | **6/6**, exit 0 |
+
+Not proved: customer upload 403 (no customer account), cross-tenant/304 tests only, public-cache deletion latency,
+deactivation byte cleanup (recorded residual). Full evidence: [WALK-AVATAR](../2026-12-09/WALK-AVATAR.md).
