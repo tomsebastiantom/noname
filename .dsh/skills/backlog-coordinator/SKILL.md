@@ -24,7 +24,7 @@ Fill these in and write them at the top of the coordinator's state file. Everyth
 |---|---|---|
 | `BACKLOG` | the file that lists the work items and their status | `docs/<date>/RFC-BACKLOG-VERIFIED.md` |
 | `CONTRACT` | the binding operating rules for agents | `docs/AGENT-OPERATING-CONTRACT.md` |
-| `STATE` | the coordinator's durable state + lease | `.dsh/run-state.json` (never committed) |
+| `STATE` | the coordinator's durable state + lease | `<state-dir>/runs/<run-id>/state.json` + `<state-dir>/current-run` (run-scoped; never committed) |
 | `LEDGER_DIR` | one progress file per lane | `docs/progress/<lane>.md` |
 | `PLAN` | lane plan / grouping doc | `docs/<date>/LANE-PLAN.md` |
 | `GATE_CMD` | the project's full acceptance gate | `pnpm verify` |
@@ -219,9 +219,12 @@ honest residuals).
 
 STATE stays untracked, but at a milestone/closure commit a **read-only copy** so the run history is reviewable:
 
-`powershell
-Copy-Item .dsh\run-state.json docs/progress/run-state-snapshots/<YYYY-MM-DD>-<label>.json
-`
+```powershell
+Copy-Item <state-dir>/runs/<run-id>/state.json docs/progress/run-state-snapshots/<YYYY-MM-DD>-<label>.json
+```
+
+The live file is `<state-dir>/runs/<run-id>/state.json`; `<state-dir>/current-run` is the pointer. A legacy
+single-file state is migrated once, never copied back.
 
 Label it close / wave-N / handoff; add a README.md beside it stating that the live file is the input and a
 snapshot is evidence only (never copy a snapshot over the live state — that resurrects stale leases).
