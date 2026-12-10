@@ -54,8 +54,6 @@ const SESSION = {
   permissions: ["content:draft_write", "page:draft_write"],
   email: "editor@example.com",
   displayName: "Ed Editor",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team" as const,
 };
 

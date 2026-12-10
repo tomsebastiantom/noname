@@ -140,6 +140,23 @@ export async function updateOwnProfile(displayName: string): Promise<void> {
 }
 
 /**
+ * The caller's own avatar pointer (H1), the account page's one media read.
+ *
+ * `/session` no longer carries avatar fields: a signed-in surface fetches this resource instead, so a profile-photo read
+ * does not fail or slow every session. `{ avatarUrl: null, version: null }` means "no avatar — render initials".
+ */
+export async function fetchOwnAvatar(): Promise<{
+  avatarUrl: string | null;
+  version: string | null;
+}> {
+  const storeSlug = requireStoreSlug();
+  return apiFetchDataParsed(
+    teamPath(teamRouteTable.getOwnAvatar, { orgId: storeSlug }),
+    teamRouteTable.getOwnAvatar.response,
+  );
+}
+
+/**
  * Upload or replace the caller's own avatar (L60, RFC section 5).
  *
  * Multipart, self-only: there is no user id in the URL, so the server's target is the verified session. The response is

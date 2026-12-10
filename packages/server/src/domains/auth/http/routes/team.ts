@@ -15,7 +15,8 @@ import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import type { TeamUser } from "../../ports";
+import { clientAddressFromHeaders } from "../../avatar-rate-limit";
+import type { AvatarRef, TeamUser } from "../../ports";
 import { lastAdminRefusal, USER_STATE_ACTIVE, USER_STATE_INACTIVE } from "../../scope/last-admin";
 import { lifecycleTargetRefusal } from "../../scope/role-assignment";
 import { type IdentityRouteDeps, type OrgLock, requireScopeOrAuthManage } from "./deps";
@@ -393,6 +394,33 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       after: { state: USER_STATE_INACTIVE, role: target.role },
     });
 
+    // Lifecycle cleanup (H1): a deactivated person must not keep a fetchable profile photo, especially in a public
+    // tenant. This runs only after the IdP state is committed, and every failure is recorded rather than surfaced:
+    // the account is already deactivated, so failing the action would report a state change that did happen.
+    let removedAvatar: { key: string; version: string } | null = null;
+    try {
+      removedAvatar = await identity.removeAvatar(orgId, targetUserId);
+    } catch (cause) {
+      noteSwallowed("auth.user.avatar-cleanup-on-deactivate", cause);
+    }
+
+    if (removedAvatar) {
+      try {
+        await recordLifecycle(audit, {
+          orgId,
+          action: "auth.user.avatar_removed",
+          actorId: actor.userId,
+          target,
+          extra: { reason: "deactivated" },
+          before: { avatarVersion: removedAvatar.version },
+        });
+      } catch (cause) {
+        // The cleanup succeeded; only the supplementary audit row failed. Record it under its own site so it is not
+        // confused with a failed byte/pointer cleanup.
+        noteSwallowed("auth.user.avatar-audit-on-deactivate", cause);
+      }
+    }
+
     return ok(c, teamRouteTable.deactivate.response.parse({ ok: true }));
   });
 
@@ -594,6 +622,35 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   });
 
   /**
+   * The caller's own avatar pointer (H1), for the account page.
+   *
+   * This is the resource that replaced the two avatar fields on `/session`: a signed-in surface fetches it once instead
+   * of making every session pay for media. It is self-only by URL shape (there is no `:userId`), and a customer simply
+   * has no pointer — `{ avatarUrl: null, version: null }` is a real answer, not a refusal.
+   */
+  routes.get("/:orgId/me/avatar", async (c) => {
+    const siteId = c.req.param("orgId");
+    if (!siteId) return notFound(c);
+    const orgId = await resolveRouteOrgId(tenantSettings, siteId);
+    if (!orgId) return notFound(c);
+
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
+
+    const auth = await requireAuthenticatedUser(c);
+    if (auth instanceof Response) return auth;
+
+    const avatar = await identity.getAvatar(orgId, auth.userId);
+    return ok(
+      c,
+      teamRouteTable.getOwnAvatar.response.parse({
+        avatarUrl: avatar ? teamAvatarUrl(siteId, auth.userId, avatar.version) : null,
+        version: avatar?.version ?? null,
+      }),
+    );
+  });
+
+  /**
    * Upload or replace the caller's own avatar (L60, RFC section 5).
    *
    * Order matters: authority and the audit sink first (an unauditable change is refused before any bytes are written),
@@ -611,7 +668,63 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     }
 
     const upload = await readMultipartAvatar(c);
-    const stored = await identity.uploadAvatar(orgId, auth.userId, upload);
+    // The state check and the write share the deactivation's cross-replica lock (H1 race fix): a deactivation either
+    // completes first (this upload then sees INACTIVE and refuses) or waits until this upload finishes and sweeps the
+    // new object in its cleanup. A deactivated account with an unexpired token cannot recreate a photo.
+    //
+    // The mirror write and the old-object delete happen only after this lock's transaction **commits** (H1 round 4):
+    // doing them inside would delete the old bytes before the pointer commits, so a commit failure would roll back to a
+    // row whose object is already gone.
+    type UploadedAvatar = { stored: AvatarRef; previous: AvatarRef | null };
+    const uploadState: { pending: UploadedAvatar | null } = { pending: null };
+    let committed: UploadedAvatar;
+    try {
+      committed = await deps.withOrgLock(orgId, async (tx) => {
+        const account = await identity.getTeamUserState(orgId, auth.userId);
+        if (!account.resolved) {
+          // The role read passed but the account no longer resolves in the IdP. Refuse the write; this is not a stale
+          // UI state, so it is a 403 rather than a retryable 409.
+          throw new DomainError(
+            "This account no longer resolves in the identity provider.",
+            "AVATAR_ACCOUNT_UNAVAILABLE",
+            403,
+          );
+        }
+        if (account.state === null) {
+          // The IdP answered without a state. That is "could not verify", not "deactivated": a 403 here would tell every
+          // active user their account is inactive (H1 round 3 P3).
+          throw new DomainError(
+            "The account state could not be verified. Try again shortly.",
+            "AVATAR_ACCOUNT_STATE_UNKNOWN",
+            503,
+          );
+        }
+        if (account.state !== USER_STATE_ACTIVE) {
+          throw new DomainError(
+            "Only an active account can change its profile photo.",
+            "AVATAR_ACCOUNT_INACTIVE",
+            403,
+            { state: account.state },
+          );
+        }
+        // The pointer write uses the lock's connection: no second pool connection is borrowed while the lock is held.
+        uploadState.pending = await identity.uploadAvatar(orgId, auth.userId, upload, {
+          pointers: tx.avatarPointers,
+        });
+        return uploadState.pending;
+      });
+    } catch (cause) {
+      // The transaction did not commit: no pointer row names the new object. Remove the bytes; the old row and its
+      // object are untouched, and the mirror has not been written.
+      if (uploadState.pending) {
+        await identity.discardAvatarUpload(uploadState.pending.stored);
+      }
+      throw cause;
+    }
+
+    // Committed order: bytes → pointer commit → mirror → delete previous object.
+    await identity.finalizeAvatarUpload(orgId, auth.userId, committed.stored, committed.previous);
+    const stored = committed.stored;
 
     const email =
       typeof auth.payload.email === "string" && auth.payload.email.trim()
@@ -663,12 +776,16 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
   });
 
   /**
-   * The stable avatar read (L60, RFC D4/D10/D12).
+   * The stable avatar read (L60, RFC D4/D10/D12; local projection H1).
    *
-   * `avatarVisibility` decides only who may fetch: `team` requires a signed-in caller acting for this org and a target on
-   * the staff roster; `public` (an explicit, audited tenant decision) serves anonymously with a public cache. Both paths
-   * resolve `:org` and the target, and both answer 404 for a missing avatar, an unknown or foreign user, or a stale
-   * `?v=`; the version is a cache key, so an old URL can never resurrect replaced bytes.
+   * `avatarVisibility` decides only who may fetch: `team` requires a signed-in caller acting for this org; `public` (an
+   * explicit, audited tenant decision) serves anonymously behind a per-address limiter. Neither path reads ZITADEL: the
+   * pointer is the local projection row, and a row exists only because a staff member uploaded. The target-roster read
+   * that used to run in team mode is gone with it — the row set is the roster fact this route needs, and it no longer
+   * costs a project-authorization call per image.
+   *
+   * Both paths answer 404 for a missing avatar, a foreign user (their id has no row under this org), or a stale `?v=`;
+   * the version is a cache key, so an old URL can never resurrect replaced bytes.
    *
    * The bytes are streamed from the private bucket. There is no `Location` header and no signed URL in the response, so
    * the private object address is never handed to the browser. The route stays the authority in both modes.
@@ -681,6 +798,45 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     const targetUserId = c.req.param("userId");
     if (!targetUserId) return notFound(c);
 
+    // Resolve the credential before the policy read: a same-org authenticated caller is the only one exempt from the
+    // anonymous bucket. A valid token from ANOTHER org is still an anonymous public read for this tenant (and must not
+    // bypass its bucket); an invalid/stale token is anonymous too. The guard is cheap without a token (it returns 401
+    // before any verification), and it is the one authority on whether the caller is authenticated.
+    let sameOrgAuth: {
+      userId: string;
+      userToken: string;
+      payload: Record<string, unknown>;
+    } | null = null;
+    const credentialFailure = await requireAuthenticatedUser(c);
+    const crossTenant = credentialFailure instanceof Response ? null : assertActingOrg(c, orgId);
+    if (!(credentialFailure instanceof Response) && !crossTenant) {
+      sameOrgAuth = credentialFailure;
+    }
+
+    /**
+     * Charge one anonymous read to the client address the edge forwarded. Returns the refusal when the bucket is
+     * exhausted, or `null` when the read may proceed (no limiter, no address, under the limit, or counter outage).
+     *
+     * Charged **before** the tenant visibility read: a flood must not reach the settings read (H1). The bucket is scoped
+     * by org and keyed by a per-tenant address hash, so one tenant's addresses cannot exhaust another's allowance.
+     */
+    const chargeAnonymousRead = async (): Promise<Response | null> => {
+      if (!deps.avatarAnonymousReadRateLimit) return null;
+      const clientAddress = clientAddressFromHeaders(c.req.raw.headers);
+      if (!clientAddress) return null;
+      const admission = await deps.avatarAnonymousReadRateLimit(orgId, clientAddress);
+      if (admission.allowed) return null;
+      const refusal = error(c, "Too many avatar requests. Try again shortly.", 429);
+      refusal.headers.set("Retry-After", String(admission.retryAfterSeconds));
+      refusal.headers.set("Cache-Control", "no-store");
+      return refusal;
+    };
+
+    if (!sameOrgAuth) {
+      const refusal = await chargeAnonymousRead();
+      if (refusal) return refusal;
+    }
+
     const visibility = await identity.getAvatarVisibility(orgId);
     /**
      * In team mode even the refusals are private: a shared cache must not keep a 401/404 for a team avatar and replay it
@@ -692,14 +848,13 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     };
 
     if (visibility === "team") {
-      const crossTenant = assertActingOrg(c, orgId);
-      if (crossTenant) return asTeamResponse(crossTenant);
-      const auth = await requireAuthenticatedUser(c);
-      if (auth instanceof Response) return asTeamResponse(auth);
-      // The target must be a member of staff in this org. In public mode the org-scoped metadata read resolves the user
-      // instead: a foreign id 404s at the IdP, and adding a roster call to an anonymous route would be a DoS lever.
-      const targetRole = await identity.getTeamUserRole(orgId, targetUserId);
-      if (!targetRole) return asTeamResponse(notFound(c));
+      if (!sameOrgAuth) {
+        // Invalid/missing credential → 401; a valid token from another org → 404. Neither is a grant, and neither is
+        // charged differently (the bucket already ran above).
+        if (credentialFailure instanceof Response) return asTeamResponse(credentialFailure);
+        if (crossTenant) return asTeamResponse(crossTenant);
+        return asTeamResponse(error(c, "Authentication required", 401));
+      }
     }
 
     const image = await identity.getAvatarImage(orgId, targetUserId, c.req.query("v") || undefined);

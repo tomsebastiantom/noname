@@ -68,8 +68,6 @@ const ADMIN_SESSION: AuthSessionStatus = {
   teamRole: "admin",
   email: "admin@example.com",
   displayName: "Ada Admin",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team",
 };
 

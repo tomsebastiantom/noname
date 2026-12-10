@@ -81,8 +81,6 @@ const GRANTED: AuthSessionStatus = {
   teamRole: "admin",
   email: "admin@example.com",
   displayName: "Ada Admin",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team",
 };
 

@@ -41,7 +41,6 @@ function app(
       mfaEnrolled: true,
       email: "zoe@example.com",
       displayName: "Zoe Z",
-      avatarVersion: null,
       avatarVisibility: "team",
       ...options.status,
     }),
@@ -88,27 +87,26 @@ describe("GET /:orgId/session identity", () => {
       userId: "user-1",
       email: "zoe@example.com",
       displayName: "Zoe Z",
-      avatarUrl: null,
-      avatarVersion: null,
       avatarVisibility: "team",
       roles: ["admin"],
       permissions: ["auth:manage"],
       teamRole: "admin",
     });
+    // H1: media is its own resource; the session no longer carries it, so no avatar read can fail a session.
+    expect(body.data).not.toHaveProperty("avatarUrl");
+    expect(body.data).not.toHaveProperty("avatarVersion");
   });
 
-  it("turns the avatar version into the stable route on the site segment the caller used", async () => {
+  it("drops a stray avatar version from the identity answer (H1)", async () => {
     const { routes } = app({ status: { avatarVersion: "v1" } });
 
     const response = await routes.request("/yogastore/session");
     const body = (await response.json()) as { data: Record<string, unknown> };
 
     expect(response.status).toBe(200);
-    expect(body.data.avatarVersion).toBe("v1");
-    // The URL is the route + version — not a bucket host, not a signed capability, and addressed by the store slug the
-    // browser can use again.
-    expect(body.data.avatarUrl).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
-    expect(String(body.data.avatarUrl)).not.toContain("http");
+    // The response contract no longer has a place for it, and no stable avatar URL is composed here.
+    expect(body.data).not.toHaveProperty("avatarVersion");
+    expect(body.data).not.toHaveProperty("avatarUrl");
   });
 
   it("carries the tenant avatar policy so the account page can word its hint", async () => {

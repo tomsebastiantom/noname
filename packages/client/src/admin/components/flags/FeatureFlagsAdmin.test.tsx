@@ -79,8 +79,6 @@ const GRANTED: AuthSessionStatus = {
   permissions: ["flags:write"],
   email: "flags@example.com",
   displayName: "Flo Flags",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team",
 };
 

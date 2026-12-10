@@ -4,6 +4,7 @@ import type { AdminComponentProps } from "@noname/catalog";
 import { storeSlugFromHost } from "@noname/shared";
 import { useEffect, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
+import { fetchOwnAvatar } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -18,7 +19,11 @@ import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { ComponentCtx } from "../../../core/components/types";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
-import { AccountAvatarControls, AccountAvatarPreview } from "./AccountAvatar";
+import {
+  AccountAvatarControls,
+  AccountAvatarPreview,
+  type AccountAvatarState,
+} from "./AccountAvatar";
 
 type AccountAdminProps = AdminComponentProps<"AccountAdminForm">;
 
@@ -34,6 +39,37 @@ function errorMessage(err: unknown): string {
  * route table and the nav labels the spec carries, so it cannot become a second authority. Only the self write
  * controls sit inside `AdminWriteScope`; identity and abilities stay readable when the session check fails.
  */
+/**
+ * The self-avatar read in three states (H1 round 2): `unknown` must not render the "Upload photo" control as if the
+ * person had no photo. A refresh failure keeps the last known answer and flags it unavailable.
+ */
+type OwnAvatarState = {
+  userId: string | null;
+  status: AccountAvatarState;
+  avatarUrl: string | null;
+  version: string | null;
+  unavailable: boolean;
+};
+
+function emptyAvatarState(userId: string | null): OwnAvatarState {
+  return { userId, status: "unknown", avatarUrl: null, version: null, unavailable: false };
+}
+
+function avatarStateFrom(
+  userId: string,
+  avatar: { avatarUrl: string | null; version: string | null },
+): OwnAvatarState {
+  return avatar.avatarUrl
+    ? {
+        userId,
+        status: "value",
+        avatarUrl: avatar.avatarUrl,
+        version: avatar.version,
+        unavailable: false,
+      }
+    : { userId, status: "none", avatarUrl: null, version: null, unavailable: false };
+}
+
 export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   const labels = props;
   const { execute } = useActions();
@@ -48,6 +84,65 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   /** Seeded once per identity; a visibility revalidation must not overwrite an unsaved edit. */
   const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  /**
+   * The avatar pointer is its own resource (H1): `/session` no longer carries it, so the page reads it once per signed-in
+   * identity and again after an upload/removal. `unknown` (not `none`) while the first read has not answered.
+   */
+  const [ownAvatar, setOwnAvatar] = useState<OwnAvatarState>(emptyAvatarState(null));
+
+  useEffect(() => {
+    if (!session?.userId) {
+      setOwnAvatar(emptyAvatarState(null));
+      return;
+    }
+    const userId = session.userId;
+    setOwnAvatar((previous) => (previous.userId === userId ? previous : emptyAvatarState(userId)));
+    let cancelled = false;
+    void (async () => {
+      try {
+        const avatar = await fetchOwnAvatar();
+        if (!cancelled) setOwnAvatar(avatarStateFrom(userId, avatar));
+      } catch {
+        if (!cancelled) {
+          // Keep the last known answer; only the flag changes. A first failure stays `unknown`.
+          setOwnAvatar((previous) => ({ ...previous, unavailable: true }));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Keyed on the session object, not just the id: the shared hook replaces it after a visibility revalidation or a
+    // retry, and that is the moment an avatar changed elsewhere should be re-read.
+  }, [session]);
+
+  async function refreshOwnAvatar(): Promise<void> {
+    const userId = session?.userId;
+    if (!userId) return;
+    try {
+      setOwnAvatar(avatarStateFrom(userId, await fetchOwnAvatar()));
+    } catch {
+      setOwnAvatar((previous) => ({ ...previous, unavailable: true }));
+    }
+  }
+
+  /** The write already answered; show it at once, then re-read in case another change landed. */
+  function handleAvatarChanged(next: { avatarUrl: string; version: string } | null): void {
+    const userId = session?.userId;
+    if (!userId) return;
+    setOwnAvatar(
+      next
+        ? {
+            userId,
+            status: "value",
+            avatarUrl: next.avatarUrl,
+            version: next.version,
+            unavailable: false,
+          }
+        : { userId, status: "none", avatarUrl: null, version: null, unavailable: false },
+    );
+    void refreshOwnAvatar();
+  }
 
   useEffect(() => {
     if (!session) return;
@@ -122,7 +217,11 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
             {labels.identitySectionTitle}
           </h2>
           <div className="flex items-center gap-4">
-            <AccountAvatarPreview session={session} />
+            <AccountAvatarPreview
+              avatarUrl={ownAvatar.status === "value" ? ownAvatar.avatarUrl : null}
+              displayName={session.displayName}
+              email={session.email}
+            />
             <div className="min-w-0">
               <p className="truncate text-lg font-semibold">{shownName}</p>
               <p className="truncate text-sm text-muted-foreground">{shownEmail}</p>
@@ -187,11 +286,15 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
               </CardHeader>
               <CardContent>
                 <AccountAvatarControls
-                  session={session}
+                  avatarState={ownAvatar.status}
+                  unavailable={ownAvatar.unavailable}
+                  teamRole={session.teamRole}
+                  avatarVisibility={session.avatarVisibility}
                   labels={labels}
-                  // The server mints the avatar URL from the pointer; re-reading `/session` is how the new version
-                  // reaches the preview (and the initials fallback after a delete).
-                  onChanged={access.retry}
+                  // The self avatar resource is the pointer's authority; the write result is shown at once and a
+                  // re-read settles the preview (and the initials fallback after a delete).
+                  onChanged={handleAvatarChanged}
+                  onRetry={() => void refreshOwnAvatar()}
                 />
               </CardContent>
             </Card>

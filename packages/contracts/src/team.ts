@@ -31,19 +31,19 @@ export const teamUsersSchema = z.array(teamUserSchema);
 /**
  * What the caller's own session may do, as the server resolved it.
  *
- * `email`, `displayName`, `avatarUrl` and `avatarVersion` are the caller's **identity**, resolved by the server from the
- * IdP (with the verified token claims as fallback) — never from a client value. They are nullable because an IdP may
- * genuinely have no name or email; a null email is an answer, not a failed read. They are required: the server always
- * sends all of them (`null` when unknown), so a body without them is a response that drifted from this contract — the
- * shape L59 relies on for the account page.
+ * `email` and `displayName` are the caller's **identity**, resolved by the server from the IdP (with the verified token
+ * claims as fallback) — never from a client value. They are nullable because an IdP may genuinely have no name or
+ * email; a null email is an answer, not a failed read. They are required: the server always sends both (`null` when
+ * unknown), so a body without them is a response that drifted from this contract — the shape L59 relies on for the
+ * account page.
  *
- * `avatarUrl` is the **stable read route** with `?v=<avatarVersion>` (L60, RFC D6): it never expires, it is not a signed
- * capability, and the client must never build a storage URL of its own. `avatarVersion` is also sent on its own so the
- * client can cache-bust or compare without parsing the URL.
+ * The avatar is deliberately **not** here (H1): it is a separate resource (`GET /api/auth/:orgId/me/avatar`) served
+ * from the local pointer projection, so a profile-photo read cannot fail or slow every session. Clients never build a
+ * storage URL; the self avatar resource returns the stable read route.
  *
  * `avatarVisibility` is the tenant policy in force (L60, RFC D11), so the account page can say whether the photo is
- * team-only or public without a second request. It is policy, not identity, but `/session` is the one read that always
- * happens for the signed-in surface.
+ * team-only or public without a second request. It is policy, not identity, and it is free: `/session` already reads
+ * the auth config for `requireMfaForAdmin`.
  */
 export const authSessionStatusSchema = z.object({
   userId: z.string(),
@@ -54,10 +54,22 @@ export const authSessionStatusSchema = z.object({
   teamRole: staffRoleSchema.nullable().optional(),
   email: z.string().nullable(),
   displayName: z.string().nullable(),
-  avatarUrl: z.string().nullable(),
-  avatarVersion: z.string().nullable(),
   avatarVisibility: z.enum(["team", "public"]),
 });
+
+/**
+ * The caller's own avatar (H1): the stable read route (or `null`) and the version it names.
+ *
+ * Self-only. `avatarUrl` is `/api/auth/<site>/users/<id>/avatar?v=<version>` — the same stable route the image read
+ * serves — and is never a storage URL or a signed capability. Both fields are null together when there is no avatar;
+ * the account page renders initials.
+ */
+export const teamAvatarStatusSchema = z.object({
+  avatarUrl: z.string().nullable(),
+  version: z.string().nullable(),
+});
+
+export type TeamAvatarStatusDto = z.infer<typeof teamAvatarStatusSchema>;
 
 /** A successful avatar upload: the stable route to fetch it, and the version it was stored under. */
 export const teamAvatarUploadSchema = z.object({
@@ -138,6 +150,15 @@ export const teamRouteTable = {
     response: teamActionOkSchema,
   },
   /**
+   * The caller's own avatar pointer (H1). Self-only, the account page's one media read; existence is nullable because
+   * "no avatar" is an answer (render initials), not a failed request.
+   */
+  getOwnAvatar: {
+    method: "GET",
+    path: "/api/auth/:orgId/me/avatar",
+    response: teamAvatarStatusSchema,
+  },
+  /**
    * Upload or replace the caller's own avatar (L60). Multipart `file`; the target is the verified session, so there is
    * no user segment for a caller to tamper with. Staff-only on the server (RFC D3).
    */
@@ -159,8 +180,8 @@ export const teamRouteTable = {
  * The stable avatar **read** route (L60, RFC D4).
  *
  * It is not in `teamRouteTable` because its response is image bytes, not JSON — there is no payload schema to declare.
- * The URL is always produced by the server (`/session` and the upload response), never assembled from storage details,
- * and the `v` query is a cache key (a stale value is a 404), not a capability.
+ * The URL is always produced by the server (`GET /me/avatar` and the upload response), never assembled from storage
+ * details, and the `v` query is a cache key (a stale value is a 404), not a capability.
  */
 export const teamAvatarReadRoute = {
   method: "GET",
@@ -169,7 +190,7 @@ export const teamAvatarReadRoute = {
 
 /**
  * The stable avatar URL for one person, addressed by the **site segment** the browser uses (a store slug), not the
- * resolved org id — the read route resolves the segment the same way `/session` did.
+ * resolved org id — the image read route resolves the same segment `/session` resolves.
  */
 export function teamAvatarUrl(siteId: string, userId: string, version: string): string {
   const path = teamPath(teamAvatarReadRoute, { orgId: siteId, userId });

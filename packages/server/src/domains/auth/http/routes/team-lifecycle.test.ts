@@ -75,6 +75,8 @@ function makeIdentity() {
     resetMfa: vi.fn(async () => ({ removed: true })),
     requestPasswordReset: vi.fn(async () => undefined),
     updateProfile: vi.fn(async () => undefined),
+    // Deactivation now cleans the avatar afterwards (H1); no pointer in these fixtures.
+    removeAvatar: vi.fn(async () => null),
   };
 }
 

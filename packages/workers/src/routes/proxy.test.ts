@@ -46,6 +46,26 @@ describe("API proxy optional authentication", () => {
     expect(headers.has("Authorization")).toBe(false);
   });
 
+  it("forwards the Cloudflare client address as x-client-address and ignores a client-supplied one", async () => {
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+    await app.request(
+      "http://store.test/api/edge/schema/site-1",
+      {
+        headers: {
+          // Cloudflare's platform header is the source; the client-supplied bucket name is never copied through.
+          "cf-connecting-ip": "203.0.113.9",
+          "x-client-address": "198.51.100.66",
+        },
+      },
+      env,
+    );
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-client-address")).toBe("203.0.113.9");
+  });
+
   it("carries an admin preview audience through to the origin unchanged", async () => {
     const fetchMock = mockOrigin();
     vi.mocked(parseToken).mockResolvedValue({

@@ -76,6 +76,16 @@ function avatarStorage() {
   };
 }
 
+function avatarPointers() {
+  return {
+    get: vi.fn(async () => null),
+    upsert: vi.fn(async () => undefined),
+    insertIfAbsent: vi.fn(async () => true),
+    delete: vi.fn(async () => undefined),
+    deleteByUser: vi.fn(async () => undefined),
+  };
+}
+
 function service() {
   return createIdentityService({
     tenantSettings: {
@@ -94,6 +104,7 @@ function service() {
     },
     assets: {} as never,
     content: { findByType: vi.fn() },
+    avatarPointers: avatarPointers(),
     avatarStorage: avatarStorage(),
   });
 }
@@ -121,32 +132,19 @@ describe("session identity", () => {
       mfaEnrolled: true,
       email: "zoe@example.com",
       displayName: "Zoe Z",
-      avatarVersion: null,
       avatarVisibility: "team",
     });
   });
 
-  it("reports the avatar pointer's version and nothing else about the storage", async () => {
-    findZitadelUserById.mockResolvedValueOnce({ userId: "user-1" });
-    readUserAvatar.mockResolvedValueOnce({
-      key: "avatars/v1/org-1/user-1/v1",
-      version: "v1",
-    });
-
-    const status = await service().getSessionStatus("org-1", "user-1");
-
-    expect(status.avatarVersion).toBe("v1");
-    // The session carries an identity fact, never the private object key or a signed URL.
-    expect(JSON.stringify(status)).not.toContain("avatars/v1");
-  });
-
-  it("does not turn a metadata outage into 'this person has no avatar'", async () => {
+  it("does not read avatar metadata (H1): a profile-photo outage cannot fail the session", async () => {
     findZitadelUserById.mockResolvedValueOnce({ userId: "user-1" });
     readUserAvatar.mockRejectedValueOnce(new Error("ZITADEL metadata unavailable"));
 
-    await expect(service().getSessionStatus("org-1", "user-1")).rejects.toThrow(
-      "ZITADEL metadata unavailable",
-    );
+    const status = await service().getSessionStatus("org-1", "user-1");
+
+    // The pointer is not part of this answer anymore, so the failing metadata read is never attempted.
+    expect(readUserAvatar).not.toHaveBeenCalled();
+    expect(status).not.toHaveProperty("avatarVersion");
   });
 
   it("prefers the IdP value over a token claim", async () => {
@@ -200,6 +198,33 @@ describe("session identity", () => {
 
     expect(status.email).toBeNull();
     expect(status.displayName).toBeNull();
+  });
+
+  it("reads the person's state for a self-avatar write (H1 round 2)", async () => {
+    findZitadelUserById.mockResolvedValueOnce({
+      userId: "user-1",
+      state: "USER_STATE_INACTIVE",
+    });
+
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toEqual({
+      resolved: true,
+      state: "USER_STATE_INACTIVE",
+    });
+  });
+
+  it("distinguishes a missing state from an inactive account (H1 round 3)", async () => {
+    findZitadelUserById.mockResolvedValueOnce({ userId: "user-1", state: null });
+
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toEqual({
+      resolved: true,
+      state: null,
+    });
+
+    findZitadelUserById.mockResolvedValueOnce(null);
+    await expect(service().getTeamUserState("org-1", "user-1")).resolves.toEqual({
+      resolved: false,
+      state: null,
+    });
   });
 
   it("does not swallow an IdP read failure: an outage is not an empty identity", async () => {

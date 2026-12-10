@@ -2,7 +2,8 @@ import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
-import type { AuthorizationService, IdentityService } from "../../ports";
+import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
+import type { AuthorizationService, AvatarPointerStore, IdentityService } from "../../ports";
 
 /**
  * Route deps, one per service (SRV-ID-05).
@@ -11,6 +12,18 @@ import type { AuthorizationService, IdentityService } from "../../ports";
  * identity service, the `/scope` routes take the authorization service, and only `/session` takes both — because
  * that is the one response that answers "who you are" and "what you may do" together.
  */
+
+/**
+ * The resources bound to the lock's transaction.
+ *
+ * The self-avatar upload's pointer write must run on the connection the lock already holds. Passing a store built
+ * over the transaction (rather than reaching for the pool again) is what keeps a 10-connection pool from deadlocking
+ * under concurrent uploads (H1 round 3). Lifecycle callbacks ignore this argument.
+ */
+export interface OrgLockTransaction {
+  avatarPointers: AvatarPointerStore;
+}
+
 /**
  * Serialize one org's admin-policy read-check-write **across API replicas**.
  *
@@ -19,7 +32,10 @@ import type { AuthorizationService, IdentityService } from "../../ports";
  * root builds this from the pool (`createOrgLock`), and every lifecycle route runs its roster read, guard and write
  * inside it.
  */
-export type OrgLock = <T>(orgId: string, work: () => Promise<T>) => Promise<T>;
+export type OrgLock = <T>(
+  orgId: string,
+  work: (tx: OrgLockTransaction) => Promise<T>,
+) => Promise<T>;
 
 export interface IdentityRouteDeps {
   identity: IdentityService;
@@ -33,6 +49,11 @@ export interface IdentityRouteDeps {
    * open in composition, like every other counter in this codebase: a cache outage must not become a write outage).
    */
   avatarUploadRateLimit?: (orgId: string, userId: string) => Promise<boolean>;
+  /**
+   * Per-client-address admission for **anonymous** avatar reads in a public tenant (H1). Optional so structural fakes
+   * and a Redis-less deployment still serve the image; composition passes the Redis counter, which fails open.
+   */
+  avatarAnonymousReadRateLimit?: AvatarAnonymousReadRateLimit;
   /**
    * Records privileged token issuance and user lifecycle actions. Tokens themselves are ZITADEL's; what is worth
    * recording is that a token carrying platform authority was minted, to whom, and when — never the token value.

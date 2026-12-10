@@ -5,6 +5,7 @@ import {
   type AuthSessionStatus,
   activeAdminCount,
   deactivateTeamUser,
+  fetchOwnAvatar,
   isActiveTeamAdmin,
   reactivateTeamUser,
   removeOwnAvatar,
@@ -52,8 +53,6 @@ function session(overrides: Partial<AuthSessionStatus> = {}): AuthSessionStatus 
     teamRole: "admin",
     email: "admin@example.com",
     displayName: "Ada Admin",
-    avatarUrl: null,
-    avatarVersion: null,
     avatarVisibility: "team",
     ...overrides,
   };
@@ -79,7 +78,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("own avatar calls (L60)", () => {
+describe("own avatar calls (L60/H1)", () => {
+  it("reads the self avatar resource and parses nulls as 'no avatar'", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { avatarUrl: null, version: null } }));
+
+    await expect(fetchOwnAvatar()).resolves.toEqual({ avatarUrl: null, version: null });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/auth/yogastore/me/avatar");
+    expect(init?.method ?? "GET").toBe("GET");
+  });
+
+  it("returns the stable avatar URL the server minted", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: { avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1", version: "v1" },
+      }),
+    );
+
+    await expect(fetchOwnAvatar()).resolves.toEqual({
+      avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1",
+      version: "v1",
+    });
+  });
+
   it("uploads the file as multipart to the self route and returns the stable URL", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({

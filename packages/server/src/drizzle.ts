@@ -4,6 +4,7 @@ import * as agentSchema from "./domains/agent/schema";
 import * as aiPipelineSchema from "./domains/ai-generation/schema";
 import * as attestationSchema from "./domains/attestation/schema";
 import * as audienceSchema from "./domains/audiences/schema";
+import * as authSchema from "./domains/auth/schema";
 import * as capabilitiesSchema from "./domains/capabilities/schema";
 import * as collabSchema from "./domains/collab/schema";
 import * as documentSchema from "./domains/documents/schema";
@@ -27,11 +28,12 @@ import * as workflowsSchema from "./domains/workflows/schema";
 
 export type Database = ReturnType<typeof createDatabase>;
 
-export function createDatabase(connectionString: string) {
-  const client = postgres(connectionString, { max: 10 });
+export function createDatabase(connectionString: string, maxConnections = 10) {
+  const client = postgres(connectionString, { max: maxConnections });
   return drizzle(client, {
     schema: {
       ...documentSchema,
+      ...authSchema,
       ...evidenceSchema,
       ...capabilitiesSchema,
       ...collabSchema,

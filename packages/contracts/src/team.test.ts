@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   authSessionStatusSchema,
   teamAvatarReadRoute,
+  teamAvatarStatusSchema,
   teamAvatarUrl,
   teamPath,
   teamRouteTable,
@@ -12,8 +13,8 @@ import {
  * descriptor per lifecycle action.
  *
  * These are rendered as data, not prose, because three lanes depend on the exact paths and the exact nullable shape:
- * L59 builds the client requests from `teamRouteTable`, and the account surface reads `email`/`displayName`. L60 adds
- * the avatar identity pair and the stable read URL.
+ * L59 builds the client requests from `teamRouteTable`, and the account surface reads `email`/`displayName`. L60 added
+ * the avatar identity pair; H1 moved the avatar to its own self resource so `/session` no longer pays for media.
  */
 const SESSION = {
   userId: "user-1",
@@ -24,8 +25,6 @@ const SESSION = {
   teamRole: "admin",
   email: "admin@example.com",
   displayName: "Ada Admin",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team" as const,
 };
 
@@ -34,8 +33,6 @@ describe("session identity contract", () => {
     const parsed = authSessionStatusSchema.parse(SESSION);
     expect(parsed.email).toBe("admin@example.com");
     expect(parsed.displayName).toBe("Ada Admin");
-    expect(parsed.avatarUrl).toBeNull();
-    expect(parsed.avatarVersion).toBeNull();
     expect(parsed.avatarVisibility).toBe("team");
     // The authority fields are unchanged.
     expect(parsed.roles).toEqual(["admin"]);
@@ -43,29 +40,32 @@ describe("session identity contract", () => {
     expect(parsed.teamRole).toBe("admin");
   });
 
-  it("accepts a null email, display name and avatar", () => {
+  it("no longer carries avatar URL or version: media is its own resource (H1)", () => {
+    const parsed = authSessionStatusSchema.parse({
+      ...SESSION,
+      // A stale server that still sent them must not make the client read media from the session.
+      avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1",
+      avatarVersion: "v1",
+    });
+    expect(parsed).not.toHaveProperty("avatarUrl");
+    expect(parsed).not.toHaveProperty("avatarVersion");
+  });
+
+  it("accepts a null email and display name", () => {
     const parsed = authSessionStatusSchema.parse({
       ...SESSION,
       email: null,
       displayName: null,
-      avatarUrl: null,
-      avatarVersion: null,
     });
     expect(parsed.email).toBeNull();
     expect(parsed.displayName).toBeNull();
   });
 
   it("requires every identity field to be present: null is an answer, absence is a failed read", () => {
-    // L59 tightened this after the client fixtures were updated: the server always sends email/displayName/avatarUrl
-    // (null when the IdP has neither), so a body without them is a drifted response, not an older rollout. L60 adds
-    // avatarVersion and the tenant visibility policy on the same rule.
-    for (const field of [
-      "email",
-      "displayName",
-      "avatarUrl",
-      "avatarVersion",
-      "avatarVisibility",
-    ] as const) {
+    // L59 tightened this after the client fixtures were updated: the server always sends email/displayName (null when
+    // the IdP has neither), so a body without them is a drifted response, not an older rollout. The visibility policy
+    // stays on the same rule.
+    for (const field of ["email", "displayName", "avatarVisibility"] as const) {
       const { [field]: _omitted, ...withoutField } = SESSION;
       expect(authSessionStatusSchema.safeParse(withoutField).success, field).toBe(false);
     }
@@ -76,18 +76,18 @@ describe("session identity contract", () => {
 
   it("rejects a non-string identity value and an unknown visibility policy", () => {
     expect(authSessionStatusSchema.safeParse({ ...SESSION, email: 42 }).success).toBe(false);
-    expect(authSessionStatusSchema.safeParse({ ...SESSION, avatarUrl: 42 }).success).toBe(false);
-    expect(authSessionStatusSchema.safeParse({ ...SESSION, avatarVersion: 42 }).success).toBe(
-      false,
-    );
     expect(
       authSessionStatusSchema.safeParse({ ...SESSION, avatarVisibility: "everyone" }).success,
     ).toBe(false);
   });
 });
 
-describe("avatar route descriptors (L60)", () => {
-  it("describes the self upload/remove pair and the stable read route", () => {
+describe("avatar route descriptors (L60/H1)", () => {
+  it("describes the self read, upload/remove pair and the stable read route", () => {
+    expect(teamRouteTable.getOwnAvatar).toMatchObject({
+      method: "GET",
+      path: "/api/auth/:orgId/me/avatar",
+    });
     expect(teamRouteTable.uploadAvatar).toMatchObject({
       method: "POST",
       path: "/api/auth/:orgId/me/avatar",
@@ -108,6 +108,21 @@ describe("avatar route descriptors (L60)", () => {
       }),
     ).toEqual({ avatarUrl: "/api/auth/yogastore/users/u-1/avatar?v=abc", version: "abc" });
     expect(teamRouteTable.uploadAvatar.response.safeParse({ version: "abc" }).success).toBe(false);
+  });
+
+  it("describes 'no avatar' as a nullable pair, not an absent field", () => {
+    expect(teamAvatarStatusSchema.parse({ avatarUrl: null, version: null })).toEqual({
+      avatarUrl: null,
+      version: null,
+    });
+    expect(
+      teamAvatarStatusSchema.parse({
+        avatarUrl: "/api/auth/yogastore/users/u-1/avatar?v=abc",
+        version: "abc",
+      }),
+    ).toEqual({ avatarUrl: "/api/auth/yogastore/users/u-1/avatar?v=abc", version: "abc" });
+    expect(teamAvatarStatusSchema.safeParse({}).success).toBe(false);
+    expect(teamAvatarStatusSchema.safeParse({ avatarUrl: null }).success).toBe(false);
   });
 
   it("builds the stable URL from the site segment, the user and the version", () => {
