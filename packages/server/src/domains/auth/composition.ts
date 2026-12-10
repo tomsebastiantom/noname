@@ -12,9 +12,9 @@ import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-
 import { r2ConfigFromEnv } from "../../kernel/runtime/r2";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
-import { createAvatarStorage, unconfiguredAvatarStorage } from "./adapters/r2-avatars";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
+import { createAvatarStorage, unconfiguredAvatarStorage } from "./adapters/r2-avatars";
 import { createAuthorizationService } from "./authorization-service";
 import { type AvatarRateCounter, createAvatarUploadRateLimit } from "./avatar-rate-limit";
 import { createAuthRoutes } from "./http/api";

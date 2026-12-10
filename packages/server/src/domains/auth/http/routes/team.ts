@@ -12,9 +12,9 @@ import {
 import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
 import { AVATAR_MAX_UPLOAD_BYTES } from "../../../../kernel/media/avatar-image";
 import { assertActingOrg } from "../../../../platform/acting-org";
-import { noteSwallowed } from "../../../../platform/swallowed";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import type { TeamUser } from "../../ports";
 import { lastAdminRefusal, USER_STATE_ACTIVE, USER_STATE_INACTIVE } from "../../scope/last-admin";
 import { lifecycleTargetRefusal } from "../../scope/role-assignment";
