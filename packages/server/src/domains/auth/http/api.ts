@@ -27,6 +27,8 @@ export function createAuthRoutes(deps: {
   audit?: IdentityRouteDeps["audit"];
   /** Durable audit queue for changes outside the lock transaction (remove/visibility/lifecycle cleanup). */
   enqueueAudit?: IdentityRouteDeps["enqueueAudit"];
+  /** Outbox store for an atomic enqueue inside the tenant-settings transaction. */
+  auditOutbox?: IdentityRouteDeps["auditOutbox"];
   /** Per-person avatar upload admission; absent means no limit (fake/Redis-less compositions). */
   avatarUploadRateLimit?: IdentityRouteDeps["avatarUploadRateLimit"];
   /** Per-client-address anonymous avatar read admission; absent means no limit (fake/Redis-less compositions). */

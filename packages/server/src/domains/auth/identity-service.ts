@@ -11,6 +11,7 @@ import type {
   MediaRef,
   TenantSettingsService,
 } from "../../kernel/documents/ports";
+import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
 import { prepareAvatarImage } from "../../kernel/media/avatar-image";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
@@ -305,7 +306,11 @@ export function createIdentityService(deps: {
 
     getConfig: publicConfig,
 
-    async updateConfig(orgId, patch) {
+    async updateConfig(orgId, patch, onWrite) {
+      const afterWrite = onWrite
+        ? (next: { avatarVisibility: string }, executor: TenantSettingsExecutor) =>
+            onWrite(next.avatarVisibility, executor)
+        : undefined;
       const settings = await tenantSettings.get(orgId);
       const current = normalizeAuthConfig(settings.auth);
       let idpIds = patch.idpIds ? { ...current.idpIds, ...patch.idpIds } : { ...current.idpIds };
@@ -372,14 +377,18 @@ export function createIdentityService(deps: {
         providerIconAssets: { ...(current.providerIconAssets ?? {}) },
       });
 
-      await tenantSettings.upsert(orgId, {
-        // No slug: the site-domain service is its only writer (a stale copy here would revert a rename).
-        locales: settings.locales,
-        defaultLocale: settings.defaultLocale,
-        seo: settings.seo,
-        integrations: settings.integrations,
-        auth: next,
-      });
+      await tenantSettings.upsert(
+        orgId,
+        {
+          // No slug: the site-domain service is its only writer (a stale copy here would revert a rename).
+          locales: settings.locales,
+          defaultLocale: settings.defaultLocale,
+          seo: settings.seo,
+          integrations: settings.integrations,
+          auth: next,
+        },
+        afterWrite ? (executor) => afterWrite(next, executor) : undefined,
+      );
 
       return publicConfig(orgId);
     },

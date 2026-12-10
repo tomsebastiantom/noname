@@ -1,3 +1,4 @@
+import type { TenantSettingsAudit } from "./tenant-settings-store";
 import type { TenantBrandingConfig, TenantSettingsDTO } from "./tenant";
 
 export type TenantSettingsUpsert = Omit<
@@ -44,7 +45,11 @@ export interface TenantSettingsService {
    * should treat its absence as "this fake has no cache".
    */
   getFresh?(orgId: string): Promise<TenantSettingsView>;
-  upsert(orgId: string, data: TenantSettingsUpsert): Promise<TenantSettingsDTO>;
+  upsert(
+    orgId: string,
+    data: TenantSettingsUpsert,
+    audit?: TenantSettingsAudit,
+  ): Promise<TenantSettingsDTO>;
   resolveStoreSlug(slug: string): Promise<string | null>;
   findOrgIdByOAuthConnectionId(connectionId: string): Promise<string | null>;
 }

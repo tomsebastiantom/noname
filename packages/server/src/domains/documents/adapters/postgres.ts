@@ -158,31 +158,41 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .limit(1);
       return row?.orgId ?? null;
     },
-    async upsertTenantSettings(orgId, data) {
-      const existing = await findRow(db, orgId, "tenant_settings", "default");
-      const existingData = (existing?.data ?? {}) as Record<string, unknown>;
-      const merged = mergeTenantSettingsData(existingData, data);
-      if (existing) {
-        const [row] = await db
-          .update(documents)
-          .set({ data: merged, updated_at: new Date() })
-          .where(eq(documents.id, existing.id))
+    async upsertTenantSettings(orgId, data, audit) {
+      const write = async (executor: DbOrTx) => {
+        const existing = await findRow(executor, orgId, "tenant_settings", "default");
+        const existingData = (existing?.data ?? {}) as Record<string, unknown>;
+        const merged = mergeTenantSettingsData(existingData, data);
+        if (existing) {
+          const [row] = await executor
+            .update(documents)
+            .set({ data: merged, updated_at: new Date() })
+            .where(eq(documents.id, existing.id))
+            .returning();
+          if (!row) throw new StorageError("Failed to update tenant settings");
+          return toTenantSettings(row);
+        }
+        const [row] = await executor
+          .insert(documents)
+          .values({
+            orgId,
+            type: "tenant_settings",
+            key: "default",
+            data: merged,
+            status: "draft",
+          })
           .returning();
-        if (!row) throw new StorageError("Failed to update tenant settings");
+        if (!row) throw new StorageError("Failed to create tenant settings");
         return toTenantSettings(row);
-      }
-      const [row] = await db
-        .insert(documents)
-        .values({
-          orgId,
-          type: "tenant_settings",
-          key: "default",
-          data: merged,
-          status: "draft",
-        })
-        .returning();
-      if (!row) throw new StorageError("Failed to create tenant settings");
-      return toTenantSettings(row);
+      };
+
+      if (!audit) return write(db);
+      // The settings row and its audit outbox row commit together; a rejected audit callback rolls the policy back.
+      return db.transaction(async (tx) => {
+        const saved = await write(tx);
+        await audit(tx);
+        return saved;
+      });
     },
 
     // ---- generic documents ----
@@ -871,7 +881,7 @@ function mapDocumentOp(row: typeof documentOps.$inferSelect): DocumentOpDTO {
 }
 
 async function findRow(
-  db: Database,
+  db: DbOrTx,
   orgId: string,
   type: string,
   key: string,

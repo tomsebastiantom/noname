@@ -1,5 +1,6 @@
 import type { PermissionKey, PlatformRole, StaffRole, VerticalPermissionKey } from "@noname/auth";
 import type { AuthSubject } from "../../kernel/auth/ports";
+import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
 
 /**
  * The auth domain's two ports (SRV-ID-05, second half).
@@ -281,7 +282,11 @@ export interface IdentityService {
   confirmPasswordReset(input: PasswordResetConfirmInput): Promise<void>;
   register(input: RegisterInput): Promise<{ userId: string }>;
   getConfig(orgId: string): Promise<AuthConfig>;
-  updateConfig(orgId: string, patch: AuthConfigUpdate): Promise<AuthConfig>;
+  updateConfig(
+    orgId: string,
+    patch: AuthConfigUpdate,
+    onWrite?: (nextVisibility: string, executor: TenantSettingsExecutor) => Promise<void>,
+  ): Promise<AuthConfig>;
   getSessionStatus(
     orgId: string,
     userId: string,

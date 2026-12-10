@@ -151,6 +151,7 @@ export function createAuthDomain(deps: {
     withOrgLock: createOrgLock(deps.db),
     audit: deps.audit,
     enqueueAudit,
+    auditOutbox,
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).
     avatarUploadRateLimit: createAvatarUploadRateLimit(deps.avatarRateCounter),
     // Anonymous public reads are bounded by the address the edge forwards, not by a person (H1).

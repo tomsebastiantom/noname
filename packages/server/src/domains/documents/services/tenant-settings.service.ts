@@ -157,7 +157,7 @@ export function createTenantSettingsService(storage: TenantSettingsStore): Tenan
       const existing = await storage.getTenantSettings(orgId);
       return existing ?? { id: null, orgId, ...defaultTenantSettings() };
     },
-    async upsert(orgId, data) {
+    async upsert(orgId, data, audit) {
       /**
        * `slug` is the tenant's public identity and has exactly one writer (the site-domain service).
        * This method owns the *validation* of a change but never the decision to make one, and the
@@ -216,6 +216,7 @@ export function createTenantSettingsService(storage: TenantSettingsStore): Tenan
       const saved = await storage.upsertTenantSettings(
         orgId,
         nextSlug === undefined ? settings : { ...settings, slug: nextSlug },
+        audit,
       );
       // Evict and fence rather than pre-warm, and deliberately so: `eventBus.publish` below is
       // delivered back to this process's own subscriber, so anything written here is dropped again a

@@ -2,6 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
+import type { OutboxStore } from "../../../../kernel/outbox/ports";
 import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
 import type { AuthorizationService, AvatarPointerStore, IdentityService } from "../../ports";
 
@@ -90,6 +91,8 @@ export interface IdentityRouteDeps {
   }) => Promise<void>;
   /** Durable audit queue for changes whose state write is not already inside the org lock. */
   enqueueAudit?: (event: AuthAuditEventInput) => Promise<void>;
+  /** The same queue, exposed for an atomic enqueue inside the tenant-settings transaction. */
+  auditOutbox?: OutboxStore;
 }
 
 export interface AuthorizationRouteDeps {

@@ -52,26 +52,40 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
       ? await identity.getAvatarVisibility(orgId)
       : null;
 
-    const next = await identity.updateConfig(orgId, body);
+    const visibilityEvent = (nextVisibility: string) => ({
+      orgId,
+      action: "auth.avatar_visibility_changed",
+      actorType: "user" as const,
+      // A tenant-level setting names the tenant as the subject, so the row is not filed under the admin's own person.
+      subjectType: "tenant",
+      actorId: auth.userId,
+      subjectId: orgId,
+      metadata: {
+        before: { avatarVisibility: previousVisibility },
+        after: { avatarVisibility: nextVisibility },
+      },
+      idempotencyKey: `avatar:visibility:${orgId}:${previousVisibility}:${nextVisibility}`,
+    });
+    const atomicOutbox = requestedVisibility ? deps.auditOutbox : undefined;
+    const next = await identity.updateConfig(
+      orgId,
+      body,
+      atomicOutbox
+        ? async (nextVisibility, executor) => {
+            if (nextVisibility === previousVisibility) return;
+            await atomicOutbox.enqueue(executor, {
+              orgId,
+              topic: "auth.audit",
+              payload: visibilityEvent(nextVisibility),
+            });
+          }
+        : undefined,
+    );
 
     if (audit && requestedVisibility && previousVisibility !== next.avatarVisibility) {
-      const idempotencyKey = `avatar:visibility:${orgId}:${previousVisibility}:${next.avatarVisibility}`;
-      const event = {
-        orgId,
-        action: "auth.avatar_visibility_changed",
-        actorType: "user" as const,
-        // A tenant-level setting names the tenant as the subject, so the row is not filed under the admin's own person.
-        subjectType: "tenant",
-        actorId: auth.userId,
-        subjectId: orgId,
-        metadata: {
-          before: { avatarVisibility: previousVisibility },
-          after: { avatarVisibility: next.avatarVisibility },
-        },
-        idempotencyKey,
-      };
-      const auditQueued = Boolean(deps.enqueueAudit);
-      await deps.enqueueAudit?.(event);
+      const event = visibilityEvent(next.avatarVisibility);
+      const auditQueued = Boolean(atomicOutbox || deps.enqueueAudit);
+      if (!atomicOutbox) await deps.enqueueAudit?.(event);
       try {
         await audit(event);
       } catch (cause) {
