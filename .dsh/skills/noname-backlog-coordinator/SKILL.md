@@ -71,6 +71,12 @@ calls; ESM registry cycle (aggregator imports the registry first); rename migrat
 “machine” (say “host”/“state graph”); pnpm hardlinks mean lane deletion frees little (prune store, clear npm/pip/
 temp/Cypress caches; `C:\Workspace\cleanup-lanes.ps1 -NodeModulesOnly`).
 
+## Scratch (one folder, per run)
+
+Temporary files go to `.dsh/scratch/<run-id>/` — never new top-level dirs such as `tmp/`, `regression/` or
+`<feature>-export/` in `.dsh` or `docs`. Delete the run's scratch at close; `git status` must then show only intentional
+untracked files (the two 2026-12-05 concurrent-writer docs are the known exception).
+
 ## Close: archive then delete
 
 Copy `.dsh/runs/<run-id>/state.json` to `docs/progress/run-state-snapshots/<date>-close.json`, **commit it**, then

@@ -49,6 +49,21 @@ List every row with its status in one command (adapt the parser to `BACKLOG`'s t
 - write the grouping to `PLAN` and tell each worker *why* it waits or runs now;
 - mark owner-only rows blocked with the exact action and evidence — do not invent an agent-side substitute.
 
+### Scratch discipline: one folder, per run
+
+Ad-hoc analysis, command output, screenshots and probe files go to **one designated scratch path**, never to new
+top-level directories in the state dir or the repo:
+
+```
+<state-dir>/scratch/<run-id>/...     # this run's temporary files
+```
+
+- Create it once at run start; everything temporary goes inside it.
+- Never create siblings like `tmp/`, `regression/`, `<feature>-export/` at the top level — they outlive the run and turn
+  the working area into a junk drawer.
+- **At close**: archive what is evidence (into the tracked snapshot/closure docs), delete `<state-dir>/scratch/<run-id>`,
+  and check the working area holds only intentional, tracked material.
+
 ### Closing a run: archive first, then delete the live state
 
 At closure the run directory is **moved out of the working area**; the snapshot is the archive:
@@ -215,3 +230,5 @@ snapshot is evidence only (never copy a snapshot over the live state — that re
 - [ ] Scratch databases dropped, lanes/disk cleaned, stack healthy, worktrees pruned, state files untracked.
 - [ ] Live `STATE` marked `complete` with no `building` lanes, and a `<date>-close.json` snapshot **committed**.
 - [ ] Run directory deleted from the working area after archiving; state dir holds no live state or dead run dirs.
+- [ ] Scratch deleted at close and `git status` reviewed: every remaining untracked entry is intentional
+      (e.g. a concurrent writer's doc), not run debris.
