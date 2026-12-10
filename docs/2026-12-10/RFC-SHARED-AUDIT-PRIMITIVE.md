@@ -6,7 +6,7 @@
 **Run:** `2026-12-09-admin-access`
 **Related:** [avatar storage RFC](../2026-12-09/RFC-AVATAR-STORAGE-AND-DELIVERY.md),
 [hardening closure](HARDENING-CLOSURE.md), `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`
-**Policy:** [AUDIT-AND-OUTBOX-POLICY.md](AUDIT-AND-OUTBOX-POLICY.md) · **Ledger:** [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md)
+**Implementation head:** `6b93b7c3` · **Policy:** [AUDIT-AND-OUTBOX-POLICY.md](AUDIT-AND-OUTBOX-POLICY.md) · **Ledger:** [SHARED-AUDIT.md](../progress/SHARED-AUDIT.md)
 
 ## 1. Summary
 
@@ -421,7 +421,8 @@ A failed audit is logged; the upload still succeeds. No outbox.
 - [x] Profile photo upload/delete audit failure does not fail the action.
 - [x] Audit event shape is typed; actor/org are never taken from the body.
 - [x] Policy document lists Tier 0/1/2/3 with existing admin actions.
-- [ ] Full `pnpm verify` and relevant live walk on the migration head (pending this slice).
+- [x] Full `pnpm verify` on the migration head: **857 files / 5821 tests passed, 21 skipped, exit 0**.
+- [ ] Relevant live browser walk (server-only slice; route/DB tests used instead).
 - [x] External action (role) is explicitly not claimed atomic and remains post-write.
 
 ## 13. Decision requested

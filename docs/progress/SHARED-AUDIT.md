@@ -1,7 +1,8 @@
 # Shared audit primitive — progress
 
 **Status:** implemented (local-visibility slice); role/external migration deliberately deferred
-**Date:** 2026-12-10
+**Date:** 2026-12-10 · **Head:** `6b93b7c3`
+**Full gate:** `pnpm verify` = 857 files / 5821 tests passed, 21 skipped, exit 0.
 **RFC:** [RFC-SHARED-AUDIT-PRIMITIVE.md](../2026-12-10/RFC-SHARED-AUDIT-PRIMITIVE.md)
 **Policy:** [AUDIT-AND-OUTBOX-POLICY.md](../2026-12-10/AUDIT-AND-OUTBOX-POLICY.md)
 
