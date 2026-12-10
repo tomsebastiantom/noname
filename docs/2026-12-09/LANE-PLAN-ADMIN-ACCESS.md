@@ -108,7 +108,10 @@ packages/server/src/domains/edge/service.test.ts
 **Behaviour**
 
 - `/admin/settings/account`: initials avatar, display name, email, store, role, “what you can open” (from session
-  permissions), MFA state, sign out, send password reset, edit display name. No avatar upload this run.
+  permissions), MFA state, sign out, send password reset, **edit own display name**.
+- Add the one server route this needs: `PATCH /api/auth/:orgId/me/profile`, authenticated **self only** (derives the
+  user from the session; no admin cap), reusing `teamProfileUpdateSchema` + `identity.updateProfile` and the audit
+  path. This is the only server file L59 may touch; the manager route stays for the team drawer. No avatar upload this run.
 - Team members user detail drawer: identity, role, object-access summary, deactivate/reactivate, remove from
   store, reset MFA, send password reset; “You” badge; self/last-admin controls disabled with the reason.
 - Wire the L57 endpoints through `auth/team-users.ts`, `core/actions/team.ts`, admin state and schemas.
@@ -128,13 +131,13 @@ packages/client/src/core/actions/team.ts
 packages/client/src/core/admin-state.ts
 packages/client/src/auth/team-users.ts
 packages/contracts/src/team.ts                    # tighten email/displayName/avatarUrl (optional -> required-nullable) after L57 merges
-+ the matching tests, including the two client fixtures that build AuthSessionStatus literals
+packages/server/src/domains/auth/http/routes/team.ts  # self-only PATCH /me/profile (one route)
++ the matching tests, including every client fixture that builds AuthSessionStatus literals
 ```
 
-The contract tightening is the only L59 edit allowed outside the client/layout paths; L59 owns it once L57 is
-merged, and must update every typed fixture in the same change.
-
-**Must not touch** `packages/contracts/src/team.ts` or server files (L57 owns them); read the contract.
+L59 may touch `packages/contracts/src/team.ts` (tighten) and **one** server route for the account page's self
+display-name edit (`PATCH /api/auth/:orgId/me/profile`, authenticated self only). Every other server-auth file is
+L57-owned; read the contract, do not edit it.
 
 ### L60 — avatar storage and delivery (wave 3, separate lane, worktree reuse after L59)
 
