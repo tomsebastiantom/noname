@@ -11,18 +11,36 @@ import type { AuthorizationService, IdentityService } from "../../ports";
  * identity service, the `/scope` routes take the authorization service, and only `/session` takes both — because
  * that is the one response that answers "who you are" and "what you may do" together.
  */
+/**
+ * Serialize one org's admin-policy read-check-write **across API replicas**.
+ *
+ * The last-admin guard is a read-then-write over IdP state, so it needs a lock the database can arbitrate: the API
+ * runs 2–6 replicas (`deploy/base/autoscaling.yaml`), and an in-process mutex only orders one pod. The composition
+ * root builds this from the pool (`createOrgLock`), and every lifecycle route runs its roster read, guard and write
+ * inside it.
+ */
+export type OrgLock = <T>(orgId: string, work: () => Promise<T>) => Promise<T>;
+
 export interface IdentityRouteDeps {
   identity: IdentityService;
   tenantSettings?: TenantSettingsService;
+  /** Required: a lifecycle write must not run outside the org's cross-replica lock. */
+  withOrgLock: OrgLock;
   /**
-   * Records privileged token issuance. Tokens themselves are ZITADEL's; what is worth recording is that a token
-   * carrying platform authority was minted, to whom, and when — never the token value.
+   * Records privileged token issuance and user lifecycle actions. Tokens themselves are ZITADEL's; what is worth
+   * recording is that a token carrying platform authority was minted, to whom, and when — never the token value.
+   *
+   * `actorType`/`subjectType` default at the sink to the platform-token pair (`service`/`platform.token`) so the
+   * login row stays byte-identical; a human lifecycle action names both explicitly (`user`/`user`) so
+   * `evidence.listAudit(org, "user", id)` finds it.
    */
   audit?: (input: {
     orgId: string;
     action: string;
     actorId: string;
     subjectId: string;
+    actorType?: "user" | "service" | "provider" | "system";
+    subjectType?: string;
     metadata?: Record<string, unknown>;
   }) => Promise<void>;
 }

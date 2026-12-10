@@ -3,7 +3,7 @@ import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import type { AuthorizationService, IdentityService } from "../ports";
 import { registerAuthAccountRoutes } from "./routes/account";
 import { registerAuthConfigRoutes } from "./routes/config";
-import type { IdentityRouteDeps } from "./routes/deps";
+import type { IdentityRouteDeps, OrgLock } from "./routes/deps";
 import { registerAuthLoginRoutes } from "./routes/login";
 import { registerAuthMfaRoutes } from "./routes/mfa";
 import { registerAuthOAuthRoutes } from "./routes/oauth";
@@ -22,6 +22,8 @@ export function createAuthRoutes(deps: {
   identity: IdentityService;
   authorization: AuthorizationService;
   tenantSettings?: TenantSettingsService;
+  /** The cross-replica org lock the lifecycle routes run inside (see `createOrgLock`). */
+  withOrgLock: OrgLock;
   audit?: IdentityRouteDeps["audit"];
 }): Hono {
   const routes = new Hono();

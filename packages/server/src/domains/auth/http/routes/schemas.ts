@@ -119,3 +119,14 @@ export const teamInviteSchema = staffInviteSchema;
 export const teamRoleUpdateSchema = z.object({
   role: assignableRoleSchema,
 });
+
+/**
+ * The account profile edit. Only the display name is writable through the product — email, username and password are
+ * separate flows (an email change must re-verify, a password change has its own route).
+ *
+ * The bounds match ZITADEL's own `profile.displayName` validation (1–200) so the boundary refuses what the IdP would
+ * refuse, and the value is trimmed so a whitespace-only name never reaches the IdP as "required".
+ */
+export const teamProfileUpdateSchema = z.object({
+  displayName: z.string().trim().min(1).max(200),
+});

@@ -1,5 +1,10 @@
-import { teamRoleAssignments, upsertUserTeamRole } from "../../kernel/auth/zitadel/authorizations";
+import {
+  teamRoleAssignments,
+  upsertUserProjectRoles,
+  upsertUserTeamRole,
+} from "../../kernel/auth/zitadel/authorizations";
 import { upsertZitadelIdp } from "../../kernel/auth/zitadel/management";
+import { findZitadelUserById } from "../../kernel/auth/zitadel/users";
 import type {
   AssetDocumentService,
   ContentDocumentService,
@@ -31,13 +36,17 @@ import {
   verifyTotpRegistration,
 } from "./adapters/zitadel/mfa";
 import {
+  deactivateUser as deactivateZitadelUser,
   findUserIdByEmail,
   inviteHumanUser,
   listOrgUsers,
   passwordResetUrlTemplate,
+  reactivateUser as reactivateZitadelUser,
   registerHumanUser,
+  removeTotpFactor,
   requestPasswordResetEmail,
   setPasswordWithVerificationCode,
+  updateUserDisplayName,
 } from "./adapters/zitadel/users";
 import { resolveProviderIconUrls } from "./asset-url";
 import { assertPasswordResetEnabled } from "./auth-flow-guards";
@@ -287,13 +296,24 @@ export function createIdentityService(deps: {
       return publicConfig(orgId);
     },
 
-    async getSessionStatus(orgId, userId) {
-      const auth = await loadAuth(orgId);
-      const mfaEnrolled = await userHasTotpFactor(orgId, userId);
+    async getSessionStatus(orgId, userId, claims) {
+      // Three independent reads, one round of latency. A failed identity read is *not* swallowed (contract §3): a
+      // 404 is already normalised to null by the kernel reader (a deleted user is a real answer) and anything else
+      // propagates, so an IdP outage cannot arrive at the client as an empty identity.
+      const [auth, mfaEnrolled, idpIdentity] = await Promise.all([
+        loadAuth(orgId),
+        userHasTotpFactor(orgId, userId),
+        findZitadelUserById(orgId, userId),
+      ]);
       return {
         userId,
         requireMfaForAdmin: auth.requireMfaForAdmin === true,
         mfaEnrolled,
+        // The IdP owns identity; the verified token claims stand in only for a value it did not have.
+        email: idpIdentity?.email ?? claims?.email ?? null,
+        displayName: idpIdentity?.displayName ?? claims?.displayName ?? null,
+        // Phase 2 (owner decision 2026-12-09 #3): no avatar pointer is resolved yet, so the client renders initials.
+        avatarUrl: null,
       };
     },
 
@@ -366,6 +386,28 @@ export function createIdentityService(deps: {
       const projectId = zitadelProjectId();
       await upsertUserTeamRole(orgId, projectId, userId, role);
     },
+
+    deactivateUser: (orgId, userId) => deactivateZitadelUser(orgId, userId),
+
+    reactivateUser: (orgId, userId) => reactivateZitadelUser(orgId, userId),
+
+    async removeStaffRole(orgId, userId) {
+      // "Remove from store" is a grant revocation, not a deletion: replacing the platform-project grant with an
+      // empty role set revokes every staff (and vertical) role, while the ZITADEL account and its customer/storefront
+      // identity are untouched. This reuses the one project-role writer rather than adding a second write path.
+      await upsertUserProjectRoles(orgId, zitadelProjectId(), userId, []);
+    },
+
+    async resetMfa(orgId, userId) {
+      // Removal *is* the asked-for end state. Do not pre-read the factors: `userHasTotpFactor` swallows every error
+      // into `false`, which used to turn a broken factors endpoint into `200 { removed: false }` plus an audit row
+      // for a reset that never ran. The adapter normalises only a 404 (already absent) to `false`; anything else
+      // propagates.
+      return { removed: await removeTotpFactor(orgId, userId) };
+    },
+
+    updateProfile: (orgId, userId, input) =>
+      updateUserDisplayName(orgId, userId, input.displayName),
 
     async startIdpLogin(input) {
       const auth = await loadAuth(input.orgId);

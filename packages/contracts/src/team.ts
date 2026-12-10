@@ -28,7 +28,15 @@ export const teamUserSchema = z.object({
 
 export const teamUsersSchema = z.array(teamUserSchema);
 
-/** What the caller's own session may do, as the server resolved it. */
+/**
+ * What the caller's own session may do, as the server resolved it.
+ *
+ * `email`, `displayName` and `avatarUrl` are the caller's **identity**, resolved by the server from the IdP (with the
+ * verified token claims as fallback) — never from a client value. They are nullable because an IdP may genuinely have
+ * no name or email; a null email is an answer, not a failed read. They are also optional so a reader built before the
+ * server rollout still parses a session that predates them (the server always sends `email`/`displayName`, `null`
+ * when unknown), and `avatarUrl` stays absent until an avatar exists.
+ */
 export const authSessionStatusSchema = z.object({
   userId: z.string(),
   requireMfaForAdmin: z.boolean(),
@@ -36,17 +44,70 @@ export const authSessionStatusSchema = z.object({
   roles: z.array(z.string()),
   permissions: z.array(z.string()),
   teamRole: staffRoleSchema.nullable().optional(),
+  email: z.string().nullable().optional(),
+  displayName: z.string().nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
 });
 
-/** The team routes (`/api/auth/:orgId`), as descriptors. */
+/** The acknowledgement every user lifecycle action returns; the client only needs "it applied". */
+export const teamActionOkSchema = z.object({ ok: z.literal(true) });
+
+/**
+ * Resetting MFA reports whether a factor was actually removed. A user with no TOTP factor is a success with
+ * `removed: false`, not an error: the caller asked for the factor to be gone, and it is.
+ */
+export const teamMfaResetSchema = z.object({ ok: z.literal(true), removed: z.boolean() });
+
+/**
+ * The team routes (`/api/auth/:orgId`), as descriptors.
+ *
+ * Lifecycle actions are separate paths because they are separate authorities: deactivation blocks sign-in and keeps
+ * everything; removing the staff role keeps the account and the storefront; the two resets replace credentials. Hard
+ * delete is deliberately absent (owner decision 2026-12-08, deferred to C2).
+ */
 export const teamRouteTable = {
   session: { method: "GET", path: "/api/auth/:orgId/session", response: authSessionStatusSchema },
   users: { method: "GET", path: "/api/auth/:orgId/users", response: teamUsersSchema },
-  invite: { method: "POST", path: "/api/auth/:orgId/users/invite", response: teamUserSchema },
+  invite: {
+    method: "POST",
+    path: "/api/auth/:orgId/users/invite",
+    // The route returns the created account id, not the full team row (which would need a read-after-write).
+    response: z.object({ userId: z.string() }),
+  },
   updateRole: {
     method: "PUT",
     path: "/api/auth/:orgId/users/:userId/role",
-    response: z.object({ ok: z.literal(true) }),
+    response: teamActionOkSchema,
+  },
+  deactivate: {
+    method: "POST",
+    path: "/api/auth/:orgId/users/:userId/deactivate",
+    response: teamActionOkSchema,
+  },
+  reactivate: {
+    method: "POST",
+    path: "/api/auth/:orgId/users/:userId/reactivate",
+    response: teamActionOkSchema,
+  },
+  removeRole: {
+    method: "DELETE",
+    path: "/api/auth/:orgId/users/:userId/role",
+    response: teamActionOkSchema,
+  },
+  resetMfa: {
+    method: "POST",
+    path: "/api/auth/:orgId/users/:userId/mfa/reset",
+    response: teamMfaResetSchema,
+  },
+  passwordReset: {
+    method: "POST",
+    path: "/api/auth/:orgId/users/:userId/password-reset",
+    response: teamActionOkSchema,
+  },
+  updateProfile: {
+    method: "PATCH",
+    path: "/api/auth/:orgId/users/:userId/profile",
+    response: teamActionOkSchema,
   },
 } as const;
 
