@@ -64,6 +64,7 @@ const { createIdentityService } = await import("../../identity-service");
 
 const AVATAR_BYTES = Buffer.from("webp-avatar-bytes");
 const CURRENT_AVATAR = { key: "avatars/v1/org-1/user-1/v1", version: "v1" };
+const OLD_AVATAR = { key: "avatars/v1/org-1/user-1/old", version: "old" };
 
 type Visibility = "team" | "public";
 
@@ -80,6 +81,10 @@ function makeApp(
     userResolved?: boolean;
     /** Use a distinct store for the lock's transaction, so the upload's pointer write can be attributed to it. */
     separateLockStore?: boolean;
+    /** Simulate a commit failure after the work callback returns. */
+    commitFails?: boolean;
+    /** Order log for the post-commit invariant. */
+    eventLog?: string[];
   } = {},
 ) {
   let visibility: Visibility = options.visibility ?? "team";
@@ -91,7 +96,9 @@ function makeApp(
     if (options.pointerFailure) throw options.pointerFailure;
     return avatar;
   });
-  metadata.write.mockResolvedValue(undefined);
+  metadata.write.mockImplementation(async () => {
+    options.eventLog?.push("mirror");
+  });
   metadata.clear.mockResolvedValue(undefined);
   metadata.roles.mockImplementation(async () => new Map(staffRoles));
 
@@ -121,7 +128,9 @@ function makeApp(
   const storage = {
     put: vi.fn(async () => ({ key: CURRENT_AVATAR.key, version: CURRENT_AVATAR.version })),
     get: vi.fn(async () => (options.object === undefined ? null : options.object)),
-    delete: vi.fn(async () => undefined),
+    delete: vi.fn(async (key: string) => {
+      options.eventLog?.push(`delete:${key}`);
+    }),
     deleteAllForUser: vi.fn(async () => undefined),
   };
   const tenantSettings = {
@@ -160,7 +169,13 @@ function makeApp(
   registerAuthTeamRoutes(routes, {
     identity,
     tenantSettings: tenantSettings as never,
-    withOrgLock: async (_orgId, work) => work({ avatarPointers: txPointers }),
+    withOrgLock: async (_orgId, work) => {
+      options.eventLog?.push("lock:begin");
+      const value = await work({ avatarPointers: txPointers });
+      options.eventLog?.push("lock:resolved");
+      if (options.commitFails) throw new Error("commit failed");
+      return value;
+    },
     audit: options.audit === false ? undefined : audit,
     avatarUploadRateLimit: options.rateLimited ? async () => false : undefined,
   });
@@ -237,6 +252,30 @@ describe("POST /:orgId/me/avatar — upload", () => {
         after: { avatarVersion: "v1" },
       },
     });
+  });
+
+  it("finalizes after the lock resolves: mirror, then delete the old object (H1 round 4)", async () => {
+    const eventLog: string[] = [];
+    const { routes } = makeApp({ avatar: OLD_AVATAR, eventLog });
+    const { init } = fileUpload(await png(), "image/png");
+
+    expect((await routes.request("/yogastore/me/avatar", init)).status).toBe(201);
+
+    // Committed order: pointer transaction resolves, then mirror, then the previous object goes away.
+    expect(eventLog).toEqual(["lock:begin", "lock:resolved", "mirror", `delete:${OLD_AVATAR.key}`]);
+  });
+
+  it("a commit failure discards the new object and leaves the old bytes and mirror untouched (H1 round 4)", async () => {
+    const { routes, storage } = makeApp({ avatar: OLD_AVATAR, commitFails: true });
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+
+    expect(response.status).toBe(500);
+    // Only the uncommitted new object is removed; the old row still names bytes that are still there.
+    expect(storage.delete).toHaveBeenCalledWith(CURRENT_AVATAR.key);
+    expect(storage.delete).not.toHaveBeenCalledWith(OLD_AVATAR.key);
+    expect(metadata.write).not.toHaveBeenCalled();
   });
 
   it("refuses a deactivated account with an unexpired token (H1 round 2)", async () => {

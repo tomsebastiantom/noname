@@ -143,62 +143,65 @@ beforeEach(() => {
 const OLD = { key: "avatars/v1/org-1/user-1/old", version: "old" };
 
 describe("uploadAvatar", () => {
-  it("stores re-encoded bytes, points the local projection at them, then writes metadata through", async () => {
+  it("returns the stored pointer and previous pointer, leaving the mirror and delete to finalize", async () => {
     const { identity, storage, pointers, log } = setup();
 
-    const stored = await identity.uploadAvatar("org-1", "user-1", {
+    const result = await identity.uploadAvatar("org-1", "user-1", {
       bytes: await png(),
       declaredMime: "image/png",
     });
 
-    expect(stored).toEqual({ key: CURRENT_KEY, version: "new" });
+    expect(result).toEqual({ stored: { key: CURRENT_KEY, version: "new" }, previous: null });
     // The bytes that reached storage are the WebP the module produced, not the PNG the caller sent.
     const written = storage.put.mock.calls[0]?.[0] as { bytes: Buffer; contentType: string };
     expect(written.contentType).toBe("image/webp");
     expect(written.bytes.subarray(8, 12).toString("ascii")).toBe("WEBP");
-    // Bytes → local pointer → metadata mirror; no deletion when there was no previous avatar.
+    // Bytes → local pointer only; the post-commit mirror/delete have not run yet.
     expect(log.calls).toEqual(["storage.put", "pointer.upsert:new"]);
     expect(pointers.upsert).toHaveBeenCalledWith("org-1", "user-1", {
       key: CURRENT_KEY,
       version: "new",
     });
+    expect(writeUserAvatar).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
+
+    await identity.finalizeAvatarUpload("org-1", "user-1", result.stored, result.previous);
     expect(writeUserAvatar).toHaveBeenCalledWith("org-1", "user-1", {
       key: CURRENT_KEY,
       version: "new",
     });
+    expect(storage.delete).not.toHaveBeenCalled();
   });
 
-  it("replacing an avatar deletes the previous version after the local pointer moves", async () => {
-    const { identity, pointers, log } = setup({ pointers: { current: OLD } });
+  it("finalizing a replace deletes the previous version after the pointer commit", async () => {
+    const { identity, pointers, storage, log } = setup({ pointers: { current: OLD } });
 
-    await identity.uploadAvatar("org-1", "user-1", {
+    const result = await identity.uploadAvatar("org-1", "user-1", {
       bytes: await png(),
       declaredMime: "image/png",
     });
 
-    expect(log.calls).toEqual([
-      "storage.put",
-      "pointer.upsert:new",
-      "storage.delete:avatars/v1/org-1/user-1/old",
-    ]);
+    expect(result).toEqual({ stored: { key: CURRENT_KEY, version: "new" }, previous: OLD });
+    expect(log.calls).toEqual(["storage.put", "pointer.upsert:new"]);
     expect(pointers.current()).toEqual({ key: CURRENT_KEY, version: "new" });
+
+    await identity.finalizeAvatarUpload("org-1", "user-1", result.stored, result.previous);
+    expect(storage.delete).toHaveBeenCalledWith(OLD.key);
     expect(writeUserAvatar).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses to delete a corrupt previous key on replace, and records it", async () => {
-    const { identity, storage, log } = setup({
-      pointers: { current: { key: "avatars/v1/org-1/user-2/old", version: "old" } },
+  it("refuses to delete a corrupt previous key on finalize, and records it", async () => {
+    const corrupt = { key: "avatars/v1/org-1/user-2/old", version: "old" };
+    const { identity, storage } = setup({ pointers: { current: corrupt } });
+
+    const result = await identity.uploadAvatar("org-1", "user-1", {
+      bytes: await png(),
+      declaredMime: "image/png",
     });
 
-    await expect(
-      identity.uploadAvatar("org-1", "user-1", {
-        bytes: await png(),
-        declaredMime: "image/png",
-      }),
-    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+    await identity.finalizeAvatarUpload("org-1", "user-1", result.stored, result.previous);
 
     // The new pointer moved and the new object exists; the old row's key was never passed to storage.
-    expect(log.calls).toEqual(["storage.put", "pointer.upsert:new"]);
     expect(storage.delete).not.toHaveBeenCalled();
     expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-pointer-mismatch", {
       orgId: "org-1",
@@ -224,7 +227,7 @@ describe("uploadAvatar", () => {
         { bytes: await png(), declaredMime: "image/png" },
         { pointers: tx },
       ),
-    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+    ).resolves.toEqual({ stored: { key: CURRENT_KEY, version: "new" }, previous: OLD });
 
     // One connection: the replace read and the upsert both ran through the store the lock handed in.
     expect(tx.get).toHaveBeenCalledWith("org-1", "user-1");
@@ -252,16 +255,17 @@ describe("uploadAvatar", () => {
     expect(pointers.current()).toEqual(OLD);
   });
 
-  it("does not fail the upload when the ZITADEL metadata mirror cannot be written", async () => {
+  it("does not fail finalize when the ZITADEL metadata mirror cannot be written", async () => {
     writeUserAvatar.mockRejectedValueOnce(new Error("ZITADEL metadata write failed"));
     const { identity, log } = setup();
 
+    const result = await identity.uploadAvatar("org-1", "user-1", {
+      bytes: await png(),
+      declaredMime: "image/png",
+    });
     await expect(
-      identity.uploadAvatar("org-1", "user-1", {
-        bytes: await png(),
-        declaredMime: "image/png",
-      }),
-    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+      identity.finalizeAvatarUpload("org-1", "user-1", result.stored, result.previous),
+    ).resolves.toBeUndefined();
 
     // The local pointer — the delivery authority — is committed, so the user action succeeds; the mirror failure is
     // recorded for an operator.
@@ -272,16 +276,28 @@ describe("uploadAvatar", () => {
     );
   });
 
-  it("does not fail the upload when the old version cannot be deleted", async () => {
+  it("does not fail finalize when the old version cannot be deleted", async () => {
     const { identity, storage } = setup({ pointers: { current: OLD } });
     storage.delete.mockRejectedValue(new Error("S3 delete failed"));
 
+    const result = await identity.uploadAvatar("org-1", "user-1", {
+      bytes: await png(),
+      declaredMime: "image/png",
+    });
     await expect(
-      identity.uploadAvatar("org-1", "user-1", {
-        bytes: await png(),
-        declaredMime: "image/png",
-      }),
-    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+      identity.finalizeAvatarUpload("org-1", "user-1", result.stored, result.previous),
+    ).resolves.toBeUndefined();
+    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-replace-delete", expect.any(Error));
+  });
+
+  it("discards an uncommitted new object without touching the old one", async () => {
+    const { identity, storage } = setup({ pointers: { current: OLD } });
+
+    await identity.discardAvatarUpload({ key: CURRENT_KEY, version: "new" });
+
+    expect(storage.delete).toHaveBeenCalledWith(CURRENT_KEY);
+    expect(storage.delete).not.toHaveBeenCalledWith(OLD.key);
+    expect(writeUserAvatar).not.toHaveBeenCalled();
   });
 
   it("refuses an SVG before it reaches storage", async () => {

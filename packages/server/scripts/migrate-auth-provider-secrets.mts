@@ -46,7 +46,11 @@ try {
     where type = ${AUTH_PROVIDER_CONTENT_TYPE}
     order by id
   `;
-  const plan = await planAuthProviderSecretMigration(rows, store, "migration:SRV-ID-04");
+  const plan = await planAuthProviderSecretMigration(
+    rows as unknown as Parameters<typeof planAuthProviderSecretMigration>[0],
+    store,
+    "migration:SRV-ID-04",
+  );
 
   console.log(
     `${apply ? "apply" : "dry-run"}: ${plan.migrated.length} to migrate, ${plan.skipped.length} already clean, ${rows.length} rows`,

@@ -94,6 +94,22 @@ and no second checkout); the backfill shell (DB/IdP loop) is typechecked but not
 visibility cache rationale is corrected: `tenant-settings.service.ts` already evicts in-process and publishes
 `tenant_settings.updated`, so the `getFresh` trade is the best-effort fan-out/TTL, not a missing hook.
 
+## Round 4 (ordering + paging)
+
+- **Committed order:** `uploadAvatar` returns `{ stored, previous }` and performs only bytes + pointer inside the lock;
+  the route calls `finalizeAvatarUpload` after commit for the mirror and old-object delete. A commit failure discards
+  the new object only. This closes the rollback-to-deleted-bytes window.
+- **Backfill paging:** `--offset` makes truncation resumable; `--all-members` without `--limit` is unbounded; `--strict`
+  gates corrupt mirrors; truncation exits 0 and the walk asserts `truncatedOrgs 0`.
+- **State policy:** only `INACTIVE` is skipped; `ACTIVE`/`LOCKED`/`SUSPENDED` are copied, `DELETED`/`INITIAL`/unknown
+  skipped.
+- **Typechecked scripts:** the server tsconfig now includes the scripts directory; the shell is typechecked and its
+  decisions are unit-tested.
+- **Migration override:** `0062`'s non-concurrent index is disclosed unsafe; `--block-unsafe` exits 1 by design on the
+  empty table created in the same deploy.
+- **Recorded:** the remove/backfill race (dangling row possible, never a stale photo) and offboarding/suspended tenants
+  being enumerated by design.
+
 ## Alternatives
 
 | Option | Why rejected |

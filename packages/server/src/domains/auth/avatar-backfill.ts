@@ -14,10 +14,14 @@ export interface AvatarBackfillArgs {
   apply: boolean;
   /** `--org` values, or `null` when no `--org` was given (all tenants in the directory). */
   orgIds: string[] | null;
-  /** Per-tenant roster cap (`--limit`, default 1000). */
+  /** Per-tenant page size (`--limit`; defaults to 1000 for staff, unbounded for `--all-members`). */
   limit: number;
+  /** Per-tenant page start (`--offset`), so a truncated run is resumable instead of re-scanning the same slice. */
+  offset: number;
   /** `--all-members`: enumerate every org member, not just current staff (covers ex-staff uploads). */
   allMembers: boolean;
+  /** `--strict`: exit 1 when a mirrored pointer is mismatched/malformed (default only records them). */
+  strict: boolean;
 }
 
 export type AvatarBackfillParse =
@@ -37,6 +41,12 @@ function parseLimit(raw: string): number | null {
   return Number.isSafeInteger(value) && value >= 1 ? value : null;
 }
 
+function parseOffset(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
 /**
  * Parse the backfill CLI.
  *
@@ -46,7 +56,10 @@ function parseLimit(raw: string): number | null {
 export function parseAvatarBackfillArgs(argv: readonly string[]): AvatarBackfillParse {
   let apply = false;
   let allMembers = false;
+  let strict = false;
+  let limitSpecified = false;
   let limit = DEFAULT_LIMIT;
+  let offset = 0;
   const orgIds: string[] = [];
   let sawOrg = false;
 
@@ -60,6 +73,11 @@ export function parseAvatarBackfillArgs(argv: readonly string[]): AvatarBackfill
 
     if (arg === "--all-members") {
       allMembers = true;
+      continue;
+    }
+
+    if (arg === "--strict") {
+      strict = true;
       continue;
     }
 
@@ -86,6 +104,7 @@ export function parseAvatarBackfillArgs(argv: readonly string[]): AvatarBackfill
       const parsed = parseLimit(value);
       if (parsed === null) return { ok: false, error: "--limit must be a positive integer" };
       limit = parsed;
+      limitSpecified = true;
       index += 1;
       continue;
     }
@@ -94,13 +113,38 @@ export function parseAvatarBackfillArgs(argv: readonly string[]): AvatarBackfill
       const parsed = parseLimit(arg.slice("--limit=".length).trim());
       if (parsed === null) return { ok: false, error: "--limit must be a positive integer" };
       limit = parsed;
+      limitSpecified = true;
+      continue;
+    }
+
+    if (arg === "--offset") {
+      const value = valueAfter(argv, index);
+      if (!value) return { ok: false, error: "--offset requires a non-negative integer" };
+      const parsed = parseOffset(value);
+      if (parsed === null) return { ok: false, error: "--offset must be a non-negative integer" };
+      offset = parsed;
+      index += 1;
+      continue;
+    }
+
+    if (arg.startsWith("--offset=")) {
+      const parsed = parseOffset(arg.slice("--offset=".length).trim());
+      if (parsed === null) return { ok: false, error: "--offset must be a non-negative integer" };
+      offset = parsed;
       continue;
     }
 
     return { ok: false, error: `unknown argument: ${arg}` };
   }
 
-  return { ok: true, args: { apply, orgIds: sawOrg ? orgIds : null, limit, allMembers } };
+  // `--all-members` with no explicit limit must not silently strand ex-staff behind the default 1000: page the whole
+  // member list. An explicit limit still truncates and prints the next offset.
+  if (allMembers && !limitSpecified) limit = Number.MAX_SAFE_INTEGER;
+
+  return {
+    ok: true,
+    args: { apply, orgIds: sawOrg ? orgIds : null, limit, offset, allMembers, strict },
+  };
 }
 
 export type MirroredPointerDecision =
@@ -143,15 +187,21 @@ export function backfillActionForExisting(existing: boolean): "copy" | "skip" {
 export type BackfillStateAction = "copy" | "skip-inactive" | "skip-other";
 
 /**
- * Whether a roster member's pre-H1 avatar may be resurrected.
+ * Whether a roster member's pre-H1 avatar may be copied.
  *
- * Only an **active** account is copied. A deactivated (or otherwise non-active) account keeps its metadata and bytes
- * after L60, so copying its pointer would make the photo fetchable again — anonymously in a public tenant — with no
- * cleanup or audit (H1 round 3 P1). `DELETED` is treated as absent; `LOCKED`/`SUSPENDED`/`INITIAL`/unknown are also
- * skipped, and the shell counts them separately from `skippedInactive`.
+ * Deactivation is the only offboarding state that must not be resurrected: `INACTIVE` accounts keep their metadata and
+ * bytes after L60, so copying the pointer would make the photo fetchable again (anonymously in a public tenant) with no
+ * cleanup/audit. A `LOCKED`/`SUSPENDED` staff member can return and has a legitimate pre-H1 avatar, so those are copied;
+ * `DELETED` is absent, and `INITIAL`/`UNSPECIFIED`/unknown have no avatar to restore and are skipped.
  */
 export function backfillActionForState(state: string | null | undefined): BackfillStateAction {
-  if (state === "USER_STATE_ACTIVE") return "copy";
   if (state === "USER_STATE_INACTIVE") return "skip-inactive";
+  if (
+    state === "USER_STATE_ACTIVE" ||
+    state === "USER_STATE_LOCKED" ||
+    state === "USER_STATE_SUSPENDED"
+  ) {
+    return "copy";
+  }
   return "skip-other";
 }

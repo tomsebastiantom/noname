@@ -341,9 +341,9 @@ export interface IdentityService {
     expectedVersion?: string,
   ): Promise<AvatarImage | null>;
   /**
-   * Validate, re-encode and store a new avatar, point the local projection at it, write ZITADEL metadata best-effort
-   * and delete the previous version. Returns the new pointer. Throws a typed 4xx for bad input and 503 when
-   * processing/storage is unavailable; a metadata write-through failure is recorded, not surfaced.
+   * Validate, re-encode and store a new avatar and point the local projection at it. Returns the stored pointer and
+   * the pointer it replaced; the caller finalizes **after** the lock's transaction commits (mirror + delete old),
+   * so a rollback never leaves the old row naming deleted bytes.
    *
    * `options.pointers` is the transaction-bound store the route passes from inside the org lock. Using it for both the
    * replace read and the upsert keeps the pointer transaction on the connection the lock already holds; without it the
@@ -354,7 +354,19 @@ export interface IdentityService {
     userId: string,
     input: { bytes: Buffer; declaredMime: string },
     options?: { pointers?: AvatarPointerStore },
-  ): Promise<AvatarRef>;
+  ): Promise<{ stored: AvatarRef; previous: AvatarRef | null }>;
+  /**
+   * Post-commit delivery work for an upload: best-effort ZITADEL metadata mirror, then delete the previous object.
+   * Must be called only after the pointer transaction committed; never throws (failures are recorded).
+   */
+  finalizeAvatarUpload(
+    orgId: string,
+    userId: string,
+    stored: AvatarRef,
+    previous: AvatarRef | null,
+  ): Promise<void>;
+  /** Best-effort cleanup of a new object whose pointer transaction did not commit. Never throws. */
+  discardAvatarUpload(stored: AvatarRef): Promise<void>;
   /**
    * Clear the local pointer (then best-effort ZITADEL metadata) and delete every stored version. Returns the pointer
    * that was removed (for the audit row), or `null` when there was none. Idempotent: a second delete is a no-op that

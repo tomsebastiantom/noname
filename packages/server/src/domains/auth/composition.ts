@@ -14,7 +14,7 @@ import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
-import { createAvatarPointerStore } from "./adapters/avatar-pointers";
+import { type AvatarPointerDatabase, createAvatarPointerStore } from "./adapters/avatar-pointers";
 import { createAvatarStorage, unconfiguredAvatarStorage } from "./adapters/r2-avatars";
 import { createAuthorizationService } from "./authorization-service";
 import {
@@ -53,7 +53,9 @@ export function createOrgLock(db: Database): OrgLock {
       );
       // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
       // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
-      return work({ avatarPointers: createAvatarPointerStore(tx as never) });
+      return work({
+        avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
+      });
     });
 }
 

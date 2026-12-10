@@ -578,6 +578,13 @@ export function createIdentityService(deps: {
         throw cause;
       }
 
+      // The mirror and the old-object delete are **post-commit** work: the route calls `finalizeAvatarUpload` only
+      // after `withOrgLock` resolves. Doing them here would delete the old bytes before the pointer transaction commits;
+      // a commit failure would then roll back to the old row whose object is already gone (H1 round 4).
+      return { stored, previous: current };
+    },
+
+    async finalizeAvatarUpload(orgId, userId, stored, previous) {
       // ZITADEL metadata is portability, not the delivery path (H1): a failed write-through is recorded and the user
       // action still succeeds because the local pointer — the thing every read consults — is already committed.
       try {
@@ -586,13 +593,13 @@ export function createIdentityService(deps: {
         noteSwallowed("auth.avatar-metadata-write-through", cause);
       }
 
-      if (current && current.key !== stored.key) {
-        // Replace = new version + delete old (D7). The pointer already moved, so a failed cleanup is recorded, not
-        // surfaced: `deleteAllForUser`/remove will collect the remainder. The old key is deleted only after it is
-        // verified to name this person; a corrupt row must not delete an arbitrary object.
-        const oldKey = checkPointerKey(orgId, userId, current);
+      if (previous && previous.key !== stored.key) {
+        // Replace = new version + delete old (D7), after the commit. A failed cleanup is recorded, not surfaced:
+        // `deleteAllForUser`/remove will collect the remainder. The old key is deleted only after it is verified to
+        // name this person; a corrupt row must not delete an arbitrary object.
+        const oldKey = checkPointerKey(orgId, userId, previous);
         if (oldKey.kind !== "ok") {
-          notePointerKeyProblem(orgId, userId, current, oldKey.kind);
+          notePointerKeyProblem(orgId, userId, previous, oldKey.kind);
         } else {
           try {
             await avatarStorage.delete(oldKey.key);
@@ -601,8 +608,16 @@ export function createIdentityService(deps: {
           }
         }
       }
+    },
 
-      return stored;
+    async discardAvatarUpload(stored) {
+      // The pointer transaction did not commit, so no row names this object. Remove it; a failure is recorded and a
+      // later remove/sweep collects it.
+      try {
+        await avatarStorage.delete(stored.key);
+      } catch (cause) {
+        noteSwallowed("auth.avatar-upload-cleanup", cause);
+      }
     },
 
     async removeAvatar(orgId, userId) {

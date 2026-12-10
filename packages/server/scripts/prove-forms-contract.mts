@@ -1,11 +1,16 @@
-﻿import fs from "node:fs";
+import fs from "node:fs";
 import postgres from "postgres";
 import { formDefinitionSchema } from "@noname/contracts";
 
 const env = Object.fromEntries(
   fs.readFileSync(".env", "utf8").split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
 );
-const sql = postgres(env.DATABASE_URL, { max: 1 });
+const databaseUrl = env.DATABASE_URL;
+if (!databaseUrl) {
+  console.error("DATABASE_URL is required (the script reads .env)");
+  process.exit(2);
+}
+const sql = postgres(databaseUrl, { max: 1 });
 const rows = await sql`select id, key, data from documents where type = 'form' order by updated_at desc limit 20`;
 let parsed = 0;
 const failures: string[] = [];

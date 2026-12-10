@@ -5,9 +5,10 @@
  * `auth_avatar_pointers`, a pre-H1 avatar renders initials until this one-shot copy runs. It is deliberately a script,
  * not a migration: it talks to the IdP, needs a valid machine token/project, and must be operable with a dry run.
  *
- * All decisions (argument parsing, key validation, skip-existing) live in `src/domains/auth/avatar-backfill.ts` and
- * are unit-tested; this file is the thin DB/IdP shell. The shell is not exercised by a test (no live stack in the lane):
- * its typecheck plus the coordinator's dry-run are the coverage, recorded in docs/progress/H1.md.
+ * All decisions (argument parsing, key validation, state filter, skip-existing) live in
+ * `src/domains/auth/avatar-backfill.ts` and are unit-tested; this file is the thin DB/IdP shell. The shell is
+ * typechecked (the server `scripts` directory is included in `packages/server/tsconfig.json`) but has no unit test — the
+ * coordinator's dry-run is its live check, recorded in docs/progress/H1.md.
  *
  *   # dry run (default): prints what would be written, writes nothing
  *   pnpm --filter @noname/server backfill:avatar-pointers
@@ -15,20 +16,25 @@
  *   # one tenant, 100 people
  *   pnpm --filter @noname/server backfill:avatar-pointers -- --org <orgId> --limit 100
  *
- *   # apply
+ *   # resume a truncated tenant page
+ *   pnpm --filter @noname/server backfill:avatar-pointers -- --org <orgId> --limit 100 --offset 100
+ *
+ *   # apply (add --strict to fail on a mismatched/malformed mirror)
  *   pnpm --filter @noname/server backfill:avatar-pointers -- --apply
  *
  * Safety:
  *  - default is dry-run; `--apply` is required to write;
- *  - `--org` without a value is an error (never "all tenants"), as is a malformed `--limit`;
- *  - only `USER_STATE_ACTIVE` members are copied: a deactivated account's metadata/bytes still exist after L60, and
- *    copying its pointer would make the photo fetchable again (anonymously in a public tenant) with no cleanup/audit;
- *  - current staff are enumerated by default; `--all-members` includes ex-staff (bounded by `--limit`), because a
- *    role removed after an upload would otherwise lose that pre-H1 avatar;
+ *  - `--org` without a value is an error (never "all tenants"), as is a malformed `--limit`/`--offset`;
+ *  - `--limit` truncation exits 0 but prints `TRUNCATED` and the next `--offset`; the walk asserts `truncatedOrgs 0`
+ *    or completes the re-runs;
+ *  - only `USER_STATE_INACTIVE` (deactivation) is skipped as a resurrect risk: `ACTIVE`, `LOCKED` and `SUSPENDED`
+ *    staff can return and have a legitimate pre-H1 avatar. `DELETED`/`INITIAL`/unknown have no avatar to restore;
+ *  - current staff are enumerated by default; `--all-members` includes ex-staff. With `--all-members` and no explicit
+ *    `--limit`, the page is unbounded so ex-staff are not silently stranded;
  *  - an existing row is skipped, and apply uses `insertIfAbsent` (ON CONFLICT DO NOTHING) so a concurrent upload can
  *    never be reverted by this run;
  *  - the mirrored key is validated against `avatarObjectKey` before it is copied; a mismatch/malformed version is
- *    counted and skipped (never inserted, never used to read bytes);
+ *    counted and skipped (never inserted, never used to read bytes), and `--strict` turns those into exit 1;
  *  - per-user read failures are counted, and the process exits 1 if any occurred.
  *
  * Run after the migration and before the H1 walk: a pre-H1 avatar must still render after the backfill.
@@ -53,7 +59,7 @@ if (!parsed.ok) {
   console.error(parsed.error);
   process.exit(2);
 }
-const { apply, orgIds: orgFilter, limit, allMembers } = parsed.args;
+const { apply, orgIds: orgFilter, limit, offset, allMembers, strict } = parsed.args;
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) {
@@ -125,13 +131,14 @@ for (const orgId of await targetOrgIds()) {
     const eligible = roleMap
       ? members.filter((user) => roleMap.has(user.userId))
       : members;
-    const selected = eligible.slice(0, limit);
+    const end = Number.isSafeInteger(offset + limit) ? offset + limit : undefined;
+    const selected = eligible.slice(offset, end);
     summary.rosterTotal += eligible.length;
     summary.selected += selected.length;
-    if (eligible.length > selected.length) {
+    if (end !== undefined && eligible.length > end) {
       summary.truncatedOrgs += 1;
       console.warn(
-        `  TRUNCATED   org ${orgId}: ${eligible.length} ${rosterLabel}, selected ${selected.length} (limit ${limit})`,
+        `  TRUNCATED   org ${orgId}: ${eligible.length} ${rosterLabel}, selected ${selected.length} from offset ${offset} (limit ${limit}); re-run with --offset ${offset + selected.length}`,
       );
     }
 
@@ -203,7 +210,9 @@ console.log(
   [
     "",
     `orgs ${summary.orgs}, ${rosterLabel} total ${summary.rosterTotal}, selected ${summary.selected}${
-      summary.truncatedOrgs > 0 ? ` (TRUNCATED in ${summary.truncatedOrgs} org(s) by --limit ${limit})` : ""
+      summary.truncatedOrgs > 0
+        ? ` (TRUNCATED in ${summary.truncatedOrgs} org(s); re-run with --offset ${offset + limit} and the same --limit, or raise it)`
+        : ""
     }, mirrored ${summary.mirrored}`,
     `skipped inactive ${summary.skippedInactive}, skipped other states ${summary.skippedOther}`,
     apply
@@ -213,9 +222,15 @@ console.log(
     allMembers
       ? "Enumerated every org member (--all-members): ex-staff avatars are included."
       : "Enumerated current staff only; ex-staff avatars are not backfilled (use --all-members to include them).",
+    strict
+      ? "STRICT: a mismatched/malformed mirrored pointer makes this run exit 1."
+      : "Mismatched/malformed pointers are reported but do not fail the run (use --strict to gate on them).",
   ]
     .filter(Boolean)
     .join("\n"),
 );
 
-process.exitCode = summary.errors > 0 ? 1 : 0;
+// Truncation is intentional and resumable (--offset), so it is not an error; the walk asserts truncatedOrgs 0 or
+// completes the re-runs. --strict gates the two corrupt-mirror counters.
+process.exitCode =
+  summary.errors > 0 || (strict && summary.mismatched + summary.malformed > 0) ? 1 : 0;

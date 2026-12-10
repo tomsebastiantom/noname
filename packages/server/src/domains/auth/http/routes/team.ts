@@ -16,7 +16,7 @@ import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { clientAddressFromHeaders } from "../../avatar-rate-limit";
-import type { TeamUser } from "../../ports";
+import type { AvatarRef, TeamUser } from "../../ports";
 import { lastAdminRefusal, USER_STATE_ACTIVE, USER_STATE_INACTIVE } from "../../scope/last-admin";
 import { lifecycleTargetRefusal } from "../../scope/role-assignment";
 import { type IdentityRouteDeps, type OrgLock, requireScopeOrAuthManage } from "./deps";
@@ -671,37 +671,60 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     // The state check and the write share the deactivation's cross-replica lock (H1 race fix): a deactivation either
     // completes first (this upload then sees INACTIVE and refuses) or waits until this upload finishes and sweeps the
     // new object in its cleanup. A deactivated account with an unexpired token cannot recreate a photo.
-    const stored = await deps.withOrgLock(orgId, async (tx) => {
-      const account = await identity.getTeamUserState(orgId, auth.userId);
-      if (!account.resolved) {
-        // The role read passed but the account no longer resolves in the IdP. Refuse the write; this is not a stale
-        // UI state, so it is a 403 rather than a retryable 409.
-        throw new DomainError(
-          "This account no longer resolves in the identity provider.",
-          "AVATAR_ACCOUNT_UNAVAILABLE",
-          403,
-        );
+    //
+    // The mirror write and the old-object delete happen only after this lock's transaction **commits** (H1 round 4):
+    // doing them inside would delete the old bytes before the pointer commits, so a commit failure would roll back to a
+    // row whose object is already gone.
+    type UploadedAvatar = { stored: AvatarRef; previous: AvatarRef | null };
+    const uploadState: { pending: UploadedAvatar | null } = { pending: null };
+    let committed: UploadedAvatar;
+    try {
+      committed = await deps.withOrgLock(orgId, async (tx) => {
+        const account = await identity.getTeamUserState(orgId, auth.userId);
+        if (!account.resolved) {
+          // The role read passed but the account no longer resolves in the IdP. Refuse the write; this is not a stale
+          // UI state, so it is a 403 rather than a retryable 409.
+          throw new DomainError(
+            "This account no longer resolves in the identity provider.",
+            "AVATAR_ACCOUNT_UNAVAILABLE",
+            403,
+          );
+        }
+        if (account.state === null) {
+          // The IdP answered without a state. That is "could not verify", not "deactivated": a 403 here would tell every
+          // active user their account is inactive (H1 round 3 P3).
+          throw new DomainError(
+            "The account state could not be verified. Try again shortly.",
+            "AVATAR_ACCOUNT_STATE_UNKNOWN",
+            503,
+          );
+        }
+        if (account.state !== USER_STATE_ACTIVE) {
+          throw new DomainError(
+            "Only an active account can change its profile photo.",
+            "AVATAR_ACCOUNT_INACTIVE",
+            403,
+            { state: account.state },
+          );
+        }
+        // The pointer write uses the lock's connection: no second pool connection is borrowed while the lock is held.
+        uploadState.pending = await identity.uploadAvatar(orgId, auth.userId, upload, {
+          pointers: tx.avatarPointers,
+        });
+        return uploadState.pending;
+      });
+    } catch (cause) {
+      // The transaction did not commit: no pointer row names the new object. Remove the bytes; the old row and its
+      // object are untouched, and the mirror has not been written.
+      if (uploadState.pending) {
+        await identity.discardAvatarUpload(uploadState.pending.stored);
       }
-      if (account.state === null) {
-        // The IdP answered without a state. That is "could not verify", not "deactivated": a 403 here would tell every
-        // active user their account is inactive (H1 round 3 P3).
-        throw new DomainError(
-          "The account state could not be verified. Try again shortly.",
-          "AVATAR_ACCOUNT_STATE_UNKNOWN",
-          503,
-        );
-      }
-      if (account.state !== USER_STATE_ACTIVE) {
-        throw new DomainError(
-          "Only an active account can change its profile photo.",
-          "AVATAR_ACCOUNT_INACTIVE",
-          403,
-          { state: account.state },
-        );
-      }
-      // The pointer write uses the lock's connection: no second pool connection is borrowed while the lock is held.
-      return identity.uploadAvatar(orgId, auth.userId, upload, { pointers: tx.avatarPointers });
-    });
+      throw cause;
+    }
+
+    // Committed order: bytes → pointer commit → mirror → delete previous object.
+    await identity.finalizeAvatarUpload(orgId, auth.userId, committed.stored, committed.previous);
+    const stored = committed.stored;
 
     const email =
       typeof auth.payload.email === "string" && auth.payload.email.trim()

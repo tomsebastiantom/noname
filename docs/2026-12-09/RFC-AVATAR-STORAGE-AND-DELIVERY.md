@@ -162,13 +162,15 @@ initials when `avatarUrl` is null.
    per-address limiter; deactivation removes the avatar best-effort. Migration `0061_h1_auth_avatar_pointers.sql`.
 5. **H1 backfill (one-shot, after `db:migrate`):** the pre-H1 pointers live only in ZITADEL metadata, so a migrated
    tenant renders initials until the mirror is copied. Run the dry run, inspect the counts, then apply:
-   `pnpm --filter @noname/server backfill:avatar-pointers` (default dry-run; `-- --org <id> --limit N` for a subset;
-   `-- --all-members` to include ex-staff; `-- --apply` to write). It copies only `USER_STATE_ACTIVE` accounts (a
-   deactivated pre-H1 account still 404s), validates every mirrored key against `avatarObjectKey`, uses
-   insert-if-absent, and reports `TRUNCATED` when `--limit` slices a tenant.
+   `pnpm --filter @noname/server backfill:avatar-pointers` (default dry-run; `-- --org <id> --limit N --offset M` for a
+   resumable subset; `-- --all-members` to include ex-staff; `-- --apply`; `-- --strict` to fail on a corrupt mirror).
+   It copies `ACTIVE`/`LOCKED`/`SUSPENDED` accounts, skips `INACTIVE` (a deactivated pre-H1 account still 404s), skips
+   `DELETED`/`INITIAL`/unknown, validates every key, uses insert-if-absent, and prints `TRUNCATED` plus the next offset
+   when `--limit` slices a tenant.
 6. Live walk: team mode → upload → replace → delete; public mode → anonymous read 200; switch back to team →
-   anonymous 401; another org 404; old version 404; a pre-H1 **active** avatar still renders after the backfill and a
-   pre-H1 **deactivated** avatar still 404s.
+   anonymous 401; another org 404; old version 404; a pre-H1 **active/locked/suspended** avatar still renders after the
+   backfill, a pre-H1 **deactivated** avatar still 404s, and the backfill reports `truncatedOrgs 0` (or the offset
+   re-runs complete).
 
 ## 11. Acceptance
 
@@ -271,8 +273,28 @@ then `x-forwarded-for`) through the existing Redis counter; the limiter fails op
   failure writing only the supplementary `avatar_removed` row records `auth.user.avatar-audit-on-deactivate`, so the
   two are not confused.
 
-**Remaining constraints (recorded, not hidden):**
+### H1 round 4 (ordering + backfill paging, 2026-12-10)
 
+- **Committed order.** `uploadAvatar` now returns `{ stored, previous }` and does **not** write the mirror or delete the
+  old object. The route calls `finalizeAvatarUpload` only after `withOrgLock` resolves (the pointer transaction
+  commits), so the order is bytes → pointer commit → mirror → delete previous. A commit failure calls
+  `discardAvatarUpload` (new bytes only); the old row still names bytes that were never deleted and the mirror was not
+  written. Doing the delete inside the lock used to roll the row back to an object already gone.
+- **Backfill paging.** `--offset` pages each tenant; `TRUNCATED` prints the next offset; `--all-members` without an
+  explicit `--limit` is unbounded so ex-staff are not stranded. `--strict` exits 1 on a mismatched/malformed mirror;
+  truncation itself still exits 0 and the walk asserts `truncatedOrgs 0` or completes the re-runs.
+- **State policy correction.** Only `INACTIVE` is skipped as an offboarding resurrect risk; `LOCKED` and `SUSPENDED`
+  staff are copied (they can return and own a legitimate pre-H1 avatar), `DELETED`/`INITIAL`/unknown are `skip-other`.
+- **Scripts typechecked.** `packages/server/tsconfig.json` includes the `scripts` directory, so the backfill shell is
+  actually typechecked (two pre-existing `.mts` errors were fixed); its decisions remain unit-tested.
+- **Migration gate override.** `--block-unsafe` exits 1 for `0062` (non-concurrent `CREATE INDEX`). This is an explicit
+  override: the table is created empty by `0061` in the same deploy, and the migrator runs inside a transaction where
+  `CONCURRENTLY` is unusable. The gate record is the report (0 destructive, 1 unsafe disclosed).
+- **Recorded races.** `insertIfAbsent` protects concurrent uploads but not removes: a remove that clears the
+  pointer/bytes before the insert can leave a dangling row (404 recorded, never a stale photo). Offboarding/suspended
+  tenants are enumerated by design (excluding deleted/platform), so pausing a tenant does not silently strip photos.
+
+**Remaining constraints (recorded, not hidden):**
 - **Audit is after the write.** Lifecycle rows (including the new deactivation removal) are written outside the org
   lock after the change; a sink failure can return 503 with the change applied. Same shape as L57/L60; an outbox is
   the eventual fix.

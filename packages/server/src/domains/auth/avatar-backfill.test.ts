@@ -18,7 +18,14 @@ describe("parseAvatarBackfillArgs", () => {
   it("defaults to a dry run over all tenants with a bounded limit", () => {
     expect(parseAvatarBackfillArgs([])).toEqual({
       ok: true,
-      args: { apply: false, orgIds: null, limit: 1000, allMembers: false },
+      args: {
+        apply: false,
+        orgIds: null,
+        limit: 1000,
+        offset: 0,
+        allMembers: false,
+        strict: false,
+      },
     });
   });
 
@@ -27,21 +34,57 @@ describe("parseAvatarBackfillArgs", () => {
       parseAvatarBackfillArgs(["--apply", "--org", "org-1", "--org", "org-2", "--limit", "25"]),
     ).toEqual({
       ok: true,
-      args: { apply: true, orgIds: ["org-1", "org-2"], limit: 25, allMembers: false },
+      args: {
+        apply: true,
+        orgIds: ["org-1", "org-2"],
+        limit: 25,
+        offset: 0,
+        allMembers: false,
+        strict: false,
+      },
     });
   });
 
-  it("parses --all-members for ex-staff avatars", () => {
+  it("parses --all-members as unbounded unless --limit is explicit", () => {
     expect(parseAvatarBackfillArgs(["--all-members"])).toEqual({
       ok: true,
-      args: { apply: false, orgIds: null, limit: 1000, allMembers: true },
+      args: {
+        apply: false,
+        orgIds: null,
+        limit: Number.MAX_SAFE_INTEGER,
+        offset: 0,
+        allMembers: true,
+        strict: false,
+      },
+    });
+    expect(parseAvatarBackfillArgs(["--all-members", "--limit", "10"])).toMatchObject({
+      ok: true,
+      args: { allMembers: true, limit: 10 },
+    });
+  });
+
+  it("parses --offset and --strict for resumable, strict runs", () => {
+    expect(parseAvatarBackfillArgs(["--offset", "50", "--strict"])).toMatchObject({
+      ok: true,
+      args: { offset: 50, strict: true },
+    });
+    expect(parseAvatarBackfillArgs(["--offset=7"])).toMatchObject({
+      ok: true,
+      args: { offset: 7 },
     });
   });
 
   it("supports the --org= and --limit= forms", () => {
     expect(parseAvatarBackfillArgs(["--org=org-1", "--limit=5"])).toEqual({
       ok: true,
-      args: { apply: false, orgIds: ["org-1"], limit: 5, allMembers: false },
+      args: {
+        apply: false,
+        orgIds: ["org-1"],
+        limit: 5,
+        offset: 0,
+        allMembers: false,
+        strict: false,
+      },
     });
   });
 
@@ -56,6 +99,13 @@ describe("parseAvatarBackfillArgs", () => {
     for (const value of ["0", "-1", "1.5", "ten", ""]) {
       expect(parseAvatarBackfillArgs(["--limit", value]), value).toMatchObject({ ok: false });
       expect(parseAvatarBackfillArgs([`--limit=${value}`]), value).toMatchObject({ ok: false });
+    }
+  });
+
+  it("errors on a malformed or negative --offset", () => {
+    for (const value of ["-1", "1.5", "ten", ""]) {
+      expect(parseAvatarBackfillArgs(["--offset", value]), value).toMatchObject({ ok: false });
+      expect(parseAvatarBackfillArgs([`--offset=${value}`]), value).toMatchObject({ ok: false });
     }
   });
 
@@ -101,19 +151,19 @@ describe("backfillActionForExisting", () => {
 });
 
 describe("backfillActionForState", () => {
-  it("copies only an active account", () => {
+  it("copies active, locked and suspended staff: only deactivation is offboarding", () => {
     expect(backfillActionForState("USER_STATE_ACTIVE")).toBe("copy");
+    expect(backfillActionForState("USER_STATE_LOCKED")).toBe("copy");
+    expect(backfillActionForState("USER_STATE_SUSPENDED")).toBe("copy");
   });
 
   it("skips a deactivated account: its metadata and bytes still exist, so copying would resurrect the photo", () => {
     expect(backfillActionForState("USER_STATE_INACTIVE")).toBe("skip-inactive");
   });
 
-  it("treats deleted, locked, suspended, initial and unknown states as absent", () => {
+  it("treats deleted, initial, unspecified and unknown states as having no avatar to restore", () => {
     for (const state of [
       "USER_STATE_DELETED",
-      "USER_STATE_LOCKED",
-      "USER_STATE_SUSPENDED",
       "USER_STATE_INITIAL",
       "USER_STATE_UNSPECIFIED",
       null,
