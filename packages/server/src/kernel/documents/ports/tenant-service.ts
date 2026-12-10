@@ -1,5 +1,5 @@
-import type { TenantSettingsAudit } from "./tenant-settings-store";
 import type { TenantBrandingConfig, TenantSettingsDTO } from "./tenant";
+import type { TenantSettingsAudit } from "./tenant-settings-store";
 
 export type TenantSettingsUpsert = Omit<
   TenantSettingsDTO,
