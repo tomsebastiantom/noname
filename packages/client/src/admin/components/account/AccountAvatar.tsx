@@ -18,8 +18,9 @@ import { initialsFromIdentity, initialsTone } from "./initials";
  * fetched with `apiHeaders()` and rendered from an object URL that is revoked when the URL changes or the page unmounts.
  * A failed fetch (or a decode error) is a recorded fallback to initials, not a lie about the upload.
  *
- * After an upload or a removal the page re-reads `/session` (`onChanged`): the preview then fetches the new versioned URL,
- * so a replaced image cannot linger under the same address.
+ * After an upload or a removal the page re-reads `GET /me/avatar` (`onChanged`): the preview then fetches the new
+ * versioned URL, so a replaced image cannot linger under the same address. The pointer itself comes from that resource,
+ * not from `/session` (H1), so a media read cannot fail the session the rest of the page needs.
  */
 export interface AccountAvatarLabels {
   uploadAvatarLabel: string;
@@ -45,14 +46,17 @@ function errorMessage(error: unknown): string {
 }
 
 export function AccountAvatarPreview({
-  session,
+  avatarUrl,
+  displayName,
+  email,
 }: Readonly<{
-  session: Pick<AuthSessionStatus, "avatarUrl" | "displayName" | "email">;
+  avatarUrl: string | null;
+  displayName: string | null;
+  email: string | null;
 }>) {
-  const avatarUrl = session.avatarUrl;
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
-  const seed = session.email ?? session.displayName ?? "";
+  const seed = email ?? displayName ?? "";
 
   useEffect(() => {
     // A new URL is a new answer: forget the previous failure and object URL before fetching.
@@ -101,17 +105,21 @@ export function AccountAvatarPreview({
       aria-hidden="true"
       className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${initialsTone(seed)}`}
     >
-      {initialsFromIdentity({ displayName: session.displayName, email: session.email })}
+      {initialsFromIdentity({ displayName, email })}
     </div>
   );
 }
 
 export function AccountAvatarControls({
-  session,
+  avatarUrl,
+  teamRole,
+  avatarVisibility,
   labels,
   onChanged,
 }: Readonly<{
-  session: Pick<AuthSessionStatus, "avatarUrl" | "teamRole" | "avatarVisibility">;
+  avatarUrl: string | null;
+  teamRole: AuthSessionStatus["teamRole"];
+  avatarVisibility: AuthSessionStatus["avatarVisibility"];
   labels: AccountAvatarLabels;
   onChanged: () => void;
 }>) {
@@ -121,7 +129,7 @@ export function AccountAvatarControls({
   const [notice, setNotice] = useState<string | null>(null);
 
   // A customer has no staff role: no control, and no "disabled" affordance implying they could earn it here.
-  if (!session.teamRole) return null;
+  if (!teamRole) return null;
 
   async function handleFile(file: File) {
     setError(null);
@@ -163,7 +171,7 @@ export function AccountAvatarControls({
   }
 
   const visibilityHint =
-    session.avatarVisibility === "public" ? labels.avatarHintPublic : labels.avatarHintTeam;
+    avatarVisibility === "public" ? labels.avatarHintPublic : labels.avatarHintTeam;
 
   return (
     <div className="flex flex-col gap-3">
@@ -176,11 +184,11 @@ export function AccountAvatarControls({
         >
           {pending === "upload"
             ? labels.avatarUploadingLabel
-            : session.avatarUrl
+            : avatarUrl
               ? labels.replaceAvatarLabel
               : labels.uploadAvatarLabel}
         </Button>
-        {session.avatarUrl ? (
+        {avatarUrl ? (
           <Button
             type="button"
             variant="ghost"

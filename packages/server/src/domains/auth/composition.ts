@@ -14,9 +14,14 @@ import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
+import { createAvatarPointerStore } from "./adapters/avatar-pointers";
 import { createAvatarStorage, unconfiguredAvatarStorage } from "./adapters/r2-avatars";
 import { createAuthorizationService } from "./authorization-service";
-import { type AvatarRateCounter, createAvatarUploadRateLimit } from "./avatar-rate-limit";
+import {
+  type AvatarRateCounter,
+  createAvatarAnonymousReadRateLimit,
+  createAvatarUploadRateLimit,
+} from "./avatar-rate-limit";
 import { createAuthRoutes } from "./http/api";
 import type { IdentityRouteDeps, OrgLock } from "./http/routes/deps";
 import { createIdentityService } from "./identity-service";
@@ -99,7 +104,11 @@ export function createAuthDomain(deps: {
   const avatarStorage =
     deps.avatarStorage ??
     (avatarConfig ? createAvatarStorage(avatarConfig) : unconfiguredAvatarStorage());
-  const identity = createIdentityService({ ...deps, avatarStorage });
+  const identity = createIdentityService({
+    ...deps,
+    avatarPointers: createAvatarPointerStore(deps.db),
+    avatarStorage,
+  });
   const tuples = deps.authorization;
   const authorization = createAuthorizationService({
     db: deps.db,
@@ -122,6 +131,8 @@ export function createAuthDomain(deps: {
     audit: deps.audit,
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).
     avatarUploadRateLimit: createAvatarUploadRateLimit(deps.avatarRateCounter),
+    // Anonymous public reads are bounded by the address the edge forwards, not by a person (H1).
+    avatarAnonymousReadRateLimit: createAvatarAnonymousReadRateLimit(deps.avatarRateCounter),
   });
   const onAuthProviderPublished = createAuthProviderPublishHandler({
     storage: deps.storage,

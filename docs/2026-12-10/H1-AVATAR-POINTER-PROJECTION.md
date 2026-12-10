@@ -1,0 +1,78 @@
+# H1 — avatar pointer projection and media/session decoupling
+
+**Status:** accepted and implemented (2026-12-10) · **Lane:** H1 · **Base:** `0fab21ee` (`origin/main`)
+**Supersedes:** RFC-AVATAR-STORAGE-AND-DELIVERY D5/D6 (pointer-only-in-ZITADEL metadata; avatar fields on `/session`)
+
+## Context
+
+L60 shipped avatars with the pointer stored **only** as two ZITADEL user-metadata keys (`avatarKey`,
+`avatarVersion`). Every read paid for that choice:
+
+- `/session` performed both metadata searches (`getSessionStatus`) and propagated any non-404 failure as a 503, so a
+  profile-photo/metadata outage took down every admin page.
+- The image route repeated the metadata read and, in team mode, added a target-roster (project-authorization) read per
+  image. Anonymous public reads reached the origin with no limiter.
+- Deactivation never removed the pointer or the bytes; in a public tenant the photo stayed fetchable.
+- The pointer's source of truth was an external aggregate the auth domain does not own, in the hot path.
+
+The RFC's own non-goal said "ZITADEL metadata is sufficient for a pointer". It was sufficient to *store* it, not to
+serve it.
+
+## Decision
+
+Add a **local pointer projection** and make it the authoritative read model:
+
+```sql
+auth_avatar_pointers(
+  org_id text, user_id text, version text, object_key text,
+  updated_at timestamptz, primary key(org_id, user_id)
+)
+```
+
+- `AvatarPointerStore` (`get`/`upsert`/`delete`/`deleteByUser`) is an auth port; the Postgres adapter is chosen by
+  composition. `delete` is tenant-scoped (remove, deactivation); `deleteByUser` spans tenants for hard deletion.
+- **Write order:** bytes → local pointer upsert → best-effort ZITADEL metadata write-through → delete the previous
+  object. A local-pointer failure deletes the new object and fails the user action; a mirror failure is recorded
+  (`login.swallowed` metric/log) and the upload succeeds. Remove clears the local pointer, then the mirror, then sweeps
+  every version.
+- **Read path:** `getAvatarImage` reads the local row, enforces a stable `?v=` and verifies the stored key against the
+  object layout before touching storage. It does not read ZITADEL metadata and does not read the staff roster; a row
+  exists only because a staff member uploaded.
+- **Session:** `/session` no longer returns `avatarUrl`/`avatarVersion` and no longer performs an avatar read. The
+  account page fetches `GET /api/auth/:orgId/me/avatar` (self only), which returns `{ avatarUrl, version }` or
+  `{ avatarUrl: null, version: null }`. `avatarVisibility` stays on `/session` because it is free (the same
+  `loadAuth` read already answers `requireMfaForAdmin`).
+- **Lifecycle:** after a successful deactivation, remove the pointer and bytes best-effort; failures are recorded and
+  never fail the deactivation. A real removal writes `auth.user.avatar_removed` with `reason: "deactivated"`.
+- **Read scaling:** anonymous public reads are charged to the forwarded client address (`x-client-address`, then the
+  first `x-forwarded-for` hop) through the existing Redis counter; 429 with `Retry-After`, fail-open.
+
+The ZITADEL metadata functions remain as a **mirror** (`writeUserAvatar`, `clearUserAvatar`, and `readUserAvatar` for a
+future reconciliation job). They are not on the delivery path.
+
+## Alternatives
+
+| Option | Why rejected |
+|---|---|
+| Keep metadata-only, add caching | Caching hides the coupling instead of removing it; a cold cache/session still pays two IdP searches, and an outage still fails `/session`. It leaves the external aggregate as the source of truth. |
+| Propagate `avatarVersion: null` on a metadata outage | The L60-recorded alternative. It stops the 503 but turns an outage into the false fact "no avatar", silently replacing photos with initials. It does not remove the hot-path reads. |
+| A full `user_profiles` table | Duplicates identity and needs syncing. The projection is deliberately narrow: two ids, a key, a version, a timestamp — a read model for one fact, not an identity aggregate. |
+| Read-through cache in front of ZITADEL | Same availability dependency with a smaller cache-miss window; still unbounded on misses and still not local. |
+| An event/outbox projection fed by ZITADEL metadata webhooks | No webhook exists for user metadata in the pinned ZITADEL image, and L60 already writes through one path. The upload path is the only writer, so the projection can be written inline and kept authoritative. |
+
+OSS precedent: Mattermost and Zulip own the avatar record in their database and treat the IdP as an identity
+attribute; Mattermost's media endpoint is cacheable with an ETag. The narrow projection follows that shape.
+
+## Consequences
+
+- Positive: a metadata outage cannot fail a session or an avatar read; `/session` no longer pays two IdP searches;
+  the image route no longer pays a roster read; deactivation stops public exposure; anonymous reads are bounded.
+- Cost: one more table and a migration; the pointer can drift from the mirror if a mirror write fails (recorded, and
+  the local row still serves); the mirror is eventually consistent.
+- Rollback: drop `auth_avatar_pointers` and restore the L60 pointer reads. The mirror is still written by this code,
+  so a rollback is not data-lossy as long as it happens before the mirror is removed.
+
+## Verification
+
+Parent-red and green evidence, the named failing cases and the full gate counts are in
+[`docs/progress/H1.md`](../progress/H1.md). The migration is `packages/server/drizzle/0061_h1_auth_avatar_pointers.sql`.

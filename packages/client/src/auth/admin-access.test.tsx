@@ -40,8 +40,6 @@ const GRANTED: AuthSessionStatus = {
   permissions: ["flags:write"],
   email: "admin@example.com",
   displayName: "Ada Admin",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team",
 };
 

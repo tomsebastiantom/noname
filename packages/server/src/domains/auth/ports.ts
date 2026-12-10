@@ -133,6 +133,26 @@ export interface AvatarRef {
   version: string;
 }
 
+/**
+ * The avatar pointer projection (H1): the local, indexed read model that replaced the per-request ZITADEL metadata read.
+ *
+ * `(orgId, userId)` is the natural key and therefore the whole identity of a pointer row: one person has one avatar per
+ * tenant, a replace mutates that row, and a remove deletes it. The store holds no bytes and no policy — it answers the
+ * one question the read path needs, without an IdP round-trip.
+ *
+ * `delete` is tenant-scoped (remove avatar, deactivation); `deleteByUser` spans tenants for a hard account deletion,
+ * where the org is not part of the command's identity.
+ */
+export interface AvatarPointerStore {
+  get(orgId: string, userId: string): Promise<AvatarRef | null>;
+  /** Point the person at one object. Replaces any existing pointer atomically. */
+  upsert(orgId: string, userId: string, pointer: AvatarRef): Promise<void>;
+  /** Remove one tenant's pointer. Idempotent: deleting a missing row is not an error. */
+  delete(orgId: string, userId: string): Promise<void>;
+  /** Remove a person's pointer in every tenant (hard user deletion). */
+  deleteByUser(userId: string): Promise<void>;
+}
+
 /** One stored avatar's bytes, as the read route needs them. */
 export interface AvatarImage {
   bytes: Buffer;
@@ -172,10 +192,10 @@ export interface AvatarStorage {
  * may do (`roles`, `permissions`, `teamRole`) is projected by the authorization service, and keeping those
  * fields off this type is what stops identity from answering an authority question.
  *
- * `email`, `displayName` and `avatarVersion` are identity facts, which is why they belong here and not on the
- * authority projection. `null` is a real answer (the IdP has no value and the token carried none); `avatarVersion` is
- * null until an avatar exists, and the HTTP layer turns it into the stable `/avatar?v=` URL (D6: the client never
- * builds a storage URL).
+ * `email` and `displayName` are identity facts, which is why they belong here and not on the authority projection.
+ * `null` is a real answer (the IdP has no value and the token carried none). The avatar is deliberately **not** part of
+ * this answer (H1): it is a separate resource (`GET /me/avatar`) served from the local pointer projection, so a
+ * profile-photo read cannot fail or slow the session.
  */
 export interface IdentitySessionStatus {
   requireMfaForAdmin: boolean;
@@ -183,7 +203,6 @@ export interface IdentitySessionStatus {
   userId: string;
   email: string | null;
   displayName: string | null;
-  avatarVersion: string | null;
   /** The tenant policy in force, so the account page can word its hint for what actually happens (L60). */
   avatarVisibility: AvatarVisibility;
 }
@@ -282,7 +301,7 @@ export interface IdentityService {
   /** Change the IdP display name (the account surface's profile edit; the IdP owns identity, not our DB). */
   updateProfile(orgId: string, userId: string, input: { displayName: string }): Promise<void>;
 
-  // ---- Avatars: the private pointer in ZITADEL metadata + the bytes behind it (L60) ----
+  // ---- Avatars: the local pointer projection + the private bytes behind it (L60/H1) ----
 
   /**
    * The person's staff role in this org, or `null` for someone who is not staff.
@@ -291,7 +310,7 @@ export interface IdentityService {
    * avatar is a profile capability, not a CMS write, and a customer must not reach it through `content:draft_write`.
    */
   getTeamUserRole(orgId: string, userId: string): Promise<StaffRole | null>;
-  /** The avatar pointer, or `null` when there is none. A 404 from the IdP is "none"; other failures propagate. */
+  /** The avatar pointer from the local projection, or `null` when there is none. */
   getAvatar(orgId: string, userId: string): Promise<AvatarRef | null>;
   /** The stored bytes for the pointer, or `null` when there is no pointer or the object is gone. */
   getAvatarImage(
@@ -300,8 +319,9 @@ export interface IdentityService {
     expectedVersion?: string,
   ): Promise<AvatarImage | null>;
   /**
-   * Validate, re-encode and store a new avatar, then point the metadata at it and delete the previous version.
-   * Returns the new pointer. Throws a typed 4xx for bad input and 503 when processing/storage is unavailable.
+   * Validate, re-encode and store a new avatar, point the local projection at it, write ZITADEL metadata best-effort
+   * and delete the previous version. Returns the new pointer. Throws a typed 4xx for bad input and 503 when
+   * processing/storage is unavailable; a metadata write-through failure is recorded, not surfaced.
    */
   uploadAvatar(
     orgId: string,
@@ -309,8 +329,9 @@ export interface IdentityService {
     input: { bytes: Buffer; declaredMime: string },
   ): Promise<AvatarRef>;
   /**
-   * Clear the pointer and delete every stored version. Returns the pointer that was removed (for the audit row), or
-   * `null` when there was none. Idempotent: a second delete is a no-op that still sweeps any orphaned versions.
+   * Clear the local pointer (then best-effort ZITADEL metadata) and delete every stored version. Returns the pointer
+   * that was removed (for the audit row), or `null` when there was none. Idempotent: a second delete is a no-op that
+   * still sweeps any orphaned versions.
    */
   removeAvatar(orgId: string, userId: string): Promise<AvatarRef | null>;
   /** The tenant's avatar exposure policy, read fresh so a switch to `team` is not hidden by the settings cache. */

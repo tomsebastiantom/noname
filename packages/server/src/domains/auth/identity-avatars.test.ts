@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../kernel/errors/domain-error";
 
 /**
- * Avatar orchestration in the identity service (L60).
+ * Avatar orchestration in the identity service (L60, re-pointed at the local projection by H1).
  *
  * The service is the one place the pointer and the bytes are written together, so these tests are about the transaction
- * and its failure modes rather than about HTTP: re-encode before storage, point only after the bytes exist, delete the
- * old version on replace, clean up the new object when the pointer write fails, clear the pointer before deleting bytes,
- * bind a metadata key to its owner, and read the tenant policy fresh.
+ * and its failure modes rather than about HTTP: re-encode before storage, point the local row only after the bytes
+ * exist, delete the old version on replace, clean up the new object when the pointer write fails, clear the pointer
+ * before deleting bytes, write ZITADEL metadata best-effort, bind a pointer key to its owner, and read the tenant
+ * policy fresh.
  */
-const readUserAvatar = vi.fn();
 const writeUserAvatar = vi.fn();
 const clearUserAvatar = vi.fn();
 const teamRoleAssignments = vi.fn();
@@ -22,7 +22,6 @@ vi.mock("./adapters/zitadel/users", async () => {
   );
   return {
     ...actual,
-    readUserAvatar: (...args: unknown[]) => readUserAvatar(...args),
     writeUserAvatar: (...args: unknown[]) => writeUserAvatar(...args),
     clearUserAvatar: (...args: unknown[]) => clearUserAvatar(...args),
   };
@@ -55,7 +54,39 @@ interface CallLog {
 
 const CURRENT_KEY = "avatars/v1/org-1/user-1/new";
 
-function setup(options: { auth?: Record<string, unknown>; tenantSettings?: unknown } = {}) {
+function pointerStore(
+  log: CallLog,
+  options: { current?: { key: string; version: string } | null; upsertFails?: boolean } = {},
+) {
+  let current = options.current ?? null;
+  return {
+    get: vi.fn(async () => current),
+    upsert: vi.fn(
+      async (_orgId: string, _userId: string, pointer: { key: string; version: string }) => {
+        log.calls.push(`pointer.upsert:${pointer.version}`);
+        if (options.upsertFails) throw new Error("pointer write failed");
+        current = pointer;
+      },
+    ),
+    delete: vi.fn(async () => {
+      log.calls.push("pointer.delete");
+      current = null;
+    }),
+    deleteByUser: vi.fn(async () => {
+      log.calls.push("pointer.deleteByUser");
+      current = null;
+    }),
+    current: () => current,
+  };
+}
+
+function setup(
+  options: {
+    auth?: Record<string, unknown>;
+    tenantSettings?: unknown;
+    pointers?: { current?: { key: string; version: string } | null; upsertFails?: boolean };
+  } = {},
+) {
   const log: CallLog = { calls: [] };
   const storage = {
     put: vi.fn(async () => {
@@ -70,6 +101,7 @@ function setup(options: { auth?: Record<string, unknown>; tenantSettings?: unkno
       log.calls.push("storage.deleteAllForUser");
     }),
   };
+  const pointers = pointerStore(log, options.pointers);
   const tenantSettings = options.tenantSettings ?? {
     get: vi.fn(async () => ({ auth: options.auth ?? {} })),
     getFresh: vi.fn(async () => ({ auth: options.auth ?? {} })),
@@ -80,9 +112,10 @@ function setup(options: { auth?: Record<string, unknown>; tenantSettings?: unkno
     tenantSettings: tenantSettings as never,
     assets: {} as never,
     content: { findByType: vi.fn() },
+    avatarPointers: pointers,
     avatarStorage: storage,
   });
-  return { identity, storage, log, tenantSettings };
+  return { identity, storage, pointers, log, tenantSettings };
 }
 
 async function png(width = 64, height = 64): Promise<Buffer> {
@@ -94,16 +127,17 @@ async function png(width = 64, height = 64): Promise<Buffer> {
 }
 
 beforeEach(() => {
-  readUserAvatar.mockReset().mockResolvedValue(null);
   writeUserAvatar.mockReset().mockResolvedValue(undefined);
   clearUserAvatar.mockReset().mockResolvedValue(undefined);
   teamRoleAssignments.mockReset().mockResolvedValue(new Map());
   noteSwallowed.mockReset();
 });
 
+const OLD = { key: "avatars/v1/org-1/user-1/old", version: "old" };
+
 describe("uploadAvatar", () => {
-  it("stores re-encoded bytes and then points the metadata at them", async () => {
-    const { identity, storage, log } = setup();
+  it("stores re-encoded bytes, points the local projection at them, then writes metadata through", async () => {
+    const { identity, storage, pointers, log } = setup();
 
     const stored = await identity.uploadAvatar("org-1", "user-1", {
       bytes: await png(),
@@ -115,56 +149,75 @@ describe("uploadAvatar", () => {
     const written = storage.put.mock.calls[0]?.[0] as { bytes: Buffer; contentType: string };
     expect(written.contentType).toBe("image/webp");
     expect(written.bytes.subarray(8, 12).toString("ascii")).toBe("WEBP");
-    // Pointer after bytes, and no deletion when there was no previous avatar.
-    expect(log.calls).toEqual(["storage.put"]);
+    // Bytes → local pointer → metadata mirror; no deletion when there was no previous avatar.
+    expect(log.calls).toEqual(["storage.put", "pointer.upsert:new"]);
+    expect(pointers.upsert).toHaveBeenCalledWith("org-1", "user-1", {
+      key: CURRENT_KEY,
+      version: "new",
+    });
     expect(writeUserAvatar).toHaveBeenCalledWith("org-1", "user-1", {
       key: CURRENT_KEY,
       version: "new",
     });
   });
 
-  it("replacing an avatar deletes the previous version after the pointer moves", async () => {
-    readUserAvatar.mockResolvedValue({
-      key: "avatars/v1/org-1/user-1/old",
-      version: "old",
-    });
-    const { identity, log } = setup();
+  it("replacing an avatar deletes the previous version after the local pointer moves", async () => {
+    const { identity, pointers, log } = setup({ pointers: { current: OLD } });
 
     await identity.uploadAvatar("org-1", "user-1", {
       bytes: await png(),
       declaredMime: "image/png",
     });
 
-    expect(log.calls).toEqual(["storage.put", "storage.delete:avatars/v1/org-1/user-1/old"]);
+    expect(log.calls).toEqual([
+      "storage.put",
+      "pointer.upsert:new",
+      "storage.delete:avatars/v1/org-1/user-1/old",
+    ]);
+    expect(pointers.current()).toEqual({ key: CURRENT_KEY, version: "new" });
     expect(writeUserAvatar).toHaveBeenCalledTimes(1);
   });
 
-  it("removes the new object when the pointer cannot be written, and keeps the old pointer", async () => {
-    readUserAvatar.mockResolvedValue({
-      key: "avatars/v1/org-1/user-1/old",
-      version: "old",
+  it("removes the new object when the local pointer cannot be written, and keeps the old pointer", async () => {
+    const { identity, pointers, storage, log } = setup({
+      pointers: { current: OLD, upsertFails: true },
     });
-    writeUserAvatar.mockRejectedValue(new Error("ZITADEL metadata write failed"));
-    const { identity, storage, log } = setup();
 
     await expect(
       identity.uploadAvatar("org-1", "user-1", {
         bytes: await png(),
         declaredMime: "image/png",
       }),
-    ).rejects.toThrow("ZITADEL metadata write failed");
+    ).rejects.toThrow("pointer write failed");
 
     expect(storage.delete).toHaveBeenCalledWith(CURRENT_KEY);
     // The old avatar is untouched: the replace never happened.
     expect(log.calls).not.toContain("storage.delete:avatars/v1/org-1/user-1/old");
+    expect(pointers.current()).toEqual(OLD);
+  });
+
+  it("does not fail the upload when the ZITADEL metadata mirror cannot be written", async () => {
+    writeUserAvatar.mockRejectedValueOnce(new Error("ZITADEL metadata write failed"));
+    const { identity, log } = setup();
+
+    await expect(
+      identity.uploadAvatar("org-1", "user-1", {
+        bytes: await png(),
+        declaredMime: "image/png",
+      }),
+    ).resolves.toEqual({ key: CURRENT_KEY, version: "new" });
+
+    // The local pointer — the delivery authority — is committed, so the user action succeeds; the mirror failure is
+    // recorded for an operator.
+    expect(log.calls).toEqual(["storage.put", "pointer.upsert:new"]);
+    expect(noteSwallowed).toHaveBeenCalledWith(
+      "auth.avatar-metadata-write-through",
+      expect.any(Error),
+    );
   });
 
   it("does not fail the upload when the old version cannot be deleted", async () => {
-    readUserAvatar.mockResolvedValue({
-      key: "avatars/v1/org-1/user-1/old",
-      version: "old",
-    });
-    const { identity, storage } = setup();
+    const { identity, storage } = setup({ pointers: { current: OLD } });
     storage.delete.mockRejectedValue(new Error("S3 delete failed"));
 
     await expect(
@@ -176,7 +229,7 @@ describe("uploadAvatar", () => {
   });
 
   it("refuses an SVG before it reaches storage", async () => {
-    const { identity, storage } = setup();
+    const { identity, storage, pointers } = setup();
 
     await expect(
       identity.uploadAvatar("org-1", "user-1", {
@@ -192,51 +245,58 @@ describe("uploadAvatar", () => {
     ).rejects.toBeInstanceOf(DomainError);
 
     expect(storage.put).not.toHaveBeenCalled();
+    expect(pointers.upsert).not.toHaveBeenCalled();
     expect(writeUserAvatar).not.toHaveBeenCalled();
   });
 });
 
 describe("removeAvatar", () => {
-  it("clears the pointer before deleting every version and reports what was removed", async () => {
-    readUserAvatar.mockResolvedValue({
-      key: "avatars/v1/org-1/user-1/old",
-      version: "old",
-    });
-    const { identity, log } = setup();
+  it("clears the local pointer before deleting every version and reports what was removed", async () => {
+    const { identity, pointers, log } = setup({ pointers: { current: OLD } });
 
-    await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual({
-      key: "avatars/v1/org-1/user-1/old",
-      version: "old",
-    });
+    await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual(OLD);
 
-    expect(clearUserAvatar).toHaveBeenCalledWith("org-1", "user-1");
+    expect(pointers.delete).toHaveBeenCalledWith("org-1", "user-1");
     // Pointer first: clearing it stops delivery even if the byte sweep fails.
-    expect(log.calls).toEqual(["storage.deleteAllForUser"]);
+    expect(log.calls).toEqual(["pointer.delete", "storage.deleteAllForUser"]);
+    expect(clearUserAvatar).toHaveBeenCalledWith("org-1", "user-1");
   });
 
   it("still sweeps stored versions when there is no pointer (an orphan from a failed replace)", async () => {
-    const { identity, storage } = setup();
+    const { identity, storage, pointers } = setup();
 
     await expect(identity.removeAvatar("org-1", "user-1")).resolves.toBeNull();
 
+    expect(pointers.delete).not.toHaveBeenCalled();
+    // No local row means no delivery to stop; the metadata mirror is not touched for a no-op.
     expect(clearUserAvatar).not.toHaveBeenCalled();
     expect(storage.deleteAllForUser).toHaveBeenCalledWith("org-1", "user-1");
   });
 
-  it("propagates a metadata failure rather than claiming the avatar was removed", async () => {
-    readUserAvatar.mockResolvedValue({ key: CURRENT_KEY, version: "new" });
-    clearUserAvatar.mockRejectedValue(new Error("ZITADEL down"));
-    const { identity, storage } = setup();
+  it("propagates a local pointer failure rather than claiming the avatar was removed", async () => {
+    const { identity, pointers, storage } = setup({ pointers: { current: OLD } });
+    pointers.delete.mockRejectedValueOnce(new Error("database down"));
 
-    await expect(identity.removeAvatar("org-1", "user-1")).rejects.toThrow("ZITADEL down");
+    await expect(identity.removeAvatar("org-1", "user-1")).rejects.toThrow("database down");
     expect(storage.deleteAllForUser).not.toHaveBeenCalled();
+  });
+
+  it("still sweeps when the ZITADEL metadata mirror cannot be cleared", async () => {
+    clearUserAvatar.mockRejectedValueOnce(new Error("ZITADEL down"));
+    const { identity, log } = setup({ pointers: { current: OLD } });
+
+    await expect(identity.removeAvatar("org-1", "user-1")).resolves.toEqual(OLD);
+
+    expect(log.calls).toEqual(["pointer.delete", "storage.deleteAllForUser"]);
+    expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-metadata-clear", expect.any(Error));
   });
 });
 
 describe("getAvatarImage", () => {
   it("serves the current pointer's bytes with its version", async () => {
-    readUserAvatar.mockResolvedValue({ key: CURRENT_KEY, version: "new" });
-    const { identity, storage } = setup();
+    const { identity, storage } = setup({
+      pointers: { current: { key: CURRENT_KEY, version: "new" } },
+    });
     storage.get.mockResolvedValue({ bytes: Buffer.from("webp"), contentType: "image/webp" });
 
     await expect(identity.getAvatarImage("org-1", "user-1", "new")).resolves.toEqual({
@@ -247,20 +307,21 @@ describe("getAvatarImage", () => {
   });
 
   it("refuses a stale version, so a cached URL cannot resurrect replaced bytes", async () => {
-    readUserAvatar.mockResolvedValue({ key: CURRENT_KEY, version: "new" });
-    const { identity, storage } = setup();
+    const { identity, storage } = setup({
+      pointers: { current: { key: CURRENT_KEY, version: "new" } },
+    });
 
     await expect(identity.getAvatarImage("org-1", "user-1", "old")).resolves.toBeNull();
     expect(storage.get).not.toHaveBeenCalled();
   });
 
   it("refuses a pointer whose key does not name this org, user and version", async () => {
-    readUserAvatar.mockResolvedValue({
-      // Another person's object, injected into this user's metadata.
-      key: "avatars/v1/org-1/user-2/new",
-      version: "new",
+    const { identity, storage } = setup({
+      pointers: {
+        // Another person's object, injected into this user's row by an operator or a migration.
+        current: { key: "avatars/v1/org-1/user-2/new", version: "new" },
+      },
     });
-    const { identity, storage } = setup();
 
     await expect(identity.getAvatarImage("org-1", "user-1")).resolves.toBeNull();
     // The key is never used to read storage, and the miss is recorded rather than silent.
@@ -273,8 +334,7 @@ describe("getAvatarImage", () => {
   });
 
   it("answers null and records a dangling pointer when the stored object is gone", async () => {
-    readUserAvatar.mockResolvedValue({ key: CURRENT_KEY, version: "new" });
-    const { identity } = setup();
+    const { identity } = setup({ pointers: { current: { key: CURRENT_KEY, version: "new" } } });
 
     await expect(identity.getAvatarImage("org-1", "user-1")).resolves.toBeNull();
     expect(noteSwallowed).toHaveBeenCalledWith("auth.avatar-object-missing", {
@@ -285,10 +345,22 @@ describe("getAvatarImage", () => {
   });
 
   it("answers null when there is no pointer", async () => {
-    const { identity, storage } = setup();
+    const { identity, storage, pointers } = setup();
 
     await expect(identity.getAvatarImage("org-1", "user-1")).resolves.toBeNull();
+    expect(pointers.get).toHaveBeenCalledWith("org-1", "user-1");
     expect(storage.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("getAvatar", () => {
+  it("reads the local projection, not ZITADEL metadata", async () => {
+    const { identity } = setup({ pointers: { current: { key: CURRENT_KEY, version: "new" } } });
+
+    await expect(identity.getAvatar("org-1", "user-1")).resolves.toEqual({
+      key: CURRENT_KEY,
+      version: "new",
+    });
   });
 });
 

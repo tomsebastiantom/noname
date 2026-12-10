@@ -1,17 +1,19 @@
 import { Hono } from "hono";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import { registerAuthTeamRoutes } from "./team";
 
 /**
- * The three avatar endpoints (L60, RFC §5/§6).
+ * The avatar endpoints (L60, re-pointed at the local projection by H1).
  *
  * Driven for real — Hono, the real identity service, real re-encoding — with only the external seams faked: the token
- * guard, ZITADEL's metadata adapter, the project-role read, the bucket adapter and the audit sink. That is deliberate:
- * the properties that matter here are the authority (staff-only, session target, cross-tenant 404), the typed refusals,
- * and the response shape/cache policy, and a faked service would not exercise the re-encode or the pointer transaction.
+ * guard, the projection store, ZITADEL's metadata write-through, the project-role read, the bucket adapter and the audit
+ * sink. That is deliberate: the properties that matter here are the authority (staff-only upload, session target,
+ * cross-tenant 404), the typed refusals, and the response shape/cache policy.
+ *
+ * The read half pins the H1 property: it resolves the local pointer and the tenant policy only. No ZITADEL metadata
+ * read and no staff-roster read happen on an image request.
  */
 const requireAuthenticatedUserMock = vi.fn();
 const metadata = vi.hoisted(() => ({
@@ -73,21 +75,34 @@ function makeApp(
     staffRoles?: string[];
     avatar?: typeof CURRENT_AVATAR | null;
     object?: { bytes: Buffer; contentType: string } | null;
-    readFailure?: Error;
+    pointerFailure?: Error;
   } = {},
 ) {
   let visibility: Visibility = options.visibility ?? "team";
   const staffRoles = new Map((options.staffRoles ?? ["user-1"]).map((id) => [id, "admin"]));
+  let avatar = options.avatar ?? null;
 
-  metadata.read.mockImplementation(async (_orgId: string, userId: string) => {
-    if (options.readFailure) throw options.readFailure;
-    // The metadata adapter is org-scoped: a user who is not in this org resolves to nothing.
-    if (userId !== "user-1") return null;
-    return options.avatar === undefined ? null : options.avatar;
+  metadata.read.mockImplementation(async () => {
+    if (options.pointerFailure) throw options.pointerFailure;
+    return avatar;
   });
   metadata.write.mockResolvedValue(undefined);
   metadata.clear.mockResolvedValue(undefined);
   metadata.roles.mockImplementation(async () => new Map(staffRoles));
+
+  /** The local projection: the authority for every avatar read. Org- and person-scoped, like the real table. */
+  const pointers = {
+    get: vi.fn(async (_orgId: string, userId: string) => (userId === "user-1" ? avatar : null)),
+    upsert: vi.fn(async (_orgId: string, userId: string, next: typeof CURRENT_AVATAR) => {
+      if (userId === "user-1") avatar = next;
+    }),
+    delete: vi.fn(async (_orgId: string, userId: string) => {
+      if (userId === "user-1") avatar = null;
+    }),
+    deleteByUser: vi.fn(async (userId: string) => {
+      if (userId === "user-1") avatar = null;
+    }),
+  };
 
   const storage = {
     put: vi.fn(async () => ({ key: CURRENT_AVATAR.key, version: CURRENT_AVATAR.version })),
@@ -109,6 +124,7 @@ function makeApp(
     tenantSettings: tenantSettings as never,
     assets: {} as never,
     content: { findByType: vi.fn() },
+    avatarPointers: pointers,
     avatarStorage: storage,
   });
 
@@ -130,6 +146,7 @@ function makeApp(
   return {
     routes,
     storage,
+    pointers,
     audit,
     setVisibility: (next: Visibility) => {
       visibility = next;
@@ -149,7 +166,7 @@ function fileUpload(
 
 async function png(width = 64, height = 64): Promise<Buffer> {
   return sharp({
-    create: { width, height, channels: 3, background: { r: 10, g: 120, b: 200 } },
+    create: { width, height, channels: 3, background: { r: 10, g: 0, b: 200 } },
   })
     .png()
     .toBuffer();
@@ -168,8 +185,8 @@ beforeEach(() => {
 });
 
 describe("POST /:orgId/me/avatar — upload", () => {
-  it("stores a re-encoded avatar, audits the actor as the subject, and answers the stable URL", async () => {
-    const { routes, storage, audit } = makeApp();
+  it("stores a re-encoded avatar, points the local projection at it, audits the actor and answers the stable URL", async () => {
+    const { routes, storage, pointers, audit } = makeApp();
     const { init } = fileUpload(await png(), "image/png");
 
     const response = await routes.request("/yogastore/me/avatar", init);
@@ -182,6 +199,8 @@ describe("POST /:orgId/me/avatar — upload", () => {
     const put = storage.put.mock.calls[0]?.[0] as { bytes: Buffer; contentType: string };
     expect(put.contentType).toBe("image/webp");
     expect(put.bytes.subarray(8, 12).toString("ascii")).toBe("WEBP");
+    expect(pointers.upsert).toHaveBeenCalledWith("org-1", "user-1", CURRENT_AVATAR);
+    // ZITADEL metadata is a best-effort mirror, still written for portability.
     expect(metadata.write).toHaveBeenCalledWith("org-1", "user-1", CURRENT_AVATAR);
     expect(audit).toHaveBeenCalledWith({
       orgId: "org-1",
@@ -198,13 +217,14 @@ describe("POST /:orgId/me/avatar — upload", () => {
   });
 
   it("refuses a storefront customer with 403 and writes nothing", async () => {
-    const { routes, storage } = makeApp({ staffRoles: [] });
+    const { routes, storage, pointers } = makeApp({ staffRoles: [] });
     const { init } = fileUpload(await png(), "image/png");
 
     const response = await routes.request("/yogastore/me/avatar", init);
 
     expect(response.status).toBe(403);
     expect(storage.put).not.toHaveBeenCalled();
+    expect(pointers.upsert).not.toHaveBeenCalled();
     expect(metadata.write).not.toHaveBeenCalled();
   });
 
@@ -362,13 +382,14 @@ describe("POST /:orgId/me/avatar — upload", () => {
 });
 
 describe("DELETE /:orgId/me/avatar — remove", () => {
-  it("clears the pointer, deletes every version, audits the removed version and answers 204", async () => {
-    const { routes, storage, audit } = makeApp({ avatar: CURRENT_AVATAR });
+  it("clears the local pointer, sweeps every version, audits the removed version and answers 204", async () => {
+    const { routes, storage, pointers, audit } = makeApp({ avatar: CURRENT_AVATAR });
 
     const response = await routes.request("/yogastore/me/avatar", { method: "DELETE" });
 
     expect(response.status).toBe(204);
     expect(await response.text()).toBe("");
+    expect(pointers.delete).toHaveBeenCalledWith("org-1", "user-1");
     expect(metadata.clear).toHaveBeenCalledWith("org-1", "user-1");
     expect(storage.deleteAllForUser).toHaveBeenCalledWith("org-1", "user-1");
     expect(audit).toHaveBeenCalledWith({
@@ -386,11 +407,12 @@ describe("DELETE /:orgId/me/avatar — remove", () => {
   });
 
   it("is idempotent: no avatar is still a 204, and no audit row is invented", async () => {
-    const { routes, audit } = makeApp({ avatar: null });
+    const { routes, audit, pointers } = makeApp({ avatar: null });
 
     const response = await routes.request("/yogastore/me/avatar", { method: "DELETE" });
 
     expect(response.status).toBe(204);
+    expect(pointers.delete).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -419,8 +441,8 @@ describe("GET /:orgId/users/:userId/avatar — team mode", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
   });
 
-  it("serves the current bytes with a private cache, an ETag and no object URL", async () => {
-    const { routes } = makeApp({
+  it("serves the current bytes from the local pointer with a private cache, an ETag and no object URL", async () => {
+    const { routes, pointers } = makeApp({
       avatar: CURRENT_AVATAR,
       object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
     });
@@ -433,8 +455,32 @@ describe("GET /:orgId/users/:userId/avatar — team mode", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
     expect(response.headers.get("ETag")).toBe('"v1"');
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    // The private object address is never exposed, so there is nothing for a client to reuse or leak.
     expect(response.headers.get("Location")).toBeNull();
+    expect(pointers.get).toHaveBeenCalledWith("org-1", "user-1");
+  });
+
+  it("does not read ZITADEL metadata or the staff roster on an image request (H1)", async () => {
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v1");
+
+    expect(response.status).toBe(200);
+    // A profile-photo read no longer pays for media metadata or a project-authorization roster call.
+    expect(metadata.read).not.toHaveBeenCalled();
+    expect(metadata.roles).not.toHaveBeenCalled();
+  });
+
+  it("serves even when ZITADEL metadata would fail: the local projection is the authority", async () => {
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+      pointerFailure: new Error("ZITADEL metadata unavailable"),
+    });
+
+    expect((await routes.request("/yogastore/users/user-1/avatar?v=v1")).status).toBe(200);
   });
 
   it("answers 304 when the client already has this version", async () => {
@@ -476,30 +522,22 @@ describe("GET /:orgId/users/:userId/avatar — team mode", () => {
     expect(response.status).toBe(404);
   });
 
-  it("404s a target who is not on the staff roster", async () => {
+  it("serves a person whose staff role changed: the pointer row, not the roster, decides (H1)", async () => {
+    // The row was written when they were staff; the route no longer re-derives a roster fact per image. A removed role
+    // does not silently 404 a still-addressed photo, and an operator-level role change is not a storage event.
     const { routes } = makeApp({
       staffRoles: ["someone-else"],
       avatar: CURRENT_AVATAR,
       object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
     });
 
-    expect((await routes.request("/yogastore/users/user-1/avatar?v=v1")).status).toBe(404);
+    expect((await routes.request("/yogastore/users/user-1/avatar?v=v1")).status).toBe(200);
   });
 
   it("404s a missing avatar", async () => {
     const { routes } = makeApp({ avatar: null });
 
     expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(404);
-  });
-
-  it("fails the read when the metadata store is down rather than pretending there is no avatar", async () => {
-    const { routes } = makeApp({
-      readFailure: new ServiceUnavailableError("ZITADEL metadata unavailable"),
-    });
-
-    const response = await routes.request("/yogastore/users/user-1/avatar");
-
-    expect(response.status).toBe(503);
   });
 });
 
@@ -542,8 +580,9 @@ describe("GET /:orgId/users/:userId/avatar — public mode", () => {
     expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(404);
   });
 
-  it("404s another tenant's user in public mode, resolved by the org-scoped pointer read", async () => {
+  it("404s another tenant's user because their pointer row does not exist in this org", async () => {
     requireAuthenticatedUserMock.mockClear();
+    // The fake store is org-scoped: only (org-1, user-1) exists.
     const { routes } = makeApp({
       visibility: "public",
       avatar: CURRENT_AVATAR,

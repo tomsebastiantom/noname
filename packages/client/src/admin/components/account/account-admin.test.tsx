@@ -29,6 +29,11 @@ const hoisted = vi.hoisted(() => ({
   removeOwnAvatar: undefined as (() => Promise<void>) | undefined,
   uploaded: [] as File[],
   removals: 0,
+  ownAvatar: { avatarUrl: null, version: null } as {
+    avatarUrl: string | null;
+    version: string | null;
+  },
+  avatarReads: 0,
   fetchAvatar: undefined as ((url: string, init?: RequestInit) => Promise<Response>) | undefined,
   createObjectURL: undefined as ((blob: Blob) => string) | undefined,
   revokeObjectURL: undefined as ((url: string) => void) | undefined,
@@ -62,6 +67,10 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
       hoisted.removals += 1;
       return hoisted.removeOwnAvatar ? hoisted.removeOwnAvatar() : Promise.resolve();
     },
+    fetchOwnAvatar: async () => {
+      hoisted.avatarReads += 1;
+      return hoisted.ownAvatar;
+    },
   };
 });
 
@@ -86,8 +95,6 @@ const ADMIN: AuthSessionStatus = {
   teamRole: "admin",
   email: "ada@example.com",
   displayName: "Ada Admin",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team",
 };
 
@@ -160,6 +167,8 @@ beforeEach(() => {
   hoisted.removeOwnAvatar = undefined;
   hoisted.uploaded = [];
   hoisted.removals = 0;
+  hoisted.ownAvatar = { avatarUrl: null, version: null };
+  hoisted.avatarReads = 0;
   hoisted.fetchAvatar = undefined;
   let sequence = 0;
   hoisted.createObjectURL = vi.fn(() => `blob:avatar-${++sequence}`);
@@ -401,17 +410,9 @@ describe("AccountAdminForm security and profile actions", () => {
   });
 });
 
-describe("AccountAdminForm avatar (L60)", () => {
-  const WITH_AVATAR: AuthSessionStatus = {
-    ...ADMIN,
-    avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1",
-    avatarVersion: "v1",
-  };
-  const WITH_AVATAR_V2: AuthSessionStatus = {
-    ...ADMIN,
-    avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v2",
-    avatarVersion: "v2",
-  };
+describe("AccountAdminForm avatar (L60/H1)", () => {
+  const AVATAR_V1 = "/api/auth/yogastore/users/user-1/avatar?v=v1";
+  const AVATAR_V2 = "/api/auth/yogastore/users/user-1/avatar?v=v2";
 
   function fileInput(): HTMLInputElement | null {
     return container.querySelector("[data-avatar-file-input]");
@@ -429,6 +430,7 @@ describe("AccountAdminForm avatar (L60)", () => {
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
+      await Promise.resolve();
     });
   }
 
@@ -443,34 +445,56 @@ describe("AccountAdminForm avatar (L60)", () => {
     });
   }
 
-  it("fetches the stable avatar route with the session header and renders an object URL", async () => {
+  /**
+   * The tab became visible: the shared session hook re-reads `/session`. Because the page keys its avatar read on the
+   * session object, a new session re-reads `GET /me/avatar` too. This is the property the old session-carried
+   * `avatarUrl` gave for free; H1 keeps it without putting media on the session.
+   */
+  async function revalidate(status: AuthSessionStatus): Promise<void> {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    await settle(status);
+    await flush();
+  }
+
+  it("reads the self avatar resource, not /session, and fetches the image with the session header", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
 
+    expect(hoisted.avatarReads).toBe(1);
     // An <img src> cannot carry Authorization outside *.localhost, so the route is fetched by the client instead.
     const [url, init] = fetchMock().mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
+    expect(url).toBe(AVATAR_V1);
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer lane-l59-token");
     expect(hoisted.createObjectURL).toHaveBeenCalledTimes(1);
     expect(image()?.getAttribute("src")).toBe("blob:avatar-1");
     expect(container.querySelector("[data-initials]")).toBeNull();
   });
 
-  it("keeps initials when the session has no avatar and makes no image request", async () => {
+  it("keeps initials when the self resource has no avatar and makes no image request", async () => {
     await renderPage();
     await settle(ADMIN);
     await flush();
 
+    expect(hoisted.avatarReads).toBe(1);
     expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
     expect(image()).toBeNull();
     expect(fetchMock()).not.toHaveBeenCalled();
   });
 
-  it("falls back to initials when the avatar request is refused", async () => {
+  it("falls back to initials when the avatar image request is refused", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     hoisted.fetchAvatar = async () => new Response("no", { status: 401 });
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
 
     expect(image()).toBeNull();
@@ -478,8 +502,9 @@ describe("AccountAdminForm avatar (L60)", () => {
   });
 
   it("falls back to initials when the fetched image cannot be decoded", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
 
     const img = image();
@@ -493,9 +518,9 @@ describe("AccountAdminForm avatar (L60)", () => {
   });
 
   it("recovers on the same instance after a failure: v1 error, v2 revalidation renders and revokes v1", async () => {
-    // v1 loads (an object URL exists), then the image fails to decode: the page shows initials.
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
     const v1ObjectUrl = image()?.getAttribute("src") ?? "";
     expect(v1ObjectUrl).toMatch(/^blob:avatar-/);
@@ -505,20 +530,12 @@ describe("AccountAdminForm avatar (L60)", () => {
     });
     expect(container.querySelector("[data-initials]")).toBeTruthy();
 
-    // The same mounted instance revalidates when the tab becomes visible; the new session carries v2.
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => "visible",
-    });
-    await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      await Promise.resolve();
-    });
-    await settle(WITH_AVATAR_V2);
-    await flush();
+    // A revalidation re-reads both /session and the self avatar resource; the new pointer is v2.
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V2, version: "v2" };
+    await revalidate({ ...ADMIN });
 
     const [url] = fetchMock().mock.calls.at(-1) as [string];
-    expect(url).toBe("/api/auth/yogastore/users/user-1/avatar?v=v2");
+    expect(url).toBe(AVATAR_V2);
     // The state resets per URL: the broken flag cleared, a new object URL exists, initials are gone.
     expect(image()?.getAttribute("src")).toMatch(/^blob:avatar-/);
     expect(image()?.getAttribute("src")).not.toBe(v1ObjectUrl);
@@ -528,25 +545,21 @@ describe("AccountAdminForm avatar (L60)", () => {
   });
 
   it("renders the replaced image after a failed first fetch, because a new URL is a new answer", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     hoisted.fetchAvatar = async () => {
       throw new Error("network down");
     };
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
     expect(container.querySelector("[data-initials]")).toBeTruthy();
 
     hoisted.fetchAvatar = undefined;
-    await act(async () => {
-      root.unmount();
-    });
-    root = createRoot(container);
-    await renderPage();
-    await settle(WITH_AVATAR_V2);
-    await flush();
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V2, version: "v2" };
+    await revalidate({ ...ADMIN });
 
     const [url] = fetchMock().mock.calls.at(-1) as [string];
-    expect(url).toBe("/api/auth/yogastore/users/user-1/avatar?v=v2");
+    expect(url).toBe(AVATAR_V2);
     // The failed attempt created no object URL; the successful one did, and the image is shown again.
     expect(hoisted.createObjectURL).toHaveBeenCalledTimes(1);
     expect(image()?.getAttribute("src")).toMatch(/^blob:avatar-/);
@@ -556,6 +569,7 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("offers upload to staff with no avatar", async () => {
     await renderPage();
     await settle(ADMIN);
+    await flush();
 
     expect(buttonByText("Upload photo")).toBeTruthy();
     expect(buttonByText("Replace photo")).toBeNull();
@@ -564,8 +578,9 @@ describe("AccountAdminForm avatar (L60)", () => {
   });
 
   it("offers replace and remove once an avatar exists", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
 
     expect(buttonByText("Replace photo")).toBeTruthy();
@@ -587,6 +602,7 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("words the visibility hint for the policy actually in force", async () => {
     await renderPage();
     await settle({ ...ADMIN, avatarVisibility: "public" });
+    await flush();
     expect(container.querySelector("[data-avatar-visibility-hint]")?.textContent).toContain(
       "public",
     );
@@ -597,31 +613,36 @@ describe("AccountAdminForm avatar (L60)", () => {
     root = createRoot(container);
     await renderPage();
     await settle({ ...ADMIN, avatarVisibility: "team" });
+    await flush();
     expect(container.querySelector("[data-avatar-visibility-hint]")?.textContent).toContain(
       "signed-in members of this store",
     );
   });
 
-  it("uploads the chosen file and re-reads /session so the preview shows the new version", async () => {
+  it("uploads the chosen file and re-reads the self avatar resource so the preview shows the new version", async () => {
     await renderPage();
     await settle(ADMIN);
-    const readsAtMount = hoisted.reads.length;
+    await flush();
+    const readsAtMount = hoisted.avatarReads;
     const file = new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" });
 
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V2, version: "v2" };
     await chooseFile(file);
 
     expect(hoisted.uploaded).toHaveLength(1);
     expect(hoisted.uploaded[0]?.name).toBe("me.png");
     expect(container.textContent).toContain("Profile photo updated.");
-    expect(hoisted.reads.length).toBeGreaterThan(readsAtMount);
+    expect(hoisted.avatarReads).toBeGreaterThan(readsAtMount);
   });
 
-  it("removes the avatar and re-reads /session", async () => {
+  it("removes the avatar and re-reads the self avatar resource", async () => {
+    hoisted.ownAvatar = { avatarUrl: AVATAR_V1, version: "v1" };
     await renderPage();
-    await settle(WITH_AVATAR);
+    await settle(ADMIN);
     await flush();
-    const readsAtMount = hoisted.reads.length;
+    const readsAtMount = hoisted.avatarReads;
 
+    hoisted.ownAvatar = { avatarUrl: null, version: null };
     await act(async () => {
       buttonByText("Remove photo")?.click();
       await Promise.resolve();
@@ -630,7 +651,7 @@ describe("AccountAdminForm avatar (L60)", () => {
 
     expect(hoisted.removals).toBe(1);
     expect(container.textContent).toContain("Profile photo removed.");
-    expect(hoisted.reads.length).toBeGreaterThan(readsAtMount);
+    expect(hoisted.avatarReads).toBeGreaterThan(readsAtMount);
   });
 
   it("shows the server's refusal when the upload is rejected", async () => {
@@ -639,6 +660,7 @@ describe("AccountAdminForm avatar (L60)", () => {
     };
     await renderPage();
     await settle(ADMIN);
+    await flush();
 
     // Accepted client-side by type, so the refusal shown is the server's own sentence.
     await chooseFile(new File([new Uint8Array([1])], "photo.png", { type: "image/png" }));
@@ -649,6 +671,7 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("refuses an oversized file before the request and says why", async () => {
     await renderPage();
     await settle(ADMIN);
+    await flush();
 
     await chooseFile(
       new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.jpg", { type: "image/jpeg" }),
@@ -661,6 +684,7 @@ describe("AccountAdminForm avatar (L60)", () => {
   it("refuses a type the server would reject before the request", async () => {
     await renderPage();
     await settle(ADMIN);
+    await flush();
 
     await chooseFile(new File([new Uint8Array([1])], "anim.gif", { type: "image/gif" }));
 

@@ -4,6 +4,7 @@ import * as agentSchema from "./domains/agent/schema";
 import * as aiPipelineSchema from "./domains/ai-generation/schema";
 import * as attestationSchema from "./domains/attestation/schema";
 import * as audienceSchema from "./domains/audiences/schema";
+import * as authSchema from "./domains/auth/schema";
 import * as capabilitiesSchema from "./domains/capabilities/schema";
 import * as collabSchema from "./domains/collab/schema";
 import * as documentSchema from "./domains/documents/schema";
@@ -32,6 +33,7 @@ export function createDatabase(connectionString: string) {
   return drizzle(client, {
     schema: {
       ...documentSchema,
+      ...authSchema,
       ...evidenceSchema,
       ...capabilitiesSchema,
       ...collabSchema,

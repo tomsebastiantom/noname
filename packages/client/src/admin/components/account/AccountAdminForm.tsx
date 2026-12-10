@@ -4,6 +4,7 @@ import type { AdminComponentProps } from "@noname/catalog";
 import { storeSlugFromHost } from "@noname/shared";
 import { useEffect, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
+import { fetchOwnAvatar } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -48,6 +49,43 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   /** Seeded once per identity; a visibility revalidation must not overwrite an unsaved edit. */
   const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  /**
+   * The avatar pointer is its own resource (H1): `/session` no longer carries it, so the page reads it once per signed-in
+   * identity and again after an upload/removal. `null` while loading renders initials, never a fabricated image.
+   */
+  const [ownAvatar, setOwnAvatar] = useState<{
+    avatarUrl: string | null;
+    version: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!session?.userId) {
+      setOwnAvatar(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const avatar = await fetchOwnAvatar();
+        if (!cancelled) setOwnAvatar(avatar);
+      } catch {
+        if (!cancelled) setOwnAvatar({ avatarUrl: null, version: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Keyed on the session object, not just the id: the shared hook replaces it after a visibility revalidation or a
+    // retry, and that is the moment an avatar changed elsewhere should be re-read.
+  }, [session]);
+
+  async function refreshOwnAvatar(): Promise<void> {
+    try {
+      setOwnAvatar(await fetchOwnAvatar());
+    } catch {
+      setOwnAvatar({ avatarUrl: null, version: null });
+    }
+  }
 
   useEffect(() => {
     if (!session) return;
@@ -122,7 +160,11 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
             {labels.identitySectionTitle}
           </h2>
           <div className="flex items-center gap-4">
-            <AccountAvatarPreview session={session} />
+            <AccountAvatarPreview
+              avatarUrl={ownAvatar?.avatarUrl ?? null}
+              displayName={session.displayName}
+              email={session.email}
+            />
             <div className="min-w-0">
               <p className="truncate text-lg font-semibold">{shownName}</p>
               <p className="truncate text-sm text-muted-foreground">{shownEmail}</p>
@@ -187,11 +229,13 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
               </CardHeader>
               <CardContent>
                 <AccountAvatarControls
-                  session={session}
+                  avatarUrl={ownAvatar?.avatarUrl ?? null}
+                  teamRole={session.teamRole}
+                  avatarVisibility={session.avatarVisibility}
                   labels={labels}
-                  // The server mints the avatar URL from the pointer; re-reading `/session` is how the new version
-                  // reaches the preview (and the initials fallback after a delete).
-                  onChanged={access.retry}
+                  // The self avatar resource is the pointer's authority; re-reading it is how the new version reaches
+                  // the preview (and the initials fallback after a delete).
+                  onChanged={() => void refreshOwnAvatar()}
                 />
               </CardContent>
             </Card>

@@ -2,6 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
+import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
 import type { AuthorizationService, IdentityService } from "../../ports";
 
 /**
@@ -33,6 +34,11 @@ export interface IdentityRouteDeps {
    * open in composition, like every other counter in this codebase: a cache outage must not become a write outage).
    */
   avatarUploadRateLimit?: (orgId: string, userId: string) => Promise<boolean>;
+  /**
+   * Per-client-address admission for **anonymous** avatar reads in a public tenant (H1). Optional so structural fakes
+   * and a Redis-less deployment still serve the image; composition passes the Redis counter, which fails open.
+   */
+  avatarAnonymousReadRateLimit?: AvatarAnonymousReadRateLimit;
   /**
    * Records privileged token issuance and user lifecycle actions. Tokens themselves are ZITADEL's; what is worth
    * recording is that a token carrying platform authority was minted, to whom, and when — never the token value.

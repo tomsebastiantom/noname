@@ -27,6 +27,8 @@ export function createAuthRoutes(deps: {
   audit?: IdentityRouteDeps["audit"];
   /** Per-person avatar upload admission; absent means no limit (fake/Redis-less compositions). */
   avatarUploadRateLimit?: IdentityRouteDeps["avatarUploadRateLimit"];
+  /** Per-client-address anonymous avatar read admission; absent means no limit (fake/Redis-less compositions). */
+  avatarAnonymousReadRateLimit?: IdentityRouteDeps["avatarAnonymousReadRateLimit"];
 }): Hono {
   const routes = new Hono();
 

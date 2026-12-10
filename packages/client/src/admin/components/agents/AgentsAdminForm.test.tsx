@@ -108,8 +108,6 @@ const DRAFTER: AuthSessionStatus = {
   permissions: ["content:draft_write"],
   email: "editor@example.com",
   displayName: "Ed Editor",
-  avatarUrl: null,
-  avatarVersion: null,
   avatarVisibility: "team",
 };
 

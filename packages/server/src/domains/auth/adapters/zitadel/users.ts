@@ -245,11 +245,12 @@ export async function managementTokenForTests(): Promise<string> {
 }
 
 // ---------------------------------------------------------------------------
-// Avatar pointer in ZITADEL user metadata (RFC-AVATAR-STORAGE-AND-DELIVERY D5)
+// Avatar pointer write-through in ZITADEL user metadata (RFC-AVATAR-STORAGE-AND-DELIVERY D5)
 //
-// Metadata is a per-user key/value store and is the only place the pointer lives: no users table, no migration, and the
-// pointer follows the person through invites/deactivations. It is not a secret store — the value is an object key and a
-// random version, never a signed URL and never bytes.
+// H1 changed the home of the pointer: `auth_avatar_pointers` is the authoritative projection every read consults, and
+// these three functions are a **best-effort mirror** written beside it for portability. They are no longer on the
+// delivery path, so a metadata outage cannot fail a session or an image read; a failed write-through is recorded and the
+// local row still serves the avatar.
 //
 // The three endpoints are the ones verified against the running instance (ADMIN-ACCESS §5.4): set
 // `POST /v2/users/{id}/metadata`, search `POST /v2/users/{id}/metadata/search` with a `keyFilter`, delete
@@ -301,10 +302,11 @@ async function searchUserMetadata(
 }
 
 /**
- * The person's avatar pointer, or `null` when they have none.
+ * Read the mirror pointer, or `null` when it has none.
  *
- * A missing user (404) normalises to `null`; every other metadata failure propagates, so a broken IdP read can never
- * reach the session as the false fact "this person has no avatar" (the L57 identity rule: an outage is not an answer).
+ * H1 removed this from the delivery path; it stays for the portability/rollback check (and for a future reconciliation
+ * job that heals a missing local row from the mirror). A missing user (404) normalises to `null`; every other metadata
+ * failure propagates, so a caller cannot mistake an outage for "no avatar".
  */
 export async function readUserAvatar(orgId: string, userId: string): Promise<AvatarRef | null> {
   const [key, version] = await Promise.all([
@@ -315,7 +317,7 @@ export async function readUserAvatar(orgId: string, userId: string): Promise<Ava
   return { key, version };
 }
 
-/** Point the user at one object. One call, so a partial pointer cannot be observed. */
+/** Mirror the pointer into the user's metadata (best effort; the local projection is the authority). One call, so a partial mirror cannot be observed. */
 export async function writeUserAvatar(
   orgId: string,
   userId: string,
