@@ -40,7 +40,9 @@
  * Run after the migration and before the H1 walk: a pre-H1 avatar must still render after the backfill.
  */
 
+import { config as loadEnv } from "dotenv";
 import { and, ne } from "drizzle-orm";
+import { fileURLToPath } from "node:url";
 import {
   backfillActionForExisting,
   backfillActionForState,
@@ -53,6 +55,9 @@ import { tenantDirectory } from "../src/domains/tenant-registry/schema";
 import { createDatabase } from "../src/drizzle";
 import { teamRoleAssignments } from "../src/kernel/auth/zitadel/authorizations";
 import { zitadelProjectId } from "../src/kernel/runtime/zitadel-project-id";
+
+// The script is invoked outside the API's dotenvx wrapper; load the repo .env so the ZITADEL project/issuer are present.
+loadEnv({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 const parsed = parseAvatarBackfillArgs(process.argv.slice(2));
 if (!parsed.ok) {
@@ -232,5 +237,8 @@ console.log(
 
 // Truncation is intentional and resumable (--offset), so it is not an error; the walk asserts truncatedOrgs 0 or
 // completes the re-runs. --strict gates the two corrupt-mirror counters.
-process.exitCode =
+const exitCode =
   summary.errors > 0 || (strict && summary.mismatched + summary.malformed > 0) ? 1 : 0;
+// `createDatabase` returns a Drizzle handle without exposing the pool; exit explicitly so the CLI does not hang on
+// its idle connections after the summary (the dry-run was observed to stay alive at EOF).
+process.exit(exitCode);
