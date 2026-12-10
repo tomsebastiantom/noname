@@ -14,9 +14,11 @@ import type { AuthProviderSecretStore } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { createAuthorizationService } from "./authorization-service";
+import { type AvatarRateCounter, createAvatarUploadRateLimit } from "./avatar-rate-limit";
 import { createAuthRoutes } from "./http/api";
 import type { IdentityRouteDeps, OrgLock } from "./http/routes/deps";
 import { createIdentityService } from "./identity-service";
+import type { AvatarStorage } from "./ports";
 import { createAuthProviderPublishHandler } from "./providers/publish";
 
 /**
@@ -73,6 +75,14 @@ export function createAuthDomain(deps: {
   secretStore: AuthProviderSecretStore;
   /** Chosen by the composition root: a domain may depend on the content-scope port, never on the documents adapter (SRV-C-08). */
   teams: ContentTeamScopePort;
+  /**
+   * The private avatar bucket, chosen by the composition root exactly like `teams`: the auth domain depends on its own
+   * `AvatarStorage` port and never on the documents asset pipeline (RFC D2). A deployment without R2 passes the
+   * refusing adapter, so the rest of auth still builds.
+   */
+  avatarStorage: AvatarStorage;
+  /** Optional fixed-window counter for upload admission; absent means no limit (a fake or a Redis-less deployment). */
+  avatarRateCounter?: AvatarRateCounter;
   notifications?: Pick<NotificationsService, "notify">;
   /** RFC-COMMS-001: user creation writes through to the comms contact. */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
@@ -103,6 +113,8 @@ export function createAuthDomain(deps: {
     // One lock per org, arbitrated by Postgres, shared by every lifecycle route in every replica.
     withOrgLock: createOrgLock(deps.db),
     audit: deps.audit,
+    // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).
+    avatarUploadRateLimit: createAvatarUploadRateLimit(deps.avatarRateCounter),
   });
   const onAuthProviderPublished = createAuthProviderPublishHandler({
     storage: deps.storage,

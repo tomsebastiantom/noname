@@ -15,6 +15,9 @@ const reactivateUser = vi.fn();
 const removeTotpFactor = vi.fn();
 const updateUserDisplayName = vi.fn();
 const upsertUserProjectRoles = vi.fn();
+const readUserAvatar = vi.fn();
+const writeUserAvatar = vi.fn();
+const clearUserAvatar = vi.fn();
 
 vi.mock("../../kernel/auth/zitadel/users", async () => {
   const actual = await vi.importActual<typeof import("../../kernel/auth/zitadel/users")>(
@@ -39,6 +42,11 @@ vi.mock("./adapters/zitadel/users", async () => {
     reactivateUser: (...args: unknown[]) => reactivateUser(...args),
     removeTotpFactor: (...args: unknown[]) => removeTotpFactor(...args),
     updateUserDisplayName: (...args: unknown[]) => updateUserDisplayName(...args),
+    // The avatar pointer is ZITADEL metadata: mocked at the adapter boundary so these tests exercise the service's
+    // rules (null for none, propagate a failure) without an IdP.
+    readUserAvatar: (...args: unknown[]) => readUserAvatar(...args),
+    writeUserAvatar: (...args: unknown[]) => writeUserAvatar(...args),
+    clearUserAvatar: (...args: unknown[]) => clearUserAvatar(...args),
   };
 });
 
@@ -59,6 +67,15 @@ vi.mock("../../kernel/runtime/zitadel-project-id", () => ({
 
 const { createIdentityService } = await import("./identity-service");
 
+function avatarStorage() {
+  return {
+    put: vi.fn(async () => ({ key: "avatars/v1/org-1/user-1/stored", version: "stored" })),
+    get: vi.fn(async () => null),
+    delete: vi.fn(async () => undefined),
+    deleteAllForUser: vi.fn(async () => undefined),
+  };
+}
+
 function service() {
   return createIdentityService({
     tenantSettings: {
@@ -77,6 +94,7 @@ function service() {
     },
     assets: {} as never,
     content: { findByType: vi.fn() },
+    avatarStorage: avatarStorage(),
   });
 }
 
@@ -84,6 +102,7 @@ describe("session identity", () => {
   beforeEach(() => {
     findZitadelUserById.mockReset();
     userHasTotpFactor.mockReset().mockResolvedValue(true);
+    readUserAvatar.mockReset().mockResolvedValue(null);
   });
 
   it("resolves email and display name from the ZITADEL user read", async () => {
@@ -102,8 +121,32 @@ describe("session identity", () => {
       mfaEnrolled: true,
       email: "zoe@example.com",
       displayName: "Zoe Z",
-      avatarUrl: null,
+      avatarVersion: null,
+      avatarVisibility: "team",
     });
+  });
+
+  it("reports the avatar pointer's version and nothing else about the storage", async () => {
+    findZitadelUserById.mockResolvedValueOnce({ userId: "user-1" });
+    readUserAvatar.mockResolvedValueOnce({
+      key: "avatars/v1/org-1/user-1/v1",
+      version: "v1",
+    });
+
+    const status = await service().getSessionStatus("org-1", "user-1");
+
+    expect(status.avatarVersion).toBe("v1");
+    // The session carries an identity fact, never the private object key or a signed URL.
+    expect(JSON.stringify(status)).not.toContain("avatars/v1");
+  });
+
+  it("does not turn a metadata outage into 'this person has no avatar'", async () => {
+    findZitadelUserById.mockResolvedValueOnce({ userId: "user-1" });
+    readUserAvatar.mockRejectedValueOnce(new Error("ZITADEL metadata unavailable"));
+
+    await expect(service().getSessionStatus("org-1", "user-1")).rejects.toThrow(
+      "ZITADEL metadata unavailable",
+    );
   });
 
   it("prefers the IdP value over a token claim", async () => {

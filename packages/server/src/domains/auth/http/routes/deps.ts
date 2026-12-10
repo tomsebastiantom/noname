@@ -27,6 +27,13 @@ export interface IdentityRouteDeps {
   /** Required: a lifecycle write must not run outside the org's cross-replica lock. */
   withOrgLock: OrgLock;
   /**
+   * Per-person admission for avatar uploads (RFC §7 "abuse / storage DoS"): a fixed-window counter keyed by org + user.
+   *
+   * Optional so structural fakes stay valid and a deployment without Redis still accepts uploads (the limiter fails
+   * open in composition, like every other counter in this codebase: a cache outage must not become a write outage).
+   */
+  avatarUploadRateLimit?: (orgId: string, userId: string) => Promise<boolean>;
+  /**
    * Records privileged token issuance and user lifecycle actions. Tokens themselves are ZITADEL's; what is worth
    * recording is that a token carrying platform authority was minted, to whom, and when — never the token value.
    *

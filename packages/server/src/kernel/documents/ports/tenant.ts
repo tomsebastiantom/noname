@@ -60,6 +60,14 @@ export interface TenantAuthConfig {
   allowSignUp?: boolean;
   allowPasswordReset?: boolean;
   requireMfaForAdmin?: boolean;
+  /**
+   * Tenant-wide avatar exposure (RFC-AVATAR-STORAGE-AND-DELIVERY D11–D13): `team` (default) requires a signed-in
+   * member of this store; `public` serves the same read route without auth and with a public cache. It is a route
+   * policy stored with the login config, never a bucket/public-object setting.
+   *
+   * Required on the **normalized** config (`normalizeAuthConfig` always fills it), optional in the stored JSON.
+   */
+  avatarVisibility: "team" | "public";
   providerLabels?: Record<string, string>;
   /** Media refs — same shape as content `icon` / SEO `ogImage` fields. URLs resolved at read time. */
   providerIconAssets?: Record<string, MediaRef>;

@@ -31,11 +31,19 @@ export const teamUsersSchema = z.array(teamUserSchema);
 /**
  * What the caller's own session may do, as the server resolved it.
  *
- * `email`, `displayName` and `avatarUrl` are the caller's **identity**, resolved by the server from the IdP (with the
- * verified token claims as fallback) — never from a client value. They are nullable because an IdP may genuinely have
- * no name or email; a null email is an answer, not a failed read. They are required: the server always sends all three
- * (`null` when unknown), so a body without them is a response that drifted from this contract — the shape L59 relies
- * on for the account page (the client fixtures were updated in that change).
+ * `email`, `displayName`, `avatarUrl` and `avatarVersion` are the caller's **identity**, resolved by the server from the
+ * IdP (with the verified token claims as fallback) — never from a client value. They are nullable because an IdP may
+ * genuinely have no name or email; a null email is an answer, not a failed read. They are required: the server always
+ * sends all of them (`null` when unknown), so a body without them is a response that drifted from this contract — the
+ * shape L59 relies on for the account page.
+ *
+ * `avatarUrl` is the **stable read route** with `?v=<avatarVersion>` (L60, RFC D6): it never expires, it is not a signed
+ * capability, and the client must never build a storage URL of its own. `avatarVersion` is also sent on its own so the
+ * client can cache-bust or compare without parsing the URL.
+ *
+ * `avatarVisibility` is the tenant policy in force (L60, RFC D11), so the account page can say whether the photo is
+ * team-only or public without a second request. It is policy, not identity, but `/session` is the one read that always
+ * happens for the signed-in surface.
  */
 export const authSessionStatusSchema = z.object({
   userId: z.string(),
@@ -47,7 +55,17 @@ export const authSessionStatusSchema = z.object({
   email: z.string().nullable(),
   displayName: z.string().nullable(),
   avatarUrl: z.string().nullable(),
+  avatarVersion: z.string().nullable(),
+  avatarVisibility: z.enum(["team", "public"]),
 });
+
+/** A successful avatar upload: the stable route to fetch it, and the version it was stored under. */
+export const teamAvatarUploadSchema = z.object({
+  avatarUrl: z.string(),
+  version: z.string(),
+});
+
+export type TeamAvatarUploadDto = z.infer<typeof teamAvatarUploadSchema>;
 
 /** The acknowledgement every user lifecycle action returns; the client only needs "it applied". */
 export const teamActionOkSchema = z.object({ ok: z.literal(true) });
@@ -119,7 +137,44 @@ export const teamRouteTable = {
     path: "/api/auth/:orgId/me/profile",
     response: teamActionOkSchema,
   },
+  /**
+   * Upload or replace the caller's own avatar (L60). Multipart `file`; the target is the verified session, so there is
+   * no user segment for a caller to tamper with. Staff-only on the server (RFC D3).
+   */
+  uploadAvatar: {
+    method: "POST",
+    path: "/api/auth/:orgId/me/avatar",
+    response: teamAvatarUploadSchema,
+  },
+  /** Remove the caller's avatar and every stored version. Answers 204 with no body. */
+  removeAvatar: {
+    method: "DELETE",
+    path: "/api/auth/:orgId/me/avatar",
+    // 204 has no payload; the empty schema names that deliberately instead of pretending there is data to parse.
+    response: z.object({}),
+  },
 } as const;
+
+/**
+ * The stable avatar **read** route (L60, RFC D4).
+ *
+ * It is not in `teamRouteTable` because its response is image bytes, not JSON — there is no payload schema to declare.
+ * The URL is always produced by the server (`/session` and the upload response), never assembled from storage details,
+ * and the `v` query is a cache key (a stale value is a 404), not a capability.
+ */
+export const teamAvatarReadRoute = {
+  method: "GET",
+  path: "/api/auth/:orgId/users/:userId/avatar",
+} as const;
+
+/**
+ * The stable avatar URL for one person, addressed by the **site segment** the browser uses (a store slug), not the
+ * resolved org id — the read route resolves the segment the same way `/session` did.
+ */
+export function teamAvatarUrl(siteId: string, userId: string, version: string): string {
+  const path = teamPath(teamAvatarReadRoute, { orgId: siteId, userId });
+  return `${path}?v=${encodeURIComponent(version)}`;
+}
 
 /** Fill a team path's parameters, encoding each. */
 export function teamPath(route: { path: string }, params: Record<string, string>): string {

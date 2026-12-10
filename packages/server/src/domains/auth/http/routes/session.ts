@@ -1,3 +1,4 @@
+import { authSessionStatusSchema, teamAvatarUrl } from "@noname/contracts";
 import type { Hono } from "hono";
 import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import { notFound, ok } from "../../../../kernel/http/respond";
@@ -40,8 +41,9 @@ export function registerAuthSessionRoutes(
   const { identity, authorization, tenantSettings } = deps;
 
   routes.get("/:orgId/session", async (c) => {
-    const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
-    if (!orgId) return notFound(c);
+    const siteId = c.req.param("orgId");
+    const orgId = await resolveRouteOrgId(tenantSettings, siteId);
+    if (!orgId || !siteId) return notFound(c);
     const auth = await requireAuthenticatedUser(c);
     if (auth instanceof Response) return auth;
 
@@ -54,6 +56,17 @@ export function registerAuthSessionRoutes(
       userToken: auth.userToken,
       payload: auth.payload,
     });
-    return ok(c, { ...status, ...authority });
+    // Identity carries the pointer's version; the stable URL is composed here from the **site segment the caller used**,
+    // so the browser can fetch it back. No storage URL or signed capability ever appears in this response (RFC D6).
+    return ok(
+      c,
+      authSessionStatusSchema.parse({
+        ...status,
+        avatarUrl: status.avatarVersion
+          ? teamAvatarUrl(siteId, auth.userId, status.avatarVersion)
+          : null,
+        ...authority,
+      }),
+    );
   });
 }

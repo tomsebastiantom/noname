@@ -24,11 +24,15 @@ export interface AuthSettingsState {
   allowSignUp: boolean;
   allowPasswordReset: boolean;
   requireMfaForAdmin: boolean;
+  /** Tenant-wide avatar exposure (L60, RFC D11). Read from `/config`; only an admin may change it. */
+  avatarVisibility: AvatarVisibility;
   authProviders: AuthProviderEntryState[];
   googleConfigured: boolean;
   githubConfigured: boolean;
   appleConfigured: boolean;
 }
+
+export type AvatarVisibility = "team" | "public";
 
 function idpConfigured(
   idpIds: Record<string, string> | undefined,
@@ -79,6 +83,8 @@ export async function loadAuthSettings(): Promise<AuthSettingsState> {
     allowSignUp: config.allowSignUp,
     allowPasswordReset: config.allowPasswordReset,
     requireMfaForAdmin: config.requireMfaForAdmin === true,
+    // Absent means the server's default: avatars are visible to the team only.
+    avatarVisibility: config.avatarVisibility === "public" ? "public" : "team",
     authProviders,
     googleConfigured: idpConfigured(idpIds, "google"),
     githubConfigured: idpConfigured(idpIds, "github"),
@@ -91,6 +97,7 @@ export async function saveAuthConfig(input: {
   allowSignUp?: boolean;
   allowPasswordReset?: boolean;
   requireMfaForAdmin?: boolean;
+  avatarVisibility?: AvatarVisibility;
   googleOAuth?: { clientId: string; clientSecret: string };
   githubOAuth?: { clientId: string; clientSecret: string };
   appleOAuth?: { clientId: string; teamId: string; keyId: string; privateKey: string };

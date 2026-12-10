@@ -7,6 +7,7 @@ import {
   deactivateTeamUser,
   isActiveTeamAdmin,
   reactivateTeamUser,
+  removeOwnAvatar,
   removeTeamUserFromStore,
   resetTeamUserMfa,
   sendTeamUserPasswordReset,
@@ -14,6 +15,7 @@ import {
   teamMemberWriteRefusal,
   updateOwnProfile,
   updateTeamUserProfile,
+  uploadOwnAvatar,
 } from "./team-users";
 
 /**
@@ -51,6 +53,8 @@ function session(overrides: Partial<AuthSessionStatus> = {}): AuthSessionStatus 
     email: "admin@example.com",
     displayName: "Ada Admin",
     avatarUrl: null,
+    avatarVersion: null,
+    avatarVisibility: "team",
     ...overrides,
   };
 }
@@ -73,6 +77,53 @@ beforeEach(() => {
 afterEach(() => {
   sessionStorage.clear();
   vi.unstubAllGlobals();
+});
+
+describe("own avatar calls (L60)", () => {
+  it("uploads the file as multipart to the self route and returns the stable URL", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: { avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1", version: "v1" },
+      }),
+    );
+    const file = new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" });
+
+    await expect(uploadOwnAvatar(file)).resolves.toEqual({
+      avatarUrl: "/api/auth/yogastore/users/user-1/avatar?v=v1",
+      version: "v1",
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/auth/yogastore/me/avatar");
+    expect(init.method).toBe("POST");
+    const body = init.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body.get("file") as File).name).toBe("me.png");
+  });
+
+  it("removes the avatar with DELETE and no body", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await removeOwnAvatar();
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/auth/yogastore/me/avatar");
+    expect(init.method).toBe("DELETE");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("surfaces the server's typed refusal message verbatim", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: "SVG avatars are not accepted.", code: "AVATAR_UNSUPPORTED_TYPE" },
+        415,
+      ),
+    );
+
+    await expect(
+      uploadOwnAvatar(new File([new Uint8Array([1])], "x.svg", { type: "image/svg+xml" })),
+    ).rejects.toThrow("SVG avatars are not accepted.");
+  });
 });
 
 describe("team route calls", () => {

@@ -139,6 +139,32 @@ export async function updateOwnProfile(displayName: string): Promise<void> {
   });
 }
 
+/**
+ * Upload or replace the caller's own avatar (L60, RFC section 5).
+ *
+ * Multipart, self-only: there is no user id in the URL, so the server's target is the verified session. The response is
+ * the stable route (`/api/auth/<store>/users/<id>/avatar?v=<version>`) and its version, never a storage URL. The account
+ * page fetches that route with the session header and renders the bytes (see `AccountAvatar`), because an `<img src>` on
+ * a real domain cannot carry the Authorization header.
+ */
+export async function uploadOwnAvatar(file: File): Promise<{ avatarUrl: string; version: string }> {
+  const storeSlug = requireStoreSlug();
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetchDataParsed(
+    teamPath(teamRouteTable.uploadAvatar, { orgId: storeSlug }),
+    teamRouteTable.uploadAvatar.response,
+    { method: "POST", body },
+  );
+}
+
+/** Remove the caller's avatar and every stored version (L60). The server answers 204. */
+export async function removeOwnAvatar(): Promise<void> {
+  await apiFetchVoid(teamPath(teamRouteTable.removeAvatar, { orgId: requireStoreSlug() }), {
+    method: "DELETE",
+  });
+}
+
 /** The ZITADEL state of a user who may sign in (mirrors the server's decision; invites do not count). */
 export const USER_STATE_ACTIVE = "USER_STATE_ACTIVE";
 

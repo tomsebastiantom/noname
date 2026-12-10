@@ -25,6 +25,8 @@ export function createAuthRoutes(deps: {
   /** The cross-replica org lock the lifecycle routes run inside (see `createOrgLock`). */
   withOrgLock: OrgLock;
   audit?: IdentityRouteDeps["audit"];
+  /** Per-person avatar upload admission; absent means no limit (fake/Redis-less compositions). */
+  avatarUploadRateLimit?: IdentityRouteDeps["avatarUploadRateLimit"];
 }): Hono {
   const routes = new Hono();
 

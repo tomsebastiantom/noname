@@ -147,6 +147,19 @@ export const adminAccountLabels = {
   passwordResetUnavailableLabel: "No email on file — ask a store admin to set one.",
   signOutLabel: "Sign out",
   requestAccessLabel: "Need another area? Ask a store admin to grant it.",
+  avatarSectionTitle: "Profile photo",
+  uploadAvatarLabel: "Upload photo",
+  replaceAvatarLabel: "Replace photo",
+  removeAvatarLabel: "Remove photo",
+  avatarUploadingLabel: "Uploading...",
+  avatarRemovingLabel: "Removing...",
+  avatarHint: "JPEG, PNG or WebP, up to 5 MB.",
+  avatarHintTeam: "Your photo is shown to signed-in members of this store.",
+  avatarHintPublic: "Your photo is public: anyone with the link can load it.",
+  avatarUpdatedMessage: "Profile photo updated.",
+  avatarRemovedMessage: "Profile photo removed.",
+  avatarTooLargeLabel: "That image is larger than 5 MB. Choose a smaller one.",
+  avatarUnsupportedTypeLabel: "Choose a JPEG, PNG or WebP image.",
 };
 
 export const draftPublishLabels = {
@@ -251,6 +264,13 @@ export const authSettingsLabels = {
   adminSecurityLegend: "Admin security",
   requireMfaLabel: "Require authenticator app (MFA) for admin access",
   mfaHelperText: "When enabled, team members must enroll at Account security before using /admin.",
+  avatarVisibilityLegend: "Profile photos",
+  avatarVisibilityTeamLabel: "Visible to signed-in members of this store",
+  avatarVisibilityPublicLabel: "Public: anyone can fetch a profile photo",
+  avatarVisibilityTeamHint:
+    "Only signed-in members of this store can load avatars. This is the default.",
+  avatarVisibilityPublicWarning:
+    "Public avatars can be fetched by anyone, with or without signing in, and a cache may keep serving one for up to 5 minutes after you switch back to team.",
   loginAppearanceLinkText: "Edit login appearance — title, logo, and brand copy on /login.",
   googleLabel: "Google",
   githubLabel: "GitHub",

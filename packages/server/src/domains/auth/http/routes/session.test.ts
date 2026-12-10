@@ -41,7 +41,8 @@ function app(
       mfaEnrolled: true,
       email: "zoe@example.com",
       displayName: "Zoe Z",
-      avatarUrl: null,
+      avatarVersion: null,
+      avatarVisibility: "team",
       ...options.status,
     }),
   );
@@ -88,10 +89,36 @@ describe("GET /:orgId/session identity", () => {
       email: "zoe@example.com",
       displayName: "Zoe Z",
       avatarUrl: null,
+      avatarVersion: null,
+      avatarVisibility: "team",
       roles: ["admin"],
       permissions: ["auth:manage"],
       teamRole: "admin",
     });
+  });
+
+  it("turns the avatar version into the stable route on the site segment the caller used", async () => {
+    const { routes } = app({ status: { avatarVersion: "v1" } });
+
+    const response = await routes.request("/yogastore/session");
+    const body = (await response.json()) as { data: Record<string, unknown> };
+
+    expect(response.status).toBe(200);
+    expect(body.data.avatarVersion).toBe("v1");
+    // The URL is the route + version — not a bucket host, not a signed capability, and addressed by the store slug the
+    // browser can use again.
+    expect(body.data.avatarUrl).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
+    expect(String(body.data.avatarUrl)).not.toContain("http");
+  });
+
+  it("carries the tenant avatar policy so the account page can word its hint", async () => {
+    const { routes } = app({ status: { avatarVisibility: "public" } });
+
+    const response = await routes.request("/yogastore/session");
+    const body = (await response.json()) as { data: Record<string, unknown> };
+
+    expect(response.status).toBe(200);
+    expect(body.data.avatarVisibility).toBe("public");
   });
 
   it("passes the verified token claims as the fallback, never the request", async () => {

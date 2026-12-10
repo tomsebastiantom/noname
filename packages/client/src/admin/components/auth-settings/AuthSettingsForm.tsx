@@ -1,7 +1,7 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
-import type { AuthProvider } from "../../../auth/auth-settings";
+import type { AuthProvider, AvatarVisibility } from "../../../auth/auth-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -18,6 +18,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AuthAppleProviderSection } from "./apple-provider-section";
+import { AvatarVisibilitySection } from "./avatar-visibility-section";
 import { AuthCredentialProviderSection } from "./credential-provider-section";
 import { cmsProviderEnabled, cmsProviderName } from "./form-utils";
 import { AuthSettingsMfaSection } from "./mfa-section";
@@ -40,6 +41,11 @@ type AuthSettingsLabels = {
   adminSecurityLegend: string;
   requireMfaLabel: string;
   mfaHelperText: string;
+  avatarVisibilityLegend: string;
+  avatarVisibilityTeamLabel: string;
+  avatarVisibilityPublicLabel: string;
+  avatarVisibilityTeamHint: string;
+  avatarVisibilityPublicWarning: string;
   loginAppearanceLinkText: string;
   googleLabel: string;
   githubLabel: string;
@@ -77,6 +83,9 @@ function AuthSettingsFields({
   const [allowSignUp, setAllowSignUp] = useState(loaded.allowSignUp);
   const [allowPasswordReset, setAllowPasswordReset] = useState(loaded.allowPasswordReset);
   const [requireMfaForAdmin, setRequireMfaForAdmin] = useState(loaded.requireMfaForAdmin);
+  const [avatarVisibility, setAvatarVisibility] = useState<AvatarVisibility>(
+    loaded.avatarVisibility,
+  );
   const [googleConfigured] = useState(loaded.googleConfigured);
   const [githubConfigured] = useState(loaded.githubConfigured);
   const [appleConfigured] = useState(loaded.appleConfigured);
@@ -123,6 +132,7 @@ function AuthSettingsFields({
         allowSignUp,
         allowPasswordReset,
         requireMfaForAdmin,
+        avatarVisibility,
         googleOAuth,
         githubOAuth,
         appleOAuth,
@@ -241,6 +251,19 @@ function AuthSettingsFields({
         mfaHelperText={labels.mfaHelperText}
         onRequireMfaChange={(value) => {
           setRequireMfaForAdmin(value);
+          clearSuccess();
+        }}
+      />
+
+      <AvatarVisibilitySection
+        avatarVisibility={avatarVisibility}
+        legend={labels.avatarVisibilityLegend}
+        teamLabel={labels.avatarVisibilityTeamLabel}
+        publicLabel={labels.avatarVisibilityPublicLabel}
+        teamHint={labels.avatarVisibilityTeamHint}
+        publicWarning={labels.avatarVisibilityPublicWarning}
+        onChange={(value) => {
+          setAvatarVisibility(value);
           clearSuccess();
         }}
       />

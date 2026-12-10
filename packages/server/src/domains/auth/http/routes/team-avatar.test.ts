@@ -1,0 +1,559 @@
+import { Hono } from "hono";
+import sharp from "sharp";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
+import { handleDomainError } from "../../../../kernel/errors/error-handler";
+import { registerAuthTeamRoutes } from "./team";
+
+/**
+ * The three avatar endpoints (L60, RFC §5/§6).
+ *
+ * Driven for real — Hono, the real identity service, real re-encoding — with only the external seams faked: the token
+ * guard, ZITADEL's metadata adapter, the project-role read, the bucket adapter and the audit sink. That is deliberate:
+ * the properties that matter here are the authority (staff-only, session target, cross-tenant 404), the typed refusals,
+ * and the response shape/cache policy, and a faked service would not exercise the re-encode or the pointer transaction.
+ */
+const requireAuthenticatedUserMock = vi.fn();
+const metadata = vi.hoisted(() => ({
+  read: vi.fn(),
+  write: vi.fn(),
+  clear: vi.fn(),
+  roles: vi.fn(),
+}));
+
+vi.mock("../../../../kernel/auth/http/guards", async () => {
+  const actual = await vi.importActual<typeof import("../../../../kernel/auth/http/guards")>(
+    "../../../../kernel/auth/http/guards",
+  );
+  return {
+    ...actual,
+    requireAuthenticatedUser: (c: never) => requireAuthenticatedUserMock(c),
+  };
+});
+
+vi.mock("../../adapters/zitadel/users", async () => {
+  const actual = await vi.importActual<typeof import("../../adapters/zitadel/users")>(
+    "../../adapters/zitadel/users",
+  );
+  return {
+    ...actual,
+    readUserAvatar: (...args: unknown[]) => metadata.read(...args),
+    writeUserAvatar: (...args: unknown[]) => metadata.write(...args),
+    clearUserAvatar: (...args: unknown[]) => metadata.clear(...args),
+  };
+});
+
+vi.mock("../../../../kernel/auth/zitadel/authorizations", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../../kernel/auth/zitadel/authorizations")
+  >("../../../../kernel/auth/zitadel/authorizations");
+  return {
+    ...actual,
+    teamRoleAssignments: (...args: unknown[]) => metadata.roles(...args),
+  };
+});
+
+vi.mock("../../../../kernel/runtime/zitadel-project-id", () => ({
+  zitadelProjectId: () => "proj-1",
+  zitadelProjectIdOrNull: () => "proj-1",
+}));
+
+const { createIdentityService } = await import("../../identity-service");
+
+const AVATAR_BYTES = Buffer.from("webp-avatar-bytes");
+const CURRENT_AVATAR = { key: "avatars/v1/org-1/user-1/v1", version: "v1" };
+
+type Visibility = "team" | "public";
+
+function makeApp(
+  options: {
+    visibility?: Visibility;
+    audit?: boolean;
+    rateLimited?: boolean;
+    staffRoles?: string[];
+    avatar?: typeof CURRENT_AVATAR | null;
+    object?: { bytes: Buffer; contentType: string } | null;
+    readFailure?: Error;
+  } = {},
+) {
+  let visibility: Visibility = options.visibility ?? "team";
+  const staffRoles = new Map((options.staffRoles ?? ["user-1"]).map((id) => [id, "admin"]));
+
+  metadata.read.mockImplementation(async (_orgId: string, userId: string) => {
+    if (options.readFailure) throw options.readFailure;
+    // The metadata adapter is org-scoped: a user who is not in this org resolves to nothing.
+    if (userId !== "user-1") return null;
+    return options.avatar === undefined ? null : options.avatar;
+  });
+  metadata.write.mockResolvedValue(undefined);
+  metadata.clear.mockResolvedValue(undefined);
+  metadata.roles.mockImplementation(async () => new Map(staffRoles));
+
+  const storage = {
+    put: vi.fn(async () => ({ key: CURRENT_AVATAR.key, version: CURRENT_AVATAR.version })),
+    get: vi.fn(async () => (options.object === undefined ? null : options.object)),
+    delete: vi.fn(async () => undefined),
+    deleteAllForUser: vi.fn(async () => undefined),
+  };
+  const tenantSettings = {
+    resolveStoreSlug: async (slug: string) => {
+      if (slug === "yogastore") return "org-1";
+      if (slug === "otherstore") return "org-2";
+      return null;
+    },
+    get: vi.fn(async () => ({ auth: { avatarVisibility: visibility } })),
+    getFresh: vi.fn(async () => ({ auth: { avatarVisibility: visibility } })),
+    upsert: vi.fn(),
+  };
+  const identity = createIdentityService({
+    tenantSettings: tenantSettings as never,
+    assets: {} as never,
+    content: { findByType: vi.fn() },
+    avatarStorage: storage,
+  });
+
+  const audit = vi.fn(async () => undefined);
+  const routes = new Hono();
+  routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
+  routes.use("*", async (c, next) => {
+    c.set("orgId", c.req.header("x-test-org") ?? "org-1");
+    await next();
+  });
+  registerAuthTeamRoutes(routes, {
+    identity,
+    tenantSettings: tenantSettings as never,
+    withOrgLock: async (_orgId, work) => work(),
+    audit: options.audit === false ? undefined : audit,
+    avatarUploadRateLimit: options.rateLimited ? async () => false : undefined,
+  });
+
+  return {
+    routes,
+    storage,
+    audit,
+    setVisibility: (next: Visibility) => {
+      visibility = next;
+    },
+  };
+}
+
+function fileUpload(
+  bytes: Buffer,
+  type: string,
+  name = "avatar.png",
+): { form: FormData; init: RequestInit } {
+  const form = new FormData();
+  form.append("file", new File([new Uint8Array(bytes)], name, { type }));
+  return { form, init: { method: "POST", body: form } };
+}
+
+async function png(width = 64, height = 64): Promise<Buffer> {
+  return sharp({
+    create: { width, height, channels: 3, background: { r: 10, g: 120, b: 200 } },
+  })
+    .png()
+    .toBuffer();
+}
+
+beforeEach(() => {
+  requireAuthenticatedUserMock.mockReset().mockResolvedValue({
+    userId: "user-1",
+    userToken: "token",
+    payload: { sub: "user-1", email: "me@example.com" },
+  });
+  metadata.read.mockReset();
+  metadata.write.mockReset();
+  metadata.clear.mockReset();
+  metadata.roles.mockReset();
+});
+
+describe("POST /:orgId/me/avatar — upload", () => {
+  it("stores a re-encoded avatar, audits the actor as the subject, and answers the stable URL", async () => {
+    const { routes, storage, audit } = makeApp();
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+    const body = (await response.json()) as { data: { avatarUrl: string; version: string } };
+
+    expect(response.status).toBe(201);
+    expect(body.data.version).toBe("v1");
+    expect(body.data.avatarUrl).toBe("/api/auth/yogastore/users/user-1/avatar?v=v1");
+    // The bytes stored are the WebP the server produced, not the uploaded PNG.
+    const put = storage.put.mock.calls[0]?.[0] as { bytes: Buffer; contentType: string };
+    expect(put.contentType).toBe("image/webp");
+    expect(put.bytes.subarray(8, 12).toString("ascii")).toBe("WEBP");
+    expect(metadata.write).toHaveBeenCalledWith("org-1", "user-1", CURRENT_AVATAR);
+    expect(audit).toHaveBeenCalledWith({
+      orgId: "org-1",
+      action: "auth.user.avatar_updated",
+      actorType: "user",
+      subjectType: "user",
+      actorId: "user-1",
+      subjectId: "user-1",
+      metadata: {
+        targetEmail: "me@example.com",
+        after: { avatarVersion: "v1" },
+      },
+    });
+  });
+
+  it("refuses a storefront customer with 403 and writes nothing", async () => {
+    const { routes, storage } = makeApp({ staffRoles: [] });
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+
+    expect(response.status).toBe(403);
+    expect(storage.put).not.toHaveBeenCalled();
+    expect(metadata.write).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unauthenticated caller with 401", async () => {
+    requireAuthenticatedUserMock.mockResolvedValueOnce(
+      Response.json({ error: "Authentication required" }, { status: 401 }),
+    );
+    const { routes, storage } = makeApp();
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+
+    expect(response.status).toBe(401);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses a caller acting for another org with 404", async () => {
+    const { routes, storage } = makeApp();
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", {
+      ...init,
+      headers: { "x-test-org": "org-2" },
+    });
+
+    expect(response.status).toBe(404);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses SVG with a typed 415 before storage", async () => {
+    const { routes, storage } = makeApp();
+    const { init } = fileUpload(
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      "image/svg+xml",
+      "avatar.svg",
+    );
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+    const body = (await response.json()) as { error: string; code: string };
+
+    expect(response.status).toBe(415);
+    expect(body.code).toBe("AVATAR_UNSUPPORTED_TYPE");
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses an upload over 5 MB with 413", async () => {
+    const { routes, storage } = makeApp();
+    const oversized = Buffer.alloc(5 * 1024 * 1024 + 1, 0xff);
+    const { init } = fileUpload(oversized, "image/jpeg");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+
+    expect(response.status).toBe(413);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses a GIF with 415", async () => {
+    const { routes } = makeApp();
+    const { init } = fileUpload(
+      Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;", "latin1"),
+      "image/gif",
+      "avatar.gif",
+    );
+
+    expect((await routes.request("/yogastore/me/avatar", init)).status).toBe(415);
+  });
+
+  it("refuses a declared-oversized body from Content-Length before reading it", async () => {
+    const { routes, storage } = makeApp();
+
+    const response = await routes.request("/yogastore/me/avatar", {
+      method: "POST",
+      headers: {
+        "content-type": "multipart/form-data; boundary=l60",
+        // Claims ~6 MB while sending one byte: the point is that the header is refused before the body is parsed.
+        "content-length": String(6 * 1024 * 1024),
+      },
+      body: "--l60--",
+    });
+
+    expect(response.status).toBe(413);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("caps a chunked upload at the byte limit without buffering the rest of the body", async () => {
+    const { routes, storage } = makeApp();
+    // A ~25 MB source that is pulled lazily: if the route buffered the body before checking, it would read all of it.
+    const chunk = new Uint8Array(64 * 1024).fill(0x41);
+    let produced = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (produced >= 400) {
+          controller.close();
+          return;
+        }
+        produced += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request("http://store.test/yogastore/me/avatar", {
+      method: "POST",
+      // No Content-Length: this is the shape a proxied upload arrives in (chunked).
+      headers: { "content-type": "multipart/form-data; boundary=l60" },
+      body,
+      duplex: "half",
+    } as unknown as RequestInit);
+
+    const response = await routes.fetch(request);
+
+    expect(response.status).toBe(413);
+    expect(storage.put).not.toHaveBeenCalled();
+    // 5 MB + 64 KB framing is about 81 chunks of 64 KB; a buffered body would have pulled all 400.
+    expect(produced).toBeLessThan(120);
+  });
+
+  it("refuses a body with no file field", async () => {
+    const { routes } = makeApp();
+    const form = new FormData();
+    form.append("other", "x");
+
+    const response = await routes.request("/yogastore/me/avatar", {
+      method: "POST",
+      body: form,
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("rate-limits per person with 429 and writes nothing", async () => {
+    const { routes, storage } = makeApp({ rateLimited: true });
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+
+    expect(response.status).toBe(429);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses the write when no audit sink is configured", async () => {
+    const { routes, storage } = makeApp({ audit: false });
+    const { init } = fileUpload(await png(), "image/png");
+
+    const response = await routes.request("/yogastore/me/avatar", init);
+
+    expect(response.status).toBe(503);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it("404s an unknown store", async () => {
+    const { routes } = makeApp();
+    const { init } = fileUpload(await png(), "image/png");
+
+    expect((await routes.request("/unknown-store/me/avatar", init)).status).toBe(404);
+  });
+});
+
+describe("DELETE /:orgId/me/avatar — remove", () => {
+  it("clears the pointer, deletes every version, audits the removed version and answers 204", async () => {
+    const { routes, storage, audit } = makeApp({ avatar: CURRENT_AVATAR });
+
+    const response = await routes.request("/yogastore/me/avatar", { method: "DELETE" });
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(metadata.clear).toHaveBeenCalledWith("org-1", "user-1");
+    expect(storage.deleteAllForUser).toHaveBeenCalledWith("org-1", "user-1");
+    expect(audit).toHaveBeenCalledWith({
+      orgId: "org-1",
+      action: "auth.user.avatar_removed",
+      actorType: "user",
+      subjectType: "user",
+      actorId: "user-1",
+      subjectId: "user-1",
+      metadata: {
+        targetEmail: "me@example.com",
+        before: { avatarVersion: "v1" },
+      },
+    });
+  });
+
+  it("is idempotent: no avatar is still a 204, and no audit row is invented", async () => {
+    const { routes, audit } = makeApp({ avatar: null });
+
+    const response = await routes.request("/yogastore/me/avatar", { method: "DELETE" });
+
+    expect(response.status).toBe(204);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a customer with 403", async () => {
+    const { routes, storage } = makeApp({ staffRoles: [] });
+
+    expect((await routes.request("/yogastore/me/avatar", { method: "DELETE" })).status).toBe(403);
+    expect(storage.deleteAllForUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /:orgId/users/:userId/avatar — team mode", () => {
+  it("requires a session", async () => {
+    requireAuthenticatedUserMock.mockResolvedValueOnce(
+      Response.json({ error: "Authentication required" }, { status: 401 }),
+    );
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v1");
+
+    expect(response.status).toBe(401);
+    // Even the refusal is private: a shared cache must not replay it.
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
+  });
+
+  it("serves the current bytes with a private cache, an ETag and no object URL", async () => {
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v1");
+
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(AVATAR_BYTES);
+    expect(response.headers.get("Content-Type")).toBe("image/webp");
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
+    expect(response.headers.get("ETag")).toBe('"v1"');
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    // The private object address is never exposed, so there is nothing for a client to reuse or leak.
+    expect(response.headers.get("Location")).toBeNull();
+  });
+
+  it("answers 304 when the client already has this version", async () => {
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v1", {
+      headers: { "if-none-match": '"v1"' },
+    });
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("ETag")).toBe('"v1"');
+  });
+
+  it("404s a stale version even though the avatar exists", async () => {
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v0");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
+  });
+
+  it("404s a caller acting for another org", async () => {
+    const { routes } = makeApp({
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v1", {
+      headers: { "x-test-org": "org-2" },
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  it("404s a target who is not on the staff roster", async () => {
+    const { routes } = makeApp({
+      staffRoles: ["someone-else"],
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    expect((await routes.request("/yogastore/users/user-1/avatar?v=v1")).status).toBe(404);
+  });
+
+  it("404s a missing avatar", async () => {
+    const { routes } = makeApp({ avatar: null });
+
+    expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(404);
+  });
+
+  it("fails the read when the metadata store is down rather than pretending there is no avatar", async () => {
+    const { routes } = makeApp({
+      readFailure: new ServiceUnavailableError("ZITADEL metadata unavailable"),
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar");
+
+    expect(response.status).toBe(503);
+  });
+});
+
+describe("GET /:orgId/users/:userId/avatar — public mode", () => {
+  it("serves anonymously with a public cache when the tenant chose public", async () => {
+    requireAuthenticatedUserMock.mockClear();
+    const { routes } = makeApp({
+      visibility: "public",
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/user-1/avatar?v=v1");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300");
+    // "Public" is a route policy, not an auth promotion: no token guard ran for this read.
+    expect(requireAuthenticatedUserMock).not.toHaveBeenCalled();
+  });
+
+  it("switching back to team makes the next anonymous read a 401", async () => {
+    const { routes, setVisibility } = makeApp({
+      visibility: "public",
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+    expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(200);
+
+    setVisibility("team");
+    requireAuthenticatedUserMock.mockResolvedValueOnce(
+      Response.json({ error: "Authentication required" }, { status: 401 }),
+    );
+
+    expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(401);
+  });
+
+  it("still 404s a missing avatar without auth", async () => {
+    const { routes } = makeApp({ visibility: "public", avatar: null });
+
+    expect((await routes.request("/yogastore/users/user-1/avatar")).status).toBe(404);
+  });
+
+  it("404s another tenant's user in public mode, resolved by the org-scoped pointer read", async () => {
+    requireAuthenticatedUserMock.mockClear();
+    const { routes } = makeApp({
+      visibility: "public",
+      avatar: CURRENT_AVATAR,
+      object: { bytes: AVATAR_BYTES, contentType: "image/webp" },
+    });
+
+    const response = await routes.request("/yogastore/users/stranger-from-org-2/avatar");
+
+    expect(response.status).toBe(404);
+    // Public mode is not an org bypass: no token guard runs, and the user still has to exist in this org.
+    expect(requireAuthenticatedUserMock).not.toHaveBeenCalled();
+  });
+});

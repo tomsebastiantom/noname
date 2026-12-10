@@ -1,14 +1,16 @@
 import type { PermissionKey } from "@noname/auth";
-import { teamRouteTable } from "@noname/contracts";
+import { teamAvatarUrl, teamRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import {
   ConflictError,
+  DomainError,
   NotFoundError,
   ServiceUnavailableError,
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
-import { created, notFound, ok } from "../../../../kernel/http/respond";
+import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
+import { AVATAR_MAX_UPLOAD_BYTES } from "../../../../kernel/media/avatar-image";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
@@ -142,6 +144,145 @@ async function recordLifecycle(
       ...(input.after ? { after: input.after } : {}),
     },
   });
+}
+
+/** What a self-service avatar route needs: the site segment (for the delivered URL), the resolved org and the caller. */
+type SelfAvatarScope = {
+  siteId: string;
+  orgId: string;
+  auth: { userId: string; userToken: string; payload: Record<string, unknown> };
+};
+
+/**
+ * The shared preamble for the two self avatar writes.
+ *
+ * The target is the verified session: there is no `:userId` to tamper with (RFC D3), and the authority is the person's
+ * staff role in this org, not a content permission. An avatar is a profile fact, so `content:draft_write` would be the
+ * wrong capability and a customer must be refused even though their session is valid.
+ */
+async function requireAvatarSelfScope(
+  c: Context,
+  deps: IdentityRouteDeps,
+): Promise<SelfAvatarScope | Response> {
+  const siteId = c.req.param("orgId");
+  if (!siteId) return notFound(c);
+  const orgId = await resolveRouteOrgId(deps.tenantSettings, siteId);
+  if (!orgId) return notFound(c);
+
+  const crossTenant = assertActingOrg(c, orgId);
+  if (crossTenant) return crossTenant;
+
+  const auth = await requireAuthenticatedUser(c);
+  if (auth instanceof Response) return auth;
+
+  const role = await deps.identity.getTeamUserRole(orgId, auth.userId);
+  if (!role) {
+    // 403, not 404: the caller is known and authenticated; they are simply not a member of staff. Customers render
+    // initials and never see the control.
+    return error(c, "Only team members can change their profile photo.", 403);
+  }
+
+  return { siteId, orgId, auth };
+}
+
+/**
+ * Multipart framing overhead a legitimate upload may add: boundaries, the small per-part headers and the file's
+ * `Content-Disposition`. Anything above `AVATAR_MAX_UPLOAD_BYTES + this` is refused before it is buffered.
+ */
+const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
+
+/** The hard ceiling on the bytes this route will ever pull off the wire for one upload. */
+const MAX_AVATAR_REQUEST_BYTES = AVATAR_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES;
+
+function tooLargeAvatar(declaredLength?: number): DomainError {
+  return new DomainError(
+    `Avatar images are limited to ${AVATAR_MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+    "AVATAR_TOO_LARGE",
+    413,
+    { maxBytes: AVATAR_MAX_UPLOAD_BYTES, ...(declaredLength ? { declaredLength } : {}) },
+  );
+}
+
+/**
+ * A `ReadableStream` that forwards bytes until the cap is crossed, then errors.
+ *
+ * This is the guard a `Content-Length` check cannot be: the edge rebuilds headers and forwards the body as a stream, so an
+ * upload that arrives through the proxy is chunked and declares no length. `formData()` reads the whole body, so the cap
+ * must live on the stream it reads. Once it trips, the source stops being pulled, which is what keeps an unbounded body
+ * out of memory.
+ */
+function capRequestBytes(
+  source: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): { stream: ReadableStream<Uint8Array>; exceeded: () => boolean } {
+  let seen = 0;
+  let exceeded = false;
+  const capped = source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > maxBytes) {
+          exceeded = true;
+          controller.error(new Error("avatar upload exceeds the byte cap"));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { stream: capped, exceeded: () => exceeded };
+}
+
+/**
+ * Read the multipart `file` field from a body whose size is bounded, whatever the transport says.
+ *
+ * Three layers, cheapest first: a declared `Content-Length` over the cap is refused before any read; the body stream is
+ * then capped so a chunked body (the shape every proxied upload arrives in) cannot buffer past `MAX_AVATAR_REQUEST_BYTES`;
+ * and the media module re-checks the real file length and magic, because headers and multipart declarations are claims.
+ */
+async function readMultipartAvatar(c: Context): Promise<{ bytes: Buffer; declaredMime: string }> {
+  const declaredLength = Number.parseInt(c.req.header("content-length") ?? "", 10);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_AVATAR_REQUEST_BYTES) {
+    throw tooLargeAvatar(declaredLength);
+  }
+
+  const rawBody = c.req.raw.body;
+  if (!rawBody) {
+    throw new ValidationError("file", "expected a multipart/form-data body");
+  }
+  const { stream, exceeded } = capRequestBytes(rawBody, MAX_AVATAR_REQUEST_BYTES);
+
+  // Re-frame the body so `formData()` parses the capped stream. `Content-Length` is dropped because it describes the
+  // original body, not this re-framed one.
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete("content-length");
+  const cappedRequest = new Request(c.req.raw.url, {
+    method: c.req.raw.method,
+    headers,
+    body: stream,
+    // Node/undici requires this for a streaming request body.
+    duplex: "half",
+  } as unknown as RequestInit);
+
+  let form: FormData;
+  try {
+    form = await cappedRequest.formData();
+  } catch {
+    if (exceeded()) throw tooLargeAvatar();
+    throw new ValidationError("file", "expected a multipart/form-data body");
+  }
+  const file = form.get("file");
+  if (!file || typeof file === "string" || typeof (file as Blob).arrayBuffer !== "function") {
+    throw new ValidationError("file", "a multipart file field named 'file' is required");
+  }
+  const blob = file as Blob;
+  if (blob.size > AVATAR_MAX_UPLOAD_BYTES) {
+    throw tooLargeAvatar();
+  }
+  return {
+    bytes: Buffer.from(await blob.arrayBuffer()),
+    declaredMime: blob.type || "application/octet-stream",
+  };
 }
 
 export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): void {
@@ -448,5 +589,133 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     });
 
     return ok(c, teamRouteTable.updateOwnProfile.response.parse({ ok: true }));
+  });
+
+  /**
+   * Upload or replace the caller's own avatar (L60, RFC section 5).
+   *
+   * Order matters: authority and the audit sink first (an unauditable change is refused before any bytes are written),
+   * then the bounded read, then the service's validate, re-encode, store, point and delete-old transaction. The response
+   * carries the stable route with the new version; a signed storage URL never reaches the client.
+   */
+  routes.post("/:orgId/me/avatar", async (c) => {
+    const scope = await requireAvatarSelfScope(c, deps);
+    if (scope instanceof Response) return scope;
+    const { siteId, orgId, auth } = scope;
+    const audit = requireAuditSink(deps);
+
+    if (deps.avatarUploadRateLimit && !(await deps.avatarUploadRateLimit(orgId, auth.userId))) {
+      return error(c, "Too many photo uploads. Try again in a few minutes.", 429);
+    }
+
+    const upload = await readMultipartAvatar(c);
+    const stored = await identity.uploadAvatar(orgId, auth.userId, upload);
+
+    const email =
+      typeof auth.payload.email === "string" && auth.payload.email.trim()
+        ? auth.payload.email
+        : undefined;
+    await recordLifecycle(audit, {
+      orgId,
+      action: "auth.user.avatar_updated",
+      actorId: auth.userId,
+      target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+      after: { avatarVersion: stored.version },
+    });
+
+    return created(
+      c,
+      teamRouteTable.uploadAvatar.response.parse({
+        avatarUrl: teamAvatarUrl(siteId, auth.userId, stored.version),
+        version: stored.version,
+      }),
+    );
+  });
+
+  /**
+   * Remove the caller's avatar (L60). Idempotent: removing one that does not exist is still a 204 (the asked-for end
+   * state holds), and only an actual removal writes an audit row; `before` carries the version that was dropped.
+   */
+  routes.delete("/:orgId/me/avatar", async (c) => {
+    const scope = await requireAvatarSelfScope(c, deps);
+    if (scope instanceof Response) return scope;
+    const { orgId, auth } = scope;
+    const audit = requireAuditSink(deps);
+
+    const removed = await identity.removeAvatar(orgId, auth.userId);
+    if (removed) {
+      const email =
+        typeof auth.payload.email === "string" && auth.payload.email.trim()
+          ? auth.payload.email
+          : undefined;
+      await recordLifecycle(audit, {
+        orgId,
+        action: "auth.user.avatar_removed",
+        actorId: auth.userId,
+        target: email ? { userId: auth.userId, email } : { userId: auth.userId },
+        before: { avatarVersion: removed.version },
+      });
+    }
+
+    return noContent(c);
+  });
+
+  /**
+   * The stable avatar read (L60, RFC D4/D10/D12).
+   *
+   * `avatarVisibility` decides only who may fetch: `team` requires a signed-in caller acting for this org and a target on
+   * the staff roster; `public` (an explicit, audited tenant decision) serves anonymously with a public cache. Both paths
+   * resolve `:org` and the target, and both answer 404 for a missing avatar, an unknown or foreign user, or a stale
+   * `?v=`; the version is a cache key, so an old URL can never resurrect replaced bytes.
+   *
+   * The bytes are streamed from the private bucket. There is no `Location` header and no signed URL in the response, so
+   * the private object address is never handed to the browser. The route stays the authority in both modes.
+   */
+  routes.get("/:orgId/users/:userId/avatar", async (c) => {
+    const siteId = c.req.param("orgId");
+    if (!siteId) return notFound(c);
+    const orgId = await resolveRouteOrgId(tenantSettings, siteId);
+    if (!orgId) return notFound(c);
+    const targetUserId = c.req.param("userId");
+    if (!targetUserId) return notFound(c);
+
+    const visibility = await identity.getAvatarVisibility(orgId);
+    /**
+     * In team mode even the refusals are private: a shared cache must not keep a 401/404 for a team avatar and replay it
+     * as if it were a public answer (RFC section 6: "team mode 401/403/404 with `private` cache").
+     */
+    const asTeamResponse = (response: Response): Response => {
+      if (visibility === "team") response.headers.set("Cache-Control", "private, max-age=300");
+      return response;
+    };
+
+    if (visibility === "team") {
+      const crossTenant = assertActingOrg(c, orgId);
+      if (crossTenant) return asTeamResponse(crossTenant);
+      const auth = await requireAuthenticatedUser(c);
+      if (auth instanceof Response) return asTeamResponse(auth);
+      // The target must be a member of staff in this org. In public mode the org-scoped metadata read resolves the user
+      // instead: a foreign id 404s at the IdP, and adding a roster call to an anonymous route would be a DoS lever.
+      const targetRole = await identity.getTeamUserRole(orgId, targetUserId);
+      if (!targetRole) return asTeamResponse(notFound(c));
+    }
+
+    const image = await identity.getAvatarImage(orgId, targetUserId, c.req.query("v") || undefined);
+    if (!image) return asTeamResponse(notFound(c));
+
+    const etag = `"${image.version}"`;
+    const cacheControl =
+      visibility === "public" ? "public, max-age=300, s-maxage=300" : "private, max-age=300";
+    if (c.req.header("if-none-match") === etag) {
+      return c.body(null, 304, { ETag: etag, "Cache-Control": cacheControl });
+    }
+
+    return c.body(new Uint8Array(image.bytes), 200, {
+      "Cache-Control": cacheControl,
+      ETag: etag,
+      "Content-Type": image.contentType,
+      "Content-Length": String(image.bytes.length),
+      "X-Content-Type-Options": "nosniff",
+    });
   });
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AVATAR_UPLOAD_BODY_LIMIT_BYTES,
+  avatarUploadBodyDecision,
   forwardsCredential,
   isResolveSlugRoute,
   policyFor,
@@ -131,6 +133,49 @@ describe("route manifest", () => {
   it("returns null for routes that are not declared (authenticated by default)", () => {
     expect(policyFor("GET", "/api/documents/content-types")).toBeNull();
     expect(policyFor("POST", "/api/documents/content-types")).toBeNull();
+  });
+
+  it("mirrors the avatar upload cap at the edge: refuse an oversized declared length, pass a sane one on", () => {
+    const path = "/api/auth/yogastore/me/avatar";
+    expect(AVATAR_UPLOAD_BODY_LIMIT_BYTES).toBe(5 * 1024 * 1024 + 64 * 1024);
+    expect(avatarUploadBodyDecision("POST", path, undefined)).toEqual({ kind: "none" });
+    expect(avatarUploadBodyDecision("POST", path, "not-a-number")).toEqual({ kind: "none" });
+    expect(avatarUploadBodyDecision("POST", path, "1048576")).toEqual({
+      kind: "declared",
+      declaredBytes: 1_048_576,
+    });
+    expect(avatarUploadBodyDecision("POST", path, String(6 * 1024 * 1024))).toEqual({
+      kind: "too_large",
+      declaredBytes: 6 * 1024 * 1024,
+    });
+    // Only the upload; other methods and the read/delete paths are untouched.
+    expect(avatarUploadBodyDecision("PUT", path, "99999999")).toEqual({ kind: "none" });
+    expect(avatarUploadBodyDecision("DELETE", path, "99999999")).toEqual({ kind: "none" });
+    expect(
+      avatarUploadBodyDecision("POST", "/api/auth/yogastore/users/user-1/avatar", "99999999"),
+    ).toEqual({ kind: "none" });
+    expect(
+      avatarUploadBodyDecision("POST", "/api/auth/yogastore/me/avatar/extra", "99999999"),
+    ).toEqual({ kind: "none" });
+  });
+
+  it("lets an anonymous avatar read reach the origin, which owns the visibility policy (L60)", () => {
+    // A tenant that chose `public` must serve avatars without a session. If the edge fell through to the authenticated
+    // default, the origin would never be asked and a public avatar would 401 at the edge. A presented token still
+    // validates and is forwarded, because the origin is the authority for team mode.
+    const policy = policyFor("GET", "/api/auth/yogastore/users/user-1/avatar");
+    expect(policy?.public).toBe(true);
+    expect(policy?.optionalAuth).toBe(true);
+    expect(policy?.forwardCredential).toBe(true);
+    expect(policy?.orgFrom).toBe("path");
+    expect(policy?.stripOrg).toBe("none");
+    expect(siteIdFromPolicy(policy!, "/api/auth/yogastore/users/user-1/avatar")).toBe("yogastore");
+    expect(forwardsCredential("GET", "/api/auth/yogastore/users/user-1/avatar")).toBe(true);
+    // Exact: the upload/delete routes and a deeper path stay authenticated.
+    expect(policyFor("POST", "/api/auth/yogastore/me/avatar")).toBeNull();
+    expect(policyFor("DELETE", "/api/auth/yogastore/me/avatar")).toBeNull();
+    expect(policyFor("GET", "/api/auth/yogastore/users/user-1/avatar/extra")).toBeNull();
+    expect(policy?.pattern.test("/api/auth/yogastore/users/user-1/avatar?v=v1")).toBe(false);
   });
 
   it("declares the per-site redirect map read public and path-resolved (F4 D7 / L44)", () => {

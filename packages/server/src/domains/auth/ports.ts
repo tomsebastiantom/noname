@@ -103,14 +103,68 @@ export interface OAuthCallbackInput {
   codeVerifier: string;
 }
 
+/**
+ * Who may fetch a tenant's avatars (RFC D11–D13, `auth.avatarVisibility`).
+ *
+ * `team` is the cloud default: the read route requires a signed-in member of the store. `public` serves the same route
+ * without auth and with a public cache — it is a **route policy**, never a bucket/public-object change.
+ */
+export type AvatarVisibility = "team" | "public";
+
 export interface AuthConfig {
   providers: string[];
   allowPassword: boolean;
   allowSignUp: boolean;
   allowPasswordReset: boolean;
   requireMfaForAdmin: boolean;
+  avatarVisibility: AvatarVisibility;
   providerLabels: Record<string, string>;
   providerIcons: Record<string, string>;
+}
+
+/**
+ * The pointer to one person's avatar bytes (RFC D5).
+ *
+ * It is metadata, not a credential: `key` is a private-bucket object key and `version` is the cache-busting suffix the
+ * public URL carries. Neither is ever a signed URL; a read mints its own short-lived grant (or streams the bytes).
+ */
+export interface AvatarRef {
+  key: string;
+  version: string;
+}
+
+/** One stored avatar's bytes, as the read route needs them. */
+export interface AvatarImage {
+  bytes: Buffer;
+  contentType: string;
+  version: string;
+}
+
+/**
+ * Avatar object storage (RFC D2).
+ *
+ * The auth domain's own port, implemented by an R2 adapter in composition. It is deliberately not the documents domain's
+ * asset port: avatars have no document row, no draft/publish state and no public-bucket promotion, and auth must not
+ * import the documents service to get storage. Only private objects are reachable through it.
+ *
+ * `deleteAllForUser` exists because the key is per-user versioned (RFC D1 `/avatars/v1/<org>/<user>/<version>`): deleting
+ * the pointer's object alone would leave replaced versions behind if a replace's cleanup ever failed, and the RFC's
+ * "delete removes all versions" is a property of the storage layout, not a hope about bookkeeping.
+ */
+export interface AvatarStorage {
+  /** Write new bytes under a fresh version. Returns the pointer; nothing public is produced here. */
+  put(input: {
+    orgId: string;
+    userId: string;
+    bytes: Buffer;
+    contentType: string;
+  }): Promise<AvatarRef>;
+  /** The private object's bytes, or `null` when the object is gone. Other storage failures propagate. */
+  get(key: string): Promise<{ bytes: Buffer; contentType: string } | null>;
+  /** Delete one version. Idempotent: deleting a missing object is not an error. */
+  delete(key: string): Promise<void>;
+  /** Delete every version for one person (remove-avatar, and user deletion/deactivation later). */
+  deleteAllForUser(orgId: string, userId: string): Promise<void>;
 }
 
 /**
@@ -118,9 +172,10 @@ export interface AuthConfig {
  * may do (`roles`, `permissions`, `teamRole`) is projected by the authorization service, and keeping those
  * fields off this type is what stops identity from answering an authority question.
  *
- * `email`, `displayName` and `avatarUrl` are identity facts, which is why they belong here and not on the
- * authority projection. `null` is a real answer (the IdP has no value and the token carried none); `avatarUrl` is
- * null until an avatar exists (owner decision 2026-12-09 #3: initials now, upload later).
+ * `email`, `displayName` and `avatarVersion` are identity facts, which is why they belong here and not on the
+ * authority projection. `null` is a real answer (the IdP has no value and the token carried none); `avatarVersion` is
+ * null until an avatar exists, and the HTTP layer turns it into the stable `/avatar?v=` URL (D6: the client never
+ * builds a storage URL).
  */
 export interface IdentitySessionStatus {
   requireMfaForAdmin: boolean;
@@ -128,7 +183,9 @@ export interface IdentitySessionStatus {
   userId: string;
   email: string | null;
   displayName: string | null;
-  avatarUrl: string | null;
+  avatarVersion: string | null;
+  /** The tenant policy in force, so the account page can word its hint for what actually happens (L60). */
+  avatarVisibility: AvatarVisibility;
 }
 
 /**
@@ -158,6 +215,8 @@ export interface AuthConfigUpdate {
   allowSignUp?: boolean;
   allowPasswordReset?: boolean;
   requireMfaForAdmin?: boolean;
+  /** Tenant-wide avatar exposure (D11). Only an `auth:manage` caller may change it; the route audits the change. */
+  avatarVisibility?: AvatarVisibility;
   googleOAuth?: {
     clientId: string;
     clientSecret: string;
@@ -222,6 +281,40 @@ export interface IdentityService {
   resetMfa(orgId: string, userId: string): Promise<{ removed: boolean }>;
   /** Change the IdP display name (the account surface's profile edit; the IdP owns identity, not our DB). */
   updateProfile(orgId: string, userId: string, input: { displayName: string }): Promise<void>;
+
+  // ---- Avatars: the private pointer in ZITADEL metadata + the bytes behind it (L60) ----
+
+  /**
+   * The person's staff role in this org, or `null` for someone who is not staff.
+   *
+   * The upload route's "staff-only" check (RFC §12 recommendation) reads this rather than a content permission: an
+   * avatar is a profile capability, not a CMS write, and a customer must not reach it through `content:draft_write`.
+   */
+  getTeamUserRole(orgId: string, userId: string): Promise<StaffRole | null>;
+  /** The avatar pointer, or `null` when there is none. A 404 from the IdP is "none"; other failures propagate. */
+  getAvatar(orgId: string, userId: string): Promise<AvatarRef | null>;
+  /** The stored bytes for the pointer, or `null` when there is no pointer or the object is gone. */
+  getAvatarImage(
+    orgId: string,
+    userId: string,
+    expectedVersion?: string,
+  ): Promise<AvatarImage | null>;
+  /**
+   * Validate, re-encode and store a new avatar, then point the metadata at it and delete the previous version.
+   * Returns the new pointer. Throws a typed 4xx for bad input and 503 when processing/storage is unavailable.
+   */
+  uploadAvatar(
+    orgId: string,
+    userId: string,
+    input: { bytes: Buffer; declaredMime: string },
+  ): Promise<AvatarRef>;
+  /**
+   * Clear the pointer and delete every stored version. Returns the pointer that was removed (for the audit row), or
+   * `null` when there was none. Idempotent: a second delete is a no-op that still sweeps any orphaned versions.
+   */
+  removeAvatar(orgId: string, userId: string): Promise<AvatarRef | null>;
+  /** The tenant's avatar exposure policy, read fresh so a switch to `team` is not hidden by the settings cache. */
+  getAvatarVisibility(orgId: string): Promise<AvatarVisibility>;
   startIdpLogin(input: OAuthStartInput): Promise<{ authorizeUrl: string }>;
   exchangeOAuthCallback(input: OAuthCallbackInput): Promise<LoginResult>;
 }

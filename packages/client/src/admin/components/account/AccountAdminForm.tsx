@@ -18,7 +18,7 @@ import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { ComponentCtx } from "../../../core/components/types";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
-import { initialsFromIdentity, initialsTone } from "./initials";
+import { AccountAvatarControls, AccountAvatarPreview } from "./AccountAvatar";
 
 type AccountAdminProps = AdminComponentProps<"AccountAdminForm">;
 
@@ -75,7 +75,6 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   const shownName = savedDisplayName ?? session.displayName ?? labels.displayNameMissingLabel;
   const shownEmail = session.email ?? labels.emailMissingLabel;
   const store = storeSlugFromHost(globalThis.location.hostname) ?? labels.storeUnknownLabel;
-  const initialSeed = session.email ?? shownName;
   const granted = new Set<string>(session.permissions ?? []);
   const openAreas = props.areaItems
     .filter((item) => matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[item.id], granted))
@@ -123,13 +122,7 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
             {labels.identitySectionTitle}
           </h2>
           <div className="flex items-center gap-4">
-            <div
-              data-initials
-              aria-hidden="true"
-              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${initialsTone(initialSeed)}`}
-            >
-              {initialsFromIdentity({ displayName: session.displayName, email: session.email })}
-            </div>
+            <AccountAvatarPreview session={session} />
             <div className="min-w-0">
               <p className="truncate text-lg font-semibold">{shownName}</p>
               <p className="truncate text-sm text-muted-foreground">{shownEmail}</p>
@@ -187,6 +180,23 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
 
       <AdminWriteScope state={access.state} onRetry={access.retry}>
         <div className="flex flex-col gap-6">
+          {session.teamRole ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{labels.avatarSectionTitle}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <AccountAvatarControls
+                  session={session}
+                  labels={labels}
+                  // The server mints the avatar URL from the pointer; re-reading `/session` is how the new version
+                  // reaches the preview (and the initials fallback after a delete).
+                  onChanged={access.retry}
+                />
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHeader>
               <CardTitle>{labels.profileSectionTitle}</CardTitle>

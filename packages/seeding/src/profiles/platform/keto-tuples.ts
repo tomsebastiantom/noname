@@ -116,7 +116,7 @@ export async function bindCollectionTeamPublishers(
 }
 
 export async function linkDocumentToTeam(_documentId: string, _team: string): Promise<void> {
-  // Deprecated — Postgres collection_id + Collectionâ†”Team bindings replace Document#parents@Team.
+  // Deprecated — Postgres collection_id + Collection<->Team bindings replace Document#parents@Team.
 }
 
 interface DocumentRow {

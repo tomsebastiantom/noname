@@ -11,6 +11,8 @@ export const DEFAULT_TENANT_AUTH: TenantAuthConfig = {
   allowSignUp: false,
   allowPasswordReset: true,
   requireMfaForAdmin: false,
+  // D11: avatars are readable only by signed-in members of the store unless a tenant admin says otherwise.
+  avatarVisibility: "team",
   providerLabels: {},
   providerIconAssets: {},
   login: { layout: "centered", title: null, subtitle: null },
@@ -76,6 +78,8 @@ export function normalizeAuthConfig(raw: unknown): TenantAuthConfig {
     allowSignUp: record.allowSignUp === true,
     allowPasswordReset: record.allowPasswordReset !== false,
     requireMfaForAdmin: record.requireMfaForAdmin === true,
+    // An unrecognised or absent value is `team`: the privacy-preserving default, and the one a typo must not widen.
+    avatarVisibility: record.avatarVisibility === "public" ? "public" : "team",
     providerLabels,
     providerIconAssets,
     login,
@@ -105,6 +109,7 @@ export function mergeAuthConfig(
     allowSignUp: patch.allowSignUp ?? current.allowSignUp ?? false,
     allowPasswordReset: patch.allowPasswordReset ?? current.allowPasswordReset ?? true,
     requireMfaForAdmin: patch.requireMfaForAdmin ?? current.requireMfaForAdmin ?? false,
+    avatarVisibility: patch.avatarVisibility ?? current.avatarVisibility ?? "team",
     idpIds: { ...(patch.idpIds ?? current.idpIds) },
     providerLabels: { ...(patch.providerLabels ?? current.providerLabels ?? {}) },
     providerIconAssets: { ...(patch.providerIconAssets ?? current.providerIconAssets ?? {}) },

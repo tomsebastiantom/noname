@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
@@ -6,6 +7,13 @@ import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { type IdentityRouteDeps, requireAuthManage } from "./deps";
 import { authConfigUpdateSchema } from "./schemas";
 
+/**
+ * The login configuration and auth policy (ADR `tenant auth`).
+ *
+ * The write is admin-only (`auth:manage`), which is also why the avatar visibility toggle (L60, RFC D13) lives here: it
+ * is a tenant-wide privacy decision, not a profile preference. A visibility change is audited with actor, tenant and the
+ * before/after policy — and refused when no audit sink is configured, on the same rule every lifecycle write follows.
+ */
 export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps): void {
   const { identity, tenantSettings } = deps;
 
@@ -29,6 +37,38 @@ export function registerAuthConfigRoutes(routes: Hono, deps: IdentityRouteDeps):
       authConfigUpdateSchema.safeParse(await c.req.json()),
       "auth config payload",
     );
-    return ok(c, await identity.updateConfig(orgId, body));
+
+    // A visibility change is a tenant privacy decision: it must be auditable, and the row must say what changed from
+    // what. Read the current policy fresh (the settings read is cached) before the write, not after it.
+    const requestedVisibility = body.avatarVisibility;
+    const audit = requestedVisibility ? deps.audit : undefined;
+    if (requestedVisibility && !audit) {
+      throw new ServiceUnavailableError(
+        "Refusing an avatar visibility change: the audit sink is not configured",
+      );
+    }
+    const previousVisibility = requestedVisibility
+      ? await identity.getAvatarVisibility(orgId)
+      : null;
+
+    const next = await identity.updateConfig(orgId, body);
+
+    if (audit && requestedVisibility && previousVisibility !== next.avatarVisibility) {
+      await audit({
+        orgId,
+        action: "auth.avatar_visibility_changed",
+        actorType: "user",
+        // A tenant-level setting names the tenant as the subject, so the row is not filed under the admin's own person.
+        subjectType: "tenant",
+        actorId: auth.userId,
+        subjectId: orgId,
+        metadata: {
+          before: { avatarVisibility: previousVisibility },
+          after: { avatarVisibility: next.avatarVisibility },
+        },
+      });
+    }
+
+    return ok(c, next);
   });
 }

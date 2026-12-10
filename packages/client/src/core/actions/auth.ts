@@ -104,6 +104,7 @@ export const authActions = {
       allowSignUp,
       allowPasswordReset,
       requireMfaForAdmin,
+      avatarVisibility,
       googleOAuth,
       githubOAuth,
       appleOAuth,
@@ -112,6 +113,7 @@ export const authActions = {
       allowSignUp?: boolean;
       allowPasswordReset?: boolean;
       requireMfaForAdmin?: boolean;
+      avatarVisibility?: "team" | "public";
       googleOAuth?: { clientId: string; clientSecret: string };
       githubOAuth?: { clientId: string; clientSecret: string };
       appleOAuth?: { clientId: string; teamId: string; keyId: string; privateKey: string };
@@ -122,6 +124,7 @@ export const authActions = {
       allowSignUp,
       allowPasswordReset,
       requireMfaForAdmin,
+      avatarVisibility,
       googleOAuth,
       githubOAuth,
       appleOAuth,

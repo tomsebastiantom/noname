@@ -80,6 +80,8 @@ const GRANTED: AuthSessionStatus = {
   email: "flags@example.com",
   displayName: "Flo Flags",
   avatarUrl: null,
+  avatarVersion: null,
+  avatarVisibility: "team",
 };
 
 const VIEWER: AuthSessionStatus = { ...GRANTED, roles: [], permissions: [] };
