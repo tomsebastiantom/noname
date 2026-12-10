@@ -3,14 +3,16 @@ import { describe, expect, it } from "vitest";
 import { withParsedProps } from "./parsed-props";
 
 /**
- * R2 (review round 2): the edge projects the shell's account link into `accountItems`, and `AdminNav` renders only that
+ * R2 (review round 2): the edge projects the shell's account nav into `accountItems`, and `AdminNav` renders only that
  * list — but the catalogue's `AdminShell` props schema did not declare it. The shipped shell only survived because its
  * props *fail* the schema parse (missing `activeNav`/`description`), and a failed parse renders the raw props. Any
  * schema-complete shell would have its `accountItems` stripped by the zod object, and the Account-security link would
  * vanish with no test noticing.
  *
  * These pin the seam: a schema-complete shell with `accountItems` keeps them through `parseComponentProps` and through
- * the registry wrapper (`withParsedProps`) that every catalogue component is rendered behind.
+ * the registry wrapper (`withParsedProps`) that every catalogue component is rendered behind. H2 adds the other half:
+ * the retired raw `accountSecurityHref` compatibility prop is no longer accepted, so a legacy shell cannot resurrect
+ * the unfiltered link through the parse.
  */
 
 const SHELL_PROPS = {
@@ -30,7 +32,6 @@ const SHELL_PROPS = {
   activeNav: "home",
   navItems: [{ id: "home", href: "/admin" }],
   settingsItems: [],
-  accountSecurityHref: "/admin/settings/security",
   storefrontHref: "/",
   // the projected account nav under test
   accountItems: [{ id: "account_security", href: "/admin/settings/security" }],
@@ -62,5 +63,18 @@ describe("AdminShell accountItems survives the catalogue seam", () => {
     renderShell({ props: SHELL_PROPS });
 
     expect(received[0]?.accountItems).toEqual(ACCOUNT_ITEMS);
+  });
+
+  it("no longer accepts the retired raw accountSecurityHref prop", () => {
+    // The dead compatibility surface: a shell written before L59 still carries this single href. It must not survive
+    // the schema seam, or a raw link that no permission rule saw would be renderable again.
+    const parsed = parseComponentProps("AdminShell", {
+      ...SHELL_PROPS,
+      accountSecurityHref: "/admin/settings/security",
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.props.accountSecurityHref).toBeUndefined();
   });
 });

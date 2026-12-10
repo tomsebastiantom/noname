@@ -22,7 +22,6 @@ type ShellNavProps = {
   /** The account section's own nav list (L59): two self-service entries, filtered like every other nav item. */
   accountItems?: NavItem[];
   account?: Record<string, string>;
-  accountSecurityHref?: string;
 };
 
 function layoutSpec(key: string): Record<string, unknown> {

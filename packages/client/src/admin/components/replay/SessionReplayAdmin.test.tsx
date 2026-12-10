@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { SessionReplayAdmin } from "./SessionReplayAdmin";
@@ -119,6 +120,8 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "walk-e-token");
+  // The shared `/session` snapshot is module state; every test starts from a fresh read.
+  invalidateSessionSnapshot();
   hoisted.state = {
     [ADMIN_STATE.replay.sessions]: [],
     [ADMIN_STATE.replay.loading]: false,
@@ -147,6 +150,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  invalidateSessionSnapshot();
 });
 
 /** One render of the panel, as the spec renderer would mount it. */

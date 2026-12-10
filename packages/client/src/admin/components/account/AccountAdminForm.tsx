@@ -4,6 +4,7 @@ import type { AdminComponentProps } from "@noname/catalog";
 import { storeSlugFromHost } from "@noname/shared";
 import { useEffect, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
+import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -80,6 +81,16 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
     .filter((item) => matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[item.id], granted))
     .map((item) => ({ id: item.id, label: props.areas[item.id] ?? item.id }));
 
+  /**
+   * The caller's own write changed their identity (name, avatar): the shared `/session` snapshot is now stale, so it is
+   * invalidated explicitly and then read again. Without the invalidation a retry could join a read that started before
+   * the write, and the page would keep showing the old name/avatar as if the save had failed.
+   */
+  function refreshIdentity() {
+    invalidateSessionSnapshot();
+    access.retry();
+  }
+
   async function handleSaveProfile() {
     setPending("profile");
     setError(null);
@@ -89,9 +100,9 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
       setSavedDisplayName(displayName.trim());
       setNotice(labels.displayNameSavedMessage);
       setDirty(false);
-      // Identity, role and abilities all come from `/session`; a fresh read is what makes the header reflect the save
-      // (the effect above only reseeds the input when the user changes, so this cannot erase the edit).
-      access.retry();
+      // Identity, role and abilities all come from `/session`; a fresh read is what makes the header and initials
+      // reflect the save (the effect above only reseeds the input when the user changes, so this cannot erase the edit).
+      refreshIdentity();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -189,9 +200,9 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
                 <AccountAvatarControls
                   session={session}
                   labels={labels}
-                  // The server mints the avatar URL from the pointer; re-reading `/session` is how the new version
-                  // reaches the preview (and the initials fallback after a delete).
-                  onChanged={access.retry}
+                  // The server mints the avatar URL from the pointer; an invalidated + re-read `/session` is how the new
+                  // version reaches the preview (and the initials fallback after a delete).
+                  onChanged={refreshIdentity}
                 />
               </CardContent>
             </Card>

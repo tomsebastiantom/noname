@@ -35,14 +35,12 @@ const adminShellConfig = {
   settingsItems: z.array(navItemConfigSchema),
   observabilityItems: z.array(navItemConfigSchema).optional(),
   /**
-   * Account-section nav. The edge normalises the shell's self-service `accountSecurityHref` into this list before the
-   * permission projection, so the same route table filters it and `AdminNav` renders only this list. Optional because a
-   * stored shell from before the projection change has none. (`accountSecurityHref` stays for compatibility; the client
-   * no longer renders it — removing it is a follow-up with L59's schema work.)
+   * Account-section nav, filtered by the server projection like every other nav list (`AdminNav` renders only this).
+   * Optional for a stored shell that predates it; the seed always declares both self-service entries. This replaced the
+   * old raw `accountSecurityHref` prop, which no route rule ever saw (ADMIN-ACCESS §2.5) and which has been removed.
    */
   accountItems: z.array(navItemConfigSchema).optional(),
   account: z.record(z.string(), z.string()).optional(),
-  accountSecurityHref: z.string(),
   storefrontHref: z.string(),
 };
 

@@ -25,8 +25,8 @@ export type AdminNavProps = {
   observabilityItems?: AdminNavItem[];
   accountSectionLabel?: string;
   /**
-   * Account-section items, **already filtered by the server projection** (they are nav entries like any other, and the
-   * shell's account link used to be a raw `href` prop that no rule ever saw — ADMIN-ACCESS §2.5).
+   * Account-section items, **already filtered by the server projection**: they are nav entries like any other. The old
+   * single raw href prop no rule ever saw was retired (H2).
    */
   accountItems?: { id: string; href: string }[];
   /** Optional label map for the account section; `accountSecurityLabel` is the `account_security` entry's label. */

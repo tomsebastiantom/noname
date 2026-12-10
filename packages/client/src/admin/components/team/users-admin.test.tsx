@@ -3,6 +3,7 @@ import { layoutEntry } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus, TeamUser } from "../../../auth/team-users";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { UsersAdminForm } from "./UsersAdminForm";
@@ -160,6 +161,8 @@ function typeInto(input: HTMLInputElement, value: string): void {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  // The shared `/session` snapshot is module state; every test starts from a fresh read.
+  invalidateSessionSnapshot();
   hoisted.dispatches = [];
   hoisted.reads = [];
   hoisted.execute = undefined;
@@ -172,6 +175,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  invalidateSessionSnapshot();
 });
 
 describe("UsersAdminForm page affords the read surface", () => {
@@ -391,6 +395,8 @@ describe("UsersAdminForm keyboard path", () => {
     const row = rowFor("e1");
     expect(row.tabIndex).toBe(0);
     expect(row.getAttribute("aria-label")).toContain("e1@example.com");
+    // The row opens a dialog and says so before activation.
+    expect(row.getAttribute("aria-haspopup")).toBe("dialog");
 
     await act(async () => {
       row.focus();
@@ -401,6 +407,8 @@ describe("UsersAdminForm keyboard path", () => {
 
     await click(buttonByText("Close"));
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+    // Closing returns the keyboard user to the row they opened, not to the top of the document.
+    expect(document.activeElement).toBe(row);
 
     await act(async () => {
       row.focus();
@@ -410,9 +418,10 @@ describe("UsersAdminForm keyboard path", () => {
     expect(container.querySelector('[role="dialog"]')).toBeTruthy();
   });
 
-  it("focuses Close on open and closes on Escape", async () => {
+  it("focuses Close on open and returns focus to the row when Escape closes the drawer", async () => {
     await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
     await settle(ADMIN_SESSION);
+    const row = rowFor("e1");
     await openDrawer("e1");
 
     const close = buttonByText("Close");
@@ -425,6 +434,17 @@ describe("UsersAdminForm keyboard path", () => {
       await Promise.resolve();
     });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("returns focus to the row after the mouse path too", async () => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+    const row = rowFor("e1");
+    await openDrawer("e1");
+
+    await click(buttonByText("Close"));
+    expect(document.activeElement).toBe(row);
   });
 
   it("shows one access notice and one write scope in the drawer, not one per section", async () => {

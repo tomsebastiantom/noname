@@ -4,6 +4,7 @@ import { layoutEntry } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { AccountAdminForm } from "./AccountAdminForm";
 
@@ -153,6 +154,8 @@ function buttonByText(text: string): HTMLButtonElement | null {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  // The shared `/session` snapshot is module state; every test starts from a fresh read.
+  invalidateSessionSnapshot();
   hoisted.dispatches = [];
   hoisted.reads = [];
   hoisted.execute = undefined;
@@ -185,6 +188,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  invalidateSessionSnapshot();
   vi.unstubAllGlobals();
 });
 
@@ -346,9 +350,10 @@ describe("AccountAdminForm security and profile actions", () => {
     expect(container.textContent).toContain("Validation failed for displayName: too long");
   });
 
-  it("re-reads /session after a successful save so role, abilities and initials refresh", async () => {
+  it("re-reads /session after a successful save and takes the new name and initials from that read", async () => {
     await renderPage();
     await settle(ADMIN);
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
     const readsAtMount = hoisted.reads.length;
 
     const input = inputByLabel("Display name");
@@ -366,7 +371,17 @@ describe("AccountAdminForm security and profile actions", () => {
       await Promise.resolve();
     });
 
+    // The save is followed by a real read, not a re-render of the old answer.
     expect(hoisted.reads.length).toBeGreaterThan(readsAtMount);
+
+    // The identity block must come from that read: the initial mark still says "AA" until the server answers...
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AA");
+    // ...and a new display name changes it. (A same-object resolve would pass the old weaker assertion while proving
+    // nothing, which is exactly what this test used to pin.)
+    await settle({ ...ADMIN, displayName: "Ada Lovelace" });
+
+    expect(container.textContent).toContain("Ada Lovelace");
+    expect(container.querySelector("[data-initials]")?.textContent).toBe("AL");
   });
 
   it("keeps an unsaved edit when a visibility revalidation replaces the session object", async () => {
@@ -383,7 +398,9 @@ describe("AccountAdminForm security and profile actions", () => {
       await Promise.resolve();
     });
 
-    // The shared hook revalidates on tab focus; a fresh object for the same user must not erase typed text.
+    // The shared hook revalidates on tab focus; a **fresh object** for the same user (a real read never returns the
+    // previous reference) must not erase typed text. Resolving the same object let React bail out of the re-render, so
+    // the old test never exercised the reseed guard at all.
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       get: () => "visible",
@@ -393,7 +410,7 @@ describe("AccountAdminForm security and profile actions", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      for (const read of hoisted.reads) read.resolve(ADMIN);
+      for (const read of hoisted.reads) read.resolve({ ...ADMIN });
       await Promise.resolve();
     });
 
@@ -540,6 +557,8 @@ describe("AccountAdminForm avatar (L60)", () => {
     await act(async () => {
       root.unmount();
     });
+    // The remount is a fresh page read, not a reuse of the failed page's snapshot.
+    invalidateSessionSnapshot();
     root = createRoot(container);
     await renderPage();
     await settle(WITH_AVATAR_V2);
@@ -594,6 +613,8 @@ describe("AccountAdminForm avatar (L60)", () => {
     await act(async () => {
       root.unmount();
     });
+    // A remount in the same document is a new page read; the previous test's snapshot must not answer it.
+    invalidateSessionSnapshot();
     root = createRoot(container);
     await renderPage();
     await settle({ ...ADMIN, avatarVisibility: "team" });

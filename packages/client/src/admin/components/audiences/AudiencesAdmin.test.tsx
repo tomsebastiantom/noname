@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { AudiencesAdmin } from "./AudiencesAdmin";
 
@@ -57,6 +58,8 @@ async function renderPanel(): Promise<void> {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-l58-token");
+  // The shared `/session` snapshot is module state; every test starts from a fresh read.
+  invalidateSessionSnapshot();
   hoisted.reads = [];
   hoisted.state = {};
   container = document.createElement("div");
@@ -68,6 +71,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  invalidateSessionSnapshot();
 });
 
 describe("AudiencesAdmin session read", () => {

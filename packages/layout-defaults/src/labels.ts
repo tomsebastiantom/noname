@@ -45,15 +45,14 @@ export const adminShellNavConfig = {
     { id: "traces", href: "/admin/settings/traces" },
   ],
   /**
-   * The Account section's two self-service entries (L59). Declared as a list, not a single raw `accountSecurityHref`:
-   * every item is then filtered by `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav (ADMIN-ACCESS §5.1/§5.2).
-   * `accountSecurityHref` stays for stored shells and the edge's compatibility normalisation; nothing renders it.
+   * The Account section's two self-service entries (L59). A list, not a single raw href: every item is filtered by
+   * `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav (ADMIN-ACCESS §5.1/§5.2). The pre-L59 `accountSecurityHref`
+   * prop is gone from the seed, the catalogue schema and the edge's compatibility normaliser (H2).
    */
   accountItems: [
     { id: "account", href: "/admin/settings/account" },
     { id: "account_security", href: "/admin/settings/security" },
   ],
-  accountSecurityHref: "/admin/settings/security",
   storefrontHref: "/",
 };
 
