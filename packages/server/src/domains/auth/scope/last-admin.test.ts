@@ -4,14 +4,14 @@ import {
   LAST_ADMIN_REFUSAL,
   lastAdminRefusal,
   USER_STATE_ACTIVE,
-  withOrgAdminLock,
 } from "./last-admin";
 
 /**
  * The last-admin guard (ADMIN-ACCESS…UX §5.5): an action may not take **active** admins from 1 to 0.
  *
  * The rule is pure so the interesting cases are readable without a token, a ZITADEL call or a route: the route reads
- * the roster, this decides, and only the serialization around that pair needs the process.
+ * the roster, this decides, and the cross-replica serialization is the injected org lock's job (see
+ * `composition.lock.test.ts`).
  */
 const ACTIVE = USER_STATE_ACTIVE;
 const INACTIVE = "USER_STATE_INACTIVE";
@@ -154,48 +154,26 @@ describe("last active admin guard", () => {
       }),
     ).toBeNull();
   });
-});
 
-describe("per-org admin policy serialization", () => {
-  it("never runs two checks for the same org at once", async () => {
-    let active = 0;
-    let maxActive = 0;
-    const task = () =>
-      withOrgAdminLock("org-1", async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        active -= 1;
-      });
-
-    await Promise.all([task(), task(), task()]);
-
-    expect(maxActive).toBe(1);
-  });
-
-  it("still runs different orgs concurrently", async () => {
-    let active = 0;
-    let maxActive = 0;
-    const task = (orgId: string) =>
-      withOrgAdminLock(orgId, async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        active -= 1;
-      });
-
-    await Promise.all([task("org-1"), task("org-2")]);
-
-    expect(maxActive).toBe(2);
-  });
-
-  it("keeps the queue for one org usable after a failed action", async () => {
-    await expect(
-      withOrgAdminLock("org-1", async () => {
-        throw new Error("adapter down");
+  it("counts a duplicated roster row once, so a paging shift cannot inflate 1 → 2", () => {
+    // A roster that listed the same admin twice would otherwise read as "another admin remains" and allow the 1 → 0
+    // transition. The count is by userId, not by array entry.
+    expect(
+      lastAdminRefusal({
+        roster: roster(["a1", "admin", ACTIVE], ["a1", "admin", ACTIVE], ["a2", "admin", INACTIVE]),
+        targetUserId: "a1",
+        action: "deactivate",
       }),
-    ).rejects.toThrow("adapter down");
+    ).toBe(LAST_ADMIN_REFUSAL);
+  });
 
-    await expect(withOrgAdminLock("org-1", async () => "ok")).resolves.toBe("ok");
+  it("still allows the transition when two distinct active admins are listed with a duplicate", () => {
+    expect(
+      lastAdminRefusal({
+        roster: roster(["a1", "admin", ACTIVE], ["a1", "admin", ACTIVE], ["a2", "admin", ACTIVE]),
+        targetUserId: "a1",
+        action: "remove_role",
+      }),
+    ).toBeNull();
   });
 });

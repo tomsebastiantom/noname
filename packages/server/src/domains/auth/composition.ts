@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import { teamRoleAssignments } from "../../kernel/auth/zitadel/authorizations";
@@ -14,8 +15,36 @@ import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { createAuthorizationService } from "./authorization-service";
 import { createAuthRoutes } from "./http/api";
+import type { IdentityRouteDeps, OrgLock } from "./http/routes/deps";
 import { createIdentityService } from "./identity-service";
 import { createAuthProviderPublishHandler } from "./providers/publish";
+
+/**
+ * Namespace for the per-org admin-policy lock.
+ *
+ * The two-key advisory-lock form is deliberate: the evidence chain already locks `hashtext(orgId)` for the per-org
+ * audit chain (`evidence/adapters/postgres.ts`), and reusing that key would make every audit write for the org wait
+ * behind a lifecycle action's IdP round-trips. Same locking pattern, separate keyspace.
+ */
+export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
+
+/**
+ * The cross-replica lock the lifecycle routes run their roster read → guard → write inside (L57 review R1).
+ *
+ * `pg_advisory_xact_lock` is transaction-scoped: it is held until the transaction commits or rolls back, so a refused
+ * or failed action releases it. A transaction holds one pool connection for the duration, including the IdP calls
+ * inside it — that is the cost of serializing an external aggregate, and it is bounded by how often an admin changes
+ * someone's account.
+ */
+export function createOrgLock(db: Database): OrgLock {
+  return async (orgId, work) =>
+    db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
+      );
+      return work();
+    });
+}
 
 /**
  * Builds the auth domain: two services, their routes, and the provider-publish handler.
@@ -30,10 +59,8 @@ import { createAuthProviderPublishHandler } from "./providers/publish";
  */
 export function createAuthDomain(deps: {
   /**
-   * Passed by the composition root, and no auth-domain code reads it: the scope ops reach teams and collections
-   * through `ContentTeamScopePort` (SRV-C-04), so the handle is left over from when they queried the tables
-   * themselves. Removing the parameter is a `bootstrap.ts` edit, so it is reported with the row rather than
-   * carried as a requirement anyone might think is load-bearing.
+   * The pool the cross-replica org lock is built from (`createOrgLock`). Auth's tables are still reached through
+   * ports, but the last-admin guard needs a lock the database arbitrates, and this is the handle that provides it.
    */
   db: Database;
   /** Built by the composition root (`bootstrap.ts`). */
@@ -49,13 +76,11 @@ export function createAuthDomain(deps: {
   notifications?: Pick<NotificationsService, "notify">;
   /** RFC-COMMS-001: user creation writes through to the comms contact. */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
-  audit?: (input: {
-    orgId: string;
-    action: string;
-    actorId: string;
-    subjectId: string;
-    metadata?: Record<string, unknown>;
-  }) => Promise<void>;
+  /**
+   * Required at the composition boundary: a lifecycle action must never run unaudited, so a deployment that forgot
+   * the sink fails to build rather than silently changing accounts. The route layer keeps its defensive refusal.
+   */
+  audit: NonNullable<IdentityRouteDeps["audit"]>;
 }) {
   const identity = createIdentityService(deps);
   const tuples = deps.authorization;
@@ -75,6 +100,8 @@ export function createAuthDomain(deps: {
     identity,
     authorization,
     tenantSettings: deps.tenantSettings,
+    // One lock per org, arbitrated by Postgres, shared by every lifecycle route in every replica.
+    withOrgLock: createOrgLock(deps.db),
     audit: deps.audit,
   });
   const onAuthProviderPublished = createAuthProviderPublishHandler({

@@ -399,11 +399,10 @@ export function createIdentityService(deps: {
     },
 
     async resetMfa(orgId, userId) {
-      // Presence first: with no factor enrolled the requested end state already holds, and asking ZITADEL to remove
-      // a factor it does not have must not surface as an opaque provider error. Any real removal failure propagates.
-      if (!(await userHasTotpFactor(orgId, userId))) {
-        return { removed: false };
-      }
+      // Removal *is* the asked-for end state. Do not pre-read the factors: `userHasTotpFactor` swallows every error
+      // into `false`, which used to turn a broken factors endpoint into `200 { removed: false }` plus an audit row
+      // for a reset that never ran. The adapter normalises only a 404 (already absent) to `false`; anything else
+      // propagates.
       return { removed: await removeTotpFactor(orgId, userId) };
     },
 

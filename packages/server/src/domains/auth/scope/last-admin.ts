@@ -8,8 +8,9 @@ import type { StaffRole } from "@noname/auth";
  * can create one: the lockout is unrecoverable from the product, so the transition 1 → 0 is refused rather than
  * warned about. Medusa blocks removing the last Super Admin for the same reason.
  *
- * The rule is pure — the route supplies the roster it read from the IdP, this decides, and `withOrgAdminLock` keeps
- * the read-check-write sequence of one org from interleaving.
+ * The rule is pure — the route supplies the roster it read from the IdP, this decides. Serializing the
+ * read-check-write across API replicas is the injected `withOrgLock`'s job (`composition.ts`), not this module's: a
+ * module-level mutex only orders one pod.
  */
 
 /** The ZITADEL state of a user who may sign in. A pending invite is `USER_STATE_INITIAL` and does not count. */
@@ -57,42 +58,8 @@ export function lastAdminRefusal(check: LastAdminCheck): string | null {
   if (!target || !isActiveAdmin(target)) return null;
   if (check.action === "change_role" && check.nextRole === "admin") return null;
 
-  const activeAdmins = check.roster.filter(isActiveAdmin);
-  return activeAdmins.length <= 1 ? LAST_ADMIN_REFUSAL : null;
-}
-
-/**
- * Serialize one org's roster read → guard → write.
- *
- * The race the guard has to survive is two admins demoting each other at the same time: both read "2 admins" and
- * both write, reaching zero. Serializing the whole sequence per org in this process makes the second caller read the
- * first one's result.
- *
- * **Residual risk (recorded, not hidden):** this is an in-process lock. With more than one API replica, two replicas
- * can still interleave. The correct multi-replica fix is a row lock or a Postgres advisory lock held around the
- * `users` aggregate, which is a separate, larger slice; the evidence and Postgres precedent are in the progress
- * ledger (`docs/progress/L57.md`, Decisions). It is deliberately not a schema/migration change in this lane.
- */
-const orgTails = new Map<string, Promise<void>>();
-
-export async function withOrgAdminLock<T>(orgId: string, work: () => Promise<T>): Promise<T> {
-  const previous = orgTails.get(orgId) ?? Promise.resolve();
-
-  // Run after the previous holder settles, whether it resolved or rejected: one failed action must not wedge the
-  // org's queue. The caller still sees its own failure (`run` rejects), while the stored tail never does.
-  const run = previous.then(
-    () => work(),
-    () => work(),
-  );
-  const tail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  orgTails.set(orgId, tail);
-
-  try {
-    return await run;
-  } finally {
-    if (orgTails.get(orgId) === tail) orgTails.delete(orgId);
-  }
+  // Count **people**, not array entries: a roster that listed the same admin twice would otherwise read as "another
+  // admin remains" and allow the lockout.
+  const activeAdminIds = new Set(check.roster.filter(isActiveAdmin).map((entry) => entry.userId));
+  return activeAdminIds.size <= 1 ? LAST_ADMIN_REFUSAL : null;
 }

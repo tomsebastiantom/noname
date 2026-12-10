@@ -110,6 +110,15 @@ describe("lifecycle route descriptors", () => {
     expect(teamRouteTable.resetMfa.response.safeParse({ ok: true }).success).toBe(false);
   });
 
+  it("describes the invite response as the created user id", () => {
+    // The route returns `{ userId }` (identity.inviteTeamUser), not a full team row; L59 builds its client call from
+    // this descriptor, so a wrong schema fails its parse rather than the typecheck.
+    expect(teamRouteTable.invite.response.parse({ userId: "user-1" })).toEqual({
+      userId: "user-1",
+    });
+    expect(teamRouteTable.invite.response.safeParse({}).success).toBe(false);
+  });
+
   it("fills org and user parameters, encoding each", () => {
     expect(teamPath(teamRouteTable.deactivate, { orgId: "yogastore", userId: "user 1" })).toBe(
       "/api/auth/yogastore/users/user%201/deactivate",

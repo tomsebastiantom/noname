@@ -194,21 +194,29 @@ describe("lifecycle identity methods", () => {
     expect(upsertUserProjectRoles).toHaveBeenCalledWith("org-1", "proj-l57", "user-1", []);
   });
 
-  it("resets a TOTP factor and reports the removal", async () => {
+  it("removes the TOTP factor without a swallowing presence read", async () => {
     const result = await service().resetMfa("org-1", "user-1");
 
-    expect(userHasTotpFactor).toHaveBeenCalledWith("org-1", "user-1");
     expect(removeTotpFactor).toHaveBeenCalledWith("org-1", "user-1");
+    // The old path asked `userHasTotpFactor` first, and that helper returns false on ANY error. A broken factors
+    // endpoint therefore became `200 {removed:false}` plus an audit row for a reset that never ran. Removal is the
+    // asked-for end state; a 404 (already absent) is the only answer normalised to `false`, at the adapter boundary.
+    expect(userHasTotpFactor).not.toHaveBeenCalled();
     expect(result).toEqual({ removed: true });
   });
 
-  it("does not call ZITADEL to remove a factor that is not enrolled", async () => {
-    userHasTotpFactor.mockResolvedValueOnce(false);
+  it("propagates a removal failure instead of reporting a successful no-op", async () => {
+    removeTotpFactor.mockRejectedValueOnce(new Error("factors endpoint unavailable"));
 
-    const result = await service().resetMfa("org-1", "user-1");
+    await expect(service().resetMfa("org-1", "user-1")).rejects.toThrow(
+      "factors endpoint unavailable",
+    );
+  });
 
-    expect(removeTotpFactor).not.toHaveBeenCalled();
-    expect(result).toEqual({ removed: false });
+  it("reports removed:false when the adapter found no factor to remove", async () => {
+    removeTotpFactor.mockResolvedValueOnce(false);
+
+    await expect(service().resetMfa("org-1", "user-1")).resolves.toEqual({ removed: false });
   });
 
   it("updates the display name through the adapter", async () => {

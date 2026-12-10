@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
+import type { OrgLock } from "./deps";
 import { registerAuthTeamRoutes } from "./team";
 
 /**
@@ -77,10 +78,37 @@ function makeIdentity() {
   };
 }
 
+/**
+ * A serializing stand-in for the injected org lock.
+ *
+ * Production's is a Postgres advisory lock (composition.ts); this fake keeps the same contract — one org's
+ * read-check-write at a time, release on success *and* on failure — so the route can be tested without a database.
+ */
+function serializingLock() {
+  const tails = new Map<string, Promise<void>>();
+  const lock: OrgLock = async (orgId, work) => {
+    const previous = tails.get(orgId) ?? Promise.resolve();
+    const run = previous.then(
+      () => work(),
+      () => work(),
+    );
+    tails.set(
+      orgId,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return run;
+  };
+  return vi.fn(lock);
+}
+
 function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   roster = initial.map((entry) => ({ ...entry }));
   const identity = makeIdentity();
   const audit = vi.fn(async () => undefined);
+  const withOrgLock = serializingLock();
 
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
@@ -91,12 +119,13 @@ function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   registerAuthTeamRoutes(routes, {
     identity,
     audit: options.audit === false ? undefined : audit,
+    withOrgLock,
     tenantSettings: {
       resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),
     },
   } as never);
 
-  return { routes, identity, audit };
+  return { routes, identity, audit, withOrgLock };
 }
 
 type Actor = { actor?: string; permissions?: "admin" | "access_manager" };
@@ -138,6 +167,9 @@ describe("deactivate / reactivate", () => {
     expect(audit).toHaveBeenCalledWith({
       orgId: "org-1",
       action: "auth.user.deactivated",
+      // The row describes a human acting on a human, so `evidence.listAudit(org, "user", id)` finds it.
+      actorType: "user",
+      subjectType: "user",
       actorId: "admin-1",
       subjectId: "e1",
       metadata: {
@@ -146,6 +178,32 @@ describe("deactivate / reactivate", () => {
         after: { state: "USER_STATE_INACTIVE", role: "editor" },
       },
     });
+  });
+
+  it("runs the lifecycle write inside the injected org lock", async () => {
+    const { routes, withOrgLock, identity } = app([user("admin-1", "admin"), user("e1", "editor")]);
+
+    await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(withOrgLock).toHaveBeenCalledWith("org-1", expect.any(Function));
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the org lock when the check inside it refuses", async () => {
+    const { routes, withOrgLock } = app([user("a1", "admin")]);
+
+    const first = await call(routes, "/org-1/users/a1/deactivate", {
+      actor: { actor: "a1" },
+    });
+    const second = await call(routes, "/org-1/users/a1/deactivate", {
+      actor: { actor: "a1" },
+    });
+
+    // Both were refused by the last-admin rule, and both got through the lock — a rejected work function must not
+    // wedge the org's queue.
+    expect(first.response.status).toBe(400);
+    expect(second.response.status).toBe(400);
+    expect(withOrgLock).toHaveBeenCalledTimes(2);
   });
 
   it("round-trips deactivation and reactivation", async () => {
@@ -160,12 +218,39 @@ describe("deactivate / reactivate", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.reactivated",
+        actorType: "user",
+        subjectType: "user",
         metadata: expect.objectContaining({
           before: { state: "USER_STATE_INACTIVE", role: "editor" },
           after: { state: "USER_STATE_ACTIVE", role: "editor" },
         }),
       }),
     );
+  });
+
+  it("answers 409 for an already-deactivated user without calling ZITADEL or auditing", async () => {
+    const { routes, identity, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_INACTIVE"),
+    ]);
+
+    const { response, body } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(409);
+    expect(String(body.error)).toContain("already deactivated");
+    expect(identity.deactivateUser).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 for an already-active user without calling ZITADEL or auditing", async () => {
+    const { routes, identity, audit } = app([user("admin-1", "admin"), user("e1", "editor")]);
+
+    const { response, body } = await call(routes, "/org-1/users/e1/reactivate");
+
+    expect(response.status).toBe(409);
+    expect(String(body.error)).toContain("already active");
+    expect(identity.reactivateUser).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it("returns 404 and calls nothing for a user with no staff role", async () => {
@@ -203,6 +288,8 @@ describe("remove from store", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.staff_role_removed",
+        actorType: "user",
+        subjectType: "user",
         actorId: "admin-1",
         subjectId: "e1",
         metadata: expect.objectContaining({
@@ -228,12 +315,32 @@ describe("role change audit and guard", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.role_changed",
+        actorType: "user",
+        subjectType: "user",
         metadata: expect.objectContaining({
           before: { state: "USER_STATE_ACTIVE", role: "publisher" },
           after: { state: "USER_STATE_ACTIVE", role: "editor" },
         }),
       }),
     );
+  });
+
+  it("records a first role grant without an empty target email", async () => {
+    // A role can be granted to a user who is not staff yet; that person is not in the roster, so there is no email to
+    // copy into the row. An empty string would read as "the target had no email", which is a different fact.
+    const { routes, audit } = app([user("admin-1", "admin")]);
+
+    const { response } = await call(routes, "/org-1/users/newcomer/role", {
+      method: "PUT",
+      body: { role: "editor" },
+    });
+
+    expect(response.status).toBe(200);
+    const callInput = audit.mock.calls[0]?.[0] as {
+      metadata?: Record<string, unknown>;
+    };
+    expect(callInput.metadata).toBeDefined();
+    expect(callInput.metadata && "targetEmail" in callInput.metadata).toBe(false);
   });
 
   it("still refuses a role the caller may not assign, before any write or audit", async () => {
@@ -449,12 +556,26 @@ describe("reset MFA", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.mfa_reset",
+        actorType: "user",
+        subjectType: "user",
         metadata: expect.objectContaining({
-          before: { mfaEnrolled: false, state: "USER_STATE_ACTIVE", role: "editor" },
+          // The public route stays `mfa/reset`; the row names the factor that was actually removed.
+          factor: "totp",
+          before: { mfaEnrolled: false },
           after: { mfaEnrolled: false, removed: true },
         }),
       }),
     );
+  });
+
+  it("does not audit, and does not answer 200, when the factor removal fails", async () => {
+    const { routes, identity, audit } = app([user("admin-1", "admin"), user("e1", "editor")]);
+    identity.resetMfa.mockRejectedValueOnce(new Error("factors endpoint unavailable"));
+
+    const { response } = await call(routes, "/org-1/users/e1/mfa/reset");
+
+    expect(response.status).toBe(500);
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 
@@ -472,8 +593,14 @@ describe("admin-initiated password reset", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.password_reset_requested",
+        actorType: "user",
+        subjectType: "user",
         subjectId: "e1",
-        metadata: expect.objectContaining({ targetEmail: "e1@example.com" }),
+        metadata: expect.objectContaining({
+          targetEmail: "e1@example.com",
+          // The route asks ZITADEL to send the reset email; the row records the request, not an implied delivery.
+          after: { state: "USER_STATE_ACTIVE", role: "editor", passwordResetRequested: true },
+        }),
       }),
     );
   });
@@ -495,6 +622,8 @@ describe("profile update", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.profile_updated",
+        actorType: "user",
+        subjectType: "user",
         metadata: expect.objectContaining({
           before: { displayName: "E1" },
           after: { displayName: "Ada Lovelace" },
