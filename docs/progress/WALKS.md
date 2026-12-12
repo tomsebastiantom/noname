@@ -228,6 +228,18 @@ Defect: **DEF-L37-1 (P1 for the panel)** `Clear override` is a silent no-op — 
 | queue after a partial decision | **FAIL** — approving 1st of 2 tools collapses the card while the server re-parks 185 ms later → DEF-WALKH-3 |
 
 Also found **DEF-WALKH-1 (P1)**: PUT /api/documents/page/:id is shadowed by the page-tree route — 200 + bogus page-tree row + lost content edit. All three → **L56**. OBS: DEF-WF-3 (locale diff) confirmed fixed ($.title.fr-FR).
+
+### Results — admin access / account / team (2026-12-12, DSH sidebar, agent-run)
+
+| Surface | Result | Evidence |
+|---|---|---|
+| Account page `/admin/settings/account` | **PASS** — identity (initials, name, email, role, store, 2FA); areas list equals the projected nav (admin 21, editor 8, access_manager 5); profile photo + display name; account-security actions. "Need another area? Ask a store admin to grant it." closes the request-access gap. | `docs/2026-12-12/WALK-ADMIN-ACCOUNT-TEAM.md` |
+| Team drawer `/admin/settings/users` | **PASS** — identity/status/MFA/role, object-access entry, Save name / Deactivate / Remove from store / Reset MFA / Send password reset. **Deactivate → "Member deactivated." (row inactive)**, **Reactivate → "Member reactivated." (row active)**; repeat deactivate → server **409 CONFLICT "User is already deactivated"**. | same |
+| Last-admin guard | **PASS** — deactivating the admin row renders "Add another admin first."; account unchanged. | same |
+| Session-failure state | **PASS** — with `/session` forced to fail the page shows "We couldn't check your access. Retry", never a role message. | same |
+| Per-role nav matrix (live projection) | **PASS** — 7 seeded roles; no role receives an id it cannot open (scope only admin+access_manager; auth not even for access_manager). | same |
+| Deactivate on a cold origin | **BUG-ADMIN-1 (P3)** — first click showed "Upstream unavailable" and left the stale row although the mutation succeeded; warm retries are correct. Same family as OP-01/OP-03. | same |
+
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.

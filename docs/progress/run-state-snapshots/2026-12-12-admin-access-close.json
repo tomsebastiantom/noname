@@ -1,0 +1,30 @@
+{
+  "runId": "2026-12-12-admin-access",
+  "base": "f5846b43",
+  "spec": "docs/2026-12-05/ADMIN-ACCESS-AND-USER-MANAGEMENT-UX.md",
+  "plan": "docs/2026-12-05/LANE-PLAN-ADMIN-ACCESS.md",
+  "ledger": "docs/progress/admin-access/",
+  "gates": {
+    "verify": "pnpm verify",
+    "ui": "node scripts/verify-ui.mjs"
+  },
+  "coordinator": {
+    "owner": "lead",
+    "generation": 1,
+    "round": 2,
+    "state": "complete",
+    "heartbeatAt": "2026-12-12T17:25:02.938Z",
+    "leaseExpiresAt": null,
+    "note": "re-scoped after gap audit: findings stale (already built); copy gaps closed without code; live walk PASS; BUG-ADMIN-1 filed"
+  },
+  "locks": {},
+  "queue": [],
+  "lanes": {},
+  "walks": {
+    "projection": "PASS — 7 seeded roles, no over-exposure (2026-12-12)",
+    "adminAccountTeam": "PASS — docs/2026-12-12/WALK-ADMIN-ACCOUNT-TEAM.md"
+  },
+  "defects": {
+    "BUG-ADMIN-1": "P3 transient deactivate banner + stale row"
+  }
+}

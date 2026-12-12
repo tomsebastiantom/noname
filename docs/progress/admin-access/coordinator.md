@@ -34,3 +34,18 @@ reported symptom does not reproduce. **Cancelled: the planned L57/L58/L59 build 
 Remaining: **GAP-1** ("Request access" copy, P3), **GAP-2** (account → Team members deep link, P3), and one
 **verification walk** of the account page + team drawer (deactivate/reactivate/reset MFA/last-admin refusal) + the
 session-failure retry state. No code lane is required for the audit findings themselves.
+
+## Walk completed (2026-12-12) — run close
+
+Live walk in the DSH sidebar (agent-run, seeded accounts) recorded in `docs/2026-12-12/WALK-ADMIN-ACCOUNT-TEAM.md`:
+account page **PASS** for admin/editor/access_manager; team drawer **PASS** (deactivate → "Member deactivated.",
+reactivate → "Member reactivated.", server 409 on repeat); last-admin guard **PASS** ("Add another admin first.");
+session-failure state **PASS** ("We couldn't check your access. Retry"); per-role nav matrix **PASS** (no over-exposure).
+
+GAP-1 and GAP-2 are **closed without code**: "Ask a store admin to grant it." covers request-access, and the
+permission-filtered `Team members` nav item is the people entry. New defect recorded: **BUG-ADMIN-1 (P3)** — a transient
+post-mutation read showed "Upstream unavailable" + stale row after a successful deactivate.
+
+**Run state:** `complete`; archived to `docs/progress/run-state-snapshots/2026-12-12-admin-access-close.json`;
+live run dir and scratch deleted.
+
