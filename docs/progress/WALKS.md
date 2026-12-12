@@ -240,6 +240,16 @@ Also found **DEF-WALKH-1 (P1)**: PUT /api/documents/page/:id is shadowed by the 
 | Per-role nav matrix (live projection) | **PASS** — 7 seeded roles; no role receives an id it cannot open (scope only admin+access_manager; auth not even for access_manager). | same |
 | Deactivate on a cold origin | **BUG-ADMIN-1 (P3)** — first click showed "Upstream unavailable" and left the stale row although the mutation succeeded; warm retries are correct. Same family as OP-01/OP-03. | same |
 
+### Results — BUG-ADMIN-1 cold mutation (2026-12-12, after L62)
+
+| Check | Result |
+|---|---|
+| Boot warm (new metric, before any request) | **622 ms**, `count{outcome="ok"}=1` — exchange is off the request path |
+| First mutation of the process | deactivate **737 ms / 200**, reactivate **545 ms / 200** (budget 10 s) |
+| Client reconcile on failure | unit-proven, parent-red (team actions 11/12, drawer 3/22): 4xx verbatim, 5xx/timeout → "Couldn't confirm — list refreshed" |
+
+Evidence: `docs/2026-12-12/WALK-COLD-MUTATION.md`.
+
 ## Order
 
 1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
