@@ -49,3 +49,4 @@ post-mutation read showed "Upstream unavailable" + stale row after a successful 
 **Run state:** `complete`; archived to `docs/progress/run-state-snapshots/2026-12-12-admin-access-close.json`;
 live run dir and scratch deleted.
 
+,## Idempotency decision (2026-12-12),,Owner review rejected adding `Idempotency-Key` to the team-lifecycle routes: they are **state-idempotent and,observable** (a GET reconciles deactivate/reactivate/role/profile/MFA/remove), and a manual retry is a new intent, so a,key would not dedupe it. Keys stay where they already are: capabilities/checkout/forms (money and non-observable side,effects). Revisit only for automated retries or a duplicate invite/reset email, and then scope to those routes.,
