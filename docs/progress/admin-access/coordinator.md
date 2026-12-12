@@ -24,3 +24,13 @@ Dispatch **L57** (correctness slice §8-A: nav classification, derived nav test,
 - §9.3 initials now, avatar upload later (phase 2, out of scope).
 - §9.4 block last-admin demotion/deactivation (C1).
 - C2 (hard delete) deferred by the owner: do not ship delete before the retention/erasure policy.
+
+## Re-scope after the gap audit (2026-12-12)
+
+`docs/2026-12-12/GAP-AUDIT-ADMIN-ACCESS.md` proved that spec §8 A1–A5, B6/B7, C9–C11 and even C12 (avatar) are
+**already implemented** on `f5846b43` (the contracts name lanes L58/L59/L60), and the per-role projection shows the
+reported symptom does not reproduce. **Cancelled: the planned L57/L58/L59 build lanes (duplicate work).**
+
+Remaining: **GAP-1** ("Request access" copy, P3), **GAP-2** (account → Team members deep link, P3), and one
+**verification walk** of the account page + team drawer (deactivate/reactivate/reset MFA/last-admin refusal) + the
+session-failure retry state. No code lane is required for the audit findings themselves.
