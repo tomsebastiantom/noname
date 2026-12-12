@@ -9,23 +9,37 @@ copy gap.
 
 | # | Spec item | State | Evidence |
 |---|---|---|---|
-| A1 | classify `forms` + dashboard shortcuts in the route-permission table | **DONE** | `packages/auth/src/capabilities.ts:155` (`ADMIN_ROUTE_PERMISSIONS`); `capabilities.test.ts:77-92` asserts `forms` = content-draft-write, customer **false**, `account_security` classified |
-| A2 | derived nav test + "customer receives no admin nav" | **DONE** | `layout-defaults/src/admin-nav.test.ts` derives from `adminShellNavConfig`; `server/src/domains/edge/filter-spec.test.ts:79` filters for `CUSTOMER` |
-| A3 | account link through filtered props | **DONE** | `account` id is projected per role (live table below) and classified in the same table |
-| A4 | split "page is in the document" vs "write affordance"; failed session → retry, not role copy | **DONE** | `client/src/auth/admin-access.ts` `useAdminRouteState`; `AccountAdminForm.tsx:162-166` renders `AdminWriteStateNotice`; `account-admin.test.tsx:328` “shows the honest retry state, not a role message, when the session cannot be read” |
-| A5 | shell-cache invalidation on identity change / 401-403 | **DONE** | `client/src/platform/use-app-page-loader.ts` — `adminShellCacheRef` nulled on identity change (`:257`), on 401/403 (`:504`), on explicit invalidation (`:544`); `use-app-page-loader.test.ts:44` documents the role-change intent |
+| A1 | classify `forms` + dashboard shortcuts in the route-permission table | STALE — already built; no action | `packages/auth/src/capabilities.ts:155` (`ADMIN_ROUTE_PERMISSIONS`); `capabilities.test.ts:77-92` asserts `forms` = content-draft-write, customer **false**, `account_security` classified |
+| A2 | derived nav test + "customer receives no admin nav" | STALE — already built; no action | `layout-defaults/src/admin-nav.test.ts` derives from `adminShellNavConfig`; `server/src/domains/edge/filter-spec.test.ts:79` filters for `CUSTOMER` |
+| A3 | account link through filtered props | STALE — already built; no action | `account` id is projected per role (live table below) and classified in the same table |
+| A4 | split "page is in the document" vs "write affordance"; failed session → retry, not role copy | STALE — already built; no action | `client/src/auth/admin-access.ts` `useAdminRouteState`; `AccountAdminForm.tsx:162-166` renders `AdminWriteStateNotice`; `account-admin.test.tsx:328` “shows the honest retry state, not a role message, when the session cannot be read” |
+| A5 | shell-cache invalidation on identity change / 401-403 | STALE — already built; no action | `client/src/platform/use-app-page-loader.ts` — `adminShellCacheRef` nulled on identity change (`:257`), on 401/403 (`:504`), on explicit invalidation (`:544`); `use-app-page-loader.test.ts:44` documents the role-change intent |
 
 ## B/C — account surface and team lifecycle (§8 B6–B8, C9–C11)
 
 | # | Spec item | State | Evidence |
 |---|---|---|---|
-| B6 | `/admin/settings/account` page | **DONE** | `layout-defaults/src/index.ts:304`, `labels.ts:53`, `specs.ts:504` (`adminAccountSpec` → `AccountAdminForm`) |
-| B7 | `/session` carries identity fields | **DONE** | `contracts/src/team.ts:48-56` (`email`, `displayName` required, nullable), avatar via `teamAvatarStatusSchema`; `team.test.ts` asserts presence and types |
-| B8 | “Manage people” link when `users` permitted | **PARTIAL** | no “Manage people” literal in client; the `Team members` nav item is the entry and is permission-filtered (live table: only admin + access manager receive `users`) |
-| C9 | user-detail drawer from Team members | **DONE** | `client/src/admin/components/team/TeamMemberDrawer.tsx`, `UsersAdminForm.tsx` |
-| C10 | deactivate / reactivate / resetMfa / updateProfile + guards | **DONE** | `contracts/src/team.ts` route table; `server/src/domains/auth/http/routes/team.ts` (deactivate `:336`, reactivate `:385`, remove-role `:479`); `scope/last-admin.ts` guard |
-| C11 | password reset / reset MFA-sessions / remove from store actions | **DONE** | same route table + drawer actions; last-admin refusal covers demotion/deactivation |
-| C12 | avatar upload | **DONE (beyond spec)** | `server/src/domains/auth/avatar-pointers.ts`, `r2-avatars.ts`, client `AccountAvatar.tsx` (spec had this as phase 2) |
+| B6 | `/admin/settings/account` page | STALE — already built; no action | `layout-defaults/src/index.ts:304`, `labels.ts:53`, `specs.ts:504` (`adminAccountSpec` → `AccountAdminForm`) |
+| B7 | `/session` carries identity fields | STALE — already built; no action | `contracts/src/team.ts:48-56` (`email`, `displayName` required, nullable), avatar via `teamAvatarStatusSchema`; `team.test.ts` asserts presence and types |
+| B8 | “Manage people” link when `users` permitted | STALE — already built; no action | no “Manage people” literal in client; the `Team members` nav item is the entry and is permission-filtered (live table: only admin + access manager receive `users`) |
+| C9 | user-detail drawer from Team members | STALE — already built; no action | `client/src/admin/components/team/TeamMemberDrawer.tsx`, `UsersAdminForm.tsx` |
+| C10 | deactivate / reactivate / resetMfa / updateProfile + guards | STALE — already built; no action | `contracts/src/team.ts` route table; `server/src/domains/auth/http/routes/team.ts` (deactivate `:336`, reactivate `:385`, remove-role `:479`); `scope/last-admin.ts` guard |
+| C11 | password reset / reset MFA-sessions / remove from store actions | STALE — already built; no action | same route table + drawer actions; last-admin refusal covers demotion/deactivation |
+| C12 | avatar upload | STALE — already built; no action | `server/src/domains/auth/avatar-pointers.ts`, `r2-avatars.ts`, client `AccountAvatar.tsx` (spec had this as phase 2) |
+
+
+## Reclassification after the live projection (2026-12-12)
+
+The per-role live projection below shows the reported bug no longer exists in this tree. Per owner direction,
+**all findings A1–A5, B6–B8, C9–C12 and D are marked STALE — already built, no action.** The remaining work is only:
+
+- **GAP-1** — “Request access” copy is absent from the account panel (decide: add it or record "permission-filtered nav is
+  enough");
+- **GAP-2** — account page → Team members deep link (label/link only);
+- **Verification walk (live)** — account page, Team members drawer (deactivate/reactivate/reset MFA), last-admin
+  refusal, and the session-failure retry state.
+
+The audit's evidence table remains as proof of "already built" so no one re-implements it.
 
 ## D — the reported symptom, per role (live projection, 2026-12-12)
 
