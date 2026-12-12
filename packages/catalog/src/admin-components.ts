@@ -426,6 +426,13 @@ export const adminComponentSchemas = {
       actionRemovedMessage: z.string(),
       actionMfaResetMessage: z.string(),
       actionPasswordResetMessage: z.string(),
+      /**
+       * BUG-ADMIN-1: the two honest states for a mutation whose answer never arrived. `refreshed` follows a
+       * successful roster re-read (the list behind the drawer is the server's answer); `reload` follows a
+       * re-read that failed too, so the operator must reload to see the truth.
+       */
+      actionUnconfirmedRefreshedMessage: z.string(),
+      actionUnconfirmedReloadMessage: z.string(),
       /** The Content-access sibling, for the drawer's object-access summary. */
       scopeHref: z.string(),
     }),

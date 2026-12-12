@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus, TeamUser } from "../../../auth/team-users";
+import { UnconfirmedTeamMutationError } from "../../../core/actions/team";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { UsersAdminForm } from "./UsersAdminForm";
 
@@ -339,6 +340,55 @@ describe("UsersAdminForm guardrails", () => {
     await click(buttonByText("Deactivate"));
 
     expect(container.textContent).toContain("User is already deactivated");
+  });
+});
+
+describe("UsersAdminForm unknown outcomes (BUG-ADMIN-1)", () => {
+  it("says it couldn't confirm when the mutation never answered — and never claims success", async () => {
+    hoisted.execute = async (binding) => {
+      if (binding.action === "deactivateTeamUser") {
+        // What the action throws after it re-read the roster: the edge timed out, the write may have happened.
+        throw new UnconfirmedTeamMutationError("refreshed");
+      }
+    };
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    await click(buttonByText("Deactivate"));
+
+    expect(container.textContent).toContain("Couldn't confirm — list refreshed.");
+    expect(container.textContent).not.toContain("Member deactivated.");
+  });
+
+  it("asks for a reload when the re-read failed too, instead of faking an outcome", async () => {
+    hoisted.execute = async () => {
+      throw new UnconfirmedTeamMutationError("unreadable");
+    };
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    await click(buttonByText("Deactivate"));
+
+    expect(container.textContent).toContain("Couldn't confirm — reload the page.");
+    expect(container.textContent).not.toContain("Member deactivated.");
+  });
+
+  it("takes both sentences from the spec, not from the component", async () => {
+    hoisted.execute = async () => {
+      throw new UnconfirmedTeamMutationError("refreshed");
+    };
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")], {
+      actionUnconfirmedRefreshedMessage: "Unclear — press reload.",
+    });
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    await click(buttonByText("Deactivate"));
+
+    expect(container.textContent).toContain("Unclear — press reload.");
+    expect(container.textContent).not.toContain("Couldn't confirm — list refreshed.");
   });
 });
 

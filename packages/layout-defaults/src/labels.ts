@@ -488,6 +488,10 @@ export const usersAdminLabels = {
   actionRemovedMessage: "Member removed from the store.",
   actionMfaResetMessage: "MFA reset.",
   actionPasswordResetMessage: "Password reset email sent.",
+  // BUG-ADMIN-1: an unanswered mutation may have committed. The first says the list behind the drawer is the
+  // server's answer; the second says the re-read failed too, so the operator has to reload to see the truth.
+  actionUnconfirmedRefreshedMessage: "Couldn't confirm — list refreshed.",
+  actionUnconfirmedReloadMessage: "Couldn't confirm — reload the page.",
 };
 
 export const sessionReplayAdminLabels = {

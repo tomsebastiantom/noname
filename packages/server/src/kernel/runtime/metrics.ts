@@ -384,6 +384,28 @@ export function recordUnauditedCapabilityDenial(surface: "http" | "mcp"): void {
   capabilityDenialsTotal.inc({ surface });
 }
 
+// ------------------------------------------------- ZITADEL management token (BUG-ADMIN-1)
+
+/**
+ * The boot-time RFC 7523 exchange, measured rather than guessed.
+ *
+ * The token was cached per process but never warmed, so the first admin mutation of a process paid the
+ * exchange *inside* the request the edge gives 10 s (`DEFAULT_FETCH_TIMEOUT_MS`). When it did not fit, the
+ * edge answered 503 `origin_timeout` while the origin finished the write: a successful mutation reported as a
+ * failure. The histogram answers "how cold was this boot?" and whether warming failed.
+ */
+const managementTokenWarmDuration = new client.Histogram({
+  name: "noname_zitadel_management_token_warm_seconds",
+  help: "ZITADEL management-token (RFC 7523) exchange duration at boot, by outcome.",
+  labelNames: ["outcome"] as const,
+  buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10],
+  registers: [registry],
+});
+
+export function recordManagementTokenWarm(outcome: "ok" | "error", seconds: number): void {
+  managementTokenWarmDuration.observe({ outcome }, seconds);
+}
+
 // ---------------------------------------------------------------- render
 
 export async function renderMetrics(): Promise<string> {

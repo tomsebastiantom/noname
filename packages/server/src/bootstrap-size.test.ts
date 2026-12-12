@@ -51,8 +51,13 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  *
  * Round 3 re-measured after the review's fixes (the start pin and the blast radius left `bootstrap.ts` unchanged; they are in
  * `composition/runtime.ts` and passed in): still 992.
+ *
+ * **Lowered 992 -> 985 on 2026-12-12 (L62, BUG-ADMIN-1):** the boot cache warms moved to `composition/boot-warm.ts`
+ * (edge JWKS + the ZITADEL management token, both fire-and-forget). The extraction is what made room for warming the
+ * management token at boot without raising this ceiling — a boot step is composition, not a line in the root.
+ * Measured with `text.split("\n").length` on the commit that landed it.
  */
-const MAX_LINES = 992;
+const MAX_LINES = 985;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter
