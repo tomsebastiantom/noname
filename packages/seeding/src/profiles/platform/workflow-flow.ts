@@ -68,7 +68,7 @@ export const WELCOME_SERIES_DOCUMENT = {
 } as const;
 
 /** One definition row as the seed reads it back — only what idempotency needs. */
-export interface SeededWorkflowDefinition {
+export interface SeededWorkflowDocument {
   id: string;
   name: string;
   version: number;
@@ -81,7 +81,7 @@ export interface SeededWorkflowDefinition {
  * idempotency rule is testable without a server.
  */
 export interface WorkflowSeedApi {
-  listDefinitions(): Promise<SeededWorkflowDefinition[]>;
+  listDefinitions(): Promise<SeededWorkflowDocument[]>;
   createDefinition(document: unknown): Promise<{ id: string; version: number }>;
   publishDefinition(id: string): Promise<void>;
   log(message: string): void;
@@ -89,7 +89,7 @@ export interface WorkflowSeedApi {
 
 export interface WorkflowSeedOutcome {
   action: "created" | "published" | "unchanged";
-  definitionId: string;
+  documentId: string;
   version: number;
 }
 
@@ -119,16 +119,16 @@ export async function seedWelcomeSeries(api: WorkflowSeedApi): Promise<WorkflowS
   const identical = ours.find((entry) => sameDocument(entry.document, WELCOME_SERIES_DOCUMENT));
   if (identical?.status === "published") {
     api.log(`workflow/${WELCOME_SERIES_NAME} v${identical.version} already published — skipping.`);
-    return { action: "unchanged", definitionId: identical.id, version: identical.version };
+    return { action: "unchanged", documentId: identical.id, version: identical.version };
   }
   if (identical) {
     await api.publishDefinition(identical.id);
     api.log(`workflow/${WELCOME_SERIES_NAME} v${identical.version} published.`);
-    return { action: "published", definitionId: identical.id, version: identical.version };
+    return { action: "published", documentId: identical.id, version: identical.version };
   }
 
   const created = await api.createDefinition(WELCOME_SERIES_DOCUMENT);
   await api.publishDefinition(created.id);
   api.log(`workflow/${WELCOME_SERIES_NAME} v${created.version} created and published.`);
-  return { action: "created", definitionId: created.id, version: created.version };
+  return { action: "created", documentId: created.id, version: created.version };
 }

@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../kernel/errors/domain-error";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
-import type { WorkflowDefinitionRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
+import type { WorkflowDocumentRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
 import { advance, matchesCondition, readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
 
 const ORG = "org-1";
 const T0 = new Date("2026-11-26T12:00:00.000Z");
 
-function definition(document: WorkflowDocument): WorkflowDefinitionRow {
+function definition(document: WorkflowDocument): WorkflowDocumentRow {
   return {
     id: "11111111-1111-4111-8111-111111111111",
     orgId: ORG,

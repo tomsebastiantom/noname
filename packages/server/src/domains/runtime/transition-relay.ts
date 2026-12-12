@@ -2,7 +2,7 @@ import { eventBus } from "../../kernel/runtime/event-bus";
 import { transitionRelayRepublished } from "../../kernel/runtime/metrics";
 import { createRelayLoop, positiveEnvMs } from "../../platform/relay/loop";
 import { RuntimeEvents } from "./events";
-import type { AggregateStorage, PendingTransition } from "./ports";
+import type { PendingTransition, StateMachineStorage } from "./ports";
 
 /**
  * Re-publishes committed transitions whose event never went out.
@@ -66,7 +66,7 @@ export type TransitionRelay = {
 };
 
 export function createTransitionRelay(
-  storage: AggregateStorage,
+  storage: StateMachineStorage,
   options: { intervalMs?: number; settleMs?: number; batchSize?: number } = {},
 ): TransitionRelay {
   return createRelayLoop<PendingTransition>({

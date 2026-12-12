@@ -1,13 +1,13 @@
 /**
  * The definition **lifecycle** against a real Postgres (RFC-WORKFLOW-005).
  *
- * The governance unit tests run on the memory store, whose `markRetired`/`listDefinitionVersions` mirror the SQL queries;
+ * The governance unit tests run on the memory store, whose `markRetired`/`listDocumentVersions` mirror the SQL queries;
  * this file is what keeps the two honest about the two things only the database can prove:
  *
  * - `markRetired` is a **status-only CAS**: it never reads or writes `document`, so a published version's bytes survive
  *   retirement, and a second retire returns null rather than re-archiving. The status predicate is derived from
  *   `WORKFLOW_TRANSITIONS.retire.from` (`draft`, `published`), not spelled in the statement.
- * - `listDefinitionVersions` answers every version **newest first, without the document** (the port's contract), which is
+ * - `listDocumentVersions` answers every version **newest first, without the document** (the port's contract), which is
  *   what `decideStartTarget` needs to fall back to an older published version after the head is retired.
  *
  * Skipped unless `DATABASE_URL` points at a live database with `db:migrate` applied — the repo's unit tests never touch a
@@ -21,8 +21,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
 import type { WorkflowDocument } from "./document";
 import {
-  PUBLISHABLE_DEFINITION_STATUSES,
-  RETIRABLE_DEFINITION_STATUSES,
+  PUBLISHABLE_DOCUMENT_STATUSES,
+  RETIRABLE_DOCUMENT_STATUSES,
   WORKFLOW_TRANSITIONS,
 } from "./lifecycle";
 import { createWorkflowPostgresStore } from "./store";
@@ -49,11 +49,11 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
 
   afterAll(async () => {
     // The org id is unique per run, so a cleanup failure cannot poison another run.
-    await db.execute(`delete from workflow_definitions where org_id = '${ORG}'`);
+    await db.execute(`delete from workflow_documents where org_id = '${ORG}'`);
   });
 
   it("publishes once, retires once, and never touches the document", async () => {
-    const created = await store.createDefinition({
+    const created = await store.createDocument({
       orgId: ORG,
       name: "governed",
       version: 1,
@@ -90,14 +90,14 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
       { source: "archived", publish: false, retire: false },
     ];
     for (const entry of expected) {
-      expect(PUBLISHABLE_DEFINITION_STATUSES.includes(entry.source)).toBe(
+      expect(PUBLISHABLE_DOCUMENT_STATUSES.includes(entry.source)).toBe(
         WORKFLOW_TRANSITIONS.publish.from.includes(entry.source),
       );
-      expect(RETIRABLE_DEFINITION_STATUSES.includes(entry.source)).toBe(
+      expect(RETIRABLE_DOCUMENT_STATUSES.includes(entry.source)).toBe(
         WORKFLOW_TRANSITIONS.retire.from.includes(entry.source),
       );
 
-      const row = await store.createDefinition({
+      const row = await store.createDocument({
         orgId: ORG,
         name: `cas-${entry.source}`,
         version: 1,
@@ -113,7 +113,7 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
       const republished = await store.markPublished(ORG, row.id, new Date());
       expect(Boolean(republished), `publish from ${entry.source}`).toBe(entry.publish);
       // A failed publish must not have changed the state the retire check then sees.
-      const current = await store.getDefinition(ORG, row.id);
+      const current = await store.getDocument(ORG, row.id);
       if (current?.status === "archived") {
         expect(entry.retire, `retire ${entry.source} (already archived)`).toBe(false);
         continue;
@@ -125,14 +125,14 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
   });
 
   it("answers every version newest first, so a retired head falls back", async () => {
-    const v1 = await store.createDefinition({
+    const v1 = await store.createDocument({
       orgId: ORG,
       name: "versions",
       version: 1,
       document: document("one"),
       createdBy: "admin-1",
     });
-    const v2 = await store.createDefinition({
+    const v2 = await store.createDocument({
       orgId: ORG,
       name: "versions",
       version: 2,
@@ -143,7 +143,7 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
     await store.markPublished(ORG, v2.id, new Date());
     await store.markRetired(ORG, v2.id);
 
-    const versions = await store.listDefinitionVersions(ORG, "versions");
+    const versions = await store.listDocumentVersions(ORG, "versions");
     expect(versions.map((version) => version.version)).toEqual([2, 1]);
     expect(versions.map((version) => version.status)).toEqual(["archived", "published"]);
     // The port answers **without documents** (a start must not transfer every historical document to pick one), so the
@@ -153,6 +153,6 @@ describe.skipIf(!databaseUrl)("workflow store: definition lifecycle", () => {
       ["id", "name", "orgId", "publishedAt", "status", "version"],
     ]);
     // A name that does not exist answers no rows, which is what `decideStartTarget` reads as "missing".
-    expect(await store.listDefinitionVersions(ORG, "absent")).toEqual([]);
+    expect(await store.listDocumentVersions(ORG, "absent")).toEqual([]);
   });
 });

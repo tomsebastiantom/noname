@@ -5,19 +5,19 @@ import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
 import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
-import { PUBLISHABLE_DEFINITION_STATUSES, RETIRABLE_DEFINITION_STATUSES } from "./lifecycle";
+import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./lifecycle";
 import type {
-  CreateDefinitionInput,
+  CreateDocumentInput,
   CreateRunInput,
-  WorkflowDefinitionRow,
-  WorkflowDefinitionStatus,
+  WorkflowDocumentRow,
+  WorkflowDocumentStatus,
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunStatus,
   WorkflowRunStore,
 } from "./ports";
 import { SUBFLOW_LINK_FACT } from "./runner";
-import { workflowDefinitions, workflowRunEvents, workflowRuns } from "./schema";
+import { workflowDocuments, workflowRunEvents, workflowRuns } from "./schema";
 
 /**
  * Postgres adapter for the run record (RFC-WORKFLOW-002 §2).
@@ -42,17 +42,17 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
   return {
     async nextVersion(orgId, name) {
       const [row] = await db
-        .select({ version: workflowDefinitions.version })
-        .from(workflowDefinitions)
-        .where(and(eq(workflowDefinitions.orgId, orgId), eq(workflowDefinitions.name, name)))
-        .orderBy(desc(workflowDefinitions.version))
+        .select({ version: workflowDocuments.version })
+        .from(workflowDocuments)
+        .where(and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.name, name)))
+        .orderBy(desc(workflowDocuments.version))
         .limit(1);
       return (row?.version ?? 0) + 1;
     },
 
-    async createDefinition(input: CreateDefinitionInput) {
+    async createDocument(input: CreateDocumentInput) {
       const [row] = await db
-        .insert(workflowDefinitions)
+        .insert(workflowDocuments)
         .values({
           orgId: input.orgId,
           name: input.name,
@@ -64,64 +64,64 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         .returning();
       if (!row)
         throw new StorageError("workflow definition insert returned no row", {
-          table: "workflow_definitions",
+          table: "workflow_documents",
         });
       return toDefinition(row);
     },
 
-    async getDefinition(orgId, id) {
+    async getDocument(orgId, id) {
       const [row] = await db
         .select()
-        .from(workflowDefinitions)
-        .where(and(eq(workflowDefinitions.orgId, orgId), eq(workflowDefinitions.id, id)))
+        .from(workflowDocuments)
+        .where(and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.id, id)))
         .limit(1);
       return row ? toDefinition(row) : null;
     },
 
-    async listDefinitions(orgId) {
+    async listDocuments(orgId) {
       const rows = await db
         .select()
-        .from(workflowDefinitions)
-        .where(eq(workflowDefinitions.orgId, orgId))
-        .orderBy(desc(workflowDefinitions.createdAt));
+        .from(workflowDocuments)
+        .where(eq(workflowDocuments.orgId, orgId))
+        .orderBy(desc(workflowDocuments.createdAt));
       return rows.map(toDefinition);
     },
 
     async markPublished(orgId, id, at) {
       const [row] = await db
-        .update(workflowDefinitions)
+        .update(workflowDocuments)
         .set({ status: "published", publishedAt: at })
         .where(
           and(
-            eq(workflowDefinitions.orgId, orgId),
-            eq(workflowDefinitions.id, id),
+            eq(workflowDocuments.orgId, orgId),
+            eq(workflowDocuments.id, id),
             // Derived, not restated: the states a publish may start from are `WORKFLOW_TRANSITIONS.publish.from`.
             // `lifecycle.test.ts` pins the derivation and `store-lifecycle.integration.test.ts` pins this statement.
-            inArray(workflowDefinitions.status, [...PUBLISHABLE_DEFINITION_STATUSES]),
+            inArray(workflowDocuments.status, [...PUBLISHABLE_DOCUMENT_STATUSES]),
           ),
         )
         .returning();
       return row ? toDefinition(row) : null;
     },
 
-    async listDefinitionVersions(orgId, name) {
+    async listDocumentVersions(orgId, name) {
       // The document is not selected: resolution needs the state and the version number, and the winner's document is one
-      // `getDefinition` away (RFC-WORKFLOW-005 §D3 / the port's comment).
+      // `getDocument` away (RFC-WORKFLOW-005 §D3 / the port's comment).
       const rows = await db
         .select({
-          id: workflowDefinitions.id,
-          orgId: workflowDefinitions.orgId,
-          name: workflowDefinitions.name,
-          version: workflowDefinitions.version,
-          status: workflowDefinitions.status,
-          publishedAt: workflowDefinitions.publishedAt,
+          id: workflowDocuments.id,
+          orgId: workflowDocuments.orgId,
+          name: workflowDocuments.name,
+          version: workflowDocuments.version,
+          status: workflowDocuments.status,
+          publishedAt: workflowDocuments.publishedAt,
         })
-        .from(workflowDefinitions)
-        .where(and(eq(workflowDefinitions.orgId, orgId), eq(workflowDefinitions.name, name)))
-        .orderBy(desc(workflowDefinitions.version));
+        .from(workflowDocuments)
+        .where(and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.name, name)))
+        .orderBy(desc(workflowDocuments.version));
       return rows.map((row) => ({
         ...row,
-        status: row.status as WorkflowDefinitionStatus,
+        status: row.status as WorkflowDocumentStatus,
       }));
     },
 
@@ -129,16 +129,16 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       // A retire touches the **status only**. The document is not read and not written: a published version's bytes are
       // immutable (RFC-WORKFLOW-005 §D2), and a statement that never names the column cannot break that by accident.
       const [row] = await db
-        .update(workflowDefinitions)
+        .update(workflowDocuments)
         .set({ status: "archived" })
         .where(
           and(
-            eq(workflowDefinitions.orgId, orgId),
-            eq(workflowDefinitions.id, id),
+            eq(workflowDocuments.orgId, orgId),
+            eq(workflowDocuments.id, id),
             // Derived from `WORKFLOW_TRANSITIONS.retire.from`: the CAS moves a live (draft or published) version only, so
             // a second retire is a no-op rather than a silent re-archive. The list lives in `lifecycle.ts` so this
             // statement cannot disagree with the service's own check.
-            inArray(workflowDefinitions.status, [...RETIRABLE_DEFINITION_STATUSES]),
+            inArray(workflowDocuments.status, [...RETIRABLE_DOCUMENT_STATUSES]),
           ),
         )
         .returning();
@@ -485,7 +485,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
   };
 }
 
-type DefinitionRow = typeof workflowDefinitions.$inferSelect;
+type DefinitionRow = typeof workflowDocuments.$inferSelect;
 type RunRow = typeof workflowRuns.$inferSelect;
 type EventRow = typeof workflowRunEvents.$inferSelect;
 
@@ -556,13 +556,13 @@ function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
   };
 }
 
-function toDefinition(row: DefinitionRow): WorkflowDefinitionRow {
+function toDefinition(row: DefinitionRow): WorkflowDocumentRow {
   return {
     id: row.id,
     orgId: row.orgId,
     name: row.name,
     version: row.version,
-    status: row.status as WorkflowDefinitionRow["status"],
+    status: row.status as WorkflowDocumentRow["status"],
     document: row.document as WorkflowDocument,
     createdBy: row.createdBy,
     createdAt: row.createdAt,

@@ -13,7 +13,7 @@ function context(cache: CheckCache | null): CheckContext {
   return {
     client,
     tenantSlug: "yogastore",
-    aggregateTypesDir: "",
+    stateMachinesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
     cacheBaseKey: "base",

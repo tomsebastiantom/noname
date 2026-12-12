@@ -8,7 +8,7 @@ import { loadManifestObservation } from "./manifest";
  */
 function context(overrides: Record<string, unknown>) {
   return {
-    aggregateTypesDir: "",
+    stateMachinesDir: "",
     canReadDefinitions: false,
     client: { getJson: vi.fn() },
     ...overrides,
@@ -19,7 +19,7 @@ describe("manifest observation", () => {
   it("uses supplied definitions and never touches the filesystem", async () => {
     const observation = await loadManifestObservation(
       context({
-        aggregateTypes: [
+        stateMachines: [
           { name: "cart", states: { active: {} } },
           { name: "inventory_reservation", states: { available: {} } },
         ],
@@ -32,10 +32,10 @@ describe("manifest observation", () => {
 
   it("still reports a bad directory for a caller that passes one", async () => {
     const observation = await loadManifestObservation(
-      context({ aggregateTypesDir: "Z:/definitely-not-a-directory" }),
+      context({ stateMachinesDir: "Z:/definitely-not-a-directory" }),
     );
 
     expect(observation.files).toEqual([]);
-    expect(observation.error).toMatch(/could not read aggregate definition files/);
+    expect(observation.error).toMatch(/could not read state machine definition files/);
   });
 });

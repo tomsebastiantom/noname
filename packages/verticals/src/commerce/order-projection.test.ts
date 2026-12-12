@@ -25,7 +25,7 @@ describe("commerce order evidence projection", () => {
       orgId: "org-test",
       instance: {
         id: "aggregate-1",
-        aggregateType: "cart",
+        stateMachine: "cart",
         currentState: "paid",
         context: {
           orderRef: "order-1",
@@ -109,7 +109,7 @@ describe("commerce order evidence projection", () => {
       orgId: "org-test",
       instance: {
         id: "aggregate-1",
-        aggregateType: "cart",
+        stateMachine: "cart",
         currentState: "awaiting_payment",
         context: {},
         updatedAt: new Date(),
@@ -130,7 +130,7 @@ describe("commerce order evidence projection", () => {
     const project = createCommerceOrderProjector(store);
     const instance = {
       id: "aggregate-1",
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "cancelled",
       context: { orderRef: "order-1" },
       revision: 4,
@@ -174,7 +174,7 @@ describe("commerce order evidence projection", () => {
       orgId: "org-test",
       instance: {
         id: "aggregate-1",
-        aggregateType: "cart",
+        stateMachine: "cart",
         currentState: "fulfilled",
         context: { orderRef: "order-1" },
         revision: 4,
@@ -205,7 +205,7 @@ describe("commerce evidence money (VER-07)", () => {
         orgId: "org-test",
         instance: {
           id: "aggregate-1",
-          aggregateType: "cart",
+          stateMachine: "cart",
           currentState: "paid",
           context: {
             orderRef: "order-1",

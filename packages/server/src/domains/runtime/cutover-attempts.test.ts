@@ -1,4 +1,4 @@
-import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
+import { cartStateMachine } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 import { createCutoverTestStack } from "./cutover-test-stack";
@@ -41,7 +41,7 @@ describe("one occurrence, one commit — even when a race writes two runs", () =
   it("writes two runs for one occurrence and commits exactly once", async () => {
     const stack = await createCutoverTestStack({
       orgId: ORG,
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
     });
     const started = await stack.engine.start(ORG, "cart", {});
     const revision = started.revision ?? 1;
@@ -69,7 +69,7 @@ describe("one occurrence, one commit — even when a race writes two runs", () =
   it("refuses a stale attempt before the computer runs, so it costs no run", async () => {
     const stack = await createCutoverTestStack({
       orgId: ORG,
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
     });
     const started = await stack.engine.start(ORG, "cart", {});
     const revision = started.revision ?? 1;
@@ -96,7 +96,7 @@ describe("a refused attempt costs one run and one log row, and changes nothing",
   it("records the rejection, writes the run, and leaves the instance where it was", async () => {
     const stack = await createCutoverTestStack({
       orgId: ORG,
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
     });
     // A live instance in `paid`: `addToCart` is not declared there, so the document refuses it.
     const paid = await stack.storage.createInstance(ORG, "cart", "paid", { paymentRef: "pi_1" }, 1);

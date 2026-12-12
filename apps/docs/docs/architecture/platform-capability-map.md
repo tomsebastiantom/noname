@@ -18,7 +18,7 @@ This map shows what the reusable platform provides before a vertical adds busine
 | Layouts | Declarative page composition | `packages/client/src/editor`, documents domain |
 | Rendering | JSON spec to registered UI | `packages/client/src/catalog.ts`, `@json-render/*` |
 | Visual editor | Canvas, layers, props, drafts, collaboration | `packages/client/src/editor` |
-| Aggregate types | Durable instance state and document-computed transitions | `packages/server/src/domains/runtime` |
+| State machines | Durable instance state and document-computed transitions | `packages/server/src/domains/runtime` |
 | Capabilities | Idempotent server execution boundaries | `packages/server/src/domains/capabilities` |
 | Integrations | Provider credentials and callbacks | `packages/server/src/domains/integrations`, Nango |
 | Workers | Edge routing and async processing | `packages/workers` |

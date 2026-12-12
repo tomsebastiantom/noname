@@ -21,7 +21,7 @@ const runViewBody = {
   run: {
     id: "run-1",
     orgId: "org-1",
-    definitionId: "def-1",
+    documentId: "def-1",
     name: "order-thanks",
     version: 1,
     driver: "durable",

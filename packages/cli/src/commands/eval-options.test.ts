@@ -27,7 +27,7 @@ describe("eval options", () => {
       browserFleetVersion: "unknown",
       json: false,
     });
-    expect(options.aggregateTypesDir).toMatch(/commerce[\\/]aggregate-types$/);
+    expect(options.stateMachinesDir).toMatch(/commerce[\\/]aggregate-types$/);
   });
 
   it("reads the environment fallbacks", () => {

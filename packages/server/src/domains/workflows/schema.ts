@@ -16,14 +16,14 @@ import type { WorkflowRunStatus } from "./ports";
  *
  * Three tables, and the split is the design:
  *
- * - `workflow_definitions` is what a tenant authored. One row per version; only `published` runs.
- * - `workflow_runs` is the durable state. It pins the definition version, so a later publish cannot
+ * - `workflow_documents` is what a tenant authored. One row per version; only `published` runs.
+ * - `workflow_runs` is the durable state. It pins the document version, so a later publish cannot
  *   change a run in flight (a pinned version is the whole point of an audit trail).
  * - `workflow_run_events` is append-only and is the explanation: which step, since when, which facts,
  *   which branch, why a send was skipped. No other table needs to be read to answer those.
  */
-export const workflowDefinitions = pgTable(
-  "workflow_definitions",
+export const workflowDocuments = pgTable(
+  "workflow_documents",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     orgId: text("org_id").notNull(),
@@ -37,8 +37,8 @@ export const workflowDefinitions = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
   (table) => [
-    uniqueIndex("workflow_definitions_org_name_version").on(table.orgId, table.name, table.version),
-    index("workflow_definitions_org_name_status").on(table.orgId, table.name, table.status),
+    uniqueIndex("workflow_documents_org_name_version").on(table.orgId, table.name, table.version),
+    index("workflow_documents_org_name_status").on(table.orgId, table.name, table.status),
   ],
 );
 

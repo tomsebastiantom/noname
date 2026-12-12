@@ -1,8 +1,8 @@
 import { type AudienceDefinition, audienceRouteTable } from "@noname/contracts";
 import {
   type WorkflowCapabilitiesDto,
-  type WorkflowDefinitionDto,
-  type WorkflowDefinitionsDto,
+  type WorkflowDocumentDto,
+  type WorkflowDocumentsDto,
   type WorkflowRunsDto,
   type WorkflowRunViewDto,
   type WorkflowValidationDto,
@@ -40,7 +40,7 @@ export function loadWorkflowCapabilities(): Promise<WorkflowCapabilitiesDto> {
   );
 }
 
-export function loadWorkflowDefinitions(): Promise<WorkflowDefinitionsDto> {
+export function loadWorkflowDocuments(): Promise<WorkflowDocumentsDto> {
   return apiFetchDataParsed(
     workflowRouteTable.definitions.path,
     workflowRouteTable.definitions.response,
@@ -87,7 +87,7 @@ export function validateWorkflowDraft(
 /** Create the next draft version. The service validates the document with the same gate. */
 export function createWorkflowDraft(
   document: Record<string, unknown>,
-): Promise<WorkflowDefinitionDto> {
+): Promise<WorkflowDocumentDto> {
   return apiFetchDataParsed(
     workflowRouteTable.createDefinition.path,
     workflowRouteTable.createDefinition.response,
@@ -100,7 +100,7 @@ export function createWorkflowDraft(
 }
 
 /** Publish a stored draft version; the server re-validates the pinned document. */
-export function publishWorkflowDefinition(id: string): Promise<WorkflowDefinitionDto> {
+export function publishWorkflowDocument(id: string): Promise<WorkflowDocumentDto> {
   return apiFetchDataParsed(
     workflowPath(workflowRouteTable.publishDefinition, { id }),
     workflowRouteTable.publishDefinition.response,

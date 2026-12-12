@@ -41,7 +41,7 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
     // The mint route resolves the workflow name against the tenant's definitions (a credential for a name that
     // cannot exist is refused at the mint, not discovered at the first start).
-    listDefinitions: vi.fn(async () => [definitionRow()]),
+    listDocuments: vi.fn(async () => [definitionRow()]),
     backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null, parkedOnChild: 0 })),
   } as unknown as WorkflowService;
 
@@ -556,7 +556,7 @@ describe("mint refuses a workflow that does not exist", () => {
     // retiring one. Its `start` verb is refused by the *service* with WORKFLOW_RETIRED (governance.test.ts), so refusing
     // the mint here would remove a legitimate capability to prevent a refusal that already exists.
     const { routes, service } = harness();
-    (service.listDefinitions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+    (service.listDocuments as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       definitionRow({ status: "archived" }),
     ]);
 

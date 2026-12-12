@@ -1,5 +1,5 @@
 import { CART_GUARD_EQUIVALENCE } from "@noname/verticals/commerce/aggregate-types";
-import type { GuardTranslation } from "./domains/workflows/translate";
+import type { GuardTranslation } from "./domains/workflows/compile";
 
 /**
  * The vertical's **declared guard equivalences**, bound to the translator's input shape — composition, which is why it

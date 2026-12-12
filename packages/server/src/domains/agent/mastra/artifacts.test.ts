@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractAggregateTypeDefinition, extractContentData, extractLayoutSpec } from "./artifacts";
+import { extractContentData, extractLayoutSpec, extractStateMachineDefinition } from "./artifacts";
 
 describe("extractLayoutSpec", () => {
   it("unwraps nested spec objects", () => {
@@ -24,9 +24,9 @@ describe("extractContentData", () => {
   });
 });
 
-describe("extractAggregateTypeDefinition", () => {
+describe("extractStateMachineDefinition", () => {
   it("normalizes xstate-style final states", () => {
-    const definition = extractAggregateTypeDefinition(
+    const definition = extractStateMachineDefinition(
       {
         name: "order_flow",
         initial: "idle",

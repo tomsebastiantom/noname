@@ -18,7 +18,7 @@ import type {
   ExportExpiryHandler,
   ExportHandler,
   SubWorkflowHandler,
-  WorkflowDefinitionRow,
+  WorkflowDocumentRow,
   WorkflowNotifyChannel,
   WorkflowRunEventType,
   WorkflowRunnerPorts,
@@ -359,7 +359,7 @@ interface StepContext {
 
 export async function advance(
   run: WorkflowRunRow,
-  definition: WorkflowDefinitionRow,
+  definition: WorkflowDocumentRow,
   deps: AdvanceDeps,
 ): Promise<WorkflowRunRow> {
   const now = deps.now?.() ?? new Date();

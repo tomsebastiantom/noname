@@ -115,6 +115,10 @@ export const formSubmissions = pgTable(
     // "The rows carrying this label", per tenant. GIN over the array is the index the operator's tag filter reads;
     // a btree could only serve an equality on the whole array.
     index("form_submissions_tags").using("gin", table.tags),
+    // The submission search reads the generated `search_text` with `ILIKE`, so the index it needs is a GIN trigram
+    // over THAT column — not over `data`. It was raw SQL in migration 0055 and was lost when the journal was squashed,
+    // which is why it is declared here: the schema must be the source of truth a regenerated baseline reproduces.
+    index("form_submissions_search_text_trgm").using("gin", table.searchText.op("gin_trgm_ops")),
   ],
 );
 

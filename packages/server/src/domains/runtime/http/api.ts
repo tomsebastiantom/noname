@@ -1,21 +1,21 @@
 import { Hono } from "hono";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
-import type { AggregateRuntime } from "../ports";
-import { registerAggregateTypeRoutes } from "./routes/definitions";
+import type { StateMachineRuntime } from "../ports";
+import { registerStateMachineTypeRoutes } from "./routes/definitions";
 import type { RuntimeRouteDeps } from "./routes/deps";
-import { registerAggregateInstanceRoutes } from "./routes/instances";
+import { registerStateMachineInstanceRoutes } from "./routes/instances";
 
 export function createRuntimeRoutes(
-  engine: AggregateRuntime,
+  engine: StateMachineRuntime,
   tenantSettings: Pick<TenantSettingsService, "get">,
-  /** The cart's aggregate name, handed in by the composition root from its manifest (VER-04). */
-  cartAggregateType: string,
+  /** The cart state machine's type, handed in by the composition root from its manifest (VER-04). */
+  cartStateMachineType: string,
 ) {
   const routes = new Hono();
-  const deps: RuntimeRouteDeps = { engine, tenantSettings, cartAggregateType };
+  const deps: RuntimeRouteDeps = { engine, tenantSettings, cartStateMachineType };
 
-  registerAggregateTypeRoutes(routes, deps);
-  registerAggregateInstanceRoutes(routes, deps);
+  registerStateMachineTypeRoutes(routes, deps);
+  registerStateMachineInstanceRoutes(routes, deps);
 
   return routes;
 }

@@ -12,7 +12,7 @@ import { createWorkflowService, type WorkflowService } from "./service";
  * draft/version, a start pins the version it resolved, retirement refuses a new start but lets a parked run settle, a
  * `workflow` step cannot pin a retired callee, and a retired name is a coded conflict rather than a 404.
  *
- * Every case here fails on `2c59b1c4`, where `workflow_definitions` had the `archived` status but nothing wrote it, a
+ * Every case here fails on `2c59b1c4`, where `workflow_documents` had the `archived` status but nothing wrote it, a
  * start resolved "the newest published row" (so a retired head was a 404 and could not fall back), and a `workflow`
  * step resolved its callee the same way.
  */
@@ -95,7 +95,7 @@ describe("the store CAS moves exactly the states the transition table allows", (
       { status: "archived", publishes: false, retires: false },
     ];
     for (const entry of cases) {
-      const row = await store.createDefinition({
+      const row = await store.createDocument({
         orgId: ORG,
         name: `cas-${entry.status}`,
         version: 1,
@@ -107,12 +107,12 @@ describe("the store CAS moves exactly the states the transition table allows", (
         await store.markPublished(ORG, row.id, T0);
         await store.markRetired(ORG, row.id);
       }
-      expect((await store.getDefinition(ORG, row.id))?.version).toBe(1);
+      expect((await store.getDocument(ORG, row.id))?.version).toBe(1);
       expect(Boolean(await store.markPublished(ORG, row.id, T0)), `publish ${entry.status}`).toBe(
         entry.publishes,
       );
       // Re-read: a failed publish must not have changed the state the retire check then sees.
-      const current = await store.getDefinition(ORG, row.id);
+      const current = await store.getDocument(ORG, row.id);
       if (current?.status === "archived") {
         expect(entry.retires, `retire ${entry.status} (already archived)`).toBe(false);
         continue;
@@ -137,10 +137,10 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
     // A **snapshot**, not a reference: the memory store answers a copy (as the SQL adapter does), and
     // `structuredClone` keeps the assertion honest even if an adapter later hands back a live object — comparing the same
     // object to itself would prove nothing (RFC-WORKFLOW-005 §D2).
-    const before = structuredClone(await store.getDefinition(ORG, created.id));
+    const before = structuredClone(await store.getDocument(ORG, created.id));
     // The whole set, not one row: a refusal that quietly added/removed/altered a *different* version would pass a
     // single-row check.
-    const beforeSet = (await store.listDefinitions(ORG)).map((row) => `${row.id}@${row.status}`);
+    const beforeSet = (await store.listDocuments(ORG)).map((row) => `${row.id}@${row.status}`);
 
     // Author: the transition table says human (D7's draft-only widening is not delivered — no agent can hold the
     // capability, so a rule that admitted one would be unreachable policy).
@@ -161,8 +161,8 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
 
     // Nothing moved: the refusals are gates, not attempts. The whole set is compared, not just the targeted row — the
     // memory adapter answers copies, so this cannot pass by sharing a reference.
-    expect(await store.getDefinition(ORG, created.id)).toEqual(before);
-    expect((await store.listDefinitions(ORG)).map((row) => `${row.id}@${row.status}`)).toEqual(
+    expect(await store.getDocument(ORG, created.id)).toEqual(before);
+    expect((await store.listDocuments(ORG)).map((row) => `${row.id}@${row.status}`)).toEqual(
       beforeSet,
     );
   });
@@ -222,14 +222,14 @@ describe("publish freezes a version", () => {
     // A **snapshot**, not a reference: the memory store answers a copy (as the SQL adapter does), and
     // `structuredClone` keeps the assertion honest even if an adapter later hands back a live object — comparing the same
     // object to itself would prove nothing (RFC-WORKFLOW-005 §D2).
-    const before = structuredClone(await store.getDefinition(ORG, created.id));
+    const before = structuredClone(await store.getDocument(ORG, created.id));
 
     // The "edit": a save of the same name with a different body. It cannot touch v1 — it is a new row.
     const v2 = await draft(service, finishing("immutable", "two"));
     expect(v2.version).toBe(2);
     expect(v2.status).toBe("draft");
 
-    const after = await store.getDefinition(ORG, created.id);
+    const after = await store.getDocument(ORG, created.id);
     expect(after).toEqual(before);
     if (!after) throw new Error("expected the published version to still exist");
     expect(after.status).toBe("published");

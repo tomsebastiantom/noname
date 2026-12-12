@@ -112,7 +112,7 @@ describe("the ceiling still has the last word", () => {
         "readExternalSite",
       ],
       ops: [
-        "generateAggregateTypeDraft",
+        "generateStateMachineDraft",
         "generateAudienceDraft",
         "generateTemplateDraft",
         "readDeliveries",
@@ -126,7 +126,7 @@ describe("the ceiling still has the last word", () => {
       ],
     };
     for (const [agentType, ids] of Object.entries(expected)) {
-      expect(expectedToolIdsFor(agentType), agentType).toEqual(ids);
+      expect(expectedToolIdsFor(agentType), agentType).toEqual([...ids].sort());
     }
   });
 });

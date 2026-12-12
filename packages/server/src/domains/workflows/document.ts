@@ -120,7 +120,7 @@ export const workflowConditionSchema = z.record(
 /** One condition value (a scalar, a membership list, or an operator object). */
 export type WorkflowConditionValue = z.infer<typeof conditionValueSchema>;
 
-/** A declarative condition: every entry must hold. `TranslatedCondition` in the translator is this type. */
+/** A declarative condition: every entry must hold. `CompiledCondition` in the translator is this type. */
 export type WorkflowCondition = z.infer<typeof workflowConditionSchema>;
 
 const conditionSchema = workflowConditionSchema;

@@ -28,7 +28,7 @@
  * would close a cycle. The predicate is reached from the tests, which are allowed to import both.
  */
 
-/** The guard name the cart aggregate references. One spelling, used by the corpus, the tests and the declaration. */
+/** The guard name the cart state machine references. One spelling, used by the corpus, the tests and the declaration. */
 export const CART_PAYMENT_GUARD_NAME = "commerce.payment.matches-checkout";
 
 /**

@@ -59,9 +59,9 @@ flowchart LR
   provider --> receipt[Provider event receipt]
   receipt --> queue[BullMQ]
   queue --> worker[Worker normalization]
-  worker --> aggregate[document-computed transition]
-  aggregate --> state[Persist state/context]
-  aggregate --> evidence[Evidence projection]
+  worker --> stateMachine[document-computed transition]
+  stateMachine --> state[Persist state/context]
+  stateMachine --> evidence[Evidence projection]
   state --> result[UI/result]
   evidence --> result
 ```
@@ -83,7 +83,7 @@ flowchart LR
   runtime --> product
 ```
 
-ClickHouse is appropriate for append-heavy, high-volume analytical queries. It is not the source of truth for permissions, orders, aggregate state, or published content.
+ClickHouse is appropriate for append-heavy, high-volume analytical queries. It is not the source of truth for permissions, orders, state machine state, or published content.
 
 ## Status and control events
 
@@ -98,7 +98,7 @@ requested
   → reviewed/applied where human approval is required
 ```
 
-Agent tasks, provider receipts, aggregate instances, content drafts, and analytics jobs should not be represented as an unexplained spinner in the UI.
+Agent tasks, provider receipts, state machine instances, content drafts, and analytics jobs should not be represented as an unexplained spinner in the UI.
 
 ## Related
 

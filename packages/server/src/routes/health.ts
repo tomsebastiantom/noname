@@ -1,5 +1,8 @@
 import type { Hono } from "hono";
-import { getClickHouseReadiness } from "../domains/analytics/adapters/clickhouse";
+import {
+  getClickHouseReadiness,
+  getClickHouseSchemaStatus,
+} from "../domains/analytics/adapters/clickhouse";
 import { isDraining } from "../kernel/runtime/lifecycle";
 import { recordDatabaseProbe, registry, renderMetrics } from "../kernel/runtime/metrics";
 import { getRedisFanoutStatus } from "../kernel/runtime/redis-fanout-status";
@@ -47,11 +50,18 @@ export function mountHealthRoutes(
   app.get("/health", (c) => {
     const { degraded, subsystems } = getRedisFanoutStatus();
     const ch = getClickHouseReadiness();
+    const schema = getClickHouseSchemaStatus();
     return c.json({
       status: "ok",
       version: "0.0.1",
       redis: { degraded, subsystems },
-      analytics: { ready: ch.ready, attempts: ch.attempts, lastError: ch.lastError },
+      analytics: {
+        ready: ch.ready,
+        attempts: ch.attempts,
+        lastError: ch.lastError,
+        // The deploy step owns the schema; this says whether it has run (and at which head).
+        schema,
+      },
       // SRV-DO-12: what this replica is for, stated rather than inferred from which factories happened to start.
       role: replicaRole(),
     });

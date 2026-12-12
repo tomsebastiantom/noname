@@ -1,15 +1,15 @@
 import {
-  WORKFLOW_DEFINITION_ERROR_CODES,
-  workflowDefinitionDtoSchema,
+  WORKFLOW_DOCUMENT_ERROR_CODES,
+  workflowDocumentDtoSchema,
   workflowRetireResultDtoSchema,
 } from "@noname/contracts/workflows";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkflowDefinitionAuditEvent } from "../definition-audit";
+import type { WorkflowDocumentAuditEvent } from "../definition-audit";
 import type { WorkflowService } from "../service";
 import { definitionRow, runView } from "../testing/rows";
 import { createWorkflowsRoutes } from "./api";
-import { projectDefinition, projectDefinitions, projectRetireResult } from "./projection";
+import { projectDocument, projectDocuments, projectRetireResult } from "./projection";
 
 /**
  * RFC-WORKFLOW-005 on the wire: the governance routes, **who** may call them, what a refusal says, and what the platform
@@ -41,7 +41,7 @@ vi.mock("../../../kernel/auth/http/guards", () => ({
 
 function app(
   service?: WorkflowService,
-  lifecycleAudit?: (event: WorkflowDefinitionAuditEvent) => void,
+  lifecycleAudit?: (event: WorkflowDocumentAuditEvent) => void,
 ) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
@@ -78,8 +78,8 @@ function service(): WorkflowService {
         callers: { published: 1, names: ["order-caller"] },
       },
     })),
-    getDefinition: vi.fn(async () => definitionRow()),
-    listDefinitions: vi.fn(async () => [
+    getDocument: vi.fn(async () => definitionRow()),
+    listDocuments: vi.fn(async () => [
       definitionRow(),
       definitionRow({ id: "def-2", version: 2, status: "archived" }),
     ]),
@@ -148,7 +148,7 @@ describe("the governance routes", () => {
   });
 
   it("records a publish and a retire in the evidence chain with the actor and the version", async () => {
-    const recorded: WorkflowDefinitionAuditEvent[] = [];
+    const recorded: WorkflowDocumentAuditEvent[] = [];
     const instance = service();
     const client = app(instance, (event) => {
       recorded.push(event);
@@ -233,7 +233,7 @@ describe("the governance routes", () => {
     (instance.retire as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 409,
-      code: WORKFLOW_DEFINITION_ERROR_CODES.retired,
+      code: WORKFLOW_DOCUMENT_ERROR_CODES.retired,
       error: 'Version 1 of "order-thanks" is already retired',
     });
 
@@ -242,7 +242,7 @@ describe("the governance routes", () => {
     });
     expect(response.status).toBe(409);
     const body = (await response.json()) as { error: string; code: string };
-    expect(body.code).toBe(WORKFLOW_DEFINITION_ERROR_CODES.retired);
+    expect(body.code).toBe(WORKFLOW_DOCUMENT_ERROR_CODES.retired);
     expect(body.error).toContain("already retired");
   });
 
@@ -251,7 +251,7 @@ describe("the governance routes", () => {
     (instance.publish as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 409,
-      code: WORKFLOW_DEFINITION_ERROR_CODES.alreadyPublished,
+      code: WORKFLOW_DOCUMENT_ERROR_CODES.alreadyPublished,
       error: 'Version 1 of "order-thanks" is already published',
     });
 
@@ -260,7 +260,7 @@ describe("the governance routes", () => {
     });
     expect(response.status).toBe(409);
     const body = (await response.json()) as { code: string };
-    expect(body.code).toBe(WORKFLOW_DEFINITION_ERROR_CODES.alreadyPublished);
+    expect(body.code).toBe(WORKFLOW_DOCUMENT_ERROR_CODES.alreadyPublished);
   });
 
   it("answers a retired-workflow start with 409 and its code", async () => {
@@ -268,7 +268,7 @@ describe("the governance routes", () => {
     (instance.startRun as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 409,
-      code: WORKFLOW_DEFINITION_ERROR_CODES.retired,
+      code: WORKFLOW_DOCUMENT_ERROR_CODES.retired,
       error: 'Workflow "order-thanks" was retired at version 2',
     });
 
@@ -279,22 +279,22 @@ describe("the governance routes", () => {
     });
     expect(response.status).toBe(409);
     const body = (await response.json()) as { code: string };
-    expect(body.code).toBe(WORKFLOW_DEFINITION_ERROR_CODES.retired);
+    expect(body.code).toBe(WORKFLOW_DOCUMENT_ERROR_CODES.retired);
   });
 
   it("reads one version by id — the observable answer to a lifecycle change", async () => {
     const instance = service();
-    (instance.getDefinition as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+    (instance.getDocument as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
       definitionRow({ status: "archived" }),
     );
     const response = await app(instance).request("/api/workflows/definitions/def-1");
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: { status: string } };
-    expect(workflowDefinitionDtoSchema.parse(body.data).status).toBe("archived");
-    expect(instance.getDefinition).toHaveBeenCalledWith("org-1", "def-1");
+    expect(workflowDocumentDtoSchema.parse(body.data).status).toBe("archived");
+    expect(instance.getDocument).toHaveBeenCalledWith("org-1", "def-1");
 
     // Unknown id is the route's own 404, in the coded envelope.
-    (instance.getDefinition as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    (instance.getDocument as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
     const missing = await app(instance).request("/api/workflows/definitions/nope");
     expect(missing.status).toBe(404);
     expect(((await missing.json()) as { code: string }).code).toBe("NOT_FOUND");
@@ -314,10 +314,10 @@ describe("the governance routes", () => {
     ]);
 
     // "Without engine internals" is checked as a key set, not by eye: the projection's keys are exactly the contract's.
-    const projected = projectDefinition(definitionRow({ status: "archived" }));
-    const dtoKeys = Object.keys(workflowDefinitionDtoSchema.shape).sort();
+    const projected = projectDocument(definitionRow({ status: "archived" }));
+    const dtoKeys = Object.keys(workflowDocumentDtoSchema.shape).sort();
     expect(Object.keys(projected).sort()).toEqual(dtoKeys);
-    expect(Object.keys(projectDefinitions([definitionRow()]).definitions[0] ?? {}).sort()).toEqual(
+    expect(Object.keys(projectDocuments([definitionRow()]).definitions[0] ?? {}).sort()).toEqual(
       dtoKeys,
     );
     // And the retirement result has no extra surface beyond its own DTO.

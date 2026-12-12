@@ -40,7 +40,7 @@ cart
 2. Start checkout.
 3. Complete the Sandbox payment.
 4. Deliver the signed callback through the configured boundary.
-5. Confirm the aggregate reaches `paid`.
+5. Confirm the state machine reaches `paid`.
 6. Open `/admin/orders` and confirm the read-only order projection.
 
 ## Reliability checks
@@ -50,7 +50,7 @@ Confirm that:
 - Replaying the same capability request returns the stored result.
 - A conflicting idempotency key is rejected.
 - Duplicate provider events do not create duplicate effects.
-- Reloading the persisted aggregate continues from its saved state.
+- Reloading the persisted state machine continues from its saved state.
 - Payment success creates immutable order/payment Evidence and typed links.
 
 ## Current limitation

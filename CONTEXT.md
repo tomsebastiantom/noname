@@ -75,6 +75,82 @@ Two different mechanisms, often confused; both are real in the code, so both are
   **Not** a second deployment, and not a permission: the preview cookie adds no access, and the admin
   preview path still requires `TENANT_MANAGE` (`packages/server/src/domains/edge/http/api.ts:22-30`).
 
+### state machine
+
+**The kind of stateful thing — a cart, an order — and its current definition (`cart`).** Table
+`state_machines`. The word comes from AWS Step Functions, XState and SCXML.
+
+- **Not:** a workflow document. A machine cannot be executed; it is the artifact checkable *as a
+  whole* — every event has a target, no two constructs slug to one document name, no `final: true`
+  state keeps outgoing edges, a startable version exists.
+- **Where:** the store is `packages/server/src/domains/runtime` (schema `state_machines`); the
+  definition JSON is owned by the vertical (`packages/verticals/src/commerce`, the state-machine catalogue).
+- **Identifier:** `StateMachineDefinition`, `stateMachines`. The retired spellings and the rationale are in
+  `docs/2026-12-11/RFC-WORKFLOW-008-PUBLISH-COMPILE.md` §1; this file states the current vocabulary.
+
+### state machine version
+
+**One immutable version of a state machine's definition.** Table `state_machine_versions`. The
+AWS state-machine-version / Camunda process-definition-version idea.
+
+- **Not:** the live state. A new instance pins the highest version whose documents are **all
+  published** (the start pin, `packages/server/src/domains/runtime/start-pin.ts`).
+- **Identifier:** `stateMachineVersions`, `createStateMachineVersionReader`.
+
+### state machine instance
+
+**One live cart.** Table `state_machine_instances`. Camunda's "process instance" — durable, unlike
+AWS "execution".
+
+- **Not:** a workflow run. The instance owns `currentState`/`context`/`revision` (compare-and-swap);
+  the run is one document execution that computed a transition on it.
+- **Identifier:** `stateMachineInstances`; the column is `state_machine` and the wire field is `stateMachine`.
+  One persisted spelling stays: the provider-correlation keys `aggregateInstanceId`/`aggregate_instance_id`, which are
+  written into payment metadata by an external provider and are not this repository's vocabulary.
+
+### transition
+
+**One move: one event accepted, `fromState` → `toState`.** Table `state_machine_transitions`; the
+word Camunda's history tables use.
+
+- **Where:** append-only, written inside the state change's transaction; the relay publishes it and
+  the post-commit projection hook runs after it. It is authoritative for "the state changed".
+- **Identifier:** `stateMachineTransitions`.
+
+### workflow document
+
+**What the engine executes.** Table `workflow_documents`, one document per (name, version) with its
+own `status`, author and publish time (`draft → published → retired`, RFC-WORKFLOW-005). The words are
+Temporal's "workflow definition" and n8n's "workflow".
+
+- **Not:** a state machine. A document is the artifact that can be executed, versioned, published and
+  attributed; publishing a state machine version compiles its documents.
+- **Identifier:** `WorkflowDocument*`, `workflowDocumentsDtoSchema`, table `workflow_documents`.
+
+### compile
+
+**The step that turns a state machine version into that version's workflow documents — one document per event.** Same
+shape as a compiler: the state machine is the declaration, the documents are the executables.
+
+- **Where:** `domains/workflows/compile-*.ts`, called by the runtime's publish path. There is **no** command, script or CLI
+  for it; a second publish reports `reuse` for everything already compiled.
+- **Not:** "translate" — that word also names the unrelated **guard translation** (`guard-translations.ts`), where a guard
+  name becomes an expression.
+- **Not:** a data migration. It is part of publishing, and it is the only thing that can create workflow documents from a
+  state machine.
+
+### workflow run
+
+**One execution of a workflow document.** Table `workflow_runs` (unchanged). n8n calls it an
+"execution", Temporal a "workflow execution".
+
+- **Not:** the state change. `workflow_runs` is authoritative for "an attempt was made";
+  `state_machine_transitions` is authoritative for "the state changed".
+
+**`publish` (a document) is not `publishing` (the bundle pipeline).** Publishing a document takes it
+`draft → published → retired`; *publishing* above is the manifest/bundle pipeline that ships the
+client bundle a site loads.
+
 ## Naming rule
 
 New code says **`org`**, never `tenant`.

@@ -5,10 +5,10 @@
  * not depend on the server. `contract-compat.ts` asserts the two stay assignable, which is what stops the copies
  * from diverging again (VER-06).
  */
-export interface AggregateInstanceDTO {
+export interface StateMachineInstanceDTO {
   id: string;
   orgId: string;
-  aggregateType: string;
+  stateMachine: string;
   currentState: string;
   context: Record<string, unknown>;
   /** Monotonic optimistic-concurrency revision; absent only in legacy test adapters. */
@@ -19,8 +19,8 @@ export interface AggregateInstanceDTO {
   updatedAt: Date;
 }
 
-export interface AggregateInstanceSearch {
-  aggregateType?: string;
+export interface StateMachineInstanceSearch {
+  stateMachine?: string;
   states?: string[];
   contextEquals?: Record<string, string | number | boolean>;
   contextAnyOf?: Record<string, Array<string | number | boolean>>;
@@ -36,8 +36,8 @@ export interface AggregateInstanceSearch {
   limit?: number;
 }
 
-export interface AggregateInstancePage {
-  items: AggregateInstanceDTO[];
+export interface StateMachineInstancePage {
+  items: StateMachineInstanceDTO[];
   nextCursor: string | null;
 }
 
@@ -55,37 +55,81 @@ export interface GuardResult {
   reason?: string;
 }
 
-export interface AggregateStorage {
+/**
+ * A state machine version row, as the **publish** action reads and writes it (RFC-WORKFLOW-008 D1).
+ *
+ * `definition` is the immutable compiled input; `status`/`createdBy`/`publishedAt` are the lifecycle a publish moves.
+ * The port is separate from `StateMachineStorage` on purpose: the engine compiles and runs instances from definitions and
+ * never needs the lifecycle, so a test double that only serves transitions must not have to model publish bookkeeping.
+ */
+export interface StateMachineVersionRecord {
+  orgId: string;
+  name: string;
+  version: number;
+  definition: StateMachineDefinition;
+  status: "draft" | "published";
+  /** The actor that published this version, or `null` while draft. */
+  createdBy: string | null;
+  publishedAt: Date | null;
+}
+
+/**
+ * The lifecycle side of `state_machine_versions`: what publish reads before compiling and writes after.
+ *
+ * `findVersion` answers **exactly** the row asked for (the head version when `version` is omitted) and `null` when it
+ * does not exist — never the `state_machines` fallback `StateMachineStorage.findDefinition` keeps for legacy instances.
+ * A publish compiles a named version, so "the head definition row" is not an answer it can use.
+ */
+export interface StateMachineVersionLifecycle {
+  findVersion(
+    orgId: string,
+    name: string,
+    version?: number,
+  ): Promise<StateMachineVersionRecord | null>;
+  /** Record the publish on an existing row. Only the lifecycle columns move; the definition is never touched. */
+  markVersionPublished(
+    orgId: string,
+    name: string,
+    version: number,
+    actorId: string,
+    at: Date,
+  ): Promise<StateMachineVersionRecord>;
+}
+
+export interface StateMachineStorage {
   /** Current definition when `version` is omitted; the pinned version otherwise. */
   findDefinition(
     orgId: string,
     name: string,
     version?: number,
-  ): Promise<AggregateTypeDefinition | null>;
+  ): Promise<StateMachineDefinition | null>;
   saveDefinition(
     orgId: string,
-    definition: AggregateTypeDefinition,
-  ): Promise<AggregateTypeDefinition>;
-  listDefinitions(orgId: string): Promise<AggregateTypeDefinition[]>;
+    definition: StateMachineDefinition,
+  ): Promise<StateMachineDefinition>;
+  listDefinitions(orgId: string): Promise<StateMachineDefinition[]>;
 
   createInstance(
     orgId: string,
-    aggregateType: string,
+    stateMachine: string,
     initialState: string,
     context: Record<string, unknown>,
     typeVersion: number,
-  ): Promise<AggregateInstanceDTO>;
-  findInstance(orgId: string, id: string): Promise<AggregateInstanceDTO | null>;
+  ): Promise<StateMachineInstanceDTO>;
+  findInstance(orgId: string, id: string): Promise<StateMachineInstanceDTO | null>;
   /** Atomically compare-and-swap the state and append its successful transition record. */
   commitTransition(
-    instance: AggregateInstanceDTO,
+    instance: StateMachineInstanceDTO,
     expectedRevision: number,
     event: string,
     result: TransitionResult,
     params: Record<string, unknown>,
-  ): Promise<AggregateInstanceDTO>;
-  listInstances(orgId: string): Promise<AggregateInstanceDTO[]>;
-  searchInstances?(orgId: string, query: AggregateInstanceSearch): Promise<AggregateInstancePage>;
+  ): Promise<StateMachineInstanceDTO>;
+  listInstances(orgId: string): Promise<StateMachineInstanceDTO[]>;
+  searchInstances?(
+    orgId: string,
+    query: StateMachineInstanceSearch,
+  ): Promise<StateMachineInstancePage>;
 
   logTransition(
     instanceId: string,
@@ -132,32 +176,35 @@ export interface TransitionRecord {
 }
 
 export interface GuardContext {
-  instance: AggregateInstanceDTO;
+  instance: StateMachineInstanceDTO;
   params: Record<string, unknown>;
-  definition: AggregateTypeDefinition;
+  definition: StateMachineDefinition;
 }
 
 export type Guard = (ctx: GuardContext) => Promise<GuardResult> | GuardResult;
 
-export interface AggregateRuntime {
-  load(orgId: string, name: string): Promise<AggregateTypeDefinition>;
-  define(orgId: string, definition: AggregateTypeDefinition): Promise<AggregateTypeDefinition>;
-  listDefinitions(orgId: string): Promise<AggregateTypeDefinition[]>;
+export interface StateMachineRuntime {
+  load(orgId: string, name: string): Promise<StateMachineDefinition>;
+  define(orgId: string, definition: StateMachineDefinition): Promise<StateMachineDefinition>;
+  listDefinitions(orgId: string): Promise<StateMachineDefinition[]>;
   start(
     orgId: string,
-    aggregateType: string,
+    stateMachine: string,
     context: Record<string, unknown>,
-  ): Promise<AggregateInstanceDTO>;
+  ): Promise<StateMachineInstanceDTO>;
   transition(
     orgId: string,
     instanceId: string,
     event: string,
     params?: Record<string, unknown>,
     expectedRevision?: number,
-  ): Promise<AggregateInstanceDTO>;
-  listInstances(orgId: string): Promise<AggregateInstanceDTO[]>;
-  searchInstances(orgId: string, query: AggregateInstanceSearch): Promise<AggregateInstancePage>;
-  getInstance(orgId: string, id: string): Promise<AggregateInstanceDTO | null>;
+  ): Promise<StateMachineInstanceDTO>;
+  listInstances(orgId: string): Promise<StateMachineInstanceDTO[]>;
+  searchInstances(
+    orgId: string,
+    query: StateMachineInstanceSearch,
+  ): Promise<StateMachineInstancePage>;
+  getInstance(orgId: string, id: string): Promise<StateMachineInstanceDTO | null>;
   /** Replay the awaited post-persistence hook only for a matching successful stored transition. */
   replayPersistedTransition?(
     orgId: string,
@@ -170,17 +217,17 @@ export interface AggregateRuntime {
 }
 
 import type {
-  AggregateStateDefinition,
-  AggregateTransitionDefinition,
-  AggregateTypeDefinition,
   GuardDefinition,
+  StateMachineDefinition,
+  StateMachineStateDefinition,
+  StateMachineTransitionDefinition,
 } from "@noname/contracts";
 
 // These four shapes are declared once, in @noname/contracts (VER-05): the verticals own the JSON that the engine loads, so a second declaration here was a mirror kept honest
 // only by an assignability test. Re-exported so this module's public surface is unchanged.
 export type {
-  AggregateStateDefinition,
-  AggregateTransitionDefinition,
-  AggregateTypeDefinition,
   GuardDefinition,
+  StateMachineDefinition,
+  StateMachineStateDefinition,
+  StateMachineTransitionDefinition,
 };

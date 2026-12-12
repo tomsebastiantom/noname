@@ -15,7 +15,7 @@ import type { FlagService } from "../../../flags/ports";
 import type { IntegrationsService } from "../../../integrations/ports";
 import type { DeliveryRowSource } from "../../../notifications/read-delivery-rows";
 import type { DatasetRegistry } from "../../../reports/ports";
-import type { AggregateRuntime } from "../../../runtime/ports";
+import type { StateMachineRuntime } from "../../../runtime/ports";
 import type { SecretsService } from "../../../secrets/ports";
 import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import type { AgentDraftSink } from "../../tools";
@@ -29,9 +29,9 @@ import {
 } from "./agents/draft-tools";
 import { createReadExternalSiteTool } from "./agents/read-external-site";
 import { READ_TOOLS } from "./agents/read-tools";
-import { createGenerateAggregateTypeDraftTool } from "./generate-aggregate-type-draft";
 import { createGenerateContentDraftTool } from "./generate-content-draft";
 import { createGenerateLayoutDraftTool } from "./generate-layout-draft";
+import { createGenerateStateMachineDraftTool } from "./generate-state-machine-draft";
 import { createListFolderDocumentsTool } from "./list-folder-documents";
 import { createNangoTriggerTool } from "./nango-trigger";
 import { createPatchLayoutDraftTool } from "./patch-layout-draft";
@@ -69,7 +69,7 @@ export interface AgentToolDeps {
     ContentDocumentService,
     "create" | "updateById" | "findById" | "findByType" | "search"
   >;
-  runtime: Pick<AggregateRuntime, "define">;
+  runtime: Pick<StateMachineRuntime, "define">;
   layoutCollabRooms: Pick<
     LayoutCollabRoomManager,
     "getSpec" | "applySpec" | "flushPersist" | "broadcastAgentTask"
@@ -160,8 +160,8 @@ export const AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolFactory> = {
       { aiPipeline: deps.aiPipeline, documents: deps.documents, ...proposalScope(scope) },
       scope.orgId,
     ),
-  generateAggregateTypeDraft: (deps, scope) =>
-    createGenerateAggregateTypeDraftTool(
+  generateStateMachineDraft: (deps, scope) =>
+    createGenerateStateMachineDraftTool(
       { aiPipeline: deps.aiPipeline, ...proposalScope(scope) },
       scope.orgId,
     ),
@@ -295,7 +295,7 @@ export const DEFAULT_TOOL_IDS = [
   "nango_trigger",
   "generateLayoutDraft",
   "generateContentDraft",
-  "generateAggregateTypeDraft",
+  "generateStateMachineDraft",
   "updateDraftField",
   "patchLayoutDraft",
 ] as const;
@@ -309,7 +309,7 @@ export const sharedProposeModule = agentModule(
   [
     "generateLayoutDraft",
     "generateContentDraft",
-    "generateAggregateTypeDraft",
+    "generateStateMachineDraft",
     "generateAudienceDraft",
     "generateTemplateDraft",
     "generateTranslatedContentDraft",

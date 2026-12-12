@@ -19,14 +19,14 @@ export function createEvalDomain(deps: {
   /** Constructed by the composition root; the domain never builds its own (audit F5). */
   results: EvalResultStore;
   /** The vertical's aggregate definitions, from the composition root's manifest (VER-04). */
-  aggregateTypes: Parameters<typeof startEvalWorker>[0]["aggregateTypes"];
+  stateMachines: Parameters<typeof startEvalWorker>[0]["stateMachines"];
 }) {
   return {
     routes: createEvalRoutes(deps),
     worker: startEvalWorker({
       evidence: deps.evidence,
       results: deps.results,
-      aggregateTypes: deps.aggregateTypes,
+      stateMachines: deps.stateMachines,
     }),
   };
 }

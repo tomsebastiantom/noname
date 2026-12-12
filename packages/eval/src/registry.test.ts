@@ -6,10 +6,10 @@ import { CHECK_REGISTRY, evaluate, evaluateChecks, manifestChecks } from "./inde
 import { assertRegistryIntegrity } from "./registry";
 import type { Check, CheckContext, EvalClient, ManifestObservation } from "./types";
 
-const aggregateTypesDir = mkdtempSync(join(tmpdir(), "eval-registry-"));
+const stateMachinesDir = mkdtempSync(join(tmpdir(), "eval-registry-"));
 
 writeFileSync(
-  join(aggregateTypesDir, "cart.json"),
+  join(stateMachinesDir, "cart.json"),
   JSON.stringify({
     name: "cart",
     states: {
@@ -20,7 +20,7 @@ writeFileSync(
   }),
 );
 
-afterAll(() => rmSync(aggregateTypesDir, { recursive: true, force: true }));
+afterAll(() => rmSync(stateMachinesDir, { recursive: true, force: true }));
 
 const storedCart = {
   name: "cart",
@@ -145,7 +145,7 @@ function context(): CheckContext {
   return {
     client,
     tenantSlug: "yogastore",
-    aggregateTypesDir,
+    stateMachinesDir,
     maxRoutes: 20,
     canReadDefinitions: true,
   };
@@ -227,7 +227,7 @@ describe("manifest checks are pure", () => {
     const result = await evaluateChecks(manifestChecks, {
       ...context(),
       client: explodingClient,
-      aggregateTypesDir: "Z:\\this-directory-does-not-exist",
+      stateMachinesDir: "Z:\\this-directory-does-not-exist",
       manifest: observation,
     });
 

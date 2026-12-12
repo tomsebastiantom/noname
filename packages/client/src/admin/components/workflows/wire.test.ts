@@ -6,7 +6,7 @@ import {
   loadWorkflowAudiences,
   loadWorkflowCapabilities,
   loadWorkflowRuns,
-  publishWorkflowDefinition,
+  publishWorkflowDocument,
   startWorkflowRun,
   validateWorkflowDraft,
 } from "./wire";
@@ -79,7 +79,7 @@ describe("workflow wire calls", () => {
           {
             id: "run-1",
             orgId: "org-1",
-            definitionId: "def-1",
+            documentId: "def-1",
             name: "welcome-series",
             version: 1,
             driver: "durable",
@@ -146,7 +146,7 @@ describe("workflow wire calls", () => {
     respondWith({
       data: { ...definition, status: "published", publishedAt: "2026-12-05T10:01:00.000Z" },
     });
-    const published = await publishWorkflowDefinition("def-2");
+    const published = await publishWorkflowDocument("def-2");
     expect(published.status).toBe("published");
     expect(calls[1]?.url).toBe("/api/workflows/definitions/def-2/publish");
   });
@@ -157,7 +157,7 @@ describe("workflow wire calls", () => {
         run: {
           id: "run-9",
           orgId: "org-1",
-          definitionId: "def-1",
+          documentId: "def-1",
           name: "welcome-series",
           version: 1,
           driver: "durable",

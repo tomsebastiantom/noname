@@ -17,7 +17,7 @@ export function mountIntegrationRoutes(
     isExtensionInstalled: IntegrationsDeps["isExtensionInstalled"];
     secrets: IntegrationsDeps["secrets"];
     tenantSettings: IntegrationsDeps["tenantSettings"];
-    providerEventAggregateTypes: IntegrationsDeps["providerEventAggregateTypes"];
+    providerEventRuntime: IntegrationsDeps["providerEventRuntime"];
     /** The vertical's contribution, from the composition root (VER-04): mappings, cart vocabulary and the rest come from this one value. */
     commerce: CommerceStaticContribution;
     db: Parameters<typeof createProviderEventReceiptStore>[0];
@@ -28,7 +28,7 @@ export function mountIntegrationRoutes(
     isExtensionInstalled: options.isExtensionInstalled,
     secrets: options.secrets,
     tenantSettings: options.tenantSettings,
-    providerEventAggregateTypes: options.providerEventAggregateTypes,
+    providerEventRuntime: options.providerEventRuntime,
     providerEventMappings: [...options.commerce.providerMappings],
     providerEventReceipts: createProviderEventReceiptStore(options.db),
     cartVocabulary: options.commerce.cart,

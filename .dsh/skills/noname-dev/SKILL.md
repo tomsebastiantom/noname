@@ -75,8 +75,15 @@ Wait until all healthy (`podman compose ps`). ZITADEL takes ~30s.
 
 ```bash
 pnpm init:zitadel              # creates .env ZITADEL_* values + zitadel_keys
-pnpm --filter @noname/server db:push
+pnpm --filter @noname/server db:migrate   # Postgres schema (db:push only for schema iteration)
+pnpm clickhouse:migrate        # ClickHouse schema: analytics + session replay need it
 ```
+
+`clickhouse:migrate` is the **deploy/local-init** step, never boot code: ClickHouse has no transactional
+DDL, so the cluster runs it as the `clickhouse-migrate` Job (in `deploy/base/kustomization.yaml`, Argo
+`PreSync`) and a local stack runs it from `scripts/dev.mjs` before the API starts. `--status` reports
+version without writing (exit 1 when behind). Without it the API boots fine and analytics/replay stay
+silently empty.
 
 ## Third step: start all three app processes
 

@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
 
@@ -13,7 +13,7 @@ async function waitingRun(
   orgId: string,
   dueAt: Date,
 ) {
-  const definition = await store.createDefinition({
+  const definition = await store.createDocument({
     orgId,
     name: document.name,
     version: 1,

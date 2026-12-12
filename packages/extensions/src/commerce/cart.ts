@@ -49,7 +49,7 @@ interface ApiEnvelope<T> {
   data?: T;
 }
 
-export interface AggregateInstance {
+export interface StateMachineInstance {
   id: string;
   currentState: string;
   /** Optimistic-concurrency revision; a mutation states the one it was computed from (EXT-07). */
@@ -111,7 +111,7 @@ export async function getOrStartCart(): Promise<string> {
       body: JSON.stringify({ context: { items: [], total: 0, currency: "cad" } }),
     });
   }
-  const instance = await parseJson<AggregateInstance>(res);
+  const instance = await parseJson<StateMachineInstance>(res);
   sessionStorage.setItem(CART_INSTANCE_KEY, instance.id);
   if (guest) sessionStorage.setItem(CART_GUEST_KEY, "1");
   return instance.id;
@@ -134,7 +134,7 @@ export async function mergeGuestCartOnLogin(): Promise<void> {
   const currentRes = await extensionFetch(`/api/runtime/cart/${guestId}`, {
     headers: authHeaders(),
   });
-  const current = await parseJson<AggregateInstance>(currentRes);
+  const current = await parseJson<StateMachineInstance>(currentRes);
   if (current.currentState !== "active") {
     sessionStorage.removeItem(CART_GUEST_KEY);
     return;
@@ -144,11 +144,11 @@ export async function mergeGuestCartOnLogin(): Promise<void> {
     headers: authHeaders(),
     body: JSON.stringify({}),
   });
-  await parseJson<AggregateInstance>(res);
+  await parseJson<StateMachineInstance>(res);
   sessionStorage.removeItem(CART_GUEST_KEY);
 }
 
-export async function getCart(): Promise<AggregateInstance> {
+export async function getCart(): Promise<StateMachineInstance> {
   const id = await getOrStartCart();
   let res = await extensionFetch(`/api/runtime/cart/${id}`, { headers: authHeaders() });
   if (res.status === 401) {
@@ -158,7 +158,7 @@ export async function getCart(): Promise<AggregateInstance> {
     const freshId = await getOrStartCart();
     res = await extensionFetch(`/api/runtime/cart/${freshId}`, { headers: authHeaders() });
   }
-  return parseJson<AggregateInstance>(res);
+  return parseJson<StateMachineInstance>(res);
 }
 
 export async function checkout(): Promise<void> {
@@ -194,7 +194,7 @@ async function saveCartItems(
     // The revision is what makes this a delta rather than an overwrite: a stale one is refused, not applied.
     body: JSON.stringify({ items, currency, expectedRevision }),
   });
-  const updated = await parseJson<AggregateInstance>(res);
+  const updated = await parseJson<StateMachineInstance>(res);
   if (!Array.isArray(updated.context.items)) throw new Error("Cart update failed");
 }
 

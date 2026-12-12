@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createWorkflowExportHandler } from "./export-handler";
 import { createMemoryWorkflowStore } from "./memory-store";
-import type { WorkflowDefinitionRow, WorkflowRunnerPorts } from "./ports";
+import type { WorkflowDocumentRow, WorkflowRunnerPorts } from "./ports";
 import { createWorkflowService, ENGINE_ACTOR } from "./service";
 
 /**
@@ -51,10 +51,7 @@ function setup() {
 
 type Service = ReturnType<typeof setup>["service"];
 
-async function authorAndPublish(
-  service: Service,
-  document: unknown,
-): Promise<WorkflowDefinitionRow> {
+async function authorAndPublish(service: Service, document: unknown): Promise<WorkflowDocumentRow> {
   const draft = await service.createDraft("org-1", HUMAN, document);
   if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
   const published = await service.publish("org-1", HUMAN, draft.value.id);

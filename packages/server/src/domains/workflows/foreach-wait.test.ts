@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
-import type { WorkflowDefinitionRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
+import type { WorkflowDocumentRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
 import { advance, FOREACH_CURSOR_FACT } from "./runner";
 
 /**
@@ -18,7 +18,7 @@ const ORG = "org-1";
 const T0 = new Date("2026-12-05T12:00:00.000Z");
 const MINUTE = 60_000;
 
-function definition(document: WorkflowDocument): WorkflowDefinitionRow {
+function definition(document: WorkflowDocument): WorkflowDocumentRow {
   return {
     id: "22222222-2222-4222-8222-222222222222",
     orgId: ORG,

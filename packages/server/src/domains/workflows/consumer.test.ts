@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { startWorkflowDeliveryCallback } from "./delivery-callback";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
-import type { WorkflowDefinitionRow, WorkflowRunnerPorts } from "./ports";
+import type { WorkflowDocumentRow, WorkflowRunnerPorts } from "./ports";
 import { advance } from "./runner";
 import { createWorkflowService } from "./service";
 
@@ -18,7 +18,7 @@ const ORG = "org-1";
 const ACTOR = { kind: "human" as const, id: "admin" };
 const T0 = new Date("2026-12-05T12:00:00.000Z");
 
-function definition(document: WorkflowDocument): WorkflowDefinitionRow {
+function definition(document: WorkflowDocument): WorkflowDocumentRow {
   return {
     id: "11111111-1111-4111-8111-111111111111",
     orgId: ORG,

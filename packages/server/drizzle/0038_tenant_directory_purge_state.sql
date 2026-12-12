@@ -1,1 +1,0 @@
-ALTER TABLE "tenant_directory" ADD COLUMN "purge_state" jsonb;

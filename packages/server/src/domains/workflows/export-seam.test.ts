@@ -6,7 +6,7 @@ import { createMemoryWorkflowStore } from "./memory-store";
 import type {
   ExportExpiryHandler,
   ExportHandler,
-  WorkflowDefinitionRow,
+  WorkflowDocumentRow,
   WorkflowRunnerPorts,
 } from "./ports";
 import { advance } from "./runner";
@@ -25,7 +25,7 @@ import { recordedPermissions } from "./store";
 const ORG = "org-1";
 const T0 = new Date("2026-12-05T12:00:00.000Z");
 
-function definition(document: WorkflowDocument): WorkflowDefinitionRow {
+function definition(document: WorkflowDocument): WorkflowDocumentRow {
   return {
     id: "33333333-3333-4333-8333-333333333333",
     orgId: ORG,

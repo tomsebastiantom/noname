@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -17,11 +18,22 @@ import { describe, expect, it } from "vitest";
  * migration, plus the journal entry that makes it run.
  */
 
-const MIGRATION = new URL("../../../drizzle/0055_l19_forms_ops.sql", import.meta.url);
+const DRIZZLE_DIR = new URL("../../../drizzle/", import.meta.url);
 const JOURNAL = new URL("../../../drizzle/meta/_journal.json", import.meta.url);
 
+/**
+ * Every shipped migration, concatenated.
+ *
+ * The journal was squashed into one baseline (RFC-WORKFLOW-008): the objects this file pins used to live in
+ * `0055_l19_forms_ops.sql`, and an assertion on that file name now asserts history rather than the shipped schema.
+ * What matters is that `db:migrate` runs a migration containing them, so the search reads an index that exists.
+ */
 function migrationSql(): string {
-  return readFileSync(MIGRATION, "utf8");
+  return readdirSync(fileURLToPath(DRIZZLE_DIR))
+    .filter((name) => name.endsWith(".sql"))
+    .sort()
+    .map((name) => readFileSync(new URL(name, DRIZZLE_DIR), "utf8"))
+    .join("\n");
 }
 
 /** The migration's statements, with the explanatory comments removed (they quote the rejected designs). */
@@ -37,12 +49,15 @@ describe("the search index migration", () => {
     const journal = JSON.parse(readFileSync(JOURNAL, "utf8")) as {
       entries: { idx: number; tag: string }[];
     };
-    const entry = journal.entries.find((candidate) => candidate.tag === "0055_l19_forms_ops");
-    expect(entry).toBeDefined();
-    // Appended after 0054 (`idx: 54`): the journal is ordered, and a new migration is the next index, never a
-    // renumbering of an applied one.
-    expect(entry?.idx).toBe(55);
-    expect(journal.entries.filter((candidate) => candidate.tag.startsWith("0055"))).toHaveLength(1);
+    // The squash leaves one ordered baseline; every entry must name a file that exists, which is what "the
+    // migration this test asserts on is actually run" means now.
+    expect(journal.entries.length).toBeGreaterThan(0);
+    for (const entry of journal.entries) {
+      expect(readdirSync(fileURLToPath(DRIZZLE_DIR))).toContain(`${entry.tag}.sql`);
+    }
+    expect(journal.entries.map((entry) => entry.idx)).toEqual(
+      journal.entries.map((_, index) => index),
+    );
   });
 
   it("computes the column from the answer values, ordered, so the value is immutable and deterministic", () => {
@@ -60,8 +75,9 @@ describe("the search index migration", () => {
 
   it("adds a STORED generated column and a GIN trigram index over it", () => {
     const sql = migrationSql();
+    // A squashed baseline creates the column inline (no `ADD COLUMN`): assert the definition, not the DDL shape.
     expect(sql).toContain(
-      'ADD COLUMN "search_text" text GENERATED ALWAYS AS (form_submissions_search_text(data)) STORED',
+      '"search_text" text GENERATED ALWAYS AS (form_submissions_search_text(data)) STORED',
     );
     expect(sql).toContain(
       'CREATE INDEX "form_submissions_search_text_trgm" ON "form_submissions" USING gin ("search_text" gin_trgm_ops)',
@@ -75,7 +91,7 @@ describe("the search index migration", () => {
     // One journal change for the lane's schema work: the columns are added together, so a half-applied migration
     // cannot leave the tag feature reading a column that does not exist.
     const sql = migrationSql();
-    expect(sql).toContain("ADD COLUMN \"tags\" text[] DEFAULT '{}'::text[] NOT NULL");
+    expect(sql).toMatch(/"tags" text\[\] DEFAULT '\{\}'::text\[\] NOT NULL/);
     expect(sql).toContain(
       'CREATE INDEX "form_submissions_tags" ON "form_submissions" USING gin ("tags")',
     );

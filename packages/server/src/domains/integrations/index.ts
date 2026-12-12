@@ -26,8 +26,8 @@ export type {
   ProviderForwardedEvent,
 } from "./provider-events";
 export {
-  createAggregateEventMapping,
   createProviderEventRegistry,
+  createStateMachineEventMapping,
   PROVIDER_EVENT_NORMALIZED,
   PROVIDER_EVENT_RECEIVED,
 } from "./provider-events";
@@ -44,8 +44,8 @@ export interface IntegrationsDomainDeps {
   service?: IntegrationsService;
   providerEventMappings?: ProviderEventMapping[];
   /** The cart's identity and paid state, from the composition root's manifest (VER-04). */
-  cartVocabulary: { aggregateType: string; paidState: string };
-  providerEventAggregateTypes?: import("../runtime/ports").AggregateRuntime;
+  cartVocabulary: { stateMachine: string; paidState: string };
+  providerEventRuntime?: import("../runtime/ports").StateMachineRuntime;
   providerEventReceipts?: ProviderEventReceiptStore;
 }
 
@@ -78,7 +78,7 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
 
   const providerEventWorker = startProviderEventWorker({
     mappings: deps.providerEventMappings,
-    runtime: deps.providerEventAggregateTypes,
+    runtime: deps.providerEventRuntime,
     receipts: deps.providerEventReceipts,
     cart: deps.cartVocabulary,
   });

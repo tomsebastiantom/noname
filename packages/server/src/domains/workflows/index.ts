@@ -1,13 +1,13 @@
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
-import type { WorkflowDefinitionAudit } from "./definition-audit";
+import type { WorkflowDocumentAudit } from "./definition-audit";
 import { startWorkflowDeliveryCallback } from "./delivery-callback";
 import { enqueueWorkflowAdvance } from "./event-queue";
 import { startWorkflowEventWorker } from "./event-worker";
 import { createWorkflowsRoutes } from "./http/api";
 import type {
-  AggregateTypeRetirementBlastRadiusPort,
   ExportExpiryHandler,
   ExportHandler,
+  StateMachineRetirementBlastRadiusPort,
   WorkflowRunnerPorts,
   WorkflowRunStore,
 } from "./ports";
@@ -15,35 +15,6 @@ import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps }
 import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
-export {
-  type AggregateTypeDocumentResolver,
-  type AggregateTypeDocumentResolverOptions,
-  createAggregateTypeDocumentResolver,
-  type ResolvedAggregateTypeDocument,
-} from "./aggregate-type-version-map";
-export {
-  applyBackfillPlan,
-  type BackfillAppliedDocument,
-  type BackfillApplyAction,
-  type BackfillApplyDeps,
-  type BackfillApplyResult,
-  convergenceVerdict,
-  formatBackfillApplyResult,
-  gateRefusal,
-} from "./backfill-apply";
-export {
-  type AggregateTypeVersionMappingEntry,
-  type AggregateTypeVersionSource,
-  aggregateTypeVersionMapping,
-  type BackfillGates,
-  type BackfillParityResult,
-  type BackfillReadDeps,
-  type BackfillReadResult,
-  formatBackfillReadResult,
-  parityForAggregateTypeVersion,
-  planBackfillOverStores,
-  type WorkflowDefinitionTargetSource,
-} from "./backfill-plan";
 export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
   WorkflowCapabilities,
@@ -52,15 +23,92 @@ export type {
   WorkflowStepCapability,
 } from "./capabilities";
 export { workflowCapabilities } from "./capabilities";
+export {
+  COMPILATION_STATE_RE,
+  COMPILED_DISPATCH_STEP,
+  COMPILED_EFFECT_EXPR,
+  COMPILED_REASON_PREFIX,
+  COMPILED_REJECTED_STEP,
+  type CompilationDifference,
+  type CompilationDifferenceCode,
+  type CompilationReport,
+  type CompiledCondition,
+  type CompiledConditionValue,
+  type CompiledStateMachine,
+  type CompiledWorkflowDocument,
+  type CompileOptions,
+  compareCodepoints,
+  compiledDocumentName,
+  compileStateMachineDefinition,
+  compileStateMachineEvent,
+  type GuardEquivalence,
+  type GuardTranslation,
+  StateMachineCompilationError,
+  type StateMachineCompilationErrorCode,
+  type StateMachineTransitionInput,
+  workflowEventName,
+} from "./compile";
+export {
+  applyCompilation,
+  type CompilationApplyAction,
+  type CompilationApplyDeps,
+  type CompilationApplyResult,
+  type CompiledDocument,
+  convergenceVerdict,
+  formatCompilationApply,
+  gateRefusal,
+} from "./compile-apply";
+export {
+  type CompareOptions,
+  compareCompilation,
+  type ExtractedGuard,
+  type ExtractedTable,
+  type ExtractedTransitionRow,
+  extractCompiledTable,
+  formatParityReport,
+  type ParityCheck,
+  type ParityDifference,
+  ParityExtractionError,
+  type ParityReport,
+  type ParityRow,
+  type StateMachineTable,
+  type StateMachineTransitionRow,
+  stateMachineTable,
+} from "./compile-parity";
+export {
+  type CompilationGates,
+  type CompilationParityResult,
+  type CompilationPlanDeps,
+  type CompilationPlanResult,
+  formatCompilationPlanResult,
+  parityForStateMachineVersion,
+  planCompilation,
+  type StateMachineVersionMappingEntry,
+  type StateMachineVersionSource,
+  stateMachineVersionMapping,
+  type WorkflowDocumentTargetSource,
+} from "./compile-plan";
+export {
+  buildCompilationPlan,
+  type CompilationAction,
+  type CompilationCollision,
+  type CompilationPlan,
+  type CompilationSource,
+  type CompilationTarget,
+  formatCompilationPlan,
+  type PlannedDocument,
+  type PlanOptions,
+  type RefusedDefinition,
+} from "./compile-plan-build";
 export type {
-  WorkflowDefinitionAudit,
-  WorkflowDefinitionAuditAction,
-  WorkflowDefinitionAuditEvent,
-  WorkflowDefinitionAuditWriter,
+  WorkflowDocumentAudit,
+  WorkflowDocumentAuditAction,
+  WorkflowDocumentAuditEvent,
+  WorkflowDocumentAuditWriter,
 } from "./definition-audit";
 export {
-  createEvidenceWorkflowDefinitionAudit,
-  recordWorkflowDefinitionAudit,
+  createEvidenceWorkflowDocumentAudit,
+  recordWorkflowDocumentAudit,
 } from "./definition-audit";
 export {
   startWorkflowDeliveryCallback,
@@ -95,11 +143,12 @@ export {
   workflowStepVariant,
 } from "./document";
 export {
-  createDocumentTransitionComputer,
-  type DocumentComputerDeps,
-  NoTranslatedDocumentError,
-  translatedTarget,
-} from "./document-computer";
+  compiledTarget,
+  createDocumentInterpreter,
+  type DocumentInterpreterDeps,
+  interpretDocumentTransition,
+  NoCompiledDocumentError,
+} from "./document-interpreter";
 export { createWorkflowExportHandler, workflowExportGrant } from "./export-handler";
 export type {
   PublishedCallers,
@@ -113,20 +162,20 @@ export type {
 export {
   canTransitionDefinition,
   decideStartTarget,
-  EDITABLE_DEFINITION_STATUSES,
-  isDefinitionEditable,
+  EDITABLE_DOCUMENT_STATUSES,
+  isDocumentEditable,
   isPublishableStatus,
   isRetirableStatus,
   isStartableStatus,
-  isTerminalDefinitionStatus,
+  isTerminalDocumentStatus,
   mayPerform,
-  nextDefinitionStatuses,
-  PUBLISHABLE_DEFINITION_STATUSES,
+  nextDocumentStatuses,
+  PUBLISHABLE_DOCUMENT_STATUSES,
   publishedCallersOf,
-  RETIRABLE_DEFINITION_STATUSES,
+  RETIRABLE_DOCUMENT_STATUSES,
   retiredCalleeMessage,
   retiredRefusalMessage,
-  STARTABLE_DEFINITION_STATUSES,
+  STARTABLE_DOCUMENT_STATUSES,
   WORKFLOW_DEFINE_CAPABILITY,
   WORKFLOW_LIFECYCLE_CODES,
   WORKFLOW_READ_CAPABILITY,
@@ -136,15 +185,15 @@ export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
   AwaitedEvent,
-  CreateDefinitionInput,
+  CreateDocumentInput,
   CreateRunInput,
   ExportExpiryHandler,
   ExportExpiryInput,
   ExportExpiryOutcome,
   ExportHandler,
-  WorkflowDefinitionRow,
-  WorkflowDefinitionStatus,
-  WorkflowDefinitionVersion,
+  WorkflowDocumentRow,
+  WorkflowDocumentStatus,
+  WorkflowDocumentVersion,
   WorkflowNotifyChannel,
   WorkflowRunEventRow,
   WorkflowRunEventType,
@@ -169,6 +218,12 @@ export {
   ENGINE_ACTOR,
   WORKFLOW_SWEEP_LIMIT,
 } from "./service";
+export {
+  createStateMachineDocumentResolver,
+  type ResolvedStateMachineDocument,
+  type StateMachineDocumentResolver,
+  type StateMachineDocumentResolverOptions,
+} from "./state-machine-version-map";
 export { createWorkflowPostgresStore, recordedPermissions } from "./store";
 export {
   isWorkflowToken,
@@ -203,60 +258,6 @@ export {
   type WorkflowTokenStore,
   workflowTokenRecordSchema,
 } from "./token-store";
-export {
-  type AggregateTransitionInput,
-  AggregateTypeTranslationError,
-  type AggregateTypeTranslationErrorCode,
-  compareCodepoints,
-  type GuardEquivalence,
-  type GuardTranslation,
-  TRANSLATED_DISPATCH_STEP,
-  TRANSLATED_EFFECT_EXPR,
-  TRANSLATED_REASON_PREFIX,
-  TRANSLATED_REJECTED_STEP,
-  TRANSLATION_STATE_RE,
-  type TranslatedAggregateType,
-  type TranslatedCondition,
-  type TranslatedConditionValue,
-  type TranslatedDocument,
-  type TranslateOptions,
-  type TranslationDifference,
-  type TranslationDifferenceCode,
-  type TranslationReport,
-  translateAggregateTypeDefinition,
-  translateAggregateTypeEvent,
-  translatedDocumentName,
-  workflowEventName,
-} from "./translate";
-export {
-  type BackfillAction,
-  type BackfillCollision,
-  type BackfillPlan,
-  type BackfillSource,
-  type BackfillTarget,
-  formatBackfillPlan,
-  type PlannedDocument,
-  type PlanOptions,
-  planAggregateBackfill,
-  type RefusedDefinition,
-} from "./translate-backfill";
-export {
-  type AggregateTable,
-  type AggregateTransitionRow,
-  aggregateTypeTable,
-  type CompareOptions,
-  compareTranslation,
-  type ExtractedGuard,
-  type ExtractedTable,
-  type ExtractedTransitionRow,
-  extractTranslatedTable,
-  formatParityReport,
-  type ParityCheck,
-  type ParityDifference,
-  ParityExtractionError,
-  type ParityReport,
-  type ParityRow,
-} from "./translate-parity";
 export { createWorkflowsRoutes };
 
 export interface WorkflowsDomainOptions {
@@ -283,19 +284,19 @@ export interface WorkflowsDomainOptions {
   /** Where mint/revoke is recorded (the evidence chain). Absent means the token surface is unaudited. */
   tokenAudit?: WorkflowTokenAudit;
   /**
-   * Where definition **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). Absent means the lifecycle surface is
+   * Where the document **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). Absent means the lifecycle surface is
    * unaudited and a production deployment logs a warning at route construction.
    */
-  definitionAudit?: WorkflowDefinitionAudit;
+  documentAudit?: WorkflowDocumentAudit;
   /**
    * The runtime half of a retire's blast radius (RFC-WORKFLOW-005 §D3b amendment; review P1-5).
    *
-   * An archived document strands every aggregate instance pinned to the version it serves, and `publishedCallersOf` counts only
+   * An archived document strands every state machine instance pinned to the version it serves, and `publishedCallersOf` counts only
    * *workflow* callers. Composition supplies
-   * `createAggregateTypeRetirementBlastRadius({ sources, workflowDefinitions, guards, instances })`
-   * (`composition/runtime.ts`); absent, a retire answers `aggregateInstances: null` — "not measured" — never an empty list.
+   * `createStateMachineRetirementBlastRadius({ sources, workflowDocuments, guards, instances })`
+   * (`composition/runtime.ts`); absent, a retire answers `stateMachineInstances: null` — "not measured" — never an empty list.
    */
-  aggregateInstances?: AggregateTypeRetirementBlastRadiusPort;
+  stateMachineInstances?: StateMachineRetirementBlastRadiusPort;
 }
 
 /**
@@ -310,7 +311,9 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.now ? { now: options.now } : {}),
     ...(options.export ? { export: options.export } : {}),
     ...(options.exportExpiry ? { exportExpiry: options.exportExpiry } : {}),
-    ...(options.aggregateInstances ? { aggregateInstances: options.aggregateInstances } : {}),
+    ...(options.stateMachineInstances
+      ? { stateMachineInstances: options.stateMachineInstances }
+      : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
   const eventWorker = startWorkflowEventWorker(service);
@@ -329,7 +332,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     routes: createWorkflowsRoutes(service, {
       ...(options.tokens ? { tokens: options.tokens } : {}),
       ...(options.tokenAudit ? { audit: options.tokenAudit } : {}),
-      ...(options.definitionAudit ? { lifecycleAudit: options.definitionAudit } : {}),
+      ...(options.documentAudit ? { lifecycleAudit: options.documentAudit } : {}),
     }),
     eventWorker,
   };

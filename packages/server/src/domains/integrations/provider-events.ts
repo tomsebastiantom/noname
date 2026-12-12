@@ -36,7 +36,7 @@ function readString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-export function createAggregateEventMapping(): ProviderEventMapping {
+export function createStateMachineEventMapping(): ProviderEventMapping {
   return {
     integrationId: "*",
     eventType: "*",

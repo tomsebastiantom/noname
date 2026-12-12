@@ -6,12 +6,12 @@ import { eventBus } from "../../kernel/runtime/event-bus";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { logInfo } from "../../platform/logger";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
-import type { AggregateRuntime } from "../runtime/ports";
+import type { StateMachineRuntime } from "../runtime/ports";
 import type { ProviderEventJob } from "./provider-event-queue";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import {
-  createAggregateEventMapping,
   createProviderEventRegistry,
+  createStateMachineEventMapping,
   type NormalizedProviderEvent,
   PROVIDER_EVENT_NORMALIZED,
   type ProviderEventMapping,
@@ -19,10 +19,10 @@ import {
 } from "./provider-events";
 
 export interface ProviderEventWorkerDeps {
-  runtime?: Pick<AggregateRuntime, "transition" | "getInstance" | "replayPersistedTransition">;
+  runtime?: Pick<StateMachineRuntime, "transition" | "getInstance" | "replayPersistedTransition">;
   mappings?: ProviderEventMapping[];
   /** The cart's identity and paid state, from the composition root's manifest (VER-04); required, so a missing value cannot silently stop the projection. */
-  cart: { aggregateType: string; paidState: string };
+  cart: { stateMachine: string; paidState: string };
   receipts?: ProviderEventReceiptStore;
 }
 
@@ -31,7 +31,7 @@ export function startProviderEventWorker(
 ): Worker<ProviderEventJob> | null {
   if (!workersEnabled()) return null;
   const registry = createProviderEventRegistry([
-    createAggregateEventMapping(),
+    createStateMachineEventMapping(),
     ...(deps.mappings ?? []),
   ]);
   const worker = new Worker<ProviderEventJob>(
@@ -86,7 +86,10 @@ function checkoutPaidAnnouncement(event: ProviderForwardedEvent): {
 export async function processProviderEventJob(
   event: ProviderForwardedEvent,
   deps: ProviderEventWorkerDeps,
-  registry = createProviderEventRegistry([createAggregateEventMapping(), ...(deps.mappings ?? [])]),
+  registry = createProviderEventRegistry([
+    createStateMachineEventMapping(),
+    ...(deps.mappings ?? []),
+  ]),
 ): Promise<void> {
   try {
     // A retried job whose receipt is already completed has been announced once; announcing again would double every downstream effect (SRV-C-03).
@@ -154,8 +157,8 @@ export async function processProviderEventJob(
  */
 export async function recoverPersistedPaidCartProjection(
   normalized: NormalizedProviderEvent,
-  runtime: Pick<AggregateRuntime, "getInstance" | "replayPersistedTransition">,
-  cart: { aggregateType: string; paidState: string },
+  runtime: Pick<StateMachineRuntime, "getInstance" | "replayPersistedTransition">,
+  cart: { stateMachine: string; paidState: string },
 ): Promise<boolean> {
   if (
     normalized.event !== "PAYMENT_SUCCEEDED" ||
@@ -171,7 +174,7 @@ export async function recoverPersistedPaidCartProjection(
   const instance = await runtime.getInstance(normalized.orgId, normalized.aggregateInstanceId);
   if (
     !instance ||
-    instance.aggregateType !== cart.aggregateType ||
+    instance.stateMachine !== cart.stateMachine ||
     instance.currentState !== cart.paidState ||
     instance.context.paymentRef !== paymentRef
   ) {

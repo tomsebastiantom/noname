@@ -5,23 +5,23 @@ import type { WorkflowDocument, WorkflowDriver } from "./document";
 /** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
 export type WorkflowRunStatus = "pending" | "running" | "waiting" | "done" | "failed" | "cancelled";
 
-export type WorkflowDefinitionStatus = "draft" | "published" | "archived";
+export type WorkflowDocumentStatus = "draft" | "published" | "archived";
 
 /**
  * A version **without its document**: what start resolution decides on (RFC-WORKFLOW-005 §D3), and what a store answers
- * for `listDefinitionVersions` so a start never transfers every historical document to pick one.
+ * for `listDocumentVersions` so a start never transfers every historical document to pick one.
  */
-export type WorkflowDefinitionVersion = Pick<
-  WorkflowDefinitionRow,
+export type WorkflowDocumentVersion = Pick<
+  WorkflowDocumentRow,
   "id" | "orgId" | "name" | "version" | "status" | "publishedAt"
 >;
 
-export interface WorkflowDefinitionRow {
+export interface WorkflowDocumentRow {
   id: string;
   orgId: string;
   name: string;
   version: number;
-  status: WorkflowDefinitionStatus;
+  status: WorkflowDocumentStatus;
   document: WorkflowDocument;
   createdBy: string;
   createdAt: Date;
@@ -114,11 +114,11 @@ export interface WorkflowRunEventRow {
 /**
  * What a caller may supply when creating a definition: the row's writable columns.
  *
- * Derived from `WorkflowDefinitionRow` (SRV-EX-01) so a new column is either writable here by construction or explicitly
+ * Derived from `WorkflowDocumentRow` (SRV-EX-01) so a new column is either writable here by construction or explicitly
  * excluded below — the two declarations cannot drift, which is what happened when this was restated by hand.
  */
-export type CreateDefinitionInput = Omit<
-  WorkflowDefinitionRow,
+export type CreateDocumentInput = Omit<
+  WorkflowDocumentRow,
   "id" | "status" | "createdAt" | "publishedAt"
 >;
 
@@ -156,9 +156,9 @@ export interface WorkflowRunSummary {
 
 export interface WorkflowRunStore {
   nextVersion(orgId: string, name: string): Promise<number>;
-  createDefinition(input: CreateDefinitionInput): Promise<WorkflowDefinitionRow>;
-  getDefinition(orgId: string, id: string): Promise<WorkflowDefinitionRow | null>;
-  listDefinitions(orgId: string): Promise<WorkflowDefinitionRow[]>;
+  createDocument(input: CreateDocumentInput): Promise<WorkflowDocumentRow>;
+  getDocument(orgId: string, id: string): Promise<WorkflowDocumentRow | null>;
+  listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
   /**
    * **Every** version of one workflow name, newest first, **without its document**.
    *
@@ -168,10 +168,10 @@ export interface WorkflowRunStore {
    *
    * The document is deliberately **not** selected: resolution runs on every start and every `workflow` step, and pulling
    * every historical version's JSON to pick one is a payload nobody reads. The caller fetches the winner's document by id
-   * afterwards (`getDefinition`).
+   * afterwards (`getDocument`).
    */
-  listDefinitionVersions(orgId: string, name: string): Promise<WorkflowDefinitionVersion[]>;
-  markPublished(orgId: string, id: string, at: Date): Promise<WorkflowDefinitionRow | null>;
+  listDocumentVersions(orgId: string, name: string): Promise<WorkflowDocumentVersion[]>;
+  markPublished(orgId: string, id: string, at: Date): Promise<WorkflowDocumentRow | null>;
   /**
    * Move a **draft or published** version to `archived` in one statement (retire/withdraw) and return the row; null
    * when it is missing or already archived. The status predicate is the CAS: two retires cannot both win, and the
@@ -181,7 +181,7 @@ export interface WorkflowRunStore {
    * (RFC-WORKFLOW-005 §D6). When per-transition attribution is needed it arrives as its own event row, not as a
    * half-populated `retired_at`.
    */
-  markRetired(orgId: string, id: string): Promise<WorkflowDefinitionRow | null>;
+  markRetired(orgId: string, id: string): Promise<WorkflowDocumentRow | null>;
 
   createRun(input: CreateRunInput): Promise<WorkflowRunRow>;
   /** The child run a `workflow` step already started, if any (newest first). */
@@ -428,33 +428,33 @@ export type ExportExpiryHandler = (request: ExportExpiryInput) => Promise<Export
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * Live aggregate instances pinned to one aggregate version.
+ * Live state machine instances pinned to one state machine version.
  *
  * "Live" means "will still try to transition": `terminalStates` are the definition's `final` states, and an instance
  * sitting in one of them is excluded. The count is a snapshot taken before the retirement's CAS, exactly like the workflow
  * callers beside it — an instance created a millisecond later is not counted.
  *
- * Structural (not an import of the runtime domain): `createAggregateInstancePinnedCounter` in
+ * Structural (not an import of the runtime domain): `createStateMachineInstancePinnedCounter` in
  * `domains/runtime/adapters/postgres.ts` satisfies it, and this domain never learns the table's name.
  */
-export interface AggregateInstancePinnedCounts {
+export interface StateMachineInstancePinnedCounts {
   countPinnedTo(
     orgId: string,
-    aggregateType: string,
+    stateMachine: string,
     version: number,
     terminalStates: readonly string[],
   ): Promise<number>;
 }
 
 /**
- * One aggregate version a workflow version serves, and how many live instances are pinned to it.
+ * One state machine version a workflow version serves, and how many live instances are pinned to it.
  *
  * Under the cutover's one-run-per-transition, retiring the workflow version means each of these instances' **future**
  * transitions is refused — a live cart cannot pay. That is the blast radius RFC-WORKFLOW-005 §D3b reports for workflow
- * callers, applied to aggregate instances (RFC-005 §D3b amendment, L29 round 2).
+ * callers, applied to state machine instances (RFC-005 §D3b amendment, L29 round 2).
  */
-export interface AggregateTypeRetirementBlastRadius {
-  aggregate: string;
+export interface StateMachineRetirementBlastRadius {
+  stateMachine: string;
   typeVersion: number;
   documentName: string;
   workflowVersion: number;
@@ -462,13 +462,13 @@ export interface AggregateTypeRetirementBlastRadius {
 }
 
 /**
- * The retirement's aggregate-instance blast radius, injected by composition (it reads the runtime tables, which this domain
+ * The retirement's state-machine-instance blast radius, injected by composition (it reads the runtime tables, which this domain
  * must not know).
  *
  * `forWorkflowVersion` answers for one workflow version, and its return type carries the distinction the answer needs
  * (round 3, P1-2):
  *
- * - `AggregateTypeRetirementBlastRadius[]` — **measured**: this is the complete answer for that document version (possibly an
+ * - `StateMachineRetirementBlastRadius[]` — **measured**: this is the complete answer for that document version (possibly an
  *   empty array: nothing is stranded);
  * - `null` — **not measured**: the caller cannot claim completeness (a truncated version read, a refused definition, an
  *   unreadable table). The answer must be `null` rather than a partial list, because a partial list reads as "nothing else
@@ -477,10 +477,10 @@ export interface AggregateTypeRetirementBlastRadius {
  * A missing port is `null` for the same reason: "not measured" and "nothing affected" are different answers and an operator
  * acts differently on each.
  */
-export interface AggregateTypeRetirementBlastRadiusPort {
+export interface StateMachineRetirementBlastRadiusPort {
   forWorkflowVersion(
     orgId: string,
     documentName: string,
     version: number,
-  ): Promise<AggregateTypeRetirementBlastRadius[] | null>;
+  ): Promise<StateMachineRetirementBlastRadius[] | null>;
 }

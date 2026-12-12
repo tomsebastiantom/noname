@@ -65,7 +65,7 @@ export const SDK_NOT_YET_FEATURES = [
 ] as const;
 export type SdkNotYetFeature = (typeof SDK_NOT_YET_FEATURES)[number];
 
-/** A definition's limits, as the server enforces them. */
+/** A document's limits, as the server enforces them. */
 export const SDK_LIMITS = {
   maxSteps: 100,
   maxWaitDays: 30,

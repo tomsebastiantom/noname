@@ -1,5 +1,5 @@
 import type {
-  WorkflowDefinitionDto,
+  WorkflowDocumentDto,
   WorkflowRunDto,
   WorkflowRunEventDto,
   WorkflowRunViewDto,
@@ -45,11 +45,11 @@ export interface StepFactRow {
 
 /** The definition a run was started from, by the id the run pins (version is the fallback). */
 export function definitionForRun(
-  definitions: WorkflowDefinitionDto[],
+  definitions: WorkflowDocumentDto[],
   run: WorkflowRunDto,
-): WorkflowDefinitionDto | null {
+): WorkflowDocumentDto | null {
   return (
-    definitions.find((definition) => definition.id === run.definitionId) ??
+    definitions.find((definition) => definition.id === run.documentId) ??
     definitions.find(
       (definition) => definition.name === run.name && definition.version === run.version,
     ) ??
@@ -183,7 +183,7 @@ function activityFromEvents(events: WorkflowRunEventDto[]): Map<string, StepActi
   return activities;
 }
 
-function stepsOfDefinition(definition: WorkflowDefinitionDto | null): Array<{
+function stepsOfDocument(definition: WorkflowDocumentDto | null): Array<{
   id: string;
   kind: string;
 }> {
@@ -207,7 +207,7 @@ function stepsOfDefinition(definition: WorkflowDefinitionDto | null): Array<{
  * the pinned definition" there would describe rows that do not exist.
  */
 export function stepTableCaption(
-  definition: WorkflowDefinitionDto | null,
+  definition: WorkflowDocumentDto | null,
   run: WorkflowRunDto,
 ): string {
   return definition
@@ -222,12 +222,12 @@ export function stepTableCaption(
  * hiding them because a definition row is missing would hide the answer.
  */
 export function stepFactRows(
-  definition: WorkflowDefinitionDto | null,
+  definition: WorkflowDocumentDto | null,
   run: WorkflowRunDto,
   events: WorkflowRunEventDto[] = [],
 ): StepFactRow[] {
   const activities = activityFromEvents(events);
-  const declared = stepsOfDefinition(definition);
+  const declared = stepsOfDocument(definition);
   const rows: StepFactRow[] = [];
   const seen = new Set<string>();
 
@@ -488,7 +488,7 @@ export function runStatusTone(status: WorkflowRunDto["status"]): StatusTone {
   }
 }
 
-export function definitionStatusTone(status: WorkflowDefinitionDto["status"]): StatusTone {
+export function documentStatusTone(status: WorkflowDocumentDto["status"]): StatusTone {
   switch (status) {
     case "published":
       return "ok";

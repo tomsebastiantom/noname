@@ -89,7 +89,7 @@ import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/ad
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import {
   createDocumentWorkflowTokenStore,
-  createEvidenceWorkflowDefinitionAudit,
+  createEvidenceWorkflowDocumentAudit,
   createEvidenceWorkflowTokenAudit,
   createWorkflowsDomain,
   createWorkflowTokenService,
@@ -232,7 +232,7 @@ export async function createApp(): Promise<Hono> {
     return evidenceAudit.audit(input);
   });
   // A5a: publish and retire are lifecycle acts on a version. Same evidence-chain seam, its own subject.
-  const workflowDefinitionAudit = createEvidenceWorkflowDefinitionAudit((input) => {
+  const workflowDefinitionAudit = createEvidenceWorkflowDocumentAudit((input) => {
     if (!evidenceAudit) return Promise.resolve(undefined);
     return evidenceAudit.audit(input);
   });
@@ -449,7 +449,7 @@ export async function createApp(): Promise<Hono> {
     isExtensionInstalled,
     secrets: secrets.service,
     tenantSettings: docs.service.tenantSettings,
-    providerEventAggregateTypes: runtime.engine,
+    providerEventRuntime: runtime.engine,
     commerce: commerceStatic,
     db,
   });
@@ -866,7 +866,7 @@ export async function createApp(): Promise<Hono> {
     store: runtimeComposition.workflowStore,
     // A retire now answers what it strands: the aggregate versions a document serves and how many live carts are pinned to
     // each (review P1-5 — archiving a document that live instances still need is otherwise a silent outage).
-    aggregateInstances: runtimeComposition.aggregateInstances,
+    stateMachineInstances: runtimeComposition.stateMachineInstances,
     ports: {
       notify: createWorkflowNotifyPort(notifications.service.notify),
       audienceMemberships: async (orgId, userId) => {
@@ -881,7 +881,7 @@ export async function createApp(): Promise<Hono> {
     subscribe: eventBus.subscribe,
     tokens: workflowTokens,
     tokenAudit: workflowTokenAudit,
-    definitionAudit: workflowDefinitionAudit,
+    documentAudit: workflowDefinitionAudit,
   });
   app.route("/api/workflows", workflows.routes);
 
@@ -976,7 +976,7 @@ export async function createApp(): Promise<Hono> {
   registerFormActivityTypes(audiences.service.activityTypes);
 
   const _evalDomain = mountEvalRoutes(app, {
-    aggregateTypes: commerceStatic.aggregateTypes.map((contribution) => contribution.definition),
+    stateMachines: commerceStatic.stateMachines.map((contribution) => contribution.definition),
     capabilities,
     tenants: tenant.service,
     evidence: evidence.service,

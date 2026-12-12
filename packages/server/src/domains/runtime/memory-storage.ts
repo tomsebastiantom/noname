@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import type {
-  AggregateInstanceDTO,
-  AggregateStorage,
-  AggregateTypeDefinition,
   PendingTransition,
+  StateMachineDefinition,
+  StateMachineInstanceDTO,
+  StateMachineStorage,
   TransitionRecord,
 } from "./ports";
 
 /**
- * An in-memory `AggregateStorage`, for the tests **and** the measurement harness (RFC-WORKFLOW-006 §7 step 4).
+ * An in-memory `StateMachineStorage`, for the tests **and** the measurement harness (RFC-WORKFLOW-006 §7 step 4).
  *
  * The repo already keeps one of these in production source (`domains/workflows/memory-store.ts`), for the same reason: a
  * harness that measures a transition has to run the *real* orchestrator, and the orchestrator's only outbound dependency is
@@ -24,18 +24,18 @@ import type {
  * - transition rows are appended in commit order, and `markTransitionPublished`/`listUnpublishedTransitions` behave like
  *   the outbox the relay drains.
  */
-export interface MemoryAggregateStorage extends AggregateStorage {
+export interface MemoryStateMachineStorage extends StateMachineStorage {
   /** Every transition row written, in order — what the harness and the occurrence tests count. */
   transitions(): readonly TransitionRecord[];
 }
 
-export function createMemoryAggregateStorage(
-  options: { definitions?: readonly AggregateTypeDefinition[]; now?: () => Date } = {},
-): MemoryAggregateStorage {
+export function createMemoryStateMachineStorage(
+  options: { definitions?: readonly StateMachineDefinition[]; now?: () => Date } = {},
+): MemoryStateMachineStorage {
   const now = options.now ?? (() => new Date());
   /** `<orgId>\0<name>` → versions. Seeded definitions live under `""` until a tenant saves its own. */
-  const definitions = new Map<string, AggregateTypeDefinition[]>();
-  const instances = new Map<string, AggregateInstanceDTO>();
+  const definitions = new Map<string, StateMachineDefinition[]>();
+  const instances = new Map<string, StateMachineInstanceDTO>();
   const records: TransitionRecord[] = [];
   /** `recordId` → the `(instanceId, revision)` pair the delivery marker is keyed by. */
   const revisionOf = new Map<string, { instanceId: string; revision: number }>();
@@ -46,7 +46,7 @@ export function createMemoryAggregateStorage(
     definitions.set(key, [...(definitions.get(key) ?? []), definition]);
   }
 
-  const versions = (orgId: string, name: string): AggregateTypeDefinition[] => [
+  const versions = (orgId: string, name: string): StateMachineDefinition[] => [
     ...(definitions.get(`\u0000${name}`) ?? []),
     ...(definitions.get(`${orgId}\u0000${name}`) ?? []),
   ];
@@ -79,11 +79,11 @@ export function createMemoryAggregateStorage(
         .flatMap(([, rows]) => rows.map((row) => ({ ...row })));
     },
 
-    async createInstance(orgId, aggregateType, initialState, context, typeVersion) {
-      const instance: AggregateInstanceDTO = {
+    async createInstance(orgId, stateMachine, initialState, context, typeVersion) {
+      const instance: StateMachineInstanceDTO = {
         id: randomUUID(),
         orgId,
-        aggregateType,
+        stateMachine,
         currentState: initialState,
         context: { ...context },
         revision: 1,
@@ -110,7 +110,7 @@ export function createMemoryAggregateStorage(
           currentRevision: current.revision ?? 1,
         });
       }
-      const saved: AggregateInstanceDTO = { ...instance, updatedAt: now() };
+      const saved: StateMachineInstanceDTO = { ...instance, updatedAt: now() };
       instances.set(instance.id, saved);
       const record: TransitionRecord = {
         id: randomUUID(),
@@ -191,10 +191,10 @@ export function createMemoryAggregateStorage(
 }
 
 /** Seed a storage's definitions for one tenant (the tests and the harness both start this way). */
-export async function seedAggregateTypes(
-  storage: AggregateStorage,
+export async function seedStateMachines(
+  storage: StateMachineStorage,
   orgId: string,
-  definitions: readonly AggregateTypeDefinition[],
+  definitions: readonly StateMachineDefinition[],
 ): Promise<void> {
   for (const definition of definitions) {
     await storage.saveDefinition(orgId, definition);

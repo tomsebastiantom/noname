@@ -18,13 +18,13 @@ import type { WorkflowActorKind } from "./lifecycle";
  * rather than silently unaudited — exactly the token surface's rule.
  */
 
-export type WorkflowDefinitionAuditAction =
+export type WorkflowDocumentAuditAction =
   | "workflow.definition.published"
   | "workflow.definition.retired";
 
-export type WorkflowDefinitionAuditEvent = {
+export type WorkflowDocumentAuditEvent = {
   orgId: string;
-  action: WorkflowDefinitionAuditAction;
+  action: WorkflowDocumentAuditAction;
   /** The actor the service's gate admitted (a human identity; the gate refuses agents, RFC-005 §D5). */
   actorId: string;
   actorKind: WorkflowActorKind;
@@ -35,15 +35,15 @@ export type WorkflowDefinitionAuditEvent = {
   /** The request, so the audit row joins the trace that made it. */
   requestId?: string;
   /**
-   * A retirement's aggregate-instance blast radius (RFC-005 §D3b amendment, round 2 P1-3): the aggregate versions this document
+   * A retirement's state-machine-instance blast radius (RFC-005 §D3b amendment, round 2 P1-3): the state machine versions this document
    * serves and how many live instances are pinned to each. Recorded here because the evidence chain is where the operator
    * reads a blast radius, and because the HTTP retire projection is a wire contract this lane does not change.
    *
    * `null` = not measured (the runtime port is not wired); absent = not a retirement / nothing to report.
    */
-  aggregateInstances?:
+  stateMachineInstances?:
     | readonly {
-        aggregate: string;
+        stateMachine: string;
         typeVersion: number;
         documentName: string;
         workflowVersion: number;
@@ -52,7 +52,7 @@ export type WorkflowDefinitionAuditEvent = {
     | null;
 };
 
-export type WorkflowDefinitionAudit = (event: WorkflowDefinitionAuditEvent) => Promise<void> | void;
+export type WorkflowDocumentAudit = (event: WorkflowDocumentAuditEvent) => Promise<void> | void;
 
 /**
  * Record one lifecycle act, isolating the sink's failure from the act it describes.
@@ -60,9 +60,9 @@ export type WorkflowDefinitionAudit = (event: WorkflowDefinitionAuditEvent) => P
  * A publish that succeeded must not be reported as failed because its audit row could not be written — the version is
  * already live at that point. The failure is counted (`noteSwallowed`) rather than dropped.
  */
-export async function recordWorkflowDefinitionAudit(
-  audit: WorkflowDefinitionAudit | undefined,
-  event: WorkflowDefinitionAuditEvent,
+export async function recordWorkflowDocumentAudit(
+  audit: WorkflowDocumentAudit | undefined,
+  event: WorkflowDocumentAuditEvent,
 ): Promise<void> {
   if (!audit) return;
   try {
@@ -78,7 +78,7 @@ export async function recordWorkflowDefinitionAudit(
  * One action family (`workflow.definition.`) with the details in metadata: `listAudit({ actionPrefix:
  * "workflow.definition." })` is the history of a workflow's governance, and a new field does not need a new action name.
  */
-export type WorkflowDefinitionAuditWriter = (input: {
+export type WorkflowDocumentAuditWriter = (input: {
   orgId: string;
   action: string;
   actorType: "user" | "service" | "provider" | "system";
@@ -91,9 +91,9 @@ export type WorkflowDefinitionAuditWriter = (input: {
   correlationId?: string;
 }) => Promise<unknown>;
 
-export function createEvidenceWorkflowDefinitionAudit(
-  write: WorkflowDefinitionAuditWriter,
-): WorkflowDefinitionAudit {
+export function createEvidenceWorkflowDocumentAudit(
+  write: WorkflowDocumentAuditWriter,
+): WorkflowDocumentAudit {
   return async (event) => {
     await write({
       orgId: event.orgId,
@@ -115,8 +115,8 @@ export function createEvidenceWorkflowDefinitionAudit(
         actorKind: event.actorKind,
         // `null` and absent mean different things (not measured vs not applicable), so the key is written whenever the
         // service answered the question at all.
-        ...(event.aggregateInstances !== undefined
-          ? { aggregateInstances: event.aggregateInstances ?? "not-measured" }
+        ...(event.stateMachineInstances !== undefined
+          ? { stateMachineInstances: event.stateMachineInstances ?? "not-measured" }
           : {}),
       },
       ...(event.requestId ? { correlationId: event.requestId } : {}),

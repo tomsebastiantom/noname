@@ -1,4 +1,4 @@
-import { createCommerceAggregateGuards } from "@noname/verticals/commerce";
+import { createCommerceStateMachineGuards } from "@noname/verticals/commerce";
 import {
   CART_GUARD_CORPUS,
   CART_GUARD_DROPPED_CLASSES,
@@ -8,8 +8,8 @@ import {
   declaredCartGuardVerdict,
 } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
+import { CART_GUARD_EXPR, COMMERCE_GUARD_TRANSLATIONS } from "./compile-test-helpers";
 import { compileTransformExpression } from "./expressions";
-import { CART_GUARD_EXPR, COMMERCE_GUARD_TRANSLATIONS } from "./translate-test-helpers";
 
 /**
  * The other half of RFC-WORKFLOW-006 §7 step 1: **the shipped expression is the declaration the vertical records**.
@@ -58,7 +58,7 @@ async function shippedIsBoolean(
   }
 }
 
-const predicateGuard = createCommerceAggregateGuards()[CART_PAYMENT_GUARD_NAME];
+const predicateGuard = createCommerceStateMachineGuards()[CART_PAYMENT_GUARD_NAME];
 
 function predicateVerdict(
   context: Record<string, unknown>,

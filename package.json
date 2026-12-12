@@ -41,8 +41,7 @@
     "docs:build": "pnpm --dir apps/docs --ignore-workspace build",
     "docs:serve": "pnpm --dir apps/docs --ignore-workspace serve",
     "docs:check": "node scripts/check-docs-site.mjs",
-    "clickhouse:migrate": "tsx packages/server/scripts/clickhouse-migrate.mts",
-    "check:retention": "tsx packages/server/scripts/check-retention-triggers.mts"
+    "clickhouse:migrate": "tsx packages/server/clickhouse/migrate.ts"
   },
   "engines": {
     "node": ">=20"

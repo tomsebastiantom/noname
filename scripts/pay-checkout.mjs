@@ -140,7 +140,7 @@ const psql = (sql) =>
   ).trim();
 console.log("--- database ---");
 console.log(
-  `carts          ${psql("select aggregate_type || ' ' || current_state || ' ' || count(*) from aggregate_instances group by 1,2 order by 1,2").replaceAll("\n", " | ")}`,
+  `carts          ${psql("select aggregate_type || ' ' || current_state || ' ' || count(*) from state_machine_instances group by 1,2 order by 1,2").replaceAll("\n", " | ")}`,
 );
 console.log(
   `deliveries     ${psql("select count(*) || ' total / ' || count(queued_at) || ' marked' from comms_deliveries")}`,

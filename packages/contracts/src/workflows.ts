@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Workflows, as they cross the HTTP boundary (WORKFLOW-BUILD-SEQUENCE P4, CON-03).
  *
- * The domain routes answered with `WorkflowDefinitionRow` / `WorkflowRunRow` / the service's view verbatim, so the
+ * The domain routes answered with `WorkflowDocumentRow` / `WorkflowRunRow` / the service's view verbatim, so the
  * builder and the run history read server types through a cast. This file is the wire contract instead: what the
  * routes actually return, parsed by the client at the boundary.
  *
@@ -12,7 +12,7 @@ import { z } from "zod";
  * 1. **The document is opaque here.** The step grammar lives in
  *    `packages/server/src/domains/workflows/document.ts` and is published to clients through
  *    `GET /api/workflows/capabilities` (JSON Schema derived from the validator). Restating the union in the contract
- *    package would create the second grammar the epic forbids, so a definition's `document` is an object and the
+ *    package would create the second grammar the epic forbids, so its `document` is an object and the
  *    builder authors it from the manifest. The server's `POST /api/workflows/validate` is the only judge.
  * 2. **Only what a surface may read is published.** A run row also carries lease bookkeeping (`leaseToken`,
  *    `leaseExpiresAt`) and the actor's permission list; neither is a UI fact. They are absent from the schema, so zod
@@ -33,32 +33,32 @@ export const WORKFLOW_RUN_STATUSES = [
 export const workflowRunStatusSchema = z.enum(WORKFLOW_RUN_STATUSES);
 
 /**
- * A definition's publication state; a run pins the published version it started on.
+ * A document's publication state; a run pins the published version it started on.
  *
  * `archived` is **retirement** (RFC-WORKFLOW-005): the version keeps serving the runs that already pinned it and refuses
  * new ones. It is not a soft delete and not an unpublish — publishing is one-way, which is what makes a pinned version
  * an audit fact rather than a guess.
  */
-export const WORKFLOW_DEFINITION_STATUSES = ["draft", "published", "archived"] as const;
+export const WORKFLOW_DOCUMENT_STATUSES = ["draft", "published", "archived"] as const;
 
-export const workflowDefinitionStatusSchema = z.enum(WORKFLOW_DEFINITION_STATUSES);
+export const workflowDocumentStatusSchema = z.enum(WORKFLOW_DOCUMENT_STATUSES);
 
 /**
- * The coded refusals the definition lifecycle answers with (CON-04, RFC-WORKFLOW-005 §2).
+ * The coded refusals the document lifecycle answers with (CON-04, RFC-WORKFLOW-005 §2).
  *
  * They live here, beside the wire shapes, because they **are** part of the wire: the envelope's `code` is what a client
  * branches on, and literals duplicated in the browser and the SDK would drift from the server's. The server's
  * `lifecycle.ts` re-exports these values, so the domain is still the one place where the rule is applied.
  */
-export const WORKFLOW_DEFINITION_ERROR_CODES = {
+export const WORKFLOW_DOCUMENT_ERROR_CODES = {
   /** A version was retired (or withdrawn): it refuses new starts and refuses to be a `workflow` step's callee. */
   retired: "WORKFLOW_RETIRED",
   /** Publishing is one-way: the transition needs a draft and the version is already published. */
   alreadyPublished: "WORKFLOW_ALREADY_PUBLISHED",
 } as const;
 
-export type WorkflowDefinitionErrorCode =
-  (typeof WORKFLOW_DEFINITION_ERROR_CODES)[keyof typeof WORKFLOW_DEFINITION_ERROR_CODES];
+export type WorkflowDocumentErrorCode =
+  (typeof WORKFLOW_DOCUMENT_ERROR_CODES)[keyof typeof WORKFLOW_DOCUMENT_ERROR_CODES];
 
 /** The two drivers the server accepts. `inline` cannot park, so it refuses wait/await. */
 export const WORKFLOW_DRIVER_IDS = ["inline", "durable"] as const;
@@ -104,15 +104,15 @@ export const workflowPublicFactsSchema = jsonObjectSchema.superRefine((facts, ct
 });
 
 /* -------------------------------------------------------------------------------------------------
- * Definitions
+ * Documents
  * ---------------------------------------------------------------------------------------------- */
 
-export const workflowDefinitionDtoSchema = z.object({
+export const workflowDocumentDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
   name: z.string(),
   version: z.number().int().positive(),
-  status: workflowDefinitionStatusSchema,
+  status: workflowDocumentStatusSchema,
   /** The pinned document (opaque here — see the file comment). */
   document: jsonObjectSchema,
   createdBy: z.string(),
@@ -120,13 +120,13 @@ export const workflowDefinitionDtoSchema = z.object({
   publishedAt: isoDateSchema.nullable(),
 });
 
-export type WorkflowDefinitionDto = z.infer<typeof workflowDefinitionDtoSchema>;
+export type WorkflowDocumentDto = z.infer<typeof workflowDocumentDtoSchema>;
 
-export const workflowDefinitionsDtoSchema = z.object({
-  definitions: z.array(workflowDefinitionDtoSchema),
+export const workflowDocumentsDtoSchema = z.object({
+  definitions: z.array(workflowDocumentDtoSchema),
 });
 
-export type WorkflowDefinitionsDto = z.infer<typeof workflowDefinitionsDtoSchema>;
+export type WorkflowDocumentsDto = z.infer<typeof workflowDocumentsDtoSchema>;
 
 /**
  * A retirement's answer (RFC-WORKFLOW-005 §D3): the retired version and its **blast radius**.
@@ -136,7 +136,7 @@ export type WorkflowDefinitionsDto = z.infer<typeof workflowDefinitionsDtoSchema
  * Answering it here makes retirement's consequence visible before the next parent run discovers it.
  */
 export const workflowRetireResultDtoSchema = z.object({
-  definition: workflowDefinitionDtoSchema,
+  definition: workflowDocumentDtoSchema,
   callers: z.object({
     published: z.number().int().nonnegative(),
     names: z.array(z.string()),
@@ -167,7 +167,7 @@ export type WorkflowAwaitedEventDto = z.infer<typeof workflowAwaitedEventDtoSche
 export const workflowRunDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
-  definitionId: z.string(),
+  documentId: z.string(),
   name: z.string(),
   version: z.number().int().positive(),
   driver: workflowDriverSchema,
@@ -236,7 +236,7 @@ export type WorkflowRunViewDto = z.infer<typeof workflowRunViewDtoSchema>;
 export const workflowRunSummaryDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
-  definitionId: z.string(),
+  documentId: z.string(),
   name: z.string(),
   version: z.number().int().positive(),
   driver: workflowDriverSchema,
@@ -324,8 +324,8 @@ export type WorkflowRunListQuery = z.infer<typeof workflowRunListQuerySchema>;
 
 /**
  * What a token may do. Three verbs, because those are the three things the external API offers that act on a
- * workflow: start a run, deliver an event into its waits, read its runs. Publishing a definition is *not* a
- * token scope — a credential that can rewrite the definition it is allowed to run is not scoped.
+ * workflow: start a run, deliver an event into its waits, read its runs. Publishing a document is *not* a
+ * token scope — a credential that can rewrite the document it is allowed to run is not scoped.
  */
 export const WORKFLOW_TOKEN_SCOPES = ["start", "deliver", "read"] as const;
 
@@ -352,7 +352,7 @@ export const WORKFLOW_TOKEN_ERROR_CODES = [
   "WORKFLOW_TOKEN_REVOKED",
   /** Valid credential, wrong verb: the token does not hold the scope this route needs. */
   "WORKFLOW_SCOPE_DENIED",
-  /** Valid credential for another workflow: the run/definition it names is not the one it may act on. */
+  /** Valid credential for another workflow: the run/document it names is not the one it may act on. */
   "WORKFLOW_WORKFLOW_MISMATCH",
   /** Valid credential for another tenant, or the edge-asserted tenant disagrees with the token's. */
   "WORKFLOW_TENANT_MISMATCH",
@@ -363,8 +363,8 @@ export const WORKFLOW_TOKEN_ERROR_CODES = [
 export type WorkflowTokenErrorCode = (typeof WORKFLOW_TOKEN_ERROR_CODES)[number];
 
 /**
- * The mint request. `workflow` is the definition **name** (`order-thanks`), because that is what the start body
- * carries and what a run records; a definition id would be a second identity for the same thing.
+ * The mint request. `workflow` is the document **name** (`order-thanks`), because that is what the start body
+ * carries and what a run records; a document id would be a second identity for the same thing.
  *
  * `ttlMinutes` is bounded at both ends: a five-minute token cannot complete a start-then-poll cycle, and one
  * longer than thirty days outlives the retention window of the runs it starts.
@@ -587,27 +587,27 @@ export const workflowRouteTable = {
     method: "GET",
     auth: "session",
     path: "/api/workflows/definitions",
-    response: workflowDefinitionsDtoSchema,
+    response: workflowDocumentsDtoSchema,
   },
   createDefinition: {
     method: "POST",
     auth: "session",
     path: "/api/workflows/definitions",
     body: workflowCreateDefinitionBodySchema,
-    response: workflowDefinitionDtoSchema,
+    response: workflowDocumentDtoSchema,
   },
   /** One version by id: the read a caller needs after a publish or a retire (the list is not a lookup). */
   definition: {
     method: "GET",
     auth: "session",
     path: "/api/workflows/definitions/:id",
-    response: workflowDefinitionDtoSchema,
+    response: workflowDocumentDtoSchema,
   },
   publishDefinition: {
     method: "POST",
     auth: "session",
     path: "/api/workflows/definitions/:id/publish",
-    response: workflowDefinitionDtoSchema,
+    response: workflowDocumentDtoSchema,
   },
   /**
    * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
@@ -644,7 +644,7 @@ export const workflowRouteTable = {
     response: workflowRunViewDtoSchema,
   },
   /**
-   * The timeline alone. Added by A3 (the external API): an aggregate caller polls this between deliveries instead of
+   * The timeline alone. Added by A3 (the external API): a state machine caller polls this between deliveries instead of
    * re-reading the run row, and `?afterSeq=` makes the poll incremental.
    */
   runEvents: {

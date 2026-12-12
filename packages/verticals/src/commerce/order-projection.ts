@@ -1,4 +1,4 @@
-import type { AggregateInstanceDTO } from "./aggregate-contract";
+import type { StateMachineInstanceDTO } from "./aggregate-contract";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { money } from "./money";
 
@@ -56,7 +56,7 @@ export type CommerceEvidencePort = {
 
 export type CommerceTransitionComplete = {
   orgId: string;
-  instance: AggregateInstanceDTO;
+  instance: StateMachineInstanceDTO;
   event: string;
   fromState: string;
   toState: string;
@@ -76,7 +76,7 @@ function transitionIdentity(transition: CommerceTransitionComplete, occurredAt: 
 
 export function createCommerceOrderProjector(evidence: CommerceEvidencePort) {
   return async (transition: CommerceTransitionComplete): Promise<void> => {
-    if (transition.instance.aggregateType !== "cart") return;
+    if (transition.instance.stateMachine !== "cart") return;
     if (transition.event === "PAYMENT_SUCCEEDED") {
       await projectPaidOrder(evidence, transition);
       return;
@@ -128,7 +128,7 @@ async function projectPaidOrder(
     data: {
       orderRef,
       aggregateInstanceId: transition.instance.id,
-      aggregateType: transition.instance.aggregateType,
+      aggregateType: transition.instance.stateMachine,
       paymentRef,
       // One money value: no `amount` alias beside `amountMinor`.
       ...money(amountMinor, currency, exponent),

@@ -8,7 +8,7 @@ import type {
   AudienceDefinitionVersionInput,
   AudienceRuleService,
 } from "../../audiences/activity-rules";
-import type { AggregateRuntime, AggregateTypeDefinition } from "../../runtime/ports";
+import type { StateMachineDefinition, StateMachineRuntime } from "../../runtime/ports";
 import type { AgentDraftDTO, AgentDraftKind } from "./ports";
 
 /**
@@ -53,7 +53,7 @@ export interface AgentDraftApplier {
 export interface AgentDraftApplyServices {
   layout?: Pick<LayoutDocumentService, "create" | "update" | "get">;
   content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
-  runtime?: Pick<AggregateRuntime, "define" | "load">;
+  runtime?: Pick<StateMachineRuntime, "define" | "load">;
   audiences?: Pick<AudienceRuleService, "getDefinition" | "createVersionEnsuringDefinition">;
 }
 
@@ -235,7 +235,7 @@ function contentApplier(
 }
 
 /**
- * Aggregate apply: the draft holds the full definition, and applying it defines the workflow.
+ * StateMachine apply: the draft holds the full definition, and applying it defines the workflow.
  *
  * This is the blocker the RFC names ("generate-aggregate-type-draft is not wired to the builder's apply path"): the
  * generator used to call `define` directly, so an LLM-authored workflow was live before a person saw it. It now
@@ -262,10 +262,7 @@ function aggregateTypeApplier(
       }
     },
     async apply({ orgId, draft }) {
-      const saved = await service.define(
-        orgId,
-        draft.payload as unknown as AggregateTypeDefinition,
-      );
+      const saved = await service.define(orgId, draft.payload as unknown as StateMachineDefinition);
       return { appliedRef: saved.name };
     },
   };

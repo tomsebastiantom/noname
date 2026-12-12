@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCommerceAggregateGuards } from "../capabilities";
+import { createCommerceStateMachineGuards } from "../capabilities";
 import {
   CART_GUARD_CORPUS,
   CART_GUARD_DIVERGENCE_CLASSES,
@@ -21,7 +21,7 @@ import {
  * the one the class table states. A class whose direction is wrong fails here, before a shadow ever reports it.
  */
 
-const guard = createCommerceAggregateGuards()[CART_PAYMENT_GUARD_NAME];
+const guard = createCommerceStateMachineGuards()[CART_PAYMENT_GUARD_NAME];
 
 function predicateVerdict(
   context: Record<string, unknown>,

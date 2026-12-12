@@ -11,7 +11,7 @@ import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
-import type { AggregateRuntime } from "../runtime/ports";
+import type { StateMachineRuntime } from "../runtime/ports";
 import type { AgentDomainStorage } from "./adapters/postgres";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentDraftAppliers } from "./draft/appliers";
@@ -62,7 +62,7 @@ export interface AgentDomainDeps {
   layout?: Pick<LayoutDocumentService, "create" | "update" | "get">;
   /** The remaining apply targets; each is optional and an unwired kind is refused rather than guessed (F1). */
   content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
-  runtime?: Pick<AggregateRuntime, "define" | "load">;
+  runtime?: Pick<StateMachineRuntime, "define" | "load">;
   audiences?: Pick<AudienceRuleService, "getDefinition" | "createVersionEnsuringDefinition">;
   /** Folder/document lookup for the document-level half of the human edit check. */
   documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;

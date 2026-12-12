@@ -19,7 +19,7 @@ Start with the user journey, domain objects, constraints, and acceptance criteri
 user outcome
   → domain model
   → page/layout and interaction spec
-  → aggregate states and events
+  → state machine states and events
   → capabilities and integrations
 ```
 
@@ -40,13 +40,13 @@ Documents and layout specifications drive what the client renders. The visual ed
 
 ## 4. Build behavior
 
-Use an aggregate when the behavior has durable states and transitions. Use a generic capability when a request needs an authenticated, idempotent server execution boundary. Use a provider adapter when an external system is involved.
+Use a state machine when the behavior has durable states and transitions. Use a generic capability when a request needs an authenticated, idempotent server execution boundary. Use a provider adapter when an external system is involved.
 
 ```text
 UI action
   → generic route/capability
   → trusted server validation
-  → aggregate or provider effect
+  → state machine or provider effect
   → durable state/event
   → user-visible result
 ```
@@ -66,7 +66,7 @@ Verify the shortest user journey first, then failure behavior:
 - anonymous and authenticated access
 - tenant isolation
 - replay and duplicate behavior
-- persisted aggregate reload
+- persisted state machine reload
 - provider callback handling
 - visual/editor result
 - Evidence projection when applicable
@@ -75,7 +75,7 @@ Verify the shortest user journey first, then failure behavior:
 
 - [System overview](../concepts/system-overview)
 - [Documents and layouts](../concepts/documents-and-layouts)
-- [The aggregate runtime and the document computer](../concepts/runtime-and-aggregates)
+- [The state machine runtime and the document computer](../concepts/runtime-and-aggregates)
 - [Package boundaries](./package-boundaries)
 - [Extension lifecycle](./extension-lifecycle)
 - [Verify a checkout](../operations/verify-a-checkout)

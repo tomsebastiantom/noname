@@ -1,6 +1,6 @@
 import type { PermissionName } from "@noname/auth";
 import type {
-  WorkflowDefinitionRow,
+  WorkflowDocumentRow,
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunSummary,
@@ -19,9 +19,7 @@ import type {
  * path.
  */
 
-export function definitionRow(
-  overrides: Partial<WorkflowDefinitionRow> = {},
-): WorkflowDefinitionRow {
+export function definitionRow(overrides: Partial<WorkflowDocumentRow> = {}): WorkflowDocumentRow {
   return {
     id: "def-1",
     orgId: "org-1",

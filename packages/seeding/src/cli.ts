@@ -31,9 +31,24 @@ if (!steps) {
 const runId = `${profile}-${new Date().toISOString()}`;
 // The ledger is optional: a seed against a remote stack without database access still runs, it just cannot say what
 // the previous attempt reached.
-const ledger = process.env.DATABASE_URL
-  ? createSeedRunLedger(createDatabase(process.env.DATABASE_URL))
-  : null;
+const ledgerDb = process.env.DATABASE_URL ? createDatabase(process.env.DATABASE_URL) : null;
+const ledger = ledgerDb ? createSeedRunLedger(ledgerDb) : null;
+
+/**
+ * Close the ledger's pool and exit.
+ *
+ * The success path used to just resolve, which left the Postgres pool open — so the process stayed
+ * alive forever and `seed:demo:full`'s `&& tsx scripts/seed-demo-evidence.mts` never ran: the seed
+ * looked hung after printing "completed full/commerce", with the evidence step silently skipped.
+ * The failure path already exited (1); the success path now exits (0) the same way, after the pool
+ * is closed so the last ledger write is not cut off.
+ */
+async function finish(status: 0 | 1): Promise<never> {
+  const client = (ledgerDb as unknown as { $client?: { end?: () => Promise<void> } } | null)
+    ?.$client;
+  await client?.end?.().catch(() => undefined);
+  process.exit(status);
+}
 
 // SEED-02: a re-run skips what the previous run completed, unless explicitly forced.
 const force = process.argv.includes("--force") || process.env.SEED_FORCE === "1";
@@ -77,6 +92,7 @@ runSeedProfile({
     await ledger
       ?.finish({ id: runId, status: "succeeded", steps: result.steps })
       .catch(() => undefined);
+    await finish(0);
   })
   .catch(async (error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
@@ -93,5 +109,5 @@ runSeedProfile({
         ],
       })
       .catch(() => undefined);
-    process.exit(1);
+    await finish(1);
   });

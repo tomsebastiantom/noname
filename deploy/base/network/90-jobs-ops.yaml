@@ -34,7 +34,7 @@ spec:
     matchLabels: { app: retention-check }
   policyTypes: [Egress]
   egress:
-    # `packages/server/scripts/check-retention-triggers.mts` takes DATABASE_URL and nothing else: it measures
+    # `packages/server/tools/check-retention-triggers.mts` takes DATABASE_URL and nothing else: it measures
     # Postgres tables, so it gets Postgres and not ClickHouse (a permission nobody needs is a permission that
     # gets used by accident).
     - to:

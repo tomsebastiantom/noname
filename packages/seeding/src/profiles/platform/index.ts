@@ -39,7 +39,7 @@ import { demoSpec } from "./demo-spec";
 import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
 import {
-  type SeededWorkflowDefinition,
+  type SeededWorkflowDocument,
   seedWelcomeSeries,
   WELCOME_SERIES_NAME,
 } from "./workflow-flow";
@@ -661,7 +661,7 @@ export { runPlatformSeed };
 async function ensureWorkflowFlow(): Promise<void> {
   const outcome = await seedWelcomeSeries({
     listDefinitions: async () => {
-      const { data } = await api<{ data: { definitions: SeededWorkflowDefinition[] } }>(
+      const { data } = await api<{ data: { definitions: SeededWorkflowDocument[] } }>(
         "GET",
         "/api/workflows/definitions",
       );

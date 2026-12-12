@@ -1,1 +1,0 @@
-ALTER TABLE "tenant_release_pointers" ALTER COLUMN "release_org_id" SET NOT NULL;

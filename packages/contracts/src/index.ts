@@ -309,16 +309,16 @@ export {
 } from "./reports";
 export * from "./run-status";
 export {
-  type AggregateInstanceDto,
-  type AggregateTypeDefinitionDto,
-  aggregateGuardDtoSchema,
-  aggregateInstanceDtoSchema,
-  aggregateInstancesDtoSchema,
-  aggregateStateDtoSchema,
-  aggregateTransitionDtoSchema,
-  aggregateTypeDefinitionDtoSchema,
-  aggregateTypesDtoSchema,
   runtimeRouteTable,
+  type StateMachineDefinitionDto,
+  type StateMachineInstanceDto,
+  stateMachineDefinitionDtoSchema,
+  stateMachineGuardDtoSchema,
+  stateMachineInstanceDtoSchema,
+  stateMachineInstancesDtoSchema,
+  stateMachineStateDtoSchema,
+  stateMachinesDtoSchema,
+  stateMachineTransitionDtoSchema,
 } from "./runtime";
 export {
   pausedSchema,

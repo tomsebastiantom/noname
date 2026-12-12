@@ -3,7 +3,7 @@ import { validateWorkflowDocument } from "../../../../server/src/domains/workflo
 import { createMemoryWorkflowStore } from "../../../../server/src/domains/workflows/memory-store";
 import { createWorkflowService } from "../../../../server/src/domains/workflows/service";
 import {
-  type SeededWorkflowDefinition,
+  type SeededWorkflowDocument,
   seedWelcomeSeries,
   WELCOME_SERIES_DOCUMENT,
   WELCOME_SERIES_NAME,
@@ -46,7 +46,7 @@ describe("the seeded welcome-series flow", () => {
   });
 });
 
-function fakeApi(definitions: SeededWorkflowDefinition[] = []) {
+function fakeApi(definitions: SeededWorkflowDocument[] = []) {
   const created = vi.fn(async (_document: unknown) => ({ id: "def-new", version: 3 }));
   const published = vi.fn(async () => undefined);
   const api = {
@@ -64,7 +64,7 @@ describe("seeding the flow is idempotent", () => {
 
     const outcome = await seedWelcomeSeries(api);
 
-    expect(outcome).toEqual({ action: "created", definitionId: "def-new", version: 3 });
+    expect(outcome).toEqual({ action: "created", documentId: "def-new", version: 3 });
     expect(created).toHaveBeenCalledWith(WELCOME_SERIES_DOCUMENT);
     expect(published).toHaveBeenCalledWith("def-new");
   });
@@ -100,7 +100,7 @@ describe("seeding the flow is idempotent", () => {
 
     const outcome = await seedWelcomeSeries(api);
 
-    expect(outcome).toMatchObject({ action: "published", definitionId: "def-draft" });
+    expect(outcome).toMatchObject({ action: "published", documentId: "def-draft" });
     expect(published).toHaveBeenCalledWith("def-draft");
     expect(created).not.toHaveBeenCalled();
   });

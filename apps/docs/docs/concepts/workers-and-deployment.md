@@ -25,7 +25,7 @@ edge worker
 origin API
   identity and tenant enforcement
   domain services
-  aggregates and capabilities
+  state machines and capabilities
   persistence and Evidence
 
 background worker

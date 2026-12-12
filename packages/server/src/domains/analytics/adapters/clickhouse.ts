@@ -1,7 +1,9 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { createClient } from "@clickhouse/client";
 import { coerceScalarString } from "@noname/shared";
+import { MIGRATIONS_DIR, readMigrations } from "../../../../clickhouse/migrate";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type {
   AnalyticsEventDTO,
   AnalyticsGroupBy,
@@ -75,18 +77,68 @@ function getClickHouseClient(): ClickHouseClient {
 type ClickHouseState = {
   client: ClickHouseClient | null;
   readiness: ClickHouseReadiness;
+  /** The schema version the running API found, so `/health` can say "behind" instead of only "not ready". */
+  schema: ClickHouseSchemaStatus | null;
   ensureLoop: Promise<boolean> | null;
 };
 
 const state: ClickHouseState = {
   client: null,
   readiness: { ready: false, lastError: null, attempts: 0 },
+  schema: null,
   ensureLoop: null,
 };
 
 /**
- * Readiness probe only — the API issues **no** ClickHouse DDL (SRV-DO-08). The schema is applied by `scripts/clickhouse-migrate.mts` in a deploy step before the
- * API starts, because ClickHouse has no transactional DDL and boot-time DDL races between replicas.
+ * What schema the API found, read from the migration journal the deploy step writes.
+ *
+ * Why here: ClickHouse has no transactional DDL, so the API must not migrate (see {@link ensureClickHouseTable}). But "the API works and analytics are silently
+ * empty" was the failure nobody could see — the readiness line only said "not ready". Reporting applied-vs-declared turns that into one readable line in `/health`
+ * and the boot log, naming the command a human runs (locally) or the Job the pipeline runs (cluster).
+ */
+export type ClickHouseSchemaStatus = {
+  /** The newest migration file the code declares (`0002_…`), or `(none)` when the directory is empty. */
+  head: string;
+  /** How many migration files are applied. */
+  applied: number;
+  /** How many the code declares. */
+  total: number;
+  /** File names not yet recorded in `schema_migrations`; empty means the schema is at head. */
+  pending: string[];
+};
+
+async function readClickHouseSchemaStatus(
+  client: ClickHouseClient,
+): Promise<ClickHouseSchemaStatus> {
+  const migrations = readMigrations(MIGRATIONS_DIR);
+  const head = migrations.at(-1)?.version ?? "(none)";
+  let applied = new Set<string>();
+  try {
+    const result = await client.query({
+      query: "SELECT version FROM schema_migrations",
+      format: "JSONEachRow",
+    });
+    applied = new Set(((await result.json()) as { version: string }[]).map((row) => row.version));
+  } catch (error) {
+    // No journal table yet: a database that has never been migrated. Not an error ? the report says so, and the
+    // swallowed-cause log keeps the reason instead of dropping it.
+    noteSwallowed("analytics.clickhouse-schema", error);
+  }
+  const pending = migrations
+    .filter((migration) => !applied.has(migration.version))
+    .map((migration) => migration.version);
+  return { head, applied: applied.size, total: migrations.length, pending };
+}
+
+/** The schema snapshot `/health` reports (null until the first successful probe). */
+export function getClickHouseSchemaStatus(): ClickHouseSchemaStatus | null {
+  return state.schema ? { ...state.schema, pending: [...state.schema.pending] } : null;
+}
+
+/**
+ * Readiness probe only — the API issues **no** ClickHouse DDL (SRV-DO-08). The schema is applied by `packages/server/clickhouse/migrate.ts` in a deploy step before
+ * the API starts (the `clickhouse-migrate` Job; `pnpm clickhouse:migrate` locally), because ClickHouse has no transactional DDL and boot-time DDL races between
+ * replicas.
  */
 export async function ensureClickHouseTable(): Promise<void> {
   if (!state.client) state.client = getClickHouseClient();
@@ -125,6 +177,29 @@ export function startClickHouseEnsure(): Promise<boolean> {
       try {
         await ensureClickHouseTable();
         state.readiness = { ready: true, lastError: null, attempts: state.readiness.attempts };
+        // One extra read, once: which schema the deploy step left behind. A behind schema is a warning,
+        // not a failure — the product serves without analytics, but it must never be silent.
+        state.schema = await readClickHouseSchemaStatus(state.client as ClickHouseClient).catch(
+          (error: unknown) => {
+            // The table read succeeded but the journal could not be read; readiness is still true, the schema
+            // report stays null, and the reason is recorded rather than dropped.
+            noteSwallowed("analytics.clickhouse-schema-status", error);
+            return null;
+          },
+        );
+        const schema = state.schema;
+        if (schema) {
+          console.log(
+            `[analytics] ClickHouse schema head=${schema.head} applied=${schema.applied}/${schema.total}` +
+              (schema.pending.length === 0 ? "" : ` pending=${schema.pending.join(", ")}`),
+          );
+          if (schema.pending.length > 0) {
+            console.warn(
+              "[analytics] ClickHouse schema is behind the code — run the schema step before serving analytics: " +
+                "`pnpm clickhouse:migrate` (the cluster runs the clickhouse-migrate Job).",
+            );
+          }
+        }
         return true;
       } catch (error) {
         state.readiness = {

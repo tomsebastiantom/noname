@@ -13,8 +13,8 @@ import {
 import { createWorkflowsRoutes } from "./api";
 import {
   projectBacklog,
-  projectDefinition,
-  projectDefinitions,
+  projectDocument,
+  projectDocuments,
   projectEvent,
   projectRun,
   projectRunList,
@@ -175,8 +175,8 @@ describe("workflow definitions and runs (P1)", () => {
         callers: { published: 0, names: [] },
       },
     })),
-    getDefinition: vi.fn(async () => definitionRow()),
-    listDefinitions: vi.fn(async () => [definitionRow()]),
+    getDocument: vi.fn(async () => definitionRow()),
+    listDocuments: vi.fn(async () => [definitionRow()]),
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => runView()),
@@ -569,9 +569,9 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
         parkedOnChild: 2,
       }),
     );
-    assertProjectionFits("definitions", projectDefinitions([definitionRow()]));
-    assertProjectionFits("createDefinition", projectDefinition(definitionRow()));
-    assertProjectionFits("publishDefinition", projectDefinition(definitionRow()));
+    assertProjectionFits("definitions", projectDocuments([definitionRow()]));
+    assertProjectionFits("createDefinition", projectDocument(definitionRow()));
+    assertProjectionFits("publishDefinition", projectDocument(definitionRow()));
     assertProjectionFits("runs", projectRunList({ runs: [summaryRow()], total: 1 }));
     assertProjectionFits("run", projectRunView(view));
     assertProjectionFits("startRun", projectRunView(view));

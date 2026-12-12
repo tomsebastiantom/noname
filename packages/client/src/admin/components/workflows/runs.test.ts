@@ -1,15 +1,15 @@
 import type {
-  WorkflowDefinitionDto,
+  WorkflowDocumentDto,
   WorkflowRunEventDto,
   WorkflowRunViewDto,
 } from "@noname/contracts/workflows";
 import { describe, expect, it } from "vitest";
 import {
   definitionForRun,
-  definitionStatusTone,
   describeCompletion,
   describeExportExpiry,
   describeRunEvent,
+  documentStatusTone,
   formatRelative,
   parkDescription,
   runStatusTone,
@@ -21,7 +21,7 @@ import {
 
 const NOW = new Date("2026-12-05T10:00:00.000Z");
 
-const definition: WorkflowDefinitionDto = {
+const definition: WorkflowDocumentDto = {
   id: "def-1",
   orgId: "org-1",
   name: "welcome-series",
@@ -71,7 +71,7 @@ function view(overrides: Partial<WorkflowRunViewDto["run"]> = {}): WorkflowRunVi
     run: {
       id: "run-1",
       orgId: "org-1",
-      definitionId: "def-1",
+      documentId: "def-1",
       name: "welcome-series",
       version: 1,
       driver: "durable",
@@ -361,7 +361,7 @@ describe("every park shape, and failures that are not results", () => {
   });
 
   it("renders a foreach park with its item cursor", () => {
-    const looping: WorkflowDefinitionDto = {
+    const looping: WorkflowDocumentDto = {
       ...definition,
       document: {
         ...definition.document,
@@ -384,7 +384,7 @@ describe("every park shape, and failures that are not results", () => {
   });
 
   it("completes an await on timeout and on the event it waited for", () => {
-    const awaited: WorkflowDefinitionDto = {
+    const awaited: WorkflowDocumentDto = {
       ...definition,
       document: {
         ...definition.document,
@@ -510,8 +510,8 @@ describe("presentation", () => {
     expect(runStatusTone("done")).toBe("ok");
     expect(runStatusTone("waiting")).toBe("warn");
     expect(runStatusTone("failed")).toBe("bad");
-    expect(definitionStatusTone("published")).toBe("ok");
-    expect(definitionStatusTone("draft")).toBe("warn");
+    expect(documentStatusTone("published")).toBe("ok");
+    expect(documentStatusTone("draft")).toBe("warn");
   });
 
   it("summarises the events an operator opens the run for", () => {

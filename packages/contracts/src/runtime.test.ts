@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  aggregateInstanceDtoSchema,
-  aggregateTypeDefinitionDtoSchema,
   runtimeRouteTable,
+  stateMachineDefinitionDtoSchema,
+  stateMachineInstanceDtoSchema,
+  stateMachinePublishDtoSchema,
 } from "./runtime";
 
 /**
@@ -15,7 +16,7 @@ import {
 const INSTANCE = {
   id: "inst-1",
   orgId: "org-1",
-  aggregateType: "order",
+  stateMachine: "order",
   currentState: "pending",
   context: { total: 42 },
   revision: 3,
@@ -24,7 +25,7 @@ const INSTANCE = {
   updatedAt: "2026-11-30T10:00:00.000Z",
 };
 
-describe("aggregate wire shapes", () => {
+describe("state machine wire shapes", () => {
   it("describes the paths the router registers", () => {
     // The router mounts at /api/runtime; these are its registrations.
     expect(runtimeRouteTable.definitions.path).toBe("/api/runtime/definitions");
@@ -33,12 +34,35 @@ describe("aggregate wire shapes", () => {
     expect(runtimeRouteTable.instance.path).toBe("/api/runtime/instances/:id");
   });
 
+  it("describes the publish action and its counts", () => {
+    // RFC-WORKFLOW-008 §4: publishing a version returns what the compile did, not just the version's id.
+    expect(runtimeRouteTable.publish.method).toBe("POST");
+    expect(runtimeRouteTable.publish.path).toBe("/api/runtime/definitions/:name/publish");
+
+    const published = {
+      stateMachine: "cart",
+      version: 1,
+      published: 13,
+      reused: 0,
+      unchanged: 0,
+      refused: [],
+    };
+    expect(stateMachinePublishDtoSchema.safeParse(published).success).toBe(true);
+    // A count the server forgot is a shape error, not a silent zero.
+    expect(
+      stateMachinePublishDtoSchema.safeParse({ ...published, published: undefined }).success,
+    ).toBe(false);
+    expect(stateMachinePublishDtoSchema.safeParse({ ...published, refused: [42] }).success).toBe(
+      false,
+    );
+  });
+
   it("accepts an instance with its context and revision", () => {
-    expect(aggregateInstanceDtoSchema.safeParse(INSTANCE).success).toBe(true);
+    expect(stateMachineInstanceDtoSchema.safeParse(INSTANCE).success).toBe(true);
   });
 
   it("rejects an instance whose state is not a string", () => {
-    expect(aggregateInstanceDtoSchema.safeParse({ ...INSTANCE, currentState: 42 }).success).toBe(
+    expect(stateMachineInstanceDtoSchema.safeParse({ ...INSTANCE, currentState: 42 }).success).toBe(
       false,
     );
   });
@@ -59,9 +83,9 @@ describe("aggregate wire shapes", () => {
       },
     };
 
-    expect(aggregateTypeDefinitionDtoSchema.safeParse(definition).success).toBe(true);
+    expect(stateMachineDefinitionDtoSchema.safeParse(definition).success).toBe(true);
     expect(
-      aggregateTypeDefinitionDtoSchema.safeParse({
+      stateMachineDefinitionDtoSchema.safeParse({
         ...definition,
         states: { paid: { on: { X: { target: "paid", guard: { type: 42 } } } } },
       }).success,

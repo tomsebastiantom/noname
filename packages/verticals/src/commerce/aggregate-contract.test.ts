@@ -3,7 +3,7 @@ import { cartOrderStates } from "./aggregate-types";
 import { createCommerceCapabilities } from "./capabilities";
 
 /**
- * `VER-09` (with `VER-01`): the read capabilities must see every state the aggregate calls a placed order.
+ * `VER-09` (with `VER-01`): the read capabilities must see every state the state machine calls a placed order.
  *
  * The flow test proves the doubles; this proves the contract. `orders.search` used to default to a hand-written
  * `["paid", "cancelled", "fulfilled"]`, so a `refund_pending` or `refunded` order existed for `orders.get` but was invisible to the list an
@@ -30,7 +30,7 @@ function capabilitiesFor(state: string) {
   }));
   const instance = {
     id: ORDER_ID,
-    aggregateType: "cart",
+    stateMachine: "cart",
     currentState: state,
     context: ORDER_CONTEXT,
     revision: 1,
@@ -51,7 +51,7 @@ function statesOf(
   return searchSpy.mock.calls[0]?.[1]?.states;
 }
 
-describe("order state visibility (aggregate contract)", () => {
+describe("order state visibility (state machine contract)", () => {
   it("finds every order state in search", async () => {
     for (const state of cartOrderStates) {
       const { capabilities, searchSpy } = capabilitiesFor(state);

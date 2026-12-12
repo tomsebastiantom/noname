@@ -5,7 +5,7 @@ import {
   createStripeCheckoutAdapter,
   createStripeRefundAdapter,
 } from "@noname/verticals/commerce";
-import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
+import { cartStateMachine } from "@noname/verticals/commerce/aggregate-types";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../kernel/errors/error-handler";
@@ -15,14 +15,14 @@ import { capabilityEntries, createCapabilityRegistry } from "../capabilities/reg
 import { processProviderEventJob } from "../integrations/provider-event-worker";
 import type { ProviderForwardedEvent } from "../integrations/provider-events";
 import { createCutoverTestStack } from "./cutover-test-stack";
-import type { AggregateRuntimeHooks } from "./engine";
+import type { StateMachineRuntimeHooks } from "./engine";
 
 /**
  * **The money path, over the real HTTP routes, with the production wiring** — the cutover's acceptance test
  * (RFC-WORKFLOW-006 §7 step 5, L31).
  *
  * The question this file answers is the one a unit test of the computer cannot: *does commerce still get paid and refunded
- * when every transition is computed by a published workflow document?* So nothing here mocks the aggregate path. The domain is
+ * when every transition is computed by a published workflow document?* So nothing here mocks the stateMachine path. The domain is
  * `createRuntimeDomain` exactly as `bootstrap.ts` builds it (`createCutoverTestStack`: the instance store, the published
  * documents, the pinned resolver and `createDocumentTransitionComputer`), the routes are `createRuntimeRoutes` and
  * `registerCapabilityRoutes` as the server mounts them, and the payment arrives through
@@ -30,10 +30,10 @@ import type { AggregateRuntimeHooks } from "./engine";
  *
  * ### Why the steps do not all arrive on `/api/runtime/:id/:event`
  *
- * A cart's events reach the aggregate through **three** HTTP surfaces in production, by design, and this walk uses all three
+ * A cart's events reach the stateMachine through **three** HTTP surfaces in production, by design, and this walk uses all three
  * rather than pretending otherwise:
  *
- * | Step | Surface | Why not the aggregate route |
+ * | Step | Surface | Why not the stateMachine route |
  * |---|---|---|
  * | `start`, `addToCart` | `POST /api/runtime/cart/start`, `POST /api/runtime/cart/:id/addToCart` | — |
  * | `checkout_reserving`, `checkout_started` | `POST /api/capabilities/commerce.checkout` | server-driven: a browser may not reserve or start a checkout |
@@ -70,7 +70,7 @@ function fakeIdempotency(): CapabilityIdempotencyStore {
 
 async function createMoneyPathApp(options: { publish?: boolean } = {}) {
   const transitions: Array<{ event: string; fromState: string; toState: string }> = [];
-  const hooks: AggregateRuntimeHooks = {
+  const hooks: StateMachineRuntimeHooks = {
     async onTransitionComplete(transition) {
       transitions.push({
         event: transition.event,
@@ -81,7 +81,7 @@ async function createMoneyPathApp(options: { publish?: boolean } = {}) {
   };
   const stack = await createCutoverTestStack({
     orgId: ORG,
-    definitions: [cartAggregateType],
+    definitions: [cartStateMachine],
     hooks,
     ...(options.publish === false ? { publish: false } : {}),
   });
@@ -181,7 +181,7 @@ function paidCheckoutEvent(instanceId: string, amountTotal = PRICE_MINOR): Provi
       amount_total: amountTotal,
       currency: "usd",
       // The checkout capability names the cart through this metadata; `client_reference_id` is only the provider's
-      // own reference and is never read as an aggregate id (walk-d DEF-WD-1).
+      // own reference and is never read as a state machine id (walk-d DEF-WD-1).
       metadata: { aggregateInstanceId: instanceId },
     },
   } as ProviderForwardedEvent;
@@ -236,7 +236,7 @@ describe("the money path over the real HTTP routes, on the document computer", (
     // --- PAYMENT_SUCCEEDED: the guarded transition (the P0) passes on the production path ------------
     await processProviderEventJob(paidCheckoutEvent(id), {
       runtime: test.stack.engine,
-      cart: { aggregateType: "cart", paidState: "paid" },
+      cart: { stateMachine: "cart", paidState: "paid" },
       mappings: createCommerceProviderEventMappings(),
     });
     const paid = await test.stack.engine.getInstance(ORG, id);
@@ -268,7 +268,7 @@ describe("the money path over the real HTTP routes, on the document computer", (
     await expect(
       processProviderEventJob(paidCheckoutEvent(id, PRICE_MINOR + 1), {
         runtime: test.stack.engine,
-        cart: { aggregateType: "cart", paidState: "paid" },
+        cart: { stateMachine: "cart", paidState: "paid" },
         mappings: createCommerceProviderEventMappings(),
       }),
     ).rejects.toThrow(`Event PAYMENT_SUCCEEDED was rejected in state awaiting_payment`);
@@ -286,7 +286,7 @@ describe("the money path over the real HTTP routes, on the document computer", (
     );
   });
 
-  it("refuses an invalid transition over the HTTP endpoint with the aggregate type's own reason", async () => {
+  it("refuses an invalid transition over the HTTP endpoint with the stateMachine type's own reason", async () => {
     const id = await startAndCheckout(test.app);
     const before = await test.stack.engine.getInstance(ORG, id);
 
@@ -371,7 +371,7 @@ describe("the money path over the real HTTP routes, on the document computer", (
       { context: {} },
     );
     expect(start.status).toBe(400);
-    expect(start.body.error).toContain("no published translated document set");
-    expect(start.body.error).toContain("plan:aggregate-backfill --apply");
+    expect(start.body.error).toContain("no published compiled document set");
+    expect(start.body.error).toContain("publish the state machine version");
   });
 });

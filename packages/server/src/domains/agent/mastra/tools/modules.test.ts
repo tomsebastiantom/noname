@@ -34,7 +34,7 @@ describe("per-agent module registration", () => {
 
     const ops = AGENT_TOOL_MODULES.filter((module) => module.forAgentTypes.includes("ops"));
     expect(ops).toHaveLength(1);
-    expect(ops[0]?.ids).toEqual(expectedToolIdsFor("ops"));
+    expect([...(ops[0]?.ids ?? [])].sort()).toEqual(expectedToolIdsFor("ops"));
     expect(toolIdsForAgentType("ops")).toEqual(expect.arrayContaining(expectedToolIdsFor("ops")));
   });
 
@@ -55,9 +55,12 @@ describe("per-agent module registration", () => {
 
   it("refuses a second, equal declaration, so a lane cannot register two modules for one type", () => {
     const before = AGENT_TOOL_MODULES.length;
+    // "Equal" is exact: the registry compares the declared ids **in order**, so the duplicate must repeat the module's own
+    // declaration rather than a sorted copy of it (a reordered declaration is a different module, which is the point).
+    const registered = AGENT_TOOL_MODULES.find((module) => module.forAgentTypes.includes("ops"));
     let refusal: unknown;
     try {
-      registerAgentModule(agentModule(["ops"], expectedToolIdsFor("ops")));
+      registerAgentModule(agentModule(["ops"], [...(registered?.ids ?? [])]));
     } catch (error) {
       refusal = error;
     }

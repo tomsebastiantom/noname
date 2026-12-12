@@ -261,10 +261,10 @@ const checks = [
         "-t",
         "-A",
         "-c",
-        "select count(*) from aggregate_types",
+        "select count(*) from state_machines",
       );
       const n = Number((r.out || "0").trim());
-      return { detail: `aggregate_types=${n}`, pass: n === 2 };
+      return { detail: `state_machines=${n}`, pass: n === 2 };
     },
     "2",
   ],

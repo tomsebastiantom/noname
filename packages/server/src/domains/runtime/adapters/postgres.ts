@@ -2,34 +2,36 @@ import { and, desc, eq, inArray, isNull, lte, notInArray, or, type SQL, sql } fr
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError, ValidationError } from "../../../kernel/errors/domain-error";
 import type {
-  AggregateInstanceDTO,
-  AggregateStorage,
-  AggregateTypeDefinition,
+  StateMachineDefinition,
+  StateMachineInstanceDTO,
+  StateMachineStorage,
+  StateMachineVersionLifecycle,
+  StateMachineVersionRecord,
   TransitionRecord,
 } from "../ports";
 import {
-  aggregateInstances,
-  aggregateTransitions,
-  aggregateTypes,
-  aggregateTypeVersions,
+  stateMachineInstances,
+  stateMachines,
+  stateMachineTransitions,
+  stateMachineVersions,
 } from "../schema";
 
 const MAX_SEARCH_LIMIT = 200;
 const CURSOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CONTEXT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 
-export function createPostgresAggregateStorage(db: Database): AggregateStorage {
+export function createPostgresStateMachineStorage(db: Database): StateMachineStorage {
   return {
     async findDefinition(orgId, name, version) {
       if (version !== undefined) {
         const [row] = await db
           .select()
-          .from(aggregateTypeVersions)
+          .from(stateMachineVersions)
           .where(
             and(
-              eq(aggregateTypeVersions.orgId, orgId),
-              eq(aggregateTypeVersions.type, name),
-              eq(aggregateTypeVersions.version, version),
+              eq(stateMachineVersions.orgId, orgId),
+              eq(stateMachineVersions.type, name),
+              eq(stateMachineVersions.version, version),
             ),
           );
         if (row) return mapDefinitionVersion(row);
@@ -39,8 +41,8 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
 
       const [row] = await db
         .select()
-        .from(aggregateTypes)
-        .where(and(eq(aggregateTypes.orgId, orgId), eq(aggregateTypes.type, name)));
+        .from(stateMachines)
+        .where(and(eq(stateMachines.orgId, orgId), eq(stateMachines.type, name)));
       return row ? mapDefinition(row) : null;
     },
     async saveDefinition(orgId, definition) {
@@ -52,8 +54,8 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
 
       const [current] = await db
         .select()
-        .from(aggregateTypes)
-        .where(and(eq(aggregateTypes.orgId, orgId), eq(aggregateTypes.type, definition.name)));
+        .from(stateMachines)
+        .where(and(eq(stateMachines.orgId, orgId), eq(stateMachines.type, definition.name)));
 
       // Identical writes (seed re-runs) must not create a version per run.
       if (current && JSON.stringify(current.definition) === JSON.stringify(stored)) {
@@ -63,15 +65,17 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
       const nextVersion = (current?.version ?? 0) + 1;
 
       await db
-        .insert(aggregateTypeVersions)
+        .insert(stateMachineVersions)
+        // `status`/`created_by`/`published_at` are omitted on purpose: the column default is `draft`, and only the
+        // publish action moves the lifecycle (RFC-WORKFLOW-008 D1). A definition save is never a publish.
         .values({ orgId, type: definition.name, version: nextVersion, definition: stored })
         .onConflictDoNothing();
 
       const [row] = await db
-        .insert(aggregateTypes)
+        .insert(stateMachines)
         .values({ orgId, type: definition.name, definition: stored, version: nextVersion })
         .onConflictDoUpdate({
-          target: [aggregateTypes.orgId, aggregateTypes.type],
+          target: [stateMachines.orgId, stateMachines.type],
           set: {
             definition: stored,
             version: nextVersion,
@@ -85,18 +89,18 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
     async listDefinitions(orgId) {
       const rows = await db
         .select()
-        .from(aggregateTypes)
-        .where(eq(aggregateTypes.orgId, orgId))
+        .from(stateMachines)
+        .where(eq(stateMachines.orgId, orgId))
         .limit(200);
       return rows.map(mapDefinition);
     },
 
-    async createInstance(orgId, aggregateType, initialState, context, typeVersion) {
+    async createInstance(orgId, stateMachine, initialState, context, typeVersion) {
       const [row] = await db
-        .insert(aggregateInstances)
+        .insert(stateMachineInstances)
         .values({
           orgId,
-          aggregateType,
+          stateMachine,
           currentState: initialState,
           context,
           revision: 1,
@@ -109,15 +113,15 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
     async findInstance(orgId, id) {
       const [row] = await db
         .select()
-        .from(aggregateInstances)
-        .where(and(eq(aggregateInstances.orgId, orgId), eq(aggregateInstances.id, id)));
+        .from(stateMachineInstances)
+        .where(and(eq(stateMachineInstances.orgId, orgId), eq(stateMachineInstances.id, id)));
       return row ? mapInstance(row) : null;
     },
     async commitTransition(instance, expectedRevision, event, result, params) {
       if (!result.success) throw new StorageError("Only successful transitions may be committed");
       return db.transaction(async (tx) => {
         const [row] = await tx
-          .update(aggregateInstances)
+          .update(stateMachineInstances)
           .set({
             currentState: instance.currentState,
             context: instance.context,
@@ -126,9 +130,9 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
           })
           .where(
             and(
-              eq(aggregateInstances.orgId, instance.orgId),
-              eq(aggregateInstances.id, instance.id),
-              eq(aggregateInstances.revision, expectedRevision),
+              eq(stateMachineInstances.orgId, instance.orgId),
+              eq(stateMachineInstances.id, instance.id),
+              eq(stateMachineInstances.revision, expectedRevision),
             ),
           )
           .returning();
@@ -137,7 +141,7 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
             expectedRevision,
           });
         }
-        await tx.insert(aggregateTransitions).values({
+        await tx.insert(stateMachineTransitions).values({
           instanceId: instance.id,
           orgId: instance.orgId,
           revision: expectedRevision + 1,
@@ -160,13 +164,13 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
      */
     async markTransitionPublished(instanceId, revision) {
       await db
-        .update(aggregateTransitions)
+        .update(stateMachineTransitions)
         .set({ publishedAt: new Date() })
         .where(
           and(
-            eq(aggregateTransitions.instanceId, instanceId),
-            eq(aggregateTransitions.revision, revision),
-            isNull(aggregateTransitions.publishedAt),
+            eq(stateMachineTransitions.instanceId, instanceId),
+            eq(stateMachineTransitions.revision, revision),
+            isNull(stateMachineTransitions.publishedAt),
           ),
         );
     },
@@ -187,15 +191,15 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
     async listUnpublishedTransitions(limit, olderThan) {
       const rows = await db
         .select()
-        .from(aggregateTransitions)
+        .from(stateMachineTransitions)
         .where(
           and(
-            isNull(aggregateTransitions.publishedAt),
-            eq(aggregateTransitions.success, "true"),
-            lte(aggregateTransitions.created_at, olderThan),
+            isNull(stateMachineTransitions.publishedAt),
+            eq(stateMachineTransitions.success, "true"),
+            lte(stateMachineTransitions.created_at, olderThan),
           ),
         )
-        .orderBy(aggregateTransitions.created_at, aggregateTransitions.id)
+        .orderBy(stateMachineTransitions.created_at, stateMachineTransitions.id)
         .limit(limit);
       return rows.map((row) => ({
         id: row.id,
@@ -211,33 +215,33 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
     async listInstances(orgId) {
       const rows = await db
         .select()
-        .from(aggregateInstances)
-        .where(eq(aggregateInstances.orgId, orgId))
+        .from(stateMachineInstances)
+        .where(eq(stateMachineInstances.orgId, orgId))
         .limit(200);
       return rows.map(mapInstance);
     },
     async searchInstances(orgId, query) {
       const limit = boundedLimit(query.limit);
-      const conditions: SQL[] = [eq(aggregateInstances.orgId, orgId)];
-      if (query.aggregateType)
-        conditions.push(eq(aggregateInstances.aggregateType, query.aggregateType));
+      const conditions: SQL[] = [eq(stateMachineInstances.orgId, orgId)];
+      if (query.stateMachine)
+        conditions.push(eq(stateMachineInstances.stateMachine, query.stateMachine));
       if (query.states?.length)
-        conditions.push(inArray(aggregateInstances.currentState, query.states));
+        conditions.push(inArray(stateMachineInstances.currentState, query.states));
       if (query.createdAfter)
-        conditions.push(sql`${aggregateInstances.created_at} >= ${query.createdAfter}`);
+        conditions.push(sql`${stateMachineInstances.created_at} >= ${query.createdAfter}`);
       if (query.createdBefore)
-        conditions.push(sql`${aggregateInstances.created_at} <= ${query.createdBefore}`);
+        conditions.push(sql`${stateMachineInstances.created_at} <= ${query.createdBefore}`);
       if ((query.contextDateAfter || query.contextDateBefore) && !query.contextDateField) {
         throw new ValidationError("contextDateField", "required with context date bounds");
       }
       if (query.contextDateField) validateContextKey(query.contextDateField);
       const contextDateExpression = query.contextDateField
         ? sql`CASE
-            WHEN ${aggregateInstances.context}->>${query.contextDateField} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
-            THEN (${aggregateInstances.context}->>${query.contextDateField})::timestamptz
-            ELSE ${aggregateInstances.created_at} AT TIME ZONE 'UTC'
+            WHEN ${stateMachineInstances.context}->>${query.contextDateField} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+            THEN (${stateMachineInstances.context}->>${query.contextDateField})::timestamptz
+            ELSE ${stateMachineInstances.created_at} AT TIME ZONE 'UTC'
           END`
-        : sql`${aggregateInstances.created_at} AT TIME ZONE 'UTC'`;
+        : sql`${stateMachineInstances.created_at} AT TIME ZONE 'UTC'`;
       if (query.contextDateAfter)
         conditions.push(sql`${contextDateExpression} >= ${query.contextDateAfter}`);
       if (query.contextDateBefore)
@@ -247,7 +251,7 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
       if (contextExists.length > 10) throw new ValidationError("contextExists", "too many filters");
       for (const key of contextExists) {
         validateContextKey(key);
-        conditions.push(sql`${aggregateInstances.context} ? ${key}`);
+        conditions.push(sql`${stateMachineInstances.context} ? ${key}`);
       }
 
       const contextEquals = query.contextEquals ?? {};
@@ -256,7 +260,7 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
         throw new ValidationError("contextEquals", "too many filters");
       for (const [key, value] of equalityEntries) {
         validateContextKey(key);
-        conditions.push(sql`${aggregateInstances.context}->>${key} = ${String(value)}`);
+        conditions.push(sql`${stateMachineInstances.context}->>${key} = ${String(value)}`);
       }
 
       const anyOfEntries = Object.entries(query.contextAnyOf ?? {});
@@ -269,7 +273,7 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
         conditions.push(
           or(
             ...values.map(
-              (value) => sql`${aggregateInstances.context}->>${key} = ${String(value)}`,
+              (value) => sql`${stateMachineInstances.context}->>${key} = ${String(value)}`,
             ),
           )!,
         );
@@ -282,9 +286,9 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
         const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
         const fields = (query.searchContextFields ?? []).slice(0, 8);
         for (const field of fields) validateContextKey(field);
-        const searchConditions: SQL[] = [sql`${aggregateInstances.id}::text ILIKE ${pattern}`];
+        const searchConditions: SQL[] = [sql`${stateMachineInstances.id}::text ILIKE ${pattern}`];
         for (const field of fields) {
-          searchConditions.push(sql`${aggregateInstances.context}->>${field} ILIKE ${pattern}`);
+          searchConditions.push(sql`${stateMachineInstances.context}->>${field} ILIKE ${pattern}`);
         }
         conditions.push(or(...searchConditions)!);
       }
@@ -298,18 +302,18 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
               ELSE cursor.created_at AT TIME ZONE 'UTC'
             END`
           : sql`cursor.created_at AT TIME ZONE 'UTC'`;
-        conditions.push(sql`(${contextDateExpression}, ${aggregateInstances.id}) < (
+        conditions.push(sql`(${contextDateExpression}, ${stateMachineInstances.id}) < (
           SELECT ${cursorDateExpression}, cursor.id
-          FROM aggregate_instances AS cursor
+          FROM state_machine_instances AS cursor
           WHERE cursor.org_id = ${orgId} AND cursor.id = ${cursor.id}::uuid
         )`);
       }
 
       const rows = await db
         .select()
-        .from(aggregateInstances)
+        .from(stateMachineInstances)
         .where(and(...conditions))
-        .orderBy(desc(contextDateExpression), desc(aggregateInstances.id))
+        .orderBy(desc(contextDateExpression), desc(stateMachineInstances.id))
         .limit(limit + 1);
       const hasMore = rows.length > limit;
       const pageRows = hasMore ? rows.slice(0, limit) : rows;
@@ -321,7 +325,7 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
     },
 
     async logTransition(instanceId, event, result, params) {
-      await db.insert(aggregateTransitions).values({
+      await db.insert(stateMachineTransitions).values({
         instanceId,
         event,
         fromState: result.fromState,
@@ -335,8 +339,8 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
     async listTransitions(instanceId) {
       const rows = await db
         .select()
-        .from(aggregateTransitions)
-        .where(eq(aggregateTransitions.instanceId, instanceId))
+        .from(stateMachineTransitions)
+        .where(eq(stateMachineTransitions.instanceId, instanceId))
         .limit(200);
       return rows.map(mapTransition);
     },
@@ -344,35 +348,35 @@ export function createPostgresAggregateStorage(db: Database): AggregateStorage {
 }
 
 /**
- * Count live aggregate instances pinned to one definition version (round 2, P1-3).
+ * Count live state machine instances pinned to one definition version (round 2, P1-3).
  *
  * The workflows domain's retirement answer needs this number and must not learn this table's name, so it satisfies the
- * structural `AggregateInstancePinnedCounts` port and is injected by composition.
+ * structural `StateMachineInstancePinnedCounts` port and is injected by composition.
  *
  * `terminalStates` are the definition's `final` states: an instance sitting in one of them will never transition again, so
  * counting it as "stranded by a retirement" would be a false alarm on every completed order. The caller reads them from the
- * definition version it already loaded (`aggregate-type-version-map.ts`), which is why this function does not parse definitions
+ * definition version it already loaded (`state-machine-version-map.ts`), which is why this function does not parse definitions
  * itself.
  */
-export function createAggregateInstancePinnedCounter(db: Database) {
+export function createStateMachineInstancePinnedCounter(db: Database) {
   return {
     async countPinnedTo(
       orgId: string,
-      aggregateType: string,
+      stateMachine: string,
       version: number,
       terminalStates: readonly string[],
     ): Promise<number> {
       const predicates = [
-        eq(aggregateInstances.orgId, orgId),
-        eq(aggregateInstances.aggregateType, aggregateType),
-        eq(aggregateInstances.typeVersion, version),
+        eq(stateMachineInstances.orgId, orgId),
+        eq(stateMachineInstances.stateMachine, stateMachine),
+        eq(stateMachineInstances.typeVersion, version),
       ];
       if (terminalStates.length > 0) {
-        predicates.push(notInArray(aggregateInstances.currentState, [...terminalStates]));
+        predicates.push(notInArray(stateMachineInstances.currentState, [...terminalStates]));
       }
       const [row] = await db
         .select({ count: sql<number>`count(*)::int` })
-        .from(aggregateInstances)
+        .from(stateMachineInstances)
         .where(and(...predicates));
       return row?.count ?? 0;
     },
@@ -410,58 +414,132 @@ function decodeCursor(value: string): { id: string } {
   }
 }
 
-function mapDefinition(row: typeof aggregateTypes.$inferSelect): AggregateTypeDefinition {
-  const def = row.definition as AggregateTypeDefinition;
+function mapDefinition(row: typeof stateMachines.$inferSelect): StateMachineDefinition {
+  const def = row.definition as StateMachineDefinition;
   return { name: row.type, initial: def.initial, states: def.states, version: row.version };
 }
 
 /**
- * One definition **version** as the RFC-006 backfill needs it (RFC-WORKFLOW-006 §7 step 2).
+ * One definition **version** as the RFC-006 translation needs it (RFC-WORKFLOW-006 §7 step 2).
  *
- * Structurally a `BackfillSource` (`domains/workflows/translate-backfill.ts`) and declared here without importing that
+ * Structurally an `CompilationSource` (`domains/workflows/compile-plan-build.ts`) and declared here without importing that
  * module: the runtime domain owns this table, the workflows domain consumes the shape, and neither should import the
  * other's source to state a row. The workflows test asserts the assignability, which is what keeps the two spellings in
  * step without a dependency (the same arrangement `contract-compat.ts` uses for the instance DTO).
  */
-export interface AggregateTypeVersionRowSource {
+export interface StateMachineVersionRowSource {
   orgId: string;
   name: string;
   version: number;
-  definition: AggregateTypeDefinition;
+  definition: StateMachineDefinition;
 }
 
-/** How many definition versions one read may return. The backfill is a dry run over a tenant's history, not a scan of the world. */
-export const AGGREGATE_TYPE_VERSION_READ_LIMIT = 1000;
+/** How many definition versions one read may return. The translation is a dry run over a tenant's history, not a scan of the world. */
+export const STATE_MACHINE_VERSION_READ_LIMIT = 1000;
 
 /**
- * The **real read** the backfill plan runs over: `aggregate_type_versions`, every version, ordered by name and then
+ * The **publish** read/write path over `state_machine_versions` (RFC-WORKFLOW-008 D1).
+ *
+ * Deliberately not part of `createPostgresStateMachineStorage`: the engine loads definitions and never needs a version's
+ * lifecycle, so keeping the two apart means a test double that serves transitions does not have to model publish rows,
+ * and the publish action depends on exactly the two columns it moves.
+ *
+ * `findVersion` resolves the **head** version from `state_machines.version` (the row a new instance pins), not from the
+ * highest stored version: the head pointer and the history are written together by `saveDefinition`, and the pointer is
+ * what "publish the current definition" means. It answers `null` when the version row does not exist — the history is the
+ * only input a compile may use.
+ */
+export function createStateMachineVersionLifecycle(db: Database): StateMachineVersionLifecycle {
+  return {
+    async findVersion(orgId, name, version) {
+      let target = version;
+      if (target === undefined) {
+        const [head] = await db
+          .select({ version: stateMachines.version })
+          .from(stateMachines)
+          .where(and(eq(stateMachines.orgId, orgId), eq(stateMachines.type, name)));
+        if (!head) return null;
+        target = head.version;
+      }
+      const [row] = await db
+        .select()
+        .from(stateMachineVersions)
+        .where(
+          and(
+            eq(stateMachineVersions.orgId, orgId),
+            eq(stateMachineVersions.type, name),
+            eq(stateMachineVersions.version, target),
+          ),
+        );
+      return row ? mapVersionRecord(row) : null;
+    },
+
+    async markVersionPublished(orgId, name, version, actorId, at) {
+      const [row] = await db
+        .update(stateMachineVersions)
+        .set({ status: "published", created_by: actorId, published_at: at })
+        .where(
+          and(
+            eq(stateMachineVersions.orgId, orgId),
+            eq(stateMachineVersions.type, name),
+            eq(stateMachineVersions.version, version),
+          ),
+        )
+        .returning();
+      if (!row) {
+        throw new StorageError(
+          `Failed to publish state machine version ${name} v${version} for org ${orgId}`,
+        );
+      }
+      return mapVersionRecord(row);
+    },
+  };
+}
+
+function mapVersionRecord(
+  row: typeof stateMachineVersions.$inferSelect,
+): StateMachineVersionRecord {
+  return {
+    orgId: row.orgId,
+    name: row.type,
+    version: row.version,
+    definition: mapDefinitionVersion(row),
+    // The column is text with a `draft` default; the only value publish writes is `published`.
+    status: row.status === "published" ? "published" : "draft",
+    createdBy: row.created_by ?? null,
+    publishedAt: row.published_at ?? null,
+  };
+}
+
+/**
+ * The **real read** the estate translation plan runs over: `state_machine_versions`, every version, ordered by name and then
  * version ascending.
  *
- * The ordering is part of the contract, not a convenience: `planAggregateBackfill` is a running ledger that decides v2
+ * The ordering is part of the contract, not a convenience: `planCompilationCompilations` is a running ledger that decides v2
  * against what it already decided for v1, and an instance pinned to v1 must be migrated before the head. The table is
  * append-only and already unique on `(org_id, name, version)`, so repeating the read is safe at any point.
  *
- * `AGGREGATE_TYPE_VERSION_READ_LIMIT` is a bound, not a page: exceeding it means the tenant's history is larger than a single
+ * `STATE_MACHINE_VERSION_READ_LIMIT` is a bound, not a page: exceeding it means the tenant's history is larger than a single
  * dry run should summarise, and the count is returned so the caller can see it was truncated rather than silently plan
  * for part of the estate.
  */
-export function createAggregateTypeVersionReader(db: Database) {
+export function createStateMachineVersionReader(db: Database) {
   return {
-    async listDefinitionVersions(
+    async listStateMachineVersions(
       orgId: string,
-      limit: number = AGGREGATE_TYPE_VERSION_READ_LIMIT,
-    ): Promise<{ rows: AggregateTypeVersionRowSource[]; truncated: boolean }> {
-      if (!Number.isInteger(limit) || limit < 1 || limit > AGGREGATE_TYPE_VERSION_READ_LIMIT) {
+      limit: number = STATE_MACHINE_VERSION_READ_LIMIT,
+    ): Promise<{ rows: StateMachineVersionRowSource[]; truncated: boolean }> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > STATE_MACHINE_VERSION_READ_LIMIT) {
         throw new ValidationError(
           "limit",
-          `must be an integer between 1 and ${AGGREGATE_TYPE_VERSION_READ_LIMIT}`,
+          `must be an integer between 1 and ${STATE_MACHINE_VERSION_READ_LIMIT}`,
         );
       }
       const rows = await db
         .select()
-        .from(aggregateTypeVersions)
-        .where(eq(aggregateTypeVersions.orgId, orgId))
-        .orderBy(aggregateTypeVersions.type, aggregateTypeVersions.version)
+        .from(stateMachineVersions)
+        .where(eq(stateMachineVersions.orgId, orgId))
+        .orderBy(stateMachineVersions.type, stateMachineVersions.version)
         .limit(limit + 1);
       const truncated = rows.length > limit;
       const page = truncated ? rows.slice(0, limit) : rows;
@@ -479,17 +557,17 @@ export function createAggregateTypeVersionReader(db: Database) {
 }
 
 function mapDefinitionVersion(
-  row: typeof aggregateTypeVersions.$inferSelect,
-): AggregateTypeDefinition {
-  const def = row.definition as AggregateTypeDefinition;
+  row: typeof stateMachineVersions.$inferSelect,
+): StateMachineDefinition {
+  const def = row.definition as StateMachineDefinition;
   return { name: row.type, initial: def.initial, states: def.states, version: row.version };
 }
 
-function mapInstance(row: typeof aggregateInstances.$inferSelect): AggregateInstanceDTO {
+function mapInstance(row: typeof stateMachineInstances.$inferSelect): StateMachineInstanceDTO {
   return {
     id: row.id,
     orgId: row.orgId,
-    aggregateType: row.aggregateType,
+    stateMachine: row.stateMachine,
     currentState: row.currentState,
     context: (row.context || {}) as Record<string, unknown>,
     revision: row.revision,
@@ -499,7 +577,7 @@ function mapInstance(row: typeof aggregateInstances.$inferSelect): AggregateInst
   };
 }
 
-function mapTransition(row: typeof aggregateTransitions.$inferSelect): TransitionRecord {
+function mapTransition(row: typeof stateMachineTransitions.$inferSelect): TransitionRecord {
   return {
     id: row.id,
     instanceId: row.instanceId,

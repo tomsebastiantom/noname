@@ -38,7 +38,7 @@ function context(browser?: BrowserObserver): CheckContext {
   return {
     client,
     tenantSlug: "yogastore",
-    aggregateTypesDir: "",
+    stateMachinesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
     browser,

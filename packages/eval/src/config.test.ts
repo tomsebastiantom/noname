@@ -13,7 +13,7 @@ function context(config?: AssertionConfig, runId?: string): CheckContext {
   return {
     client,
     tenantSlug: "yogastore",
-    aggregateTypesDir: "",
+    stateMachinesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
     config,

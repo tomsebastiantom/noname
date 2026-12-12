@@ -41,7 +41,7 @@ ZITADEL answers who the actor is and provides identity claims. Noname still enfo
 
 ```text
 Postgres/Drizzle
-  durable domain state, documents, aggregates, capabilities, Evidence
+  durable domain state, documents, state machines, capabilities, Evidence
 
 Redis/BullMQ
   asynchronous jobs and provider event processing
@@ -66,7 +66,7 @@ Cloudflare Worker
   public edge routing, rendering, and personalization
 ```
 
-The integration boundary is not the domain model. A provider event is normalized into a platform/domain event before it changes an aggregate or creates an order projection.
+The integration boundary is not the domain model. A provider event is normalized into a platform/domain event before it changes a state machine or creates an order projection.
 
 ## Local versus production
 

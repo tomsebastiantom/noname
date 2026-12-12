@@ -1,11 +1,11 @@
-import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
+import { cartStateMachine } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
-import { NoTranslatedDocumentError } from "../workflows/document-computer";
+import { NoCompiledDocumentError } from "../workflows/document-interpreter";
 import { createCutoverTestStack } from "./cutover-test-stack";
 
 /**
- * **The orchestrator over the production computer** — the behaviour lock for the aggregate path after the cutover
+ * **The orchestrator over the production computer** — the behaviour lock for the stateMachine path after the cutover
  * (RFC-WORKFLOW-006 §7 step 5, L31).
  *
  * It used to be `engine.test.ts`, "XState execution": start, transition, reload from persisted state, reject an unhandled
@@ -23,7 +23,7 @@ import { createCutoverTestStack } from "./cutover-test-stack";
 const ORG = "org-engine-cutover";
 
 function startStack() {
-  return createCutoverTestStack({ orgId: ORG, definitions: [cartAggregateType] });
+  return createCutoverTestStack({ orgId: ORG, definitions: [cartStateMachine] });
 }
 
 describe("the orchestrator over the production (document) computer", () => {
@@ -51,7 +51,7 @@ describe("the orchestrator over the production (document) computer", () => {
     expect(reloaded?.context).toEqual(updated.context);
   });
 
-  it("rejects an unhandled event with the aggregate type's sentence, and changes nothing", async () => {
+  it("rejects an unhandled event with the stateMachine type's sentence, and changes nothing", async () => {
     const { engine, storage } = await startStack();
     // A live instance in `paid` (the end-state decision: instances are data and are not migrated).
     const paid = await storage.createInstance(ORG, "cart", "paid", { paymentRef: "pi_1" }, 1);
@@ -90,7 +90,7 @@ describe("the orchestrator over the production (document) computer", () => {
       let hookCalls = 0;
       const { engine } = await createCutoverTestStack({
         orgId: ORG,
-        definitions: [cartAggregateType],
+        definitions: [cartStateMachine],
         hooks: {
           async onTransitionComplete() {
             hookCalls += 1;
@@ -146,7 +146,7 @@ describe("the orchestrator over the production (document) computer", () => {
     try {
       const { engine } = await createCutoverTestStack({
         orgId: ORG,
-        definitions: [cartAggregateType],
+        definitions: [cartStateMachine],
         hooks: {
           // Never succeeds: this is the "repair failed" case.
           async onTransitionComplete() {
@@ -190,7 +190,7 @@ describe("the orchestrator over the production (document) computer", () => {
     const legacy = await engine.start(ORG, "cart", { orderRef: "order-legacy" });
 
     const page = await engine.searchInstances(ORG, {
-      aggregateType: "cart",
+      stateMachine: "cart",
       contextDateField: "paidAt",
       contextDateAfter: new Date("2099-01-02T00:00:00.000Z"),
       limit: 10,
@@ -212,7 +212,7 @@ describe("the orchestrator over the production (document) computer", () => {
     await engine.start(ORG, "cart", { guest: true });
 
     const page = await engine.searchInstances(ORG, {
-      aggregateType: "cart",
+      stateMachine: "cart",
       contextExists: ["checkoutSnapshot"],
       contextAnyOf: { checkoutCurrency: ["USD", "usd"] },
       limit: 10,
@@ -227,13 +227,13 @@ describe("the orchestrator over the production (document) computer", () => {
     // XState computer that used to be the default is deleted.
     const { engine, storage } = await createCutoverTestStack({
       orgId: ORG,
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
       publish: false,
     });
     const instance = await storage.createInstance(ORG, "cart", "active", {}, 1);
 
     await expect(engine.transition(ORG, instance.id, "addToCart")).rejects.toBeInstanceOf(
-      NoTranslatedDocumentError,
+      NoCompiledDocumentError,
     );
     const unchanged = await engine.getInstance(ORG, instance.id);
     expect(unchanged?.currentState).toBe("active");

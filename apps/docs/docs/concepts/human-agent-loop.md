@@ -31,7 +31,7 @@ Noname treats the agent as a collaborator inside a human-directed build loop. Th
 | Set intent and priorities | Explore possible implementations | Execute declared contracts |
 | Define constraints and acceptance | Draft specs and changes | Enforce identity and permissions |
 | Review behavior and tradeoffs | Explain decisions and failures | Persist state and evidence |
-| Approve meaningful changes | Iterate quickly | Connect UI, aggregates, and integrations |
+| Approve meaningful changes | Iterate quickly | Connect UI, state machines, and integrations |
 
 ## The page-level experience
 
@@ -71,7 +71,7 @@ This keeps the agent from becoming an opaque side channel. The proposal is inspe
 
 ## Current and future boundary
 
-The repository already contains declarative documents, layouts, aggregates, capabilities, Evidence, editor collaboration, and extension boundaries. The fully integrated agent-in-the-building-surface experience is a product direction that will be implemented incrementally.
+The repository already contains declarative documents, layouts, state machines, capabilities, Evidence, editor collaboration, and extension boundaries. The fully integrated agent-in-the-building-surface experience is a product direction that will be implemented incrementally.
 
 - [The Noname vision](./vision)
 - [System overview](./system-overview)

@@ -7,7 +7,7 @@ import {
   decideStartTarget,
   isPublishableStatus,
   isStartableStatus,
-  isTerminalDefinitionStatus,
+  isTerminalDocumentStatus,
   mayPerform,
   type PublishedCallers,
   publishedCallersOf,
@@ -18,13 +18,13 @@ import {
   type WorkflowTransition,
 } from "./lifecycle";
 import type {
-  AggregateTypeRetirementBlastRadius,
-  AggregateTypeRetirementBlastRadiusPort,
   ExportExpiryHandler,
   ExportHandler,
+  StateMachineRetirementBlastRadius,
+  StateMachineRetirementBlastRadiusPort,
   SubWorkflowRequest,
   SubWorkflowResult,
-  WorkflowDefinitionRow,
+  WorkflowDocumentRow,
   WorkflowRunEventRow,
   WorkflowRunnerPorts,
   WorkflowRunRow,
@@ -90,7 +90,7 @@ export interface StartRunInput {
  * cutover, which carries the instance's pinned version — names it, and nothing can move it.
  */
 export interface EngineStartRunInput {
-  /** The exact `workflow_definitions.id` to pin. A later publish of the same name cannot move this run. */
+  /** The exact `workflow_documents.id` to pin. A later publish of the same name cannot move this run. */
   definitionId: string;
   input?: Record<string, unknown>;
   driver?: WorkflowDriver;
@@ -104,7 +104,7 @@ export interface EngineStartRunInput {
 export const ENGINE_ACTOR: WorkflowActor = Object.freeze({ kind: "engine", id: "engine" });
 
 /**
- * The shape of `workflow_definitions.id` (`uuid` in Postgres).
+ * The shape of `workflow_documents.id` (`uuid` in Postgres).
  *
  * Checked before the read (round 2, Standards P2-6): a malformed id reached the SQL comparison and surfaced as a 500 from the
  * uuid cast. "That id is not a definition" is a 404, the same answer an unknown id gets — and the memory store, which has no
@@ -115,7 +115,7 @@ const DEFINITION_ID_SHAPE =
 
 /** What a retirement answers: the retired version, who calls it, and what it strands (so the operator sees the blast radius, not the logs). */
 export interface RetireResult {
-  definition: WorkflowDefinitionRow;
+  definition: WorkflowDocumentRow;
   callers: PublishedCallers;
   /**
    * The aggregate instances this retirement will strand **after the cutover** (RFC-005 §D3b amendment, round 2 P1-3): under
@@ -124,7 +124,7 @@ export interface RetireResult {
    * `null` means **not measured** — the composition did not wire the runtime port — never "nothing affected". An empty
    * array is the measured "nothing affected".
    */
-  aggregateInstances: AggregateTypeRetirementBlastRadius[] | null;
+  stateMachineInstances: StateMachineRetirementBlastRadius[] | null;
 }
 
 /**
@@ -140,12 +140,12 @@ export interface WorkflowService {
     orgId: string,
     actor: WorkflowActor,
     document: unknown,
-  ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
+  ): Promise<WorkflowOperation<WorkflowDocumentRow>>;
   publish(
     orgId: string,
     actor: WorkflowActor,
     definitionId: string,
-  ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
+  ): Promise<WorkflowOperation<WorkflowDocumentRow>>;
   /**
    * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
    * never be published again. A draft is retired by withdrawal — the same state, the same rule. `callers` is the
@@ -156,9 +156,9 @@ export interface WorkflowService {
     actor: WorkflowActor,
     definitionId: string,
   ): Promise<WorkflowOperation<RetireResult>>;
-  listDefinitions(orgId: string): Promise<WorkflowDefinitionRow[]>;
+  listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
   /** One version by id — the read a caller uses after a publish/retire (the list is not a lookup). */
-  getDefinition(orgId: string, definitionId: string): Promise<WorkflowDefinitionRow | null>;
+  getDocument(orgId: string, definitionId: string): Promise<WorkflowDocumentRow | null>;
   /** Operator run list (the A2 history half): a summary projection, newest first. */
   listRuns(
     orgId: string,
@@ -244,7 +244,7 @@ export interface WorkflowServiceDeps {
    * amendment, round 2 P1-3). It reads the runtime tables, so it is a composition dependency — absent, the retire answer
    * says `null` ("not measured") rather than an empty list.
    */
-  aggregateInstances?: AggregateTypeRetirementBlastRadiusPort;
+  stateMachineInstances?: StateMachineRetirementBlastRadiusPort;
 }
 
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
@@ -408,7 +408,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     }
 
     const calleeTarget = decideStartTarget(
-      await deps.store.listDefinitionVersions(request.orgId, request.name),
+      await deps.store.listDocumentVersions(request.orgId, request.name),
     );
     // A retired callee is not a missing one: the step is refused with the reason, which lands on the run's timeline.
     if (calleeTarget.kind === "retired") {
@@ -421,7 +421,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       throw new NotFoundError("Published workflow", request.name);
     }
     // Resolved on the light row; the document is fetched once, for the winner.
-    const callee = await deps.store.getDefinition(request.orgId, calleeTarget.definition.id);
+    const callee = await deps.store.getDocument(request.orgId, calleeTarget.definition.id);
     if (!callee) throw new NotFoundError("Published workflow", request.name);
 
     // A child of an **inline** parent must finish inside the parent's tick, so it refuses a parking callee at call time.
@@ -577,7 +577,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     // The pin is by **row id**, and the lifecycle state is deliberately not consulted (RFC-WORKFLOW-005 §D4): a run that
     // started on a version finishes on that version whatever happened to it afterwards — including retirement. Consulting
     // `status` here is the one change that would turn retirement into a data-loss event.
-    const definition = await deps.store.getDefinition(orgId, run.definitionId);
+    const definition = await deps.store.getDocument(orgId, run.definitionId);
     if (!definition) {
       const failed: WorkflowRunRow = {
         ...run,
@@ -640,12 +640,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    * data as partial (`null` from `forWorkflowVersion`, round 3 P1-2). The retirement proceeds in all of them: RFC-005 §D3b
    * chose "retire anyway, answer the blast radius", and a read of another domain's tables is not the subject of the act.
    */
-  async function measureAggregateBlastRadius(
-    port: AggregateTypeRetirementBlastRadiusPort,
+  async function measureStateMachineBlastRadius(
+    port: StateMachineRetirementBlastRadiusPort,
     orgId: string,
     documentName: string,
     version: number,
-  ): Promise<AggregateTypeRetirementBlastRadius[] | null> {
+  ): Promise<StateMachineRetirementBlastRadius[] | null> {
     try {
       return await port.forWorkflowVersion(orgId, documentName, version);
     } catch (cause) {
@@ -666,7 +666,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    */
   async function beginRun(
     orgId: string,
-    definition: WorkflowDefinitionRow,
+    definition: WorkflowDocumentRow,
     input: { input?: Record<string, unknown>; driver?: WorkflowDriver },
     actorPermissions: readonly PermissionName[],
     start: { fallbackFrom?: number; actor?: WorkflowActor },
@@ -719,7 +719,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // Because `nextVersion` counts versions of the name — not of the draft — the save after a publish lands on
       // `published.version + 1`, so "edit after publish creates a new draft" is the only thing this can do.
       const version = await deps.store.nextVersion(orgId, name);
-      const created = await deps.store.createDefinition({
+      const created = await deps.store.createDocument({
         orgId,
         name,
         version,
@@ -733,14 +733,14 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // The gate runs **before** the read: an actor that may not publish learns nothing about which version it targeted.
       const refused = transitionRefusal("publish", actor, "publish a workflow version");
       if (refused) return refused;
-      const definition = await deps.store.getDefinition(orgId, definitionId);
+      const definition = await deps.store.getDocument(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
       // Publishing is one-way and only out of a draft: the transition table is the judge (`lifecycle.ts`), so a new
       // state cannot be published by accident just because nobody updated this method.
       if (!isPublishableStatus(definition.status)) {
         // The state's own name, from the table's vocabulary rather than a re-encoded literal: `archived` is terminal and
         // everything else that is not publishable is "already published".
-        return isTerminalDefinitionStatus(definition.status)
+        return isTerminalDocumentStatus(definition.status)
           ? {
               ok: false,
               status: 409,
@@ -768,7 +768,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       if (!published) {
         // The CAS lost. Why matters: another publish (same code) and a concurrent **retire** (a different one) both make
         // `markPublished` return null, so the code is read back from the row instead of guessed.
-        const current = await deps.store.getDefinition(orgId, definitionId);
+        const current = await deps.store.getDocument(orgId, definitionId);
         if (!current) return { ok: false, status: 404, error: "Workflow definition not found" };
         return current.status === "archived"
           ? {
@@ -792,10 +792,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // here, and the route records the act in the evidence chain with the actor's id.
       const refused = transitionRefusal("retire", actor, "retire a workflow version");
       if (refused) return refused;
-      const definition = await deps.store.getDefinition(orgId, definitionId);
+      const definition = await deps.store.getDocument(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
       // `archived` is terminal: retiring twice is not an error in the world, but it is not this call's outcome either.
-      if (isTerminalDefinitionStatus(definition.status)) {
+      if (isTerminalDocumentStatus(definition.status)) {
         return {
           ok: false,
           status: 409,
@@ -812,7 +812,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // retry says "already retired". Nothing has changed yet when this read fails, so failing here is safe and
       // retryable. The self-name exclusion makes the pre-image count the post-image count: the version being retired
       // is never its own caller.
-      const callers = publishedCallersOf(await deps.store.listDefinitions(orgId), definition.name);
+      const callers = publishedCallersOf(await deps.store.listDocuments(orgId), definition.name);
       // The other half of the blast radius (round 2, P1-3): which aggregate versions this document serves and how many live
       // instances are pinned to each.
       //
@@ -823,16 +823,16 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // counted and the answer becomes `null` — "not measured" — while the retirement proceeds. The **workflow-store**
       // reads above keep their veto: those are the subject's own data, and an unanswered retirement is worse than a
       // delayed one.
-      const aggregateInstances = deps.aggregateInstances
-        ? await measureAggregateBlastRadius(
-            deps.aggregateInstances,
+      const stateMachineInstances = deps.stateMachineInstances
+        ? await measureStateMachineBlastRadius(
+            deps.stateMachineInstances,
             orgId,
             definition.name,
             definition.version,
           )
         : null;
       // No second state check here: `retire.from` is exactly the non-terminal states, so "terminal" above is the whole
-      // rule. The store's CAS (`RETIRABLE_DEFINITION_STATUSES`, derived from the same table) is what makes a race safe.
+      // rule. The store's CAS (`RETIRABLE_DOCUMENT_STATUSES`, derived from the same table) is what makes a race safe.
       const retired = await deps.store.markRetired(orgId, definitionId);
       if (!retired) {
         return {
@@ -842,15 +842,15 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
-      return { ok: true, value: { definition: retired, callers, aggregateInstances } };
+      return { ok: true, value: { definition: retired, callers, stateMachineInstances } };
     },
 
-    listDefinitions(orgId) {
-      return deps.store.listDefinitions(orgId);
+    listDocuments(orgId) {
+      return deps.store.listDocuments(orgId);
     },
 
-    getDefinition(orgId, definitionId) {
-      return deps.store.getDefinition(orgId, definitionId);
+    getDocument(orgId, definitionId) {
+      return deps.store.getDocument(orgId, definitionId);
     },
 
     listRuns(orgId, filter) {
@@ -860,7 +860,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async startRun(orgId, actor, input, actorPermissions) {
       const refused = transitionRefusal("start", actor, "start a workflow run");
       if (refused) return refused;
-      const target = decideStartTarget(await deps.store.listDefinitionVersions(orgId, input.name));
+      const target = decideStartTarget(await deps.store.listDocumentVersions(orgId, input.name));
       // The refusal that matters: a retired workflow is **not** a 404. "It existed and you retired it" sends an operator
       // to the retirement; "no such workflow" sends them to the name (RFC-WORKFLOW-005 §D3).
       if (target.kind === "retired") {
@@ -876,7 +876,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       }
       // The pin, taken from the resolved target: id **and** version are copied onto the run (below), which is what makes
       // a later publish or retirement unable to change this run. The document is fetched once, for the winner only.
-      const definition = await deps.store.getDefinition(orgId, target.definition.id);
+      const definition = await deps.store.getDocument(orgId, target.definition.id);
       if (!definition) {
         return {
           ok: false,
@@ -908,7 +908,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Workflow definition version ${input.definitionId} not found`,
         };
       }
-      const definition = await deps.store.getDefinition(orgId, input.definitionId);
+      const definition = await deps.store.getDocument(orgId, input.definitionId);
       if (!definition) {
         return {
           ok: false,

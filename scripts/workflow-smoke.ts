@@ -301,7 +301,7 @@ async function main() {
       sql`delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = ${ORG})`,
     );
     await connection.db.execute(sql`delete from workflow_runs where org_id = ${ORG}`);
-    await connection.db.execute(sql`delete from workflow_definitions where org_id = ${ORG}`);
+    await connection.db.execute(sql`delete from workflow_documents where org_id = ${ORG}`);
     await connection.close();
   }
 }

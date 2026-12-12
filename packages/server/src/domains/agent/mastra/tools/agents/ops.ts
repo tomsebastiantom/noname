@@ -9,7 +9,7 @@ import { agentModule } from "../registry";
  * | tool | draft | what it becomes |
  * |---|---|---|
  * | `generateTemplateDraft` | `template` | the email (validated by the notification loader before it is proposed) |
- * | `generateAggregateTypeDraft` | `aggregate_type` | the automation that schedules the steps (the plan's pre-L34 draft kind; the tool id is the L34 rename) |
+ * | `generateStateMachineDraft` | `aggregate_type` | the automation that schedules the steps (the plan's pre-L34 draft kind; the tool id is the L34 rename) |
  * | `generateAudienceDraft` | `audience` | who gets it (validated against this tenant's registered activity types) |
  *
  * Two reads keep the proposals about *this* tenant instead of invented: `readReportDataset` (`comms.deliveries`,
@@ -37,7 +37,7 @@ import { agentModule } from "../registry";
 
 /** The ops agent's catalogue tools, sorted: the `ops` entry's `tools`, verbatim. */
 export const OPS_TOOL_IDS = [
-  "generateAggregateTypeDraft",
+  "generateStateMachineDraft",
   "generateAudienceDraft",
   "generateTemplateDraft",
   "readDeliveries",

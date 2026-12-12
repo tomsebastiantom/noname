@@ -19,6 +19,7 @@
     "src/**/*.tsx",
     "scripts/**/*.ts",
     "scripts/**/*.mts",
+    "clickhouse/**/*.ts",
     "drizzle.config.ts"
   ],
   "exclude": ["src/**/*.test.ts"]

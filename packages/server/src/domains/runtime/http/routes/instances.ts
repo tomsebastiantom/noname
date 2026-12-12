@@ -39,7 +39,7 @@ function withoutServerContextFields(input: unknown): Record<string, unknown> {
 
 async function requireCartInstance(
   engine: RuntimeRouteDeps["engine"],
-  cartAggregateType: string,
+  cartStateMachineType: string,
   orgId: string,
   id: string,
 ): Promise<Awaited<ReturnType<RuntimeRouteDeps["engine"]["getInstance"]>>> {
@@ -50,7 +50,7 @@ async function requireCartInstance(
     noteSwallowed("runtime.instances", cause);
     return null;
   }
-  if (!instance || instance.aggregateType !== cartAggregateType) return null;
+  if (!instance || instance.stateMachine !== cartStateMachineType) return null;
   return instance;
 }
 
@@ -65,10 +65,10 @@ function canAccessCart(instance: { context: Record<string, unknown> }, userId: s
     : isUnownedGuest(instance);
 }
 
-export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRouteDeps): void {
+export function registerStateMachineInstanceRoutes(routes: Hono, deps: RuntimeRouteDeps): void {
   const { engine, tenantSettings } = deps;
   /** The vertical owns the name; core asks rather than spells it (VER-03), and the value comes from the manifest (VER-04). */
-  const cartAggregateType = deps.cartAggregateType;
+  const cartStateMachineType = deps.cartStateMachineType;
 
   // --- Scoped public cart lane (registered before generic routes) ---
   // Verified HMAC identity → owned-cart path. Otherwise, a valid publishable
@@ -84,7 +84,7 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     if (userId) {
       const denied = await denyUnless(c, PERMISSIONS.STOREFRONT_VIEW);
       if (denied) return denied;
-      const instance = await engine.start(orgId, cartAggregateType, {
+      const instance = await engine.start(orgId, cartStateMachineType, {
         ...safeContext,
         ownerUserId: userId,
         guest: false,
@@ -96,14 +96,17 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     }
     const guest = await requirePublicActor(c, orgId, tenantSettings);
     if (!guest) return c.json({ error: "Authentication required" }, 401);
-    const instance = await engine.start(orgId, cartAggregateType, { ...safeContext, guest: true });
+    const instance = await engine.start(orgId, cartStateMachineType, {
+      ...safeContext,
+      guest: true,
+    });
     return created(c, parseWire(runtimeRouteTable.start.response, instance, "aggregate instance"));
   });
 
   routes.get("/cart/:id", async (c) => {
     const orgId = getOrgId(c);
     const id = c.req.param("id");
-    const cart = await requireCartInstance(engine, cartAggregateType, orgId, id);
+    const cart = await requireCartInstance(engine, cartStateMachineType, orgId, id);
     if (!cart) return notFound(c);
     const userId = getUserId(c)?.trim();
     if (userId) {
@@ -122,7 +125,7 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     const id = c.req.param("id");
     const event = c.req.param("event");
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const cart = await requireCartInstance(engine, cartAggregateType, orgId, id);
+    const cart = await requireCartInstance(engine, cartStateMachineType, orgId, id);
     if (!cart) return notFound(c);
     const userId = getUserId(c)?.trim();
 
@@ -186,14 +189,14 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     const denied = await denyUnless(c, PERMISSIONS.STOREFRONT_VIEW);
     if (denied) return denied;
     const orgId = getOrgId(c);
-    const { aggregateType, context = {} } = await c.req.json<{
-      aggregateType: string;
+    const { stateMachine, context = {} } = await c.req.json<{
+      stateMachine: string;
       context?: Record<string, unknown>;
     }>();
-    if (aggregateType === cartAggregateType) {
+    if (stateMachine === cartStateMachineType) {
       return c.json({ error: "Use the scoped cart start route" }, 400);
     }
-    const instance = await engine.start(orgId, aggregateType, context);
+    const instance = await engine.start(orgId, stateMachine, context);
     return created(c, parseWire(runtimeRouteTable.start.response, instance, "aggregate instance"));
   });
 
@@ -205,7 +208,7 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     const event = c.req.param("event");
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const current = await engine.getInstance(orgId, id);
-    if (current?.aggregateType === cartAggregateType) {
+    if (current && current.stateMachine === cartStateMachineType) {
       if (event === "PAYMENT_SUCCEEDED" || event === "PAYMENT_FAILED") {
         return c.json({ error: "Provider payment events are not accepted on cart routes" }, 403);
       }
@@ -252,7 +255,8 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     const all = await engine.listInstances(orgId);
     const visible = all.filter(
       (instance) =>
-        instance.aggregateType !== cartAggregateType || (userId && canAccessCart(instance, userId)),
+        instance.stateMachine !== cartStateMachineType ||
+        (userId && canAccessCart(instance, userId)),
     );
     return ok(
       c,
@@ -270,7 +274,7 @@ export function registerAggregateInstanceRoutes(routes: Hono, deps: RuntimeRoute
     const orgId = getOrgId(c);
     const instance = await engine.getInstance(orgId, c.req.param("id"));
     if (!instance) return notFound(c);
-    if (instance.aggregateType === cartAggregateType) {
+    if (instance.stateMachine === cartStateMachineType) {
       const userId = getUserId(c)?.trim();
       if (!userId || !canAccessCart(instance, userId)) return notFound(c);
     }

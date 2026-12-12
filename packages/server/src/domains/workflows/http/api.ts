@@ -19,8 +19,8 @@ import { error, errorCodeForStatus, notFound, ok } from "../../../kernel/http/re
 import { logLine } from "../../../platform/logger";
 import { bearerToken, requireAuthenticatedUser } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
-import type { WorkflowDefinitionAudit } from "../definition-audit";
-import { recordWorkflowDefinitionAudit } from "../definition-audit";
+import type { WorkflowDocumentAudit } from "../definition-audit";
+import { recordWorkflowDocumentAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
 import type { WorkflowRunView, WorkflowService } from "../service";
@@ -35,8 +35,8 @@ import {
 } from "./caller";
 import {
   projectBacklog,
-  projectDefinition,
-  projectDefinitions,
+  projectDocument,
+  projectDocuments,
   projectEvent,
   projectRetireResult,
   projectRunList,
@@ -76,7 +76,7 @@ export function createWorkflowsRoutes(
      * Where a definition **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). A second seam rather than a wider token
      * event because the two subjects differ (a credential vs a version); absent, a production deployment warns.
      */
-    lifecycleAudit?: WorkflowDefinitionAudit;
+    lifecycleAudit?: WorkflowDocumentAudit;
   } = {},
 ) {
   const routes = new Hono();
@@ -284,18 +284,14 @@ export function createWorkflowsRoutes(
     if (!parsed.success) return error(c, "Invalid definition request", 400, "BAD_REQUEST");
     const result = await service.createDraft(caller.orgId, caller.actor, parsed.data.document);
     if (!result.ok) return respondFailure(c, result);
-    return answer(c, "createDefinition", projectDefinition(result.value));
+    return answer(c, "createDefinition", projectDocument(result.value));
   });
 
   routes.get("/definitions", async (c) => {
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
-    return answer(
-      c,
-      "definitions",
-      projectDefinitions(await service.listDefinitions(caller.orgId)),
-    );
+    return answer(c, "definitions", projectDocuments(await service.listDocuments(caller.orgId)));
   });
 
   /**
@@ -310,9 +306,9 @@ export function createWorkflowsRoutes(
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
-    const definition = await service.getDefinition(caller.orgId, c.req.param("id"));
+    const definition = await service.getDocument(caller.orgId, c.req.param("id"));
     if (!definition) return notFound(c, "Workflow definition not found");
-    return answer(c, "definition", projectDefinition(definition));
+    return answer(c, "definition", projectDocument(definition));
   });
 
   routes.post("/definitions/:id/publish", async (c) => {
@@ -324,7 +320,7 @@ export function createWorkflowsRoutes(
     const requestId = currentRequestId();
     // The act that changes what every new run executes is recorded with its actor (RFC-WORKFLOW-005 §D6). Isolated:
     // a successful publish must not be reported as failed because its audit row could not be written.
-    await recordWorkflowDefinitionAudit(lifecycleAudit, {
+    await recordWorkflowDocumentAudit(lifecycleAudit, {
       orgId: caller.orgId,
       action: "workflow.definition.published",
       actorId: caller.actor.id,
@@ -334,7 +330,7 @@ export function createWorkflowsRoutes(
       version: result.value.version,
       ...(requestId ? { requestId } : {}),
     });
-    return answer(c, "publishDefinition", projectDefinition(result.value));
+    return answer(c, "publishDefinition", projectDocument(result.value));
   });
 
   /**
@@ -356,7 +352,7 @@ export function createWorkflowsRoutes(
     const result = await service.retire(caller.orgId, caller.actor, c.req.param("id"));
     if (!result.ok) return respondFailure(c, result);
     const requestId = currentRequestId();
-    await recordWorkflowDefinitionAudit(lifecycleAudit, {
+    await recordWorkflowDocumentAudit(lifecycleAudit, {
       orgId: caller.orgId,
       action: "workflow.definition.retired",
       actorId: caller.actor.id,
@@ -366,7 +362,7 @@ export function createWorkflowsRoutes(
       version: result.value.definition.version,
       // The runtime half of the blast radius (round 2, P1-3): recorded in the evidence chain, where an operator reads a
       // retirement. The wire projection is unchanged — adding a field to the retire response is a contract/SDK change.
-      aggregateInstances: result.value.aggregateInstances,
+      stateMachineInstances: result.value.stateMachineInstances,
       ...(requestId ? { requestId } : {}),
     });
     return answer(c, "retireDefinition", projectRetireResult(result.value));
@@ -545,7 +541,7 @@ export function createWorkflowsRoutes(
      * any status counts, because an operator may mint before publishing and publishing later must not invalidate the
      * credential.
      */
-    const definitions = await service.listDefinitions(caller.orgId);
+    const definitions = await service.listDocuments(caller.orgId);
     if (!definitions.some((definition) => definition.name === parsed.data.workflow)) {
       return error(
         c,

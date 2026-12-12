@@ -122,6 +122,37 @@ describe("upsertPublished", () => {
     ]);
   });
 
+  it("awaits an async body on the create path instead of sending the pending Promise", async () => {
+    // The auth provider's payload uploads an icon first, so its builder is `async`. Handing the
+    // pending Promise to `api()` stringified to `{}`, and the API answered "field 'name' is
+    // required" — a create that could only ever work on a database where the row already existed.
+    const { api, calls } = apiWith([], "new-1");
+
+    await upsertPublished(api, {
+      ...base,
+      createBody: async () => {
+        await Promise.resolve();
+        return { name: "Google", provider_key: "google" };
+      },
+    });
+
+    const create = calls.find(([method]) => method === "POST");
+    expect(create?.[2]).toEqual({ name: "Google", provider_key: "google" });
+  });
+
+  it("awaits an async body on the update path", async () => {
+    const { api, calls } = apiWith([{ id: "row-1", key: "home", status: "draft" }], "unused");
+
+    await upsertPublished(api, {
+      ...base,
+      updatePath: (id) => `/api/documents/layout/${id}`,
+      updateBody: async () => ({ spec: { async: true } }),
+    });
+
+    const update = calls.find(([method]) => method === "PUT");
+    expect(update?.[2]).toEqual({ spec: { async: true } });
+  });
+
   it("builds the payload from the matched row when the body is a function", async () => {
     // The auth provider reuses an attached icon: the body differs depending on whether a row already exists.
     const { api, calls } = apiWith([{ id: "row-1", key: "google", status: "draft" }], "unused");

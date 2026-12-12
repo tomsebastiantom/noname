@@ -1,11 +1,7 @@
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
-import { WORKFLOW_DEFINITION_ERROR_CODES } from "@noname/contracts/workflows";
+import { WORKFLOW_DOCUMENT_ERROR_CODES } from "@noname/contracts/workflows";
 import type { WorkflowDocument } from "./document";
-import type {
-  WorkflowDefinitionRow,
-  WorkflowDefinitionStatus,
-  WorkflowDefinitionVersion,
-} from "./ports";
+import type { WorkflowDocumentRow, WorkflowDocumentStatus, WorkflowDocumentVersion } from "./ports";
 
 /**
  * RFC-WORKFLOW-005 — the definition lifecycle: **draft → published → retired (archived)**.
@@ -22,7 +18,7 @@ import type {
  * 4. **Which versions are editable**: none. A persisted version is immutable in every state; an edit is a new row with
  *    the next version number, which is why "edit after publish creates a new draft" needs no special case.
  *
- * The storage column is the one that already existed (`workflow_definitions.status`, `draft | published | archived`):
+ * The storage column is the one that already existed (`workflow_documents.status`, `draft | published | archived`):
  * retirement is the `archived` state, not a second table and not a second lifecycle. See RFC-WORKFLOW-005 §D1.
  */
 
@@ -53,9 +49,9 @@ export type WorkflowTransitionActor = "human" | "workflow-token" | "engine";
 
 export interface WorkflowTransitionRule {
   /** States the transition may begin in. Empty means it creates the first version. */
-  from: readonly WorkflowDefinitionStatus[];
+  from: readonly WorkflowDocumentStatus[];
   /** The state it produces. `null` for a transition that changes no definition state (pin/settle). */
-  to: WorkflowDefinitionStatus | null;
+  to: WorkflowDocumentStatus | null;
   /** The kernel capability an *actor* must hold. `null` when only the engine performs it. */
   capability: PermissionName | null;
   actors: readonly WorkflowTransitionActor[];
@@ -179,10 +175,10 @@ export function mayPerform(transition: WorkflowTransition, actor: WorkflowActor)
  * Publishing is therefore not the moment immutability begins — it is the moment the version becomes *reachable by a
  * run*, which is what makes the guarantee observable.
  */
-export const EDITABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] = [];
+export const EDITABLE_DOCUMENT_STATUSES: readonly WorkflowDocumentStatus[] = [];
 
 /** The states a run may pin — derived from the `start` transition so there is one answer. */
-export const STARTABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
+export const STARTABLE_DOCUMENT_STATUSES: readonly WorkflowDocumentStatus[] =
   WORKFLOW_TRANSITIONS.start.from;
 
 /**
@@ -192,47 +188,45 @@ export const STARTABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] 
  * statement of the rule (the duplicate that let a "retirable" status drift from the table). `lifecycle.test.ts` pins the
  * derivation and the memory adapter's behaviour; `store-lifecycle.integration.test.ts` pins the SQL one.
  */
-export const PUBLISHABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
+export const PUBLISHABLE_DOCUMENT_STATUSES: readonly WorkflowDocumentStatus[] =
   WORKFLOW_TRANSITIONS.publish.from;
-export const RETIRABLE_DEFINITION_STATUSES: readonly WorkflowDefinitionStatus[] =
+export const RETIRABLE_DOCUMENT_STATUSES: readonly WorkflowDocumentStatus[] =
   WORKFLOW_TRANSITIONS.retire.from;
 
-export function isDefinitionEditable(status: WorkflowDefinitionStatus): boolean {
-  return EDITABLE_DEFINITION_STATUSES.includes(status);
+export function isDocumentEditable(status: WorkflowDocumentStatus): boolean {
+  return EDITABLE_DOCUMENT_STATUSES.includes(status);
 }
 
-export function isStartableStatus(status: WorkflowDefinitionStatus): boolean {
-  return STARTABLE_DEFINITION_STATUSES.includes(status);
+export function isStartableStatus(status: WorkflowDocumentStatus): boolean {
+  return STARTABLE_DOCUMENT_STATUSES.includes(status);
 }
 
-export function isPublishableStatus(status: WorkflowDefinitionStatus): boolean {
-  return PUBLISHABLE_DEFINITION_STATUSES.includes(status);
+export function isPublishableStatus(status: WorkflowDocumentStatus): boolean {
+  return PUBLISHABLE_DOCUMENT_STATUSES.includes(status);
 }
 
-export function isRetirableStatus(status: WorkflowDefinitionStatus): boolean {
-  return RETIRABLE_DEFINITION_STATUSES.includes(status);
+export function isRetirableStatus(status: WorkflowDocumentStatus): boolean {
+  return RETIRABLE_DOCUMENT_STATUSES.includes(status);
 }
 
 /** The states this one may move to directly. Empty means terminal. */
-export function nextDefinitionStatuses(
-  status: WorkflowDefinitionStatus,
-): WorkflowDefinitionStatus[] {
-  const next: WorkflowDefinitionStatus[] = [];
+export function nextDocumentStatuses(status: WorkflowDocumentStatus): WorkflowDocumentStatus[] {
+  const next: WorkflowDocumentStatus[] = [];
   for (const rule of Object.values(WORKFLOW_TRANSITIONS)) {
     if (rule.from.includes(status) && rule.to !== null) next.push(rule.to);
   }
   return next;
 }
 
-export function isTerminalDefinitionStatus(status: WorkflowDefinitionStatus): boolean {
-  return nextDefinitionStatuses(status).length === 0;
+export function isTerminalDocumentStatus(status: WorkflowDocumentStatus): boolean {
+  return nextDocumentStatuses(status).length === 0;
 }
 
 export function canTransitionDefinition(
-  from: WorkflowDefinitionStatus,
-  to: WorkflowDefinitionStatus,
+  from: WorkflowDocumentStatus,
+  to: WorkflowDocumentStatus,
 ): boolean {
-  return nextDefinitionStatuses(from).includes(to);
+  return nextDocumentStatuses(from).includes(to);
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -250,7 +244,7 @@ export function canTransitionDefinition(
 export const WORKFLOW_LIFECYCLE_CODES = {
   // The wire codes are the **contract's** (`@noname/contracts/workflows`), so a browser or the SDK cannot hold a literal
   // this domain later renames. The domain applies them; it does not own their spelling.
-  ...WORKFLOW_DEFINITION_ERROR_CODES,
+  ...WORKFLOW_DOCUMENT_ERROR_CODES,
   /** The actor may not perform this transition (the service's own gate, RFC-WORKFLOW-005 §D5). Generic envelope code. */
   forbidden: "FORBIDDEN",
 } as const;
@@ -288,7 +282,7 @@ export type StartTarget =
   | {
       kind: "startable";
       /** The resolved version **without its document** — the caller fetches the document by id when it needs it. */
-      definition: WorkflowDefinitionVersion;
+      definition: WorkflowDocumentVersion;
       /**
        * Set when a **higher** version is retired: this start resolves an older version than the newest published one, so
        * the run starts on a version its operator did not necessarily expect. The runner records it on the first-tick
@@ -312,13 +306,13 @@ export type StartTarget =
  * - **unpublished**: rows exist, none was ever published → the pre-existing 404.
  * - **missing**: no rows → the pre-existing 404.
  */
-export function decideStartTarget(versions: readonly WorkflowDefinitionVersion[]): StartTarget {
+export function decideStartTarget(versions: readonly WorkflowDocumentVersion[]): StartTarget {
   if (versions.length === 0) return { kind: "missing" };
-  let startable: WorkflowDefinitionVersion | null = null;
+  let startable: WorkflowDocumentVersion | null = null;
   /** The newest archived version that was **published and then retired** — a version a run could have executed. */
-  let retiredPublished: WorkflowDefinitionVersion | null = null;
+  let retiredPublished: WorkflowDocumentVersion | null = null;
   /** The newest archived version of any kind: where the archive ends, and the reason a name has nothing startable. */
-  let archived: WorkflowDefinitionVersion | null = null;
+  let archived: WorkflowDocumentVersion | null = null;
   for (const version of versions) {
     if (isStartableStatus(version.status)) {
       // The caller may hand the rows in any order; "newest" is derived, not assumed.
@@ -367,20 +361,20 @@ export interface PublishedCallers {
  * stopped — but the operator must see the blast radius **before** the run that discovers it. One name counts once, and
  * only if the version a run would *execute* (its newest startable one, per `decideStartTarget`) calls the callee — a
  * dropped call in a newer published version is not a blast radius. The count is computed over
- * `store.listDefinitions(orgId)`; it is O(definitions) on a rare operator action and needs no new index or column.
+ * `store.listDocuments(orgId)`; it is O(definitions) on a rare operator action and needs no new index or column.
  *
  * A retired callee does not fail its callers at retire time: their next `workflow` step either pins an **older** callee
  * version (the D3 fallback, recorded as `fallbackFrom` on that child run) or fails the step if none is startable. That is
  * why this is a number in the response and an entry on the caller's own timeline, not a veto.
  */
 export function publishedCallersOf(
-  definitions: readonly WorkflowDefinitionRow[],
+  definitions: readonly WorkflowDocumentRow[],
   callee: string,
 ): PublishedCallers {
   // Grouped by name because a caller runs its **newest startable** version, not "any published version": counting a
   // name because an older published version called the callee would over-report (v1 called it, v2 dropped the call —
   // the runs execute v2). The winner is resolved by the same function a start uses, so the answer cannot disagree.
-  const byName = new Map<string, WorkflowDefinitionRow[]>();
+  const byName = new Map<string, WorkflowDocumentRow[]>();
   for (const definition of definitions) {
     // A workflow that calls itself is refused by the grammar, so self-edges are not a blast radius.
     if (definition.name === callee) continue;

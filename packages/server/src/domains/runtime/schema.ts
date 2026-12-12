@@ -11,16 +11,16 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * The generic **aggregate runtime** — one store for the stateful aggregates of every domain.
+ * The generic **state machine runtime** — one store for the stateful machines of every domain.
  *
- * What is persisted here is execution state only: an aggregate **type** (its JSON definition), the append-only
- * **type versions** a new instance may pin, the **instances** (current state, context, revision) and the
- * append-only **transitions** log the relay publishes from.
+ * What is persisted here is execution state only: a state machine **kind** (its JSON definition), the append-only
+ * **state machine versions** a new instance may pin, the **state machine instances** (current state, context, revision)
+ * and the append-only **state machine transitions** log the relay publishes from.
  *
  * There is deliberately NO per-domain module or table: a use case (commerce, booking, membership, SaaS, ...) is
  * data, not structure —
- *   1. a **aggregate type definition** in JSONB (states, transitions, guards), and
- *   2. its data in the aggregate instance's JSONB `context`,
+ *   1. a **state machine definition** in JSONB (states, transitions, guards), and
+ *   2. its data in the state machine instance's JSONB `context`,
  * both rendered through the json-render "canvas" (spec/layout system) plus the flags/context engines. Cart, order
  * and payment data are context data: commerce is a property of the data, not a structure in the runtime.
  *
@@ -33,12 +33,12 @@ import {
  * store.
  */
 
-export const aggregateTypes = pgTable(
-  "aggregate_types",
+export const stateMachines = pgTable(
+  "state_machines",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
-    /** The aggregate type, e.g. `cart` — data, never a code branch. */
+    /** The state machine kind, e.g. `cart` — data, never a code branch. */
     type: text("type").notNull(),
     definition: jsonb("definition").notNull(),
     /** Current version — the row a new instance pins to. */
@@ -47,29 +47,38 @@ export const aggregateTypes = pgTable(
     updated_at: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => ({
-    uniqueType: uniqueIndex("aggregate_types_org_type").on(t.orgId, t.type),
+    uniqueType: uniqueIndex("state_machines_org_type").on(t.orgId, t.type),
   }),
 );
 
 /**
  * Append-only definition history.
  *
- * `aggregate_types` stays the current pointer (one row per type); this table keeps every version so an instance
- * can keep the rules it started with. Never update a row here — only insert.
+ * `state_machines` stays the current pointer (one row per kind); this table keeps every version so an instance
+ * can keep the rules it started with.
+ *
+ * The **definition** is immutable (a save mints a new version); the **lifecycle** columns are the one thing a row's
+ * publish moves. `define` writes `draft` and leaves the author/time empty; `POST /definitions/:name/publish` compiles
+ * this version's workflow documents and then records `published`, who published it and when (RFC-WORKFLOW-008 D1).
  */
-export const aggregateTypeVersions = pgTable(
-  "aggregate_type_versions",
+export const stateMachineVersions = pgTable(
+  "state_machine_versions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
-    /** The aggregate type this version belongs to. */
+    /** The state machine kind this version belongs to. */
     type: text("type").notNull(),
     version: integer("version").notNull(),
     definition: jsonb("definition").notNull(),
+    /** `draft` until its workflow documents are published; never anything else (a state machine has one live version). */
+    status: text("status").notNull().default("draft"),
+    /** Who published this version — set by the publish action, null while draft. */
+    created_by: text("created_by"),
+    published_at: timestamp("published_at", { withTimezone: true }),
     created_at: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => ({
-    uniqueVersion: uniqueIndex("aggregate_type_versions_org_type_version").on(
+    uniqueVersion: uniqueIndex("state_machine_versions_org_type_version").on(
       t.orgId,
       t.type,
       t.version,
@@ -77,13 +86,13 @@ export const aggregateTypeVersions = pgTable(
   }),
 );
 
-export const aggregateInstances = pgTable(
-  "aggregate_instances",
+export const stateMachineInstances = pgTable(
+  "state_machine_instances",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
-    /** The aggregate type this instance runs (`cart`, `subscription`, ...). */
-    aggregateType: text("aggregate_type").notNull(),
+    /** The state machine this instance runs (`cart`, `subscription`, ...). */
+    stateMachine: text("state_machine").notNull(),
     currentState: text("current_state").notNull(),
     context: jsonb("context").notNull().default({}),
     revision: integer("revision").notNull().default(1),
@@ -93,11 +102,11 @@ export const aggregateInstances = pgTable(
     updated_at: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => ({
-    orgTypeIdx: index("aggregate_instances_org_type_idx").on(t.orgId, t.aggregateType),
-    orgIdx: index("aggregate_instances_org_idx").on(t.orgId),
-    orgTypeStateCreatedIdx: index("aggregate_instances_org_type_state_created_idx").on(
+    orgTypeIdx: index("state_machine_instances_org_type_idx").on(t.orgId, t.stateMachine),
+    orgIdx: index("state_machine_instances_org_idx").on(t.orgId),
+    orgTypeStateCreatedIdx: index("state_machine_instances_org_type_state_created_idx").on(
       t.orgId,
-      t.aggregateType,
+      t.stateMachine,
       t.currentState,
       t.created_at,
       t.id,
@@ -105,8 +114,8 @@ export const aggregateInstances = pgTable(
   }),
 );
 
-export const aggregateTransitions = pgTable(
-  "aggregate_transitions",
+export const stateMachineTransitions = pgTable(
+  "state_machine_transitions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     instanceId: uuid("instance_id").notNull(),
@@ -135,7 +144,7 @@ export const aggregateTransitions = pgTable(
     publishedAt: timestamp("published_at"),
   },
   (t) => ({
-    instanceIdx: index("aggregate_transitions_instance_idx").on(t.instanceId),
+    instanceIdx: index("state_machine_transitions_instance_idx").on(t.instanceId),
     /**
      * Partial, so the relay's scan touches only the backlog and stays small as history grows.
      *
@@ -143,7 +152,7 @@ export const aggregateTransitions = pgTable(
      * transitions are *never* published — nothing consumes `TRANSITION_REJECTED` — so leaving them in the
      * index would grow the "backlog" forever with rows the relay deliberately skips.
      */
-    unpublishedIdx: index("aggregate_transitions_unpublished_idx")
+    unpublishedIdx: index("state_machine_transitions_unpublished_idx")
       .on(t.id)
       .where(sql`${t.publishedAt} is null and ${t.success} = 'true'`),
   }),

@@ -59,34 +59,34 @@ export interface ProviderEventMapping {
 /** A guard is a named predicate over a forwarded event; the registry refuses two implementations claiming one name (VER-05). */
 export type ProviderEventGuard = (event: ProviderForwardedEvent) => boolean | Promise<boolean>;
 
-/** A guard reference inside an aggregate definition: which registered guard, with what parameters. */
+/** A guard reference inside a state machine definition: which registered guard, with what parameters. */
 export interface GuardDefinition {
   type: string;
   params?: Record<string, unknown>;
 }
 
-export interface AggregateTransitionDefinition {
+export interface StateMachineTransitionDefinition {
   target: string;
   guard?: GuardDefinition;
   actions?: string[];
 }
 
-export interface AggregateStateDefinition {
-  on?: Record<string, AggregateTransitionDefinition>;
+export interface StateMachineStateDefinition {
+  on?: Record<string, StateMachineTransitionDefinition>;
   entry?: string[];
   exit?: string[];
   final?: boolean;
 }
 
 /**
- * An aggregate runtime's definition — the JSON the verticals own and the engine loads (SRV-EX-01's mirror).
+ * A state machine definition — the JSON the verticals own and the engine loads (SRV-EX-01's mirror).
  *
  * Sharing the type is what removes the mirror: the vertical hands this object to the engine, and one declaration means a field added on either side is a compile error on the other.
  */
-export interface AggregateTypeDefinition {
+export interface StateMachineDefinition {
   name: string;
   initial: string;
-  states: Record<string, AggregateStateDefinition>;
+  states: Record<string, StateMachineStateDefinition>;
   /** Current or pinned version; metadata, not part of the stored JSON. */
   version?: number;
 }

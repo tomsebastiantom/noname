@@ -38,7 +38,7 @@ describe("migration classifier", () => {
       [
         'UPDATE "flags" SET "summary" = "description" WHERE "summary" IS NULL;',
         "--> statement-breakpoint",
-        'INSERT INTO "aggregate_type_versions" ("id") SELECT gen_random_uuid();',
+        'INSERT INTO "state_machine_versions" ("id") SELECT gen_random_uuid();',
       ].join("\n"),
     );
 

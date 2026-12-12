@@ -87,10 +87,10 @@ program
 
 program
   .command("eval")
-  .description("Verify a tenant's storefront: aggregate definitions and every published route")
+  .description("Verify a tenant's storefront: state machine definitions and every published route")
   .option("--tenant <slug>", "tenant slug", process.env.DEMO_STORE_SLUG ?? "yogastore")
   .option("--api-base <url>", "API base URL", process.env.API_BASE ?? "http://localhost:3000")
-  .option("--runtime-dir <dir>", "directory holding aggregate definition JSON files")
+  .option("--runtime-dir <dir>", "directory holding state machine definition JSON files")
   .option("--max-routes <n>", "cap the number of routes checked", "20")
   .option("--browser-endpoint <ws>", "Playwright server endpoint for tier 2 checks")
   .option("--site <url>", "storefront origin for browser checks")

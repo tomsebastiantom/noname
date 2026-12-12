@@ -91,7 +91,7 @@ function stepWord(
  * route table, the spec the edge serves, and this component all come from one declaration. Every string is a
  * prop (`views`), which is what makes the surface rebrandable without a rebuild.
  *
- * The four phases are one aggregate runtime, not four routes: the verification email returns to the same URL with
+ * The four phases are one state machine runtime, not four routes: the verification email returns to the same URL with
  * `?token=`, and the provisioning screen must survive a reload (people reload). The token is read once, stripped
  * from the address bar, and spent by the verify call.
  */

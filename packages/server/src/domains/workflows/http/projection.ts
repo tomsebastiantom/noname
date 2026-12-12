@@ -1,5 +1,5 @@
 import type {
-  WorkflowDefinitionRow,
+  WorkflowDocumentRow,
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunSummary,
@@ -27,8 +27,8 @@ import { publicRunFacts } from "../runner";
  * response is an edit to this file (and to the contract), which is the review a new client fact should get.
  */
 
-/** A definition as the builder/agent reads it: the pinned document and the version lifecycle. */
-export function projectDefinition(row: WorkflowDefinitionRow) {
+/** A workflow document as the builder/agent reads it: the pinned body and the version lifecycle. */
+export function projectDocument(row: WorkflowDocumentRow) {
   return {
     id: row.id,
     orgId: row.orgId,
@@ -42,8 +42,9 @@ export function projectDefinition(row: WorkflowDefinitionRow) {
   };
 }
 
-export function projectDefinitions(rows: readonly WorkflowDefinitionRow[]) {
-  return { definitions: rows.map(projectDefinition) };
+/** The wire key stays `definitions` (`workflowDocumentsDtoSchema`); the rows it carries are workflow documents. */
+export function projectDocuments(rows: readonly WorkflowDocumentRow[]) {
+  return { definitions: rows.map(projectDocument) };
 }
 
 /**
@@ -54,11 +55,11 @@ export function projectDefinitions(rows: readonly WorkflowDefinitionRow[]) {
  * v2" is easy to say and has consequences in another workflow's next run.
  */
 export function projectRetireResult(result: {
-  definition: WorkflowDefinitionRow;
+  definition: WorkflowDocumentRow;
   callers: { published: number; names: string[] };
 }) {
   return {
-    definition: projectDefinition(result.definition),
+    definition: projectDocument(result.definition),
     callers: { published: result.callers.published, names: result.callers.names },
   };
 }
@@ -67,12 +68,15 @@ export function projectRetireResult(result: {
  * A run read: the lifecycle, the current step, the caller's own `input`, the public `facts`, and the wait it is
  * parked on. `parentRunId`/`parentStepId` are published because a sub-workflow's parent is part of the answer to
  * "what is this run" — it is not engine state, it is the run's lineage.
+ *
+ * The **one** place the stored column name and the wire name differ: `workflow_runs.definition_id` is the pinned
+ * document id (the column keeps its name until the journal squash), while the contract publishes it as `documentId`.
  */
 export function projectRun(row: WorkflowRunRow) {
   return {
     id: row.id,
     orgId: row.orgId,
-    definitionId: row.definitionId,
+    documentId: row.definitionId,
     name: row.name,
     version: row.version,
     driver: row.driver,
@@ -117,7 +121,7 @@ export function projectRunSummary(row: WorkflowRunSummary) {
   return {
     id: row.id,
     orgId: row.orgId,
-    definitionId: row.definitionId,
+    documentId: row.definitionId,
     name: row.name,
     version: row.version,
     driver: row.driver,

@@ -13,7 +13,7 @@ import type { Check, CheckResult } from "../types";
  *  - the stored cart definition held 4 states while `cart.json` declared 9, which made
  *    cancel/fulfill/refund unreachable through the real path and nothing reported it;
  *  - `inventory_reservation` existed in the database only because it had been inserted by hand, so a
- *    fresh environment had no inventory aggregate at all.
+ *    fresh environment had no inventory state machine at all.
  */
 
 function skip(id: string, detail: string): CheckResult {
@@ -66,7 +66,7 @@ const vocabulary: Check["run"] = async (ctx) => {
           status: "fail",
           level: "error",
           subject: file.name,
-          detail: `definition "${file.name}" is not registered — a fresh environment would have no ${file.name} aggregate, so any capability that drives it fails there while passing locally`,
+          detail: `definition "${file.name}" is not registered — a fresh environment would have no ${file.name} state machine, so any capability that drives it fails there while passing locally`,
         });
         continue;
       }
@@ -227,7 +227,7 @@ export const manifestChecks: Check[] = [
       needs: ["api", "manifest"],
       emits: ["M5.vocabulary"],
       description:
-        "every aggregate definition file is registered, so a fresh environment can load it",
+        "every state machine definition file is registered, so a fresh environment can load it",
     },
     run: vocabulary,
   },
@@ -239,7 +239,7 @@ export const manifestChecks: Check[] = [
       needs: ["api", "manifest"],
       emits: ["M4.runtime"],
       description:
-        "the stored aggregate definition agrees with the file, state for state and transition for transition",
+        "the stored state machine definition agrees with the file, state for state and transition for transition",
     },
     run: runtime,
   },

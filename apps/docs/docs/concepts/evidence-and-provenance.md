@@ -29,7 +29,7 @@ Commerce owns order/payment meaning, Commerce record types, typed relationships 
 
 ## What it is not
 
-Evidence is not a mutable order aggregate, browser-facing write API, analytics warehouse, or replacement for domain persistence.
+Evidence is not a mutable order state machine, browser-facing write API, analytics warehouse, or replacement for domain persistence.
 
 ## Read paths
 

@@ -19,15 +19,7 @@
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:check": "drizzle-kit check",
-    "verify:comms-outbox": "tsx scripts/verify-comms-outbox.mts",
-    "verify:bundle-offload": "tsx scripts/verify-bundle-offload.mts",
-    "plan:aggregate-backfill": "tsx scripts/plan-aggregate-backfill.mts",
-    "backfill:avatar-pointers": "tsx scripts/backfill-avatar-pointers.mts",
-    "measure:runtime-estate-pg": "tsx scripts/measure-runtime-estate-pg.mts",
-    "replay:retention": "tsx scripts/replay-retention.mts",
-    "check:private-bucket": "tsx scripts/check-private-bucket.mts",
-    "prove:auth-provider-secrets": "tsx scripts/prove-auth-provider-secrets.mts"
+    "db:check": "drizzle-kit check"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.50.0",

@@ -1,1 +1,0 @@
-ALTER TABLE "workflow_runs" ADD COLUMN "actor_permissions" jsonb DEFAULT '[]'::jsonb NOT NULL;

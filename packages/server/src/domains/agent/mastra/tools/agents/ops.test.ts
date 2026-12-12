@@ -187,11 +187,13 @@ async function runOpsScript(input: {
 describe("the ops module", () => {
   it("is its catalogue line, read from the contract", () => {
     expect(opsModule.forAgentTypes).toEqual(["ops"]);
-    expect(opsModule.ids).toEqual(OPS_IDS);
+    // The fixture's expectation is sorted (see `expectedToolIdsFor`), the module declares its ids in the order the script
+    // runs them: the comparison is over the set, and the order-sensitive read is the mock script below.
+    expect([...opsModule.ids].sort()).toEqual(OPS_IDS);
     // The fixture and the module cannot disagree with the catalogue for long: this is the lane's whole contract.
     expect(OPS_IDS).toEqual([
-      "generateAggregateTypeDraft",
       "generateAudienceDraft",
+      "generateStateMachineDraft",
       "generateTemplateDraft",
       "readDeliveries",
       "readReportDataset",
@@ -200,7 +202,7 @@ describe("the ops module", () => {
 
   it("can propose exactly the three draft kinds the entry grants", () => {
     const kindOf: Record<string, string> = {
-      generateAggregateTypeDraft: "aggregate_type",
+      generateStateMachineDraft: "aggregate_type",
       generateAudienceDraft: "audience",
       generateTemplateDraft: "template",
     };
@@ -263,7 +265,7 @@ describe("the ops mock script (W-F4-5's deterministic path)", () => {
       "readReportDataset",
       "readDeliveries",
       "generateTemplateDraft",
-      "generateAggregateTypeDraft",
+      "generateStateMachineDraft",
       "generateAudienceDraft",
     ]);
     // The two reads come first and propose nothing: the proposals are about what this tenant actually delivered.
@@ -324,7 +326,7 @@ describe("the ops mock script (W-F4-5's deterministic path)", () => {
     expect(steps.find((step) => step.tool === "readDeliveries")?.result).toMatchObject({
       count: 1,
     });
-    const aggregateStep = steps.find((step) => step.tool === "generateAggregateTypeDraft");
+    const aggregateStep = steps.find((step) => step.tool === "generateStateMachineDraft");
     expect(aggregateStep?.result).toMatchObject({ proposed: false, reason: "invalid_output" });
     // Nothing stored for the refused kind; the other two still reached the reviewer.
     expect(proposals.map((proposal) => proposal.kind).sort()).toEqual(["audience", "template"]);

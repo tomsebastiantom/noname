@@ -6,13 +6,13 @@ import {
   ValidationError,
 } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
-import { createAggregateRuntime } from "./engine";
+import { createStateMachineRuntime } from "./engine";
 import { RuntimeEvents } from "./events";
 import { createRuntimeDomain, type RuntimeDomainDeps } from "./index";
 import type {
-  AggregateInstanceDTO,
-  AggregateStorage,
-  AggregateTypeDefinition,
+  StateMachineDefinition,
+  StateMachineInstanceDTO,
+  StateMachineStorage,
   TransitionRecord,
   TransitionResult,
 } from "./ports";
@@ -35,12 +35,12 @@ import {
  * routes (`cutover-money-path.test.ts`).
  */
 
-function createStorage(definition: AggregateTypeDefinition): AggregateStorage & {
+function createStorage(definition: StateMachineDefinition): StateMachineStorage & {
   committed: Array<{ event: string; result: TransitionResult }>;
   logged: Array<{ event: string; result: TransitionResult }>;
   marked: Array<{ instanceId: string; revision: number }>;
 } {
-  const instances = new Map<string, AggregateInstanceDTO>();
+  const instances = new Map<string, StateMachineInstanceDTO>();
   const transitions: TransitionRecord[] = [];
   const committed: Array<{ event: string; result: TransitionResult }> = [];
   const logged: Array<{ event: string; result: TransitionResult }> = [];
@@ -61,11 +61,11 @@ function createStorage(definition: AggregateTypeDefinition): AggregateStorage & 
     async listDefinitions() {
       return [definition];
     },
-    async createInstance(orgId, aggregateType, initialState, context, typeVersion) {
-      const instance: AggregateInstanceDTO = {
+    async createInstance(orgId, stateMachine, initialState, context, typeVersion) {
+      const instance: StateMachineInstanceDTO = {
         id: `instance-${++nextId}`,
         orgId,
-        aggregateType,
+        stateMachine,
         currentState: initialState,
         context,
         revision: 1,
@@ -82,7 +82,7 @@ function createStorage(definition: AggregateTypeDefinition): AggregateStorage & 
     async commitTransition(instance, expectedRevision, event, result, params) {
       const current = instances.get(instance.id);
       if ((current?.revision ?? 1) !== expectedRevision) {
-        throw new ConflictError("Aggregate instance revision is stale");
+        throw new ConflictError("StateMachine instance revision is stale");
       }
       committed.push({ event, result });
       const saved = { ...instance, revision: expectedRevision + 1 };
@@ -140,12 +140,12 @@ function fakeComputer(
   table: Record<string, string>,
   options: { outcome?: FakeOutcome; async?: boolean } = {},
 ): TransitionComputer & {
-  startCalls: Array<{ orgId: string; aggregateType: string; context: Record<string, unknown> }>;
+  startCalls: Array<{ orgId: string; stateMachine: string; context: Record<string, unknown> }>;
   computeCalls: TransitionInput[];
 } {
   const startCalls: Array<{
     orgId: string;
-    aggregateType: string;
+    stateMachine: string;
     context: Record<string, unknown>;
   }> = [];
   const computeCalls: TransitionInput[] = [];
@@ -171,8 +171,8 @@ function fakeComputer(
   return {
     startCalls,
     computeCalls,
-    start({ orgId, aggregateType, context }) {
-      startCalls.push({ orgId, aggregateType, context });
+    start({ orgId, stateMachine, context }) {
+      startCalls.push({ orgId, stateMachine, context });
       return { state: "fake-initial", context: { enteredBy: "fake-computer" } };
     },
     compute(input) {
@@ -185,7 +185,7 @@ function fakeComputer(
 }
 
 /** A definition whose declared states a fake computer can legitimately move between. */
-const fakeStateDefinition: AggregateTypeDefinition = {
+const fakeStateDefinition: StateMachineDefinition = {
   name: "split-probe",
   initial: "fake-initial",
   states: {
@@ -216,14 +216,14 @@ describe("transition orchestrator, driven by a fake computer", () => {
   it("starts an instance from the computer's snapshot, handing it the tenant and the definition", async () => {
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({});
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-start", fakeStateDefinition.name, {
       seed: 1,
     });
 
     expect(computer.startCalls).toEqual([
-      { orgId: "org-orchestrator-start", aggregateType: "split-probe", context: { seed: 1 } },
+      { orgId: "org-orchestrator-start", stateMachine: "split-probe", context: { seed: 1 } },
     ]);
     expect(started.currentState).toBe("fake-initial");
     expect(started.context).toEqual({ enteredBy: "fake-computer" });
@@ -233,7 +233,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
   it("awaits an async computer (the cutover's shape) and commits what it returns", async () => {
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({ "fake-initial:jump": "landed" }, { async: true });
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-async", fakeStateDefinition.name, {});
     const saved = await engine.transition("org-orchestrator-async", started.id, "jump");
@@ -246,7 +246,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
   it("hands the computer the instance identity and the occurrence key (P1-5)", async () => {
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({ "fake-initial:jump": "landed" });
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-occurrence", fakeStateDefinition.name, {});
     await engine.transition("org-orchestrator-occurrence", started.id, "jump", {
@@ -272,7 +272,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
   it("commits, publishes with the new revision and marks it delivered", async () => {
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({ "fake-initial:jump": "landed" });
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-commit", fakeStateDefinition.name, {});
     const saved = await engine.transition("org-orchestrator-commit", started.id, "jump", {
@@ -307,7 +307,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
   it("logs a refusal, publishes it and throws — when the computer rejects the event", async () => {
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({});
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-reject", fakeStateDefinition.name, {});
     await expect(
@@ -346,7 +346,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
         },
       },
     );
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-failed", fakeStateDefinition.name, {});
     const attempt = engine.transition("org-orchestrator-failed", started.id, "jump");
@@ -385,7 +385,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
         },
       },
     );
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-from", fakeStateDefinition.name, {});
     const attempt = engine.transition("org-orchestrator-from", started.id, "jump");
@@ -402,7 +402,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
     // The document computer's job is to parse its own `machine-state:` target; the orchestrator's is to check that the
     // target is a state the definition declares. `teleported` is not, so this is a contract violation, not a commit.
     const computer = fakeComputer({ "fake-initial:jump": "teleported" });
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-target", fakeStateDefinition.name, {});
     const attempt = engine.transition("org-orchestrator-target", started.id, "jump");
@@ -420,7 +420,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
   it("refuses a stale revision before the computer is consulted", async () => {
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({ "fake-initial:jump": "landed" });
-    const engine = createAggregateRuntime(storage, {}, { computer });
+    const engine = createStateMachineRuntime(storage, {}, { computer });
 
     const started = await engine.start("org-orchestrator-cas", fakeStateDefinition.name, {});
     await expect(
@@ -437,7 +437,7 @@ describe("transition orchestrator, driven by a fake computer", () => {
       const storage = createStorage(fakeStateDefinition);
       const computer = fakeComputer({ "fake-initial:jump": "landed" });
       let hookCalls = 0;
-      const engine = createAggregateRuntime(
+      const engine = createStateMachineRuntime(
         storage,
         {
           async onTransitionComplete() {
@@ -484,13 +484,13 @@ describe("composition wiring: the computer is substituted at the domain factory,
     const storage = createStorage(fakeStateDefinition);
     const computer = fakeComputer({ "fake-initial:jump": "landed" });
     // The real factory (routes, relay and all), so this asserts the wiring the cutover will use — not only
-    // `createAggregateRuntime`'s option.
+    // `createStateMachineRuntime`'s option.
     const domain = createRuntimeDomain({
       storage,
       computer,
       // The start pin is required on the domain since round 3 (review P2-5): a fake here, the map in composition.
       startPin: { versionFor: async () => 1 },
-      cartAggregateType: "cart",
+      cartStateMachineType: "cart",
       tenantSettings: { get: async () => ({}) } as unknown as RuntimeDomainDeps["tenantSettings"],
     });
 

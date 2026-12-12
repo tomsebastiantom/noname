@@ -21,7 +21,7 @@ Commerce is our first demanding proving ground. It makes the platform prove trus
 
 - **Intent should be executable.** A clear product idea should become a reviewable specification, not disappear into disconnected tickets and glue code.
 - **Agents should collaborate, not replace judgment.** People set goals, constraints, and acceptance. Agents propose, explain, implement, and learn from feedback.
-- **The foundation should be reusable.** Identity, documents, layouts, permissions, aggregates, capabilities, integrations, and provenance should serve many products.
+- **The foundation should be reusable.** Identity, documents, layouts, permissions, state machines, capabilities, integrations, and provenance should serve many products.
 - **The system should remain inspectable.** Open source, explicit decisions, durable evidence, and readable contracts make powerful automation trustworthy.
 
 ## The future we are building

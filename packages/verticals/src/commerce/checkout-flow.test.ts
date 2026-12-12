@@ -37,7 +37,7 @@ describe("commerce checkout flow contract", () => {
       revision += 1;
       return {
         id: instanceId,
-        aggregateType: "cart",
+        stateMachine: "cart",
         currentState: state,
         context,
         revision,
@@ -49,7 +49,7 @@ describe("commerce checkout flow contract", () => {
       runtime: {
         getInstance: async () => ({
           id: instanceId,
-          aggregateType: "cart",
+          stateMachine: "cart",
           currentState: state,
           context,
           revision,

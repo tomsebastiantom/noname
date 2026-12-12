@@ -55,7 +55,7 @@ describe.skipIf(!wsEndpoint)("browser observer against a stopped site (real brow
       const result = await evaluateChecks(renderCheck, {
         client: unusedClient,
         tenantSlug: "yogastore",
-        aggregateTypesDir: "",
+        stateMachinesDir: "",
         maxRoutes: 1,
         canReadDefinitions: false,
         browser,

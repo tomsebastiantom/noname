@@ -70,7 +70,7 @@ if (!token) {
   console.log(`PAYMENT_SUCCEEDED → ${paid.status} ${paid.text}`);
 
   const state = execSync(
-    `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "select current_state from aggregate_instances where id='${cartId}'"`,
+    `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "select current_state from state_machine_instances where id='${cartId}'"`,
     { encoding: "utf8" },
   ).trim();
   console.log(`cart state now: ${state}`);

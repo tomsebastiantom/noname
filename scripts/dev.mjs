@@ -6,8 +6,9 @@
  * holding 3100/8787/5173 ("restart again"), an API that needs ~2 minutes to boot while the browser is
  * already open ("Error: HTTP 400"), and no single place that says "the stack is ready". This script
  * frees the ports by port (not by process name), starts the three dev servers, waits for real health,
- * and prints one ready line. It never touches infra (Postgres/Redis/ClickHouse/Keto/Zitadel) — that is
- * `noname-dev`'s job, and `pnpm compose up -d` owns it.
+ * and prints one ready line. It owns exactly **one** infra act: the ClickHouse schema step, because a local stack has no
+ * deploy Job to run it and a fresh clone otherwise loses analytics silently. Everything else
+ * (Postgres/Redis/Keto/Zitadel) is `noname-dev`'s job, and `pnpm compose up -d` owns it.
  *
  * Usage:
  *   node scripts/dev.mjs                 # free ports, start api + edge + client, wait, print ready
@@ -19,7 +20,10 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WIN = process.platform === "win32";
 const PORTS = { api: 3100, edge: 8787, client: 5173 };
 const READY = {
@@ -178,6 +182,30 @@ console.log(
 for (const name of only) {
   if (!free(PORTS[name], name)) shutdown(1);
 }
+
+/**
+ * ClickHouse schema before the API boots.
+ *
+ * The migration is deliberately not boot code: ClickHouse has no transactional DDL, so replicas racing
+ * `ALTER` is how a bad migration becomes a crash loop. But a *local* stack has no deploy Job to run it,
+ * and without this step a fresh clone silently loses analytics and replay until somebody remembers the
+ * command. So: run it here, once, before starting anything — and if it cannot run (ClickHouse not
+ * forwarded/available), say so loudly and keep going, because the product still works without analytics.
+ */
+const migrateClickHouse = () => {
+  const result = spawnSync(IS_WIN ? "pnpm.cmd" : "pnpm", ["clickhouse:migrate"], {
+    cwd: ROOT,
+    stdio: "inherit",
+    shell: IS_WIN,
+  });
+  if (result.status !== 0) {
+    console.warn(
+      "dev: ClickHouse schema not applied — analytics and session replay will be empty. " +
+        "Start ClickHouse (noname-dev step 0) and run: pnpm clickhouse:migrate",
+    );
+  }
+};
+if (only.includes("api")) migrateClickHouse();
 
 const startOne = async (name) => {
   // A port that is still busy now was freed by another process a moment ago; wait it out.

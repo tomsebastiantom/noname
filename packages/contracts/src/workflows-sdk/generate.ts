@@ -129,7 +129,7 @@ export function buildWorkflowSdkSource(input: WorkflowSdkGenerationInput): strin
   );
   lines.push("export type SdkNotYetFeature = (typeof SDK_NOT_YET_FEATURES)[number];");
   lines.push("");
-  lines.push("/** A definition's limits, as the server enforces them. */");
+  lines.push("/** A document's limits, as the server enforces them. */");
   lines.push("export const SDK_LIMITS = {");
   for (const [name, value] of limits) lines.push(`  ${name}: ${value},`);
   lines.push("} as const satisfies Record<string, number>;");

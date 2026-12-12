@@ -3,10 +3,10 @@ type CallOperation = (orgId: string, operationId: string, input: unknown) => Pro
 import { describe, expect, it, vi } from "vitest";
 import {
   COMMERCE_CAPABILITY_NAMES,
-  createCommerceAggregateGuards,
   createCommerceCapabilities,
   createCommerceContribution,
   createCommerceProviderEventMappings,
+  createCommerceStateMachineGuards,
   createStripeCheckoutAdapter,
 } from "./capabilities";
 import { COMMERCE_PERMISSION_KEYS } from "./manifest";
@@ -17,7 +17,7 @@ describe("commerce checkout capability", () => {
   it("derives the provider amount from the server catalog and starts guest payment", async () => {
     let cart = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "active" as string,
       context: {
         guest: true,
@@ -138,7 +138,7 @@ describe("commerce checkout capability", () => {
   it("reserves once under concurrent capability keys before creating a provider session", async () => {
     let cart = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "active" as string,
       context: { guest: true, currency: "CAD", items: [{ productId: "p1", quantity: 1 }] },
       revision: 1,
@@ -215,7 +215,7 @@ describe("commerce checkout capability", () => {
     const proxy = vi.fn(async () => ({ id: "cs_owned", url: "https://checkout.test/cs_owned" }));
     let cart = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "active" as string,
       context: {
         ownerUserId: "account-1",
@@ -284,7 +284,7 @@ describe("commerce checkout capability", () => {
     const create = (items: Array<{ productId: string; quantity: number }>, products: unknown[]) => {
       const cart = {
         id: instanceId,
-        aggregateType: "cart",
+        stateMachine: "cart",
         currentState: "active",
         context: { guest: true, currency: "USD", items },
         updatedAt: new Date(),
@@ -329,7 +329,7 @@ describe("commerce order capabilities", () => {
   it("searches only currency-matched paid snapshots and returns fresh current state", async () => {
     const paid = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "paid",
       context: {
         orderRef: `order:${instanceId}`,
@@ -399,7 +399,7 @@ describe("commerce order capabilities", () => {
     expect(searchInstances).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({
-        aggregateType: "cart",
+        stateMachine: "cart",
         states: ["paid"],
         contextAnyOf: { checkoutCurrency: ["USD", "usd"] },
         searchContextFields: ["orderRef", "paymentRef"],
@@ -414,7 +414,7 @@ describe("commerce order capabilities", () => {
   it("uses revisioned XState commands and recovers a matching persisted command", async () => {
     let current = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "paid" as string,
       context: {
         orderRef: `order:${instanceId}`,
@@ -484,7 +484,7 @@ describe("commerce order capabilities", () => {
   it("returns immutable order and payment evidence through authorized order detail", async () => {
     const paid = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "paid",
       context: {
         orderRef: `order:${instanceId}`,
@@ -616,7 +616,7 @@ describe("commerce order capabilities", () => {
         getInstance: async () =>
           ({
             id: "item-1",
-            aggregateType: "inventory_reservation",
+            stateMachine: "inventory_reservation",
             currentState: "available",
             context: {},
             revision: 1,
@@ -636,7 +636,7 @@ describe("commerce order capabilities", () => {
 
 describe("commerce payment transition guard", () => {
   it("requires provider amount and currency to match the reserved snapshot", () => {
-    const guard = createCommerceAggregateGuards()["commerce.payment.matches-checkout"];
+    const guard = createCommerceStateMachineGuards()["commerce.payment.matches-checkout"];
     const instance = {
       context: {
         checkoutSnapshot: {
@@ -723,15 +723,15 @@ describe("commerce provider event mappings", () => {
   });
 
   /**
-   * walk-d DEF-WD-1: the provider's own reference is not an aggregate id.
+   * walk-d DEF-WD-1: the provider's own reference is not a state machine id.
    *
    * Every hosted checkout the form adapter opens puts the **submission** id in `client_reference_id` (the provider's
-   * documented slot for "an identifier"), with no aggregate metadata. The mapping used to adopt that value, so the
+   * documented slot for "an identifier"), with no state machine metadata. The mapping used to adopt that value, so the
    * worker transitioned a cart instance that never existed, failed the receipt and retried the delivery — republishing
    * `commerce.checkout.paid` four times for one payment. All four payment/refund mappings must answer null for such an
-   * event; only explicit correlation metadata may name an aggregate instance.
+   * event; only explicit correlation metadata may name a state machine instance.
    */
-  it("never infers an aggregate instance from the provider's own client reference", () => {
+  it("never infers a state machine instance from the provider's own client reference", () => {
     const mappings = createCommerceProviderEventMappings();
     const formSessionPayload = {
       id: "cs_test_form",
@@ -743,7 +743,7 @@ describe("commerce provider event mappings", () => {
       amount_refunded: 2500,
       amount_total: 2500,
       currency: "usd",
-      // The Stripe binding stamps the aggregate event on every checkout session, including a form's; the marker alone
+      // The Stripe binding stamps the state machine event on every checkout session, including a form's; the marker alone
       // must not produce a transition either.
       metadata: {
         aggregateEvent: "PAYMENT_SUCCEEDED",
@@ -766,8 +766,8 @@ describe("commerce provider event mappings", () => {
     );
     expect(normalized).toEqual(mappings.map(() => null));
 
-    // And the same event maps once the session carries the aggregate metadata commerce sets at checkout.
-    const withAggregate = mappings[0]?.normalize({
+    // And the same event maps once the session carries the state machine metadata commerce sets at checkout.
+    const withStateMachine = mappings[0]?.normalize({
       orgId: "org-1",
       integrationId: "stripe",
       connectionId: "connection-1",
@@ -778,7 +778,7 @@ describe("commerce provider event mappings", () => {
         metadata: { ...formSessionPayload.metadata, aggregateInstanceId: instanceId },
       },
     });
-    expect(withAggregate).toMatchObject({
+    expect(withStateMachine).toMatchObject({
       event: "PAYMENT_SUCCEEDED",
       aggregateInstanceId: instanceId,
     });
@@ -832,7 +832,7 @@ describe("commerce provider event mappings", () => {
     // The clock is an input, not the process: this is what lets a replay reproduce "when" instead of stamping the wall clock again.
     let cart = {
       id: instanceId,
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "active" as string,
       context: {
         guest: true,
@@ -955,7 +955,7 @@ describe("order date agreement (VER-08 clause 2)", () => {
 describe("order summary date agrees with the filter (VER-08 clause 2)", () => {
   const orderInstance = (context: Record<string, unknown>) => ({
     id: instanceId,
-    aggregateType: "cart",
+    stateMachine: "cart",
     currentState: "paid",
     context: { currency: "cad", items: [], paymentRef: "pi_1", checkoutAmount: 1234, ...context },
     revision: 1,

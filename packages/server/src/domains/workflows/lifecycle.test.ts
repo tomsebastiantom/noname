@@ -3,24 +3,24 @@ import { describe, expect, it } from "vitest";
 import {
   canTransitionDefinition,
   decideStartTarget,
-  EDITABLE_DEFINITION_STATUSES,
-  isDefinitionEditable,
+  EDITABLE_DOCUMENT_STATUSES,
+  isDocumentEditable,
   isPublishableStatus,
   isRetirableStatus,
   isStartableStatus,
-  isTerminalDefinitionStatus,
+  isTerminalDocumentStatus,
   mayPerform,
-  nextDefinitionStatuses,
-  PUBLISHABLE_DEFINITION_STATUSES,
+  nextDocumentStatuses,
+  PUBLISHABLE_DOCUMENT_STATUSES,
   publishedCallersOf,
-  RETIRABLE_DEFINITION_STATUSES,
-  STARTABLE_DEFINITION_STATUSES,
+  RETIRABLE_DOCUMENT_STATUSES,
+  STARTABLE_DOCUMENT_STATUSES,
   WORKFLOW_DEFINE_CAPABILITY,
   WORKFLOW_LIFECYCLE_CODES,
   WORKFLOW_READ_CAPABILITY,
   WORKFLOW_TRANSITIONS,
 } from "./lifecycle";
-import type { WorkflowDefinitionStatus } from "./ports";
+import type { WorkflowDocumentStatus } from "./ports";
 import { definitionRow } from "./testing/rows";
 
 /**
@@ -29,17 +29,17 @@ import { definitionRow } from "./testing/rows";
  * restating the rules, which is why this file can pin them without a store or an HTTP harness.
  */
 
-const STATUSES: readonly WorkflowDefinitionStatus[] = ["draft", "published", "archived"];
+const STATUSES: readonly WorkflowDocumentStatus[] = ["draft", "published", "archived"];
 
 describe("the definition lifecycle (draft → published → retired)", () => {
   it("walks draft → published → archived, and archived is terminal", () => {
-    expect(nextDefinitionStatuses("draft")).toEqual(["published", "archived"]);
-    expect(nextDefinitionStatuses("published")).toEqual(["archived"]);
-    expect(nextDefinitionStatuses("archived")).toEqual([]);
+    expect(nextDocumentStatuses("draft")).toEqual(["published", "archived"]);
+    expect(nextDocumentStatuses("published")).toEqual(["archived"]);
+    expect(nextDocumentStatuses("archived")).toEqual([]);
 
-    expect(isTerminalDefinitionStatus("archived")).toBe(true);
-    expect(isTerminalDefinitionStatus("published")).toBe(false);
-    expect(isTerminalDefinitionStatus("draft")).toBe(false);
+    expect(isTerminalDocumentStatus("archived")).toBe(true);
+    expect(isTerminalDocumentStatus("published")).toBe(false);
+    expect(isTerminalDocumentStatus("draft")).toBe(false);
   });
 
   it("publishing is one-way: a published version cannot return to draft", () => {
@@ -53,14 +53,14 @@ describe("the definition lifecycle (draft → published → retired)", () => {
 
   it("no persisted version is editable in any state", () => {
     // The rule is the empty list, not a forgotten entry: an edit is `createDraft`, which writes version N+1.
-    expect(EDITABLE_DEFINITION_STATUSES).toEqual([]);
+    expect(EDITABLE_DOCUMENT_STATUSES).toEqual([]);
     for (const status of STATUSES) {
-      expect(isDefinitionEditable(status), `${status} must not be editable`).toBe(false);
+      expect(isDocumentEditable(status), `${status} must not be editable`).toBe(false);
     }
   });
 
   it("only a published version is startable, and the start transition is the only source of that answer", () => {
-    expect(STARTABLE_DEFINITION_STATUSES).toEqual(WORKFLOW_TRANSITIONS.start.from);
+    expect(STARTABLE_DOCUMENT_STATUSES).toEqual(WORKFLOW_TRANSITIONS.start.from);
     expect(isStartableStatus("published")).toBe(true);
     expect(isStartableStatus("draft")).toBe(false);
     expect(isStartableStatus("archived")).toBe(false);
@@ -252,7 +252,7 @@ describe("which version a start pins", () => {
   });
 
   it("decides on a version without its document, so a start does not transfer every historical document", () => {
-    // `listDefinitionVersions` answers `WorkflowDefinitionVersion` (no `document`); the decision must work on that shape.
+    // `listDefinitionVersions` answers `WorkflowDocumentVersion` (no `document`); the decision must work on that shape.
     const light = {
       id: "def-2",
       orgId: "org-1",
@@ -267,8 +267,8 @@ describe("which version a start pins", () => {
 
 describe("the store CAS predicates are derived from the table", () => {
   it("publishes only from `publish.from` and retires only from `retire.from`", () => {
-    expect(PUBLISHABLE_DEFINITION_STATUSES).toBe(WORKFLOW_TRANSITIONS.publish.from);
-    expect(RETIRABLE_DEFINITION_STATUSES).toBe(WORKFLOW_TRANSITIONS.retire.from);
+    expect(PUBLISHABLE_DOCUMENT_STATUSES).toBe(WORKFLOW_TRANSITIONS.publish.from);
+    expect(RETIRABLE_DOCUMENT_STATUSES).toBe(WORKFLOW_TRANSITIONS.retire.from);
     for (const status of STATUSES) {
       expect(isPublishableStatus(status), `${status} publishable`).toBe(
         canTransitionDefinition(status, "published"),

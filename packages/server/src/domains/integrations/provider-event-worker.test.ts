@@ -3,7 +3,7 @@ import {
   createCommerceProviderEventMappings,
   createCommerceStaticContribution,
 } from "@noname/verticals/commerce";
-import { cartAggregateType } from "@noname/verticals/commerce/aggregate-types";
+import { cartStateMachine } from "@noname/verticals/commerce/aggregate-types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCutoverTestStack } from "../runtime/cutover-test-stack";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
@@ -55,7 +55,7 @@ function paidCart(overrides: Record<string, unknown> = {}) {
   return {
     id: "cart-1",
     orgId: "tenant-a",
-    aggregateType: "cart",
+    stateMachine: "cart",
     currentState: "paid",
     context: { paymentRef: "pi-1" },
     createdAt: new Date(0),
@@ -128,7 +128,7 @@ describe("Commerce payment provider integration", () => {
     };
     const stack = await createCutoverTestStack({
       orgId: "tenant-a",
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
       hooks: { onTransitionComplete: createCommerceOrderProjector(evidence) },
     });
     const cart = await awaitingPaymentCart(stack, {
@@ -185,7 +185,7 @@ describe("Commerce payment provider integration", () => {
   it("leaves unpaid completed sessions out of the paid aggregate state", async () => {
     const stack = await createCutoverTestStack({
       orgId: "tenant-a",
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
     });
     const cart = await awaitingPaymentCart(stack, {
       checkoutAmount: 2500,
@@ -214,7 +214,7 @@ describe("Commerce payment provider integration", () => {
   it("keeps mismatched settled callbacks retryable without paying the order", async () => {
     const stack = await createCutoverTestStack({
       orgId: "tenant-a",
-      definitions: [cartAggregateType],
+      definitions: [cartStateMachine],
     });
     const cart = await awaitingPaymentCart(stack, {
       checkoutAmount: 2500,

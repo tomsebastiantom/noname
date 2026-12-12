@@ -1,1 +1,0 @@
-ALTER TYPE "public"."agent_task_status" ADD VALUE 'awaiting_approval' BEFORE 'completed';

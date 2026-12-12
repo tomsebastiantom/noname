@@ -24,7 +24,7 @@ export function mountEvalRoutes(
     tenants: EvalDeps["tenants"];
     evidence: EvalDeps["evidence"];
     /** From the composition root's manifest (VER-04): the evaluator runs the vertical's own aggregate runtimes. */
-    aggregateTypes: EvalDeps["aggregateTypes"];
+    stateMachines: EvalDeps["stateMachines"];
   },
 ): ReturnType<typeof createEvalDomain> {
   // Runtime-only context for the eval service: capability descriptors + installed extensions. It is a
@@ -61,7 +61,7 @@ export function mountEvalRoutes(
     evidence: options.evidence,
     listRoles: listEvalRoles,
     results: createEvalResultStore(),
-    aggregateTypes: options.aggregateTypes,
+    stateMachines: options.stateMachines,
   });
   app.route("/api/eval", evalDomain.routes);
   return evalDomain;

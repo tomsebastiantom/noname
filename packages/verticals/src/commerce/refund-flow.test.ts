@@ -12,7 +12,7 @@ const CONTEXT = { orgId: "org-1", requestId: "request-1", idempotencyKey: "attem
 
 type Order = {
   id: string;
-  aggregateType: string;
+  stateMachine: string;
   currentState: string;
   context: Record<string, unknown>;
   revision: number;
@@ -23,7 +23,7 @@ type Order = {
 function paidOrder(overrides: Record<string, unknown> = {}): Order {
   return {
     id: ORDER_ID,
-    aggregateType: "cart",
+    stateMachine: "cart",
     currentState: "paid",
     context: {
       orderRef: "order:test",

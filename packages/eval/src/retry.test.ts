@@ -12,7 +12,7 @@ function context(retries?: number): CheckContext {
   return {
     client,
     tenantSlug: "yogastore",
-    aggregateTypesDir: "",
+    stateMachinesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
     config: retries === undefined ? undefined : { retries },

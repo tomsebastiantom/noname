@@ -36,7 +36,7 @@ function context(roles: Record<string, string[]> | null): CheckContext {
   return {
     client: clientWithRoles(roles),
     tenantSlug: "yogastore",
-    aggregateTypesDir: "",
+    stateMachinesDir: "",
     maxRoutes: 20,
     canReadDefinitions: false,
   };

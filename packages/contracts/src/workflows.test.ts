@@ -5,9 +5,9 @@ import {
   WORKFLOW_TOKEN_SCOPES,
   workflowBacklogDtoSchema,
   workflowCapabilitiesDtoSchema,
-  workflowDefinitionDtoSchema,
-  workflowDefinitionsDtoSchema,
   workflowDeliverEventBodySchema,
+  workflowDocumentDtoSchema,
+  workflowDocumentsDtoSchema,
   workflowPath,
   workflowRouteTable,
   workflowRunEventsDtoSchema,
@@ -53,7 +53,7 @@ const definition = {
 const run = {
   id: "run-1",
   orgId: "org-1",
-  definitionId: "def-1",
+  documentId: "def-1",
   name: "welcome-series",
   version: 1,
   driver: "durable" as const,
@@ -80,14 +80,14 @@ const run = {
 
 describe("workflow wire contract", () => {
   it("parses a definition list with status and version, and keeps the document opaque", () => {
-    const parsed = workflowDefinitionsDtoSchema.parse({ definitions: [definition] });
+    const parsed = workflowDocumentsDtoSchema.parse({ definitions: [definition] });
     expect(parsed.definitions[0]?.status).toBe("published");
     expect(parsed.definitions[0]?.version).toBe(1);
     expect(parsed.definitions[0]?.document).toEqual(definition.document);
   });
 
   it("parses a definition by itself (the create/publish responses)", () => {
-    expect(workflowDefinitionDtoSchema.parse(definition).id).toBe("def-1");
+    expect(workflowDocumentDtoSchema.parse(definition).id).toBe("def-1");
   });
 
   it("parses a parked run with its facts and next_step_at, and strips the lease columns", () => {
@@ -118,7 +118,7 @@ describe("workflow wire contract", () => {
     const summary = {
       id: "run-1",
       orgId: "org-1",
-      definitionId: "def-1",
+      documentId: "def-1",
       name: "welcome-series",
       version: 1,
       driver: "durable",
@@ -215,7 +215,7 @@ describe("workflow API contract (A3)", () => {
   const run = {
     id: "run-1",
     orgId: "org-1",
-    definitionId: "def-1",
+    documentId: "def-1",
     name: "order-thanks",
     version: 1,
     driver: "durable" as const,

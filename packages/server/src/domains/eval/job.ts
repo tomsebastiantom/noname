@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { signHmacIdentity } from "@noname/auth";
 import { createServiceAccountToken } from "@noname/auth/service-account";
-import type { AggregateTypeDefinition } from "@noname/contracts";
+import type { StateMachineDefinition } from "@noname/contracts";
 import {
   type AssertionConfig,
   type CheckCache,
@@ -45,7 +45,7 @@ export type EvalJobData = {
 
 export type EvalJobDeps = {
   /** The vertical's aggregate definitions, handed in by the composition root from its manifest (VER-04). */
-  aggregateTypes?: readonly AggregateTypeDefinition[];
+  stateMachines?: readonly StateMachineDefinition[];
   evidence: EvidenceService;
   run?: () => Promise<EvalResult>;
   apiBase?: string;
@@ -164,8 +164,8 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
       result = await evaluate({
         client,
         tenantSlug: job.tenantSlug,
-        aggregateTypesDir: process.env.EVAL_AGGREGATE_TYPES_DIR ?? "",
-        aggregateTypes: deps.aggregateTypes ?? [],
+        stateMachinesDir: process.env.EVAL_STATE_MACHINES_DIR ?? "",
+        stateMachines: deps.stateMachines ?? [],
         maxRoutes: 50,
         canReadDefinitions: true,
         browser,

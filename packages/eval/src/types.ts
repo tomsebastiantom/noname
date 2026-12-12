@@ -31,7 +31,7 @@ export type CheckResult = {
   level: ResultLevel;
   /** Human sentence, never a stack trace. */
   detail: string;
-  /** What the check was about (a route, an aggregate name). */
+  /** What the check was about (a route, a state machine name). */
   subject?: string;
   /** How many runs were aggregated into this result (RFC §5.1). */
   runs?: number;
@@ -137,14 +137,14 @@ export type CheckMeta = {
   description: string;
 };
 
-/** An aggregate definition's aggregate runtime, reduced to what the manifest checks compare. */
-export type AggregateStateDefinition = {
+/** A state machine definition's state machine runtime, reduced to what the manifest checks compare. */
+export type StateMachineStateDefinition = {
   on?: Record<string, { target?: string }>;
 };
 
-export type AggregateTypeDefinition = {
+export type StateMachineDefinition = {
   name: string;
-  states: Record<string, AggregateStateDefinition>;
+  states: Record<string, StateMachineStateDefinition>;
 };
 
 /**
@@ -152,8 +152,8 @@ export type AggregateTypeDefinition = {
  * definition. Checks compare these two values and never touch a filesystem or the network themselves.
  */
 export type ManifestObservation = {
-  files: AggregateTypeDefinition[];
-  stored: Record<string, AggregateTypeDefinition | null>;
+  files: StateMachineDefinition[];
+  stored: Record<string, StateMachineDefinition | null>;
   /** False means the caller had no credential that can read definitions; checks must skip, not guess. */
   canReadDefinitions: boolean;
   /** Set when the API could not be read; checks report it rather than treating absent rows as "missing". */
@@ -163,15 +163,15 @@ export type ManifestObservation = {
 export type CheckContext = {
   client: Observation;
   tenantSlug: string;
-  /** Local aggregate definition files — the source of truth the DB must match. */
-  aggregateTypesDir: string;
+  /** Local state machine definition files — the source of truth the DB must match. */
+  stateMachinesDir: string;
   /**
    * Definitions supplied by the caller instead of read from disk.
    *
    * The server job and the seeder import them from `@noname/verticals`; only a user-supplied `--runtime-dir`
    * still needs the filesystem (EXT-09).
    */
-  aggregateTypes?: readonly AggregateTypeDefinition[];
+  stateMachines?: readonly StateMachineDefinition[];
   maxRoutes: number;
   /**
    * Whether the caller supplied a credential that can satisfy `RUNTIME_DEFINE`. False means the

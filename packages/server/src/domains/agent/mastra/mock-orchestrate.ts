@@ -232,12 +232,12 @@ export function scriptForCatalogueType(agentType: string | null): MockScriptStep
           report: "Proposed a template draft",
         },
         {
-          tool: "generateAggregateTypeDraft",
+          tool: "generateStateMachineDraft",
           args: (_input, prompt, slug) => ({
-            aggregateType: slug.replace(/[^a-z0-9_-]/g, "-"),
+            stateMachineType: slug.replace(/[^a-z0-9_-]/g, "-"),
             description: prompt.slice(0, 500),
           }),
-          report: "Proposed an aggregate draft",
+          report: "Proposed a state machine draft",
         },
         {
           tool: "generateAudienceDraft",
@@ -251,12 +251,12 @@ export function scriptForCatalogueType(agentType: string | null): MockScriptStep
     case "automation":
       return [
         {
-          tool: "generateAggregateTypeDraft",
+          tool: "generateStateMachineDraft",
           args: (_input, prompt, slug) => ({
-            aggregateType: slug.replace(/[^a-z0-9_-]/g, "-"),
+            stateMachineType: slug.replace(/[^a-z0-9_-]/g, "-"),
             description: prompt.slice(0, 500),
           }),
-          report: "Proposed an aggregate draft",
+          report: "Proposed a state machine draft",
         },
         {
           tool: "generateTemplateDraft",
@@ -528,18 +528,18 @@ export async function runMockOrchestrate(
     );
   }
 
-  if (activeTools.includes("generateAggregateTypeDraft")) {
-    const aggregateType = slugFromPrompt(prompt, "orchestrate-automation").replace(
+  if (activeTools.includes("generateStateMachineDraft")) {
+    const stateMachine = slugFromPrompt(prompt, "orchestrate-automation").replace(
       /[^a-z0-9_-]/g,
       "-",
     );
     await runStep(
       steps,
-      "generateAggregateTypeDraft",
+      "generateStateMachineDraft",
       async () => {
         if (!onDraft) return { proposed: false, reason: "draft_sink_unavailable" };
         const definition = {
-          name: aggregateType,
+          name: stateMachine,
           initial: "idle",
           states: {
             idle: { on: { start: { target: "active" } } },
@@ -549,11 +549,11 @@ export async function runMockOrchestrate(
         };
         const draft = await onDraft({
           kind: "aggregate_type",
-          summary: `Define the "${aggregateType}" automation`,
+          summary: `Define the "${stateMachine}" automation`,
           payload: definition,
         });
-        artifacts.push({ kind: "aggregate_type", draftId: draft.id, label: aggregateType });
-        return { draftId: draft.id, aggregateType, status: "draft" };
+        artifacts.push({ kind: "aggregate_type", draftId: draft.id, label: stateMachine });
+        return { draftId: draft.id, stateMachine, status: "draft" };
       },
       () => report("Proposed an aggregate draft"),
     );

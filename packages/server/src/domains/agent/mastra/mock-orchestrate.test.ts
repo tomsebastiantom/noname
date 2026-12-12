@@ -151,7 +151,7 @@ describe("runMockOrchestrate", () => {
         registeredAgentId: "agent-1",
         onBehalfOf: "user-1",
       },
-      ["readAnalytics", "generateLayoutDraft", "generateAggregateTypeDraft"],
+      ["readAnalytics", "generateLayoutDraft", "generateStateMachineDraft"],
       undefined,
       onDraft,
     );
@@ -223,7 +223,7 @@ describe("runMockOrchestrate", () => {
       "org-1",
       "Automate the receipt when an order is paid, named receipt-flow",
       { taskId: "task-2", registeredAgentId: "agent-1", onBehalfOf: "user-1" },
-      ["generateAggregateTypeDraft", "generateTemplateDraft", "generateAudienceDraft"],
+      ["generateStateMachineDraft", "generateTemplateDraft", "generateAudienceDraft"],
       undefined,
       onDraft,
       "automation",

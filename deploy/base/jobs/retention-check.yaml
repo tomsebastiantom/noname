@@ -34,7 +34,7 @@ spec:
             - name: retention-check
               image: localhost/noname-api:dev
               imagePullPolicy: IfNotPresent
-              command: ["/app/node_modules/.bin/tsx", "packages/server/scripts/check-retention-triggers.mts"]
+              command: ["/app/node_modules/.bin/tsx", "packages/server/tools/check-retention-triggers.mts"]
               workingDir: /app
               envFrom:
                 - secretRef: { name: noname-env }

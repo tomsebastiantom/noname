@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { cartAggregateType, cartOrderStates } from "./index";
+import { cartOrderStates, cartStateMachine } from "./index";
 
 /**
- * VER-01: the order states were copied from the cart aggregate into `capabilities.ts`, and the copy went stale —
+ * VER-01: the order states were copied from the cart state machine into `capabilities.ts`, and the copy went stale —
  * `refund_pending` was missing, so `isOrderInstance` rejected such an order and a refund could not be confirmed.
  */
 describe("cart order states", () => {
-  it("names only states the aggregate declares", () => {
-    const declared = new Set(Object.keys(cartAggregateType.states));
+  it("names only states the state machine declares", () => {
+    const declared = new Set(Object.keys(cartStateMachine.states));
     const unknown = cartOrderStates.filter((state) => !declared.has(state));
 
     expect(unknown).toEqual([]);
   });
 
-  it("covers every terminal order outcome the aggregate defines", () => {
+  it("covers every terminal order outcome the state machine defines", () => {
     // The states an order can end in; a missing one makes a real order invisible to search and detail.
     for (const state of ["paid", "cancelled", "fulfilled", "refunded", "payment_failed"]) {
       expect(cartOrderStates).toContain(state);

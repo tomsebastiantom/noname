@@ -1,7 +1,7 @@
 import { createCommerceStaticContribution } from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AggregateInstanceDTO, AggregateRuntime } from "../../ports";
+import type { StateMachineInstanceDTO, StateMachineRuntime } from "../../ports";
 import { createRuntimeRoutes } from "../api";
 
 vi.mock("../../../../kernel/auth/http/deny-unless", () => ({ denyUnless: async () => null }));
@@ -10,7 +10,7 @@ const cartId = "cart-1";
 const instant = new Date("2026-01-01T00:00:00Z");
 
 function fixture() {
-  const instances = new Map<string, AggregateInstanceDTO>();
+  const instances = new Map<string, StateMachineInstanceDTO>();
   const transition = vi.fn(async (_orgId: string, id: string, _event: string, params = {}) => {
     const current = instances.get(id);
     if (!current) throw new Error("not found");
@@ -19,11 +19,11 @@ function fixture() {
     return updated;
   });
   const start = vi.fn(
-    async (orgId: string, aggregateType: string, context: Record<string, unknown>) => {
-      const instance: AggregateInstanceDTO = {
+    async (orgId: string, stateMachine: string, context: Record<string, unknown>) => {
+      const instance: StateMachineInstanceDTO = {
         id: cartId,
         orgId,
-        aggregateType,
+        stateMachine,
         currentState: "active",
         context,
         revision: 1,
@@ -39,7 +39,7 @@ function fixture() {
     start,
     transition,
     getInstance: async (_orgId: string, id: string) => instances.get(id) ?? null,
-  } as unknown as AggregateRuntime;
+  } as unknown as StateMachineRuntime;
   const app = new Hono();
   app.use("*", async (c, next) => {
     c.set("orgId", "org-1");
@@ -52,7 +52,7 @@ function fixture() {
     createRuntimeRoutes(
       engine,
       { get: async () => ({ publishableKey: "store-key" }) } as never,
-      createCommerceStaticContribution().cart.aggregateType,
+      createCommerceStaticContribution().cart.stateMachine,
     ),
   );
   return { app, instances, start, transition };
@@ -79,13 +79,13 @@ async function startCart(
 }
 
 async function seedCart(
-  instances: Map<string, AggregateInstanceDTO>,
+  instances: Map<string, StateMachineInstanceDTO>,
   context: Record<string, unknown>,
 ): Promise<void> {
   instances.set(cartId, {
     id: cartId,
     orgId: "org-1",
-    aggregateType: "cart",
+    stateMachine: "cart",
     currentState: "active",
     context,
     revision: 1,
@@ -217,7 +217,7 @@ describe("public cart ownership boundary", () => {
     expect(test.transition).not.toHaveBeenCalled();
   });
 
-  it("prevents generic aggregate APIs from bypassing cart ownership and provider restrictions", async () => {
+  it("prevents generic stateMachine APIs from bypassing cart ownership and provider restrictions", async () => {
     await seedCart(test.instances, { ownerUserId: "account-1", guest: false });
 
     const genericRead = await test.app.request(`/instances/${cartId}`, {
@@ -232,7 +232,7 @@ describe("public cart ownership boundary", () => {
       method: "POST",
       headers: requestHeaders("account-1", false),
       body: JSON.stringify({
-        aggregateType: "cart",
+        stateMachine: "cart",
         context: { ownerUserId: "victim", guest: false },
       }),
     });
@@ -272,7 +272,7 @@ describe("cart mutation revisions (EXT-07)", () => {
     expect(test.transition).not.toHaveBeenCalled();
   });
 });
-describe("aggregate responses satisfy their descriptors", () => {
+describe("stateMachine responses satisfy their descriptors", () => {
   it("serializes a started instance's timestamps", async () => {
     const { app } = fixture();
 
@@ -294,7 +294,7 @@ describe("aggregate responses satisfy their descriptors", () => {
       getInstance: async () => ({
         id: "m-1",
         orgId: "org-1",
-        aggregateType: "order",
+        stateMachine: "order",
         currentState: 42,
         context: {},
         revision: 1,
@@ -302,7 +302,7 @@ describe("aggregate responses satisfy their descriptors", () => {
         createdAt: instant,
         updatedAt: instant,
       }),
-    } as unknown as AggregateRuntime;
+    } as unknown as StateMachineRuntime;
     const app = new Hono();
     app.use("*", async (c, next) => {
       c.set("orgId", "org-1");
@@ -314,7 +314,7 @@ describe("aggregate responses satisfy their descriptors", () => {
       createRuntimeRoutes(
         engine,
         { get: async () => ({ publishableKey: "store-key" }) } as never,
-        createCommerceStaticContribution().cart.aggregateType,
+        createCommerceStaticContribution().cart.stateMachine,
       ),
     );
     // No custom onError: the assertion must be about the parse failing, not about a stub answering 500 for any throw.

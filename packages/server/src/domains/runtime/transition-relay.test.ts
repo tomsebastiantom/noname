@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { RuntimeEvents } from "./events";
-import type { AggregateStorage, PendingTransition } from "./ports";
+import type { PendingTransition, StateMachineStorage } from "./ports";
 import { createTransitionRelay } from "./transition-relay";
 
 /**
@@ -37,7 +37,7 @@ function fakeStorage(rows: PendingTransition[]) {
   const storage = {
     markTransitionPublished,
     listUnpublishedTransitions,
-  } as unknown as AggregateStorage;
+  } as unknown as StateMachineStorage;
   return { storage, markTransitionPublished, listUnpublishedTransitions };
 }
 

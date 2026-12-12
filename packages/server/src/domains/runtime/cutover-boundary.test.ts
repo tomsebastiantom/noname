@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * The XState deletion is the kind of change that grows back: a re-export, a compatibility wrapper, a dev dependency "for the
  * old tests". Two cheap assertions make that visible in CI rather than in a review comment:
  *
- * 1. `packages/server` declares no `xstate` dependency — the aggregate path's only implementation is the document computer;
+ * 1. `packages/server` declares no `xstate` dependency — the stateMachine path's only implementation is the document computer;
  * 2. no file under `src/` or `scripts/` imports it.
  *
  * It says nothing about the rest of the monorepo: `@automerge/automerge-repo` (the client's CRDT package) depends on
@@ -34,14 +34,18 @@ describe("the XState path stays deleted", () => {
     }
   });
 
-  it("imports xstate nowhere in packages/server source or scripts", () => {
+  it("imports xstate nowhere in packages/server source", () => {
     // This file is the one exception: it must spell the package name to look for it, so it would find itself.
     const self = path.basename(__filename);
-    const sources = ["src", "scripts"].flatMap((dir) =>
-      readdirSync(path.join(SERVER_ROOT, dir), { recursive: true, encoding: "utf8" })
-        .filter((file) => /\.(mts|ts)$/.test(file) && path.basename(file) !== self)
-        .map((file) => path.join(SERVER_ROOT, dir, file)),
-    );
+    // The `scripts/` folder was deleted with its npm entries, so only existing directories are scanned: a deleted folder is
+    // absence, not a failure.
+    const sources = ["src", "scripts"]
+      .filter((dir) => existsSync(path.join(SERVER_ROOT, dir)))
+      .flatMap((dir) =>
+        readdirSync(path.join(SERVER_ROOT, dir), { recursive: true, encoding: "utf8" })
+          .filter((file) => /\.(mts|ts)$/.test(file) && path.basename(file) !== self)
+          .map((file) => path.join(SERVER_ROOT, dir, file)),
+      );
     expect(sources.length).toBeGreaterThan(100);
 
     // Every way a module can name the package: a static import/export, `require`, or a dynamic `import()`, with or without a

@@ -1,1 +1,0 @@
-ALTER TABLE "tenant_directory" ALTER COLUMN "provisioning_state" SET DEFAULT 'pending';

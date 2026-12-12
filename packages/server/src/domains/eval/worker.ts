@@ -13,7 +13,7 @@ export type EvalWorkerDeps = {
   evidence: EvidenceService;
   results: EvalResultStore;
   /** The vertical's aggregate definitions, from the composition root's manifest (VER-04). Required so a missing wiring fails to compile. */
-  aggregateTypes: NonNullable<EvalJobDeps["aggregateTypes"]>;
+  stateMachines: NonNullable<EvalJobDeps["stateMachines"]>;
 };
 
 /**
@@ -31,7 +31,7 @@ export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | nul
       executeEvalJob(job.data, {
         evidence: deps.evidence,
         results: deps.results,
-        aggregateTypes: deps.aggregateTypes,
+        stateMachines: deps.stateMachines,
       }),
     {
       connection: getRedisConnection(),

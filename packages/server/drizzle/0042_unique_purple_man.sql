@@ -1,1 +1,0 @@
-CREATE INDEX "evidence_records_org_recorded_idx" ON "evidence_records" USING btree ("org_id","recorded_at");

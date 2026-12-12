@@ -1,4 +1,4 @@
-import type { WorkflowCapabilitiesDto, WorkflowDefinitionDto } from "@noname/contracts/workflows";
+import type { WorkflowCapabilitiesDto, WorkflowDocumentDto } from "@noname/contracts/workflows";
 import { useCallback, useEffect, useState } from "react";
 import { formatApiError } from "../../../lib/api";
 import {
@@ -12,14 +12,14 @@ import {
   verdictFor,
 } from "./model";
 import { RunHistory } from "./RunHistory";
-import { definitionStatusTone } from "./runs";
+import { documentStatusTone } from "./runs";
 import { WorkflowBuilder } from "./WorkflowBuilder";
 import {
   createWorkflowDraft,
   loadWorkflowAudiences,
   loadWorkflowCapabilities,
-  loadWorkflowDefinitions,
-  publishWorkflowDefinition,
+  loadWorkflowDocuments,
+  publishWorkflowDocument,
   startWorkflowRun,
   validateWorkflowDraft,
 } from "./wire";
@@ -51,7 +51,7 @@ const TONE_CLASS = {
 
 export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps }>) {
   const [capabilities, setCapabilities] = useState<WorkflowCapabilitiesDto | null>(null);
-  const [definitions, setDefinitions] = useState<WorkflowDefinitionDto[] | null>(null);
+  const [definitions, setDefinitions] = useState<WorkflowDocumentDto[] | null>(null);
   const [audiences, setAudiences] = useState<AudienceOption[]>([]);
   const [audienceProblem, setAudienceProblem] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +69,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
   const [runUser, setRunUser] = useState("");
 
   const refreshDefinitions = useCallback(async () => {
-    const result = await loadWorkflowDefinitions();
+    const result = await loadWorkflowDocuments();
     setDefinitions(result.definitions);
   }, []);
 
@@ -79,7 +79,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
       try {
         const [capabilitiesResult, definitionsResult] = await Promise.all([
           loadWorkflowCapabilities(),
-          loadWorkflowDefinitions(),
+          loadWorkflowDocuments(),
         ]);
         if (cancelled) return;
         setCapabilities(capabilitiesResult);
@@ -140,7 +140,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
     setRevision((current) => current + 1);
   };
 
-  const openEditor = (definition: WorkflowDefinitionDto) => {
+  const openEditor = (definition: WorkflowDocumentDto) => {
     setDraft(documentFromDefinition(definition.document));
     setSelectedDefinitionId(definition.id);
     setSelectedStep(null);
@@ -165,7 +165,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
     setError(null);
     try {
       const created = await createWorkflowDraft(serializeDocument(draft));
-      const final = publish ? await publishWorkflowDefinition(created.id) : created;
+      const final = publish ? await publishWorkflowDocument(created.id) : created;
       await refreshDefinitions();
       setSelectedDefinitionId(final.id);
       setNotice(
@@ -180,10 +180,10 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
     }
   };
 
-  const publishRow = async (definition: WorkflowDefinitionDto) => {
+  const publishRow = async (definition: WorkflowDocumentDto) => {
     setError(null);
     try {
-      await publishWorkflowDefinition(definition.id);
+      await publishWorkflowDocument(definition.id);
       await refreshDefinitions();
       setNotice(`${definition.name} v${definition.version} published.`);
     } catch (cause) {
@@ -361,7 +361,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                       </button>
                     </td>
                     <td className="py-1">v{definition.version}</td>
-                    <td className={`py-1 ${TONE_CLASS[definitionStatusTone(definition.status)]}`}>
+                    <td className={`py-1 ${TONE_CLASS[documentStatusTone(definition.status)]}`}>
                       {definition.status}
                     </td>
                     <td className="py-1">
@@ -404,7 +404,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                 <h2 className="text-base font-semibold">{selectedDefinition.name}</h2>
                 <span className="text-sm text-muted-foreground">v{selectedDefinition.version}</span>
                 <span
-                  className={`text-sm ${TONE_CLASS[definitionStatusTone(selectedDefinition.status)]}`}
+                  className={`text-sm ${TONE_CLASS[documentStatusTone(selectedDefinition.status)]}`}
                 >
                   {selectedDefinition.status}
                 </span>

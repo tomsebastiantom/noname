@@ -1,20 +1,20 @@
 import type {
-  AggregateTypeDefinition,
   IntegrationOperationCaller,
   ProviderEventMapping,
+  StateMachineDefinition,
 } from "@noname/contracts";
 import { z } from "zod";
 import {
   COMMERCE_ORDER_PAID_ACTIVITY_V1,
   type CommerceRegisteredActivityType,
 } from "./activity-types";
-import type { AggregateInstanceDTO, AggregateInstanceSearch } from "./aggregate-contract";
+import type { StateMachineInstanceDTO, StateMachineInstanceSearch } from "./aggregate-contract";
 import {
-  CART_AGGREGATE_TYPE,
   CART_PAID_STATE,
+  CART_STATE_MACHINE,
   cartOrderStates,
-  commerceAggregateTypes,
-  inventoryAggregateType,
+  commerceStateMachines,
+  inventoryStateMachine,
 } from "./aggregate-types";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { type Clock, systemClock } from "./clock";
@@ -36,19 +36,19 @@ import {
   PERMISSIONS,
 } from "./types";
 
-type CommerceAggregateTypes = {
-  getInstance(orgId: string, id: string): Promise<AggregateInstanceDTO | null>;
+type CommerceStateMachines = {
+  getInstance(orgId: string, id: string): Promise<StateMachineInstanceDTO | null>;
   transition(
     orgId: string,
     id: string,
     event: string,
     params: Record<string, unknown>,
     expectedRevision?: number,
-  ): Promise<AggregateInstanceDTO>;
+  ): Promise<StateMachineInstanceDTO>;
   searchInstances?(
     orgId: string,
-    query: AggregateInstanceSearch,
-  ): Promise<{ items: AggregateInstanceDTO[]; nextCursor: string | null }>;
+    query: StateMachineInstanceSearch,
+  ): Promise<{ items: StateMachineInstanceDTO[]; nextCursor: string | null }>;
   replayPersistedTransition?(
     orgId: string,
     id: string,
@@ -193,7 +193,7 @@ type ProviderForwardedEvent = {
 };
 
 export type CommerceContributionDeps = {
-  runtime: CommerceAggregateTypes;
+  runtime: CommerceStateMachines;
   integrations: CommerceIntegrations;
   catalog?: CommerceCatalog;
   evidence?: CommerceEvidencePort;
@@ -223,19 +223,19 @@ export const COMMERCE_CAPABILITY_NAMES = [
 export type CommerceCapabilityName = (typeof COMMERCE_CAPABILITY_NAMES)[number];
 
 /**
- * One aggregate type the vertical contributes (ADR-RUNTIME-NAMING-AND-AGGREGATE-PORT §D3).
+ * One state machine the vertical contributes (ADR-RUNTIME-NAMING-AND-AGGREGATE-PORT §D3).
  *
- * The manifest is how a vertical says "this is my aggregate type" without the runtime importing the vertical: the
+ * The manifest is how a vertical says "this is my state machine" without the runtime importing the vertical: the
  * **type** is data, the **definition** is the JSON the vertical owns, and the two lists name what already exists —
  * the capabilities that address an instance of this type and the provider events that drive its transitions. Nothing
  * here is a second declaration: every field is read off `aggregate-types/index.ts`, `capabilities.ts`'s closed union
  * and the provider-mapping factory, so a definition cannot list a capability or mapping that is not real.
  */
-export interface AggregateTypeContribution {
-  /** The aggregate type the runtime is asked for (`cart`, `inventory_reservation`) — never a code branch. */
+export interface StateMachineContribution {
+  /** The state machine the runtime is asked for (`cart`, `inventory_reservation`) — never a code branch. */
   type: string;
   /** The definition document the vertical owns (states, transitions, guards). */
-  definition: AggregateTypeDefinition;
+  definition: StateMachineDefinition;
   /** Capabilities whose work operates on an instance of this type. */
   capabilities: readonly CommerceCapabilityName[];
   /** Provider events whose normalizer produces transitions for this type. */
@@ -251,8 +251,8 @@ export interface AggregateTypeContribution {
 export interface VerticalManifest {
   id: string;
   capabilities: Record<CommerceCapabilityName, CapabilityDescriptor>;
-  /** The aggregate types this vertical contributes, each with its definition, capabilities and provider mappings. */
-  aggregateTypes: readonly AggregateTypeContribution[];
+  /** The state machines this vertical contributes, each with its definition, capabilities and provider mappings. */
+  stateMachines: readonly StateMachineContribution[];
   providerMappings: readonly ProviderEventMapping[];
   activityTypes: readonly CommerceRegisteredActivityType[];
   /** The evidence record types this vertical writes — from `commerceEvidencePermissions`, which the evidence domain already merges. */
@@ -260,7 +260,7 @@ export interface VerticalManifest {
   /** The record/subject type → permission map the evidence domain merges, so a wiring reads it from the manifest rather than from `. /evidence`. */
   evidencePermissions: typeof commerceEvidencePermissions;
   /** The cart's identity and the state that means "paid" — core used to import these two constants directly. */
-  cart: { aggregateType: string; paidState: string };
+  cart: { stateMachine: string; paidState: string };
   /** The capabilities a publishable key may call, read off the descriptors rather than restated. */
   publicRoutes: readonly string[];
   /** Every permission the contribution requires, derived from the descriptors. */
@@ -268,18 +268,18 @@ export interface VerticalManifest {
 }
 
 /**
- * The aggregate types this vertical contributes, keyed by their definition name.
+ * The state machines this vertical contributes, keyed by their definition name.
  *
  * The capability lists are the one thing a definition cannot state about itself: `cart` is addressed by the checkout
  * and order capabilities, `inventory_reservation` by the two inventory commands (the reservation's `RESERVE_ITEM` /
  * `RELEASE_ITEM` events are what those handlers drive). Provider events reach the cart only — the inventory
  * reservation is driven by commerce's own command path, not by a provider.
  */
-export function createCommerceAggregateTypeContributions(
+export function createCommerceStateMachineContributions(
   providerMappings: readonly ProviderEventMapping[] = createCommerceProviderEventMappings(),
-): readonly AggregateTypeContribution[] {
+): readonly StateMachineContribution[] {
   const capabilitiesFor: Record<string, readonly CommerceCapabilityName[]> = {
-    [CART_AGGREGATE_TYPE]: [
+    [CART_STATE_MACHINE]: [
       "commerce.checkout",
       "commerce.orders.search",
       "commerce.orders.get",
@@ -287,13 +287,13 @@ export function createCommerceAggregateTypeContributions(
       "commerce.orders.fulfill",
       "commerce.orders.refund",
     ],
-    [inventoryAggregateType.name]: ["commerce.inventory.reserve", "commerce.inventory.release"],
+    [inventoryStateMachine.name]: ["commerce.inventory.reserve", "commerce.inventory.release"],
   };
   const mappingsFor: Record<string, readonly ProviderEventMapping[]> = {
-    [CART_AGGREGATE_TYPE]: providerMappings,
-    [inventoryAggregateType.name]: [],
+    [CART_STATE_MACHINE]: providerMappings,
+    [inventoryStateMachine.name]: [],
   };
-  return commerceAggregateTypes.map((definition) => ({
+  return commerceStateMachines.map((definition) => ({
     type: definition.name,
     definition,
     capabilities: capabilitiesFor[definition.name] ?? [],
@@ -309,7 +309,7 @@ export function createCommerceAggregateTypeContributions(
  *
  * **The `guards` field is gone** (L31 round 2, review P2). It was the process-global guard map's input, and the registry it
  * fed is deleted: the guard a transition evaluates is a condition inside the published document, and the predicate it was
- * declared equal to is reached through `createCommerceAggregateGuards()` (exported below) by the equivalence oracle — the
+ * declared equal to is reached through `createCommerceStateMachineGuards()` (exported below) by the equivalence oracle — the
  * differential test and the shipped-expression test — not through the manifest. Leaving the field would have kept a
  * "one source of truth" claim half-true: a value manufactured at composition that nothing read.
  */
@@ -322,12 +322,12 @@ export function createCommerceStaticContribution(): CommerceStaticContribution {
   const providerMappings = createCommerceProviderEventMappings();
   return {
     id: "commerce",
-    aggregateTypes: createCommerceAggregateTypeContributions(providerMappings),
+    stateMachines: createCommerceStateMachineContributions(providerMappings),
     providerMappings,
     activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
     evidenceTypes: Object.keys(commerceEvidencePermissions.recordTypes),
     evidencePermissions: commerceEvidencePermissions,
-    cart: { aggregateType: CART_AGGREGATE_TYPE, paidState: CART_PAID_STATE },
+    cart: { stateMachine: CART_STATE_MACHINE, paidState: CART_PAID_STATE },
   };
 }
 
@@ -351,7 +351,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
     const parsed = checkoutInput.safeParse(rawInput);
     if (!parsed.success) return false;
     const instance = await deps.runtime.getInstance(context.orgId, parsed.data.instanceId);
-    if (instance?.aggregateType !== "cart") return false;
+    if (instance?.stateMachine !== "cart") return false;
     const ownerUserId = readString(instance.context?.ownerUserId);
     return context.actorId
       ? ownerUserId === context.actorId
@@ -447,7 +447,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
           const parsed = inventoryReserveInput.pick({ itemId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
           const instance = await deps.runtime.getInstance(context.orgId, parsed.data.itemId);
-          return !!instance && instance.aggregateType === "inventory_reservation";
+          return !!instance && instance.stateMachine === "inventory_reservation";
         },
         tool: capabilityToolDescriptor(
           "Reserve stock for an inventory item.",
@@ -465,7 +465,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
           const parsed = inventoryReleaseInput.pick({ reservationId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
           const instance = await deps.runtime.getInstance(context.orgId, parsed.data.reservationId);
-          return !!instance && instance.aggregateType === "inventory_reservation";
+          return !!instance && instance.stateMachine === "inventory_reservation";
         },
         tool: capabilityToolDescriptor(
           "Release a stock reservation back to the item.",
@@ -580,9 +580,9 @@ export function createCommerceProviderEventMappings(
      *
      * `client_reference_id` is the provider's own reference for the session — Stripe documents it as a place to put
      * "an identifier" — and a hosted checkout that is not a cart (a form submission) puts its row id there. Reading it as
-     * an aggregate id made every paid form look like a cart event: the worker transitioned an instance that does not
+     * a state machine instance id made every paid form look like a cart event: the worker transitioned an instance that does not
      * exist, the receipt failed, and BullMQ retried the whole delivery, republishing `commerce.checkout.paid` each time
-     * (walk-d DEF-WD-1). An aggregate is named by explicit correlation metadata or the event drives no transition at all.
+     * (walk-d DEF-WD-1). A state machine is named by explicit correlation metadata or the event drives no transition at all.
      */
     const aggregateInstanceId = readString(
       metadata.aggregateInstanceId ?? metadata.aggregate_instance_id,
@@ -636,7 +636,7 @@ export function createCommerceProviderEventMappings(
 
   /**
    * Refund outcomes. Deliberately stricter than the payment path:
-   * - the aggregate instance must come from metadata we set when submitting the
+   * - the state machine instance must come from metadata we set when submitting the
    *   refund (a payment_intent alone cannot identify the order if one payment
    *   ever maps to several orders), and
    * - a merely "pending" refund produces no transition, so an order is never
@@ -803,7 +803,7 @@ const checkoutInput = z.object({
   metadata: z.record(z.string(), z.string().max(200)).default({}),
 });
 
-// Declared with the aggregate definition, not copied here (VER-01).
+// Declared with the state machine definition, not copied here (VER-01).
 const orderStates = cartOrderStates;
 const orderSearchInput = z.object({
   search: z.string().trim().max(120).optional(),
@@ -859,13 +859,13 @@ type OrderSnapshot = {
   capturedAt?: string;
 };
 
-function orderSnapshot(instance: AggregateInstanceDTO): OrderSnapshot | null {
+function orderSnapshot(instance: StateMachineInstanceDTO): OrderSnapshot | null {
   // The same parser the list and the projection use: one rule for "is this snapshot valid".
   const read = readCheckoutSnapshot(instance.context?.checkoutSnapshot);
   return read.ok ? read.snapshot : null;
 }
 
-export function createCommerceAggregateGuards() {
+export function createCommerceStateMachineGuards() {
   return {
     "commerce.payment.matches-checkout": ({
       instance,
@@ -922,18 +922,18 @@ export function createCommerceAggregateGuards() {
   };
 }
 
-function isOrderInstance(instance: AggregateInstanceDTO): boolean {
+function isOrderInstance(instance: StateMachineInstanceDTO): boolean {
   const context = instance.context ?? {};
   const hasLegacyPaymentFact =
     Number.isSafeInteger(context.checkoutAmount) || typeof context.paymentRef === "string";
   return (
-    instance.aggregateType === "cart" &&
+    instance.stateMachine === "cart" &&
     (orderStates as readonly string[]).includes(instance.currentState) &&
     (orderSnapshot(instance) !== null || hasLegacyPaymentFact)
   );
 }
 
-function toOrderSummary(instance: AggregateInstanceDTO) {
+function toOrderSummary(instance: StateMachineInstanceDTO) {
   const context = instance.context ?? {};
   const snapshot = orderSnapshot(instance);
   let currency = snapshot?.currency ?? "CAD";
@@ -967,7 +967,7 @@ function toOrderSummary(instance: AggregateInstanceDTO) {
 }
 
 async function changeOrderState(
-  runtime: CommerceAggregateTypes,
+  runtime: CommerceStateMachines,
   context: CapabilityContext,
   orderId: string,
   expectedRevision: number,
@@ -1005,7 +1005,7 @@ async function changeOrderState(
 }
 
 export function createCommerceCapabilities(deps: {
-  runtime: CommerceAggregateTypes;
+  runtime: CommerceStateMachines;
   integrations: CommerceIntegrations;
   catalog?: CommerceCatalog;
   checkoutProviders: Record<string, CheckoutProviderAdapter>;
@@ -1021,7 +1021,7 @@ export function createCommerceCapabilities(deps: {
     "commerce.checkout": async (rawInput, context) => {
       const input = checkoutInput.parse(rawInput);
       const instance = await deps.runtime.getInstance(context.orgId, input.instanceId);
-      if (instance?.aggregateType !== "cart") throw new Error("Cart not found");
+      if (instance?.stateMachine !== "cart") throw new Error("Cart not found");
       const cartContext = instance.context ?? {};
       const ownerUserId =
         typeof cartContext.ownerUserId === "string" ? cartContext.ownerUserId : undefined;
@@ -1130,8 +1130,8 @@ export function createCommerceCapabilities(deps: {
       }
       const currency = input.currency ? normalizeCurrency(input.currency) : undefined;
       const page = await deps.runtime.searchInstances(context.orgId, {
-        aggregateType: "cart",
-        // Every placed-order state, from the one declaration beside the aggregate — not a hand-written subset (VER-09).
+        stateMachine: "cart",
+        // Every placed-order state, from the one declaration beside the state machine — not a hand-written subset (VER-09).
         states: input.status ? [input.status] : [...orderStates],
         contextAnyOf: currency
           ? { checkoutCurrency: [currency, currency.toLowerCase()] }
@@ -1385,7 +1385,7 @@ export function createCommerceCapabilities(deps: {
     "commerce.inventory.reserve": async (rawInput, context) => {
       const input = inventoryReserveInput.parse(rawInput);
       const instance = await deps.runtime.getInstance(context.orgId, input.itemId);
-      if (instance?.aggregateType !== "inventory_reservation") {
+      if (instance?.stateMachine !== "inventory_reservation") {
         throw new Error("Inventory item not found");
       }
       await deps.runtime.transition(
@@ -1413,7 +1413,7 @@ export function createCommerceCapabilities(deps: {
     "commerce.inventory.release": async (rawInput, context) => {
       const input = inventoryReleaseInput.parse(rawInput);
       const instance = await deps.runtime.getInstance(context.orgId, input.reservationId);
-      if (instance?.aggregateType !== "inventory_reservation") {
+      if (instance?.stateMachine !== "inventory_reservation") {
         throw new Error("Inventory reservation not found");
       }
       await deps.runtime.transition(

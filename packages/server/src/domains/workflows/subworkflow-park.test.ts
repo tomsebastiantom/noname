@@ -261,7 +261,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
 
     // Simulate the crash window: the child reaches `done` through the runner alone, so the parent's push never ran.
     const storedChild = await harness.store.getRun(ORG, child.id);
-    const childDefinition = await harness.store.getDefinition(ORG, child.definitionId);
+    const childDefinition = await harness.store.getDocument(ORG, child.definitionId);
     if (!storedChild || !childDefinition)
       throw new Error("expected the child run and its definition");
     const doneChild = await advance(storedChild, childDefinition, {
@@ -569,7 +569,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
 
     // The crash window: the child reached `done` through the runner alone, so the parent is still parked on it.
     const storedChild = await harness.store.getRun(ORG, child.id);
-    const childDefinition = await harness.store.getDefinition(ORG, child.definitionId);
+    const childDefinition = await harness.store.getDocument(ORG, child.definitionId);
     if (!storedChild || !childDefinition)
       throw new Error("expected the child run and its definition");
     await advance(storedChild, childDefinition, {
@@ -758,10 +758,10 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     const harness = setup();
     await publish(harness.service, childAwaiting);
     await publish(harness.service, parentCalling("child-await"));
-    const parentDefinition = (await harness.store.listDefinitionVersions(ORG, "parent-flow")).find(
+    const parentDefinition = (await harness.store.listDocumentVersions(ORG, "parent-flow")).find(
       (definition) => definition.status === "published",
     );
-    const childDefinition = (await harness.store.listDefinitionVersions(ORG, "child-await")).find(
+    const childDefinition = (await harness.store.listDocumentVersions(ORG, "child-await")).find(
       (definition) => definition.status === "published",
     );
     if (!parentDefinition || !childDefinition) throw new Error("expected both definitions");

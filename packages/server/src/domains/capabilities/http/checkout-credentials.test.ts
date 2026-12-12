@@ -40,7 +40,7 @@ const CART_ID = "11111111-1111-4111-8111-111111111111";
 
 type StoredCart = {
   id: string;
-  aggregateType: string;
+  stateMachine: string;
   currentState: string;
   context: Record<string, unknown>;
   revision: number;
@@ -51,7 +51,7 @@ type StoredCart = {
 function guestCart(): StoredCart {
   return {
     id: CART_ID,
-    aggregateType: "cart",
+    stateMachine: "cart",
     currentState: "active",
     context: { guest: true, currency: "CAD", items: [{ productId: "p1", quantity: 1 }] },
     revision: 2,

@@ -161,7 +161,7 @@ pnpm --filter @noname/server db:generate # generate migrations
 |-------|--------|
 | `/api/documents/:type` | Content + layout CRUD |
 | `/api/storefront/content` | Public content projection |
-| `/api/runtime/:id/:event` | Aggregate runtime (instances and transitions) |
+| `/api/runtime/:id/:event` | State machine runtime (instances and transitions) |
 | `/api/capabilities/*` | Generic server execution + commerce checkout |
 | `/api/flags` | Feature flags + evaluation |
 | `/api/audiences` | Audience definitions, experiences, attribution |

@@ -24,7 +24,7 @@ function paidCartTransition(
     orgId: "org-test",
     instance: {
       id: "cart-42",
-      aggregateType: "cart",
+      stateMachine: "cart",
       currentState: "paid",
       context: { ownerUserId: "shopper-7" },
       updatedAt: new Date("2026-09-26T10:11:12.345Z"),
@@ -68,8 +68,8 @@ describe("Commerce paid-order activity projection", () => {
   it.each([
     ["non-payment event", { event: "PAYMENT_FAILED" }],
     [
-      "non-cart aggregate",
-      { instance: { ...paidCartTransition().instance, aggregateType: "refund" } },
+      "non-cart state machine",
+      { instance: { ...paidCartTransition().instance, stateMachine: "refund" } },
     ],
     [
       "transition not into paid",

@@ -5,8 +5,8 @@ import type { createNotificationsDomain } from "../domains/notifications";
 import { parseTransitionNotify } from "../domains/notifications/transition-notify";
 import type { createRuntimeDomain } from "../domains/runtime";
 
-type AggregateHooks = NonNullable<Parameters<typeof createRuntimeDomain>[0]["hooks"]>;
-type TransitionHook = NonNullable<AggregateHooks["onTransitionComplete"]>;
+type StateMachineHooks = NonNullable<Parameters<typeof createRuntimeDomain>[0]["hooks"]>;
+type TransitionHook = NonNullable<StateMachineHooks["onTransitionComplete"]>;
 
 /**
  * Builds the aggregate transition hook: project the order, attribute the audience goal, record the experience outcome, then notify.

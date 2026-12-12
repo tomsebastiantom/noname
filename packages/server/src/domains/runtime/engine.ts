@@ -7,17 +7,17 @@ import {
 } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
-import { assertUsableAggregateType } from "./aggregate-type-definition";
 import { RuntimeEvents } from "./events";
 import type {
-  AggregateInstanceDTO,
-  AggregateInstancePage,
-  AggregateRuntime,
-  AggregateStorage,
-  AggregateTypeDefinition,
+  StateMachineDefinition,
+  StateMachineInstanceDTO,
+  StateMachineInstancePage,
+  StateMachineRuntime,
+  StateMachineStorage,
   TransitionResult,
 } from "./ports";
-import { type AggregateStartPin, AggregateStartRefusedError } from "./start-pin";
+import { type StateMachineStartPin, StateMachineStartRefusedError } from "./start-pin";
+import { assertUsableStateMachine } from "./state-machine-definition";
 import {
   type TransitionComputer,
   type TransitionInput,
@@ -51,10 +51,10 @@ import {
  * leave. Parsing meaning out of a document (`machine-state:` and the rejection sentence) is the computer's job, never this
  * file's.
  */
-export interface AggregateRuntimeHooks {
+export interface StateMachineRuntimeHooks {
   onTransitionComplete?: (ctx: {
     orgId: string;
-    instance: AggregateInstanceDTO;
+    instance: StateMachineInstanceDTO;
     event: string;
     fromState: string;
     toState: string;
@@ -63,18 +63,18 @@ export interface AggregateRuntimeHooks {
 }
 
 /** Which computer computes transitions, and (optionally) which version a new instance may start on. */
-export interface AggregateRuntimeOptions {
+export interface StateMachineRuntimeOptions {
   computer: TransitionComputer;
   /**
    * The **start pin** (L31 round 2, P1-4): the version a new instance may be pinned to, answered by composition from the
    * published estate. Absent means "start on the head definition row" — the pre-cutover behaviour, kept only for test
    * doubles; production always passes it (`composition/runtime.ts`).
    */
-  startPin?: AggregateStartPin;
+  startPin?: StateMachineStartPin;
 }
 
 type TransitionHookContext = Parameters<
-  NonNullable<AggregateRuntimeHooks["onTransitionComplete"]>
+  NonNullable<StateMachineRuntimeHooks["onTransitionComplete"]>
 >[0];
 
 /**
@@ -99,7 +99,7 @@ type TransitionHookContext = Parameters<
  * Returns whether the hook succeeded.
  */
 async function runPostCommitHook(
-  hook: NonNullable<AggregateRuntimeHooks["onTransitionComplete"]>,
+  hook: NonNullable<StateMachineRuntimeHooks["onTransitionComplete"]>,
   context: TransitionHookContext,
 ): Promise<boolean> {
   try {
@@ -117,11 +117,11 @@ async function runPostCommitHook(
   }
 }
 
-export function createAggregateRuntime(
-  storage: AggregateStorage,
-  hooks: AggregateRuntimeHooks,
-  options: AggregateRuntimeOptions,
-): AggregateRuntime {
+export function createStateMachineRuntime(
+  storage: StateMachineStorage,
+  hooks: StateMachineRuntimeHooks,
+  options: StateMachineRuntimeOptions,
+): StateMachineRuntime {
   const computer = options.computer;
   const startPin = options.startPin;
 
@@ -129,16 +129,16 @@ export function createAggregateRuntime(
     orgId: string,
     name: string,
     version?: number,
-  ): Promise<AggregateTypeDefinition> => {
+  ): Promise<StateMachineDefinition> => {
     const definition = await storage.findDefinition(orgId, name, version);
-    if (!definition) throw new NotFoundError("AggregateTypeDefinition", `${orgId}/${name}`);
-    assertUsableAggregateType(definition);
+    if (!definition) throw new NotFoundError("StateMachineDefinition", `${orgId}/${name}`);
+    assertUsableStateMachine(definition);
     return definition;
   };
 
-  const ensureInstance = async (orgId: string, id: string): Promise<AggregateInstanceDTO> => {
+  const ensureInstance = async (orgId: string, id: string): Promise<StateMachineInstanceDTO> => {
     const instance = await storage.findInstance(orgId, id);
-    if (!instance) throw new NotFoundError("AggregateInstance", id);
+    if (!instance) throw new NotFoundError("StateMachineInstance", id);
     return instance;
   };
 
@@ -148,9 +148,9 @@ export function createAggregateRuntime(
     },
 
     async define(orgId, definition) {
-      assertUsableAggregateType(definition);
+      assertUsableStateMachine(definition);
       const saved = await storage.saveDefinition(orgId, definition);
-      eventBus.publish(RuntimeEvents.DEFINED, { orgId, aggregateType: saved.name });
+      eventBus.publish(RuntimeEvents.DEFINED, { orgId, stateMachine: saved.name });
       return saved;
     },
 
@@ -158,28 +158,29 @@ export function createAggregateRuntime(
       return storage.listDefinitions(orgId);
     },
 
-    async start(orgId, aggregateType, context) {
+    async start(orgId, stateMachine, context) {
       // **The pin, before the instance exists** (L31 round 2, P1-4). `define` writes a definition row and nothing else — no
       // document, no publish — so "newest row" is not "startable". Starting on the newest row pinned instances whose next
       // event threw `NoTranslatedDocumentError`; the refusal belongs here, where the caller learns a cart was never created.
       // Composition answers from the same map the transition path uses; absent (a test double), the engine keeps the
       // historical behaviour of starting on the head row.
-      const version = startPin ? await startPin.versionFor(orgId, aggregateType) : null;
-      if (startPin && version === null) throw new AggregateStartRefusedError(orgId, aggregateType);
+      const version = startPin ? await startPin.versionFor(orgId, stateMachine) : null;
+      if (startPin && version === null)
+        throw new StateMachineStartRefusedError(orgId, stateMachine);
       const definition = await ensureDefinition(
         orgId,
-        aggregateType,
+        stateMachine,
         startPin && version !== null ? version : undefined,
       );
-      const snapshot = await computer.start({ orgId, aggregateType, definition, context });
+      const snapshot = await computer.start({ orgId, stateMachine, definition, context });
       const instance = await storage.createInstance(
         orgId,
-        aggregateType,
+        stateMachine,
         snapshot.state,
         snapshot.context,
         definition.version ?? version ?? 1,
       );
-      eventBus.publish(RuntimeEvents.STARTED, { orgId, instanceId: instance.id, aggregateType });
+      eventBus.publish(RuntimeEvents.STARTED, { orgId, instanceId: instance.id, stateMachine });
       return instance;
     },
 
@@ -187,17 +188,13 @@ export function createAggregateRuntime(
       const instance = await ensureInstance(orgId, instanceId);
       const currentRevision = instance.revision ?? 1;
       if (expectedRevision !== undefined && expectedRevision !== currentRevision) {
-        throw new ConflictError("Aggregate instance revision is stale", {
+        throw new ConflictError("StateMachine instance revision is stale", {
           expectedRevision,
           currentRevision,
         });
       }
       // The pinned version, not the head: an instance keeps the rules it started with (RFC-005 §D3).
-      const definition = await ensureDefinition(
-        orgId,
-        instance.aggregateType,
-        instance.typeVersion,
-      );
+      const definition = await ensureDefinition(orgId, instance.stateMachine, instance.typeVersion);
       const expectedVersion = instance.revision ?? 1;
       const input: TransitionInput = {
         orgId,
@@ -253,7 +250,7 @@ export function createAggregateRuntime(
           params,
         );
         throw new DomainError(
-          `Aggregate transition could not be computed for "${event}" on instance ${instanceId}: ${computed.error}`,
+          `StateMachine transition could not be computed for "${event}" on instance ${instanceId}: ${computed.error}`,
           "TRANSITION_COMPUTATION_FAILED",
           500,
           {
@@ -274,7 +271,7 @@ export function createAggregateRuntime(
       }
 
       const result: TransitionResult = { success: true, fromState, toState: computed.toState };
-      const updated: AggregateInstanceDTO = {
+      const updated: StateMachineInstanceDTO = {
         ...instance,
         currentState: computed.toState,
         context: computed.context,
@@ -300,7 +297,7 @@ export function createAggregateRuntime(
         // without also suppressing legitimate repeats.
         revision: committedRevision,
       });
-      // The guard keeps minimal `AggregateStorage` doubles (tests, custom adapters) working: a missing
+      // The guard keeps minimal `StateMachineStorage` doubles (tests, custom adapters) working: a missing
       // marker must degrade to "never marked", which the relay then handles — not throw a TypeError
       // that would fail a committed transition.
       if (typeof storage.markTransitionPublished === "function") {
@@ -373,7 +370,7 @@ export function createAggregateRuntime(
       return storage.listInstances(orgId);
     },
 
-    async searchInstances(orgId, query): Promise<AggregateInstancePage> {
+    async searchInstances(orgId, query): Promise<StateMachineInstancePage> {
       const limit = query.limit ?? 50;
       if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
         throw new ValidationError("limit", "must be an integer between 1 and 200");
@@ -418,7 +415,7 @@ export function createAggregateRuntime(
       }
       const all = await storage.listInstances(orgId);
       const filtered = all.filter((instance) => {
-        if (query.aggregateType && instance.aggregateType !== query.aggregateType) return false;
+        if (query.stateMachine && instance.stateMachine !== query.stateMachine) return false;
         if (query.states?.length && !query.states.includes(instance.currentState)) return false;
         if (query.createdAfter && instance.createdAt < query.createdAfter) return false;
         if (query.createdBefore && instance.createdAt > query.createdBefore) return false;
@@ -470,7 +467,7 @@ export function createAggregateRuntime(
         }
         return true;
       });
-      const dateValue = (instance: AggregateInstanceDTO): number => {
+      const dateValue = (instance: StateMachineInstanceDTO): number => {
         const value = query.contextDateField ? instance.context[query.contextDateField] : undefined;
         const parsed = typeof value === "string" ? new Date(value) : undefined;
         return parsed && Number.isFinite(parsed.getTime())

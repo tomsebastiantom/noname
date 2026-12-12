@@ -15,7 +15,7 @@ Use these blocks to compose a feature without inventing a new subsystem for ever
 |---|---|---|
 | Content and page structure | Documents, content types, layouts | Is the contract reusable across products? |
 | User-visible UI | JSON-render catalog and extension registry | Is the component schema explicit? |
-| Durable stateful behavior | JSON aggregate type definition + published workflow documents | What are states, events, guards, and reload rules? |
+| Durable stateful behavior | JSON state machine definition + published workflow documents | What are states, events, guards, and reload rules? |
 | Server execution | Generic capability | Is it authenticated, tenant-scoped, and idempotent? |
 | External provider | Nango/provider adapter | Is the provider effect receipt-backed and normalized? |
 | Async work | BullMQ worker | What is retryable and how is status exposed? |

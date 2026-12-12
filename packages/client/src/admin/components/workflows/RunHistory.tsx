@@ -1,6 +1,6 @@
 import {
   WORKFLOW_RUN_STATUSES,
-  type WorkflowDefinitionDto,
+  type WorkflowDocumentDto,
   type WorkflowRunDto,
   type WorkflowRunsDto,
   type WorkflowRunViewDto,
@@ -38,7 +38,7 @@ import {
  */
 
 export interface RunHistoryProps {
-  definitions: WorkflowDefinitionDto[];
+  definitions: WorkflowDocumentDto[];
   /** A run to open (e.g. one the definitions panel just started). */
   openRunId?: string | null;
 }

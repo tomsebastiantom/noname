@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
-import { PUBLISHABLE_DEFINITION_STATUSES, RETIRABLE_DEFINITION_STATUSES } from "./lifecycle";
+import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./lifecycle";
 import type {
-  CreateDefinitionInput,
+  CreateDocumentInput,
   CreateRunInput,
-  WorkflowDefinitionRow,
+  WorkflowDocumentRow,
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunStore,
@@ -17,7 +17,7 @@ import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
  * two behaviours the engine depends on: events get a monotonic `seq`, and a terminal run is immutable.
  */
 export function createMemoryWorkflowStore(): WorkflowRunStore {
-  const definitions: WorkflowDefinitionRow[] = [];
+  const definitions: WorkflowDocumentRow[] = [];
   const runs: WorkflowRunRow[] = [];
   const events: WorkflowRunEventRow[] = [];
 
@@ -29,8 +29,8 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return (versions.length > 0 ? Math.max(...versions) : 0) + 1;
     },
 
-    async createDefinition(input: CreateDefinitionInput) {
-      const row: WorkflowDefinitionRow = {
+    async createDocument(input: CreateDocumentInput) {
+      const row: WorkflowDocumentRow = {
         id: randomUUID(),
         orgId: input.orgId,
         name: input.name,
@@ -45,14 +45,14 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return row;
     },
 
-    async getDefinition(orgId, id) {
+    async getDocument(orgId, id) {
       // A **copy**: the SQL adapter answers a fresh row, and a test that snapshots a definition to prove immutability
       // would otherwise compare the same reference to itself (RFC-WORKFLOW-005 §D2's test).
       const row = definitions.find((entry) => entry.orgId === orgId && entry.id === id);
       return row ? { ...row } : null;
     },
 
-    async listDefinitions(orgId) {
+    async listDocuments(orgId) {
       return definitions.filter((entry) => entry.orgId === orgId).map((entry) => ({ ...entry }));
     },
 
@@ -62,7 +62,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
           entry.orgId === orgId &&
           entry.id === id &&
           // Same derivation as the SQL adapter: the predicate is `WORKFLOW_TRANSITIONS.publish.from`, never a literal.
-          PUBLISHABLE_DEFINITION_STATUSES.includes(entry.status),
+          PUBLISHABLE_DOCUMENT_STATUSES.includes(entry.status),
       );
       if (!row) return null;
       row.status = "published";
@@ -70,7 +70,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return row;
     },
 
-    async listDefinitionVersions(orgId, name) {
+    async listDocumentVersions(orgId, name) {
       return (
         definitions
           .filter((entry) => entry.orgId === orgId && entry.name === name)
@@ -92,7 +92,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         (entry) =>
           entry.orgId === orgId &&
           entry.id === id &&
-          RETIRABLE_DEFINITION_STATUSES.includes(entry.status),
+          RETIRABLE_DOCUMENT_STATUSES.includes(entry.status),
       );
       if (!row) return null;
       // Status only, exactly like the SQL: the document is not touched (RFC-WORKFLOW-005 §D2).

@@ -5,9 +5,9 @@ import type {
   AgentGenerationResult,
   AgentGenerationTarget,
 } from "../ai-generation/ports";
-import { createGenerateAggregateTypeDraftTool } from "./mastra/tools/generate-aggregate-type-draft";
 import { createGenerateContentDraftTool } from "./mastra/tools/generate-content-draft";
 import { createGenerateLayoutDraftTool } from "./mastra/tools/generate-layout-draft";
+import { createGenerateStateMachineDraftTool } from "./mastra/tools/generate-state-machine-draft";
 
 /**
  * Generation tools propose, never write (F1).
@@ -56,7 +56,7 @@ function pipelineReturning(proposal: unknown, failures = 0) {
   return { generateDraft };
 }
 
-describe("generateAggregateTypeDraft", () => {
+describe("generateStateMachineDraft", () => {
   const definition = {
     name: "receipt-flow",
     initial: "idle",
@@ -66,13 +66,13 @@ describe("generateAggregateTypeDraft", () => {
   it("reports an aggregate draft instead of defining one", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-1" }));
     const aiPipeline = pipelineReturning(definition);
-    const tool = createGenerateAggregateTypeDraftTool(
+    const tool = createGenerateStateMachineDraftTool(
       { aiPipeline, artifacts, tokens, drafts },
       "org-1",
     );
 
     const result = await tool.execute?.(
-      { aggregateType: "receipt-flow", description: "when an order is paid, send a receipt" },
+      { stateMachineType: "receipt-flow", description: "when an order is paid, send a receipt" },
       {} as never,
     );
 
@@ -91,9 +91,9 @@ describe("generateAggregateTypeDraft", () => {
 
   it("refuses instead of writing live when no sink is wired", async () => {
     const aiPipeline = pipelineReturning(definition);
-    const tool = createGenerateAggregateTypeDraftTool({ aiPipeline, artifacts, tokens }, "org-1");
+    const tool = createGenerateStateMachineDraftTool({ aiPipeline, artifacts, tokens }, "org-1");
     const result = await tool.execute?.(
-      { aggregateType: "receipt-flow", description: "d" },
+      { stateMachineType: "receipt-flow", description: "d" },
       {} as never,
     );
     expect(result).toEqual({ proposed: false, reason: "draft_sink_unavailable" });
@@ -109,11 +109,14 @@ describe("generateAggregateTypeDraft", () => {
       initial: "missing",
       states: { idle: {} },
     });
-    const tool = createGenerateAggregateTypeDraftTool(
+    const tool = createGenerateStateMachineDraftTool(
       { aiPipeline, artifacts, tokens, drafts },
       "org-1",
     );
-    const result = await tool.execute?.({ aggregateType: "broken", description: "d" }, {} as never);
+    const result = await tool.execute?.(
+      { stateMachineType: "broken", description: "d" },
+      {} as never,
+    );
     expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
     expect(drafts).not.toHaveBeenCalled();
   });

@@ -167,7 +167,7 @@ export type LiveWriteTool = (typeof LIVE_WRITE_TOOLS)[number];
  * lanes. One declaration is safe only because two drift tests check it from both sides —
  * `catalogue-live-write-tools` (green from L36) and `catalogue-tools-registered` (green once every named tool exists).
  *
- * The names are the executor's tool ids, not prose. `generateAggregateTypeDraft` is the automation generator's real id:
+ * The names are the executor's tool ids, not prose. `generateStateMachineDraft` is the automation generator's real id:
  * the plan's pre-L34 wording named the same draft kind (`aggregate_type`) and its tool.
  */
 export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
@@ -176,7 +176,7 @@ export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
     label: "Automation agent",
     summary: "Turns a sentence into an aggregate definition, its templates and its audience rule.",
     draftKinds: ["aggregate_type", "template", "audience"],
-    tools: ["generateAggregateTypeDraft", "generateContentDraft", "readDocument"],
+    tools: ["generateStateMachineDraft", "generateContentDraft", "readDocument"],
   },
   {
     type: "site_builder",
@@ -223,7 +223,7 @@ export const AGENT_CATALOGUE: readonly AgentCatalogueEntry[] = [
       "readReportDataset",
       "readDeliveries",
       "generateTemplateDraft",
-      "generateAggregateTypeDraft",
+      "generateStateMachineDraft",
       "generateAudienceDraft",
     ],
   },
@@ -535,7 +535,7 @@ export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
   // Proposals. They propose tenant-visible content, so each needs one approval row per run.
   generateLayoutDraft: "human_approval",
   generateContentDraft: "human_approval",
-  generateAggregateTypeDraft: "human_approval",
+  generateStateMachineDraft: "human_approval",
   generateAudienceDraft: "human_approval",
   generateTemplateDraft: "human_approval",
   generateTranslatedContentDraft: "human_approval",

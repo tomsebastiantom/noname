@@ -1,18 +1,18 @@
-import type { AggregateTypeDefinition } from "@noname/contracts";
+import type { StateMachineDefinition } from "@noname/contracts";
 import type { CommerceStaticContribution } from "@noname/verticals/commerce";
 import { createCommerceStaticContribution } from "@noname/verticals/commerce";
-import type { AggregateTypeDocumentResolver } from "../workflows/aggregate-type-version-map";
-import { createAggregateTypeDocumentResolver } from "../workflows/aggregate-type-version-map";
-import { createDocumentTransitionComputer } from "../workflows/document-computer";
+import { compileStateMachineDefinition } from "../workflows/compile";
+import { COMMERCE_GUARD_TRANSLATIONS } from "../workflows/compile-test-helpers";
+import { createDocumentInterpreter } from "../workflows/document-interpreter";
 import { createMemoryWorkflowStore } from "../workflows/memory-store";
 import type { WorkflowRunStore } from "../workflows/ports";
-import { translateAggregateTypeDefinition } from "../workflows/translate";
-import { COMMERCE_GUARD_TRANSLATIONS } from "../workflows/translate-test-helpers";
+import type { StateMachineDocumentResolver } from "../workflows/state-machine-version-map";
+import { createStateMachineDocumentResolver } from "../workflows/state-machine-version-map";
 import { createRuntimeDomain } from ".";
-import type { AggregateRuntimeHooks } from "./engine";
-import { createMemoryAggregateStorage } from "./memory-storage";
-import type { AggregateRuntime, AggregateStorage } from "./ports";
-import { createAggregateStartPin } from "./start-pin";
+import type { StateMachineRuntimeHooks } from "./engine";
+import { createMemoryStateMachineStorage } from "./memory-storage";
+import type { StateMachineRuntime, StateMachineStorage } from "./ports";
+import { createStateMachineStartPin } from "./start-pin";
 
 /**
  * **The cutover's composition, in memory** — the harness the aggregate path's tests drive (L31, RFC-WORKFLOW-006 §7 step 5).
@@ -32,7 +32,7 @@ import { createAggregateStartPin } from "./start-pin";
 export interface CutoverTestStackOptions {
   orgId: string;
   /** Every definition **version** the tenant has: one row per `(name, version)`, exactly what the version map reads. */
-  definitions: readonly AggregateTypeDefinition[];
+  definitions: readonly StateMachineDefinition[];
   /**
    * Publish the translated documents. `false` builds the same stack with the documents stored as drafts — the case that
    * proves a transition cannot execute an unpublished pin (and that there is no XState fallback behind it).
@@ -47,16 +47,16 @@ export interface CutoverTestStackOptions {
    */
   publishVersions?: readonly number[];
   commerce?: CommerceStaticContribution;
-  hooks?: AggregateRuntimeHooks;
+  hooks?: StateMachineRuntimeHooks;
   now?: () => Date;
 }
 
 export interface CutoverTestStack {
-  storage: AggregateStorage;
+  storage: StateMachineStorage;
   workflowStore: WorkflowRunStore;
-  resolver: AggregateTypeDocumentResolver;
+  resolver: StateMachineDocumentResolver;
   domain: ReturnType<typeof createRuntimeDomain>;
-  engine: AggregateRuntime;
+  engine: StateMachineRuntime;
   /** The published `(document name, version)` → definitionId map, as written by this harness. */
   documents: Map<string, string>;
 }
@@ -67,22 +67,22 @@ export async function createCutoverTestStack(
   const now = options.now ?? (() => new Date("2026-12-08T12:00:00.000Z"));
   const publish = options.publish !== false;
 
-  const storage = createMemoryAggregateStorage({ now });
+  const storage = createMemoryStateMachineStorage({ now });
   for (const definition of options.definitions) {
     await storage.saveDefinition(options.orgId, definition);
   }
 
   // **The translated estate**, produced by the same translator the backfill uses and published through the store's own
-  // lifecycle (`createDefinition` → `markPublished`), so the resolver sees real rows with real ids.
+  // lifecycle (`createDocument` → `markPublished`), so the resolver sees real rows with real ids.
   const workflowStore = createMemoryWorkflowStore();
   const documents = new Map<string, string>();
   for (const definition of options.definitions) {
-    const translated = translateAggregateTypeDefinition(definition, {
+    const translated = compileStateMachineDefinition(definition, {
       guards: COMMERCE_GUARD_TRANSLATIONS,
     });
     const version = definition.version ?? 1;
     for (const entry of translated.documents) {
-      const row = await workflowStore.createDefinition({
+      const row = await workflowStore.createDocument({
         orgId: options.orgId,
         name: entry.document.name,
         version,
@@ -99,10 +99,10 @@ export async function createCutoverTestStack(
     }
   }
 
-  // The map's source is `aggregate_type_versions` in production (`createAggregateTypeVersionReader`); in memory it is
+  // The map's source is `state_machine_versions` in production (`createStateMachineVersionReader`); in memory it is
   // the rows the storage was seeded with. Same contract, same `truncated` flag.
   const sources = {
-    async listDefinitionVersions() {
+    async listStateMachineVersions() {
       return {
         rows: options.definitions.map((definition) => ({
           orgId: options.orgId,
@@ -115,9 +115,9 @@ export async function createCutoverTestStack(
     },
   };
 
-  const resolver = createAggregateTypeDocumentResolver({
+  const resolver = createStateMachineDocumentResolver({
     sources,
-    workflowDefinitions: workflowStore,
+    workflowDocuments: workflowStore,
     guards: COMMERCE_GUARD_TRANSLATIONS,
     // No TTL and no miss spacing: a test that publishes a document and then transitions must see it on the next lookup.
     ttlMs: 0,
@@ -126,10 +126,11 @@ export async function createCutoverTestStack(
 
   const domain = createRuntimeDomain({
     storage,
-    computer: createDocumentTransitionComputer({ store: workflowStore, resolver, now }),
+    computer: createDocumentInterpreter({ store: workflowStore, resolver, now }),
     // The production start pin: the same map, so a start and its next event cannot disagree (review P1-4).
-    startPin: createAggregateStartPin(resolver),
-    cartAggregateType: (options.commerce ?? createCommerceStaticContribution()).cart.aggregateType,
+    startPin: createStateMachineStartPin(resolver),
+    cartStateMachineType: (options.commerce ?? createCommerceStaticContribution()).cart
+      .stateMachine,
     tenantSettings: { get: async () => ({ publishableKey: "store-key" }) } as never,
     ...(options.hooks ? { hooks: options.hooks } : {}),
   });

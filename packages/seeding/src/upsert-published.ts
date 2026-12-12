@@ -10,6 +10,17 @@
 
 export type SeederApi = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
+/**
+ * A body built from the row the matcher found (or `undefined` when none).
+ *
+ * **It may be async, and must be awaited.** An icon-bearing payload uploads an asset first, so
+ * several callers pass an `async` builder; a synchronous `resolve()` passed the pending Promise
+ * straight to `api()`, where `JSON.stringify(promise)` is `"{}"` — a create that failed validation
+ * for every required field instead of reporting the real cause. Only a fresh database runs the
+ * create path (an existing row takes the update path), which is why a re-seed never showed it.
+ */
+export type BodyResolver<Row> = (existing: Row | undefined) => unknown | Promise<unknown>;
+
 export interface UpsertPublishedOptions<Row extends { id: string; status?: string }> {
   /** Where the collection is listed. */
   listPath: string;
@@ -17,10 +28,10 @@ export interface UpsertPublishedOptions<Row extends { id: string; status?: strin
   match: (row: Row) => boolean;
   /** Where a new row is created, and what to send. A function receives the matched row (undefined when none) for payloads that depend on it. */
   createPath: string;
-  createBody: unknown | ((existing: Row | undefined) => unknown);
+  createBody: unknown | BodyResolver<Row>;
   /** Where an existing row is updated, when the caller has something to change. */
   updatePath?: (id: string) => string;
-  updateBody?: unknown | ((existing: Row | undefined) => unknown);
+  updateBody?: unknown | BodyResolver<Row>;
   /** Where a row is published. Absent for rows that have no publish step (a feature flag is live when written). */
   publishPath?: (id: string) => string;
   /** Human name for the log lines. */
@@ -46,14 +57,14 @@ export async function upsertPublished<Row extends { id: string; status?: string 
 ): Promise<UpsertPublishedResult> {
   const { data: rows } = await api<{ data: Row[] }>("GET", options.listPath);
   const existing = rows.find(options.match);
-  const resolve = (body: unknown | ((existing: Row | undefined) => unknown) | undefined) =>
-    typeof body === "function" ? (body as (existing: Row | undefined) => unknown)(existing) : body;
+  const resolve = async (body: unknown | BodyResolver<Row> | undefined) =>
+    typeof body === "function" ? await (body as BodyResolver<Row>)(existing) : body;
 
   if (existing) {
     if (options.skipIfExists)
       return { id: existing.id, created: false, published: existing.status === "published" };
     if (options.updatePath && options.updateBody !== undefined) {
-      await api("PUT", options.updatePath(existing.id), resolve(options.updateBody));
+      await api("PUT", options.updatePath(existing.id), await resolve(options.updateBody));
     }
     if (options.publishPath && existing.status !== "published") {
       await api("PUT", options.publishPath(existing.id));
@@ -65,7 +76,7 @@ export async function upsertPublished<Row extends { id: string; status?: string 
   const { data: created } = await api<{ data: { id: string } }>(
     "POST",
     options.createPath,
-    resolve(options.createBody),
+    await resolve(options.createBody),
   );
   // Some create endpoints ignore fields the update accepts, so a created row may need one more write before it is complete.
   if (options.afterCreate)

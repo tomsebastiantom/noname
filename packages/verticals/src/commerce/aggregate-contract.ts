@@ -1,16 +1,16 @@
 /**
- * The aggregate instance contract the commerce vertical consumes.
+ * The state machine instance contract the commerce vertical consumes.
  *
  * The vertical must not depend on the server (see `capabilities.ts`), so it defined an 8-field subset of the
- * server's `AggregateInstanceDTO`, copied the search query field for field, and a third partial copy inside
- * `CommerceTransitionComplete` — three shapes of one thing, and a port that returned `AggregateInstance | unknown`
+ * server's `StateMachineInstanceDTO`, copied the search query field for field, and a third partial copy inside
+ * `CommerceTransitionComplete` — three shapes of one thing, and a port that returned `StateMachineInstance | unknown`
  * because it could not name the real type (VER-06).
  *
  * The consumer owns the contract: this is the full shape, and the server's adapter implements it.
  */
-export type AggregateInstanceDTO = {
+export type StateMachineInstanceDTO = {
   id: string;
-  aggregateType: string;
+  stateMachine: string;
   currentState: string;
   context: Record<string, unknown>;
   /** Monotonic optimistic-concurrency revision. */
@@ -25,8 +25,8 @@ export type AggregateInstanceDTO = {
 };
 
 /** The search query the vertical sends; the server adapter accepts it verbatim. */
-export type AggregateInstanceSearch = {
-  aggregateType?: string;
+export type StateMachineInstanceSearch = {
+  stateMachine?: string;
   states?: string[];
   contextEquals?: Record<string, string | number | boolean>;
   contextAnyOf?: Record<string, Array<string | number | boolean>>;

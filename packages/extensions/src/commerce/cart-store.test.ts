@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AggregateInstance } from "./cart";
+import type { StateMachineInstance } from "./cart";
 import {
   cartSnapshot,
   notifyCartChanged,
@@ -12,8 +12,8 @@ import {
  * EXT-07: the cart fanned out through a window event, and every listener called `getCart()` — a page with a summary
  * and a drawer issued two reads per click. The store coalesces reads and notifies once per committed change.
  */
-function cart(id: string): AggregateInstance {
-  return { id, aggregateType: "cart", currentState: "active", context: {} } as AggregateInstance;
+function cart(id: string): StateMachineInstance {
+  return { id, stateMachine: "cart", currentState: "active", context: {} } as StateMachineInstance;
 }
 
 describe("cart store", () => {
@@ -22,10 +22,10 @@ describe("cart store", () => {
   });
 
   it("shares one in-flight read between concurrent subscribers", async () => {
-    let resolve: (value: AggregateInstance) => void = () => undefined;
+    let resolve: (value: StateMachineInstance) => void = () => undefined;
     const read = vi.fn(
       () =>
-        new Promise<AggregateInstance>((done) => {
+        new Promise<StateMachineInstance>((done) => {
           resolve = done;
         }),
     );
@@ -60,12 +60,12 @@ describe("cart store", () => {
   });
 
   it("schedules exactly one follow-up when a change arrives mid-read", async () => {
-    let resolveFirst: (value: AggregateInstance) => void = () => undefined;
+    let resolveFirst: (value: StateMachineInstance) => void = () => undefined;
     let calls = 0;
     const read = vi.fn(() => {
       calls += 1;
       if (calls === 1) {
-        return new Promise<AggregateInstance>((done) => {
+        return new Promise<StateMachineInstance>((done) => {
           resolveFirst = done;
         });
       }

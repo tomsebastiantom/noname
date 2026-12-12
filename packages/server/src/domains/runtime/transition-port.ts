@@ -1,4 +1,4 @@
-import type { AggregateTypeDefinition } from "./ports";
+import type { StateMachineDefinition } from "./ports";
 
 /**
  * The **transition port** — the boundary the cutover swapped (RFC-WORKFLOW-006 §7 step 5/6.1, L31).
@@ -18,8 +18,8 @@ import type { AggregateTypeDefinition } from "./ports";
 /** What starting an instance needs: the definition, its start context and the tenant (a document computer starts a run). */
 export interface StartInput {
   orgId: string;
-  aggregateType: string;
-  definition: AggregateTypeDefinition;
+  stateMachine: string;
+  definition: StateMachineDefinition;
   context: Record<string, unknown>;
 }
 
@@ -66,7 +66,7 @@ export interface TransitionInput {
   instanceId: string;
   /** The revision this transition will CAS from — the second half of the occurrence identity. */
   expectedRevision: number;
-  definition: AggregateTypeDefinition;
+  definition: StateMachineDefinition;
   currentState: string;
   context: Record<string, unknown>;
   event: string;
