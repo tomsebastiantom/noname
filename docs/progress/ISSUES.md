@@ -36,3 +36,12 @@ replay operations becomes routine.
 - Recordings stored before the `s3-data` PVC existed were deleted by `s3` pod restarts while their ClickHouse rows
   survived. The surviving rows were purged on 2026-12-08 (38 sessions / 400 chunks). Those recordings cannot be
   recovered; only the bucket objects that still exist (181 replay keys at the time) remain playable.
+
+## Local stack reliability (2026-12-12)
+
+| # | Issue | Evidence | Next action |
+|---|---|---|---|
+| OP-01 | **Readiness lies**: `/health` answers 200 on API and edge while authentication is dead because the ZITADEL port-forward is gone (tenant admin and every seeded account 500/503). | 2026-12-12: `zitadel_healthz=000`, `POST /api/auth/yogastore/login` → `503 {"error":"Upstream unavailable","code":"origin_timeout"}`; after `kubectl -n noname port-forward svc/zitadel 8080:8080` all nine seeded logins **200**. Same class when Postgres/ClickHouse/S3 forwards drop (API log: `CONNECT_TIMEOUT 127.0.0.1:30432`, `ECONNREFUSED 127.0.0.1:30124/30900`). | Make readiness assert the dependencies (ZITADEL issuer, Postgres, ClickHouse, S3) or have `scripts/dev.mjs` own and re-establish the forwards; a health 200 must mean "sign-in works". |
+| OP-02 | **Port squatting blocks restarts**: `dev.mjs` fails with "port 3100 is busy" when a stale `tsx watch` survives, and a stale `workerd` holding `:8787` makes the edge flap. | 2026-12-12: `node scripts/dev.mjs` → `[startup] port 3100 is busy (10/10)` with the old watcher alive; edge log `The Workers runtime crashed unexpectedly and is being restarted (crash #1)` while two workerd processes fought over the port. | `dev.mjs`/start scripts should identify the port owner (PID + command), kill their own previous generation, and only then bind; never leave two edges. |
+| OP-03 | **Cold-start first request fails**: the first edge→API request after boot returns `503 origin_timeout` (and the first login can 500) while both services are merely warming. | 2026-12-12: immediately after `dev.mjs` reported ready, the first `POST /api/auth/yogastore/login` → 503; the retry 5 s later → **200**. API/edge boot measured 60–100 s each. | Gate readiness on the origin being warm (a real request or a warm-up probe) before declaring the stack up; document retry-once in the dev skill. |
+
