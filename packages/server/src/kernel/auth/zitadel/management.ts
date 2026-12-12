@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { requestServiceAccountToken, type ServiceAccountKey } from "@noname/auth/service-account";
 import { ConflictError, ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { recordManagementTokenWarm } from "../../runtime/metrics";
 import { zitadelIssuer } from "../../runtime/zitadel-issuer";
 import { jsonRequestBody } from "./json-body";
 
@@ -188,6 +189,44 @@ export async function upsertZitadelIdp(
   await ensureIdpOnLoginPolicy(orgId, created.id);
   return created.id;
 }
+
+/**
+ * Warm the management token at boot so the first admin mutation does not pay the RFC 7523 exchange.
+ *
+ * `getManagementToken` caches per process, which made the *first* call of a process the expensive one — and
+ * that call is usually a mutation (`POST /api/auth/:org/users/:id/deactivate`), not a read. The exchange plus
+ * the ZITADEL v2 call then has to fit the edge's 10 s origin budget (`DEFAULT_FETCH_TIMEOUT_MS`); when it did
+ * not, the edge answered 503 `origin_timeout` and the origin committed the write anyway, so the operator saw a
+ * failure for a change that happened. Warming moves the exchange to boot, off the request path.
+ *
+ * **Never throws, never blocks boot.** A ZITADEL outage must not turn into an API that does not start: the
+ * return value is the outcome, the caller decides what to report, and the lazy path in `getManagementToken`
+ * still serves the first request (it simply pays what it always paid). The latency is recorded either way, so
+ * "the budget is too tight for a cold boot" is a metric question rather than a guess.
+ *
+ * No refresh timer: the cache already refreshes lazily with a 30 s margin, and a timer would add a second
+ * source of truth for expiry plus a shutdown registration. Boot is the only cold point worth removing.
+ */
+export async function warmManagementToken(
+  now: () => number = Date.now,
+): Promise<ManagementTokenWarmResult> {
+  const startedAt = now();
+  try {
+    await getManagementToken();
+    const latencyMs = now() - startedAt;
+    recordManagementTokenWarm("ok", latencyMs / 1000);
+    return { ok: true, latencyMs };
+  } catch (error) {
+    const latencyMs = now() - startedAt;
+    recordManagementTokenWarm("error", latencyMs / 1000);
+    return { ok: false, latencyMs, error };
+  }
+}
+
+/** What warming the token cost and whether it worked — an outcome, not an exception. */
+export type ManagementTokenWarmResult =
+  | { ok: true; latencyMs: number }
+  | { ok: false; latencyMs: number; error: unknown };
 
 /** Test hook — reset cached management token between tests. */
 export function resetManagementTokenCache(): void {

@@ -15,6 +15,7 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Label } from "../../../components/ui/label";
 import type { CoreActionName } from "../../../core/actions";
+import { unconfirmedReconcileOf } from "../../../core/actions/team";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { initialsFromIdentity, initialsTone } from "../account/initials";
@@ -64,7 +65,8 @@ export function TeamMemberDrawer({
   roleOptions,
 }: TeamMemberDrawerProps) {
   const labels = props;
-  const { submit, pending, error, success, reset } = useCatalogSubmit();
+  const catalog = useCatalogSubmit();
+  const { pending, error, success, reset } = catalog;
   const [displayName, setDisplayName] = useState(user.displayName);
   const [access, setAccess] = useState<{
     status: "loading" | "ready" | "unavailable";
@@ -135,6 +137,13 @@ export function TeamMemberDrawer({
     action: "profile",
   });
 
+  /**
+   * Run one drawer action, translating an unknown outcome into the spec's own sentence (BUG-ADMIN-1).
+   *
+   * A 4xx refusal arrives as an ordinary error and is shown verbatim — that copy is the server's, and translating
+   * it would invent a second vocabulary. An `UnconfirmedTeamMutationError` means the roster was re-read but the
+   * answer never arrived: the word "confirm" belongs here, not an upstream status, and it must not read as success.
+   */
   async function run(
     action: CoreActionName,
     successMessage: string,
@@ -142,12 +151,25 @@ export function TeamMemberDrawer({
     options: { notifyPage?: boolean } = {},
   ): Promise<void> {
     reset();
-    await submit({
-      action,
-      params: { userId: user.userId, ...params },
-      successMessage,
-      onSuccess: options.notifyPage ? () => onActionSuccess?.(successMessage) : undefined,
-    });
+    await catalog.run(
+      async () => {
+        try {
+          await catalog.executeAction(action, { userId: user.userId, ...params });
+        } catch (err) {
+          const reconcile = unconfirmedReconcileOf(err);
+          if (reconcile === null) throw err;
+          throw new Error(
+            reconcile === "refreshed"
+              ? labels.actionUnconfirmedRefreshedMessage
+              : labels.actionUnconfirmedReloadMessage,
+          );
+        }
+      },
+      {
+        successMessage,
+        onSuccess: options.notifyPage ? () => onActionSuccess?.(successMessage) : undefined,
+      },
+    );
   }
 
   function refusalNote(refusal: TeamMemberWriteRefusal | null) {

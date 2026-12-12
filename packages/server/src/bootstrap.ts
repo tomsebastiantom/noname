@@ -1,6 +1,7 @@
 import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createRuntimeComposition } from "./composition/runtime";
 import { createSecretStore } from "./composition/secrets";
@@ -110,7 +111,6 @@ import { observeHttpRequest } from "./kernel/runtime/metrics";
 import { r2ConfigFromEnv } from "./kernel/runtime/r2";
 import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
-import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { orgMiddleware } from "./platform/org";
 import { orgTracingMiddleware } from "./platform/org-tracing";
@@ -662,16 +662,9 @@ export async function createApp(): Promise<Hono> {
     db,
     signingConfig: vaultSigningConfigFromEnv(),
   });
-  // Warm the assertion key set at boot so the first authenticated request does not pay for a fetch, and a bad
-  // JWKS URL fails visibly here instead of as a 401 on every request. Verification still fails closed if this
-  // never succeeds; the cache is simply populated eagerly when it can be.
-  void warmEdgeAssertionKeys().then((ok) => {
-    if (!ok) {
-      console.warn(
-        "[edge-assertion] JWKS unreachable at boot — assertion verification fails closed until it is",
-      );
-    }
-  });
+  // Warm the boot caches (edge JWKS + the ZITADEL management token) off the request path; never fatal — see
+  // `composition/boot-warm.ts` for why each one is worth a request and what degrades when it fails.
+  warmBootCaches();
   const releaseDomain = createReleaseDomain({
     // Every store is built here, once (audit S8).
     storage: createPostgresReleaseStore(db),
