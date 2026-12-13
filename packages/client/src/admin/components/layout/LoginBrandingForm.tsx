@@ -93,7 +93,6 @@ function LoginBrandingFields({
           id="brand-title"
           value={values.brandTitle}
           onChange={(e) => setValues((v) => ({ ...v, brandTitle: e.target.value }))}
-          placeholder="Noname"
         />
       </div>
 
@@ -103,7 +102,6 @@ function LoginBrandingFields({
           id="brand-subtitle"
           value={values.brandSubtitle}
           onChange={(e) => setValues((v) => ({ ...v, brandSubtitle: e.target.value }))}
-          placeholder="Platform demo"
         />
       </div>
 
