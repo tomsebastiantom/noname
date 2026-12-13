@@ -1,8 +1,8 @@
 # Hardcoded UI copy — one panel fixed, the class measured, the ratchet that stops it
 
-**Status:** `bc252ba7` is applied (one panel). Everything after §1 is a **measured inventory and a design** — the
-ratchet in §5 does not exist yet, and no further panel has been converted. Counts were taken at `d8f210c6` with the
-patterns in §2.3, so anyone can re-derive them.
+**Status:** `bc252ba7` (one panel) and the §5 ratchet are applied; the per-file conversions have not started. Counts were
+taken at `d8f210c6` with the patterns in §2.3, so anyone can re-derive them, and the allowlist now holds the same
+numbers.
 
 **Scope:** every non-test `.tsx` under `packages/client/src` (147 files), and the four channels through which copy is
 supposed to reach a screen (§4).
@@ -124,7 +124,8 @@ The pipeline validates **documents**, never **components**:
   the precedent: a class that reached zero once a test held it there.
 
 The 2026-08-07 audit wrote the diagnosis down — *"there's no lint rule or test that would catch a new violation being
-added today"* — and it stayed true for four months. `bc252ba7` is what that costs: every review is a hope.
+added today"* — and it stayed true for four months. `bc252ba7` is what that costs: every review is a hope. §5 is the
+gate that sentence was asking for.
 
 ## 4. Where labels come from (the four channels)
 
@@ -149,40 +150,46 @@ Two properties worth keeping when adding keys:
    migration fallback for documents written before a key existed (which is why the failure-panel keys still render on
    an unreconciled store), not a home. Order of truth: document override → label table → schema default.
 
-## 5. The ratchet (designed, not landed)
+## 5. The ratchet (landed)
 
 The repo already uses this instrument twice: `boundary-casts.allow.json` (a per-file count that can only fall) and
-`no-permission-literals.test.ts` (walk the tree, expect `[]`). The copy class needs the first shape, because it starts
+`no-permission-literals.test.ts` (walk the tree, expect `[]`). The copy class takes the first shape, because it starts
 at 328 and a `[]` gate would fail on day one.
 
-**File layout**
+**Where it lives** (the boundary-casts layout, because the counter is a Node tool outside the client's `rootDir`):
 
-- `packages/client/src/no-hardcoded-copy.test.ts` — walks `packages/client/src/**/*.tsx` (tests excluded), counts the
-  three classes per file, compares against the allowlist.
-- `packages/client/src/lib/no-hardcoded-copy.allow.json` — `{ "packages/client/src/…/FormsAdmin.tsx": 48, … }`,
-  seeded from the §2.1 table. Generated once by a `--write` mode, reviewed as a baseline.
+| file | role |
+|---|---|
+| `packages/client/tools/no-hardcoded-copy.ts` | the counter — `countInSource`, `countCopy`, `compareCopy`, allowlist read/write |
+| `packages/client/src/lib/no-hardcoded-copy.allow.json` | the snapshot: 53 entries, 328 sites (`288 jsx / 27 placeholder / 13 accessible`) |
+| `packages/server/src/no-hardcoded-copy.test.ts` | the guard — 8 tests: exact match, total, a fixture proving all three patterns fire, five comparator cases |
+| `scripts/no-hardcoded-copy.mts` | `--write` seeds or lowers after a conversion; without it, print the issues and exit 1 |
 
 **Gate semantics**
 
 | situation | result |
 |---|---|
-| file count > allowlist entry | **fail** — names the file, the class, the delta |
-| file has copy, no entry | **fail** — a new literal cannot enter quietly |
-| file count < allowlist entry | pass; the test prints `lower to N` |
-| allowlist entry for a file at 0 | **fail** — a stale exemption must be deleted |
+| file count differs from the entry, any class, in **either** direction | **fail** — grew: `copy grew: X jsx 2 → 3`; fell: `lower the allowlist: X jsx 3 → 2` |
+| file has copy, no entry | **fail** — `new copy site: …` |
+| entry for a file at 0 | **fail** — `stale allowlist entry: … delete the entry` |
 | pattern changed | a **re-baseline**, committed and reported as such |
 
-That last row is the lesson from `boundary-casts.ts`: widening the pattern once saw 94 become 108, and the file records
-that this "must not be read as movement". A copy ratchet whose count rises is not progress, and the allowlist diff is
-where that shows up in review.
+A decrease failing is deliberate. If a lowered file could keep its old entry, the file could later regrow to that
+stale number and the gate would still pass — a snapshot, not a ratchet. A conversion therefore lands with its
+allowlist line in the same commit, which is also the reviewable statement of what it removed.
+
+That re-baseline row is the lesson from `boundary-casts.ts`: widening the pattern once saw 94 become 108, and the file
+records that this "must not be read as movement". A copy ratchet whose count rises is not progress, and the allowlist
+diff is where that shows up in review.
 
 **Why a test and not a script.** `pnpm verify` runs `pnpm test`; a test cannot be forgotten by CI wiring and needs no
-new pipeline. Cost is one filesystem walk (~50 ms locally).
+new pipeline. Cost is one filesystem walk (~40 ms locally).
 
-**Negative cases (the part that makes it a gate).** Add comparator tests with injected counts — `{a:2}` vs allowlist
-`{a:1}` fails; `{a:1}` with no entry fails; `{a:0}` with an entry fails; `{a:1}` vs `{a:3}` passes. Then the author
-adds one literal to a real file, watches the suite go red, and reverts. A rule nobody has watched fail may be checking
-nothing (the same reason `check-deploy` gives each rule a named negative case).
+**Negative cases (the part that makes it a gate).** Five comparator tests with injected counts — grew, unlisted,
+stale, un-recorded decrease, clean match — plus one observed live failure: a temporary
+`packages/client/src/__ratchet-probe.tsx` containing one sentence made the suite red with
+`new copy site: … (1 jsx, 0 placeholder, 0 accessible)`; deleting the file made it green again. A rule nobody has
+watched fail may be checking nothing (the same reason `check-deploy` gives each rule a named negative case).
 
 **What it deliberately does not check:** whether a prop is translated, whether the sentence reads well, whether a
 string is copy or data. Those stay review decisions — now only for the file being converted, instead of for the whole
@@ -231,7 +238,7 @@ mechanical substitution, which is exactly why it should not be done 288 strings 
 | editor + catalog + layout-defaults suites | 98/98 (23 files) |
 | typecheck `@noname/client`, `@noname/catalog`, `@noname/layout-defaults` | exit 0, 0 diagnostics |
 | `pnpm check` | exit 0 (7 pre-existing warnings) |
-| ratchet test | **not landed** — this document is the design |
+| copy ratchet | 8/8 (incl. five comparator cases); one live probe file observed failing, then green after deletion |
 | browser walk of the failure panel | **not run** — needs the stack plus an admin session and a failing agent task; the panel is staff-facing, and the logic is covered by 5/5 |
 
 ## 9. Open decisions
@@ -251,8 +258,7 @@ mechanical substitution, which is exactly why it should not be done 288 strings 
 
 ## Resume
 
-Next, in order: (1) land `no-hardcoded-copy.test.ts` + seed allowlist from §2.1, with the four comparator negative
-cases and one observed live failure; (2) convert `FormsAdmin` end to end (48 → 0 residue after classification) and
-lower its entry in the same commit; (3) `RunHistory`; (4) decide §9.1 so the host-level files are not a permanent
-exception. Commands: `npx vitest run packages/client/src/no-hardcoded-copy.test.ts`, then
+Next, in order: (1) convert `FormsAdmin` end to end (48 → 0 residue after classification) and lower its allowlist entry
+in the same commit; (2) `RunHistory`; (3) decide §9.1 so the host-level files are not a permanent exception. Commands:
+`node scripts/no-hardcoded-copy.mts` (report), `npx vitest run packages/server/src/no-hardcoded-copy.test.ts`, then
 `pnpm --filter @noname/client typecheck`. Start from the commit that adds this document (code state `d8f210c6`).

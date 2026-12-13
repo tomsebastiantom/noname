@@ -1,0 +1,267 @@
+{
+  "packages/client/src/admin/components/agents/AgentsAdminForm.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/agents/create-task-form.tsx": {
+    "jsx": 0,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/agents/registry-card.tsx": {
+    "jsx": 0,
+    "placeholder": 2,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/agents/task-detail.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/audiences/AudiencesAdmin.tsx": {
+    "jsx": 6,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/auth-settings/apple-provider-section.tsx": {
+    "jsx": 4,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/content/ContentEntryAdmin.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/content/content-entry-create-form.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/content/content-folder-nav.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/forms/FormAiAuthoring.tsx": {
+    "jsx": 0,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/forms/FormsAdmin.tsx": {
+    "jsx": 40,
+    "placeholder": 7,
+    "accessible": 1
+  },
+  "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/integrations/IntegrationsLlmForm.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/integrations/WebhookSubscriptionsAdmin.tsx": {
+    "jsx": 1,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/layout/LoginBrandingForm.tsx": {
+    "jsx": 14,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/pages/PageTreeAdmin.tsx": {
+    "jsx": 3,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/platform/PlatformTenantsAdmin.tsx": {
+    "jsx": 21,
+    "placeholder": 3,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/schedules/SchedulesAdmin.tsx": {
+    "jsx": 14,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/shared/DocumentShareField.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/team/scope/folders-section.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 1
+  },
+  "packages/client/src/admin/components/workflows/ParamEditor.tsx": {
+    "jsx": 19,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/workflows/RunHistory.tsx": {
+    "jsx": 33,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/workflows/TemplatePreview.tsx": {
+    "jsx": 3,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/workflows/WorkflowBuilder.tsx": {
+    "jsx": 17,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/admin/components/workflows/WorkflowsAdmin.tsx": {
+    "jsx": 15,
+    "placeholder": 1,
+    "accessible": 0
+  },
+  "packages/client/src/auth/callback-page.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/components/content/EmailSpecFieldInput.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 1
+  },
+  "packages/client/src/components/content/content-entry-field-input.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/components/rich-text/RichTextTipTapEditor.tsx": {
+    "jsx": 18,
+    "placeholder": 1,
+    "accessible": 5
+  },
+  "packages/client/src/core/components/AuthBar.tsx": {
+    "jsx": 4,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/FormBlock.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/forms/FormPasswordGate.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/forms/FormRetentionPanel.tsx": {
+    "jsx": 11,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/forms/FormSharePanel.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/forms/SubmissionBulkBar.tsx": {
+    "jsx": 7,
+    "placeholder": 1,
+    "accessible": 1
+  },
+  "packages/client/src/core/components/forms/field-controls.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/forms/field-file.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/core/components/forms/field-payment.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/agent/AgentChatAvatar.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/agent/AgentLiveSteps.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/agent/AgentSendIcon.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/canvas/EditorCanvasPreviewBar.tsx": {
+    "jsx": 6,
+    "placeholder": 0,
+    "accessible": 1
+  },
+  "packages/client/src/editor/components/collab/CollabPeerIcons.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/comments/PreviewReviewPanel.tsx": {
+    "jsx": 4,
+    "placeholder": 1,
+    "accessible": 2
+  },
+  "packages/client/src/editor/components/panel/PropsPanel.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/shell/EditorChromeRail.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/components/shell/SaveBar.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/editor/hooks/editor-session.tsx": {
+    "jsx": 3,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/main.tsx": {
+    "jsx": 8,
+    "placeholder": 0,
+    "accessible": 1
+  },
+  "packages/client/src/platform/catalog-ui-shell.tsx": {
+    "jsx": 1,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/platform/editor-gate.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  },
+  "packages/client/src/platform/surface-boundary.tsx": {
+    "jsx": 2,
+    "placeholder": 0,
+    "accessible": 0
+  }
+}
