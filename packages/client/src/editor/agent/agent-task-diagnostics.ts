@@ -4,6 +4,9 @@ export type AgentTaskDiagnostics = {
   traceId?: string;
   executor?: string;
   queue?: string;
+  /** This field was guessed from the error text, not reported by the orchestrator — the UI says so from labels. */
+  executorInferred?: boolean;
+  queueInferred?: boolean;
 };
 
 export function parseAgentTaskDiagnostics(
@@ -28,19 +31,34 @@ export function shortTaskId(taskId: string): string {
   return taskId.length > 8 ? `${taskId.slice(0, 8)}…` : taskId;
 }
 
-export function inferFailurePhaseFromError(error: string | null | undefined): string | undefined {
+/**
+ * Which stage failed — a code, not a sentence.
+ *
+ * These used to be English strings ("LLM planner (inferred)") assembled here and rendered straight into the failure
+ * panel, so the wording lived in the classifier and could not be translated or reworded. The reader's sentence now
+ * comes from the label bundle (`agentFailurePhase*`), and this function only answers *which* stage.
+ */
+export type AgentFailurePhase =
+  | "layoutCollab"
+  | "llmPlanner"
+  | "orchestratorDisabled"
+  | "orchestrator";
+
+export function inferFailurePhaseFromError(
+  error: string | null | undefined,
+): AgentFailurePhase | undefined {
   if (!error?.trim()) return undefined;
   const message = error.toLowerCase();
   if (message.includes("live collaboration") || /layout collab/i.test(message)) {
-    return "layout collab apply (inferred)";
+    return "layoutCollab";
   }
   if (/api key|401|403|authentication|openai|litellm/i.test(message)) {
-    return "LLM planner (inferred)";
+    return "llmPlanner";
   }
   if (message.includes("orchestrate agent tasks are disabled")) {
-    return "orchestrator disabled (inferred)";
+    return "orchestratorDisabled";
   }
-  return "orchestrator run (inferred)";
+  return "orchestrator";
 }
 
 export function resolveAgentTaskDiagnostics(task: {
@@ -49,11 +67,15 @@ export function resolveAgentTaskDiagnostics(task: {
 }): AgentTaskDiagnostics {
   const parsed = parseAgentTaskDiagnostics(task.output);
   const rawError = parsed?.rawError ?? task.error ?? undefined;
+  const failed = Boolean(rawError);
   return {
-    phase: parsed?.phase ?? inferFailurePhaseFromError(rawError ?? task.error),
+    phase: parsed?.phase ?? inferFailurePhaseFromError(rawError),
     rawError,
     traceId: parsed?.traceId,
-    executor: parsed?.executor ?? (rawError || task.error ? "mastra (inferred)" : undefined),
-    queue: parsed?.queue ?? (rawError || task.error ? "agent (inferred)" : undefined),
+    // Values only here; the "(inferred)" wording is the reader's sentence and comes from the label bundle.
+    executor: parsed?.executor ?? (failed ? "mastra" : undefined),
+    queue: parsed?.queue ?? (failed ? "agent" : undefined),
+    executorInferred: failed && !parsed?.executor,
+    queueInferred: failed && !parsed?.queue,
   };
 }

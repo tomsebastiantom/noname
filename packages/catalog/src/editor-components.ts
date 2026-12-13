@@ -105,6 +105,24 @@ const editorShellChromeLabels = {
   agentPanelTitle: z.string().min(1),
   agentContextLabel: z.string().min(1).default("Focused on"),
   agentFailureDetailsLabel: z.string().min(1).default("What happened"),
+  // The failure-details block: every word a person reads, including the phase sentences. The client answers "which
+  // phase" with a code; the sentence a reader sees comes from here (store/locale overridable), never from the logic.
+  agentFailureTaskLabel: z.string().min(1).default("Task"),
+  agentFailurePhaseLabel: z.string().min(1).default("Failed during"),
+  agentFailureQueueLabel: z.string().min(1).default("Queue"),
+  agentFailureExecutorLabel: z.string().min(1).default("Executor"),
+  agentFailureModelLabel: z.string().min(1).default("Model"),
+  agentFailureTraceLabel: z.string().min(1).default("Trace"),
+  agentFailureOpenTraceLabel: z.string().min(1).default("Open trace"),
+  agentFailureRawLabel: z.string().min(1).default("Technical error"),
+  agentFailurePhaseLayoutCollab: z.string().min(1).default("Layout collaboration (inferred)"),
+  agentFailurePhaseLlmPlanner: z.string().min(1).default("LLM planner (inferred)"),
+  agentFailurePhaseOrchestratorDisabled: z
+    .string()
+    .min(1)
+    .default("Orchestrator disabled (inferred)"),
+  agentFailurePhaseOrchestrator: z.string().min(1).default("Orchestrator run (inferred)"),
+  agentInferredSuffix: z.string().min(1).default("(inferred)"),
   agentClearChatLabel: z.string().min(1).default("Clear chat"),
   agentClearChatDisabledHint: z.string().min(1).default("Wait until your message finishes sending"),
   agentReviewDraftsHint: z

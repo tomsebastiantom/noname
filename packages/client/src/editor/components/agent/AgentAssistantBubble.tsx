@@ -80,6 +80,8 @@ function AgentMessageBody({
           phase={diagnostics.phase}
           executor={diagnostics.executor}
           queue={diagnostics.queue}
+          executorInferred={diagnostics.executorInferred}
+          queueInferred={diagnostics.queueInferred}
           model={task.model}
           traceUrl={diagnostics.traceId ? jaegerTraceUrl(diagnostics.traceId) : null}
           rawError={diagnostics.rawError ?? task.error ?? undefined}
