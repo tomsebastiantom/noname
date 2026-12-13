@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tenantEntriesForSurface } from "./index";
-import { validateLayoutSpec } from "./validate-spec";
+import { LAYOUT_CATALOGUE, tenantEntriesForSurface, validateLayoutSpec } from "./index";
 
 describe("validateLayoutSpec", () => {
   it("accepts every seeded tenant layout", () => {
@@ -10,6 +9,25 @@ describe("validateLayoutSpec", () => {
         throw new Error(`${entry.key}: ${validation.issues.join("; ")}`);
       }
     }
+  });
+
+  /**
+   * The panels, which the test above does not reach: `tenantEntriesForSurface` filters by `owner`, and every admin
+   * panel is `owner: "product"`, so 26 seeded panels went unchecked while a missing required prop there renders as a
+   * blank on the page. The copy conversion (AUDIT-HARDCODED-COPY §7) added 85 required props to one of them; this is
+   * what proves the document supplies them.
+   */
+  it("accepts every seeded admin panel", () => {
+    const panels = LAYOUT_CATALOGUE.filter((entry) => entry.renderAs === "panel");
+    expect(panels.length).toBeGreaterThan(20);
+
+    const failures: string[] = [];
+    for (const entry of panels) {
+      const validation = validateLayoutSpec(entry.spec);
+      if (!validation.ok) failures.push(`${entry.key}: ${validation.issues.join("; ")}`);
+    }
+
+    expect(failures).toEqual([]);
   });
 
   it("rejects an unknown block type", () => {

@@ -219,11 +219,12 @@ no `"(inferred)"`, guessed vs reported marked separately, server phase passes th
 layout-defaults suites 98/98; typecheck 0 for the three packages; `pnpm check` 0 (7 pre-existing warnings).
 
 **What it is not.** One panel, not the class. A sweep of the shipped client found 328 literal sites of the same three
-kinds in 53 files (288 JSX text nodes, 27 placeholders, 13 `title`/`aria-label`); `FormsAdmin` alone carries 48
+kinds in 53 files (288 JSX text nodes, 27 placeholders, 13 `title`/`aria-label`); `FormsAdmin` alone carried 48
 (40 JSX literals plus 7 placeholders and one `aria-label`) while consuming all 33 of its label props. The inventory,
-the four label channels, and the designed ratchet that stops the next one are in
-[`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md). That document is the follow-up; nothing in it is claimed as
-done.
+the four label channels, and the ratchet that stops the next one are in
+[`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md), which now also records the ratchet's landing and the first
+conversion (`FormsAdmin`, 48 counted sites plus 13 the metric cannot see → 85 new label keys; the class is **280 in
+52 files**).
 
 ## 11. Verification (what was actually run)
 
@@ -235,6 +236,7 @@ done.
 | edge-assertion / swallowed / boot-warm / env-contract / trace-url | 16 / 4 / 4 / 5 / 4, all green |
 | branding (documents + client) | 7/7 and 2/2 |
 | agent-task-diagnostics (verified for §10) | 5/5 |
+| copy ratchet + `FormsAdmin` conversion (postscript to §10) | ratchet 8/8 · class 328 → 280 sites in 52 files · client 506/506 · layout-defaults 11/11 |
 | typecheck | 0 for client, catalog, layout-defaults, documents, server |
 | `pnpm check` | 0 (7 pre-existing warnings) |
 | `pnpm test:deploy` | 93/93 (three new negative cases) |
@@ -246,7 +248,7 @@ done.
 Next, in this order: (1) the report-storage decision (F3), then the first real production rollout in the same change —
 the overlay already says `production`, so that branch is now reachable; (2) a browser walk of
 **Admin → Layout → Login branding → Sign-in messages**; (3) collapse the SSE reset logging; (4) set `JAEGER_UI_URL` in
-whatever environment runs Jaeger (no link is the intended default until then); (5) the copy ratchet —
-`no-hardcoded-copy.test.ts` plus the first panel (`FormsAdmin`, 48 → 0 residue) per
-[`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md) §5–§6. Stack: `.\dev.cmd` (one owner; a second run takes over
-instead of racing). Start from `d8f210c6` + this document's commit.
+whatever environment runs Jaeger (no link is the intended default until then); (5) the next copy conversion
+(`RunHistory`) behind the landed ratchet — `node scripts/no-hardcoded-copy.mts` reports the class, and
+[`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md) §5–§7 is the recipe and the worked example. Stack: `.\dev.cmd`
+(one owner; a second run takes over instead of racing). Start from `d8f210c6` + this document's commit.

@@ -1,8 +1,8 @@
 # Hardcoded UI copy — one panel fixed, the class measured, the ratchet that stops it
 
-**Status:** `bc252ba7` (one panel) and the §5 ratchet are applied; the per-file conversions have not started. Counts were
-taken at `d8f210c6` with the patterns in §2.3, so anyone can re-derive them, and the allowlist now holds the same
-numbers.
+**Status:** `bc252ba7` (one panel), the §5 ratchet, and the first conversion (`FormsAdmin`, §7) are applied: the counted
+class is **280 sites in 52 files**, down from 328 in 53. Counts were taken at `d8f210c6` with the patterns in §2.3, so
+anyone can re-derive them; the allowlist holds the current numbers.
 
 **Scope:** every non-test `.tsx` under `packages/client/src` (147 files), and the four channels through which copy is
 supposed to reach a screen (§4).
@@ -72,12 +72,12 @@ copy, `ReferenceFieldInput` — and those four files now contain **zero** of the
 the months since. The class did not stay where it was found; it **regrew in panels written afterwards** (forms,
 workflows, platform, schedules), because nothing checks.
 
-The more uncomfortable finding is in `FormsAdmin`. Its label table exists — `formsAdminLabels`, 33 keys — every key is
+The more uncomfortable finding was in `FormsAdmin`. Its label table exists — `formsAdminLabels`, 33 keys — every key is
 a required flat prop in the catalog schema, the spec passes them, and the component consumes all 33. It *still*
-hardcodes 40 JSX literals (48 sites once its 7 placeholders and one `aria-label` are counted): 19 of its 26 `<Label>`
-texts are typed rather than passed, 4 of its 10 column headers are typed, and `Back to fields` exists in **no**
+hardcoded 40 JSX literals (48 sites once its 7 placeholders and one `aria-label` were counted): 19 of its 26 `<Label>`
+texts were typed rather than passed, 4 of its 10 column headers were typed, and `Back to fields` existed in **no**
 document, no schema and no label table. Partial adoption is the normal state, and it is invisible: a half-migrated
-panel looks exactly like a half-migrated panel from the outside.
+panel looks exactly like a half-migrated panel from the outside. (§7 records the conversion that closed it.)
 
 ### 2.3 The exact patterns (so the number is reproducible)
 
@@ -161,7 +161,7 @@ at 328 and a `[]` gate would fail on day one.
 | file | role |
 |---|---|
 | `packages/client/tools/no-hardcoded-copy.ts` | the counter — `countInSource`, `countCopy`, `compareCopy`, allowlist read/write |
-| `packages/client/src/lib/no-hardcoded-copy.allow.json` | the snapshot: 53 entries, 328 sites (`288 jsx / 27 placeholder / 13 accessible`) |
+| `packages/client/src/lib/no-hardcoded-copy.allow.json` | the snapshot: seeded at 328 sites in 53 files; after §7, **280 in 52** (`248 jsx / 20 placeholder / 12 accessible`) |
 | `packages/server/src/no-hardcoded-copy.test.ts` | the guard — 8 tests: exact match, total, a fixture proving all three patterns fire, five comparator cases |
 | `scripts/no-hardcoded-copy.mts` | `--write` seeds or lowers after a conversion; without it, print the issues and exit 1 |
 
@@ -220,7 +220,55 @@ message`, `Close after N responses`, `Close at`, `Password gate`) and the export
 `From`, `To`, `Tag`, `Columns`, `Last N days`, `Save export preset`). The conversion is a copy-authoring task, not a
 mechanical substitution, which is exactly why it should not be done 288 strings at a time.
 
-## 7. What is deliberately not being done
+## 7. The first conversion: `FormsAdmin` (48 counted, 85 labels)
+
+Worst-first, `FormsAdmin` was the biggest single file, so it is the worked example for §6's recipe.
+
+**What the metric saw — 48.** 40 JSX text nodes, 7 placeholders, 1 `aria-label`.
+
+**What the metric could not see, and a person still read — 13 more.** The patterns are deliberately narrow:
+
+- six sentences longer than 60 characters — the AI entry-point body, the logic view's hint, three close-condition
+  hints, the search hint, the password-saved line — because the JSX regex stops at 60;
+- four strings inside `{...}`: the share panel's title template, the row checkbox's `aria-label` template, and the
+  password gate's two hints and two placeholders;
+- the validator heading, which already existed as `LogicLabels.problemsHeading` and was retyped here (a duplicate
+  removed rather than a new key);
+- three notice messages returned by `noticeText`, and the AI stale-proposal message set into state.
+
+The conversion added **85 keys** (33 → 118) and reached four subcomponents: `Listview`, `EditorView`, `SubmissionsView`,
+and `PasswordGateControl`, which now receives `props`. `EditorView` also receives `problemsHeading` from the
+`LogicLabels` bag it never read.
+
+**What stayed in code, deliberately.** Wire values, not their words: `{form.slug}`, ids, timestamps, `row.formVersion`,
+server errors, and the field-type option list (`text`, `longText`, …) — codes the operator picks or data the row
+carries. The five lifecycle statuses did move to words (`statusText` maps a code to a label), because
+`awaiting_payment` is not a sentence a translator should have to guess.
+
+**Two pieces of copy are still outside this file.** `dateRangeProblem()` and `presetSummary()` live in
+`core/components/forms/*` and return sentences; converting them means adding a labels prop to modules two other panels
+share. Recorded in §10.
+
+**The deployment step.** New keys are required and have no schema default, so an existing tenant's stored
+`admin_forms` document must be refreshed (`pnpm layouts:reconcile`) before the panel shows the new words — the same
+delivery step §10.3 records for the editor keys. A document older than this commit renders those props as blanks, not
+English.
+
+**The proof is a test that did not exist.** `validate-spec.test.ts` claimed to accept "every seeded tenant layout", but
+`tenantEntriesForSurface` filters by `owner` and every admin panel is `owner: "product"` — so it validated **one**
+layout. The 26 panels, the surfaces that carry the copy, were unchecked. §7 adds a panel-wide case: remove one label
+and it fails with `admin_forms: formsAdmin: invalid props for "FormsAdmin": describeHeading: Invalid input: expected
+string, received undefined` (observed, then restored). That is what proves the document supplies all 118.
+
+**Evidence.** `node scripts/no-hardcoded-copy.mts` → `280 copy sites in 52 files`, with the `FormsAdmin` entry **gone**
+(the ratchet fails on a stale entry, so the deletion is enforced, not observed); 118 label keys = 118 required schema
+props; layout-defaults 11/11 including the panel-wide `validateLayoutSpec` case; client admin+platform+core-forms 506/506;
+editor+catalog+layout-defaults+ratchet 107/107; typecheck 0 for client/catalog/layout-defaults; `pnpm check` 0.
+**Not walked in a browser**: the Docker daemon was not answering at the time (`docker ps` failed to reach the pipe), so
+the panel is verified through the spec/schema path and the suites, not by a live render. That is a gap in the evidence,
+not a claim of one.
+
+## 8. What is deliberately not being done
 
 - **A 288-string sweep in one commit.** Review cannot tell a good label from a bad one at that size, and every panel
   needs a naming decision (§6).
@@ -229,19 +277,21 @@ mechanical substitution, which is exactly why it should not be done 288 strings 
   reviewed.
 - **Moving server data into labels.** The orchestrator's reported `phase` stays verbatim.
 
-## 8. Evidence (run at `d8f210c6`)
+## 9. Evidence (run at `d8f210c6`, re-run at the conversion commit)
 
 | Gate | Result |
 |---|---|
-| inventory (§2.1) | 288 JSX / 27 placeholder / 13 accessible-name, 328 sites in 53 of 147 non-test `.tsx` |
+| inventory, baseline (§2.1) | 288 JSX / 27 placeholder / 13 accessible-name, 328 sites in 53 of 147 non-test `.tsx` |
+| inventory, after §7 | 248 JSX / 20 placeholder / 12 accessible-name, **280 sites in 52 files** |
 | `agent-task-diagnostics` | 5/5 |
-| editor + catalog + layout-defaults suites | 98/98 (23 files) |
+| editor + catalog + layout-defaults suites | 98/98 before §7; 107/107 with the ratchet |
+| client admin + platform + core/forms suites | 506/506 |
 | typecheck `@noname/client`, `@noname/catalog`, `@noname/layout-defaults` | exit 0, 0 diagnostics |
 | `pnpm check` | exit 0 (7 pre-existing warnings) |
 | copy ratchet | 8/8 (incl. five comparator cases); one live probe file observed failing, then green after deletion |
-| browser walk of the failure panel | **not run** — needs the stack plus an admin session and a failing agent task; the panel is staff-facing, and the logic is covered by 5/5 |
+| browser walk of the failure panel or of `FormsAdmin` | **not run** — stack down (Docker daemon unreachable); the failure panel needs an admin session and a failing agent task, and `FormsAdmin` is covered by the spec/schema path and 506 tests |
 
-## 9. Open decisions
+## 10. Open decisions
 
 1. **Host-level files have no document channel.** `main.tsx` ("Loading page") and `auth/callback-page.tsx` are not
    catalog components, so a prop cannot reach them. Either (a) give them a small labels doc loaded before render, or
@@ -250,15 +300,24 @@ mechanical substitution, which is exactly why it should not be done 288 strings 
    (`"Layout collaboration (inferred)"`), while executor/queue append `agentInferredSuffix`. A store that rewords the
    phase must retype the marker. Follow-up: default sentences without the suffix and append it in the panel for every
    inferred fact, one mechanism.
-3. **Existing tenant documents and the new editor keys.** The schema defaults keep old documents rendering English;
-   nothing forces them to receive the new keys except `pnpm layouts:reconcile`. Decide whether the deploy path runs it
-   (it does not today) before a store is told its wording is editable.
-4. **Seed the allowlist once, reviewed.** The baseline is the only moment the whole class is looked at; after that,
+3. **Existing tenant documents and the new keys.** The editor keys keep schema defaults so old documents parse; the
+   `FormsAdmin` keys are required, so a document older than §7 renders them blank until `pnpm layouts:reconcile` writes
+   them. Decide whether the deploy path runs reconcile (it does not today) before a store is told its wording is
+   editable.
+4. **Copy inside shared core modules.** `dateRangeProblem()` and `presetSummary()` (`core/components/forms/*`) return
+   English sentences to `FormsAdmin` and to other panels. They need a labels prop on a shared module — a bigger
+   interface change than a panel conversion, and not done here.
+5. **Seed the allowlist once, reviewed.** The baseline is the only moment the whole class is looked at; after that,
    each commit looks at one file.
+6. **Two seeded specs still fail the full-catalogue check.** Validating *every* entry (not just panels) fails
+   `admin_shell` (`AdminShell` missing `description` and `activeNav`) and `form_page` (`FormBlock` missing
+   `honeypotName`). Both are pre-existing and neither is a panel. Either those props are runtime-injected and the
+   schema/spec pair should say so, or they are real gaps — not decided here, and no test claims otherwise today.
 
 ## Resume
 
-Next, in order: (1) convert `FormsAdmin` end to end (48 → 0 residue after classification) and lower its allowlist entry
-in the same commit; (2) `RunHistory`; (3) decide §9.1 so the host-level files are not a permanent exception. Commands:
-`node scripts/no-hardcoded-copy.mts` (report), `npx vitest run packages/server/src/no-hardcoded-copy.test.ts`, then
-`pnpm --filter @noname/client typecheck`. Start from the commit that adds this document (code state `d8f210c6`).
+Next, in order: (1) `RunHistory` (34 sites) — and while converting it, decide whether status labels stay a per-panel
+`statusText` or move into a shared catalog helper, since `FormsAdmin` now has one; (2) decide §10.1 so the host-level
+files are not a permanent exception; (3) the §10.4 shared-module copy. Commands: `node scripts/no-hardcoded-copy.mts`
+(report), `npx vitest run packages/server/src/no-hardcoded-copy.test.ts`, then
+`pnpm --filter @noname/client typecheck`. Start from the commit that converts `FormsAdmin`.

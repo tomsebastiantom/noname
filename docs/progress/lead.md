@@ -127,6 +127,37 @@ inventory re-derived twice with the patterns now recorded in the doc's §2.3.
 **Next:** land `no-hardcoded-copy.test.ts` + seeded allowlist, then convert `FormsAdmin` (48 → 0 residue) lowering its
 entry in the same commit. Start from `d8f210c6` + this session's docs commit.
 
+## 2026-12-12 (later still) — the ratchet landed, and `FormsAdmin` converted
+
+Follow-up to the entry above, on the owner's go-ahead.
+
+- **Ratchet (landed).** `packages/client/tools/no-hardcoded-copy.ts` counts the three classes per file;
+  `packages/client/src/lib/no-hardcoded-copy.allow.json` is the snapshot (seeded at 328 in 53);
+  `packages/server/src/no-hardcoded-copy.test.ts` is the gate (8/8, five comparator cases); `scripts/no-hardcoded-copy.mts`
+  seeds/lowers. Comparison is exact in both directions, so a conversion must lower its entry in the same commit and a
+  lowered file cannot regrow to a stale number. Observed failing on a probe file, then green after deletion.
+- **`FormsAdmin` converted.** 48 counted sites plus 13 the metric cannot see (six >60-char sentences, four `{…}`
+  strings, three notices, one AI message and a duplicated validator heading) → **85 new label keys** (33 → 118 required
+  props), reaching `Listview`/`EditorView`/`SubmissionsView`/`PasswordGateControl`. Status codes now render as words via
+  `statusText`; wire values, ids and the field-type list stay data.
+- Class **328 → 280 sites in 52 files**; the `FormsAdmin` allowlist entry is gone (the stale-entry rule enforces that).
+- Still outside the file: `dateRangeProblem()` and `presetSummary()` return English from `core/components/forms/*`
+  (shared modules) — recorded as an open item. New required keys need `pnpm layouts:reconcile` on an existing tenant DB.
+- **Not walked live:** the Docker daemon was unreachable (`docker ps` failed), so the panel is verified through
+  `validateLayoutSpec` + 506 client tests + typecheck, not a browser render. Stated, not hidden.
+- **The seed test did not cover the panels.** `validate-spec.test.ts` said "every seeded tenant layout" but filtered
+  `owner: "tenant"`, and all 26 admin panels are `owner: "product"`. Added a panel-wide case; its negative case was
+  observed (removing one label fails naming `admin_forms`/`describeHeading`). A full-catalogue run still fails
+  `admin_shell` and `form_page` — pre-existing, recorded in the audit doc §10.6, not fixed here.
+- **`2e90a981`** repairs the two ratchets `659a5e5f` broke (bootstrap 990 → 984 lines; the env-contract throw now a
+  `DomainError` with code `ENV_CONTRACT_UNSATISFIED`). The tree was red at `d8f210c6` before this session touched it.
+
+**Evidence:** ratchet 8/8 · layout-defaults 11/11 · client admin/platform/core-forms 506/506 · editor+catalog+layout-defaults
+107/107 · typecheck 0 for client/catalog/layout-defaults · `pnpm check` 0 (7 pre-existing warnings) · `node
+scripts/no-hardcoded-copy.mts` → 280/52, exit 0.
+
+**Next:** convert `RunHistory` (34), and decide then whether `statusText` belongs in the catalog as a shared helper.
+
 ## Resume
 
 Nothing pending. Start the stack with `.\dev.cmd` (or `pnpm dev:stack`); one run owns the ports, and a second

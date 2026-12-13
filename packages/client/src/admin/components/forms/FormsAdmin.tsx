@@ -206,11 +206,11 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
       case "deleted":
         return props.deletedMessage;
       case "savedPreset":
-        return "Export preset saved — it applies to this form's next download.";
+        return props.savedPresetMessage;
       case "generatedDraft":
-        return "Draft created — review it before publishing. Nothing is live yet.";
+        return props.generatedDraftMessage;
       case "appliedProposal":
-        return "Proposal applied to the draft — review it before publishing. Nothing is live yet.";
+        return props.appliedProposalMessage;
       default:
         return null;
     }
@@ -356,7 +356,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
       const key = `question_${current.fields.length + 1}`;
       return {
         ...current,
-        fields: [...current.fields, { key, type: "text", label: "New question" }],
+        fields: [...current.fields, { key, type: "text", label: props.newQuestionLabel }],
       };
     });
   }
@@ -384,10 +384,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     <section className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">{props.title ?? "Forms"}</h1>
+          <h1 className="text-lg font-semibold">{props.title ?? props.panelTitleFallback}</h1>
           <p className="text-sm text-muted-foreground">
-            {props.description ??
-              "Author a form, publish it, and read what came back. A published form keeps its own field contract."}
+            {props.description ?? props.panelDescriptionFallback}
           </p>
         </div>
         {view !== "list" ? (
@@ -453,6 +452,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           locales={locales}
           draft={draft}
           problems={problems}
+          problemsHeading={labels.problemsHeading}
           onDraft={setDraft}
           onField={updateField}
           onMove={moveField}
@@ -487,13 +487,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold">{draft.title || draft.id}</h2>
-              <p className="text-xs text-muted-foreground">
-                Conditions, calculated values, steps and endings — saved with the contract, frozen
-                at publish.
-              </p>
+              <p className="text-xs text-muted-foreground">{props.logicViewHint}</p>
             </div>
             <Button variant="outline" onClick={() => setView("edit")}>
-              Back to fields
+              {props.backToFieldsAction}
             </Button>
           </div>
           <LogicEditor draft={draft} labels={labels} locales={locales} onDraft={setDraft} />
@@ -644,7 +641,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           qrSvg={qr}
           loading={shareLoading}
           error={shareError ?? null}
-          title={`Share “${activeForm.definition.title}”`}
+          title={filled(props.shareTitleTemplate, { title: activeForm.definition.title })}
         />
       ) : null}
 
@@ -676,8 +673,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
               set(ADMIN_STATE.forms.ai.error, {
                 code: "FORM_PATCH_STALE",
                 status: 409,
-                message:
-                  "This proposal edits a draft that is no longer open — open the form and regenerate it from the editor.",
+                message: props.aiDraftClosedMessage,
               } satisfies FormAiError);
               return;
             }
@@ -766,13 +762,10 @@ function Listview({
       </form>
 
       <div className="rounded-md border border-border p-3">
-        <h2 className="text-sm font-semibold">Or describe it</h2>
-        <p className="text-xs text-muted-foreground">
-          Draft a form from a sentence, then review it in the normal editor — or start from one of
-          three starter templates when there is no model to ask.
-        </p>
+        <h2 className="text-sm font-semibold">{props.describeHeading}</h2>
+        <p className="text-xs text-muted-foreground">{props.describeBody}</p>
         <Button className="mt-2" size="sm" variant="outline" onClick={onDescribe}>
-          Describe it
+          {props.describeAction}
         </Button>
       </div>
 
@@ -786,10 +779,10 @@ function Listview({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left">
               <tr>
-                <th className="px-3 py-2 font-medium">Title</th>
-                <th className="px-3 py-2 font-medium">Slug</th>
+                <th className="px-3 py-2 font-medium">{props.formTitleColumnLabel}</th>
+                <th className="px-3 py-2 font-medium">{props.formSlugColumnLabel}</th>
                 <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
-                <th className="px-3 py-2 font-medium">Rev</th>
+                <th className="px-3 py-2 font-medium">{props.revisionColumnLabel}</th>
                 <th className="px-3 py-2 font-medium" />
               </tr>
             </thead>
@@ -799,13 +792,15 @@ function Listview({
                   <td className="px-3 py-2">{form.definition.title}</td>
                   <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{form.slug}</td>
                   <td className="px-3 py-2">
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{form.status}</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                      {statusText(props, form.status)}
+                    </span>
                   </td>
                   <td className="px-3 py-2">{form.revision}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap justify-end gap-1.5">
                       <Button size="sm" variant="outline" onClick={() => onEdit(form)}>
-                        Edit
+                        {props.editLabel}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => onPublish(form)}>
                         {props.publishLabel}
@@ -815,7 +810,7 @@ function Listview({
                       </Button>
                       {form.status === "published" ? (
                         <Button size="sm" variant="outline" onClick={() => onShare(form)}>
-                          Share
+                          {props.shareLabel}
                         </Button>
                       ) : null}
                       {form.status === "published" ? (
@@ -850,6 +845,7 @@ function EditorView({
   onRegenerate,
   canSave,
   problems,
+  problemsHeading,
   passwordProtected,
   passwordSaved,
   passwordError,
@@ -874,6 +870,8 @@ function EditorView({
   canSave: boolean;
   /** The validator's messages, shown next to Save so a refused draft is never silent. */
   problems: string[];
+  /** The validator's heading — `LogicLabels.problemsHeading`, the same sentence the logic view uses. */
+  problemsHeading: string;
   /** Whether the **stored** form carries a password gate (the read projection, never the hash). */
   passwordProtected: boolean;
   passwordSaved: boolean;
@@ -903,7 +901,7 @@ function EditorView({
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="form-title">Title</Label>
+          <Label htmlFor="form-title">{props.formTitleLabel}</Label>
           <Input
             id="form-title"
             value={draft.title}
@@ -911,7 +909,7 @@ function EditorView({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="form-description">Description</Label>
+          <Label htmlFor="form-description">{props.formDescriptionLabel}</Label>
           <Input
             id="form-description"
             value={draft.description}
@@ -919,11 +917,11 @@ function EditorView({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="form-notify">Notify (comma separated)</Label>
+          <Label htmlFor="form-notify">{props.notifyLabel}</Label>
           <Input
             id="form-notify"
             value={notifyEmails}
-            placeholder="ops@example.com"
+            placeholder={props.notifyPlaceholder}
             onChange={(event) =>
               onDraft({
                 ...draft,
@@ -939,11 +937,11 @@ function EditorView({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="form-confirm">Confirmation trigger</Label>
+          <Label htmlFor="form-confirm">{props.confirmationTriggerLabel}</Label>
           <Input
             id="form-confirm"
             value={confirmationTrigger}
-            placeholder="form.confirm"
+            placeholder={props.confirmationTriggerPlaceholder}
             onChange={(event) =>
               onDraft({
                 ...draft,
@@ -953,7 +951,7 @@ function EditorView({
           />
         </div>
         <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="form-success">Success message</Label>
+          <Label htmlFor="form-success">{props.successMessageLabel}</Label>
           <Input
             id="form-success"
             value={successMessage}
@@ -970,11 +968,11 @@ function EditorView({
         {/* §5.3's close conditions, where they are authored. The three controls are what make "the configured
             closed message" configurable: the page they produce is the same for the cap and the date. */}
         <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="form-closed-message">Closed message</Label>
+          <Label htmlFor="form-closed-message">{props.closedMessageLabel}</Label>
           <Input
             id="form-closed-message"
             value={closedMessage}
-            placeholder="Leave empty for the default closed page"
+            placeholder={props.closedMessagePlaceholder}
             onChange={(event) =>
               onDraft({
                 ...draft,
@@ -982,17 +980,15 @@ function EditorView({
               })
             }
           />
-          <p className="text-[11px] text-muted-foreground">
-            Shown instead of the form once it is closed by the date or the response cap.
-          </p>
+          <p className="text-[11px] text-muted-foreground">{props.closedMessageHint}</p>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="form-close-after">Close after N responses</Label>
+          <Label htmlFor="form-close-after">{props.closeAfterLabel}</Label>
           <Input
             id="form-close-after"
             className="w-32"
             inputMode="numeric"
-            placeholder="no cap"
+            placeholder={props.closeAfterPlaceholder}
             value={closeAfter}
             onChange={(event) =>
               onDraft({
@@ -1006,7 +1002,7 @@ function EditorView({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="form-close-at">Close at</Label>
+          <Label htmlFor="form-close-at">{props.closeAtLabel}</Label>
           <Input
             id="form-close-at"
             type="datetime-local"
@@ -1018,15 +1014,14 @@ function EditorView({
               })
             }
           />
-          <p className="text-[11px] text-muted-foreground">
-            The operator&apos;s local time. Publishing freezes it with the revision.
-          </p>
+          <p className="text-[11px] text-muted-foreground">{props.closeAtHint}</p>
         </div>
 
         {/* §5.3's password gate. It is NOT part of the draft: a credential is saved by its own request, into its own
             field, and the read projection is the only thing that comes back. Setting one needs a publish before a
             visitor sees it, because the gate is frozen with the revision like every other setting. */}
         <PasswordGateControl
+          props={props}
           protectedNow={passwordProtected}
           saved={passwordSaved}
           error={passwordError}
@@ -1037,7 +1032,7 @@ function EditorView({
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Fields</h2>
+          <h2 className="text-sm font-semibold">{props.fieldsHeading}</h2>
           <Button size="sm" variant="outline" onClick={onAdd}>
             {props.addFieldLabel}
           </Button>
@@ -1134,7 +1129,9 @@ function EditorView({
               {locales.length > 1 ? (
                 <details className="mt-2">
                   <summary className="cursor-pointer text-xs text-muted-foreground">
-                    Translations ({locales.slice(1).join(", ")})
+                    {filled(props.translationsSummaryTemplate, {
+                      locales: locales.slice(1).join(", "),
+                    })}
                   </summary>
                   <div className="mt-2 grid gap-2 md:grid-cols-2">
                     {locales.slice(1).map((locale) => (
@@ -1161,11 +1158,7 @@ function EditorView({
               ) : null}
 
               {field.type === "consent" ? (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Consent records <code>{"{ granted, version, at }"}</code> — version{" "}
-                  <code>{field.consent?.version ?? "v1"}</code>. Editing the text means a new
-                  version.
-                </p>
+                <ConsentRecordsHint props={props} version={field.consent?.version ?? "v1"} />
               ) : null}
 
               <div className="mt-2 flex flex-wrap justify-end gap-1.5">
@@ -1189,7 +1182,7 @@ function EditorView({
           className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
           role="alert"
         >
-          <p className="font-medium">This draft cannot be saved yet</p>
+          <p className="font-medium">{problemsHeading}</p>
           <ul className="mt-1 list-inside list-disc text-xs">
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -1206,10 +1199,10 @@ function EditorView({
           {props.publishLabel}
         </Button>
         <Button variant="outline" onClick={onLogic}>
-          Logic
+          {props.logicAction}
         </Button>
         <Button variant="outline" onClick={onRegenerate}>
-          Regenerate
+          {props.regenerateAction}
         </Button>
       </div>
     </div>
@@ -1349,7 +1342,11 @@ function SubmissionsView({
         <div className="space-y-1">
           <h2 className="text-sm font-semibold">{form.definition.title}</h2>
           <p className="font-mono text-xs text-muted-foreground">
-            /{form.slug} · rev {form.revision} · {form.status}
+            {filled(props.submissionsMetaTemplate, {
+              slug: form.slug,
+              revision: form.revision,
+              status: statusText(props, form.status),
+            })}
           </p>
         </div>
         <div className="flex items-end gap-2">
@@ -1361,17 +1358,17 @@ function SubmissionsView({
               value={status}
               onChange={(event) => onStatus(event.target.value)}
             >
-              <option value="">All</option>
-              <option value="submitted">submitted</option>
+              <option value="">{props.allStatusLabel}</option>
+              <option value="submitted">{props.statusSubmittedLabel}</option>
               {/* A real lifecycle status, not a filter value: half-finished rows are counted and listed. */}
-              <option value="partial">partial</option>
-              <option value="awaiting_payment">awaiting_payment</option>
-              <option value="paid">paid</option>
-              <option value="spam">spam</option>
+              <option value="partial">{props.statusPartialLabel}</option>
+              <option value="awaiting_payment">{props.statusAwaitingPaymentLabel}</option>
+              <option value="paid">{props.statusPaidLabel}</option>
+              <option value="spam">{props.statusSpamLabel}</option>
             </select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="submission-preset">Export</Label>
+            <Label htmlFor="submission-preset">{props.exportPresetLabel}</Label>
             <select
               id="submission-preset"
               className="h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -1380,7 +1377,7 @@ function SubmissionsView({
             >
               {/* Not "completed": the default set is submitted + paid + awaiting_payment — a response whose checkout
                   was abandoned is still a response, just unpaid. Partial and spam are separate filters. */}
-              <option value="">All columns · responses</option>
+              <option value="">{props.exportPresetDefaultLabel}</option>
               {presets.map((entry) => (
                 <option key={entry.key} value={entry.key}>
                   {entry.name}
@@ -1404,7 +1401,7 @@ function SubmissionsView({
                 setPreset("");
               }}
             >
-              Delete preset
+              {props.deletePresetAction}
             </Button>
           ) : null}
         </div>
@@ -1417,7 +1414,7 @@ function SubmissionsView({
         >
           {presetsError}{" "}
           <button type="button" className="underline" onClick={onRetryPresets}>
-            Retry
+            {props.retryAction}
           </button>
         </p>
       ) : null}
@@ -1434,17 +1431,17 @@ function SubmissionsView({
         data-submission-filter
       >
         <div className="space-y-1">
-          <Label htmlFor="submission-search">Search answers</Label>
+          <Label htmlFor="submission-search">{props.searchAnswersLabel}</Label>
           <Input
             id="submission-search"
             className="w-56"
             value={search}
-            placeholder="name, email, any answer"
+            placeholder={props.searchAnswersPlaceholder}
             onChange={(event) => onSearch(event.target.value)}
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="submission-from">From</Label>
+          <Label htmlFor="submission-from">{props.fromLabel}</Label>
           <Input
             id="submission-from"
             type="date"
@@ -1453,7 +1450,7 @@ function SubmissionsView({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="submission-to">To</Label>
+          <Label htmlFor="submission-to">{props.toLabel}</Label>
           <Input
             id="submission-to"
             type="date"
@@ -1462,30 +1459,27 @@ function SubmissionsView({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="submission-tag">Tag</Label>
+          <Label htmlFor="submission-tag">{props.tagLabel}</Label>
           <Input
             id="submission-tag"
             className="w-40"
             value={tagFilter}
-            placeholder="vip"
+            placeholder={props.tagPlaceholder}
             onChange={(event) => onTagFilter(event.target.value)}
           />
         </div>
         <Button type="submit" variant="outline" disabled={rangeProblem !== null}>
-          Apply
+          {props.applyFilterAction}
         </Button>
         <Button type="button" variant="ghost" onClick={onClearFilter}>
-          Clear
+          {props.clearFilterAction}
         </Button>
         {rangeProblem ? (
           <p className="basis-full text-xs text-destructive" role="alert">
             {rangeProblem}
           </p>
         ) : null}
-        <p className="basis-full text-[11px] text-muted-foreground">
-          Search matches the answers (every word must appear), not field names or ids. Dates are
-          inclusive whole days in UTC.
-        </p>
+        <p className="basis-full text-[11px] text-muted-foreground">{props.searchHint}</p>
       </form>
 
       {counts ? (
@@ -1507,10 +1501,12 @@ function SubmissionsView({
               }`}
               onClick={() => onStatus(status === key ? "" : key)}
             >
-              {key} {value}
+              {statusText(props, key)} {value}
             </button>
           ))}
-          <span className="px-1 py-0.5 text-muted-foreground">total {counts.total}</span>
+          <span className="px-1 py-0.5 text-muted-foreground">
+            {filled(props.totalCountTemplate, { count: counts.total })}
+          </span>
         </div>
       ) : null}
 
@@ -1566,16 +1562,16 @@ function SubmissionsView({
         }}
       >
         <div className="space-y-1">
-          <Label htmlFor="preset-name">Save export preset</Label>
+          <Label htmlFor="preset-name">{props.presetNameLabel}</Label>
           <Input
             id="preset-name"
             value={presetName}
-            placeholder="Leads, last 30 days"
+            placeholder={props.presetNamePlaceholder}
             onChange={(event) => setPresetName(event.target.value)}
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="preset-columns">Columns</Label>
+          <Label htmlFor="preset-columns">{props.presetColumnsLabel}</Label>
           <select
             id="preset-columns"
             className="h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -1584,12 +1580,12 @@ function SubmissionsView({
               setPresetColumns(event.target.value === "contact" ? "contact" : "all")
             }
           >
-            <option value="all">all columns</option>
-            <option value="contact">contact fields</option>
+            <option value="all">{props.presetColumnsAllLabel}</option>
+            <option value="contact">{props.presetColumnsContactLabel}</option>
           </select>
         </div>
         <fieldset className="space-y-1">
-          <legend className="text-sm font-medium">Statuses</legend>
+          <legend className="text-sm font-medium">{props.presetStatusesLegend}</legend>
           <div className="flex flex-wrap gap-2 text-xs">
             {EXPORT_STATUS_OPTIONS.map((status) => (
               <label key={status} className="flex items-center gap-1">
@@ -1604,24 +1600,24 @@ function SubmissionsView({
                     )
                   }
                 />
-                {status}
+                {statusText(props, status)}
               </label>
             ))}
           </div>
         </fieldset>
         <div className="space-y-1">
-          <Label htmlFor="preset-days">Last N days</Label>
+          <Label htmlFor="preset-days">{props.presetDaysLabel}</Label>
           <Input
             id="preset-days"
             className="w-24"
             inputMode="numeric"
             value={presetDays}
-            placeholder="30"
+            placeholder={props.presetDaysPlaceholder}
             onChange={(event) => setPresetDays(event.target.value.replace(/[^0-9]/g, ""))}
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="preset-from">From</Label>
+          <Label htmlFor="preset-from">{props.presetFromLabel}</Label>
           <Input
             id="preset-from"
             type="date"
@@ -1630,7 +1626,7 @@ function SubmissionsView({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="preset-to">To</Label>
+          <Label htmlFor="preset-to">{props.presetToLabel}</Label>
           <Input
             id="preset-to"
             type="date"
@@ -1643,7 +1639,7 @@ function SubmissionsView({
           variant="outline"
           disabled={!presetName.trim() || presetStatuses.length === 0}
         >
-          Save preset
+          {props.savePresetAction}
         </Button>
       </form>
 
@@ -1668,7 +1664,7 @@ function SubmissionsView({
                 <th className="w-10 px-3 py-2 font-medium">
                   <input
                     type="checkbox"
-                    aria-label="Select every submission on this page"
+                    aria-label={props.selectAllAriaLabel}
                     checked={allOnPageSelected}
                     onChange={(event) =>
                       event.target.checked ? onSelectAll(pageIds) : onClearSelection()
@@ -1677,7 +1673,7 @@ function SubmissionsView({
                 </th>
                 <th className="px-3 py-2 font-medium">{props.receivedLabel}</th>
                 <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
-                <th className="px-3 py-2 font-medium">Tags</th>
+                <th className="px-3 py-2 font-medium">{props.tagsColumnLabel}</th>
                 <th className="px-3 py-2 font-medium" />
               </tr>
             </thead>
@@ -1687,7 +1683,9 @@ function SubmissionsView({
                   <td className="px-3 py-2">
                     <input
                       type="checkbox"
-                      aria-label={`Select the submission received ${new Date(row.createdAt).toLocaleString()}`}
+                      aria-label={filled(props.selectRowAriaTemplate, {
+                        at: new Date(row.createdAt).toLocaleString(),
+                      })}
                       checked={selected.includes(row.id)}
                       onChange={(event) => onToggleSelected(row.id, event.target.checked)}
                     />
@@ -1701,7 +1699,7 @@ function SubmissionsView({
                       {new Date(row.createdAt).toLocaleString()}
                     </button>
                     <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      rev {row.formVersion}
+                      {filled(props.revisionBadgeTemplate, { revision: row.formVersion })}
                     </span>
                     {expanded === row.id ? (
                       <dl className="mt-2 space-y-1">
@@ -1710,12 +1708,14 @@ function SubmissionsView({
                             <dt className="text-xs text-muted-foreground">
                               {labelsFor(row).get(key) ?? key}
                             </dt>
-                            <dd className="break-words text-sm">{formatAnswer(value)}</dd>
+                            <dd className="break-words text-sm">{formatAnswer(value, props)}</dd>
                           </div>
                         ))}
                         {row.consentVersion ? (
                           <div className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-2">
-                            <dt className="text-xs text-muted-foreground">Consent</dt>
+                            <dt className="text-xs text-muted-foreground">
+                              {props.consentColumnLabel}
+                            </dt>
                             <dd className="text-sm">{row.consentVersion}</dd>
                           </div>
                         ) : null}
@@ -1723,7 +1723,9 @@ function SubmissionsView({
                     ) : null}
                   </td>
                   <td className="px-3 py-2">
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.status}</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                      {statusText(props, row.status)}
+                    </span>
                   </td>
                   <td className="px-3 py-2">
                     {/* The row's labels (RFC-FORM-003 §6): a chip each, and "—" so an untagged row does not read as a
@@ -1751,7 +1753,7 @@ function SubmissionsView({
                   </td>
                   <td className="px-3 py-2 text-right">
                     <Button size="sm" variant="ghost" onClick={() => onArchive(row.id)}>
-                      Archive
+                      {props.archiveLabel}
                     </Button>
                   </td>
                 </tr>
@@ -1772,12 +1774,14 @@ function SubmissionsView({
  * gate is a different intent from "save an empty string", which the wire refuses.
  */
 function PasswordGateControl({
+  props,
   protectedNow,
   saved,
   error,
   loading,
   onSave,
 }: {
+  props: FormsAdminProps;
   protectedNow: boolean;
   saved: boolean;
   error: string | null;
@@ -1788,11 +1792,9 @@ function PasswordGateControl({
   const tooShort = password.length > 0 && password.length < FORM_PASSWORD_MIN_LENGTH;
   return (
     <div className="space-y-2 rounded-md border border-border p-3 md:col-span-2" data-password-gate>
-      <Label htmlFor="form-password-gate">Password gate</Label>
+      <Label htmlFor="form-password-gate">{props.passwordGateLabel}</Label>
       <p className="text-[11px] text-muted-foreground">
-        {protectedNow
-          ? "This form asks for a password before it renders. The password is stored hashed and is never shown again; publishing applies a change."
-          : "No password: anyone with the link can open the form."}
+        {protectedNow ? props.passwordGateProtectedHint : props.passwordGateOpenHint}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <Input
@@ -1800,7 +1802,9 @@ function PasswordGateControl({
           type="password"
           autoComplete="new-password"
           className="w-64"
-          placeholder={protectedNow ? "a new password replaces it" : "at least 8 characters"}
+          placeholder={
+            protectedNow ? props.passwordGateReplacePlaceholder : props.passwordGateNewPlaceholder
+          }
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
@@ -1813,22 +1817,22 @@ function PasswordGateControl({
             setPassword("");
           }}
         >
-          Save password
+          {props.passwordGateSaveAction}
         </Button>
         {protectedNow ? (
           <Button type="button" variant="ghost" disabled={loading} onClick={() => onSave(null)}>
-            Remove password
+            {props.passwordGateRemoveAction}
           </Button>
         ) : null}
       </div>
       {tooShort ? (
         <p className="text-[11px] text-destructive" role="alert">
-          At least {FORM_PASSWORD_MIN_LENGTH} characters.
+          {filled(props.passwordGateTooShortTemplate, { min: FORM_PASSWORD_MIN_LENGTH })}
         </p>
       ) : null}
       {saved ? (
         <p className="text-[11px] text-muted-foreground" role="status">
-          Password saved — publish the form so visitors see the gate.
+          {props.passwordGateSavedMessage}
         </p>
       ) : null}
       {error ? (
@@ -1851,13 +1855,62 @@ function PasswordGateControl({
   return map;
 }
 
-function formatAnswer(value: unknown): string {
+/**
+ * Interpolate a label template's `{token}` placeholders with data.
+ *
+ * The sentence is the document's; the value is the server's. An unknown token is left as written, so a typo shows
+ * itself in review instead of silently deleting a word.
+ */
+function filled(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+/** A lifecycle status is a code on the wire and a word on screen; the label bundle owns the word. */
+function statusText(props: FormsAdminProps, status: string): string {
+  switch (status) {
+    case "submitted":
+      return props.statusSubmittedLabel;
+    case "partial":
+      return props.statusPartialLabel;
+    case "awaiting_payment":
+      return props.statusAwaitingPaymentLabel;
+    case "paid":
+      return props.statusPaidLabel;
+    case "spam":
+      return props.statusSpamLabel;
+    default:
+      return status;
+  }
+}
+
+/**
+ * The consent explainer around the stored shape.
+ *
+ * The shape (`{ granted, version, at }`) is rendered as code, so the template is split at `{shape}` and the two
+ * halves are label text; `{version}` is the record's value.
+ */
+function ConsentRecordsHint({ props, version }: { props: FormsAdminProps; version: string }) {
+  const [before = "", after = ""] = props.consentRecordsHintTemplate.split("{shape}");
+  return (
+    <p className="mt-2 text-xs text-muted-foreground">
+      {before}
+      <code>{"{ granted, version, at }"}</code>
+      {filled(after, { version })}
+    </p>
+  );
+}
+
+function formatAnswer(value: unknown, props: FormsAdminProps): string {
   if (value === null || value === undefined) return "—";
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
     if (typeof record.granted === "boolean") {
-      return record.granted ? `granted (${String(record.version ?? "")})` : "not granted";
+      return record.granted
+        ? filled(props.answerGrantedTemplate, { version: String(record.version ?? "") })
+        : props.answerNotGrantedLabel;
     }
     return JSON.stringify(record);
   }

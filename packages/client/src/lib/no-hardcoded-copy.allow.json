@@ -49,11 +49,6 @@
     "placeholder": 1,
     "accessible": 0
   },
-  "packages/client/src/admin/components/forms/FormsAdmin.tsx": {
-    "jsx": 40,
-    "placeholder": 7,
-    "accessible": 1
-  },
   "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx": {
     "jsx": 1,
     "placeholder": 0,
