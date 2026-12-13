@@ -201,7 +201,7 @@ tree.
 
 Worst-first, one panel per commit, with the ratchet lowered in the same commit (otherwise it does not ratchet):
 
-`FormsAdmin` 48 → `RunHistory` 34 → `RichTextTipTapEditor` 24 → `PlatformTenantsAdmin` 24 → `ParamEditor` 20 →
+`FormsAdmin` 48 (done, §7) → `RunHistory` 34 → `RichTextTipTapEditor` 24 → `PlatformTenantsAdmin` 24 → `ParamEditor` 20 →
 `WorkflowBuilder` 18 → `WorkflowsAdmin` 16 → `LoginBrandingForm` 15 → `SchedulesAdmin` 15 → `FormRetentionPanel` 11.
 
 Per file:
@@ -211,7 +211,7 @@ Per file:
 3. add the same keys, required and without a default, to the panel's flat props schema in `catalog/`;
 4. pass them from the panel's `adminXSpec` (`panelProps(config, title, description, labels)` already spreads them);
 5. replace each literal with the prop in TSX; delete the string;
-6. `validateLayoutSpec` over the seeded layouts (existing test) proves the document supplies them;
+6. the full-catalogue `validateLayoutSpec` test proves the document supplies them (it did not cover panels until §7);
 7. lower the allowlist entry by exactly the number removed; run the client suite and typecheck;
 8. commit message carries `before → after` counts and the gate output.
 
@@ -228,15 +228,12 @@ Worst-first, `FormsAdmin` was the biggest single file, so it is the worked examp
 
 **What the metric saw — 48.** 40 JSX text nodes, 7 placeholders, 1 `aria-label`.
 
-**What the metric could not see, and a person still read — 13 more.** The patterns are deliberately narrow:
-
-- six sentences longer than 60 characters — the AI entry-point body, the logic view's hint, three close-condition
-  hints, the search hint, the password-saved line — because the JSX regex stops at 60;
-- four strings inside `{...}`: the share panel's title template, the row checkbox's `aria-label` template, and the
-  password gate's two hints and two placeholders;
-- the validator heading, which already existed as `LogicLabels.problemsHeading` and was retyped here (a duplicate
-  removed rather than a new key);
-- three notice messages returned by `noticeText`, and the AI stale-proposal message set into state.
+**What the metric could not see, and a person still read.** The patterns are deliberately narrow, and this file had
+more of the class than they count: sentences longer than 60 characters, strings inside `{...}` expressions, text below
+the four-character minimum (`To`, `All`, `Rev`), lowercase status codes, three notice messages returned by
+`noticeText`, the AI stale-proposal message set into state, and the validator heading that already existed in
+`LogicLabels`. Counting sites therefore does not answer "how many words a person reads"; counting keys is the honest
+unit here.
 
 The conversion added **85 keys** (33 → 118) and reached four subcomponents: `Listview`, `EditorView`, `SubmissionsView`,
 and `PasswordGateControl`, which now receives `props`. `EditorView` also receives `problemsHeading` from the
@@ -297,6 +294,7 @@ not a claim of one.
 | typecheck `@noname/client`, `@noname/catalog`, `@noname/layout-defaults` | exit 0, 0 diagnostics |
 | `pnpm check` | exit 0 (7 pre-existing warnings) |
 | copy ratchet | 8/8 (incl. five comparator cases); one live probe file observed failing, then green after deletion |
+| full suite | **865 files passed, 5869 tests passed, 68 skipped, exit 0** (5869 includes the two repaired server ratchets and the recorded kernel edge) |
 | full-catalogue spec validation | every seeded layout (`35` entries) validates after the two seed fixes; a dropped value was observed failing by name |
 | shared-module copy | `dateRangeProblem` returns a code, `presetSummaryParts` returns data — no sentence left in `core/components/forms/*` |
 | browser walk of the failure panel or of `FormsAdmin` | **not run** — stack down (Docker daemon unreachable); the failure panel needs an admin session and a failing agent task, and `FormsAdmin` is covered by the spec/schema path and 506 tests |

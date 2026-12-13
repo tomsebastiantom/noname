@@ -136,10 +136,11 @@ Follow-up to the entry above, on the owner's go-ahead.
   `packages/server/src/no-hardcoded-copy.test.ts` is the gate (8/8, five comparator cases); `scripts/no-hardcoded-copy.mts`
   seeds/lowers. Comparison is exact in both directions, so a conversion must lower its entry in the same commit and a
   lowered file cannot regrow to a stale number. Observed failing on a probe file, then green after deletion.
-- **`FormsAdmin` converted.** 48 counted sites plus 13 the metric cannot see (six >60-char sentences, four `{…}`
-  strings, three notices, one AI message and a duplicated validator heading) → **85 new label keys** (33 → 118 required
-  props), reaching `Listview`/`EditorView`/`SubmissionsView`/`PasswordGateControl`. Status codes now render as words via
-  `statusText`; wire values, ids and the field-type list stay data.
+- **`FormsAdmin` converted.** 48 counted sites, plus the strings the counter cannot see (long sentences, `{…}`
+  expressions, text under four characters, lowercase status codes, notices, an AI message, a duplicated validator
+  heading) → **85 new label keys** (33 → 118 required props), reaching
+  `Listview`/`EditorView`/`SubmissionsView`/`PasswordGateControl`. Status codes now render as words via `statusText`;
+  wire values, ids and the field-type list stay data.
 - Class **328 → 280 sites in 52 files**; the `FormsAdmin` allowlist entry is gone (the stale-entry rule enforces that).
 - Still outside the file: `dateRangeProblem()` and `presetSummary()` return English from `core/components/forms/*`
   (shared modules) — recorded as an open item. New required keys need `pnpm layouts:reconcile` on an existing tenant DB.
@@ -151,6 +152,10 @@ Follow-up to the entry above, on the owner's go-ahead.
   `admin_shell` and `form_page` — pre-existing, recorded in the audit doc §10.6, not fixed here.
 - **`2e90a981`** repairs the two ratchets `659a5e5f` broke (bootstrap 990 → 984 lines; the env-contract throw now a
   `DomainError` with code `ENV_CONTRACT_UNSATISFIED`). The tree was red at `d8f210c6` before this session touched it.
+- That `DomainError` import is a new `platform → kernel` edge, and the kernel-boundary ratchet caught it (only in the
+  full suite, not the targeted run): recorded in `KNOWN_EDGES` with the same reason as `production-secrets.ts`, since
+  a boot refusal that reaches an error handler must carry a code. Lesson repeated from this repo's own docs: a
+  targeted run can lie about "green".
 
 ### Follow-ups the owner asked for (done the same session)
 
@@ -166,7 +171,7 @@ Follow-up to the entry above, on the owner's go-ahead.
 
 **Evidence:** ratchet 8/8 · layout-defaults 11/11 · client admin/platform/core-forms 506/506 · editor+catalog+layout-defaults
 107/107 · typecheck 0 for client/catalog/layout-defaults · `pnpm check` 0 (7 pre-existing warnings) · `node
-scripts/no-hardcoded-copy.mts` → 280/52, exit 0.
+scripts/no-hardcoded-copy.mts` → 280/52, exit 0 · **`pnpm test` 865 files / 5869 tests passed, 68 skipped, exit 0**.
 
 **Next:** convert `RunHistory` (34), and decide then whether `statusText` belongs in the catalog as a shared helper.
 

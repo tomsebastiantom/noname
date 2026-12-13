@@ -27,6 +27,10 @@ const KNOWN_EDGES: readonly string[] = [
   "site-id.ts → kernel/documents/ports",
   "stream-ticket.ts → kernel/errors/domain-error",
   "worker-runtime.ts → kernel/errors/domain-error",
+  // 2026-12-12 — the env contract's production refusal carries a code (SRV-C-05), so it throws the taxonomy's
+  // `DomainError` like `production-secrets.ts` above: a boot failure that ever reaches an error handler must not be
+  // a bare Error. Same module, same reason as the four entries before it; recorded rather than unrecorded.
+  "env-contract.ts → kernel/errors/domain-error",
 ];
 
 function sourceFiles(dir: string): string[] {

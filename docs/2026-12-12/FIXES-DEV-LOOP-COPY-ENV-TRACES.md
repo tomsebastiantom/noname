@@ -223,8 +223,8 @@ kinds in 53 files (288 JSX text nodes, 27 placeholders, 13 `title`/`aria-label`)
 (40 JSX literals plus 7 placeholders and one `aria-label`) while consuming all 33 of its label props. The inventory,
 the four label channels, and the ratchet that stops the next one are in
 [`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md), which now also records the ratchet's landing and the first
-conversion (`FormsAdmin`, 48 counted sites plus 13 the metric cannot see → 85 new label keys; the class is **280 in
-52 files**).
+conversion (`FormsAdmin`: 48 counted sites, plus the strings the metric cannot see, → 85 new label keys; the class is
+**280 in 52 files**).
 
 ## 11. Verification (what was actually run)
 
@@ -237,6 +237,7 @@ conversion (`FormsAdmin`, 48 counted sites plus 13 the metric cannot see → 85 
 | branding (documents + client) | 7/7 and 2/2 |
 | agent-task-diagnostics (verified for §10) | 5/5 |
 | copy ratchet + `FormsAdmin` conversion (postscript to §10) | ratchet 8/8 · class 328 → 280 sites in 52 files · client 506/506 · layout-defaults 11/11 |
+| `pnpm test` (whole repo, after the copy work and the two gate repairs) | 865 files passed, 5869 tests passed, 68 skipped, exit 0 |
 | typecheck | 0 for client, catalog, layout-defaults, documents, server |
 | `pnpm check` | 0 (7 pre-existing warnings) |
 | `pnpm test:deploy` | 93/93 (three new negative cases) |
