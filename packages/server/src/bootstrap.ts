@@ -111,6 +111,7 @@ import { observeHttpRequest } from "./kernel/runtime/metrics";
 import { r2ConfigFromEnv } from "./kernel/runtime/r2";
 import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
+import { assertEnvContract } from "./platform/env-contract";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { orgMiddleware } from "./platform/org";
 import { orgTracingMiddleware } from "./platform/org-tracing";
@@ -155,9 +156,13 @@ import { mountWebhookRoutes } from "./routes/webhooks";
 export async function createApp(): Promise<Hono> {
   // One read of the bucket configuration; adapters receive it, they never read the env themselves.
   const r2 = r2ConfigFromEnv();
-  // First statement on purpose: a production process that cannot sign a preview session, an unsubscribe
-  // link or an edge assertion must exit non-zero here — before the database pool is created, before a port
-  // is bound — rather than serve traffic with a secret that is committed to this repository.
+  // First statements on purpose: a production process that cannot sign a preview session, an unsubscribe link or
+  // an edge assertion must exit non-zero here — before the database pool is created, before a port is bound —
+  // rather than serve traffic with a secret that is committed to this repository.
+  //
+  // The contract is the general form of that rule (every value production cannot fall back on, F1/F2/F6/F7); the
+  // secrets assertion keeps its narrower, field-level checks so a developer reading either one sees what it covers.
+  assertEnvContract();
   assertProductionSecrets();
 
   const app = new Hono();

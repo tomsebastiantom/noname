@@ -1,0 +1,26 @@
+{
+  "comment": [
+    "The production environment contract: every variable a production deploy cannot run without, and the failure it",
+    "prevents. Names only — values come from the environment's secret manager, never from this file or a manifest.",
+    "This file is the source the deploy checker reads (scripts/check-deploy.mjs);",
+    "packages/server/src/platform/env-contract.ts is the source the server enforces at boot, and its test fails if",
+    "the two lists drift. Adding a variable is one line here plus one line there."
+  ],
+  "requiredInProduction": {
+    "DATABASE_URL": "no database connection",
+    "REDIS_URL": "no queue or tenant manifest cache",
+    "ZITADEL_ISSUER": "issued tokens cannot be verified",
+    "ZITADEL_CLIENT_ID": "sign-in cannot complete the code exchange",
+    "ZITADEL_PROJECT_ID": "roles and grants cannot be resolved",
+    "ZITADEL_PLATFORM_PROJECT_ID": "the platform operator surface cannot authorise anyone",
+    "PREVIEW_SESSION_SECRET": "preview cookies would be signed with the repo-known literal (F1)",
+    "AUTH_SECRET": "session/preview signing would fall back to a literal (F1)",
+    "COMMS_UNSUBSCRIBE_SECRET": "unsubscribe links would be forgeable (F2)",
+    "SIGNUP_HASH_PEPPER": "signup hashes would be unsalted",
+    "STORE_PUBLIC_ORIGIN": "marketing email would link to http://<slug>.localhost:5173 (F6)",
+    "STORE_PUBLIC_BASE_URL": "password-reset email would link to localhost (F7)",
+    "R2_ENDPOINT": "assets and session-replay chunks would have no store",
+    "R2_BUCKET": "assets and session-replay chunks would have no bucket",
+    "WORKER_SERVER_SECRET": "worker-to-API calls would be unauthenticated"
+  }
+}
