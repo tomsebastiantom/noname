@@ -24,9 +24,15 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { config as loadEnvFile } from "dotenv";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WIN = process.platform === "win32";
+
+// The repo `.env` is the one place a developer keeps local addresses (database, ClickHouse, Jaeger, the edge). Read it
+// here so the children inherit those values instead of each script growing its own defaults. Values already exported
+// in the shell win, which is how you override one for a single run.
+loadEnvFile({ path: join(ROOT, ".env"), quiet: true });
 const PORTS = { api: 3100, edge: 8787, client: 5173 };
 const READY = {
   api: "http://127.0.0.1:3100/health",
@@ -39,10 +45,10 @@ const COMMANDS = {
   client: {
     args: ["--filter", "@noname/client", "dev"],
     env: {
-      // Dev-only default for the trace links, which are deployment configuration everywhere else (the image takes
-      // `JAEGER_UI_URL` as a build arg, prod supplies it per environment). This is the local overlay's NodePort for
-      // the Jaeger UI (30686 on the host -> 16686 in the cluster); an explicit env var still wins.
-      JAEGER_UI_URL: process.env.JAEGER_UI_URL ?? "http://localhost:30686",
+      // Trace links are build-time configuration (`JAEGER_UI_URL`, baked by rspack). Dev takes it from the `.env`
+      // above — the same file that already carries the Jaeger query URL — so a laptop needs no extra export. Empty
+      // is meaningful: the links then do not render, and nothing falls back to a developer's localhost.
+      JAEGER_UI_URL: process.env.JAEGER_UI_URL ?? process.env.JAEGER_QUERY_URL ?? "",
     },
   },
 };
