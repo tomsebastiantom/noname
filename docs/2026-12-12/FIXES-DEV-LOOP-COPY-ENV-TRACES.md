@@ -16,6 +16,7 @@ report to the place that can tell the truth.
 | `72479a52` | demo placeholders removed from the branding form |
 | `659a5e5f` | one production environment contract, enforced at boot |
 | `65010375` | trace links from deployment config, never `localhost` |
+| `bcabb374` | environment is an overlay fact; production must source its contract (three checker rules) |
 
 ---
 
@@ -159,16 +160,41 @@ checker will read, and a test fails if the two lists or their reasons drift.
 
 **Evidence.** env-contract 5/5, server typecheck 0, `check:deploy` ok (37 manifests, 31 NetworkPolicies).
 
+### The manifests side, finished in `bcabb374`
+
+The contract is only worth anything if a render can honour it. `NODE_ENV: development` sat in **four** base
+manifests — `app/api.yaml` (api *and* worker), the identity Job, the seed Job — so every render, including the one that
+claims to be production, declared a development environment.
+
+- **base** names no environment at all (that is the property, not a tidiness preference);
+  **`overlays/local`** sets `development` for api / worker / identity / seed; **`overlays/prod`** sets `production`
+  for the same four.
+- the production api container names a `secretKeyRef` source from the `noname-env` Secret for **all fifteen** contract
+  keys — names only, so no value can ever enter git.
+- **`scripts/check-deploy.mjs`** gains three rules, each with a named negative case in `check-deploy.test.mjs`:
+  `env-in-base` (a base manifest may not choose an environment), `prod-env-contract` (the prod overlay must say
+  production, and must name a source for every key in `config/production-env.json`).
+
+**Why rules in the validator and not a grep in review.** These are absence/presence properties over the tree, and the
+validator is already the gate that renders the whole deployment; a rule that is not executable is a review habit that
+lapses. **Why each has a negative case.** A rule nobody has watched fail may be checking nothing — the test mutates one
+thing, asserts the named rule fires and the message tells an operator what to fix.
+
+**Evidence.** `check:deploy` ok (37 manifests, 31 NetworkPolicies), `test:deploy` **93/93** (three new cases), `pnpm
+check` 0, env-contract 5/5. The sequencing warning is kept in the overlay's comment: flipping to production also
+activates F1 (preview-cookie signing), F3 (report exports leaving container disk), F10 (`pk_live_` keys) and F6/F7
+(public store origins).
+
 ### Deliberately open (not done, not claimed)
 
-- **Deploy overlays + checker rules.** `NODE_ENV: development` still sits in four base manifests, the overlays do not
-  set it, and the prod overlay has no `secretKeyRef` entries. Three `scripts/check-deploy.mjs` rules (base carries no
-  `NODE_ENV`; prod overlay sets `production`; every contract key has a source there) are **not** written — that
-  validator's every rule has a named negative case in `check-deploy.test.mjs`, so it is its own reviewed change.
-- **Report storage (F3).** Flipping `NODE_ENV=production` also activates production report exports; the storage
-  decision must land in the same change as the flip.
+- **Report storage (F3).** The production overlay now says `production`, so the first real rollout must also decide
+  where report exports live — `NODE_ENV=production` activates that branch. That decision belongs in the same change as
+  the rollout, not before it.
 - **SSE reset noise.** `http-proxy-middleware` logs `ECONNRESET` on `/api/flags/stream` at error level.
 - **Admin branding walk.** The per-store wording is covered by tests, not by a browser walk.
+- **`JAEGER_UI_URL` in the deploy path.** The client build accepts it; no overlay or Containerfile build arg sets it
+  yet, so the trace links stay hidden until an environment provides it. That is the intended default, stated here so
+  nobody reads "no link" as a bug.
 
 ## 10. Verification (what was actually run)
 
@@ -181,13 +207,15 @@ checker will read, and a test fails if the two lists or their reasons drift.
 | branding (documents + client) | 7/7 and 2/2 |
 | typecheck | 0 for client, catalog, layout-defaults, documents, server |
 | `pnpm check` | 0 (7 pre-existing warnings) |
+| `pnpm test:deploy` | 93/93 (three new negative cases) |
 | `node scripts/check-deploy.mjs` | ok — 37 manifests, 31 NetworkPolicies, 55 required edges |
 | live boots | ordered stack 45.8 s / 0 ECONNREFUSED; api-only 27.7 s / 0 replay lines / 0 stack frames; takeover verified |
 
 ## Resume
 
-Next, in this order: (1) deploy overlays + the three checker rules, with negative cases in `check-deploy.test.mjs`;
-(2) the report-storage decision, then the `NODE_ENV=production` flip in the same commit; (3) a browser walk of
-**Admin → Layout → Login branding → Sign-in messages**; (4) collapse the SSE reset logging.
-Stack: `.\dev.cmd` (one owner; a second run takes over instead of racing). Start from `65010375` +
-this document's commit.
+Next, in this order: (1) the report-storage decision (F3), then the first real production rollout in the same change —
+the overlay already says `production`, so that branch is now reachable; (2) a browser walk of
+**Admin → Layout → Login branding → Sign-in messages**; (3) collapse the SSE reset logging; (4) set `JAEGER_UI_URL` in
+whatever environment runs Jaeger (no link is the intended default until then).
+Stack: `.\dev.cmd` (one owner; a second run takes over instead of racing). Start from `bcabb374` + this document's
+commit.
