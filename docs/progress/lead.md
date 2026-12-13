@@ -97,8 +97,39 @@ does not stop a fatal exit in this dev-server version — `rspack.config.mjs:37-
 `NODE_ENV: development` in the base API manifest (F3) and leaves `SIGNUP_HASH_PEPPER`, `STORE_PUBLIC_ORIGIN`,
 `STORE_PUBLIC_BASE_URL`, `PREVIEW_SESSION_SECRET` unset — an env-contract decision, not a dev-loop one.
 
+## 2026-12-12 (later) — the hardcoded-copy class: one panel fixed, the pattern measured
+
+Owner asked the follow-up question the dev-loop session raised: the agent failure panel was fixed (`bc252ba7`), but
+was that one panel or the pattern? Answer: one panel.
+
+- `bc252ba7` (applied): the classifier returns a **code** (`layoutCollab | llmPlanner | orchestratorDisabled |
+  orchestrator`), the sentence comes from `agentFailurePhase*` labels, executor/queue stay values with
+  `executorInferred`/`queueInferred` and `agentInferredSuffix`, and a server-reported phase passes through as data.
+- Measured the class at `d8f210c6`: **328 literal sites in 53 of 147 non-test `.tsx`** — 288 JSX text nodes (50
+  files), 27 `placeholder=` literals (18), 13 `title=`/`aria-label=` literals (8). Worst: `FormsAdmin` 48,
+  `RunHistory` 34.
+- The 2026-08-07 audit's named files are now clean (they were converted); the class **regrew in newer panels**.
+  `FormsAdmin` consumes all 33 of its label props and still hardcodes 48 sites — the gap is adoption + no gate, not
+  missing infrastructure.
+- Wrote [`docs/2026-12-12/AUDIT-HARDCODED-COPY.md`](../2026-12-12/AUDIT-HARDCODED-COPY.md): the instance, the inventory,
+  the four label channels (schema → `layout-defaults` label table → layout document → edge schema → props), the ratchet
+  design (per-file allowlist, `boundary-casts` shape, four comparator negative cases), the per-file recipe and the
+  conversion order. **The ratchet is not landed** — it is the first item in that document's Resume.
+- Reconciled the older records instead of leaving them stale: §10 added to
+  `FIXES-DEV-LOOP-COPY-ENV-TRACES.md` (the commit was missing from its table, which ended at `bcabb374`), and the
+  copy-rule note in `2026-08-07/SPEC-DRIVEN-UI-COMPLIANCE.md` now points at the inventory while keeping its
+  "no enforcement" claim, which is still true.
+
+**Evidence (run, not copied):** `agent-task-diagnostics` 5/5 · editor + catalog + layout-defaults 98/98 (23 files) ·
+`pnpm --filter` typecheck exit 0 for client/catalog/layout-defaults · `pnpm check` exit 0 (7 pre-existing warnings) ·
+inventory re-derived twice with the patterns now recorded in the doc's §2.3.
+
+**Next:** land `no-hardcoded-copy.test.ts` + seeded allowlist, then convert `FormsAdmin` (48 → 0 residue) lowering its
+entry in the same commit. Start from `d8f210c6` + this session's docs commit.
+
 ## Resume
 
 Nothing pending. Start the stack with `.\dev.cmd` (or `pnpm dev:stack`); one run owns the ports, and a second
 run stops the first instead of racing it. Next decision queued for the owner: the production env contract
-(one schema validated at boot, required only when `NODE_ENV=production`, values declared per overlay).
+(one schema validated at boot, required only when `NODE_ENV=production`, values declared per overlay). The copy
+ratchet in `AUDIT-HARDCODED-COPY.md` is the queued follow-up if the owner picks it up before the env contract.

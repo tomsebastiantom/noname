@@ -66,6 +66,8 @@ The skill's three-layer action model (catalog schema → handler → registry) r
 
 Confirmed still present in the same areas the prior audit found: `PageEntryAdmin`/`LayoutEntryAdmin` table headers and empty states, `AccountSecurityForm` MFA copy, `ReferenceFieldInput`/`content-entry-type-list`/`content-entry-create-form` widget copy, and Zod schema defaults in `login-branding.ts`/`login-form-labels.ts` used as fallback English text. None of these break functionality, but they block localization and mean the "no user-visible text in React" rule has no teeth — there's no lint rule or test that would catch a new violation being added today.
 
+> **2026-12-12 — measured, and still not enforced.** The four files named above now contain zero of the three classes (the flat-props migration converted them), but the class regrew in panels written afterwards: a sweep of the shipped client counted **328 literal sites in 53 files** (288 JSX text nodes, 27 `placeholder=`, 13 `title=`/`aria-label=`), and `bc252ba7` fixed the one instance that had escaped into an agent failure panel. The enforcement gap stated in the paragraph above is still accurate; the inventory and the designed ratchet are in [`AUDIT-HARDCODED-COPY.md`](../2026-12-12/AUDIT-HARDCODED-COPY.md).
+
 ### Rule: "Editor code does not import `admin/*`" (HIGH violation, structural)
 
 ```1:3:packages/client/src/editor/content-fields.ts

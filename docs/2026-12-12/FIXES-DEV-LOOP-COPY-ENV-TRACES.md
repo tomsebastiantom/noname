@@ -17,6 +17,7 @@ report to the place that can tell the truth.
 | `659a5e5f` | one production environment contract, enforced at boot |
 | `65010375` | trace links from deployment config, never `localhost` |
 | `bcabb374` | environment is an overlay fact; production must source its contract (three checker rules) |
+| `bc252ba7` | the agent failure panel speaks from the label bundle, not from the classifier (§10) |
 
 ---
 
@@ -196,7 +197,35 @@ activates F1 (preview-cookie signing), F3 (report exports leaving container disk
   yet, so the trace links stay hidden until an environment provides it. That is the intended default, stated here so
   nobody reads "no link" as a bug.
 
-## 10. Verification (what was actually run)
+## 10. A failure panel that explained itself in code (`bc252ba7`)
+
+**Symptom.** The editor's assistant-failure panel showed *"Failed during — LLM planner (inferred)"*. The sentence came
+from `inferFailurePhaseFromError`, which lowercased an error and guessed a stage; the panel around it hardcoded six row
+labels, the link text `Open in Jaeger`, the disclosure summary `Technical error`, and typed `(inferred)` onto the
+`mastra`/`agent` values. Same disease as §1–§9 in its copy form: the code that decided also wrote the sentence, so
+nobody else could change it.
+
+**Mechanism.** Two leaks that had to close together — a classifier returning prose, and a component rendering literals.
+Either one alone would have kept the wording outside the label bundle.
+
+**Why this shape.** Each layer answers its own question: the classifier returns one of four codes
+(`layoutCollab | llmPlanner | orchestratorDisabled | orchestrator`); the sentence is a label
+(`agentFailurePhase*`, defaulted in `layout-defaults/src/labels.ts`, overridable per store/locale); values stay values
+(`executor: "mastra"`, `queue: "agent"`) with `executorInferred`/`queueInferred` booleans and `agentInferredSuffix`
+supplying the marker; and a phase the **orchestrator reported** is rendered as-is, because that is data.
+
+**Evidence.** `agent-task-diagnostics` 5/5 (codes per stage, no error ⇒ no phase, `JSON.stringify(diagnostics)` contains
+no `"(inferred)"`, guessed vs reported marked separately, server phase passes through untouched); editor + catalog +
+layout-defaults suites 98/98; typecheck 0 for the three packages; `pnpm check` 0 (7 pre-existing warnings).
+
+**What it is not.** One panel, not the class. A sweep of the shipped client found 328 literal sites of the same three
+kinds in 53 files (288 JSX text nodes, 27 placeholders, 13 `title`/`aria-label`); `FormsAdmin` alone carries 48
+(40 JSX literals plus 7 placeholders and one `aria-label`) while consuming all 33 of its label props. The inventory,
+the four label channels, and the designed ratchet that stops the next one are in
+[`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md). That document is the follow-up; nothing in it is claimed as
+done.
+
+## 11. Verification (what was actually run)
 
 | Gate | Result |
 |---|---|
@@ -205,6 +234,7 @@ activates F1 (preview-cookie signing), F3 (report exports leaving container disk
 | analytics suite | 164/164 |
 | edge-assertion / swallowed / boot-warm / env-contract / trace-url | 16 / 4 / 4 / 5 / 4, all green |
 | branding (documents + client) | 7/7 and 2/2 |
+| agent-task-diagnostics (verified for §10) | 5/5 |
 | typecheck | 0 for client, catalog, layout-defaults, documents, server |
 | `pnpm check` | 0 (7 pre-existing warnings) |
 | `pnpm test:deploy` | 93/93 (three new negative cases) |
@@ -216,6 +246,7 @@ activates F1 (preview-cookie signing), F3 (report exports leaving container disk
 Next, in this order: (1) the report-storage decision (F3), then the first real production rollout in the same change —
 the overlay already says `production`, so that branch is now reachable; (2) a browser walk of
 **Admin → Layout → Login branding → Sign-in messages**; (3) collapse the SSE reset logging; (4) set `JAEGER_UI_URL` in
-whatever environment runs Jaeger (no link is the intended default until then).
-Stack: `.\dev.cmd` (one owner; a second run takes over instead of racing). Start from `bcabb374` + this document's
-commit.
+whatever environment runs Jaeger (no link is the intended default until then); (5) the copy ratchet —
+`no-hardcoded-copy.test.ts` plus the first panel (`FormsAdmin`, 48 → 0 residue) per
+[`AUDIT-HARDCODED-COPY.md`](./AUDIT-HARDCODED-COPY.md) §5–§6. Stack: `.\dev.cmd` (one owner; a second run takes over
+instead of racing). Start from `d8f210c6` + this document's commit.
