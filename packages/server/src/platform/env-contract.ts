@@ -15,6 +15,8 @@
  * The list also exists in `config/production-env.json` (the copy the deploy checker reads). `env-contract.test.ts`
  * fails when the two drift, so the duplication cannot rot.
  */
+import { DomainError } from "../kernel/errors/domain-error";
+
 export const PRODUCTION_REQUIRED_ENV = {
   DATABASE_URL: "no database connection",
   REDIS_URL: "no queue or tenant manifest cache",
@@ -71,8 +73,11 @@ export function assertEnvContract(
       const details = result.missing
         .map((key) => `  ${key} — ${PRODUCTION_REQUIRED_ENV[key]}`)
         .join("\n");
-      throw new Error(
+      throw new DomainError(
         `environment contract not satisfied for NODE_ENV=production; missing ${result.missing.length} value(s):\n${details}`,
+        "ENV_CONTRACT_UNSATISFIED",
+        500,
+        { missing: result.missing },
       );
     }
     log.info("[env] production contract satisfied");

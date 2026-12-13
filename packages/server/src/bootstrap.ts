@@ -156,12 +156,7 @@ import { mountWebhookRoutes } from "./routes/webhooks";
 export async function createApp(): Promise<Hono> {
   // One read of the bucket configuration; adapters receive it, they never read the env themselves.
   const r2 = r2ConfigFromEnv();
-  // First statements on purpose: a production process that cannot sign a preview session, an unsubscribe link or
-  // an edge assertion must exit non-zero here — before the database pool is created, before a port is bound —
-  // rather than serve traffic with a secret that is committed to this repository.
-  //
-  // The contract is the general form of that rule (every value production cannot fall back on, F1/F2/F6/F7); the
-  // secrets assertion keeps its narrower, field-level checks so a developer reading either one sees what it covers.
+  // Both fail closed before the pool exists or a port is bound; env-contract.ts states each value's consequence.
   assertEnvContract();
   assertProductionSecrets();
 
