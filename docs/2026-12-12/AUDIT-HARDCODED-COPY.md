@@ -134,23 +134,54 @@ gate that sentence was asking for.
 The rule is flat props, no `config`/`labels` split, and **a rendered word is either a prop supplied by a document or
 server data** — a third source (the component's own literal) is the defect.
 
-| surface | schema | defaults | document | reaches the component |
-|---|---|---|---|---|
-| editor chrome | `editorShellLabelsSchema` (`packages/catalog/src/editor-components.ts`) | `visualEditorShellLabels` (`layout-defaults/src/labels.ts`) | `visual_editor` spec props (`specs.ts:167`) | `GET /api/edge/schema` → `loadEditorShellLabels` |
-| admin panels | per-panel flat props (`catalog/src/admin-components.ts`) | `formsAdminLabels`, `…` (`layout-defaults/src/labels.ts`) | `admin*Spec` (`layout-defaults/src/specs.ts`) → documents seed | edge schema → component props |
-| public/core | core component props | label table / tenant settings | layout doc; login branding overlays `props.messages.errors` | edge schema → component props |
-| host-level | — none — | — | — | **literal today** (`main.tsx` "Loading page", `auth/callback-page.tsx`) |
+| surface | schema | shipped words | how the component gets them |
+|---|---|---|---|
+| editor chrome | `editorShellLabelsSchema` (`packages/catalog/src/editor-components.ts`) | `visualEditorShellLabels` (`layout-defaults/src/labels.ts`) | edge schema's `visual_editor` spec (client-side document fetch is the fallback) |
+| admin panels | per-panel flat props (`catalog/src/admin-components.ts`) | `formsAdminLabels`, `…` (`layout-defaults/src/labels.ts`) | edge schema resolves the product key from the core → component props |
+| public/core | core component props | label table / tenant settings | edge schema; login branding overlays `props.messages.errors` from tenant settings |
+| host-level | — none — | — | **literal today** (`main.tsx` "Loading page", `auth/callback-page.tsx`) |
 
-Two properties worth keeping when adding keys:
+### 4.1 How a label reaches a screen (and what is in the database)
 
-1. **required, no zod default** — a required string prop fails the seed if a document lacks it, which is what makes
-   the document the single source. (The failure-panel keys are the exception, and deliberately so: added to an existing
-   schema, a document written before the key existed would fail `safeParse` and the client treats the whole editor shell
-   as missing — `parseShellFromSpec` returns `labels: null`. The `.default(...)` keeps old documents usable, at the cost
-   of an English sentence they cannot yet reword until `pnpm layouts:reconcile` writes the key.)
-2. **the shipped sentence lives in `layout-defaults/src/labels.ts`, not in the schema** — a schema `.default` is a
-   migration fallback for documents written before a key existed (which is why the failure-panel keys still render on
-   an unreconciled store), not a home. Order of truth: document override → label table → schema default.
+```
+layout-defaults/src/labels.ts        ← the words (code, not data)
+        │  specs.ts assembles the layout spec in memory
+        ▼
+GET /api/edge/schema/:siteId?template=admin_forms
+        │  edge service → layouts.resolve(orgId, template)
+        │     owner=product → a published org override, else the CORE spec from the package
+        │     owner=tenant  → the org's document row (or null)
+        ▼
+client useAppPageLoader → Renderer → component props → the words on screen
+```
+
+`layouts.service.ts:329` states the rule and `layouts.resolve.test.ts` pins it: *"resolves a product key from the
+shared core when the org has no document"*. What that means in practice:
+
+| what | lives in code | lives in Postgres |
+|---|---|---|
+| product keys — every admin panel (incl. `admin_forms`), login, shells, form page, `no_access` | **yes, the only source** | only if someone published an override; `ensureLayoutDefaults` reports such rows as `productDocs` |
+| tenant keys — `home`, tenant-created pages, commerce layouts | the seed spec | yes: created at provisioning (`ensureLayouts`), by `pnpm seed:demo`, or by `pnpm layouts:reconcile` |
+| tenant wording — login failure sentences (branding) | default sentences | yes: tenant settings, overlaid at the edge |
+
+So **copy for a panel has nothing to populate**: the API answers every request from the `@noname/layout-defaults`
+bundle it is running. There is no seed, migration or reconcile step for it — deploying the build (or restarting
+`.\dev.cmd`) *is* the delivery. Two properties follow when adding keys:
+
+1. **required, no zod default** — the panel spec must supply the key or the seed is invalid (the full-catalogue
+   `validateLayoutSpec` test is what checks that), and a component can never silently fall back to an English literal.
+2. **a schema `.default` is only a fallback for stored overrides** — if an org published a document for a product key
+   before a key existed, the default keeps that document parseable (`parseShellFromSpec` would otherwise treat the
+   shell as missing). It is not a second home for the sentence: the shipped words live in `layout-defaults`. Order of
+   truth: published override → label table → schema default.
+
+| change | what has to run |
+|---|---|
+| a label value in `layout-defaults` (panel, editor, login) | restart the API (dev) / deploy the server build (prod). No database step. |
+| a new required label key on a product panel | same; the seed supplies it and `validateLayoutSpec` covers every seeded layout |
+| a tenant-owned layout (`home`, commerce pages) | `pnpm layouts:reconcile` (or re-seed) writes rows; an older published seed is reported `outdated`, never silently overwritten |
+| a new tenant | provisioning runs `ensureLayouts` at creation, so its tenant rows exist from the start |
+| a store's own login wording | tenant settings (Admin → Login appearance); no code, no layout row |
 
 ## 5. The ratchet (landed)
 
@@ -251,10 +282,11 @@ and the kind of window — no sentence. The panel composes the range message and
 caller, so the "labels prop on a shared module" worry did not apply: the better shape was to take the copy out of
 logic entirely, the same split as `bc252ba7`.
 
-**The deployment step.** New keys are required and have no schema default, so an existing tenant's stored
-`admin_forms` document must be refreshed (`pnpm layouts:reconcile`) before the panel shows the new words — the same
-delivery step §10.3 records for the editor keys. A document older than this commit renders those props as blanks, not
-English.
+**The deployment step is a deploy, not a reconcile.** `admin_forms` is `owner: "product"`, and §4.1's rule applies: the
+edge serves that spec from the shipped `@noname/layout-defaults` bundle whenever the org has no document, so there is no
+row to write and nothing to seed. Deploying the server build — or restarting `.\dev.cmd` — is the whole delivery. The
+reconcile caveat belongs to tenant-owned keys such as `home`; the only *stored* thing that could shadow these words is
+a published override of the product key, which `ensureLayoutDefaults` already reports as an invariant violation.
 
 **The proof is a test that did not exist.** `validate-spec.test.ts` claimed to accept "every seeded tenant layout", but
 `tenantEntriesForSurface` filters by `owner` and every admin panel is `owner: "product"` — so it validated **one**
@@ -296,6 +328,7 @@ not a claim of one.
 | copy ratchet | 8/8 (incl. five comparator cases); one live probe file observed failing, then green after deletion |
 | full suite | **865 files passed, 5869 tests passed, 68 skipped, exit 0** (5869 includes the two repaired server ratchets and the recorded kernel edge) |
 | full-catalogue spec validation | every seeded layout (`35` entries) validates after the two seed fixes; a dropped value was observed failing by name |
+| label delivery path (§4.1) | `layouts.resolve.test.ts` 7/7 — a product key resolves from the core with no org document, a published override wins, a tenant-owned key needs a row |
 | shared-module copy | `dateRangeProblem` returns a code, `presetSummaryParts` returns data — no sentence left in `core/components/forms/*` |
 | browser walk of the failure panel or of `FormsAdmin` | **not run** — stack down (Docker daemon unreachable); the failure panel needs an admin session and a failing agent task, and `FormsAdmin` is covered by the spec/schema path and 506 tests |
 
@@ -308,10 +341,11 @@ not a claim of one.
    (`"Layout collaboration (inferred)"`), while executor/queue append `agentInferredSuffix`. A store that rewords the
    phase must retype the marker. Follow-up: default sentences without the suffix and append it in the panel for every
    inferred fact, one mechanism.
-3. **Existing tenant documents and the new keys.** The editor keys keep schema defaults so old documents parse; the
-   `FormsAdmin` keys are required, so a document older than §7 renders them blank until `pnpm layouts:reconcile` writes
-   them. Decide whether the deploy path runs reconcile (it does not today) before a store is told its wording is
-   editable.
+3. **Published overrides of a product key.** `layout.resolve` lets a published document for a product key win over the
+   core (§4.1), but `ensureLayoutDefaults` reports any such document as an invariant violation (`productDocs`) and
+   `layouts:reconcile` exits 1 on it. The two disagree about whether overriding panel copy is supported; nothing relies
+   on it today. The schema defaults on the failure-panel keys exist so such a document would still parse. Decide before
+   documenting overrides as a feature.
 4. ~~**Copy inside shared core modules.**~~ **Done.** `dateRangeProblem()` returns `"fromAfterTo"` and
    `presetSummaryParts()` returns data; the panel renders both from labels (§7). No sentence is left in
    `core/components/forms/*`.

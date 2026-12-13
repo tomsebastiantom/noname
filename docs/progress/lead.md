@@ -144,6 +144,11 @@ Follow-up to the entry above, on the owner's go-ahead.
 - Class **328 → 280 sites in 52 files**; the `FormsAdmin` allowlist entry is gone (the stale-entry rule enforces that).
 - Still outside the file: `dateRangeProblem()` and `presetSummary()` return English from `core/components/forms/*`
   (shared modules) — recorded as an open item. New required keys need `pnpm layouts:reconcile` on an existing tenant DB.
+  **Correction (same session):** that last sentence was wrong. Product-owned keys (every admin panel, login, shells)
+  are never stored — `layout.resolve` serves them from the `@noname/layout-defaults` bundle at request time
+  (`layouts.resolve.test.ts` pins it), so a deploy/restart is the whole delivery and there is no DB step. Reconcile
+  applies to tenant-owned keys (`home`, commerce pages), which provisioning writes per org. Recorded properly in
+  AUDIT §4.1; the audit doc's §7/§10.3 were corrected.
 - **Not walked live:** the Docker daemon was unreachable (`docker ps` failed), so the panel is verified through
   `validateLayoutSpec` + 506 client tests + typecheck, not a browser render. Stated, not hidden.
 - **The seed test did not cover the panels.** `validate-spec.test.ts` said "every seeded tenant layout" but filtered
