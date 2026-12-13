@@ -16,18 +16,29 @@ export function presetKeyFromName(name: string): string {
   return /^[a-z]/.test(slug) ? slug : `preset_${slug || "export"}`;
 }
 
-/** One line describing what a preset exports, for the picker. */
-export function presetSummary(preset: {
+/**
+ * What a preset exports, as parts — never as a sentence.
+ *
+ * The picker shows "all columns · completed · last 30 days". This module used to assemble that sentence, which meant
+ * the words lived in logic and no store or locale could reword them (AUDIT-HARDCODED-COPY). It now answers the data
+ * question — which columns, which status codes, which kind of window — and the panel renders it from labels.
+ */
+export interface PresetSummaryParts {
+  columns: "all" | "contact";
+  /** Status codes; empty means "the default set" (`completed` in the panel's words). */
+  statuses: string[];
+  range: { kind: "lastDays"; days: number } | { kind: "range" } | { kind: "none" };
+}
+
+export function presetSummaryParts(preset: {
   columns: "all" | "contact";
   statuses?: string[];
   range?: { from?: string; to?: string; lastDays?: number };
-}): string {
-  const columns = preset.columns === "contact" ? "contact fields" : "all columns";
-  const statuses = preset.statuses?.length ? preset.statuses.join("/") : "completed";
-  const window = preset.range?.lastDays
-    ? `last ${preset.range.lastDays} days`
+}): PresetSummaryParts {
+  const range = preset.range?.lastDays
+    ? ({ kind: "lastDays", days: preset.range.lastDays } as const)
     : preset.range?.from || preset.range?.to
-      ? "date range"
-      : "no date limit";
-  return `${columns} · ${statuses} · ${window}`;
+      ? ({ kind: "range" } as const)
+      : ({ kind: "none" } as const);
+  return { columns: preset.columns, statuses: preset.statuses ?? [], range };
 }

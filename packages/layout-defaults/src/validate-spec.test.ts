@@ -12,17 +12,14 @@ describe("validateLayoutSpec", () => {
   });
 
   /**
-   * The panels, which the test above does not reach: `tenantEntriesForSurface` filters by `owner`, and every admin
-   * panel is `owner: "product"`, so 26 seeded panels went unchecked while a missing required prop there renders as a
-   * blank on the page. The copy conversion (AUDIT-HARDCODED-COPY §7) added 85 required props to one of them; this is
-   * what proves the document supplies them.
+   * The whole catalogue, not just the tenant-owned entries or the panels. `tenantEntriesForSurface` filters by
+   * `owner`, and every admin panel, shell and page template is `owner: "product"` — so the case above validated one
+   * layout while 34 product entries went unchecked. Two gaps it had been hiding are now stated in the seeds
+   * themselves: `AdminShell` without `description`/`activeNav`, and `FormBlock` without `honeypotName`.
    */
-  it("accepts every seeded admin panel", () => {
-    const panels = LAYOUT_CATALOGUE.filter((entry) => entry.renderAs === "panel");
-    expect(panels.length).toBeGreaterThan(20);
-
+  it("accepts every seeded layout, whatever its owner", () => {
     const failures: string[] = [];
-    for (const entry of panels) {
+    for (const entry of LAYOUT_CATALOGUE) {
       const validation = validateLayoutSpec(entry.spec);
       if (!validation.ok) failures.push(`${entry.key}: ${validation.issues.join("; ")}`);
     }

@@ -1277,6 +1277,14 @@ export const formsAdminLabels = {
   presetStatusesLegend: "Statuses",
   presetDaysLabel: "Last N days",
   presetDaysPlaceholder: "30",
+  // The preset picker's one-line summary. Fragments, not a sentence assembled in logic: the panel joins them.
+  presetDefaultStatusLabel: "completed",
+  presetLastDaysTemplate: "last {days} days",
+  presetDateRangeLabel: "date range",
+  presetNoDateLimitLabel: "no date limit",
+  presetSummarySeparator: " · ",
+  // `dateRangeProblem()` answers "reversed"; this is what the operator reads.
+  rangeFromAfterToMessage: "the From date is after the To date — swap them",
   presetFromLabel: "From",
   presetToLabel: "To",
   savePresetAction: "Save preset",

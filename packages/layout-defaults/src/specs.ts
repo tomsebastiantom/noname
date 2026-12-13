@@ -149,10 +149,13 @@ export const adminShellSpec = {
   elements: {
     shell: {
       type: "AdminShell",
-      props: specProps(adminShellNavConfig, {
-        title: "Admin",
-        ...adminShellNavLabels,
-      }),
+      // The shell is a template: the route's panel chrome supplies the description and `activeNav` is computed from
+      // the pathname. Both are still required by the schema, so the seed states the absence (`null` / `""`) instead
+      // of omitting them — that is what lets the whole catalogue validate.
+      props: specProps(
+        { ...adminShellNavConfig, activeNav: "" },
+        { title: "Admin", description: null, ...adminShellNavLabels },
+      ),
       children: [],
     },
   },
@@ -829,7 +832,9 @@ export const formPageSpec = {
     },
     form: {
       type: "FormBlock",
-      props: specProps({ slugFromPath: true, formSlug: null }, formPageLabels),
+      // `honeypotName: null` is the component's documented "use the built-in name" (`FormBlock` falls back to
+      // `__hp`); the prop is required, so the seed states it rather than leaving the catalogue unvalidatable.
+      props: specProps({ slugFromPath: true, formSlug: null, honeypotName: null }, formPageLabels),
     },
   },
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { presetKeyFromName, presetSummary } from "./export-preset-model";
+import { presetKeyFromName, presetSummaryParts } from "./export-preset-model";
 
 /**
  * Export presets in the panel (RFC-FORM-003 §6): the key the export URL carries must be a function of the name the
@@ -33,23 +33,30 @@ describe("presetKeyFromName", () => {
   });
 });
 
-describe("presetSummary", () => {
-  it("names the columns, the statuses and the window in one line", () => {
-    expect(presetSummary({ columns: "contact" })).toBe(
-      "contact fields · completed · no date limit",
-    );
+describe("presetSummaryParts", () => {
+  it("names the columns, the status codes and the window as data", () => {
+    // The words live in the panel's label bundle; this module must not own a sentence.
+    expect(presetSummaryParts({ columns: "contact" })).toEqual({
+      columns: "contact",
+      statuses: [],
+      range: { kind: "none" },
+    });
     expect(
-      presetSummary({
+      presetSummaryParts({
         columns: "all",
         statuses: ["submitted", "partial"],
         range: { lastDays: 30 },
       }),
-    ).toBe("all columns · submitted/partial · last 30 days");
+    ).toEqual({
+      columns: "all",
+      statuses: ["submitted", "partial"],
+      range: { kind: "lastDays", days: 30 },
+    });
     expect(
-      presetSummary({
+      presetSummaryParts({
         columns: "all",
         range: { from: "2026-01-01T00:00:00.000Z", to: "2026-02-01T00:00:00.000Z" },
       }),
-    ).toBe("all columns · completed · date range");
+    ).toEqual({ columns: "all", statuses: [], range: { kind: "range" } });
   });
 });

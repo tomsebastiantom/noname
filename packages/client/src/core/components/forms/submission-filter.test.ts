@@ -38,8 +38,9 @@ describe("day boundaries", () => {
     expect(dayAfterIso("not-a-day")).toBeNull();
   });
 
-  it("refuses a reversed range with a message that says what to do", () => {
-    expect(dateRangeProblem("2026-12-10", "2026-12-01")).toContain("after the To date");
+  it("refuses a reversed range with a code, not a sentence", () => {
+    // The sentence is the label bundle's (`rangeFromAfterToMessage`); this module only answers "is it reversed".
+    expect(dateRangeProblem("2026-12-10", "2026-12-01")).toBe("fromAfterTo");
     expect(dateRangeProblem("2026-12-01", "2026-12-01")).toBeNull();
     expect(dateRangeProblem("", "2026-12-01")).toBeNull();
   });

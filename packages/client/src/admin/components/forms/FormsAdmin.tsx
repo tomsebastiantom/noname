@@ -25,7 +25,7 @@ import {
   closeAtFromLocal,
   localFromCloseAt,
 } from "../../../core/components/forms/close-settings";
-import { presetSummary } from "../../../core/components/forms/export-preset-model";
+import { presetSummaryParts } from "../../../core/components/forms/export-preset-model";
 import { FormRetentionPanel } from "../../../core/components/forms/FormRetentionPanel";
 import { FormSharePanel } from "../../../core/components/forms/FormSharePanel";
 import { LogicEditor } from "../../../core/components/forms/logic-editor";
@@ -1324,8 +1324,8 @@ function SubmissionsView({
   const [presetDays, setPresetDays] = useState("");
   const selectedPreset = presets.find((entry) => entry.key === preset) ?? null;
   // The range rule is refused in the panel rather than sent as a query that returns nothing: an empty table must
-  // never be the answer to "did I break the filter".
-  const rangeProblem = dateRangeProblem(fromDate, toDate);
+  // never be the answer to "did I break the filter". The module answers "reversed?"; the label bundle says what to do.
+  const rangeProblem = dateRangeProblem(fromDate, toDate) ? props.rangeFromAfterToMessage : null;
   const pageIds = items.map((row) => row.id);
   const allOnPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
   // Label each row with the revision it was validated against; fall back to the current definition only when the
@@ -1386,7 +1386,7 @@ function SubmissionsView({
             </select>
             {selectedPreset ? (
               <p className="text-xs text-muted-foreground" data-preset-summary>
-                {presetSummary(selectedPreset)}
+                {presetSummaryText(props, selectedPreset)}
               </p>
             ) : null}
           </div>
@@ -1853,6 +1853,29 @@ function PasswordGateControl({
   const map = typeof label === "string" ? { [defaultLocale]: label } : { ...(label ?? {}) };
   map[locale] = value;
   return map;
+}
+
+/**
+ * The preset picker's one line: columns · statuses · window.
+ *
+ * `presetSummaryParts` answers which parts; every word and the separator come from the label bundle, so a store can
+ * reword the summary without touching the model.
+ */
+function presetSummaryText(props: FormsAdminProps, preset: FormExportPreset): string {
+  const parts = presetSummaryParts(preset);
+  const columns =
+    parts.columns === "contact" ? props.presetColumnsContactLabel : props.presetColumnsAllLabel;
+  const statuses =
+    parts.statuses.length > 0
+      ? parts.statuses.map((code) => statusText(props, code)).join("/")
+      : props.presetDefaultStatusLabel;
+  const range =
+    parts.range.kind === "lastDays"
+      ? filled(props.presetLastDaysTemplate, { days: parts.range.days })
+      : parts.range.kind === "range"
+        ? props.presetDateRangeLabel
+        : props.presetNoDateLimitLabel;
+  return [columns, statuses, range].join(props.presetSummarySeparator);
 }
 
 /**

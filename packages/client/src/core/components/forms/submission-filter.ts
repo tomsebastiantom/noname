@@ -56,12 +56,20 @@ export function dayAfterIso(day: string | undefined): string | null {
 /**
  * A reversed range is refused **in the panel** rather than sent as a query that returns nothing: an empty table is
  * indistinguishable from "no responses", which is the reading that makes an operator believe the form is broken.
+ *
+ * The answer is a **code**, not a sentence: the module decides that the range is reversed, the label bundle decides
+ * what the operator reads (AUDIT-HARDCODED-COPY — the same split as the agent failure phase).
  */
-export function dateRangeProblem(from: string | undefined, to: string | undefined): string | null {
+export type DateRangeProblem = "fromAfterTo";
+
+export function dateRangeProblem(
+  from: string | undefined,
+  to: string | undefined,
+): DateRangeProblem | null {
   const start = dayStartIso(from);
   const end = dayStartIso(to);
   if (start !== null && end !== null && Date.parse(start) > Date.parse(end)) {
-    return "the From date is after the To date — swap them";
+    return "fromAfterTo";
   }
   return null;
 }

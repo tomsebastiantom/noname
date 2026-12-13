@@ -152,6 +152,18 @@ Follow-up to the entry above, on the owner's go-ahead.
 - **`2e90a981`** repairs the two ratchets `659a5e5f` broke (bootstrap 990 → 984 lines; the env-contract throw now a
   `DomainError` with code `ENV_CONTRACT_UNSATISFIED`). The tree was red at `d8f210c6` before this session touched it.
 
+### Follow-ups the owner asked for (done the same session)
+
+- **Copy inside shared core modules.** `dateRangeProblem()` now returns `"fromAfterTo"` (a code) and
+  `presetSummary()` became `presetSummaryParts()` (columns / status codes / window kind — data). `FormsAdmin` renders
+  both from labels (`rangeFromAfterToMessage`, `presetDefaultStatusLabel`, `presetLastDaysTemplate`,
+  `presetDateRangeLabel`, `presetNoDateLimitLabel`, `presetSummarySeparator`). No sentence is left in
+  `core/components/forms/*`, and neither function had another caller.
+- **Two seeded specs.** `admin_shell` now states `description: null` and `activeNav: ""` (a template: the panel supplies
+  the description, the pathname the active nav); `form_page` states `honeypotName: null` (`FormBlock`'s documented
+  `__hp` default). `validate-spec.test.ts` now validates **every** seeded layout, not the one `owner: "tenant"` entry;
+  dropping either value was observed failing by name. That also subsumes the panel-only case from `f154fc72`.
+
 **Evidence:** ratchet 8/8 · layout-defaults 11/11 · client admin/platform/core-forms 506/506 · editor+catalog+layout-defaults
 107/107 · typecheck 0 for client/catalog/layout-defaults · `pnpm check` 0 (7 pre-existing warnings) · `node
 scripts/no-hardcoded-copy.mts` → 280/52, exit 0.

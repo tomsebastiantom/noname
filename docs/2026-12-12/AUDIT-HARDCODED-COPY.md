@@ -1,8 +1,10 @@
 # Hardcoded UI copy — one panel fixed, the class measured, the ratchet that stops it
 
 **Status:** `bc252ba7` (one panel), the §5 ratchet, and the first conversion (`FormsAdmin`, §7) are applied: the counted
-class is **280 sites in 52 files**, down from 328 in 53. Counts were taken at `d8f210c6` with the patterns in §2.3, so
-anyone can re-derive them; the allowlist holds the current numbers.
+class is **280 sites in 52 files**, down from 328 in 53. The follow-ups this work opened — the copy inside
+`core/components/forms/*` and the two seeded specs that failed full-catalogue validation — are applied too (§10.4,
+§10.6). Counts were taken at `d8f210c6` with the patterns in §2.3, so anyone can re-derive them; the allowlist holds
+the current numbers.
 
 **Scope:** every non-test `.tsx` under `packages/client/src` (147 files), and the four channels through which copy is
 supposed to reach a screen (§4).
@@ -245,9 +247,12 @@ server errors, and the field-type option list (`text`, `longText`, …) — code
 carries. The five lifecycle statuses did move to words (`statusText` maps a code to a label), because
 `awaiting_payment` is not a sentence a translator should have to guess.
 
-**Two pieces of copy are still outside this file.** `dateRangeProblem()` and `presetSummary()` live in
-`core/components/forms/*` and return sentences; converting them means adding a labels prop to modules two other panels
-share. Recorded in §10.
+**The two pieces of copy outside this file were converted in the same pass.** `dateRangeProblem()` now answers with a
+code (`"fromAfterTo"`) and `presetSummary()` became `presetSummaryParts()`, which returns the columns, the status codes
+and the kind of window — no sentence. The panel composes the range message and the one-line summary from labels
+(`rangeFromAfterToMessage`, `presetLastDaysTemplate`, `presetSummarySeparator`, …). Neither function had another
+caller, so the "labels prop on a shared module" worry did not apply: the better shape was to take the copy out of
+logic entirely, the same split as `bc252ba7`.
 
 **The deployment step.** New keys are required and have no schema default, so an existing tenant's stored
 `admin_forms` document must be refreshed (`pnpm layouts:reconcile`) before the panel shows the new words — the same
@@ -256,14 +261,17 @@ English.
 
 **The proof is a test that did not exist.** `validate-spec.test.ts` claimed to accept "every seeded tenant layout", but
 `tenantEntriesForSurface` filters by `owner` and every admin panel is `owner: "product"` — so it validated **one**
-layout. The 26 panels, the surfaces that carry the copy, were unchecked. §7 adds a panel-wide case: remove one label
-and it fails with `admin_forms: formsAdmin: invalid props for "FormsAdmin": describeHeading: Invalid input: expected
-string, received undefined` (observed, then restored). That is what proves the document supplies all 118.
+layout. The 26 panels, the surfaces that carry the copy, were unchecked. §7 adds a panel-wide case (now every seeded
+entry, once §10.6's two seed gaps were stated): remove one label and it fails with `admin_forms: formsAdmin: invalid
+props for "FormsAdmin": describeHeading: Invalid input: expected string, received undefined` (observed, then restored).
+That is what proves the document supplies all 118.
 
 **Evidence.** `node scripts/no-hardcoded-copy.mts` → `280 copy sites in 52 files`, with the `FormsAdmin` entry **gone**
 (the ratchet fails on a stale entry, so the deletion is enforced, not observed); 118 label keys = 118 required schema
-props; layout-defaults 11/11 including the panel-wide `validateLayoutSpec` case; client admin+platform+core-forms 506/506;
-editor+catalog+layout-defaults+ratchet 107/107; typecheck 0 for client/catalog/layout-defaults; `pnpm check` 0.
+props; layout-defaults 11/11 including the full-catalogue `validateLayoutSpec` case; client admin+platform+core-forms
+506/506; editor+catalog+layout-defaults+ratchet 107/107; typecheck 0 for client/catalog/layout-defaults; `pnpm check` 0;
+`dateRangeProblem`/`presetSummaryParts` return codes and data (their tests updated), so no sentence is left in
+`core/components/forms/*`.
 **Not walked in a browser**: the Docker daemon was not answering at the time (`docker ps` failed to reach the pipe), so
 the panel is verified through the spec/schema path and the suites, not by a live render. That is a gap in the evidence,
 not a claim of one.
@@ -289,6 +297,8 @@ not a claim of one.
 | typecheck `@noname/client`, `@noname/catalog`, `@noname/layout-defaults` | exit 0, 0 diagnostics |
 | `pnpm check` | exit 0 (7 pre-existing warnings) |
 | copy ratchet | 8/8 (incl. five comparator cases); one live probe file observed failing, then green after deletion |
+| full-catalogue spec validation | every seeded layout (`35` entries) validates after the two seed fixes; a dropped value was observed failing by name |
+| shared-module copy | `dateRangeProblem` returns a code, `presetSummaryParts` returns data — no sentence left in `core/components/forms/*` |
 | browser walk of the failure panel or of `FormsAdmin` | **not run** — stack down (Docker daemon unreachable); the failure panel needs an admin session and a failing agent task, and `FormsAdmin` is covered by the spec/schema path and 506 tests |
 
 ## 10. Open decisions
@@ -304,15 +314,17 @@ not a claim of one.
    `FormsAdmin` keys are required, so a document older than §7 renders them blank until `pnpm layouts:reconcile` writes
    them. Decide whether the deploy path runs reconcile (it does not today) before a store is told its wording is
    editable.
-4. **Copy inside shared core modules.** `dateRangeProblem()` and `presetSummary()` (`core/components/forms/*`) return
-   English sentences to `FormsAdmin` and to other panels. They need a labels prop on a shared module — a bigger
-   interface change than a panel conversion, and not done here.
+4. ~~**Copy inside shared core modules.**~~ **Done.** `dateRangeProblem()` returns `"fromAfterTo"` and
+   `presetSummaryParts()` returns data; the panel renders both from labels (§7). No sentence is left in
+   `core/components/forms/*`.
 5. **Seed the allowlist once, reviewed.** The baseline is the only moment the whole class is looked at; after that,
    each commit looks at one file.
-6. **Two seeded specs still fail the full-catalogue check.** Validating *every* entry (not just panels) fails
-   `admin_shell` (`AdminShell` missing `description` and `activeNav`) and `form_page` (`FormBlock` missing
-   `honeypotName`). Both are pre-existing and neither is a panel. Either those props are runtime-injected and the
-   schema/spec pair should say so, or they are real gaps — not decided here, and no test claims otherwise today.
+6. ~~**Two seeded specs still fail the full-catalogue check.**~~ **Done.** `admin_shell` states `description: null` and
+   `activeNav: ""` — it is a template, so the panel supplies the description and the pathname supplies the active nav —
+   and `form_page` states `honeypotName: null`, which `FormBlock` documents as "use the built-in name" (`__hp`).
+   `validate-spec.test.ts` now validates **every** seeded layout, not the one tenant-owned entry; dropping either
+   seed value was observed to fail with the entry and prop named (`admin_shell: … description`, and the panel case
+   earlier named `admin_forms: … describeHeading`).
 
 ## Resume
 
