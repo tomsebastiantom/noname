@@ -35,7 +35,6 @@ spec:
           env:
             # The seeder talks to the API through the Service, not localhost.
             - { name: API_BASE, value: "http://api:3000" }
-            - { name: NODE_ENV, value: development }
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { memory: 1Gi }

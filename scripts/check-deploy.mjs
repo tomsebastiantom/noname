@@ -31,7 +31,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+/** The checkout this script belongs to — the env contract it reads lives beside it, not under `--root`. */
+const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // YAML subset parser
@@ -2499,6 +2502,57 @@ export function validate(files) {
       err(
         "prod-overlay",
         "deploy/overlays/prod does not set fsGroup: 1000 — the root chown init container that local-path forces has to be replaced for the namespace to enforce `restricted`",
+      );
+    }
+  }
+
+  // ── the environment contract ───────────────────────────────────────────────────────────────────────────────
+  // Two absence/presence properties, not topology, so they are read off the tree text:
+  //   1. `base/` must not choose an environment — local says development, prod says production, and "which mode is
+  //      this tree?" has exactly one answer per render;
+  //   2. the production overlay must name a source for every value `assertEnvContract()` refuses to start without
+  //      (`config/production-env.json`). Names only: a value in a manifest is a secret in git.
+  // Both rules fail on the committed tree only if the two lists drift, which `env-contract.test.ts` also guards.
+  const baseEnv = /^[ \t]*(?:-[ \t]*)?\{?[ \t]*name:[ \t]*NODE_ENV\b/m;
+  for (const [file, content] of files) {
+    if (!file.startsWith("deploy/base/") || !/\.ya?ml$/.test(file)) continue;
+    if (baseEnv.test(content)) {
+      err(
+        "env-in-base",
+        `${file} names NODE_ENV — the environment is an overlay fact (local: development, prod: production); base/ must stay environment-agnostic`,
+      );
+    }
+  }
+
+  const prodEnvOverlayFile = "deploy/overlays/prod/kustomization.yaml";
+  const prodEnvOverlay = files.get(prodEnvOverlayFile);
+  if (!prodEnvOverlay) {
+    err(
+      "prod-env-contract",
+      `${prodEnvOverlayFile} is missing — the production render cannot be validated`,
+    );
+  } else if (!/name:[ \t]*NODE_ENV\b[^\n]*\bvalue:[ \t]*"?production"?/m.test(prodEnvOverlay)) {
+    err(
+      "prod-env-contract",
+      `${prodEnvOverlayFile} does not set NODE_ENV=production — the production render would run the development branches`,
+    );
+  } else {
+    let required = [];
+    try {
+      const contract = JSON.parse(
+        fs.readFileSync(path.join(REPO_ROOT, "config", "production-env.json"), "utf8"),
+      );
+      required = Object.keys(contract.requiredInProduction ?? {});
+    } catch (cause) {
+      err("prod-env-contract", `config/production-env.json is unreadable: ${String(cause)}`);
+    }
+    const unsourced = required.filter(
+      (key) => !new RegExp(`\\bkey:[ \\t]*["']?${key}["']?\\b`).test(prodEnvOverlay),
+    );
+    if (unsourced.length > 0) {
+      err(
+        "prod-env-contract",
+        `${prodEnvOverlayFile} names no source for ${unsourced.length} contract key(s): ${unsourced.join(", ")} — reference each from the noname-env Secret (names only)`,
       );
     }
   }

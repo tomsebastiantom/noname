@@ -1242,3 +1242,42 @@ test("parses every manifest in the tree without a parse error", () => {
   const result = validate(TREE);
   assert.ok(!rulesOf(result).includes("manifest-parse"), textOf(result));
 });
+
+// -- the environment contract -------------------------------------------------------------------------------------
+// Two properties: an environment is chosen by the overlay, and production names a source for every value the server
+// refuses to start without. Each negative case below breaks exactly one property and asserts the named rule fires.
+
+test("env-in-base: a base manifest may not choose the environment", () => {
+  const result = replaceIn(
+    "deploy/base/app/api.yaml",
+    '- { name: RUN_WORKERS, value: "false" }',
+    '- { name: RUN_WORKERS, value: "false" }\n            - { name: NODE_ENV, value: development }',
+  );
+
+  assert.ok(rulesOf(result).includes("env-in-base"), textOf(result));
+  assert.match(textOf(result), /overlay fact/);
+});
+
+test("prod-env-contract: the production overlay must say production", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    const content = files.get(file);
+    assert.ok(content, `${file} must exist in the tree`);
+    files.set(file, content.replaceAll("value: production", "value: development"));
+  });
+
+  assert.ok(rulesOf(result).includes("prod-env-contract"), textOf(result));
+  assert.match(textOf(result), /NODE_ENV=production/);
+});
+
+test("prod-env-contract: every required key must have a source there, named", () => {
+  const result = replaceIn(
+    "deploy/overlays/prod/kustomization.yaml",
+    "key: SIGNUP_HASH_PEPPER",
+    "key: SOMETHING_ELSE",
+  );
+
+  assert.ok(rulesOf(result).includes("prod-env-contract"), textOf(result));
+  assert.match(textOf(result), /SIGNUP_HASH_PEPPER/);
+  assert.match(textOf(result), /config|noname-env|source/);
+});

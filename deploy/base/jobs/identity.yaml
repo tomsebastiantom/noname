@@ -93,7 +93,6 @@ spec:
             - { name: ENV_FILE, value: "/work/identity.env" }
             # The ServiceAccount CA is not in Node's trust store; this makes fetch() accept the API server.
             - { name: NODE_EXTRA_CA_CERTS, value: "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt" }
-            - { name: NODE_ENV, value: development }
           envFrom:
             - secretRef: { name: noname-env }
           volumeMounts:

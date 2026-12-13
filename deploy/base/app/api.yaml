@@ -69,7 +69,6 @@ spec:
             - { name: PORT, value: "3000" }
             # API replicas must not consume queue jobs; the worker Deployment owns them.
             - { name: RUN_WORKERS, value: "false" }
-            - { name: NODE_ENV, value: development }
             # Disposable data (counters, admission, eval results) goes to the cache instance, which may
             # evict. Durable Redis values (the tenant manifest) stay on REDIS_URL by construction.
             - { name: CACHE_REDIS_URL, value: "redis://dragonfly-cache:6379" }
@@ -131,7 +130,6 @@ spec:
             - secretRef: { name: noname-env }
           env:
             - { name: RUN_WORKERS, value: "true" }
-            - { name: NODE_ENV, value: development }
             - { name: CACHE_REDIS_URL, value: "redis://dragonfly-cache:6379" }
             # The warm pool's consumer wiring (E3/V4). `worker` is the only process that drains `{eval-runs}`, and
             # `executeEvalJob` creates a browser observer only when this endpoint is set

@@ -35,6 +35,83 @@ resources:
   - warm-pool.yaml
 
 patches:
+  # ── environment contract ────────────────────────────────────────────────────────────────────────
+  # Production is the only render that says `production`, and it must also name a source for every value the server
+  # refuses to start without (`config/production-env.json`, enforced at boot by `assertEnvContract` and by
+  # `scripts/check-deploy.mjs`). Names only — the values live in the environment's secret manager, never here.
+  #
+  # ⚠ Flipping this flips the production branches with it: preview-cookie signing (F1), report exports leaving
+  # container disk (F3), `pk_live_` keys (F10) and the public store origins (F6/F7). The report-storage decision has to
+  # land in the same change as the first real rollout, or that rollout crashloops on the first missing value — which
+  # is the intended behaviour, only not discovered at a good time.
+  - target: { kind: Deployment, name: api }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - { name: NODE_ENV, value: production }
+                  - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: noname-env, key: DATABASE_URL } } }
+                  - { name: REDIS_URL, valueFrom: { secretKeyRef: { name: noname-env, key: REDIS_URL } } }
+                  - { name: ZITADEL_ISSUER, valueFrom: { secretKeyRef: { name: noname-env, key: ZITADEL_ISSUER } } }
+                  - { name: ZITADEL_CLIENT_ID, valueFrom: { secretKeyRef: { name: noname-env, key: ZITADEL_CLIENT_ID } } }
+                  - { name: ZITADEL_PROJECT_ID, valueFrom: { secretKeyRef: { name: noname-env, key: ZITADEL_PROJECT_ID } } }
+                  - { name: ZITADEL_PLATFORM_PROJECT_ID, valueFrom: { secretKeyRef: { name: noname-env, key: ZITADEL_PLATFORM_PROJECT_ID } } }
+                  - { name: PREVIEW_SESSION_SECRET, valueFrom: { secretKeyRef: { name: noname-env, key: PREVIEW_SESSION_SECRET } } }
+                  - { name: AUTH_SECRET, valueFrom: { secretKeyRef: { name: noname-env, key: AUTH_SECRET } } }
+                  - { name: COMMS_UNSUBSCRIBE_SECRET, valueFrom: { secretKeyRef: { name: noname-env, key: COMMS_UNSUBSCRIBE_SECRET } } }
+                  - { name: SIGNUP_HASH_PEPPER, valueFrom: { secretKeyRef: { name: noname-env, key: SIGNUP_HASH_PEPPER } } }
+                  - { name: STORE_PUBLIC_ORIGIN, valueFrom: { secretKeyRef: { name: noname-env, key: STORE_PUBLIC_ORIGIN } } }
+                  - { name: STORE_PUBLIC_BASE_URL, valueFrom: { secretKeyRef: { name: noname-env, key: STORE_PUBLIC_BASE_URL } } }
+                  - { name: R2_ENDPOINT, valueFrom: { secretKeyRef: { name: noname-env, key: R2_ENDPOINT } } }
+                  - { name: R2_BUCKET, valueFrom: { secretKeyRef: { name: noname-env, key: R2_BUCKET } } }
+                  - { name: WORKER_SERVER_SECRET, valueFrom: { secretKeyRef: { name: noname-env, key: WORKER_SERVER_SECRET } } }
+  - target: { kind: Deployment, name: worker }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+      spec:
+        template:
+          spec:
+            containers:
+              - name: worker
+                env:
+                  - { name: NODE_ENV, value: production }
+  - target: { kind: Job, name: identity }
+    patch: |-
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: identity
+      spec:
+        template:
+          spec:
+            containers:
+              - name: identity
+                env:
+                  - { name: NODE_ENV, value: production }
+  - target: { kind: Job, name: seed }
+    patch: |-
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: seed
+      spec:
+        template:
+          spec:
+            containers:
+              - name: seed
+                env:
+                  - { name: NODE_ENV, value: production }
+
   # ── 0. one autoscaler per Deployment: the ScaledObject replaces the browser CPU HPA ─────────────────────
   # base/ carries the HPA as the no-KEDA fallback (it is what the laptop overlay runs). A production render that
   # kept both would give one Deployment's `spec.replicas` two owners — the failure is a replica count that flickers

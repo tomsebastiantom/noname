@@ -21,6 +21,64 @@ resources:
   - network.yaml
 
 patches:
+  # ── environment ──────────────────────────────────────────────────────────────────────────────────
+  # `base/` is environment-agnostic: it no longer names NODE_ENV at all. The value is an overlay fact, stated here
+  # (development) and in `prod/` (production), so "which mode is this tree?" has exactly one answer per render.
+  # The contract's *required* values are not set here — a laptop runs on the documented development defaults, and
+  # `assertEnvContract()` reports them at boot instead of pretending they are configured.
+  - target: { kind: Deployment, name: api }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - { name: NODE_ENV, value: development }
+  - target: { kind: Deployment, name: worker }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+      spec:
+        template:
+          spec:
+            containers:
+              - name: worker
+                env:
+                  - { name: NODE_ENV, value: development }
+  - target: { kind: Job, name: identity }
+    patch: |-
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: identity
+      spec:
+        template:
+          spec:
+            containers:
+              - name: identity
+                env:
+                  - { name: NODE_ENV, value: development }
+  - target: { kind: Job, name: seed }
+    patch: |-
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: seed
+      spec:
+        template:
+          spec:
+            containers:
+              - name: seed
+                env:
+                  - { name: NODE_ENV, value: development }
+
   # ── autoscaling floors ───────────────────────────────────────────────────────────────────────────
   # base/ sizes for production availability (api min 2, client min 2, browser max 6). A laptop cluster should not
   # pay for replicas it cannot spread across nodes, and a 6 GiB VM running two API + two client replicas is how the
