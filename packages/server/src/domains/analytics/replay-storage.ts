@@ -7,7 +7,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../kernel/runtime/r2";
-import { noteSwallowed } from "../../platform/swallowed";
+import { noteSwallowed, noteSwallowedUnreachable } from "../../platform/swallowed";
 import { isGzipBuffer, replayChunkExtension, replayStorageKeyPrefix } from "./replay-ingest";
 import type { ReplayStoredPolicy } from "./replay-retention";
 
@@ -222,14 +222,25 @@ export function createReplayBlobStorage(config?: R2Config | null): ReplayBlobSto
       return { configured: true, endpoint: cfg.endpoint };
     },
 
-    async probe(timeoutMs = 1500) {
+    /**
+     * One `HeadBucket`, budgeted for a **cold** signed request.
+     *
+     * 1.5 s was the old budget and it reported a healthy object store as unavailable: the first signed call through a
+     * port-forward pays DNS + TCP + a full round trip, and the SDK's own retries burn the signal before the store
+     * answers (`attempts: 3, totalRetryDelay: 162`, then `TimeoutError`). A false "unavailable" is worse than a slow
+     * probe — this one is off the boot path.
+     */
+    async probe(timeoutMs = 5000) {
       try {
         await client.send(new HeadBucketCommand({ Bucket: cfg.bucket }), {
           abortSignal: AbortSignal.timeout(timeoutMs),
         });
         return true;
       } catch (cause) {
-        noteSwallowed("analytics.replay-storage-probe", cause);
+        // "Not answering yet" is a state; a signed 403 or a malformed response keeps its cause.
+        if (!noteSwallowedUnreachable("analytics.replay-storage-probe", cause)) {
+          noteSwallowed("analytics.replay-storage-probe", cause);
+        }
         return false;
       }
     },

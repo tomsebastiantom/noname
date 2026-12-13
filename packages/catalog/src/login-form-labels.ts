@@ -62,11 +62,30 @@ export const loginViewFieldsSchema = z.object({
   }),
 });
 
+/**
+ * Words a person reads when a sign-in fails.
+ *
+ * Code owns the *identity* of the failure (`code`: `UNAUTHORIZED`, `AUTH_RATE_LIMITED`, …); this document owns the
+ * sentence. Optional so a login layout seeded before this key existed keeps parsing — the component falls back to
+ * the seed defaults when the stored document has no `errors`.
+ */
+export const loginFormErrorMessagesSchema = z.object({
+  /** The credentials were refused. Shown instead of the provider's wording, which is developer detail. */
+  refused: z.string(),
+  /** A 401 with no body: there is no session and nothing more specific to say. */
+  sessionExpired: z.string(),
+  /** The request never reached the server. */
+  unreachable: z.string(),
+  /** A failure with no envelope and no code the form knows. */
+  generic: z.string(),
+});
+
 export const loginFormMessagesSchema = z.object({
   noSignInMethods: z.string(),
   passwordResetSent: z.string(),
   passwordUpdated: z.string(),
   invalidHost: z.string(),
+  errors: loginFormErrorMessagesSchema.optional(),
 });
 
 /** Default copy for seed — spec is source of truth at runtime. */
@@ -137,6 +156,15 @@ export const DEFAULT_LOGIN_FORM_MESSAGES = {
   passwordResetSent: "If an account exists for that email, we sent reset instructions.",
   passwordUpdated: "Password updated. You can sign in now.",
   invalidHost: "Use {slug}.localhost:5173/login — e.g. yogastore.localhost:5173/login",
+  // Seed only. The store's login layout is the runtime source, editable in admin like the rest of this document.
+  errors: {
+    refused: "That email and password did not work. Check them and try again.",
+    sessionExpired: "Your session has ended — sign in again to continue.",
+    unreachable: "Could not reach the server. Check your connection and try again.",
+    generic: "Something went wrong signing you in. Try again in a moment.",
+  },
 } as const;
+
+export type LoginFormErrorMessages = z.infer<typeof loginFormErrorMessagesSchema>;
 
 export type LoginViewFields = z.infer<typeof loginViewFieldsSchema>;

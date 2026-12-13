@@ -9,6 +9,7 @@
     "./core": "./src/core.ts",
     "./commerce": "./src/commerce.ts",
     "./login-form-labels": "./src/login-form-labels.ts",
+    "./error-labels": "./src/error-labels.ts",
     "./shared": "./src/shared.ts",
     "./admin-components": "./src/admin-components.ts",
     "./admin-actions": "./src/admin-actions.ts",

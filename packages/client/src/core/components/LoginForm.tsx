@@ -1,4 +1,4 @@
-﻿import { useActions, useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
 import { storeSlugFromHost } from "@noname/shared";
 import { type FormEvent, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -10,7 +10,8 @@ import {
   CardTitle,
 } from "../../components/ui/card";
 import type { CoreActionName } from "../actions";
-import type { LoginViewFields } from "../login-form-labels";
+import { loginErrorMessage } from "../login-error";
+import type { LoginFormErrorMessages, LoginViewFields } from "../login-form-labels";
 import { LOGIN_STATE, type LoginAuthConfigState } from "../login-state";
 import {
   type AuthProvider,
@@ -42,6 +43,8 @@ export function LoginForm({
     passwordResetSent: string;
     passwordUpdated: string;
     invalidHost: string;
+    /** Store content for failures; absent on a document seeded before the key existed. */
+    errors?: LoginFormErrorMessages;
   };
   views: LoginViewFields;
 }>) {
@@ -116,7 +119,8 @@ export function LoginForm({
     try {
       await execute({ action, params: payload });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // The sentence is store content resolved by the failure's code; `err.message` is the console's business.
+      setError(loginErrorMessage(err, messages));
       setLoading(false);
     }
   }

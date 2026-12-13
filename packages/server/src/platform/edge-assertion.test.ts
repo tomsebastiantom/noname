@@ -245,6 +245,45 @@ describe("warm-up", () => {
 
     await expect(warmEdgeAssertionKeys(config())).resolves.toBe(false);
   });
+
+  /**
+   * The dev stack boots the API before the edge, so the first attempts are refused by construction. That is one
+   * state to report, not one line per attempt — and recovery is the second line, because a reader who was told the
+   * edge was down needs to know it came back.
+   */
+  it("logs an outage once, counts every attempt, and reports recovery once", async () => {
+    const refused = () =>
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8787"), {
+          code: "ECONNREFUSED",
+        }),
+      });
+    let answer: () => Response = () => {
+      throw refused();
+    };
+    mockJwks(() => answer());
+
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const lines = () => [...log.mock.calls, ...error.mock.calls].flat().map(String);
+    const outageLines = () => lines().filter((l) => l.includes("ECONNREFUSED"));
+    try {
+      // Three refusals inside the rate-limit window: one line, and no stack (the log helper is called by name).
+      await warmEdgeAssertionKeys(config());
+      await warmEdgeAssertionKeys(config({ minFetchIntervalMs: 0 }));
+      await warmEdgeAssertionKeys(config({ minFetchIntervalMs: 0 }));
+      expect(outageLines()).toHaveLength(1);
+      expect(lines().some((l) => l.trimStart().startsWith("at "))).toBe(false);
+
+      // The edge comes back: exactly one recovery line, and the key set verifies afterwards.
+      answer = () => jwks([KID]);
+      await expect(warmEdgeAssertionKeys(config({ minFetchIntervalMs: 0 }))).resolves.toBe(true);
+      expect(lines().filter((l) => l.includes("assertion keys loaded"))).toHaveLength(1);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
 });
 
 describe("kid validation (SIG-03)", () => {

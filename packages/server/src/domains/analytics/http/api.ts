@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { noteSwallowed } from "../../../platform/swallowed";
+import { noteSwallowed, noteSwallowedUnreachable } from "../../../platform/swallowed";
 import { createZitadelReplayUserDirectory } from "../adapters/zitadel-user-directory";
 import type { AnalyticsService } from "../ports";
 import { createReplayIdentityResolver, type ReplayIdentityResolver } from "../replay-identity";
@@ -56,7 +56,10 @@ export function createAnalyticsRoutes(
       })
       .catch((cause) => {
         // Diagnostics must not break boot, but a failed probe is still signal — put it on the swallowed-event record.
-        noteSwallowed("analytics.replay-storage-probe", cause);
+        // A store that has not answered yet is one line, not a signed-request stack trace.
+        if (!noteSwallowedUnreachable("analytics.replay-storage-probe", cause)) {
+          noteSwallowed("analytics.replay-storage-probe", cause);
+        }
       });
   } else {
     console.warn(

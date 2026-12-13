@@ -1,12 +1,11 @@
+import { DEV_ERROR_HINTS, TRANSPORT_FALLBACK } from "@noname/catalog/error-labels";
 import { apiErrorSchema, apiSuccessSchema } from "@noname/contracts";
 import type { z } from "zod";
 import { apiHeaders, redirectToLoginAfterUnauthorized } from "../auth/session";
+import { isLocalDevHost } from "./dev-host";
 
 /** The error envelope, from the contract (falls back to the legacy `message` key for older routes). */
 export type ApiErrorBody = z.infer<typeof apiErrorSchema> & { message?: string };
-
-const AUTH_REQUIRED_MESSAGE =
-  "Please sign in to edit this page (admin@zitadel.localhost on yogastore.localhost:5173).";
 
 /** A failure the server classified: the envelope's `code` is carried, never the message alone. */
 export class ApiFailureError extends Error {
@@ -20,9 +19,15 @@ export class ApiFailureError extends Error {
   }
 }
 
-/** Thrown when the API returns 401 — session missing or expired. */
+/**
+ * Thrown when the API answers 401.
+ *
+ * The message is whatever the server said; `DEFAULT_ERROR_MESSAGES.sessionExpired` is only the fallback for a
+ * 401 whose body carried no envelope. No copy is written here — see `@noname/catalog/error-labels`.
+ */
 export class ApiAuthError extends ApiFailureError {
-  constructor(message = AUTH_REQUIRED_MESSAGE, code = "UNAUTHORIZED") {
+  // Explicit `string`: the catalog literal would otherwise narrow the parameter to one exact sentence.
+  constructor(message: string = TRANSPORT_FALLBACK.unauthorized, code = "UNAUTHORIZED") {
     super(message, code, 401);
     this.name = "ApiAuthError";
   }
@@ -47,11 +52,13 @@ export function formatApiError(err: unknown, context?: string): string {
   const prefix = context ? `${context}: ` : "";
   if (err instanceof Error) {
     const msg = err.message;
+    const dev = isLocalDevHost();
     if (msg === "Failed to fetch" || msg === "NetworkError when attempting to fetch resource.") {
-      return `${prefix}Could not reach the API. Run \`pnpm dev\`, then use a store host like yogastore.localhost:5173 and sign in as admin.`;
+      // Dev instructions only where they can be followed: a shopper must not be told to run pnpm.
+      return `${prefix}${dev ? DEV_ERROR_HINTS.unreachable : TRANSPORT_FALLBACK.unreachable}`;
     }
     if (msg.startsWith("Failed to fetch dynamically imported module")) {
-      return `${prefix}Editor bundle failed to load — refresh the page or restart \`pnpm dev\`.`;
+      return `${prefix}${dev ? DEV_ERROR_HINTS.editorChunkFailed : TRANSPORT_FALLBACK.editorChunkFailed}`;
     }
     return `${prefix}${msg}`;
   }
@@ -73,15 +80,16 @@ function mergeHeaders(init: RequestInit): Headers {
 }
 
 async function readApiError(res: Response): Promise<never> {
-  if (res.status === 401) {
-    redirectToLoginAfterUnauthorized();
-    throw new ApiAuthError();
-  }
-  let message = `HTTP ${res.status}`;
-  let code = res.status === 409 ? "CONFLICT" : `HTTP_${res.status}`;
+  // Read the envelope *before* deciding what the status means.
+  //
+  // A 401 is not only "you are not signed in": a refused sign-in is a 401 too, and the server's body
+  // carries the one actionable thing it knows ("Invalid email or password", or a rate-limit/outage
+  // reason). Discarding it here — the old behaviour — left the login form able to show nothing but the
+  // sign-in prompt, so a wrong password looked like a navigation problem.
+  let message: string | null = null;
+  let code: string | null = null;
   try {
-    const json = (await res.json()) as unknown;
-    const parsed = apiErrorSchema.safeParse(json);
+    const parsed = apiErrorSchema.safeParse(await res.json());
     if (parsed.success) {
       message = parsed.data.error;
       code = parsed.data.code;
@@ -89,8 +97,19 @@ async function readApiError(res: Response): Promise<never> {
   } catch {
     // Non-JSON error body — the status is all there is.
   }
-  if (res.status === 409) throw new ApiConflictError(message, code);
-  throw new ApiFailureError(message, code, res.status);
+  if (res.status === 401) {
+    redirectToLoginAfterUnauthorized();
+    // `undefined` (not `null`) so ApiAuthError's own catalog default applies when the body was empty.
+    throw new ApiAuthError(message ?? undefined, code ?? undefined);
+  }
+  if (res.status === 409) {
+    throw new ApiConflictError(message ?? "HTTP 409", code ?? "CONFLICT");
+  }
+  throw new ApiFailureError(
+    message ?? `HTTP ${res.status}`,
+    code ?? `HTTP_${res.status}`,
+    res.status,
+  );
 }
 
 /** Authenticated fetch — throws with server error message when `!res.ok`. */

@@ -15,10 +15,12 @@
  *   node scripts/dev.mjs --no-kill       # never kill an existing listener (fail loudly instead)
  *   node scripts/dev.mjs --only api,edge # start a subset
  *   node scripts/dev.mjs --timeout 240   # readiness timeout in seconds (default 180)
+ *   node scripts/dev.mjs --help          # usage and exit
  *
  * Exit codes: 0 the stack reached readiness (children keep running until Ctrl+C), 1 failed to start.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,12 +52,85 @@ const only = value("--only", "api,edge,client")
   .map((s) => s.trim())
   .filter(Boolean);
 const noKill = flag("--no-kill");
+
+// Usage lives with the parser so the Windows launcher (dev.cmd) never has to describe flags itself.
+if (flag("--help") || flag("-h")) {
+  console.log(`usage: pnpm dev:stack [options]
+
+  no option          stop whatever holds the ports, then start api → edge → client, each waited for
+  --only <list>      comma-separated subset of api,edge,client (default: all three)
+  --no-kill          never stop an existing listener; fail loudly instead
+  --parallel         start all three at once (loses to contention on 4 cores)
+  --timeout <sec>    readiness timeout in seconds (default: 180)
+  --help, -h         this text
+
+ownership: a run that finds a previous dev:stack alive stops it first. Every run owns the ports, so a
+second run started while the first is still booting cannot make the two kill each other's servers.
+
+readiness is per service, not per port: api and edge must answer GET /health with 200, and the client
+must print "compiled successfully". exit 0 means the stack reached readiness and keeps serving until
+ctrl+c; exit 1 means a target never became ready.
+
+the thin windows launcher is .\\dev.cmd — same flags, runs from any directory.`);
+  process.exit(0);
+}
+
 for (const name of only) {
   if (!PORTS[name]) {
     console.error(`unknown target "${name}" — expected api, edge or client`);
     process.exit(1);
   }
 }
+
+/**
+ * One owner at a time.
+ *
+ * Every server listens on a fixed port and `free()` below kills *by port*, so two runs started at once kill each
+ * other's freshly spawned children in a loop: neither ever prints "compiled successfully" and both die on the
+ * readiness timeout (observed 2026-12-12, one run from a terminal and one from an agent). The ports are a shared
+ * resource with one legitimate owner — whoever typed the command last — so a new run stops the old one instead of
+ * racing it, then proceeds normally.
+ */
+const RUN_DIR = join(ROOT, ".dsh", "run");
+const PID_FILE = join(RUN_DIR, "dev-stack.pid");
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM means it exists but is not ours to signal: still alive, still holding ports.
+    return err.code === "EPERM";
+  }
+}
+
+function previousRun() {
+  try {
+    const pid = Number(readFileSync(PID_FILE, "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 && pid !== process.pid && pidAlive(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+async function stopRun(pid) {
+  console.log(`dev: taking over from a previous run (pid ${pid}) — stopping it first`);
+  if (IS_WIN) spawnSync("taskkill", ["/PID", String(pid), "/F", "/T"], { stdio: "ignore" });
+  else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      /* already gone */
+    }
+  }
+  const deadline = Date.now() + 10_000;
+  while (pidAlive(pid) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+const previous = noKill ? null : previousRun();
+if (previous !== null) await stopRun(previous);
 
 /** PIDs listening on a TCP port, cross-platform, without extra dependencies. */
 function listeners(port) {
@@ -174,9 +249,22 @@ function shutdown(code) {
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
+// Claim ownership before touching a port, and only ever clear *our own* claim: a newer run may already have
+// replaced this pid file while this process was shutting down.
+mkdirSync(RUN_DIR, { recursive: true });
+writeFileSync(PID_FILE, String(process.pid));
+process.on("exit", () => {
+  try {
+    if (Number(readFileSync(PID_FILE, "utf8").trim()) === process.pid)
+      rmSync(PID_FILE, { force: true });
+  } catch {
+    /* another run owns it, or it is gone */
+  }
+});
+
 const started = Date.now();
 console.log(
-  `dev: targets ${only.join(", ")} · readiness timeout ${timeoutSec}s · mode ${flag("--parallel") ? "parallel" : "staggered"}`,
+  `dev: targets ${only.join(", ")} · readiness timeout ${timeoutSec}s · mode ${flag("--parallel") ? "parallel" : "staggered api → edge → client"}`,
 );
 
 for (const name of only) {
@@ -236,30 +324,26 @@ const waitFor = async (names, deadline) => {
   return [...pending];
 };
 
-// Staggered start (default): the API is the long pole, and on a 4-core box starting three dev servers
-// at once costs it more than the overlap saves — measured 64s concurrent vs 23s alone. Give the API the
-// aggregate first, then start the edge and client together while the API is already serving.
+// Start order is the dependency order, not a preference: the client proxies `/api` to the edge, the edge calls the
+// API. Starting the edge and the client together (the old behaviour) let the client bind 5173 and answer a browser
+// that is already open while the edge was still booting, so every early request logged
+// `[HPM] ... ECONNREFUSED to http://127.0.0.1:8787/` — a proxy error for a target that simply had not started yet.
+// On a 4-core box the stages also cost less than a concurrent start (measured 64 s concurrent vs 44 s staged).
+const DEPENDENCY_ORDER = ["api", "edge", "client"];
 const stagger = !flag("--parallel");
-const first = stagger && only.includes("api") ? ["api"] : [];
-const rest = only.filter((n) => !first.includes(n));
+const stages = stagger
+  ? DEPENDENCY_ORDER.filter((name) => only.includes(name)).map((name) => [name])
+  : [only];
 
-for (const name of first) await startOne(name);
-if (first.length > 0) {
-  const late = await waitFor(first, Date.now() + timeoutSec * 1000);
+for (const stage of stages) {
+  for (const name of stage) await startOne(name);
+  const late = await waitFor(stage, Date.now() + timeoutSec * 1000);
   if (late.length > 0) {
     console.error(
       `dev: not ready within ${timeoutSec}s: ${late.join(", ")} — see the prefixed logs above`,
     );
     shutdown(1);
   }
-}
-for (const name of rest) await startOne(name);
-const late = await waitFor(rest, Date.now() + timeoutSec * 1000);
-if (late.length > 0) {
-  console.error(
-    `dev: not ready within ${timeoutSec}s: ${late.join(", ")} — see the prefixed logs above`,
-  );
-  shutdown(1);
 }
 
 console.log("");

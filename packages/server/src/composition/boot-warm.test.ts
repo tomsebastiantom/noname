@@ -17,6 +17,8 @@ const warm = vi.hoisted(() => ({
   managementCalls: 0,
   edgeCalls: 0,
   edgeResult: true,
+  /** Per-call answers, consumed in order; falls back to `edgeResult` once empty. */
+  edgeScript: [] as boolean[],
 }));
 
 vi.mock("../kernel/auth/zitadel/management", () => ({
@@ -30,7 +32,7 @@ vi.mock("../kernel/auth/zitadel/management", () => ({
 vi.mock("../platform/edge-assertion", () => ({
   warmEdgeAssertionKeys: async () => {
     warm.edgeCalls += 1;
-    return warm.edgeResult;
+    return warm.edgeScript.shift() ?? warm.edgeResult;
   },
 }));
 
@@ -52,9 +54,9 @@ describe("warmBootCaches (BUG-ADMIN-1)", () => {
   it("counts a failed token warm under its named site instead of failing boot", async () => {
     const cause = new Error("ZITADEL management token failed: 503");
     warm.management = async () => ({ ok: false, latencyMs: 431, error: cause });
-    warm.edgeResult = false;
+    warm.edgeScript = [true, true, true, true];
 
-    expect(() => warmBootCaches()).not.toThrow();
+    expect(() => warmBootCaches({ edgeRetryDelaysMs: [0, 0] })).not.toThrow();
 
     await vi.waitFor(async () => {
       const exposition = await registry.metrics();
@@ -62,5 +64,51 @@ describe("warmBootCaches (BUG-ADMIN-1)", () => {
         /noname_swallowed_failures_total\{site="bootstrap\.management-token-warm"\} [1-9]\d*/,
       );
     });
+  });
+
+  /**
+   * The dev stack boots the API before the edge, so the first edge-JWKS attempt is *always* refused. A single
+   * attempt printed a stack trace on every start; the scheduled retry turns that into one line, and must stop as
+   * soon as the edge answers (the warm is a convenience, not a poller).
+   */
+  it("retries the edge warm on the schedule and reports once when it never succeeds", async () => {
+    warm.management = async () => ({ ok: true, latencyMs: 1 });
+    warm.edgeCalls = 0;
+    warm.edgeScript = [];
+    warm.edgeResult = false;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      warmBootCaches({ edgeRetryDelaysMs: [0, 0] });
+
+      await vi.waitFor(() => expect(warm.edgeCalls).toBe(3));
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+      expect(String(warn.mock.calls[0]?.[0])).toContain("fail closed");
+    } finally {
+      warn.mockRestore();
+      warm.edgeResult = true;
+    }
+  });
+
+  it("stops retrying as soon as the edge answers", async () => {
+    warm.management = async () => ({ ok: true, latencyMs: 1 });
+    warm.edgeCalls = 0;
+    warm.edgeScript = [false, true];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      warmBootCaches({ edgeRetryDelaysMs: [0, 0, 0, 0] });
+
+      await vi.waitFor(() => expect(warm.edgeCalls).toBe(2));
+      expect(warn).not.toHaveBeenCalled();
+      // A retry that works is not an event: the warm prints nothing. Reachability is reported by
+      // `edge-assertion` as a state change, the only place that can tell an outage from a slow start.
+      expect(info.mock.calls.some(([line]) => String(line).includes("JWKS"))).toBe(false);
+      // No third call: success ends the schedule.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(warm.edgeCalls).toBe(2);
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
   });
 });

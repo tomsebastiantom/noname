@@ -61,3 +61,44 @@ Stripe webhook was never involved, which is the point.
 Nothing pending in this lane. If the stack is cold: `pnpm dev:stack` restores API/edge/client (and runs
 the ClickHouse schema step); the cluster port-forwards for ZITADEL `:8080`, ClickHouse `:30124` and S3
 `:30900` are what a long-running session loses first.
+
+## 2026-12-12 — dev loop made deterministic; user-facing error copy moved out of the transport
+
+Session drove this from the owner's terminal: `.\dev.cmd` failing on `client` readiness, a login form that
+reported "Please sign in to edit this page (admin@zitadel.localhost …)" on a *refused* sign-in, and three
+boot lines that read as crashes but were dependency-state noise.
+
+| # | Change | Why it was wrong |
+|---|---|---|
+| D1 | `.dsh/run/dev-stack.pid` ownership + takeover in `dev.mjs` | `free()` kills by port, so two runs killed each other's freshly spawned children in a loop; neither reached readiness (observed 180 s client timeout, agent + human at once) |
+| D2 | Start order `api → edge → client`, each waited for | the client bound 5173 and answered an open browser before the edge existed → `[HPM] … ECONNREFUSED` per request at every boot |
+| D3 | Edge-JWKS warm: bounded retry (5/15/30 s, `unref`'d), silent attempts, one warning only if all fail | the API boots before the edge by design, so a single attempt printed a full stack every start |
+| D4 | `swallowed.ts`: `unreachableCode` / `countSwallowed` / name-based `AbortError`/`TimeoutError`; edge-assertion reports *state changes* (outage once, recovery once) | a retry loop and a cold start logged a stack per attempt; "not up yet" is a state, not a defect |
+| D5 | Replay probe budget 1.5 s → 5 s (`replay-storage.ts`) + classified | a cold signed `HeadBucket` through the `:30900` forward exceeded 1.5 s and reported a **healthy** store as unavailable |
+| D6 | `lib/api.ts` reads the 401 envelope before classifying; copy moved to the label layer (`@noname/catalog`), codes stay in code | the canned "sign in to edit" string replaced the server's reason ("Invalid email or password"), and it named a demo account + dev port |
+| D7 | `dev.cmd` launcher at the repo root | `pnpm dev:stack` required knowing the repo layout; double-click now works and a failure keeps the window readable |
+
+**Decision (D6), alternatives:** (a) map every failure code to a stored per-tenant document — rejected for login
+because *"Login is shared product UI; the demo's branding is settings data, not a layout copy"*
+(`seeding/src/profiles/platform/index.ts:280-288`); (b) keep copy in `lib/api.ts` — rejected: a transport module
+must not own prose. Chosen: `errors` in the login label bundle, optional in the schema so a stored document that
+predates it still parses, plus one `TRANSPORT_FALLBACK` for the case where the document itself cannot load.
+Precedent: the repo's own label layer (`login-form-labels.ts` → `layout-defaults/specs.ts` → surface).
+
+**Evidence:** edge-assertion 16/16 · boot-warm 4/4 · swallowed 4/4 · analytics 164/164 ·
+client+catalog+layout-defaults 813/813 · typecheck 0 (client, catalog, layout-defaults, server) · `pnpm check` 0.
+Live: ordered boot `api 28.6 s / edge 38.4 s / client 45.8 s`, `stack ready 45.8 s`, **0** ECONNREFUSED proxy
+errors (was 4+ per boot; the remaining 4 are `ECONNRESET` on SSE streams, still logged by http-proxy-middleware);
+api-only boot `ready 27.7 s` with 0 replay lines and 0 stack frames; takeover verified (a second run stopped
+`pid 147356` and reached ready in 46.1 s); seed probe confirms `loginSpec.props.messages.errors`.
+
+**Known limits recorded, not fixed here:** the client proxy still logs SSE resets (`on: { error }` was tried and
+does not stop a fatal exit in this dev-server version — `rspack.config.mjs:37-42`); `deploy/` still sets
+`NODE_ENV: development` in the base API manifest (F3) and leaves `SIGNUP_HASH_PEPPER`, `STORE_PUBLIC_ORIGIN`,
+`STORE_PUBLIC_BASE_URL`, `PREVIEW_SESSION_SECRET` unset — an env-contract decision, not a dev-loop one.
+
+## Resume
+
+Nothing pending. Start the stack with `.\dev.cmd` (or `pnpm dev:stack`); one run owns the ports, and a second
+run stops the first instead of racing it. Next decision queued for the owner: the production env contract
+(one schema validated at boot, required only when `NODE_ENV=production`, values declared per overlay).

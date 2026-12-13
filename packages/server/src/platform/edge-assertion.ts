@@ -5,7 +5,13 @@ import {
   verifyEdgeAssertion,
 } from "@noname/auth";
 import { isValidKeyId } from "@noname/signing";
-import { noteSwallowed } from "./swallowed";
+import { logRaw } from "./logger";
+import {
+  countSwallowed,
+  noteSwallowed,
+  noteSwallowedUnreachable,
+  unreachableCode,
+} from "./swallowed";
 
 /**
  * Origin side of the edge identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md, stage 2).
@@ -54,7 +60,15 @@ const keySetState: {
   cached: CachedKeySet | null;
   inflight: Promise<CachedKeySet | null> | null;
   lastFetchAttemptAt: number;
-} = { cached: null, inflight: null, lastFetchAttemptAt: 0 };
+  /**
+   * The dependency state we last *reported*, not the last attempt's outcome.
+   *
+   * A retry loop and a boot that precedes the edge produce the same refusal repeatedly; logging each one is noise
+   * that trains a reader to ignore the line that matters. One line when reachability changes, and one when it
+   * comes back, is the whole story — the metric still counts every attempt.
+   */
+  reportedUnreachable: string | null;
+} = { cached: null, inflight: null, lastFetchAttemptAt: 0, reportedUnreachable: null };
 
 function positiveInt(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -152,7 +166,17 @@ async function fetchKeySet(config: EdgeAssertionConfig): Promise<CachedKeySet | 
     // this design closes. A malformed body is still a failure (handled above).
     return { keys, fetchedAt: Date.now() };
   } catch (cause) {
-    noteSwallowed("platform.edge-assertion-key", cause);
+    const code = unreachableCode(cause);
+    if (code === null) {
+      // Not a connectivity state: a bad URL, TLS, a malformed body. The trace *is* the diagnosis.
+      noteSwallowed("platform.edge-assertion-key", cause);
+    } else if (keySetState.reportedUnreachable !== code) {
+      // First report of this outage. Every later attempt is counted, not printed.
+      keySetState.reportedUnreachable = code;
+      noteSwallowedUnreachable("platform.edge-assertion-key", cause);
+    } else {
+      countSwallowed("platform.edge-assertion-key");
+    }
     return null;
   }
 }
@@ -179,7 +203,14 @@ async function loadKeySet(
   keySetState.lastFetchAttemptAt = now;
   keySetState.inflight = fetchKeySet(config)
     .then((set) => {
-      if (set) keySetState.cached = set;
+      if (set) {
+        keySetState.cached = set;
+        if (keySetState.reportedUnreachable !== null) {
+          // Close the outage with a line: "recovered" is information a person needs after being told it was down.
+          keySetState.reportedUnreachable = null;
+          logRaw("info", "[edge-assertion] edge JWKS reachable — assertion keys loaded");
+        }
+      }
       return keySetState.cached;
     })
     .catch(() => keySetState.cached)
@@ -251,6 +282,7 @@ export function resetAssertionKeyCache(): void {
   keySetState.cached = null;
   keySetState.inflight = null;
   keySetState.lastFetchAttemptAt = 0;
+  keySetState.reportedUnreachable = null;
 }
 
 export { EDGE_ASSERTION_HEADER };

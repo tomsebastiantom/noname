@@ -8,6 +8,7 @@ import {
   sessionUserId,
 } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
+import { isLocalDevHost } from "../lib/dev-host";
 
 let sdk: BrowserSDK | null = null;
 let flagsSnapshot: Record<string, unknown> = {};
@@ -19,12 +20,6 @@ let flagBridgeInstalled = false;
 let layoutRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 const LAYOUT_REFRESH_DEBOUNCE_MS = 400;
-
-function isLocalDevHost(): boolean {
-  if (typeof window === "undefined") return false;
-  const host = window.location.hostname;
-  return host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1";
-}
 
 export type ObservabilityContext = AnalyticsAttributionContext;
 
