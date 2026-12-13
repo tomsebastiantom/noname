@@ -1,0 +1,193 @@
+# Dev loop, shipped copy, login wording, traces, and the env contract — 2026-12-12
+
+**Status:** applied and committed; two items intentionally left open (§9). **Scope:** driven from the owner's terminal
+during a debugging session — every change below started as something the owner saw and could not explain.
+
+The theme: four different symptoms were the same disease. The system was **wrong without saying so** — a deleted
+process that the launcher reported as "client not ready", a dependency that had not started yet reported as a crash, a
+refused password reported as "please sign in", a healthy object store reported as unavailable. Each fix moves the
+report to the place that can tell the truth.
+
+| Commit | Workstream |
+|---|---|
+| `1dbd2227` | dev loop: one stack owner, dependency-ordered start, dependency states logged once |
+| `e71b5ab2` | shipped bundles carry no dev/demo guidance |
+| `de5d6199` | per-store wording for sign-in failures (login branding settings) |
+| `72479a52` | demo placeholders removed from the branding form |
+| `659a5e5f` | one production environment contract, enforced at boot |
+| `65010375` | trace links from deployment config, never `localhost` |
+
+---
+
+## 1. Two `dev:stack` runs killed each other (`1dbd2227`)
+
+**Symptom.** `dev: not ready within 180s: client`, exit 1 — while the log showed live traffic
+(`POST /api/analytics/track 201`) at the same time. Restarting "fixed" it, then it came back.
+
+**Mechanism.** `scripts/dev.mjs` frees the three ports *by port number* before starting. Two runs (one from a terminal,
+one from an agent) therefore did this to each other in a loop: each killed the other's freshly spawned child, so the
+loser never saw `compiled successfully` and died on the readiness timeout — the client serving the browser belonged to
+the *other* run.
+
+**Why this shape.** A pid file plus takeover, not a "don't run twice" refusal: the ports have exactly one legitimate
+owner — whoever typed the command last — and the owner asked for kill-and-restart semantics. `.dsh/run/dev-stack.pid`
+now records the owner; a new run stops the previous tree first, then proceeds. The file is only cleared by the process
+that owns it, so a newer run cannot have its claim deleted by an older one shutting down.
+
+**Evidence.** A second run started while the first was booting printed
+`dev: taking over from a previous run (pid 147356) — stopping it first`, the first run's children exited
+(`, exited (code=1)`), and the second reached `stack ready in 46.1s`.
+
+## 2. The client opened its proxy before the edge existed (`1dbd2227`)
+
+**Symptom.** Every boot: 4+ lines of
+`[HPM] Error occurred while proxying request yogastore.localhost:5173/api/flags/stream/ticket … [ECONNREFUSED]`, and
+the storefront's first `/api` call failed.
+
+**Mechanism.** The client bound `:5173` while the edge was still booting (~20 s later), so an already-open browser
+proxied `/api` into an empty port. `rspack.config.mjs` also records that this dev-server version *exits* on that proxy
+error — an `on: { error }` handler was tried and does not help. So the ordering was the fix, not the handler.
+
+**Why this shape.** Start in dependency order — `api → edge → client`, each waited for before the next. The client is
+useless before its proxy target answers, so starting it earlier buys nothing and costs a red log.
+
+**Evidence.** Ordered boot: `api 28.6 s · edge 38.4 s · client 45.8 s`, `stack ready 45.8 s`, **0 ECONNREFUSED**.
+Four `ECONNRESET` lines remain on `/api/flags/stream` — SSE streams being reset, a different class, left as-is.
+
+## 3. An unreachable dependency printed a stack per attempt (`1dbd2227`)
+
+**Symptom.** On every start: `[swallowed] platform.edge-assertion-key [TypeError: fetch failed] { [cause]: … at
+TCPConnectWrap… }` plus `[edge-assertion] JWKS unreachable at boot — assertion verification fails closed until it is`.
+
+**Mechanism.** The API boots *before* the edge by design, so its boot warm-up of the edge JWKS is refused by
+construction. `noteSwallowed` logged the full cause for every attempt, and the warm-up had no retry — a guaranteed
+stack trace, and a fail-closed window nobody had to pay.
+
+**Why this shape.** Two changes, both about who speaks: the warm retries on a bounded, `unref`'d schedule
+(5/15/30 s) and says **nothing** when a retry works; `edge-assertion` reports reachability as a **state** — one line
+when it goes down, one when it comes back — while every further attempt is counted in metrics only. A refused
+connection no longer reaches the stack-trace logger; a bad URL, TLS error, 500 or malformed body still does, because
+that trace is the diagnosis.
+
+**Evidence.** Live boot: exactly two lines —
+`[swallowed] platform.edge-assertion-key — ECONNREFUSED (dependency not answering yet; retried on demand)` and
+`[edge-assertion] edge JWKS reachable — assertion keys loaded`. Tests: edge-assertion 16/16 (new: 3 refusals ⇒ 1 line,
+no stack frames; recovery ⇒ 1 line), swallowed 4/4, boot-warm 4/4.
+
+## 4. The replay probe called a healthy store unavailable (`1dbd2227`)
+
+**Symptom.** `[swallowed] analytics.replay-storage-probe Error [AbortError] … attempts: 3, totalRetryDelay: 162`
+followed by `Replay storage is unavailable at http://127.0.0.1:30900`.
+
+**Mechanism.** `probe()` allowed **1.5 s** for a cold *signed* `HeadBucket` through a port-forward; the SDK's own
+retries consume the abort signal before the store answers. `:30900` answered 200 at the same moment, so the verdict was
+false — and a `false` verdict suppresses replay diagnostics.
+
+**Why this shape.** The budget goes to 5 s (this probe is off the boot path), and an `AbortSignal.timeout()` abort —
+which carries only `name`, no `code` — is classified as "not answering yet", so it costs one line instead of a signed
+request trace.
+
+**Evidence.** `--only api` boot: `ready 27.7 s`, **0** replay lines, **0** stack frames. Analytics suite 164/164.
+
+## 5. A refused sign-in said "please sign in" (`1dbd2227`, `de5d6199`)
+
+**Symptom.** Clicking **Sign in** with a wrong password showed
+*"Please sign in to edit this page (admin@zitadel.localhost on yogastore.localhost:5173)."*
+
+**Mechanism.** `lib/api.ts` read the status before the body: any 401 threw `new ApiAuthError()` with a canned sentence,
+**discarding the server's reason** (`Invalid email or password`, from `zitadelLoginError`). The login form could only
+render that canned text, so a credential failure looked like a navigation problem — and the text also named a demo
+account and a dev port.
+
+**Why this shape.** Read the envelope first, then classify: the server's reason survives, and the `code` decides which
+store sentence applies. The sentences left the transport entirely and live with the other login copy; code carries
+codes, and one `TRANSPORT_FALLBACK` remains for the case where even the label document cannot be loaded.
+
+**Evidence.** api-error-code 5/5 (401-with-body surfaces the reason; empty-body 401 is neutral, no demo account, no
+dev host), login-error 4/4.
+
+## 6. Dev and demo guidance shipped in the bundle (`e71b5ab2`, `72479a52`)
+
+**Symptom.** A store's admin was told `Use {slug}.localhost:5173/login`, `Run pnpm dev:stack`,
+`Seed with pnpm seed:demo`, `Missing oidc.json — run pnpm init:zitadel`, and offered `Noname`/`Platform demo` as
+placeholder brand text.
+
+**Mechanism.** Twelve user-facing strings were developer instructions (`{slug}` was never even substituted — the braces
+rendered literally). Demo content belonged in the seed; it was in the bundle.
+
+**Why this shape.** Remove the class, not the strings: every dev/mode hint is gone from `@noname/catalog` and the
+client, replaced by neutral product sentences. No copy is conditioned on the host any more, so no dev text can leak by
+a flag flip. Demo values for the demo store stay where they belong — the seeding profile writes them as *settings*.
+
+**Evidence.** grep over non-test sources in client/catalog/layout-defaults/documents: no `pnpm dev|seed|init` and no
+demo placeholder left. Client suites 45/45 touched, typecheck 0.
+
+## 7. A store could brand the login page but not explain a failure (`de5d6199`)
+
+**Problem.** Login copy is shared product chrome (the seeder is explicit: *"Login is shared product UI; the demo's
+branding is settings data, not a layout copy"*), so a store could set title/logo/subtitle but not the failure sentences.
+
+**Shape.** The override rides the existing branding channel, not a new document: tenant settings
+`auth.login.errors` → `overlayLoginBranding` patches `props.messages.errors.<key>` → the edge applies it exactly where
+branding is already applied, and the admin form gains a "Sign-in messages" group. Four coded keys
+(`refused`, `sessionExpired`, `unreachable`, `generic`), so a store edits **words, never logic**; unknown keys are
+dropped on write, and per-key merge means saving one sentence keeps the others. An empty field restores the shipped
+sentence (its placeholder shows that sentence).
+
+**Evidence.** documents branding 7/7 (per-key set, siblings survive, `null` clears, read-back), client branding 2/2
+(round trip incl. a cleared key). **Not walked live** — the admin surface needs the stack plus an admin session.
+
+## 8. Trace links pointed at the developer's machine (`65010375`)
+
+**Symptom.** "Open in Jaeger" in the admin and the agent bubble linked to `http://localhost:16686`.
+
+**Shape.** `JAEGER_UI_URL` is injected at build time (`__JAEGER_UI_URL__`, rspack `DefinePlugin`); `lib/trace-url.ts`
+builds `<base>/trace/<id>` and returns `null` when no base is configured. Both sites render the link only when it
+exists — **no localhost default**, because a dead link is worse than no link.
+
+**Evidence.** trace-url 4/4 (build, trailing slash, id encoding, null without base, null without id), client typecheck 0.
+
+## 9. One production env contract (`659a5e5f`)
+
+**Problem.** Every value production needs had a *fallback*, so a misconfigured deploy ran instead of failing: preview
+cookies signed with a repo-known literal (F1), emails linking to localhost (F6/F7), signup hashed without a pepper.
+
+**Shape.** `platform/env-contract.ts` lists the fifteen names and the failure each prevents. Production: missing or
+blank throws **before** the pool is created or a port is bound, naming every missing key with its consequence.
+Development: the same list, defaults allowed, **one** warning line. `config/production-env.json` is the copy the deploy
+checker will read, and a test fails if the two lists or their reasons drift.
+
+**Evidence.** env-contract 5/5, server typecheck 0, `check:deploy` ok (37 manifests, 31 NetworkPolicies).
+
+### Deliberately open (not done, not claimed)
+
+- **Deploy overlays + checker rules.** `NODE_ENV: development` still sits in four base manifests, the overlays do not
+  set it, and the prod overlay has no `secretKeyRef` entries. Three `scripts/check-deploy.mjs` rules (base carries no
+  `NODE_ENV`; prod overlay sets `production`; every contract key has a source there) are **not** written — that
+  validator's every rule has a named negative case in `check-deploy.test.mjs`, so it is its own reviewed change.
+- **Report storage (F3).** Flipping `NODE_ENV=production` also activates production report exports; the storage
+  decision must land in the same change as the flip.
+- **SSE reset noise.** `http-proxy-middleware` logs `ECONNRESET` on `/api/flags/stream` at error level.
+- **Admin branding walk.** The per-store wording is covered by tests, not by a browser walk.
+
+## 10. Verification (what was actually run)
+
+| Gate | Result |
+|---|---|
+| client + catalog + layout-defaults suites | 813/813 |
+| documents + edge + documents-domain suites | 440/440 |
+| analytics suite | 164/164 |
+| edge-assertion / swallowed / boot-warm / env-contract / trace-url | 16 / 4 / 4 / 5 / 4, all green |
+| branding (documents + client) | 7/7 and 2/2 |
+| typecheck | 0 for client, catalog, layout-defaults, documents, server |
+| `pnpm check` | 0 (7 pre-existing warnings) |
+| `node scripts/check-deploy.mjs` | ok — 37 manifests, 31 NetworkPolicies, 55 required edges |
+| live boots | ordered stack 45.8 s / 0 ECONNREFUSED; api-only 27.7 s / 0 replay lines / 0 stack frames; takeover verified |
+
+## Resume
+
+Next, in this order: (1) deploy overlays + the three checker rules, with negative cases in `check-deploy.test.mjs`;
+(2) the report-storage decision, then the `NODE_ENV=production` flip in the same commit; (3) a browser walk of
+**Admin → Layout → Login branding → Sign-in messages**; (4) collapse the SSE reset logging.
+Stack: `.\dev.cmd` (one owner; a second run takes over instead of racing). Start from `65010375` +
+this document's commit.
