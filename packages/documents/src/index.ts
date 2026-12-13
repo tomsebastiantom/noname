@@ -146,10 +146,13 @@ export {
 
 export {
   LOGIN_AUTH_TYPE,
+  LOGIN_ERROR_KEYS,
   LOGIN_FORM_TYPE,
   type LoginBrandingOverlay,
   type LoginBrandingPatch,
   type LoginBrandingValues,
+  type LoginErrorCopy,
+  type LoginErrorKey,
   type LoginLayout,
   overlayLoginBranding,
   readLoginBranding,

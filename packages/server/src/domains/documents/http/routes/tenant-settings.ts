@@ -111,6 +111,8 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
           layout?: "centered" | "split";
           title?: string | null;
           subtitle?: string | null;
+          /** Per-store sign-in failure wording, keyed by the code the client classifies. */
+          errors?: Record<string, string | null>;
         };
       };
     }>();

@@ -54,6 +54,45 @@ describe("overlayLoginBranding", () => {
     expect(formProps.views.login.fields).toEqual({});
   });
 
+  /**
+   * Per-store failure wording: the store edits the sentence for a failure the client already classifies. Key-by-key
+   * on purpose — saving one sentence must not drop the others, and `null` must restore the shipped wording.
+   */
+  it("overlays sign-in failure copy per key, without touching the other keys", () => {
+    const spec = loginSpec();
+    const elements = spec.elements as Record<string, { props: Record<string, unknown> }>;
+    const formProps = elements.form?.props;
+    if (!formProps) throw new Error("fixture lost its LoginForm");
+    formProps.messages = {
+      noSignInMethods: "No methods",
+      errors: { refused: "Shipped refusal", generic: "Shipped generic" },
+    };
+
+    const set = overlayLoginBranding(spec, { errors: { refused: "Try once more" } });
+    const afterSet = set.spec.elements as Record<string, { props: Record<string, unknown> }>;
+    expect(afterSet.form?.props.messages).toEqual({
+      noSignInMethods: "No methods",
+      errors: { refused: "Try once more", generic: "Shipped generic" },
+    });
+
+    // `null` clears the override, so the product sentence applies again; the sibling override stays.
+    const cleared = overlayLoginBranding(set.spec, { errors: { refused: null } });
+    const afterClear = cleared.spec.elements as Record<string, { props: Record<string, unknown> }>;
+    const clearedFormProps = afterClear.form?.props;
+    if (!clearedFormProps) throw new Error("the overlay dropped the LoginForm");
+    expect((clearedFormProps.messages as { errors: unknown }).errors).toEqual({
+      generic: "Shipped generic",
+    });
+
+    // Reading a spec reports the store's copy, and `null` for a key it never set.
+    expect(readLoginBranding(set.spec).errors).toEqual({
+      refused: "Try once more",
+      sessionExpired: null,
+      unreachable: null,
+      generic: "Shipped generic",
+    });
+  });
+
   it("returns the same spec when nothing would change", () => {
     const spec = loginSpec();
     const result = overlayLoginBranding(spec, {});
@@ -108,6 +147,7 @@ describe("readLoginBranding", () => {
       subtitle: "Sign in",
       logoUrl: "https://cdn/logo.svg",
       footerText: "© Yoga",
+      errors: { refused: null, sessionExpired: null, unreachable: null, generic: null },
     });
   });
 
@@ -122,6 +162,7 @@ describe("readLoginBranding", () => {
       subtitle: null,
       logoUrl: null,
       footerText: null,
+      errors: { refused: null, sessionExpired: null, unreachable: null, generic: null },
     });
   });
 });

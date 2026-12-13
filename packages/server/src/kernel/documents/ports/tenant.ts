@@ -51,7 +51,16 @@ export interface TenantLoginConfig {
   layout?: "centered" | "split";
   title?: string | null;
   subtitle?: string | null;
+  /**
+   * Per-store wording for sign-in failures, keyed by the code the client classifies (`refused`, `sessionExpired`,
+   * `unreachable`, `generic`). Absent or `null` keeps the shipped sentence; a store edits words, never logic.
+   */
+  errors?: TenantLoginErrorCopy | null;
 }
+
+export type TenantLoginErrorCopy = {
+  [K in "refused" | "sessionExpired" | "unreachable" | "generic"]?: string | null;
+};
 
 export interface TenantAuthConfig {
   providers: string[];

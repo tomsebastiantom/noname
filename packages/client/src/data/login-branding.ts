@@ -1,7 +1,14 @@
 /** Read/write login branding — settings data, not a layout copy. */
 import { tenantSettingsRouteTable } from "@noname/contracts";
-import { overlayLoginBranding, readLoginBranding } from "@noname/documents";
+import {
+  LOGIN_ERROR_KEYS,
+  type LoginErrorCopy,
+  overlayLoginBranding,
+  readLoginBranding,
+} from "@noname/documents";
 import { apiFetch, apiFetchVoid } from "../lib/api";
+
+export type LoginErrorValues = Record<keyof LoginErrorCopy, string>;
 
 export interface LoginBrandingValues {
   layout: "centered" | "split";
@@ -11,7 +18,16 @@ export interface LoginBrandingValues {
   subtitle: string;
   logoUrl: string;
   footerText: string;
+  /** Store wording for sign-in failures; empty means "use the shipped sentence". */
+  errors: LoginErrorValues;
 }
+
+const NO_ERROR_COPY: LoginErrorValues = {
+  refused: "",
+  sessionExpired: "",
+  unreachable: "",
+  generic: "",
+};
 
 const DEFAULTS: LoginBrandingValues = {
   layout: "centered",
@@ -21,7 +37,18 @@ const DEFAULTS: LoginBrandingValues = {
   subtitle: "",
   logoUrl: "",
   footerText: "",
+  errors: { ...NO_ERROR_COPY },
 };
+
+/** Trim a store's failure copy to what it actually set: blanks fall back, so a cleared field restores the default. */
+function errorCopy(values: LoginErrorValues): LoginErrorCopy {
+  const copy: LoginErrorCopy = {};
+  for (const key of LOGIN_ERROR_KEYS) {
+    const value = values[key]?.trim();
+    copy[key] = value ? value : null;
+  }
+  return copy;
+}
 
 export function extractLoginBranding(spec: Record<string, unknown>): LoginBrandingValues {
   // The element/prop mapping lives in @noname/documents, shared with the edge response path.
@@ -35,6 +62,12 @@ export function extractLoginBranding(spec: Record<string, unknown>): LoginBrandi
     subtitle: raw.subtitle ?? "",
     logoUrl: raw.logoUrl ?? "",
     footerText: raw.footerText ?? "",
+    errors: {
+      refused: raw.errors.refused ?? "",
+      sessionExpired: raw.errors.sessionExpired ?? "",
+      unreachable: raw.errors.unreachable ?? "",
+      generic: raw.errors.generic ?? "",
+    },
   };
 }
 
@@ -51,6 +84,7 @@ interface LoginBrandingSettingsBody {
         layout?: "centered" | "split";
         title?: string | null;
         subtitle?: string | null;
+        errors?: Partial<Record<keyof LoginErrorCopy, string | null>>;
       };
     };
   };
@@ -62,6 +96,7 @@ export async function loadLoginBrandingSettings(): Promise<LoginBrandingValues> 
   ).catch(() => ({}) as LoginBrandingSettingsBody);
   const branding = body.data?.branding ?? {};
   const login = body.data?.auth?.login ?? {};
+  const storedErrors = login.errors ?? {};
   return {
     layout: login.layout === "split" ? "split" : "centered",
     brandTitle: branding.displayName ?? "",
@@ -70,6 +105,12 @@ export async function loadLoginBrandingSettings(): Promise<LoginBrandingValues> 
     subtitle: login.subtitle ?? "",
     logoUrl: branding.logoUrl ?? "",
     footerText: branding.footerText ?? "",
+    errors: {
+      refused: storedErrors.refused ?? "",
+      sessionExpired: storedErrors.sessionExpired ?? "",
+      unreachable: storedErrors.unreachable ?? "",
+      generic: storedErrors.generic ?? "",
+    },
   };
 }
 
@@ -89,6 +130,13 @@ export async function saveLoginBrandingSettings(values: LoginBrandingValues): Pr
           layout: values.layout,
           title: values.title.trim() || null,
           subtitle: values.subtitle.trim() || null,
+          // A cleared field is sent as `null`, which removes the store's sentence and restores the shipped one.
+          errors: {
+            refused: values.errors.refused.trim() || null,
+            sessionExpired: values.errors.sessionExpired.trim() || null,
+            unreachable: values.errors.unreachable.trim() || null,
+            generic: values.errors.generic.trim() || null,
+          },
         },
       },
     }),
@@ -109,5 +157,6 @@ export function applyLoginBranding(
     subtitle: values.subtitle.trim() || null,
     logoUrl: values.logoUrl.trim() || null,
     footerText: values.footerText.trim() || null,
+    errors: errorCopy(values.errors),
   }).spec;
 }

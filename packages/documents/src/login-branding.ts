@@ -18,6 +18,11 @@ export const LOGIN_FORM_TYPE = "LoginForm";
 
 export type LoginLayout = "centered" | "split";
 
+/** The sentences a sign-in failure can render. Each key is a code the client classifies, so a store edits wording, never logic. */
+export const LOGIN_ERROR_KEYS = ["refused", "sessionExpired", "unreachable", "generic"] as const;
+export type LoginErrorKey = (typeof LOGIN_ERROR_KEYS)[number];
+export type LoginErrorCopy = Partial<Record<LoginErrorKey, string | null>>;
+
 export interface LoginBrandingPatch {
   layout?: LoginLayout;
   brandTitle?: string | null;
@@ -28,6 +33,8 @@ export interface LoginBrandingPatch {
   subtitle?: string | null;
   logoUrl?: string | null;
   footerText?: string | null;
+  /** LoginForm failure copy: `props.messages.errors.<key>`. Absent keeps the product sentence, `null` clears it. */
+  errors?: LoginErrorCopy;
 }
 
 /** Raw branding values read off a spec. `null` means the spec does not set that value. */
@@ -39,6 +46,7 @@ export interface LoginBrandingValues {
   subtitle: string | null;
   logoUrl: string | null;
   footerText: string | null;
+  errors: Record<LoginErrorKey, string | null>;
 }
 
 export interface LoginBrandingOverlay {
@@ -88,6 +96,34 @@ function patchedProps(
 
   setProp("logoUrl", patch.logoUrl);
   setProp("footerText", patch.footerText);
+
+  // Failure copy: the store's sentence wins per key; an absent key keeps the shipped one, `null` removes it so the
+  // product default applies again. Same patch semantics as every other branding value, one level deeper.
+  if (patch.errors) {
+    const messages = isRecord(props.messages) ? { ...props.messages } : {};
+    const currentErrors = isRecord(messages.errors) ? { ...messages.errors } : {};
+    let errorsChanged = false;
+    for (const key of LOGIN_ERROR_KEYS) {
+      const value = patch.errors[key];
+      if (value === undefined) continue;
+      if (value === null) {
+        if (key in currentErrors) {
+          delete currentErrors[key];
+          errorsChanged = true;
+        }
+        continue;
+      }
+      if (!Object.is(currentErrors[key], value)) {
+        currentErrors[key] = value;
+        errorsChanged = true;
+      }
+    }
+    if (errorsChanged) {
+      messages.errors = currentErrors;
+      next.messages = messages;
+      changed = true;
+    }
+  }
 
   if (patch.title !== undefined || patch.subtitle !== undefined) {
     const views = isRecord(props.views) ? { ...props.views } : {};
@@ -156,6 +192,7 @@ export function readLoginBranding(spec: Record<string, unknown>): LoginBrandingV
     subtitle: null,
     logoUrl: null,
     footerText: null,
+    errors: { refused: null, sessionExpired: null, unreachable: null, generic: null },
   };
 
   const elements = elementsOf(spec);
@@ -178,6 +215,12 @@ export function readLoginBranding(spec: Record<string, unknown>): LoginBrandingV
       const loginView = isRecord(views.login) ? views.login : {};
       if (typeof loginView.title === "string") values.title = loginView.title;
       if (typeof loginView.description === "string") values.subtitle = loginView.description;
+
+      const messages = isRecord(props.messages) ? props.messages : {};
+      const errors = isRecord(messages.errors) ? messages.errors : {};
+      for (const key of LOGIN_ERROR_KEYS) {
+        if (typeof errors[key] === "string") values.errors[key] = errors[key];
+      }
     }
   }
 

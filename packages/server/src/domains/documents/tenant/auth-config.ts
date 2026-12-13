@@ -18,8 +18,26 @@ export const DEFAULT_TENANT_AUTH: TenantAuthConfig = {
   login: { layout: "centered", title: null, subtitle: null },
 };
 
-/** Normalize tenant settings `auth` JSON — icons use the same MediaRef shape as content fields. */
-export function normalizeAuthConfig(raw: unknown): TenantAuthConfig {
+/**
+ * Only the known failure codes, only trimmed non-empty strings.
+ *
+ * A store edits the sentence for a code the client already classifies; it never edits the vocabulary. An
+ * unrecognised key is dropped here rather than stored and rendered later.
+ */
+function normalizeLoginErrorCopy(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const record = raw as Record<string, unknown>;
+  for (const key of ["refused", "sessionExpired", "unreachable", "generic"] as const) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim() !== "") out[key] = value.trim();
+  }
+  return out;
+}
+
+/** Normalize tenant settings `auth` JSON — icons use the same MediaRef shape as content fields. */ export function normalizeAuthConfig(
+  raw: unknown,
+): TenantAuthConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { ...DEFAULT_TENANT_AUTH };
   }
@@ -70,6 +88,7 @@ export function normalizeAuthConfig(raw: unknown): TenantAuthConfig {
     layout: loginRaw.layout === "split" ? ("split" as const) : ("centered" as const),
     title: typeof loginRaw.title === "string" ? loginRaw.title : null,
     subtitle: typeof loginRaw.subtitle === "string" ? loginRaw.subtitle : null,
+    errors: normalizeLoginErrorCopy(loginRaw.errors),
   };
   return {
     providers,
@@ -113,6 +132,14 @@ export function mergeAuthConfig(
     idpIds: { ...(patch.idpIds ?? current.idpIds) },
     providerLabels: { ...(patch.providerLabels ?? current.providerLabels ?? {}) },
     providerIconAssets: { ...(patch.providerIconAssets ?? current.providerIconAssets ?? {}) },
-    login: { ...(current.login ?? {}), ...(patch.login ?? {}) },
+    // Failure copy merges per key: saving one sentence must not drop the others.
+    login: {
+      ...(current.login ?? {}),
+      ...(patch.login ?? {}),
+      errors: {
+        ...(current.login?.errors ?? {}),
+        ...(patch.login?.errors ?? {}),
+      },
+    },
   };
 }

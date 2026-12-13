@@ -1,4 +1,5 @@
 import { useStateValue } from "@json-render/react";
+import { DEFAULT_LOGIN_FORM_MESSAGES } from "@noname/catalog/login-form-labels";
 import { useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -144,6 +145,65 @@ function LoginBrandingFields({
           onChange={(e) => setValues((v) => ({ ...v, footerText: e.target.value }))}
         />
       </div>
+
+      {/*
+        Failure copy: the store edits the sentence for a failure the client already classifies. Empty means "use the
+        shipped wording", which is why every placeholder shows the default — clearing a field restores it.
+      */}
+      <fieldset className="flex flex-col gap-3 rounded-md border border-border p-3">
+        <legend className="px-1 text-sm font-medium">Sign-in messages</legend>
+        <p className="text-xs text-muted-foreground">
+          Shown to customers when sign-in fails. Leave a field empty to keep the default wording.
+        </p>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="login-error-refused">Wrong credentials</Label>
+          <Input
+            id="login-error-refused"
+            value={values.errors.refused}
+            placeholder={DEFAULT_LOGIN_FORM_MESSAGES.errors.refused}
+            onChange={(e) =>
+              setValues((v) => ({ ...v, errors: { ...v.errors, refused: e.target.value } }))
+            }
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="login-error-session-expired">Session ended</Label>
+          <Input
+            id="login-error-session-expired"
+            value={values.errors.sessionExpired}
+            placeholder={DEFAULT_LOGIN_FORM_MESSAGES.errors.sessionExpired}
+            onChange={(e) =>
+              setValues((v) => ({ ...v, errors: { ...v.errors, sessionExpired: e.target.value } }))
+            }
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="login-error-unreachable">Server unreachable</Label>
+          <Input
+            id="login-error-unreachable"
+            value={values.errors.unreachable}
+            placeholder={DEFAULT_LOGIN_FORM_MESSAGES.errors.unreachable}
+            onChange={(e) =>
+              setValues((v) => ({ ...v, errors: { ...v.errors, unreachable: e.target.value } }))
+            }
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="login-error-generic">Anything else</Label>
+          <Input
+            id="login-error-generic"
+            value={values.errors.generic}
+            placeholder={DEFAULT_LOGIN_FORM_MESSAGES.errors.generic}
+            onChange={(e) =>
+              setValues((v) => ({ ...v, errors: { ...v.errors, generic: e.target.value } }))
+            }
+          />
+        </div>
+      </fieldset>
 
       {displayError && (
         <Alert variant="destructive">

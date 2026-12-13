@@ -47,6 +47,7 @@ describe("login branding helpers", () => {
       subtitle: "Sign in to continue",
       logoUrl: "",
       footerText: "",
+      errors: { refused: "", sessionExpired: "", unreachable: "", generic: "" },
     });
   });
 
@@ -59,6 +60,7 @@ describe("login branding helpers", () => {
       subtitle: "Sign in to continue",
       logoUrl: "https://example.com/logo.svg",
       footerText: "Need help?",
+      errors: { refused: "Try again", sessionExpired: "", unreachable: "", generic: "" },
     });
 
     const elements = updated.elements as Record<string, { props: Record<string, unknown> }>;
@@ -73,5 +75,14 @@ describe("login branding helpers", () => {
     expect(formProps.views.login.fields.email).toBe("Email");
     expect(elements.form?.props.logoUrl).toBe("https://example.com/logo.svg");
     expect(formProps.footerText).toBe("Need help?");
+
+    // The store's failure sentence lands in the spec; a blank key is cleared so the shipped wording applies.
+    const messages = elements.form?.props.messages as {
+      errors: Record<string, string>;
+      noSignInMethods: string;
+    };
+    expect(messages.errors.refused).toBe("Try again");
+    expect(messages.errors.generic).toBeUndefined();
+    expect(messages.noSignInMethods).toBe("No sign-in methods");
   });
 });

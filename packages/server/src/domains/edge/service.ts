@@ -51,6 +51,12 @@ function loginBrandingPatch(settings: TenantSettingsView): LoginBrandingPatch {
   const login = settings.auth?.login ?? {};
   const hasTitle = typeof login.title === "string" && login.title.trim() !== "";
   const hasSubtitle = typeof login.subtitle === "string" && login.subtitle.trim() !== "";
+  // Failure copy: only the sentences the store actually set, so an unset key keeps the shipped one. The vocabulary
+  // was already narrowed on write (`normalizeAuthConfig`); this only drops blanks.
+  const errors: Record<string, string> = {};
+  for (const [key, value] of Object.entries(login.errors ?? {})) {
+    if (typeof value === "string" && value.trim() !== "") errors[key] = value.trim();
+  }
 
   return {
     layout: login.layout,
@@ -60,6 +66,7 @@ function loginBrandingPatch(settings: TenantSettingsView): LoginBrandingPatch {
     footerText: branding.footerText,
     ...(hasTitle ? { title: login.title } : {}),
     ...(hasSubtitle ? { subtitle: login.subtitle } : {}),
+    ...(Object.keys(errors).length > 0 ? { errors } : {}),
   };
 }
 
