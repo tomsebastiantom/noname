@@ -123,6 +123,12 @@ export default {
     new HtmlRspackPlugin({
       template: "./index.html",
     }),
+    // Deployment configuration, not a runtime guess: the Jaeger UI base URL is baked in when the bundle is built
+    // (deploy/client build arg), and an empty value is valid — the trace links simply do not render. Never a
+    // localhost default: that is how an admin got "open in Jaeger" pointing at the developer's machine.
+    new rspack.DefinePlugin({
+      __JAEGER_UI_URL__: JSON.stringify(process.env.JAEGER_UI_URL ?? ""),
+    }),
   ],
   experiments: {
     outputModule: true,

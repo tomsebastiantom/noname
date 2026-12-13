@@ -13,6 +13,7 @@ import {
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { TraceSpanDto, TraceSummaryDto } from "../../../data/traces";
+import { jaegerTraceUrl } from "../../../lib/trace-url";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 type TracesAdminLabels = {
@@ -41,8 +42,6 @@ type TracesAdminLabels = {
   copiedTraceIdLabel: string;
   openJaegerLabel: string;
 };
-
-const JAEGER_TRACE_URL = "http://localhost:16686/trace";
 
 function shortTraceId(traceId: string): string {
   if (traceId.length <= 16) return traceId;
@@ -103,6 +102,8 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     | string
     | null
     | undefined;
+  // Deployment-configured, `null` when JAEGER_UI_URL was not set: the link is then not rendered at all.
+  const traceUrl = jaegerTraceUrl(selectedTraceId);
   const detailSpans =
     (useStateValue(ADMIN_STATE.traces.detailSpans) as TraceSpanDto[] | undefined) ?? [];
   const detailLoading =
@@ -239,11 +240,13 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
               >
                 {copied ? labels.copiedTraceIdLabel : labels.copyTraceIdLabel}
               </Button>
-              <Button type="button" variant="outline" size="sm" asChild>
-                <a href={`${JAEGER_TRACE_URL}/${selectedTraceId}`} target="_blank" rel="noreferrer">
-                  {labels.openJaegerLabel}
-                </a>
-              </Button>
+              {traceUrl && (
+                <Button type="button" variant="outline" size="sm" asChild>
+                  <a href={traceUrl} target="_blank" rel="noreferrer">
+                    {labels.openJaegerLabel}
+                  </a>
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent>

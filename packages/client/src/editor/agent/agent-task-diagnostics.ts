@@ -24,10 +24,6 @@ export function parseAgentTaskDiagnostics(
   };
 }
 
-export function jaegerTraceUrl(traceId: string): string {
-  return `http://localhost:16686/trace/${traceId}`;
-}
-
 export function shortTaskId(taskId: string): string {
   return taskId.length > 8 ? `${taskId.slice(0, 8)}…` : taskId;
 }
