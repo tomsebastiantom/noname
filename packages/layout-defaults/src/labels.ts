@@ -643,7 +643,7 @@ export const layoutAdminLabels = {
   templateMetaSegmentLabel: "Segment:",
   templateMetaStatusLabel: "Status:",
   metaSeparator: "·",
-  emptyLayoutsMessage: "No layout templates yet. Seed with pnpm seed:demo.",
+  emptyLayoutsMessage: "No layout templates yet.",
   templateColumnHeader: "Template",
   statusColumnHeader: "Status",
   contentRefColumnHeader: "Content ref",

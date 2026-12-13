@@ -98,13 +98,15 @@ describe("a 401 keeps what the server said", () => {
     expect(message).not.toContain("localhost:5173");
   });
 
-  it("keeps dev instructions out of a shopper's error, and shows them on a dev host", () => {
-    vi.stubGlobal("window", { location: { hostname: "shop.example.com" } });
-    const production = formatApiError(new TypeError("Failed to fetch"));
-    expect(production).not.toContain("pnpm");
-    expect(production).toContain("Could not reach the server");
-
-    vi.stubGlobal("window", { location: { hostname: "yogastore.localhost" } });
-    expect(formatApiError(new TypeError("Failed to fetch"))).toContain("pnpm dev:stack");
+  it("never renders tooling guidance — no dev port, no pnpm command — on any host", () => {
+    // The old copy told a visitor to "run pnpm dev:stack" and named yogastore.localhost:5173. Dev guidance belongs
+    // in the dev tooling and the docs; a bundle that ships to a store's visitors carries product copy only.
+    for (const host of ["shop.example.com", "yogastore.localhost"]) {
+      vi.stubGlobal("window", { location: { hostname: host } });
+      const message = formatApiError(new TypeError("Failed to fetch"));
+      expect(message).not.toContain("pnpm");
+      expect(message).not.toContain("localhost");
+      expect(message).toContain("Could not reach the server");
+    }
   });
 });

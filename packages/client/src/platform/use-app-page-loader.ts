@@ -280,7 +280,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     syncObservabilityUserFromSession();
 
     if (!storeSlug) {
-      setError("Use {slug}.localhost:5173 — e.g. yogastore.localhost:5173 (run pnpm seed:demo)");
+      setError("This address does not point at a store.");
       setLoading(false);
       setNavigating(false);
       return;

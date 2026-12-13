@@ -18,7 +18,7 @@ export async function startIdpLogin(
 ): Promise<void> {
   const oidc = await loadOidcConfig();
   if (!oidc) {
-    throw new Error("Missing oidc.json — run pnpm init:zitadel");
+    throw new Error("Sign-in is not configured for this store.");
   }
 
   const codeVerifier = await createCodeVerifier();
@@ -55,7 +55,7 @@ export async function completeOAuthCallback(code: string): Promise<string> {
 
   const oidc = await loadOidcConfig();
   if (!oidc) {
-    throw new Error("Missing oidc.json — run pnpm init:zitadel");
+    throw new Error("Sign-in is not configured for this store.");
   }
 
   const data = await apiFetchDataParsed(

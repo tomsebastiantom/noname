@@ -14,7 +14,7 @@ import { setSessionIdentity, setSessionToken } from "./session";
 async function loadOidcOrThrow() {
   const oidc = await loadOidcConfig();
   if (!oidc) {
-    throw new Error("Missing oidc.json — run pnpm init:zitadel");
+    throw new Error("Sign-in is not configured for this store.");
   }
   return oidc;
 }

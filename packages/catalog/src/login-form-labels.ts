@@ -155,7 +155,8 @@ export const DEFAULT_LOGIN_FORM_MESSAGES = {
   noSignInMethods: "No sign-in methods are enabled for this store.",
   passwordResetSent: "If an account exists for that email, we sent reset instructions.",
   passwordUpdated: "Password updated. You can sign in now.",
-  invalidHost: "Use {slug}.localhost:5173/login — e.g. yogastore.localhost:5173/login",
+  invalidHost:
+    "This address does not point at a store. Open the address your store uses to sign in.",
   // Seed only. The store's login layout is the runtime source, editable in admin like the rest of this document.
   errors: {
     refused: "That email and password did not work. Check them and try again.",

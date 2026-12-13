@@ -7,7 +7,7 @@ let cached: { key: string; orgId: string } | null = null;
 export function requireStoreSlug(): string {
   const slug = storeSlugFromHost(window.location.hostname);
   if (!slug) {
-    throw new Error("Missing store subdomain — use {slug}.localhost:5173");
+    throw new Error("This address does not name a store.");
   }
   return slug;
 }
@@ -35,7 +35,7 @@ export async function resolveOrgIdFromHostname(hostname: string): Promise<string
 export async function requireOrgId(): Promise<string> {
   const orgId = await resolveOrgIdFromHostname(window.location.hostname);
   if (!orgId) {
-    throw new Error("Missing store subdomain — use {slug}.localhost:5173");
+    throw new Error("This address does not name a store.");
   }
   return orgId;
 }

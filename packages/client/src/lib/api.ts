@@ -1,8 +1,7 @@
-import { DEV_ERROR_HINTS, TRANSPORT_FALLBACK } from "@noname/catalog/error-labels";
+import { TRANSPORT_FALLBACK } from "@noname/catalog/error-labels";
 import { apiErrorSchema, apiSuccessSchema } from "@noname/contracts";
 import type { z } from "zod";
 import { apiHeaders, redirectToLoginAfterUnauthorized } from "../auth/session";
-import { isLocalDevHost } from "./dev-host";
 
 /** The error envelope, from the contract (falls back to the legacy `message` key for older routes). */
 export type ApiErrorBody = z.infer<typeof apiErrorSchema> & { message?: string };
@@ -52,13 +51,11 @@ export function formatApiError(err: unknown, context?: string): string {
   const prefix = context ? `${context}: ` : "";
   if (err instanceof Error) {
     const msg = err.message;
-    const dev = isLocalDevHost();
     if (msg === "Failed to fetch" || msg === "NetworkError when attempting to fetch resource.") {
-      // Dev instructions only where they can be followed: a shopper must not be told to run pnpm.
-      return `${prefix}${dev ? DEV_ERROR_HINTS.unreachable : TRANSPORT_FALLBACK.unreachable}`;
+      return `${prefix}${TRANSPORT_FALLBACK.unreachable}`;
     }
     if (msg.startsWith("Failed to fetch dynamically imported module")) {
-      return `${prefix}${dev ? DEV_ERROR_HINTS.editorChunkFailed : TRANSPORT_FALLBACK.editorChunkFailed}`;
+      return `${prefix}${TRANSPORT_FALLBACK.editorChunkFailed}`;
     }
     return `${prefix}${msg}`;
   }

@@ -38,7 +38,7 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
 
         const row = await getLayoutForTemplate(templateName, segment);
         if (!row) {
-          throw new Error(`Layout "${templateName}" not found — run pnpm seed:demo`);
+          throw new Error(`Layout "${templateName}" not found.`);
         }
 
         const spec = (row.data.spec ?? { root: "", elements: {} }) as unknown as Spec;

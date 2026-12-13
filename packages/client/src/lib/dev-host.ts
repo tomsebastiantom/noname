@@ -1,9 +1,11 @@
 /**
  * Is this page served from a developer machine?
  *
- * One definition, because two things already ask the question: session-replay sampling and whether a
- * user-facing error may contain local dev instructions ("run pnpm dev:stack"). A second copy drifts and
- * then one of them ships dev copy to production.
+ * One definition, because a local host changes behaviour (session-replay sampling) and two copies would drift.
+ *
+ * It is **not** used to vary user-facing copy: a store's visitors must never be shown a dev port, a seed command
+ * or a demo credential, so no bundle string is conditioned on this. Tooling guidance lives in the dev tooling and
+ * the docs.
  */
 export function isLocalDevHost(): boolean {
   if (typeof window === "undefined") return false;
