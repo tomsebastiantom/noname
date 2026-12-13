@@ -19,6 +19,11 @@ RUN corepack enable && \
 
 WORKDIR /app
 
+# The Jaeger UI base URL for the "open trace" links. Deployment configuration, passed at build time because the
+# bundle is static; empty is a valid value and the links then do not render (no localhost default — that is how an
+# admin ended up with a link to the developer's machine). Build with: --build-arg JAEGER_UI_URL=https://jaeger.<env>
+ARG JAEGER_UI_URL=""
+
 # Manifests first, so the install layer survives source edits.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/client/package.json packages/client/
@@ -31,7 +36,8 @@ RUN pnpm install --frozen-lockfile || pnpm install
 COPY . .
 
 # browser-sdk must be built first: the client imports its built output.
-RUN pnpm --filter @noname/browser-sdk build && pnpm --filter @noname/client build
+RUN pnpm --filter @noname/browser-sdk build && \
+    JAEGER_UI_URL="$JAEGER_UI_URL" pnpm --filter @noname/client build
 
 FROM nginx:1.27-alpine
 

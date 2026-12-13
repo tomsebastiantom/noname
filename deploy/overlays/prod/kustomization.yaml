@@ -23,6 +23,8 @@
 #   - the storage class name, the ingress controller's class/TLS, DNS, and the edge Worker's origin
 #   - ZITADEL's `EXTERNALDOMAIN`/issuer values (they are per-environment identity, and changing them invalidates
 #     every issued token)
+#   - `JAEGER_UI_URL` for the client image: it is a **build arg** (`deploy/client/Containerfile`), because the bundle
+#     is static — unset means the "open trace" links do not render, which is the intended default
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 

@@ -7,6 +7,35 @@ const extensionsDir = join(dir, "../extensions/src");
 const edgeDevPort = process.env.EDGE_DEV_PORT || "8787";
 const isDev = process.env.NODE_ENV !== "production";
 
+/**
+ * Proxy failures, reported as a state rather than per request.
+ *
+ * A stream reset is not an event a person needs to read once per reconnect: the storefront holds
+ * `/api/flags/stream` open, so closing a tab, a wrangler reload or a laptop sleeping produces a burst of
+ * `ECONNRESET` lines that look like a broken stack. The first one of a given code is printed; the rest are silent
+ * until the code changes. Every proxied response is ended either way, because leaving the socket open makes the
+ * browser wait instead of reconnecting.
+ */
+function proxyErrorHandler() {
+  let lastCode = null;
+  return (err, req, res) => {
+    const code = err?.code ?? "PROXY_ERROR";
+    if (code !== lastCode) {
+      lastCode = code;
+      const path = req?.url ?? "?";
+      console.warn(
+        `[proxy] ${path} -> ${code} — the browser retries on its own; this line repeats only when the state changes`,
+      );
+    }
+    if (res && typeof res.end === "function") {
+      if (!res.headersSent && typeof res.writeHead === "function") {
+        res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+      }
+      res.end("");
+    }
+  };
+}
+
 export default {
   entry: { main: "./src/main.tsx" },
   output: {
@@ -34,15 +63,20 @@ export default {
         // 127.0.0.1, not "localhost": workerd binds IPv4 only on Windows, while Node resolves
         // "localhost" to ::1 first — the proxy then answers 502 for every /api call while curl works.
         //
-        // Known limitation (measured 2026-11-27): if the edge worker (:8787) is NOT running, the first
-        // /api request from the page (the storefront opens /api/flags/stream on load) makes the dev
-        // server exit — the proxy's connection error is fatal here, not a 502. `--only client` is
-        // therefore a compile check, not a usable UI; run `pnpm dev:stack` (api + edge + client) or
-        // `--only api,edge` for a working page. An `on: { error }` handler was tried and did NOT stop
-        // the exit, so this is left at the default until the dev-server's proxy hook is identified.
+        // If the edge worker (:8787) is NOT running, the first /api request from the page (the storefront
+        // opens /api/flags/stream on load) makes the dev server exit — the proxy's connection error is
+        // fatal here, not a 502, and an `on: { error }` handler does not prevent the exit. So the start
+        // order is what protects this: `dev.mjs` starts the edge (and waits for its /health) before the
+        // client, and the browser therefore never proxies into a port that has nothing on it.
+        //
+        // What the handler below *does* fix is the noise: a long-lived SSE stream (`/api/flags/stream`)
+        // ends whenever the browser closes the tab or wrangler reloads, and http-proxy-middleware logged
+        // `[HPM] Error occurred … [ECONNRESET]` for every one of them. One line per state change, and the
+        // response is ended so the client reconnects instead of hanging on a dead stream.
         target: `http://127.0.0.1:${edgeDevPort}`,
         changeOrigin: false,
         ws: true,
+        on: { error: proxyErrorHandler() },
       },
     ],
   },

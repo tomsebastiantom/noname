@@ -36,7 +36,15 @@ const COMMANDS = {
   // One process runs API + workers + scheduler locally; the gate defaults off, so the stack opts in here.
   api: { args: ["--filter", "@noname/server", "dev"], env: { PORT: "3100", RUN_WORKERS: "true" } },
   edge: { args: ["--filter", "@noname/workers", "dev"], env: {} },
-  client: { args: ["--filter", "@noname/client", "dev"], env: {} },
+  client: {
+    args: ["--filter", "@noname/client", "dev"],
+    env: {
+      // Dev-only default for the trace links, which are deployment configuration everywhere else (the image takes
+      // `JAEGER_UI_URL` as a build arg, prod supplies it per environment). This is the local overlay's NodePort for
+      // the Jaeger UI (30686 on the host -> 16686 in the cluster); an explicit env var still wins.
+      JAEGER_UI_URL: process.env.JAEGER_UI_URL ?? "http://localhost:30686",
+    },
+  },
 };
 
 const argv = process.argv.slice(2);
