@@ -2,7 +2,9 @@ import { formatApiError } from "../../lib/api";
 import {
   FormSubmissionError,
   renderPublicForm,
+  requestUploadTicket,
   submitPublicForm,
+  type UploadTicketInput,
   unlockFormPassword,
 } from "../forms-api";
 import {
@@ -11,6 +13,7 @@ import {
   type FormAccessState,
   type FormRenderState,
   type FormSubmitState,
+  formUploadTicketStatePath,
 } from "../forms-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -211,6 +214,20 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
 };
 
 /**
+ * Ask for one signed-upload ticket and write the grant to state (RFC-FORM-003 §3.2).
+ *
+ * Everything in the request is JSON-serializable; the binary body is not, so the PUT stays in the field's transport
+ * (documented exception in `field-file.tsx`). The grant is keyed by the caller's request id so two fields uploading at
+ * once cannot read each other's ticket.
+ */
+const requestFormUploadTicket: CatalogActionHandler = async (params, setState) => {
+  const { requestId, ...ask } = (params ?? {}) as UploadTicketInput & { requestId?: string };
+  if (!requestId) throw new Error("requestFormUploadTicket requires requestId");
+  const grant = await requestUploadTicket(ask);
+  setState(formUploadTicketStatePath(requestId), grant);
+};
+
+/**
  * Attribution for the submission row: where it was sent from, in what language, and which campaign brought the
  * visitor. It is deliberately small — no answers, no identity — and it is what makes the admin's "page, locale, UTM"
  * columns mean something.
@@ -243,4 +260,9 @@ function submissionMeta(): {
   };
 }
 
-export const formsActions = { loadPublicForm, submitForm, unlockForm };
+export const formsActions = {
+  loadPublicForm,
+  submitForm,
+  unlockForm,
+  requestFormUploadTicket,
+};

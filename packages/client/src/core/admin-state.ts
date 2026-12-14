@@ -135,6 +135,11 @@ export const ADMIN_STATE = {
     error: "/admin/content/error",
     mediaAssets: "/admin/content/mediaAssets",
     mediaAssetsLoading: "/admin/content/mediaAssetsLoading",
+    richTextPicker: "/admin/content/richTextPicker",
+    assetUploads: "/admin/content/assetUploads",
+    entries: "/admin/content/entries",
+    entryFields: "/admin/content/entryFields",
+    backrefs: "/admin/content/backrefs",
   },
   layout: {
     loaded: "/admin/layout/loaded",
@@ -287,4 +292,9 @@ export const ADMIN_STATE = {
 /** Per-document direct share lists — one slot (editor/publisher) for one document. */
 export function documentShareStatePath(slot: "editor" | "publisher", documentId: string): string {
   return `/admin/document-share/${slot}/${documentId}`;
+}
+
+/** One rich-text asset upload's result, keyed by the request that asked for it. */
+export function contentAssetUploadPath(requestId: string): string {
+  return `${ADMIN_STATE.content.assetUploads}/${requestId}`;
 }

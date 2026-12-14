@@ -20,7 +20,9 @@ import {
   FORM_STARTER_TEMPLATES,
   isApplicableProposal,
   isProviderUnavailable,
-  summaryLine,
+  type ProposalChangedPart,
+  type ProposalDetail,
+  type ProposalFieldDetail,
 } from "../../../core/actions/forms-ai-model";
 
 /**
@@ -102,11 +104,215 @@ export type FormAiLabels = {
   aiAttemptManyLabel: string;
   /** `{fieldCount}`, `{consentCount}` */
   aiTemplateStatsTemplate: string;
+  /** `{count}`, `{word}` */
+  aiSummaryFieldsTemplate: string;
+  /** `{count}` */
+  aiSummaryRequiredTemplate: string;
+  /** `{count}` */
+  aiSummaryConsentTemplate: string;
+  aiSummaryNoConsentLabel: string;
+  /** `{count}` */
+  aiSummaryStepsTemplate: string;
+  aiSummarySinglePageLabel: string;
+  aiSummaryIdentifyingLabel: string;
+  aiSummaryNoIdentifyingLabel: string;
+  aiSummarySeparator: string;
+  /** `{label}`, `{type}` */
+  aiDiffFieldTemplate: string;
+  aiDiffFlagRequiredLabel: string;
+  aiDiffFlagConsentLabel: string;
+  aiDiffSeparator: string;
+  aiDiffListSeparator: string;
+  aiDiffArrowSeparator: string;
+  /** `{label}` */
+  aiDiffTargetLabelTemplate: string;
+  /** `{field}`, `{position}` */
+  aiDiffAddedTemplate: string;
+  /** `{field}` */
+  aiDiffRemovedTemplate: string;
+  /** `{key}` */
+  aiDiffRemovedKeyTemplate: string;
+  /** `{field}`, `{from}`, `{to}` */
+  aiDiffRenamedTemplate: string;
+  /** `{from}`, `{to}` */
+  aiDiffRenamedKeyTemplate: string;
+  /** `{target}`, `{from}`, `{to}` */
+  aiDiffRetypedTemplate: string;
+  /** `{target}`, `{from}`, `{to}` */
+  aiDiffOptionsTemplate: string;
+  /** `{field}` */
+  aiDiffUpdatedTemplate: string;
+  /** `{keys}` */
+  aiDiffReorderTemplate: string;
+  aiDiffMetaPrefix: string;
+  /** `{from}`, `{to}` */
+  aiDiffMetaTitleTemplate: string;
+  /** `{text}` */
+  aiDiffMetaDescriptionTemplate: string;
+  aiDiffMetaDescriptionRemovedLabel: string;
+  /** `{parts}` */
+  aiDiffLogicTemplate: string;
+  /** `{count}` */
+  aiDiffLogicStepsTemplate: string;
+  /** `{count}` */
+  aiDiffLogicEndingsTemplate: string;
+  /** `{count}` */
+  aiDiffLogicComputedTemplate: string;
+  /** `{count}` */
+  aiDiffLogicTestsTemplate: string;
+  aiDiffChangedLabel: string;
+  aiDiffChangedHelper: string;
+  aiDiffChangedPlaceholder: string;
+  aiDiffChangedRequired: string;
+  aiDiffChangedOptional: string;
+  aiDiffChangedConstraints: string;
+  aiDiffChangedConsent: string;
 };
 
 /** Fill `{name}` placeholders; an unknown placeholder is left alone rather than replaced with "undefined". */
 function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+}
+
+function fieldDetailText(field: ProposalFieldDetail, labels: FormAiLabels): string {
+  const base = fill(labels.aiDiffFieldTemplate, { label: field.label, type: field.type });
+  const flags = [
+    field.required ? labels.aiDiffFlagRequiredLabel : null,
+    field.consent ? labels.aiDiffFlagConsentLabel : null,
+  ].filter((flag): flag is string => flag !== null);
+  return flags.length > 0
+    ? `${base}${labels.aiDiffSeparator}${flags.join(labels.aiDiffSeparator)}`
+    : base;
+}
+
+function changedPartText(part: ProposalChangedPart, labels: FormAiLabels): string {
+  switch (part) {
+    case "label":
+      return labels.aiDiffChangedLabel;
+    case "helper":
+      return labels.aiDiffChangedHelper;
+    case "placeholder":
+      return labels.aiDiffChangedPlaceholder;
+    case "required":
+      return labels.aiDiffChangedRequired;
+    case "optional":
+      return labels.aiDiffChangedOptional;
+    case "constraints":
+      return labels.aiDiffChangedConstraints;
+    case "consent":
+      return labels.aiDiffChangedConsent;
+  }
+}
+
+function summaryText(summary: GeneratedFormDto["summary"], labels: FormAiLabels): string {
+  const fields = fill(labels.aiSummaryFieldsTemplate, {
+    count: String(summary.fields),
+    word: summary.fields === 1 ? labels.aiFieldWordOneLabel : labels.aiFieldWordManyLabel,
+  });
+  const required =
+    summary.required > 0
+      ? ` ${fill(labels.aiSummaryRequiredTemplate, { count: String(summary.required) })}`
+      : "";
+  return [
+    `${fields}${required}`,
+    summary.consent > 0
+      ? fill(labels.aiSummaryConsentTemplate, { count: String(summary.consent) })
+      : labels.aiSummaryNoConsentLabel,
+    summary.steps > 0
+      ? fill(labels.aiSummaryStepsTemplate, { count: String(summary.steps) })
+      : labels.aiSummarySinglePageLabel,
+    summary.identifying ? labels.aiSummaryIdentifyingLabel : labels.aiSummaryNoIdentifyingLabel,
+  ].join(labels.aiSummarySeparator);
+}
+
+function proposalDetailText(detail: ProposalDetail, labels: FormAiLabels): string {
+  switch (detail.kind) {
+    case "field":
+      return fieldDetailText(detail.field, labels);
+    case "fieldAdded":
+      return fill(labels.aiDiffAddedTemplate, {
+        field: fieldDetailText(detail.field, labels),
+        position: String(detail.position),
+      });
+    case "fieldRemoved":
+      return detail.field
+        ? fill(labels.aiDiffRemovedTemplate, { field: fieldDetailText(detail.field, labels) })
+        : fill(labels.aiDiffRemovedKeyTemplate, { key: detail.key });
+    case "fieldRenamed":
+      return detail.field
+        ? fill(labels.aiDiffRenamedTemplate, {
+            field: fieldDetailText(detail.field, labels),
+            from: detail.from,
+            to: detail.to,
+          })
+        : fill(labels.aiDiffRenamedKeyTemplate, { from: detail.from, to: detail.to });
+    case "fieldRetyped": {
+      const target = fill(labels.aiDiffTargetLabelTemplate, {
+        label: detail.field?.label ?? detail.key,
+      });
+      return fill(labels.aiDiffRetypedTemplate, {
+        target,
+        from: detail.from,
+        to: detail.to,
+      });
+    }
+    case "fieldOptions": {
+      const target = fill(labels.aiDiffTargetLabelTemplate, {
+        label: detail.field?.label ?? detail.key,
+      });
+      return fill(labels.aiDiffOptionsTemplate, {
+        target,
+        from: detail.from.join(labels.aiDiffListSeparator),
+        to: detail.to.join(labels.aiDiffListSeparator),
+      });
+    }
+    case "fieldUpdated": {
+      const base = fill(labels.aiDiffUpdatedTemplate, {
+        field: fieldDetailText(detail.field, labels),
+      });
+      if (detail.changed.length === 0) return base;
+      return `${base}${labels.aiDiffSeparator}${detail.changed
+        .map((part) => changedPartText(part, labels))
+        .join(labels.aiDiffListSeparator)}`;
+    }
+    case "fieldsReordered":
+      return fill(labels.aiDiffReorderTemplate, {
+        keys: detail.keys.join(labels.aiDiffArrowSeparator),
+      });
+    case "meta": {
+      const changes = detail.changes.map((change) => {
+        if (change.field === "title") {
+          return fill(labels.aiDiffMetaTitleTemplate, { from: change.from, to: change.to });
+        }
+        return change.to === null
+          ? labels.aiDiffMetaDescriptionRemovedLabel
+          : fill(labels.aiDiffMetaDescriptionTemplate, { text: change.to });
+      });
+      return [labels.aiDiffMetaPrefix, ...changes].join(labels.aiDiffSeparator);
+    }
+    case "logic": {
+      const parts: string[] = [];
+      if (detail.counts.steps !== undefined) {
+        parts.push(fill(labels.aiDiffLogicStepsTemplate, { count: String(detail.counts.steps) }));
+      }
+      if (detail.counts.endings !== undefined) {
+        parts.push(
+          fill(labels.aiDiffLogicEndingsTemplate, { count: String(detail.counts.endings) }),
+        );
+      }
+      if (detail.counts.computed !== undefined) {
+        parts.push(
+          fill(labels.aiDiffLogicComputedTemplate, { count: String(detail.counts.computed) }),
+        );
+      }
+      if (detail.counts.logicTests !== undefined) {
+        parts.push(
+          fill(labels.aiDiffLogicTestsTemplate, { count: String(detail.counts.logicTests) }),
+        );
+      }
+      return fill(labels.aiDiffLogicTemplate, { parts: parts.join(labels.aiDiffListSeparator) });
+    }
+  }
 }
 
 export interface FormAiAuthoringProps {
@@ -301,7 +507,7 @@ export function FormAiAuthoring({
           ) : null}
 
           <p className="text-xs text-muted-foreground" data-ai-summary>
-            {summaryLine(proposal.summary)}
+            {summaryText(proposal.summary, labels)}
           </p>
           <p className="text-xs text-muted-foreground">
             {fill(labels.aiModelLineTemplate, {
@@ -356,7 +562,7 @@ export function FormAiAuthoring({
                     {entry.key ? (
                       <span className="font-mono text-xs text-muted-foreground">{entry.key}</span>
                     ) : null}
-                    <span className="text-xs">{entry.detail}</span>
+                    <span className="text-xs">{proposalDetailText(entry.detail, labels)}</span>
                   </li>
                 ))}
               </ul>

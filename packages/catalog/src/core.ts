@@ -575,4 +575,20 @@ export const coreActionSchemas = {
     }),
     description: "Submit the bound form answers (anonymous, publishable key)",
   },
+  requestFormUploadTicket: {
+    params: z.object({
+      formId: z.string().min(1),
+      formVersion: z.number().int().min(1),
+      fieldKey: z.string().min(1),
+      fileName: z.string().min(1),
+      mimeType: z.string().min(1),
+      bytes: z.number().int().nonnegative(),
+      sha256: z.string().min(1),
+      clientKey: z.string().optional(),
+      nonce: z.string().optional(),
+      requestId: z.string().min(1),
+    }),
+    description:
+      "Ask for a single-use form upload ticket and write the grant to state (anonymous, publishable key)",
+  },
 };

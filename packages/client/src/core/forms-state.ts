@@ -20,7 +20,13 @@ export const FORM_STATE = {
    * token exists for exactly as long as the page does, and nothing script-readable outlives it.
    */
   access: "/formAccess",
+  /** One signed-upload ticket per `requestId`; the action writes the grant here and the field reads it. */
+  uploadTickets: "/formUploadTickets",
 } as const;
+
+export function formUploadTicketStatePath(requestId: string): string {
+  return `${FORM_STATE.uploadTickets}/${requestId}`;
+}
 
 export const FORM_CONTROL_KEYS = {
   honeypot: "__hp",

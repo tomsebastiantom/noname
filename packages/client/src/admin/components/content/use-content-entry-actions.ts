@@ -1,12 +1,23 @@
+import { useStateStore } from "@json-render/react";
 import type { ContentTypeSchema } from "@noname/documents";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import type { CatalogSubmit } from "../../../core/use-catalog-submit";
-import {
-  type ContentEntryRow,
-  fetchRefBackrefs,
-  listEntries,
-  loadEntryFields,
-} from "../../content-entries";
+import type { ContentEntryRow, InboundRefHit } from "../../../documents/content-entries";
 import { formatCollectionId, parseCollectionId } from "../../document-folder";
+
+type LoadedEntryFields = {
+  contentType: string;
+  id: string;
+  locale: string;
+  loadedAt: number;
+  values: Record<string, string>;
+};
+
+type LoadedBackrefs = {
+  documentId: string;
+  loadedAt: number;
+  hits: InboundRefHit[];
+};
 
 function fillTemplate(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
@@ -66,6 +77,7 @@ export function useContentEntryAdminActions(options: {
   } = options;
 
   const { submit, run, reset, setError, executeAction } = catalog;
+  const { get } = useStateStore();
 
   async function selectEntry(id: string) {
     if (!schema || !contentType) return;
@@ -74,7 +86,13 @@ export function useContentEntryAdminActions(options: {
     const row = localEntries.find((e) => e.id === id);
     setStatus(row?.status ?? "draft");
     try {
-      setValues(await loadEntryFields(contentType, id, locale));
+      await executeAction("loadContentEntryFields", { contentType, id, locale });
+      const loaded = get(ADMIN_STATE.content.entryFields) as LoadedEntryFields | undefined;
+      setValues(
+        loaded && loaded.contentType === contentType && loaded.id === id && loaded.locale === locale
+          ? loaded.values
+          : {},
+      );
       setFolderInput(formatCollectionId(row?.collectionId));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -91,7 +109,8 @@ export function useContentEntryAdminActions(options: {
       onPendingChange: setCreating,
       onSuccess: async () => {
         const previousIds = new Set(localEntries.map((row) => row.id));
-        const rows = await listEntries(contentType);
+        await executeAction("listContentEntries", { contentType });
+        const rows = (get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? [];
         setLocalEntries(rows);
         const created = rows.find((row) => !previousIds.has(row.id));
         if (created) setSelectedId(created.id);
@@ -117,7 +136,8 @@ export function useContentEntryAdminActions(options: {
       onPendingChange: setSaving,
       onSuccess: async () => {
         setStatus("draft");
-        setLocalEntries(await listEntries(contentType));
+        await executeAction("listContentEntries", { contentType });
+        setLocalEntries((get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? []);
       },
     });
   }
@@ -142,7 +162,10 @@ export function useContentEntryAdminActions(options: {
         onPendingChange: setPublishing,
         onSuccess: async () => {
           setStatus("published");
-          setLocalEntries(await listEntries(contentType));
+          await executeAction("listContentEntries", { contentType });
+          setLocalEntries(
+            (get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? [],
+          );
         },
       },
     );
@@ -153,7 +176,9 @@ export function useContentEntryAdminActions(options: {
 
     await run(
       async () => {
-        const backrefs = await fetchRefBackrefs(selectedId);
+        await executeAction("loadContentBackrefs", { documentId: selectedId });
+        const loadedBackrefs = get(ADMIN_STATE.content.backrefs) as LoadedBackrefs | undefined;
+        const backrefs = loadedBackrefs?.documentId === selectedId ? loadedBackrefs.hits : [];
         let message = messages.deleteConfirmMessage;
         if (backrefs.length > 0) {
           const lines = backrefs

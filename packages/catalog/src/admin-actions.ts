@@ -210,6 +210,26 @@ export const adminActionSchemas = {
     }),
     description: "Delete a CMS content entry",
   },
+  listContentEntries: {
+    params: z.object({
+      contentType: z.string().min(1),
+    }),
+    description: "Reload one content type's entries after a content-admin write",
+  },
+  loadContentEntryFields: {
+    params: z.object({
+      contentType: z.string().min(1),
+      id: z.string().min(1),
+      locale: z.string().optional(),
+    }),
+    description: "Load one content entry's resolved field values for the content admin",
+  },
+  loadContentBackrefs: {
+    params: z.object({
+      documentId: z.string().min(1),
+    }),
+    description: "Load the documents that still reference a content entry before deleting it",
+  },
   loadDocumentShare: {
     params: z.object({
       documentId: z.string().min(1),
@@ -235,6 +255,20 @@ export const adminActionSchemas = {
   },
   loadMediaAssets: {
     description: "Load asset library for media field picker",
+  },
+  loadContentPickerOptions: {
+    params: z.object({
+      contentType: z.string(),
+    }),
+    description: "Load a content type schema and its entries for the rich-text entry picker",
+  },
+  uploadContentAsset: {
+    params: z.object({
+      file: z.unknown(),
+      requestId: z.string().min(1),
+    }),
+    description:
+      "Upload one rich-text asset; the handler owns the multipart call and writes the result to state",
   },
   saveLayoutEntry: {
     params: z.object({

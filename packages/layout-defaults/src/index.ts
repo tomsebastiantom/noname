@@ -67,6 +67,7 @@ export {
   formRetentionLabels,
   formSharePanelLabels,
   hostShellLabels,
+  logicEditorLabels,
   richTextEditorLabels,
   siteDomainLabels,
   submissionBulkBarLabels,
