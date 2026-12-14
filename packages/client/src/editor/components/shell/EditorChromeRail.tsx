@@ -1,6 +1,8 @@
 import { Button } from "../../../components/ui/button";
 import type { EditorShellLabels } from "../../schemas/components";
 
+type AsyncVoid = Promise<void>;
+
 /** Collapsed save bar + scope banner — click to expand full editor chrome. */
 export function EditorChromeRail({
   dirty,
@@ -17,7 +19,7 @@ export function EditorChromeRail({
   labels: EditorShellLabels;
   onExpand: () => void;
   onExitEdit: () => void;
-  onSave: () => Promise<void>;
+  onSave: () => AsyncVoid;
 }>) {
   return (
     <aside className="editor-chrome-rail shrink-0" aria-label={labels.chromeRailAriaLabel}>

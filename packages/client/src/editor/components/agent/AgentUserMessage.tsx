@@ -3,9 +3,11 @@ import { CollabHumanIcon } from "../collab/CollabPeerIcons";
 export function AgentUserMessage({
   content,
   selfLabel,
+  humanIconTitle,
 }: Readonly<{
   content: string;
   selfLabel: string;
+  humanIconTitle: string;
 }>) {
   return (
     <div className="editor-agent-chat-row editor-agent-chat-row--user">
@@ -18,7 +20,7 @@ export function AgentUserMessage({
         </div>
       </div>
       <div className="editor-agent-chat-avatar editor-agent-chat-avatar--user" aria-hidden>
-        <CollabHumanIcon className="editor-agent-chat-avatar-icon" />
+        <CollabHumanIcon className="editor-agent-chat-avatar-icon" title={humanIconTitle} />
       </div>
     </div>
   );

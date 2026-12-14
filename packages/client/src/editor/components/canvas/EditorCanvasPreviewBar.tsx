@@ -19,9 +19,8 @@ import { PreviewReviewPanel } from "../comments/PreviewReviewPanel";
  * the signed view context and reloads, so every internal link, the preview tab and the reviewer's share
  * link keep resolving the same page. That is the D1 fix: a context, not three query strings.
  *
- * Strings are literal on purpose: the editor shell's labels are catalogue props (`@noname/catalog`), and
- * adding keys there would require the catalogue change the lane is not allowed to make. The integrator's
- * handoff names the exact props to add; until then these read the same in every tenant.
+ * Every string is an editor shell label prop (`@noname/catalog` shape, seeded by the `visual_editor`
+ * layout) — the toolbar owns no copy of its own.
  */
 
 const PREVIEW_WIDTHS: CanvasPreviewWidth[] = ["full", "tablet", "mobile"];
@@ -80,16 +79,17 @@ export function EditorCanvasPreviewBar({
   selectedElementId: string | null;
 }>) {
   const { layout, setLayout } = useEditorPrefs();
-  const preview = usePreviewContext();
+  const preview = usePreviewContext(labels);
   const review = usePreviewReview({
     snapshotId: preview.axes.snapshotId,
     pageKey,
     locale: preview.axes.locale,
+    labels,
   });
 
-  const localeChoices = localeOptions(preview.locales, preview.defaultLocale);
-  const audienceChoices = audienceOptions(preview.audienceKeys);
-  const changesetChoices = changesetOptions(preview.snapshots);
+  const localeChoices = localeOptions(preview.locales, preview.defaultLocale, labels);
+  const audienceChoices = audienceOptions(preview.audienceKeys, labels);
+  const changesetChoices = changesetOptions(preview.snapshots, labels);
 
   // A sibling array, not a wrapper element: wrapping the toolbar would reindent every line of a component
   // this lane only needed to extend by one line.
@@ -124,37 +124,37 @@ export function EditorCanvasPreviewBar({
 
         <div className="flex flex-wrap items-center gap-2">
           <Select
-            label="Locale"
+            label={labels.previewLocaleLabel}
             value={preview.axes.locale ?? ""}
             options={localeChoices}
             disabled={!preview.ready || preview.busy}
-            hint="Locale the page resolves in, in this editor and in the preview tab."
+            hint={labels.previewLocaleHint}
             onChange={(value) => void preview.setAxis({ locale: value || null })}
           />
           <Select
-            label="Audience"
+            label={labels.previewAudienceLabel}
             value={preview.axes.audienceKey ?? ""}
             options={audienceChoices}
             disabled={!preview.ready || preview.busy || preview.audienceLocked}
-            hint="Audience the preview tab renders as. The canvas always edits the default variant."
+            hint={labels.previewAudienceHint}
             onChange={(value) => void preview.setAxis({ audienceKey: value || null })}
           />
           <Select
-            label="Revision"
+            label={labels.previewRevisionLabel}
             value={preview.axes.environment}
-            options={revisionOptions()}
+            options={revisionOptions(labels)}
             disabled={!preview.ready || preview.busy}
-            hint="Preview renders the last published changeset — edits saved after that publish are not in it. Live renders what visitors see."
+            hint={labels.previewRevisionHint}
             onChange={(value) =>
               void preview.setAxis({ environment: value === "live" ? "live" : "preview" })
             }
           />
           <Select
-            label="Changeset"
+            label={labels.previewChangesetLabel}
             value={preview.axes.snapshotId ?? ""}
             options={changesetChoices}
             disabled={!preview.ready || preview.busy}
-            hint="The changeset a review link approves. A link needs one; nothing is chosen for you."
+            hint={labels.previewChangesetHint}
             onChange={(value) => void preview.setAxis({ snapshotId: value || null })}
           />
         </div>
@@ -166,7 +166,7 @@ export function EditorCanvasPreviewBar({
             disabled={!preview.ready}
             onClick={preview.openPreview}
           >
-            Open preview
+            {labels.previewOpenLabel}
           </button>
           <button
             type="button"
@@ -174,7 +174,7 @@ export function EditorCanvasPreviewBar({
             disabled={!preview.ready || preview.busy}
             onClick={() => void preview.createShare()}
           >
-            Share for review
+            {labels.previewShareLabel}
           </button>
           {preview.active ? (
             <button
@@ -183,17 +183,14 @@ export function EditorCanvasPreviewBar({
               disabled={!preview.ready || preview.busy}
               onClick={() => void preview.leavePreview()}
             >
-              Exit preview
+              {labels.previewExitLabel}
             </button>
           ) : null}
         </div>
       </div>
 
       {preview.audienceLocked ? (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Audience previews need tenant administration; the audience selector is off for this
-          account.
-        </p>
+        <p className="mt-1 text-xs text-muted-foreground">{labels.previewAudienceLockedHint}</p>
       ) : null}
       {preview.share ? (
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
@@ -201,7 +198,7 @@ export function EditorCanvasPreviewBar({
             className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs"
             readOnly
             value={preview.share.url}
-            aria-label="Review link"
+            aria-label={labels.previewShareLinkAriaLabel}
             onFocus={(event) => event.currentTarget.select()}
           />
           <button
@@ -209,14 +206,14 @@ export function EditorCanvasPreviewBar({
             className="rounded-md border border-border bg-background px-2 py-1 font-medium hover:bg-muted"
             onClick={() => void navigator.clipboard?.writeText(preview.share?.url ?? "")}
           >
-            Copy
+            {labels.previewCopyLabel}
           </button>
           <button
             type="button"
             className="rounded-md px-2 py-1 text-muted-foreground hover:text-foreground"
             onClick={() => void preview.refreshShare()}
           >
-            Refresh status
+            {labels.previewRefreshShareLabel}
           </button>
           <button
             type="button"
@@ -224,9 +221,11 @@ export function EditorCanvasPreviewBar({
             disabled={preview.busy || preview.share.status?.state === "revoked"}
             onClick={() => void preview.revokeShare()}
           >
-            Revoke link
+            {labels.previewRevokeShareLabel}
           </button>
-          <span className="text-muted-foreground">{shareStatusSummary(preview.share.status)}</span>
+          <span className="text-muted-foreground">
+            {shareStatusSummary(preview.share.status, labels)}
+          </span>
         </div>
       ) : null}
       {preview.error ? (
@@ -255,6 +254,7 @@ export function EditorCanvasPreviewBar({
       onAdd={(body, anchor) => void review.addComment(body, anchor)}
       onResolve={(comment, resolved) => void review.resolve(comment, resolved)}
       onRefresh={() => void review.refresh()}
+      labels={labels}
     />,
   ];
 }

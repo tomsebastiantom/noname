@@ -13,9 +13,11 @@ function StepSpinner() {
 export function AgentLiveSteps({
   steps,
   running,
+  runningLabel,
 }: Readonly<{
   steps: AgentStepRecord[];
   running: boolean;
+  runningLabel: string;
 }>) {
   if (steps.length === 0) return null;
 
@@ -42,7 +44,7 @@ export function AgentLiveSteps({
                 <span className="editor-agent-live-steps-detail">{step.outputSummary}</span>
               ) : inFlight ? (
                 <span className="editor-agent-live-steps-detail editor-agent-live-steps-detail--muted">
-                  Running…
+                  {runningLabel}
                 </span>
               ) : null}
             </div>

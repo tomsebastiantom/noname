@@ -112,7 +112,11 @@ function AgentMessageBody({
           </p>
         ) : null}
         {orchestrate && orchestrate.steps.length > 0 ? (
-          <AgentLiveSteps steps={orchestrate.steps} running={running} />
+          <AgentLiveSteps
+            steps={orchestrate.steps}
+            running={running}
+            runningLabel={labels.agentRunningLabel}
+          />
         ) : null}
         {hasProgress ? <div className="editor-agent-working-shimmer" aria-hidden /> : null}
       </div>
@@ -171,7 +175,7 @@ export function AgentAssistantBubble({
 
   return (
     <div className="editor-agent-chat-row editor-agent-chat-row--assistant">
-      <AgentChatAvatar running={running} />
+      <AgentChatAvatar running={running} title={labels.agentPanelTitle} />
       <div className="editor-agent-chat-content">
         <div className="editor-agent-chat-meta">
           <span className="editor-agent-chat-name">{agentLabel}</span>

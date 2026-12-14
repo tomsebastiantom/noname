@@ -1,4 +1,5 @@
 import type { PreviewDecisionTrace } from "@noname/contracts/edge";
+import { visualEditorShellLabels as LABELS } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,27 +12,6 @@ import { describe, expect, it, vi } from "vitest";
  * version of this coverage read `EditorCanvasPreviewBar.tsx` as text from `preview-context.test.ts`, which
  * proves a substring exists, not that the panel is mounted or that its props are wired.
  */
-
-const LABELS = {
-  previewFullLabel: "Full",
-  previewTabletLabel: "Tablet",
-  previewMobileLabel: "Mobile",
-  previewBarAriaLabel: "Preview",
-  previewSaveLabel: "Save",
-  previewPublishLabel: "Publish",
-  previewDiscardLabel: "Discard",
-  previewExitLabel: "Exit",
-  previewUndoLabel: "Undo",
-  previewRedoLabel: "Redo",
-  previewAddLabel: "Add",
-  previewDeleteLabel: "Delete",
-  previewDuplicateLabel: "Duplicate",
-  propsBlockSuffix: "block",
-  agentPanelTitle: "Agent",
-  paletteTitle: "Components",
-  layersTitle: "Layers",
-  saveBarDirty: "Unsaved",
-} as never;
 
 const TRACE: PreviewDecisionTrace = {
   changeset: {

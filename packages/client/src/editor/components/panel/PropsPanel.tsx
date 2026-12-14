@@ -17,6 +17,8 @@ import type { EditFieldDef, EditSelection, PendingBlockAdd } from "../../lib/typ
 import type { EditorShellLabels } from "../../schemas/components";
 import { EditorFieldControl } from "./EditorFieldControl";
 
+type AsyncVoid = Promise<void>;
+
 function cmsStateKey(value: unknown): string | null {
   if (typeof value !== "object" || value === null) return null;
   const key = (value as { $state?: unknown }).$state;
@@ -168,7 +170,7 @@ export function PropsPanel({
   shellLabels: EditorShellLabels;
   onChangeSpec: (spec: Spec) => void;
   onPatchPending: (fieldPath: string, value: unknown) => void;
-  onSavePending: () => Promise<void>;
+  onSavePending: () => AsyncVoid;
   onCancelPending: () => void;
   onDelete: (elementId: string) => void;
   onDuplicate?: (elementId: string) => void;

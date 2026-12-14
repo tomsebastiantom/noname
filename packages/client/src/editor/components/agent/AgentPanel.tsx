@@ -134,7 +134,7 @@ export function AgentPanel({
     <p className="editor-agent-welcome-body">{labels.runAgentSubmittingLabel}</p>
   ) : thread.length === 0 ? (
     <div className="editor-agent-welcome">
-      <AgentChatAvatar size="welcome" />
+      <AgentChatAvatar size="welcome" title={labels.agentPanelTitle} />
       <p className="editor-agent-welcome-title">{labels.agentPanelTitle}</p>
       <p className="editor-agent-welcome-body">
         {selectedAgent
@@ -152,7 +152,11 @@ export function AgentPanel({
       const task = tasksById[entry.taskId];
       return (
         <div key={entry.id} className="editor-agent-thread-entry">
-          <AgentUserMessage content={entry.content} selfLabel={labels.collabSelfLabel} />
+          <AgentUserMessage
+            content={entry.content}
+            selfLabel={labels.collabSelfLabel}
+            humanIconTitle={labels.collabHumanIconTitle}
+          />
           {task ? (
             <AgentAssistantBubble
               task={task}
@@ -177,7 +181,10 @@ export function AgentPanel({
       <div className="editor-agent-panel-toolbar">
         <div className="editor-agent-panel-toolbar-row">
           <span className="editor-agent-toolbar-mark" aria-hidden>
-            <AgentChatSparkleIcon className="editor-agent-toolbar-icon" />
+            <AgentChatSparkleIcon
+              className="editor-agent-toolbar-icon"
+              title={labels.agentPanelTitle}
+            />
           </span>
           <select
             id="editor-agent-select"
@@ -246,7 +253,10 @@ export function AgentPanel({
             aria-label={submitting ? labels.runAgentSubmittingLabel : labels.runAgentSubmitLabel}
             onClick={() => onSubmit()}
           >
-            <AgentSendIcon className="editor-agent-send-icon-svg" />
+            <AgentSendIcon
+              className="editor-agent-send-icon-svg"
+              title={labels.agentSendIconTitle}
+            />
           </button>
         </div>
         <p className="editor-agent-composer-hint">

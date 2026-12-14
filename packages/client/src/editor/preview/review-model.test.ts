@@ -1,4 +1,5 @@
 import type { PreviewCommentDto, PreviewDecisionTrace } from "@noname/contracts/edge";
+import { visualEditorShellLabels as labels } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   commentAnchorLabel,
@@ -98,24 +99,27 @@ describe("comment state", () => {
   });
 
   it("names an anchor and never leaves a thread unlabelled", () => {
-    expect(commentAnchorLabel(comment())).toBe("Header › Hero");
-    expect(commentAnchorLabel(comment({ elementPath: null }))).toBe("hero");
-    expect(commentAnchorLabel(comment({ elementPath: null, elementId: null }))).toBe(
+    expect(commentAnchorLabel(comment(), labels)).toBe("Header › Hero");
+    expect(commentAnchorLabel(comment({ elementPath: null }), labels)).toBe("hero");
+    expect(commentAnchorLabel(comment({ elementPath: null, elementId: null }), labels)).toBe(
       "Whole version",
     );
-    expect(commentAuthorLabel(comment())).toBe("Agency member");
-    expect(commentAuthorLabel(comment({ authorKind: "reviewer", authorId: "share:abc" }))).toBe(
-      "Client reviewer",
-    );
+    expect(commentAuthorLabel(comment(), labels)).toBe("Agency member");
+    expect(
+      commentAuthorLabel(comment({ authorKind: "reviewer", authorId: "share:abc" }), labels),
+    ).toBe("Client reviewer");
   });
 
   it("groups by anchor and puts orphans last, keeping their last known path", () => {
-    const groups = groupComments([
-      comment({ id: "a", elementId: null, elementPath: null }),
-      comment({ id: "b", elementId: "hero" }),
-      comment({ id: "c", elementId: "legacy", elementPath: "Footer › Legacy", orphaned: true }),
-      comment({ id: "d", elementId: "hero" }),
-    ]);
+    const groups = groupComments(
+      [
+        comment({ id: "a", elementId: null, elementPath: null }),
+        comment({ id: "b", elementId: "hero" }),
+        comment({ id: "c", elementId: "legacy", elementPath: "Footer › Legacy", orphaned: true }),
+        comment({ id: "d", elementId: "hero" }),
+      ],
+      labels,
+    );
     expect(groups.map((group) => group.key)).toEqual(["version", "element:hero", "orphaned"]);
     expect(groups[1]?.comments.map((entry) => entry.id)).toEqual(["b", "d"]);
     expect(groups[2]?.label).toBe("Orphaned — Footer › Legacy");
@@ -133,11 +137,13 @@ describe("comment state", () => {
 
 describe("decision trace reading", () => {
   it("describes an approval with the revision it was taken at", () => {
-    expect(traceHeadline(trace())).toBe("Approved at revision abcdef01 — ready to promote.");
-    expect(traceRevisionLabel(trace())).toContain("Approved revision abcdef01");
+    expect(traceHeadline(trace(), labels)).toBe(
+      "Approved at revision abcdef01 — ready to promote.",
+    );
+    expect(traceRevisionLabel(trace(), labels)).toContain("Approved revision abcdef01");
     expect(traceBlockers(trace())).toEqual([]);
-    expect(shortRevision("abcdef0123456789")).toBe("abcdef01");
-    expect(shortRevision(null)).toBe("unknown");
+    expect(shortRevision("abcdef0123456789", labels)).toBe("abcdef01");
+    expect(shortRevision(null, labels)).toBe("unknown");
   });
 
   it("never calls a stale approval ready", () => {
@@ -161,13 +167,13 @@ describe("decision trace reading", () => {
         promotedAt: null,
       },
     });
-    expect(traceHeadline(stale)).toContain("stale");
-    expect(traceHeadline(stale)).not.toContain("ready");
+    expect(traceHeadline(stale, labels)).toContain("stale");
+    expect(traceHeadline(stale, labels)).not.toContain("ready");
     expect(traceBlockers(stale)).toEqual(["The changeset was republished."]);
   });
 
   it("reports the other end states: no decision, changes requested, promoted, discarded", () => {
-    expect(traceHeadline(trace({ verdict: null }))).toContain("No reviewer has decided");
+    expect(traceHeadline(trace({ verdict: null }), labels)).toContain("No reviewer has decided");
     expect(
       traceHeadline(
         trace({
@@ -180,6 +186,7 @@ describe("decision trace reading", () => {
             issuedBy: "editor-1",
           },
         }),
+        labels,
       ),
     ).toContain("asked for changes");
     expect(
@@ -194,6 +201,7 @@ describe("decision trace reading", () => {
             promotedAt: "2026-12-02T09:30:00.000Z",
           },
         }),
+        labels,
       ),
     ).toBe("Promoted to live on 2026-12-02 09:30 UTC.");
     expect(
@@ -208,6 +216,7 @@ describe("decision trace reading", () => {
             promotedAt: null,
           },
         }),
+        labels,
       ),
     ).toContain("discarded");
   });
@@ -226,32 +235,36 @@ describe("decision trace reading", () => {
     ] as const;
     for (const kind of kinds) {
       expect(
-        traceStepLabel({ at: "2026-12-01T10:00:00.000Z", kind, actor: "x", detail: null }),
+        traceStepLabel({ at: "2026-12-01T10:00:00.000Z", kind, actor: "x", detail: null }, labels),
       ).toBeTruthy();
     }
     expect(
-      traceStepLabel({
-        at: "2026-12-01T10:00:00.000Z",
-        kind: "changeset_promoted",
-        actor: "x",
-        detail: null,
-      }),
+      traceStepLabel(
+        {
+          at: "2026-12-01T10:00:00.000Z",
+          kind: "changeset_promoted",
+          actor: "x",
+          detail: null,
+        },
+        labels,
+      ),
     ).toBe("Promoted to live");
-    expect(formatTraceTime("2026-12-01T10:00:00.000Z")).toBe("2026-12-01 10:00 UTC");
+    expect(formatTraceTime("2026-12-01T10:00:00.000Z", labels)).toBe("2026-12-01 10:00 UTC");
   });
 
   it("reports the changeset-wide comment totals, including carried threads", () => {
     // The panel's toggle counts this page; the trace counts the version. The label says which is which.
-    expect(traceCommentSummary(trace())).toBe("1 open · 0 resolved");
-    expect(traceCommentSummary(trace({ comments: { open: 2, resolved: 1, carried: 3 } }))).toBe(
-      "2 open · 1 resolved · 3 carried from earlier changesets",
-    );
+    expect(traceCommentSummary(trace(), labels)).toBe("1 open · 0 resolved");
+    expect(
+      traceCommentSummary(trace({ comments: { open: 2, resolved: 1, carried: 3 } }), labels),
+    ).toBe("2 open · 1 resolved · 3 carried from earlier changesets");
   });
 
   it("keeps the version-scope label distinct from the page-scope one", () => {
     // A regression here is a reader being told two totals contradict each other.
     const traceText = traceCommentSummary(
       trace({ comments: { open: 2, resolved: 0, carried: 1 } }),
+      labels,
     );
     expect(traceText).toContain("carried");
     expect(traceText).not.toContain("this page");
