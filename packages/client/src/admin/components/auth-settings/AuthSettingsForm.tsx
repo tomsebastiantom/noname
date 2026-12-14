@@ -56,6 +56,11 @@ type AuthSettingsLabels = {
   githubSecretPlaceholderExisting: string;
   appleKeyPlaceholderNew: string;
   appleKeyPlaceholderExisting: string;
+  appleServicesIdLabel: string;
+  appleServicesIdPlaceholder: string;
+  appleTeamIdLabel: string;
+  appleKeyIdLabel: string;
+  applePrivateKeyLabel: string;
   forbiddenLabel: string;
 };
 
@@ -211,6 +216,11 @@ function AuthSettingsFields({
           teamId={appleTeamId}
           keyId={appleKeyId}
           privateKey={applePrivateKey}
+          clientIdLabel={labels.appleServicesIdLabel}
+          clientIdPlaceholder={labels.appleServicesIdPlaceholder}
+          teamIdLabel={labels.appleTeamIdLabel}
+          keyIdLabel={labels.appleKeyIdLabel}
+          privateKeyLabel={labels.applePrivateKeyLabel}
           keyPlaceholder={
             appleConfigured ? labels.appleKeyPlaceholderExisting : labels.appleKeyPlaceholderNew
           }

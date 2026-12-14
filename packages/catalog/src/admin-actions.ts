@@ -43,7 +43,7 @@ export const adminActionSchemas = {
     description: "Turn the dry run of a schedule on or off",
   },
   deleteSchedule: {
-    params: z.object({ id: z.string().uuid() }),
+    params: z.object({ id: z.string().uuid(), confirmMessage: z.string().min(1) }),
     description: "Remove a schedule; its run history is kept",
   },
   loadPlatformTenants: {
@@ -73,7 +73,7 @@ export const adminActionSchemas = {
     description: "Soft-delete a tenant: hidden from the console, rows retained",
   },
   purgePlatformTenant: {
-    params: z.object({ orgId: z.string().min(1) }),
+    params: z.object({ orgId: z.string().min(1), confirmMessage: z.string().min(1) }),
     description: "Permanently remove a soft-deleted tenant's rows and IdP org",
   },
   rollbackPlatformTenant: {

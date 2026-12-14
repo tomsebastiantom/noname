@@ -34,6 +34,8 @@ import {
   ordersAdminLabels,
   pageEntryAdminLabels,
   pageTreeAdminLabels,
+  platformTenantsAdminLabels,
+  schedulesAdminLabels,
   scopeAdminLabels,
   sessionReplayAdminLabels,
   siteDomainLabels,
@@ -589,7 +591,7 @@ export const adminLoginBrandingSpec = adminPanelSpec(["loginBranding"], {
   loginBranding: {
     type: "LoginBrandingForm",
     props: panelProps(
-      { segment: "default" },
+      { segment: "default", previewLoginHref: "/login" },
       "Login appearance",
       "Edit title, logo, and brand copy on /login. Publish to update the live login page.",
       loginBrandingLabels,
@@ -742,7 +744,7 @@ export const adminPagesTreeSpec = adminPanelSpec(["treeAdmin"], {
   treeAdmin: {
     type: "PageTreeAdmin",
     props: panelProps(
-      { locale: "en-US" },
+      { locale: "en-US", pageDocumentsHref: "/admin/pages" },
       "URL tree",
       "Maps storefront paths to page document keys.",
       pageTreeAdminLabels,
@@ -750,16 +752,37 @@ export const adminPagesTreeSpec = adminPanelSpec(["treeAdmin"], {
   },
 });
 
-export const adminPlatformSpec = adminPanelSpec(["platformTenants", "schedules"], {
-  platformTenants: {
-    type: "PlatformTenantsAdmin",
-    props: {},
+export const adminPlatformSpec = adminPanelSpec(
+  ["loadPlatformTenants", "loadSchedules", "platformTenants", "schedules"],
+  {
+    loadPlatformTenants: {
+      type: "MountAction",
+      props: specProps({ action: "loadPlatformTenants" }, {}),
+    },
+    loadSchedules: {
+      type: "MountAction",
+      props: specProps({ action: "loadSchedules" }, {}),
+    },
+    platformTenants: {
+      type: "PlatformTenantsAdmin",
+      props: panelProps(
+        {},
+        platformTenantsAdminLabels.title,
+        platformTenantsAdminLabels.description,
+        platformTenantsAdminLabels,
+      ),
+    },
+    schedules: {
+      type: "SchedulesAdmin",
+      props: panelProps(
+        {},
+        schedulesAdminLabels.title,
+        schedulesAdminLabels.description,
+        schedulesAdminLabels,
+      ),
+    },
   },
-  schedules: {
-    type: "SchedulesAdmin",
-    props: {},
-  },
-});
+);
 
 /**
  * Fallback layout for the permission projection (RFC decision 19).

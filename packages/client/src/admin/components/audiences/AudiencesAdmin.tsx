@@ -19,6 +19,7 @@ import {
 import { Input } from "../../../components/ui/input";
 import type { CoreActionName } from "../../../core/actions";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import type {
   AudienceBindingPerformance,
@@ -84,7 +85,48 @@ type AudiencesLabels = {
   exposedAccountsLabel: string;
   outcomesLabel: string;
   outcomeRateLabel: string;
+  keyInvalidMessage: string;
+  selectAudienceLabel: string;
+  activeVersionLabel: string;
+  ruleDescription: string;
+  valueInPlaceholder: string;
+  versionsTitleTemplate: string;
+  versionLabelTemplate: string;
+  activationNoBackfillMessage: string;
+  noRuleVersionsMessage: string;
+  bindingsDescription: string;
+  pageKeyPlaceholder: string;
+  localePlaceholder: string;
+  noLayoutVariantsMessage: string;
+  noGoalEventsMessage: string;
+  allLocalesLabel: string;
+  bindingGoalLabel: string;
+  daysUnitLabel: string;
+  noBindingsMessage: string;
+  newBindingTargetTemplate: string;
+  bindingColumnHeader: string;
+  audienceVersionLabel: string;
+  unknownVersionLabel: string;
+  suppressedLabel: string;
+  suppressedBelowSampleTemplate: string;
+  registeredConditionTermsTemplate: string;
+  archiveConfirmMessage: string;
+  chooseAudienceActivityMessage: string;
+  chooseBindingTargetMessage: string;
+  metricsSuppressionNoticeTemplate: string;
+  noMetricsMessage: string;
+  operatorEqualsLabel: string;
+  operatorNotEqualsLabel: string;
+  operatorInLabel: string;
+  operatorGtLabel: string;
+  operatorGteLabel: string;
+  operatorLtLabel: string;
+  operatorLteLabel: string;
+  operatorExistsLabel: string;
 };
+
+type ActionResult = Promise<boolean>;
+type RunAction = (action: CoreActionName, params?: Record<string, unknown>) => ActionResult;
 
 const OPERATORS: AudienceOperator[] = [
   "equals",
@@ -96,16 +138,32 @@ const OPERATORS: AudienceOperator[] = [
   "lte",
   "exists",
 ];
-const OPERATOR_LABELS: Record<AudienceOperator, string> = {
-  equals: "equals",
-  notEquals: "does not equal",
-  in: "is one of",
-  gt: "greater than",
-  gte: "at least",
-  lt: "less than",
-  lte: "at most",
-  exists: "is present",
-};
+function filled(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+function operatorLabel(labels: AudiencesLabels, operator: AudienceOperator): string {
+  switch (operator) {
+    case "equals":
+      return labels.operatorEqualsLabel;
+    case "notEquals":
+      return labels.operatorNotEqualsLabel;
+    case "in":
+      return labels.operatorInLabel;
+    case "gt":
+      return labels.operatorGtLabel;
+    case "gte":
+      return labels.operatorGteLabel;
+    case "lt":
+      return labels.operatorLtLabel;
+    case "lte":
+      return labels.operatorLteLabel;
+    case "exists":
+      return labels.operatorExistsLabel;
+  }
+}
 
 function activityId(activity: RegisteredActivityType): string {
   return `${activity.type}@${activity.version}`;
@@ -118,19 +176,20 @@ function findActivity(
   return types.find((activity) => activityId(activity) === id);
 }
 
-function aggregateRate(rate: number | null): string {
-  return rate === null ? "Suppressed" : `${(rate * 100).toFixed(1)}%`;
+function aggregateRate(rate: number | null, labels: AudiencesLabels): string {
+  return rate === null ? labels.suppressedLabel : `${(rate * 100).toFixed(1)}%`;
 }
 
 function aggregateCount(
   count: number | null,
   minimumSampleSize: number,
   sampleStatus: AudienceBindingPerformance["sampleStatus"],
+  labels: AudiencesLabels,
 ): string {
   if (count !== null) return count.toLocaleString();
   return sampleStatus === "insufficient_exposed_accounts"
-    ? "Suppressed"
-    : `<${minimumSampleSize} (suppressed)`;
+    ? labels.suppressedLabel
+    : filled(labels.suppressedBelowSampleTemplate, { min: minimumSampleSize });
 }
 
 /**
@@ -140,6 +199,18 @@ function aggregateCount(
 type AudiencesAdminBodyProps = Readonly<ComponentCtx<AudiencesLabels>> & {
   canViewAnalytics: boolean;
 };
+
+function AudienceBindingsLoader({ audienceKey }: { audienceKey: string }) {
+  const params = useMemo(() => ({ audienceKey }), [audienceKey]);
+  useMountAction("loadAudienceBindings", params);
+  return null;
+}
+
+function AudiencePerformanceLoader({ audienceKey }: { audienceKey: string }) {
+  const params = useMemo(() => ({ audienceKey }), [audienceKey]);
+  useMountAction("loadAudiencePerformance", params);
+  return null;
+}
 
 function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps) {
   const labels = props;
@@ -194,11 +265,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
   const currentError = localError ?? loadError ?? null;
 
   useEffect(() => {
-    if (!selectedKey) return;
-    void execute({ action: "loadAudienceBindings", params: { audienceKey: selectedKey } });
-  }, [execute, selectedKey]);
-
-  useEffect(() => {
     const firstActivity = activityTypes[0];
     if (!activityChoice && firstActivity) setActivityChoice(activityId(firstActivity));
   }, [activityChoice, activityTypes]);
@@ -223,13 +289,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     if (!goalEvent && firstGoal) setGoalEvent(firstGoal.type);
   }, [goalCandidates, goalEvent]);
 
-  useEffect(() => {
-    const activeBinding = bindings.find((binding) => binding.status === "active");
-    if (selectedKey && activeBinding && canViewAnalytics === true) {
-      void execute({ action: "loadAudiencePerformance", params: { audienceKey: selectedKey } });
-    }
-  }, [bindings, canViewAnalytics, execute, selectedKey]);
-
   async function runAction(
     action: CoreActionName,
     params?: Record<string, unknown>,
@@ -251,7 +310,7 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     event.preventDefault();
     const key = newKey.trim();
     if (!/^[a-z][a-z0-9_-]{1,63}$/.test(key)) {
-      setLocalError("Use a stable key: lowercase letters, numbers, underscore or hyphen.");
+      setLocalError(labels.keyInvalidMessage);
       return;
     }
     const created = await runAction("createAudience", { key });
@@ -265,7 +324,7 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     event.preventDefault();
     try {
       if (!selectedDefinition || !selectedActivity)
-        throw new Error("Choose an audience and registered activity");
+        throw new Error(labels.chooseAudienceActivityMessage);
       const condition = buildAudienceCondition({
         activity: selectedActivity,
         field,
@@ -290,8 +349,7 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
   async function handleCreateBinding(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      if (!selectedDefinition || !layoutVariant)
-        throw new Error("Choose a published experience variant");
+      if (!selectedDefinition || !layoutVariant) throw new Error(labels.chooseBindingTargetMessage);
       const input = buildExperienceBinding({
         pageKey,
         locale,
@@ -309,6 +367,12 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
 
   return (
     <div className="space-y-6">
+      {selectedKey ? <AudienceBindingsLoader audienceKey={selectedKey} /> : null}
+      {selectedKey &&
+      canViewAnalytics &&
+      bindings.some((binding) => binding.status === "active") ? (
+        <AudiencePerformanceLoader audienceKey={selectedKey} />
+      ) : null}
       {currentError ? (
         <Alert variant="destructive">
           <AlertDescription>{currentError}</AlertDescription>
@@ -356,7 +420,7 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
                   value={selectedKey}
                   onChange={(event) => setSelectedKey(event.target.value)}
                 >
-                  <option value="">Select an audience</option>
+                  <option value="">{labels.selectAudienceLabel}</option>
                   {definitions.map((definition) => (
                     <option key={definition.key} value={definition.key}>
                       {definition.key} · {definition.status}
@@ -454,7 +518,7 @@ type DefinitionPanelProps = {
   attributionDays: string;
   setAttributionDays: (value: string) => void;
   layoutVariant: LayoutSummary | undefined;
-  runAction: (action: CoreActionName, params?: Record<string, unknown>) => Promise<boolean>;
+  runAction: RunAction;
   onCreateVersion: (event: React.FormEvent<HTMLFormElement>) => void;
   onCreateBinding: (event: React.FormEvent<HTMLFormElement>) => void;
 };
@@ -477,7 +541,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
           </Badge>
           {props.activeVersion ? (
             <span className="text-sm text-muted-foreground">
-              Active version {props.activeVersion}
+              {labels.activeVersionLabel} {props.activeVersion}
             </span>
           ) : null}
         </div>
@@ -498,11 +562,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
               variant="outline"
               disabled={pending}
               onClick={() => {
-                if (
-                  window.confirm(
-                    "Archive this audience? It will no longer be available for future experience selection.",
-                  )
-                )
+                if (window.confirm(labels.archiveConfirmMessage))
                   void props.runAction("archiveAudience", { audienceKey: definition.key });
               }}
             >
@@ -516,10 +576,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
         <Card>
           <CardHeader>
             <CardTitle>{labels.ruleTitle}</CardTitle>
-            <CardDescription>
-              Use only registered activity types and fields. Validation checks the saved draft and
-              never submits an activity or assigns a member.
-            </CardDescription>
+            <CardDescription>{labels.ruleDescription}</CardDescription>
           </CardHeader>
           <CardContent>
             <form className="grid gap-4 md:grid-cols-2" onSubmit={props.onCreateVersion}>
@@ -557,7 +614,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                 >
                   {props.allowedOperators.map((item) => (
                     <option key={item} value={item}>
-                      {OPERATOR_LABELS[item]}
+                      {operatorLabel(labels, item)}
                     </option>
                   ))}
                 </select>
@@ -567,7 +624,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                   <Input
                     value={props.conditionValue}
                     placeholder={
-                      props.operator === "in" ? "paid, refunded" : labels.valuePlaceholder
+                      props.operator === "in" ? labels.valueInPlaceholder : labels.valuePlaceholder
                     }
                     onChange={(event) => props.setConditionValue(event.target.value)}
                   />
@@ -614,7 +671,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>{labels.title} versions</CardTitle>
+          <CardTitle>{filled(labels.versionsTitleTemplate, { title: labels.title })}</CardTitle>
         </CardHeader>
         <CardContent>
           {drafts.length ? (
@@ -627,13 +684,15 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                   <li key={version.version} className="space-y-3 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="font-medium">Version {version.version}</span>{" "}
+                        <span className="font-medium">
+                          {filled(labels.versionLabelTemplate, { version: version.version })}
+                        </span>{" "}
                         <Badge variant={version.status === "active" ? "default" : "secondary"}>
                           {version.status}
                         </Badge>
                         <p className="mt-1 text-xs text-muted-foreground">
                           {version.activityType} v{version.activityVersion} · {version.action} ·{" "}
-                          {conditionSummary(version.condition)}
+                          {conditionSummary(version.condition, labels)}
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -670,7 +729,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                     </div>
                     {isCurrent ? (
                       <p className="text-xs text-muted-foreground">
-                        Rule activation does not backfill prior activities.
+                        {labels.activationNoBackfillMessage}
                       </p>
                     ) : null}
                   </li>
@@ -678,9 +737,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
               })}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No rule versions yet. Create a draft using registered activity metadata.
-            </p>
+            <p className="text-sm text-muted-foreground">{labels.noRuleVersionsMessage}</p>
           )}
         </CardContent>
       </Card>
@@ -689,10 +746,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
         <Card>
           <CardHeader>
             <CardTitle>{labels.bindingsTitle}</CardTitle>
-            <CardDescription>
-              Bindings select published finite layouts for a normalized page/route and optional
-              locale. Membership never depends on these request fields.
-            </CardDescription>
+            <CardDescription>{labels.bindingsDescription}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <form className="grid gap-4 md:grid-cols-2" onSubmit={props.onCreateBinding}>
@@ -700,14 +754,14 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                 <Input
                   value={props.pageKey}
                   onChange={(event) => props.setPageKey(event.target.value)}
-                  placeholder="/products"
+                  placeholder={labels.pageKeyPlaceholder}
                 />
               </Field>
               <Field label={labels.localeLabel}>
                 <Input
                   value={props.locale}
                   onChange={(event) => props.setLocale(event.target.value)}
-                  placeholder="en-US (optional)"
+                  placeholder={labels.localePlaceholder}
                 />
               </Field>
               <Field label={labels.layoutLabel}>
@@ -724,7 +778,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                 </select>
                 {!props.layouts.length ? (
                   <span className="text-xs text-muted-foreground">
-                    No published layout variants are available.
+                    {labels.noLayoutVariantsMessage}
                   </span>
                 ) : null}
               </Field>
@@ -742,7 +796,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                 </select>
                 {!props.goalCandidates.length ? (
                   <span className="text-xs text-muted-foreground">
-                    No registered outcome events are available.
+                    {labels.noGoalEventsMessage}
                   </span>
                 ) : null}
               </Field>
@@ -777,11 +831,13 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                       <div>
                         <p className="font-medium">
                           v{binding.version} · {binding.pageKey}
-                          {binding.locale ? ` · ${binding.locale}` : " · all locales"}
+                          {binding.locale ? ` · ${binding.locale}` : ` · ${labels.allLocalesLabel}`}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {binding.schemaId} / {binding.variantId} · goal: {binding.goalEvent} ·{" "}
-                          {formatAttributionWindowDays(binding.attributionWindowDays)} days
+                          {binding.schemaId} / {binding.variantId} · {labels.bindingGoalLabel}:{" "}
+                          {binding.goalEvent} ·{" "}
+                          {formatAttributionWindowDays(binding.attributionWindowDays)}{" "}
+                          {labels.daysUnitLabel}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -807,12 +863,14 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                   ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">No experience bindings yet.</p>
+              <p className="text-sm text-muted-foreground">{labels.noBindingsMessage}</p>
             )}
             {selectedBindingLayout ? (
               <p className="text-xs text-muted-foreground">
-                New binding target: {selectedBindingLayout.templateName} (
-                {selectedBindingLayout.status}).
+                {filled(labels.newBindingTargetTemplate, {
+                  target: selectedBindingLayout.templateName,
+                  status: selectedBindingLayout.status,
+                })}
               </p>
             ) : null}
           </CardContent>
@@ -825,9 +883,9 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
             <CardTitle>{labels.metricsTitle}</CardTitle>
             <CardDescription>{labels.observationalNotice}</CardDescription>
             <p className="text-xs text-muted-foreground">
-              Results are withheld below {props.performance!.minimumSampleSize} distinct exposed
-              accounts; outcome counts and rates also require at least{" "}
-              {props.performance!.minimumSampleSize} distinct outcome accounts.
+              {filled(labels.metricsSuppressionNoticeTemplate, {
+                min: props.performance!.minimumSampleSize,
+              })}
             </p>
           </CardHeader>
           <CardContent className="overflow-x-auto">
@@ -835,7 +893,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
               <table className="w-full min-w-[56rem] border-collapse text-sm">
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
-                    <th className="px-3 py-2 font-medium">Binding</th>
+                    <th className="px-3 py-2 font-medium">{labels.bindingColumnHeader}</th>
                     <th className="px-3 py-2 font-medium">{labels.servedLabel}</th>
                     <th className="px-3 py-2 font-medium">{labels.renderedLabel}</th>
                     <th className="px-3 py-2 font-medium">{labels.exposedAccountsLabel}</th>
@@ -850,14 +908,16 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                       className="border-b last:border-0"
                     >
                       <th className="px-3 py-2 text-left font-medium">
-                        {binding.bindingId} · v{binding.bindingVersion} · audience v
-                        {binding.audienceDefinitionVersion ?? "unknown"}
+                        {binding.bindingId} · v{binding.bindingVersion} ·{" "}
+                        {labels.audienceVersionLabel}
+                        {binding.audienceDefinitionVersion ?? labels.unknownVersionLabel}
                       </th>
                       <td className="px-3 py-2">
                         {aggregateCount(
                           binding.servedDecisionCount,
                           props.performance!.minimumSampleSize,
                           binding.sampleStatus,
+                          labels,
                         )}
                       </td>
                       <td className="px-3 py-2">
@@ -865,6 +925,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                           binding.renderedDecisionCount,
                           props.performance!.minimumSampleSize,
                           binding.sampleStatus,
+                          labels,
                         )}
                       </td>
                       <td className="px-3 py-2">
@@ -872,6 +933,7 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                           binding.exposedAccountCount,
                           props.performance!.minimumSampleSize,
                           binding.sampleStatus,
+                          labels,
                         )}
                       </td>
                       <td className="px-3 py-2">
@@ -879,17 +941,16 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
                           binding.outcomeAccountCount,
                           props.performance!.minimumSampleSize,
                           binding.sampleStatus,
+                          labels,
                         )}
                       </td>
-                      <td className="px-3 py-2">{aggregateRate(binding.outcomeRate)}</td>
+                      <td className="px-3 py-2">{aggregateRate(binding.outcomeRate, labels)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                No aggregate experience decisions are available in this window.
-              </p>
+              <p className="text-sm text-muted-foreground">{labels.noMetricsMessage}</p>
             )}
           </CardContent>
         </Card>
@@ -926,8 +987,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function conditionSummary(condition: AudienceDefinitionVersion["condition"]): string {
+function conditionSummary(
+  condition: AudienceDefinitionVersion["condition"],
+  labels: AudiencesLabels,
+): string {
   if ("field" in condition)
     return `${condition.field} ${condition.operator}${condition.value === undefined ? "" : ` ${JSON.stringify(condition.value)}`}`;
-  return `registered condition (${"all" in condition ? condition.all.length : condition.any.length} terms)`;
+  return filled(labels.registeredConditionTermsTemplate, {
+    count: "all" in condition ? condition.all.length : condition.any.length,
+  });
 }

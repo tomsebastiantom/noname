@@ -11,6 +11,14 @@ import type { CatalogActionHandler } from "./types";
  */
 const STATE = ADMIN_STATE.schedules;
 
+export type ScheduleNotice =
+  | { kind: "ran"; name: string; items: number; dryRun: boolean }
+  | { kind: "paused"; name: string; paused: boolean }
+  | { kind: "rescheduled"; pattern: string }
+  | { kind: "dryRunChanged"; dryRun: boolean }
+  | { kind: "scheduled"; definition: string; pattern: string }
+  | { kind: "deleted" };
+
 async function loadSchedules(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
   setState(STATE.error, null);
@@ -45,12 +53,12 @@ export const scheduleActions = {
         scheduleRouteTable.run.response,
         { method: "POST" },
       );
-      setState(
-        STATE.notice,
-        result.dryRun
-          ? `${name}: dry run — ${result.items} item(s) would be affected.`
-          : `${name}: ${result.items} item(s) processed.`,
-      );
+      setState(STATE.notice, {
+        kind: "ran",
+        name,
+        items: result.items,
+        dryRun: result.dryRun,
+      } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Run failed");
@@ -65,7 +73,11 @@ export const scheduleActions = {
         schedulePath(paused ? scheduleRouteTable.pause : scheduleRouteTable.resume, { id: name }),
         { method: "POST" },
       );
-      setState(STATE.notice, paused ? `${name} paused.` : `${name} resumed.`);
+      setState(STATE.notice, {
+        kind: "paused",
+        name,
+        paused: Boolean(paused),
+      } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Pause failed");
@@ -81,7 +93,10 @@ export const scheduleActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pattern: pattern?.trim() ? pattern.trim() : null }),
       });
-      setState(STATE.notice, `Rescheduled to ${pattern}.`);
+      setState(STATE.notice, {
+        kind: "rescheduled",
+        pattern: String(pattern),
+      } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Pattern change failed");
@@ -97,7 +112,10 @@ export const scheduleActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dryRun: Boolean(dryRun) }),
       });
-      setState(STATE.notice, dryRun ? "Back to dry run." : "This schedule will now make changes.");
+      setState(STATE.notice, {
+        kind: "dryRunChanged",
+        dryRun: Boolean(dryRun),
+      } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Dry-run change failed");
@@ -119,7 +137,11 @@ export const scheduleCreateActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ definition, pattern, label: label?.trim() || undefined }),
       });
-      setState(STATE.notice, `Scheduled ${definition} at ${pattern}.`);
+      setState(STATE.notice, {
+        kind: "scheduled",
+        definition,
+        pattern,
+      } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Create failed");
@@ -127,12 +149,12 @@ export const scheduleCreateActions = {
   }) satisfies CatalogActionHandler,
 
   deleteSchedule: (async (params, setState) => {
-    const { id } = params as { id?: string };
+    const { id, confirmMessage } = params as { id?: string; confirmMessage?: string };
     if (!id) return;
-    if (!window.confirm("Remove this schedule? Its run history is kept.")) return;
+    if (!confirmMessage || !window.confirm(confirmMessage)) return;
     try {
       await apiFetchVoid(schedulePath(scheduleRouteTable.remove, { id }), { method: "DELETE" });
-      setState(STATE.notice, "Schedule removed; history kept.");
+      setState(STATE.notice, { kind: "deleted" } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Delete failed");

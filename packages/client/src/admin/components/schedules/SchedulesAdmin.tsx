@@ -1,6 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { ScheduleViewDto } from "@noname/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import type { ScheduleNotice } from "../../../core/actions/schedules";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 
@@ -17,6 +18,37 @@ type Definition = { name: string; description: string; defaultPattern: string };
 
 export type SchedulesAdminProps = import("@noname/catalog").AdminComponentProps<"SchedulesAdmin">;
 
+function filled(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+function noticeText(props: SchedulesAdminProps, notice: ScheduleNotice): string {
+  switch (notice.kind) {
+    case "ran":
+      return filled(notice.dryRun ? props.runDryNoticeTemplate : props.runLiveNoticeTemplate, {
+        name: notice.name,
+        items: notice.items,
+      });
+    case "paused":
+      return filled(notice.paused ? props.pausedNoticeTemplate : props.resumedNoticeTemplate, {
+        name: notice.name,
+      });
+    case "rescheduled":
+      return filled(props.rescheduledNoticeTemplate, { pattern: notice.pattern });
+    case "dryRunChanged":
+      return notice.dryRun ? props.dryRunEnabledNotice : props.dryRunDisabledNotice;
+    case "scheduled":
+      return filled(props.scheduledNoticeTemplate, {
+        definition: notice.definition,
+        pattern: notice.pattern,
+      });
+    case "deleted":
+      return props.scheduleRemovedNotice;
+  }
+}
+
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();
   const data = useStateValue(ADMIN_STATE.schedules.list) as {
@@ -25,20 +57,15 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
   } | null;
   const loading = useStateValue(ADMIN_STATE.schedules.loading) as boolean | null;
   const error = useStateValue(ADMIN_STATE.schedules.error) as string | null;
-  const notice = useStateValue(ADMIN_STATE.schedules.notice) as string | null;
+  const notice = useStateValue(ADMIN_STATE.schedules.notice) as ScheduleNotice | null;
 
   const [definition, setDefinition] = useState("");
   const [pattern, setPattern] = useState("");
   const [label, setLabel] = useState("");
 
-  const executeRef = useRef(execute);
-  executeRef.current = execute;
-  useEffect(() => {
-    void executeRef.current({ action: "loadSchedules" });
-  }, []);
-
   const run = (action: string, params?: Record<string, unknown>) =>
-    void executeRef.current({ action, ...(params ? { params } : {}) });
+    void execute({ action, ...(params ? { params } : {}) });
+  const displayNotice = notice ? noticeText(props, notice) : null;
 
   const schedules = data?.schedules ?? [];
   const definitions = data?.definitions ?? [];
@@ -46,11 +73,8 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
   return (
     <section className="space-y-5">
       <header>
-        <h1 className="text-lg font-semibold">{props.title ?? "Schedules"}</h1>
-        <p className="text-sm text-muted-foreground">
-          {props.description ??
-            "Scheduled work the platform can do. The list of things that can be scheduled is defined in code; a schedule only chooses when."}
-        </p>
+        <h1 className="text-lg font-semibold">{props.title}</h1>
+        <p className="text-sm text-muted-foreground">{props.description}</p>
       </header>
 
       <form
@@ -68,7 +92,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
         }}
       >
         <label className="text-sm">
-          <span className="block text-muted-foreground">Definition</span>
+          <span className="block text-muted-foreground">{props.definitionLabel}</span>
           <select
             className="rounded border border-border px-2 py-1"
             value={definition}
@@ -78,7 +102,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
               if (chosen && !pattern) setPattern(chosen.defaultPattern);
             }}
           >
-            <option value="">Choose…</option>
+            <option value="">{props.definitionPlaceholder}</option>
             {definitions.map((item) => (
               <option key={item.name} value={item.name}>
                 {item.name}
@@ -87,28 +111,28 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
           </select>
         </label>
         <label className="text-sm">
-          <span className="block text-muted-foreground">Cron (5 fields)</span>
+          <span className="block text-muted-foreground">{props.cronLabel}</span>
           <input
             className="rounded border border-border px-2 py-1"
             value={pattern}
             onChange={(event) => setPattern(event.target.value)}
-            placeholder="0 3 * * *"
+            placeholder={props.cronPlaceholder}
           />
         </label>
         <label className="text-sm">
-          <span className="block text-muted-foreground">Label (optional)</span>
+          <span className="block text-muted-foreground">{props.scheduleLabelLabel}</span>
           <input
             className="rounded border border-border px-2 py-1"
             value={label}
             onChange={(event) => setLabel(event.target.value)}
-            placeholder="weekly deep sweep"
+            placeholder={props.scheduleLabelPlaceholder}
           />
         </label>
         <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-          Create
+          {props.createLabel}
         </button>
         <button type="button" className="text-sm underline" onClick={() => run("loadSchedules")}>
-          {loading ? "Refreshing…" : "Refresh"}
+          {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
       </form>
 
@@ -117,28 +141,25 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
           {definitions.find((item) => item.name === definition)?.description}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">
-          Pick a definition to see what it does. A new capability is a code change, not a form
-          entry.
-        </p>
+        <p className="text-xs text-muted-foreground">{props.definitionHint}</p>
       )}
 
-      {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
+      {displayNotice ? <p className="text-sm text-muted-foreground">{displayNotice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {data === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {data === null ? <p className="text-sm text-muted-foreground">{props.loadingLabel}</p> : null}
       {data && schedules.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No schedules yet.</p>
+        <p className="text-sm text-muted-foreground">{props.emptyLabel}</p>
       ) : null}
 
       {schedules.length > 0 ? (
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left">
-              <th className="py-1">Definition</th>
-              <th className="py-1">Pattern</th>
-              <th className="py-1">State</th>
-              <th className="py-1">Last run</th>
-              <th className="py-1">Actions</th>
+              <th className="py-1">{props.definitionColumnHeader}</th>
+              <th className="py-1">{props.patternColumnHeader}</th>
+              <th className="py-1">{props.stateColumnHeader}</th>
+              <th className="py-1">{props.lastRunColumnHeader}</th>
+              <th className="py-1">{props.actionsColumnHeader}</th>
             </tr>
           </thead>
           <tbody>
@@ -150,7 +171,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                     <span className="ml-2 text-xs text-muted-foreground">{schedule.label}</span>
                   ) : null}
                   {!schedule.available ? (
-                    <span className="ml-2 text-xs text-destructive">no handler</span>
+                    <span className="ml-2 text-xs text-destructive">{props.noHandlerLabel}</span>
                   ) : null}
                 </td>
                 <td className="py-1">
@@ -166,13 +187,13 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                   />
                 </td>
                 <td className="py-1 text-xs">
-                  {schedule.paused ? "paused" : "active"}
-                  {schedule.dryRun ? " · dry-run" : ""}
+                  {schedule.paused ? props.pausedLabel : props.activeLabel}
+                  {schedule.dryRun ? ` · ${props.dryRunIndicatorLabel}` : ""}
                 </td>
                 <td className="py-1 text-xs text-muted-foreground">
                   {schedule.lastRun
-                    ? `${schedule.lastRun.status} · ${schedule.lastRun.items ?? 0} item(s) · ${schedule.lastRun.dryRun ? "dry" : "live"}`
-                    : "never"}
+                    ? `${schedule.lastRun.status} · ${schedule.lastRun.items ?? 0} ${props.itemCountLabel} · ${schedule.lastRun.dryRun ? props.lastRunDryLabel : props.lastRunLiveLabel}`
+                    : props.lastRunNeverLabel}
                 </td>
                 <td className="py-1">
                   <button
@@ -180,7 +201,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                     className="text-xs underline"
                     onClick={() => run("runSchedule", { id: schedule.id })}
                   >
-                    Run now
+                    {props.runNowLabel}
                   </button>
                   <button
                     type="button"
@@ -189,7 +210,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                       run("pauseSchedule", { id: schedule.id, paused: !schedule.paused })
                     }
                   >
-                    {schedule.paused ? "Resume" : "Pause"}
+                    {schedule.paused ? props.resumeLabel : props.pauseLabel}
                   </button>
                   <button
                     type="button"
@@ -198,14 +219,19 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                       run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })
                     }
                   >
-                    {schedule.dryRun ? "Go live" : "Dry run"}
+                    {schedule.dryRun ? props.goLiveLabel : props.dryRunLabel}
                   </button>
                   <button
                     type="button"
                     className="ml-2 text-xs underline"
-                    onClick={() => run("deleteSchedule", { id: schedule.id })}
+                    onClick={() =>
+                      run("deleteSchedule", {
+                        id: schedule.id,
+                        confirmMessage: props.deleteConfirmMessage,
+                      })
+                    }
                   >
-                    Delete
+                    {props.deleteLabel}
                   </button>
                 </td>
               </tr>

@@ -47,6 +47,17 @@ function orgIdOf(params: unknown): string | undefined {
 
 const STATE = ADMIN_STATE.platform;
 
+export type PlatformNotice =
+  | { kind: "provisioning"; slug: string }
+  | { kind: "backfill"; examined: number; created: number }
+  | { kind: "invited"; email: string }
+  | { kind: "acknowledged" }
+  | { kind: "releaseIdRequired" }
+  | { kind: "deleted" }
+  | { kind: "purged" };
+
+export const PLATFORM_ROLLBACK_RESULT = "rolledBack";
+
 async function loadRows(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
   setState(STATE.error, null);
@@ -103,7 +114,7 @@ export const platformActions = {
         // The API answers 202: steps run after the response, so this is "accepted", never "done".
         body: JSON.stringify({ slug, idempotencyKey: `console:${slug}:${Date.now()}` }),
       });
-      setState(STATE.notice, `Provisioning ${slug} — steps will complete shortly.`);
+      setState(STATE.notice, { kind: "provisioning", slug } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Create failed");
@@ -117,7 +128,11 @@ export const platformActions = {
         tenantBackfillResultSchema,
         { method: "POST" },
       );
-      setState(STATE.notice, `Backfill: examined ${result.examined}, created ${result.created}.`);
+      setState(STATE.notice, {
+        kind: "backfill",
+        examined: result.examined,
+        created: result.created,
+      } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Backfill failed");
@@ -133,7 +148,7 @@ export const platformActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      setState(STATE.notice, `Invited ${email}.`);
+      setState(STATE.notice, { kind: "invited", email } satisfies PlatformNotice);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Invite failed");
     }
@@ -148,10 +163,7 @@ export const platformActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ releaseId: "unassigned", reason }),
       });
-      setState(
-        STATE.notice,
-        "Acknowledged. The verdict stays unverified — a wave will not promote it.",
-      );
+      setState(STATE.notice, { kind: "acknowledged" } satisfies PlatformNotice);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Acknowledgement failed");
     }
@@ -160,7 +172,7 @@ export const platformActions = {
   promotePlatformTenant: (async (params, setState) => {
     const { orgId, releaseId } = params as { orgId?: string; releaseId?: string };
     if (!orgId || !releaseId) {
-      setState(STATE.notice, "Enter a release id first.");
+      setState(STATE.notice, { kind: "releaseIdRequired" } satisfies PlatformNotice);
       return;
     }
     try {
@@ -192,7 +204,7 @@ export const platformActions = {
       await apiFetchVoid(platformPath(platformRouteTable.deleteTenant, { orgId }), {
         method: "DELETE",
       });
-      setState(STATE.notice, "Tenant marked deleted — hidden from this list, rows retained.");
+      setState(STATE.notice, { kind: "deleted" } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Delete failed");
@@ -201,16 +213,14 @@ export const platformActions = {
 
   /** Purge: irreversible. Only offered once the tenant is soft-deleted, and confirmed by the operator. */
   purgePlatformTenant: (async (params, setState) => {
-    const { orgId } = params as { orgId?: string };
+    const { orgId, confirmMessage } = params as { orgId?: string; confirmMessage?: string };
     if (!orgId) return;
-    if (
-      !window.confirm("Permanently remove this tenant's rows and IdP org? This cannot be undone.")
-    ) {
+    if (!confirmMessage || !window.confirm(confirmMessage)) {
       return;
     }
     try {
       await apiFetchVoid(platformPath(platformRouteTable.purge, { orgId }), { method: "POST" });
-      setState(STATE.notice, "Tenant purged. The audit row stays in the platform stream.");
+      setState(STATE.notice, { kind: "purged" } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Purge failed");
@@ -222,7 +232,7 @@ export const platformActions = {
     if (!orgId) return;
     try {
       await apiFetchVoid(platformPath(platformRouteTable.rollback, { orgId }), { method: "POST" });
-      setState(STATE.promoteResult, "rolled back");
+      setState(STATE.promoteResult, PLATFORM_ROLLBACK_RESULT);
       await loadRows(setState);
     } catch (cause) {
       // A tenant with no previous release answers 409 with a clear message; surface it rather than inventing one.

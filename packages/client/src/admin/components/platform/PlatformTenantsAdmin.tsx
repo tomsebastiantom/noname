@@ -1,6 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { siteDomainLabels } from "@noname/layout-defaults";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useState } from "react";
+import { PLATFORM_ROLLBACK_RESULT, type PlatformNotice } from "../../../core/actions/platform";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
@@ -23,13 +24,41 @@ type HistoryEvent = {
 export type PlatformTenantsAdminProps =
   import("@noname/catalog").AdminComponentProps<"PlatformTenantsAdmin">;
 
+function filled(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): string {
+  switch (notice.kind) {
+    case "provisioning":
+      return filled(props.provisioningNoticeTemplate, { slug: notice.slug });
+    case "backfill":
+      return filled(props.backfillNoticeTemplate, {
+        examined: notice.examined,
+        created: notice.created,
+      });
+    case "invited":
+      return filled(props.invitedNoticeTemplate, { email: notice.email });
+    case "acknowledged":
+      return props.acknowledgedNotice;
+    case "releaseIdRequired":
+      return props.releaseIdRequiredNotice;
+    case "deleted":
+      return props.deletedNotice;
+    case "purged":
+      return props.purgedNotice;
+  }
+}
+
 export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTenantsAdminProps>>) {
   const { execute } = useActions();
   const tenants = useStateValue(ADMIN_STATE.platform.tenants) as TenantRow[] | null;
   const rows = (useStateValue(ADMIN_STATE.platform.rows) as Record<string, RowState> | null) ?? {};
   const loading = useStateValue(ADMIN_STATE.platform.loading) as boolean | null;
   const error = useStateValue(ADMIN_STATE.platform.error) as string | null;
-  const notice = useStateValue(ADMIN_STATE.platform.notice) as string | null;
+  const notice = useStateValue(ADMIN_STATE.platform.notice) as PlatformNotice | null;
   const promoteResult = useStateValue(ADMIN_STATE.platform.promoteResult) as string | null;
   const history = useStateValue(ADMIN_STATE.platform.history) as HistoryEvent[] | null;
   const historyOrgId = useStateValue(ADMIN_STATE.platform.historyOrgId) as string | null;
@@ -39,20 +68,16 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [domainOrgId, setDomainOrgId] = useState<string | null>(null);
 
-  // Mount load: `execute` changes identity on loading-state updates, so keep it on a ref and run once.
-  const executeRef = useRef(execute);
-  executeRef.current = execute;
-  useEffect(() => {
-    void executeRef.current({ action: "loadPlatformTenants" });
-  }, []);
-
   const run = (action: string, params?: Record<string, unknown>) =>
-    void executeRef.current({ action, ...(params ? { params } : {}) });
+    void execute({ action, ...(params ? { params } : {}) });
+  const displayNotice = notice ? noticeText(props, notice) : null;
+  const displayPromoteResult =
+    promoteResult === PLATFORM_ROLLBACK_RESULT ? props.rolledBackLabel : promoteResult;
 
   return (
     <section className="space-y-5">
       <header>
-        <h1 className="text-lg font-semibold">{props.title ?? "Tenants"}</h1>
+        <h1 className="text-lg font-semibold">{props.title}</h1>
         {props.description ? (
           <p className="text-sm text-muted-foreground">{props.description}</p>
         ) : null}
@@ -67,60 +92,62 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
         }}
       >
         <label className="text-sm">
-          <span className="block text-muted-foreground">New tenant slug</span>
+          <span className="block text-muted-foreground">{props.newTenantSlugLabel}</span>
           <input
             className="rounded border border-border px-2 py-1"
             value={slug}
             onChange={(event) => setSlug(event.target.value)}
-            placeholder="acme"
+            placeholder={props.newTenantSlugPlaceholder}
           />
         </label>
         <label className="text-sm">
-          <span className="block text-muted-foreground">Release id</span>
+          <span className="block text-muted-foreground">{props.releaseIdLabel}</span>
           <input
             className="rounded border border-border px-2 py-1"
             value={releaseId}
             onChange={(event) => setReleaseId(event.target.value)}
-            placeholder="release uuid"
+            placeholder={props.releaseIdPlaceholder}
           />
         </label>
         <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-          Create
+          {props.createLabel}
         </button>
         <button
           type="button"
           className="text-sm underline"
           onClick={() => run("backfillPlatformTenants")}
         >
-          Backfill existing
+          {props.backfillLabel}
         </button>
         <button
           type="button"
           className="text-sm underline"
           onClick={() => run("loadPlatformTenants")}
         >
-          {loading ? "Refreshing…" : "Refresh"}
+          {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
       </form>
 
-      {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
+      {displayNotice ? <p className="text-sm text-muted-foreground">{displayNotice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {tenants === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {tenants === null ? (
+        <p className="text-sm text-muted-foreground">{props.loadingLabel}</p>
+      ) : null}
       {tenants?.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No tenants yet.</p>
+        <p className="text-sm text-muted-foreground">{props.emptyLabel}</p>
       ) : null}
 
       {tenants && tenants.length > 0 ? (
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left">
-              <th className="py-1">Slug</th>
-              <th className="py-1">Status</th>
-              <th className="py-1">Provisioning</th>
-              <th className="py-1">Purge</th>
-              <th className="py-1">Verdict</th>
-              <th className="py-1">Release</th>
-              <th className="py-1">Invite admin</th>
+              <th className="py-1">{props.slugColumnHeader}</th>
+              <th className="py-1">{props.statusColumnHeader}</th>
+              <th className="py-1">{props.provisioningColumnHeader}</th>
+              <th className="py-1">{props.purgeColumnHeader}</th>
+              <th className="py-1">{props.verdictColumnHeader}</th>
+              <th className="py-1">{props.releaseColumnHeader}</th>
+              <th className="py-1">{props.inviteAdminColumnHeader}</th>
             </tr>
           </thead>
           <tbody>
@@ -135,25 +162,23 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                     <tr className="border-t border-border align-top">
                       <td className="py-1">{tenant.slug}</td>
                       <td className="py-1">{tenant.status}</td>
-                      <td className="py-1">{state?.provisioning ?? "…"}</td>
+                      <td className="py-1">{state?.provisioning ?? props.pendingValueLabel}</td>
                       <td className="py-1">
                         {/* Where a purge stopped, or none/done (SRV-ID-07) — the operator-facing half of the saga. */}
-                        {state?.purge ?? "…"}
+                        {state?.purge ?? props.pendingValueLabel}
                       </td>
                       <td className="py-1">
-                        {state?.verdict ?? "…"}
+                        {state?.verdict ?? props.pendingValueLabel}
                         {state?.verdict === "unverified" ? (
                           <button
                             type="button"
                             className="ml-2 text-xs underline"
                             onClick={() => {
-                              const reason = window.prompt(
-                                "Why is this unverified verdict acceptable?",
-                              );
+                              const reason = window.prompt(props.ackPrompt);
                               if (reason) run("ackPlatformTenant", { orgId: tenant.orgId, reason });
                             }}
                           >
-                            Acknowledge
+                            {props.acknowledgeLabel}
                           </button>
                         ) : null}
                       </td>
@@ -165,21 +190,21 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                             run("promotePlatformTenant", { orgId: tenant.orgId, releaseId })
                           }
                         >
-                          Promote
+                          {props.promoteLabel}
                         </button>
                         <button
                           type="button"
                           className="ml-2 text-xs underline"
                           onClick={() => run("rollbackPlatformTenant", { orgId: tenant.orgId })}
                         >
-                          Rollback
+                          {props.rollbackLabel}
                         </button>
                         <button
                           type="button"
                           className="ml-2 text-xs underline"
                           onClick={() => run("loadPlatformTenantHistory", { orgId: tenant.orgId })}
                         >
-                          History
+                          {props.historyLabel}
                         </button>
                         <button
                           type="button"
@@ -188,15 +213,20 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                             setDomainOrgId(domainOrgId === tenant.orgId ? null : tenant.orgId)
                           }
                         >
-                          Domain
+                          {props.domainLabel}
                         </button>
                         {tenant.status === "deleted" ? (
                           <button
                             type="button"
                             className="ml-2 text-xs underline"
-                            onClick={() => run("purgePlatformTenant", { orgId: tenant.orgId })}
+                            onClick={() =>
+                              run("purgePlatformTenant", {
+                                orgId: tenant.orgId,
+                                confirmMessage: props.purgeConfirmMessage,
+                              })
+                            }
                           >
-                            Purge
+                            {props.purgeLabel}
                           </button>
                         ) : (
                           <button
@@ -204,12 +234,12 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                             className="ml-2 text-xs underline"
                             onClick={() => run("deletePlatformTenant", { orgId: tenant.orgId })}
                           >
-                            Delete
+                            {props.deleteLabel}
                           </button>
                         )}
-                        {promoteResult ? (
+                        {displayPromoteResult ? (
                           <span className="ml-2 text-xs text-muted-foreground">
-                            {promoteResult}
+                            {displayPromoteResult}
                           </span>
                         ) : null}
                       </td>
@@ -217,7 +247,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                         <span className="flex gap-1">
                           <input
                             className="w-44 rounded border border-border px-1 py-0.5 text-xs"
-                            placeholder="owner@example.com"
+                            placeholder={props.inviteEmailPlaceholder}
                             value={emails[tenant.orgId] ?? ""}
                             onChange={(event) =>
                               setEmails((prev) => ({ ...prev, [tenant.orgId]: event.target.value }))
@@ -232,7 +262,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                                 run("invitePlatformTenant", { orgId: tenant.orgId, email });
                             }}
                           >
-                            Invite
+                            {props.inviteLabel}
                           </button>
                         </span>
                       </td>
@@ -256,7 +286,9 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
 
       {history && history.length > 0 ? (
         <section className="space-y-1">
-          <h2 className="text-sm font-semibold">Release history — {historyOrgId}</h2>
+          <h2 className="text-sm font-semibold">
+            {props.releaseHistoryTitleTemplate.replace("{orgId}", historyOrgId ?? "")}
+          </h2>
           <ul className="text-xs text-muted-foreground">
             {history.map((event, index) => (
               <li
@@ -265,7 +297,9 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
               >
                 {event.recordedAt} · {event.action}
                 {event.metadata?.to ? ` → ${event.metadata.to}` : ""}
-                {event.metadata?.from ? ` (from ${event.metadata.from})` : ""}
+                {event.metadata?.from
+                  ? props.historyFromTemplate.replace("{from}", event.metadata.from)
+                  : ""}
               </li>
             ))}
           </ul>
