@@ -1,8 +1,10 @@
 import { useStateValue } from "@json-render/react";
 import { useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
+import type { ContentFieldLabels } from "../../../components/content/content-entry-field-input";
 import type { MediaFieldLabels } from "../../../components/content/MediaFieldInput";
 import type { ReferenceFieldLabels } from "../../../components/content/ReferenceFieldInput";
+import type { RichTextEditorLabels } from "../../../components/rich-text/RichTextTipTapEditor";
 import {
   Card,
   CardContent,
@@ -28,7 +30,6 @@ import { ContentEntryCreateForm } from "./content-entry-create-form";
 import { ContentEntryEditor } from "./content-entry-editor";
 import { ContentEntryTypeList } from "./content-entry-type-list";
 import type { ContentEntryFormLabels } from "./content-entry-types";
-import { newEntryCardDescription } from "./content-entry-utils";
 import { ContentFolderNav } from "./content-folder-nav";
 import { useContentEntryAdminActions } from "./use-content-entry-actions";
 
@@ -36,26 +37,70 @@ type ContentEntryConfig = {
   locale: string;
 };
 
-type ContentEntryLabels = ContentEntryFormLabels & {
-  createDraftLabel: string;
-  creatingLabel: string;
-  loadingLabel: string;
-  entryCreatedMessage: string;
-  entrySavedMessage: string;
-  entryPublishedMessage: string;
-  entryDeletedMessage: string;
-  deleteConfirmMessage: string;
-  uploadFileLabel: string;
-  uploadingLabel: string;
-  pickExistingLabel: string;
-  loadingAssetsLabel: string;
-  clearLabel: string;
-  entriesLoadingLabel: string;
-  emptyLabel: string;
-  selectedPrefix: string;
-  missingTargetMessage: string;
-  forbiddenLabel: string;
+type ContentEntryExtraLabels = {
+  allContentTypesLinkLabel: string;
+  contentTypeNotFoundTemplate: string;
+  newEntryLabel: string;
+  cancelLabel: string;
+  foldersTitle: string;
+  foldersAllLabel: string;
+  newEntryDescriptionTemplate: string;
+  entryCardDescriptionTemplate: string;
+  entryEmptyStateLabel: string;
+  entryNewStateLabel: string;
+  contentTypeMetaTemplate: string;
+  notEditableFieldsTemplate: string;
+  contentTypesEmptyMessage: string;
+  contentTypesTypeColumnHeader: string;
+  contentTypesFieldsColumnHeader: string;
+  entryNewActionLabel: string;
+  entriesEmptyMessage: string;
+  entryColumnHeader: string;
+  entryStatusColumnHeader: string;
+  deleteBackrefsHeadingTemplate: string;
+  deleteBackrefsMoreTemplate: string;
 };
+
+type ContentEntryLabels = ContentEntryFormLabels &
+  ContentFieldLabels &
+  RichTextEditorLabels &
+  ContentEntryExtraLabels & {
+    createDraftLabel: string;
+    creatingLabel: string;
+    loadingLabel: string;
+    entryCreatedMessage: string;
+    entrySavedMessage: string;
+    entryPublishedMessage: string;
+    entryDeletedMessage: string;
+    deleteConfirmMessage: string;
+    uploadFileLabel: string;
+    uploadingLabel: string;
+    pickExistingLabel: string;
+    loadingAssetsLabel: string;
+    clearLabel: string;
+    entriesLoadingLabel: string;
+    emptyLabel: string;
+    selectedPrefix: string;
+    missingTargetMessage: string;
+    forbiddenLabel: string;
+  };
+
+function fillTemplate(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+}
+
+function entryCardDescription(
+  labels: ContentEntryLabels,
+  contentType: string,
+  entryCount: number,
+  isNewEntry: boolean,
+): string {
+  if (isNewEntry && entryCount > 0) {
+    return fillTemplate(labels.newEntryDescriptionTemplate, { contentType });
+  }
+  const entryState = entryCount === 0 ? labels.entryEmptyStateLabel : labels.entryNewStateLabel;
+  return fillTemplate(labels.entryCardDescriptionTemplate, { contentType, entryState });
+}
 
 type ContentEntryAdminProps = ComponentCtx<ContentEntryConfig & ContentEntryLabels>;
 
@@ -147,6 +192,8 @@ function ContentEntryEntriesPanel({
       entryPublishedMessage: labels.entryPublishedMessage,
       entryDeletedMessage: labels.entryDeletedMessage,
       deleteConfirmMessage: labels.deleteConfirmMessage,
+      deleteBackrefsHeadingTemplate: labels.deleteBackrefsHeadingTemplate,
+      deleteBackrefsMoreTemplate: labels.deleteBackrefsMoreTemplate,
     },
     setCreating,
     setSaving,
@@ -170,7 +217,7 @@ function ContentEntryEntriesPanel({
       <ContentEntryCreateForm
         entryCount={filteredEntries.length}
         isNewEntry={isNewEntry}
-        description={newEntryCardDescription(contentType, filteredEntries.length, isNewEntry)}
+        description={entryCardDescription(labels, contentType, filteredEntries.length, isNewEntry)}
         editableFields={editableFields}
         values={values}
         folderInput={folderInput}
@@ -178,6 +225,8 @@ function ContentEntryEntriesPanel({
         contentType={contentType}
         mediaLabels={mediaLabels}
         referenceLabels={referenceLabels}
+        contentFieldLabels={labels}
+        richTextLabels={labels}
         referenceOptions={referenceOptions}
         error={displayError}
         success={catalog.success}
@@ -205,6 +254,8 @@ function ContentEntryEntriesPanel({
         labels={labels}
         mediaLabels={mediaLabels}
         referenceLabels={referenceLabels}
+        contentFieldLabels={labels}
+        richTextLabels={labels}
         referenceOptions={referenceOptions}
         error={displayError}
         success={catalog.success}
@@ -233,6 +284,7 @@ function ContentEntryEntriesPanel({
         folders={folders}
         selectedFolderId={selectedFolderId}
         onSelectFolder={setSelectedFolderId}
+        labels={labels}
       />
       <div className="min-w-0 flex-1">{mainPanel}</div>
     </div>
@@ -267,7 +319,9 @@ function ContentEntryAdminBody({ props }: ContentEntryAdminProps) {
         <CardHeader>
           <CardTitle>{labels.title}</CardTitle>
           <CardDescription>
-            Content type <strong>{contentType}</strong> not found.
+            {labels.contentTypeNotFoundTemplate.split("{contentType}")[0]}
+            <strong>{contentType}</strong>
+            {labels.contentTypeNotFoundTemplate.split("{contentType}")[1]}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -275,7 +329,7 @@ function ContentEntryAdminBody({ props }: ContentEntryAdminProps) {
             href="/admin/content"
             className="text-sm text-primary underline-offset-4 hover:underline"
           >
-            ← All content types
+            {labels.allContentTypesLinkLabel}
           </a>
         </CardContent>
       </Card>

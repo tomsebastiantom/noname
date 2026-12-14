@@ -10,17 +10,19 @@ export function ContentFolderNav({
   folders,
   selectedFolderId,
   onSelectFolder,
+  labels,
 }: {
   folders: FolderCatalogEntry[];
   selectedFolderId: string | null;
   onSelectFolder: (folderId: string | null) => void;
+  labels: { foldersTitle: string; foldersAllLabel: string };
 }) {
   const options = flattenFoldersForSelect(folders);
 
   return (
     <Card className="shrink-0 lg:w-48">
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Folders</CardTitle>
+        <CardTitle className="text-base">{labels.foldersTitle}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-1 p-2 pt-0">
         <Button
@@ -30,7 +32,7 @@ export function ContentFolderNav({
           className="justify-start"
           onClick={() => onSelectFolder(null)}
         >
-          All
+          {labels.foldersAllLabel}
         </Button>
         {options.map((folder) => (
           <Button

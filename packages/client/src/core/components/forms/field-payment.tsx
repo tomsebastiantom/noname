@@ -19,17 +19,29 @@ export type FieldPaymentProps = {
   state?: "awaiting_payment" | "paid" | "failed" | "refunded" | null;
   /** Set by the submit result; the provider's page. */
   redirectUrl?: string | null;
+  labels: FormPaymentLabels;
 };
 
-const STATE_TEXT: Record<string, string> = {
-  awaiting_payment: "Payment pending",
-  paid: "Paid",
-  failed: "Payment did not complete",
-  refunded: "Refunded",
+export type FormPaymentLabels = {
+  formPaymentStateAwaitingLabel: string;
+  formPaymentStatePaidLabel: string;
+  formPaymentStateFailedLabel: string;
+  formPaymentStateRefundedLabel: string;
+  formPaymentContinueLabel: string;
 };
 
 export function FieldPayment({ props }: ComponentCtx<FieldPaymentProps>) {
   const state = props.state ?? null;
+  const stateLabel =
+    state === "awaiting_payment"
+      ? props.labels.formPaymentStateAwaitingLabel
+      : state === "paid"
+        ? props.labels.formPaymentStatePaidLabel
+        : state === "failed"
+          ? props.labels.formPaymentStateFailedLabel
+          : state === "refunded"
+            ? props.labels.formPaymentStateRefundedLabel
+            : state;
   return (
     <div className="space-y-1" id={props.name}>
       <p className="text-sm font-medium">{props.label}</p>
@@ -39,12 +51,12 @@ export function FieldPayment({ props }: ComponentCtx<FieldPaymentProps>) {
           <span className="text-muted-foreground"> · {props.priceLabel}</span>
         ) : null}
       </p>
-      {state ? <p className="text-xs text-muted-foreground">{STATE_TEXT[state] ?? state}</p> : null}
+      {stateLabel ? <p className="text-xs text-muted-foreground">{stateLabel}</p> : null}
       {props.redirectUrl ? (
         // A real anchor, not an automatic redirect on render: the visitor must be able to see where they are going,
         // and a browser that blocks the navigation still has a link to click.
         <a className="text-sm underline" href={props.redirectUrl} rel="noreferrer noopener">
-          Continue to payment
+          {props.labels.formPaymentContinueLabel}
         </a>
       ) : null}
     </div>

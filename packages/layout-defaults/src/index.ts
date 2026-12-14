@@ -55,7 +55,18 @@ import {
   visualEditorShellSpec,
 } from "./specs";
 
-export { siteDomainLabels } from "./labels";
+export {
+  contentAdminLabels,
+  contentFieldLabels,
+  formAiLabels,
+  formPageLabels,
+  formPasswordGateLabels,
+  formRetentionLabels,
+  formSharePanelLabels,
+  richTextEditorLabels,
+  siteDomainLabels,
+  submissionBulkBarLabels,
+} from "./labels";
 export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 
 export type LayoutOwner = "product" | "tenant";

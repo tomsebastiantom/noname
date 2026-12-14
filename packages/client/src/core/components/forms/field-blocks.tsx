@@ -154,7 +154,9 @@ export function FieldChoiceGroup({
 export function FieldHoneypot({
   props,
   bindings,
-}: ComponentCtx<{ name: string; value?: string | null }>) {
+}: ComponentCtx<{ name: string; label: string; value?: string | null }>) {
   const [value, setValue] = useBoundProp<string>(props.value ?? undefined, bindings?.value);
-  return <HoneypotControl name={props.name} value={value} onChange={setValue} />;
+  return (
+    <HoneypotControl name={props.name} label={props.label} value={value} onChange={setValue} />
+  );
 }

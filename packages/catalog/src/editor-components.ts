@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { mediaFieldLabelsSchema } from "./shared";
+import {
+  contentFieldLabelsSchema,
+  mediaFieldLabelsSchema,
+  referenceFieldLabelsSchema,
+  richTextEditorLabelsSchema,
+} from "./shared";
 
 const editorShellChromeLabels = {
   title: z.string().min(1),
@@ -187,6 +192,9 @@ const editorShellChromeLabels = {
 const editorShellLabelsShape = {
   ...editorShellChromeLabels,
   ...mediaFieldLabelsSchema.shape,
+  ...referenceFieldLabelsSchema.shape,
+  ...contentFieldLabelsSchema.shape,
+  ...richTextEditorLabelsSchema.shape,
 };
 
 export const editorShellLabelsSchema = z.object(editorShellLabelsShape);

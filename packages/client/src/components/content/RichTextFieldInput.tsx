@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import type { RichTextEditorLabels } from "../rich-text/RichTextTipTapEditor";
 import type { MediaFieldLabels } from "./MediaFieldInput";
 
 const RichTextTipTapEditor = lazy(() =>
@@ -14,6 +15,8 @@ export function RichTextFieldInput({
   onChange,
   referenceTarget,
   mediaLabels,
+  richTextLabels,
+  requiredSuffix,
   constraints,
   contentDocumentId,
   collab,
@@ -26,7 +29,9 @@ export function RichTextFieldInput({
   value: string;
   onChange: (value: string) => void;
   referenceTarget?: string;
-  mediaLabels?: MediaFieldLabels;
+  mediaLabels: MediaFieldLabels;
+  richTextLabels: RichTextEditorLabels;
+  requiredSuffix: string;
   constraints?: Record<string, unknown>;
   contentDocumentId?: string | null;
   /** Live collaboration is opt-in by the surface that renders the field — see shouldEnableCollab. */
@@ -35,14 +40,6 @@ export function RichTextFieldInput({
   locale?: string;
   onFocus?: () => void;
 }>) {
-  const labels: MediaFieldLabels = mediaLabels ?? {
-    uploadFileLabel: "Upload file",
-    uploadingLabel: "Uploading…",
-    pickExistingLabel: "Pick existing asset",
-    loadingAssetsLabel: "Loading assets…",
-    clearLabel: "Clear",
-  };
-
   return (
     <Suspense
       fallback={
@@ -55,7 +52,9 @@ export function RichTextFieldInput({
         value={value}
         onChange={onChange}
         referenceTarget={referenceTarget}
-        mediaLabels={labels}
+        mediaLabels={mediaLabels}
+        labels={richTextLabels}
+        requiredSuffix={requiredSuffix}
         constraints={constraints}
         contentDocumentId={contentDocumentId}
         collab={collab}

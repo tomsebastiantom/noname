@@ -28,15 +28,24 @@ export interface FormPasswordGateProps {
   /** True while an unlock call is in flight. */
   pending?: boolean;
   onSubmit: (password: string) => void;
-  submitLabel?: string;
+  /** Flat props from the page spec. */
+  labels: FormPasswordGateLabels;
 }
+
+export type FormPasswordGateLabels = {
+  formPasswordProtectedMessage: string;
+  formPasswordLabel: string;
+  formPasswordTooShortTemplate: string;
+  formPasswordCheckingLabel: string;
+  formPasswordUnlockLabel: string;
+};
 
 export function FormPasswordGate({
   message,
   error,
   pending,
   onSubmit,
-  submitLabel = "Unlock",
+  labels,
 }: Readonly<FormPasswordGateProps>) {
   const [password, setPassword] = useState("");
   // The bound the wire enforces, shown before the request: a 400 that says "too short" after a round trip is a form
@@ -58,10 +67,10 @@ export function FormPasswordGate({
       }}
     >
       <p className="text-sm text-muted-foreground">
-        {message ?? "This form is password-protected."}
+        {message ?? labels.formPasswordProtectedMessage}
       </p>
       <div className="space-y-1">
-        <Label htmlFor="form-password">Password</Label>
+        <Label htmlFor="form-password">{labels.formPasswordLabel}</Label>
         <Input
           id="form-password"
           type="password"
@@ -71,12 +80,12 @@ export function FormPasswordGate({
         />
         {tooShort ? (
           <p className="text-xs text-muted-foreground">
-            At least {FORM_PASSWORD_MIN_LENGTH} characters.
+            {labels.formPasswordTooShortTemplate.replace("{min}", String(FORM_PASSWORD_MIN_LENGTH))}
           </p>
         ) : null}
       </div>
       <Button type="submit" disabled={pending || password.length === 0}>
-        {pending ? "Checking…" : submitLabel}
+        {pending ? labels.formPasswordCheckingLabel : labels.formPasswordUnlockLabel}
       </Button>
       {error ? (
         <p className="text-sm text-destructive" role="alert">

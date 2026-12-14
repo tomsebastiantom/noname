@@ -21,6 +21,36 @@ export interface FormSharePanelProps {
   loading?: boolean;
   error?: string | null;
   title?: string;
+  /** Flat props from the form-builder layout document. */
+  labels: FormSharePanelLabels;
+}
+
+export type FormSharePanelLabels = {
+  formShareTitleFallback: string;
+  formShareLoadingLabel: string;
+  formShareDraftMessage: string;
+  formShareMetaTemplate: string;
+  formShareLinkLabel: string;
+  formShareEmbedLabel: string;
+  formSharePopupLabel: string;
+  formShareQrAltTemplate: string;
+  formShareQrCaption: string;
+  formSharePasteHint: string;
+  formShareEmbedScriptLabel: string;
+  formShareInlineEmbedLabel: string;
+  formSharePopupTriggerLabel: string;
+  formShareEmbedNotePrefix: string;
+  formShareEmbedNoteMiddle: string;
+  formShareEmbedNoteMiddle2: string;
+  formShareEmbedNoteSuffix: string;
+  formShareCopyLabel: string;
+  formShareCopiedLabel: string;
+};
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
 }
 
 export function FormSharePanel({
@@ -29,8 +59,11 @@ export function FormSharePanel({
   loading,
   error,
   title,
+  labels,
 }: Readonly<FormSharePanelProps>) {
-  if (loading) return <p className="text-sm text-muted-foreground">…</p>;
+  if (loading) {
+    return <p className="text-sm text-muted-foreground">{labels.formShareLoadingLabel}</p>;
+  }
   if (error) {
     return (
       <p
@@ -42,78 +75,117 @@ export function FormSharePanel({
     );
   }
   if (!distribution) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Publish the form to get a share link — a draft has no public revision to point at.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{labels.formShareDraftMessage}</p>;
   }
 
   return (
     <div className="space-y-4" data-form-share={distribution.slug}>
       <div>
-        <h2 className="text-sm font-semibold">{title ?? "Share this form"}</h2>
+        <h2 className="text-sm font-semibold">{title ?? labels.formShareTitleFallback}</h2>
         <p className="text-xs text-muted-foreground">
-          {distribution.slug} · published revision {distribution.revision}. Every link below opens
-          the same published version.
+          {fillTemplate(labels.formShareMetaTemplate, {
+            slug: distribution.slug,
+            revision: distribution.revision,
+          })}
         </p>
       </div>
 
       <dl className="space-y-3">
-        <ShareRow label="Share link" value={distribution.canonical.url} />
-        <ShareRow label="Embed (iframe)" value={distribution.embed.url} />
-        <ShareRow label="Popup" value={distribution.popup.url} />
+        <ShareRow
+          label={labels.formShareLinkLabel}
+          value={distribution.canonical.url}
+          copyLabel={labels.formShareCopyLabel}
+          copiedLabel={labels.formShareCopiedLabel}
+        />
+        <ShareRow
+          label={labels.formShareEmbedLabel}
+          value={distribution.embed.url}
+          copyLabel={labels.formShareCopyLabel}
+          copiedLabel={labels.formShareCopiedLabel}
+        />
+        <ShareRow
+          label={labels.formSharePopupLabel}
+          value={distribution.popup.url}
+          copyLabel={labels.formShareCopyLabel}
+          copiedLabel={labels.formShareCopiedLabel}
+        />
       </dl>
 
       {qrSvg ? (
         <figure className="flex flex-wrap items-center gap-3">
           <img
-            alt={`QR code for /f/${distribution.slug}`}
+            alt={fillTemplate(labels.formShareQrAltTemplate, { slug: distribution.slug })}
             className="h-32 w-32 rounded border border-border bg-white"
             src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`}
           />
           <figcaption className="text-xs text-muted-foreground">
-            Scan to open the canonical URL. The code encodes the published link, so reprint it after
-            a slug change.
+            {labels.formShareQrCaption}
           </figcaption>
         </figure>
       ) : null}
 
       <div className="space-y-2">
-        <p className="text-xs font-medium">Paste this where the form should appear</p>
-        <Snippet label="Embed script" value={distribution.embedScript} />
-        <Snippet label="Inline embed" value={distribution.iframeSnippet} />
-        <Snippet label="Popup trigger" value={distribution.popupSnippet} />
+        <p className="text-xs font-medium">{labels.formSharePasteHint}</p>
+        <Snippet
+          label={labels.formShareEmbedScriptLabel}
+          value={distribution.embedScript}
+          copyLabel={labels.formShareCopyLabel}
+          copiedLabel={labels.formShareCopiedLabel}
+        />
+        <Snippet
+          label={labels.formShareInlineEmbedLabel}
+          value={distribution.iframeSnippet}
+          copyLabel={labels.formShareCopyLabel}
+          copiedLabel={labels.formShareCopiedLabel}
+        />
+        <Snippet
+          label={labels.formSharePopupTriggerLabel}
+          value={distribution.popupSnippet}
+          copyLabel={labels.formShareCopyLabel}
+          copiedLabel={labels.formShareCopiedLabel}
+        />
         <p className="text-xs text-muted-foreground">
-          The embed runs inside your page as an iframe. A success redirect is posted to the host
-          page (<code>noname.form.redirect</code>) so the visitor stays on your site; a payment
-          opens in a tab, because checkout pages refuse to be framed. The embed script is the same
-          iframe plus its listener in one line — add <code>data-target="#slot"</code> to place it in
-          an element, or <code>data-trigger="popup"</code> to bind the global popup instead.
+          {labels.formShareEmbedNotePrefix}
+          <code>noname.form.redirect</code>
+          {labels.formShareEmbedNoteMiddle}
+          <code>data-target="#slot"</code>
+          {labels.formShareEmbedNoteMiddle2}
+          <code>data-trigger="popup"</code>
+          {labels.formShareEmbedNoteSuffix}
         </p>
       </div>
     </div>
   );
 }
 
-function ShareRow({ label, value }: Readonly<{ label: string; value: string }>) {
+function ShareRow({
+  label,
+  value,
+  copyLabel,
+  copiedLabel,
+}: Readonly<{ label: string; value: string; copyLabel: string; copiedLabel: string }>) {
   return (
     <div className="space-y-1">
       <dt className="text-xs font-medium">{label}</dt>
       <dd className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 text-xs">{value}</code>
-        <CopyButton value={value} />
+        <CopyButton value={value} copyLabel={copyLabel} copiedLabel={copiedLabel} />
       </dd>
     </div>
   );
 }
 
-function Snippet({ label, value }: Readonly<{ label: string; value: string }>) {
+function Snippet({
+  label,
+  value,
+  copyLabel,
+  copiedLabel,
+}: Readonly<{ label: string; value: string; copyLabel: string; copiedLabel: string }>) {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">{label}</span>
-        <CopyButton value={value} />
+        <CopyButton value={value} copyLabel={copyLabel} copiedLabel={copiedLabel} />
       </div>
       <pre className="overflow-x-auto rounded bg-muted px-2 py-1 text-xs">
         <code>{value}</code>
@@ -122,7 +194,11 @@ function Snippet({ label, value }: Readonly<{ label: string; value: string }>) {
   );
 }
 
-function CopyButton({ value }: Readonly<{ value: string }>) {
+function CopyButton({
+  value,
+  copyLabel,
+  copiedLabel,
+}: Readonly<{ value: string; copyLabel: string; copiedLabel: string }>) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -136,7 +212,7 @@ function CopyButton({ value }: Readonly<{ value: string }>) {
           .catch(() => setCopied(false));
       }}
     >
-      {copied ? "Copied" : "Copy"}
+      {copied ? copiedLabel : copyLabel}
     </Button>
   );
 }

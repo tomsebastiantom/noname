@@ -8,6 +8,12 @@ import {
 } from "../../content-entries";
 import { formatCollectionId, parseCollectionId } from "../../document-folder";
 
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
 export function useContentEntryAdminActions(options: {
   catalog: CatalogSubmit;
   contentType: string;
@@ -23,6 +29,8 @@ export function useContentEntryAdminActions(options: {
     entryPublishedMessage: string;
     entryDeletedMessage: string;
     deleteConfirmMessage: string;
+    deleteBackrefsHeadingTemplate: string;
+    deleteBackrefsMoreTemplate: string;
   };
   setCreating: (value: boolean) => void;
   setSaving: (value: boolean) => void;
@@ -152,8 +160,15 @@ export function useContentEntryAdminActions(options: {
             .slice(0, 8)
             .map((hit) => `• ${hit.type}/${hit.key} (${hit.fieldPath})`)
             .join("\n");
-          const more = backrefs.length > 8 ? `\n…and ${backrefs.length - 8} more` : "";
-          message += `\n\n${backrefs.length} document(s) still reference it:\n${lines}${more}`;
+          const more =
+            backrefs.length > 8
+              ? `\n${fillTemplate(messages.deleteBackrefsMoreTemplate, {
+                  count: backrefs.length - 8,
+                })}`
+              : "";
+          message += `\n\n${fillTemplate(messages.deleteBackrefsHeadingTemplate, {
+            count: backrefs.length,
+          })}\n${lines}${more}`;
         }
         if (!window.confirm(message)) return;
 

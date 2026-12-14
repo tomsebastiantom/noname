@@ -193,6 +193,7 @@ export const documentShareLabels = {
   shareRevokeSuccessMessage: "Access removed.",
   shareEmptyMessage: "Not shared with anyone directly yet.",
   shareLoadingLabel: "Loading share list…",
+  shareSelectPlaceholder: "Select team member…",
 };
 
 export const documentPublisherShareLabels = {
@@ -207,6 +208,7 @@ export const documentPublisherShareLabels = {
   publisherShareRevokeSuccessMessage: "Publish access removed.",
   publisherShareEmptyMessage: "No direct publish grants yet.",
   publisherShareLoadingLabel: "Loading publish access…",
+  publisherShareSelectPlaceholder: "Select team member…",
 };
 
 export const mediaFieldLabels = {
@@ -223,6 +225,86 @@ export const referenceFieldLabels = {
   selectedPrefix: "Selected:",
   missingTargetMessage:
     'Reference field "{label}" is missing schema references (target content type).',
+};
+
+/** Copy for the CMS entry field controls (plain fields, JSON lists, and the email-spec editor). */
+export const contentFieldLabels = {
+  fieldRequiredSuffix: " *",
+  fieldLocalizedSuffix: " (localized)",
+  fieldChooseOptionLabel: "Choose…",
+  fieldEmptyOptionLabel: "—",
+  fieldJsonArrayPlaceholder: "[…]",
+  fieldMediaListPlaceholder: '["asset-id", …]',
+  fieldJsonListHint: "JSON list; a richer editor is still due.",
+  emailSpecHint:
+    "json-render email spec. Dynamic copy uses $state paths (e.g. /name) filled at send time.",
+  emailSpecPreviewHeading: "Preview (sample state)",
+  emailSpecPreviewTitle: "Email preview",
+  emailSpecInvalidMessage: "Invalid spec JSON — fix syntax or root/elements shape.",
+  emailSpecPreviewName: "Preview User",
+  emailSpecPreviewStoreName: "Demo Store",
+  emailSpecPreviewTaskName: "Sample task",
+  emailSpecPreviewSummary: "Sample summary.",
+};
+
+/** Copy for the rich-text toolbar, pickers and collaboration status. */
+export const richTextEditorLabels = {
+  richTextPlaceholder: "Write content… paste from web or Word is supported.",
+  richTextLinkPrompt: "Link URL",
+  richTextLinkDefault: "https://",
+  richTextBoldLabel: "Bold",
+  richTextItalicLabel: "Italic",
+  richTextUnderlineLabel: "Underline",
+  richTextHeading2Label: "H2",
+  richTextBulletListLabel: "List",
+  richTextOrderedListLabel: "Numbered",
+  richTextQuoteLabel: "Quote",
+  richTextCodeLabel: "Code",
+  richTextLinkLabel: "Link",
+  richTextHorizontalRuleLabel: "Rule",
+  richTextTableLabel: "Table",
+  richTextAssetBlockLabel: "Asset",
+  richTextAssetInlineLabel: "Inline asset",
+  richTextEntryBlockLabel: "Entry",
+  richTextEntryInlineLabel: "Inline entry",
+  richTextVideoBlockLabel: "Video",
+  richTextInsertAssetBlockTitle: "Insert embedded asset block",
+  richTextInsertInlineAssetTitle: "Insert inline asset",
+  richTextInsertVideoBlockTitle: "Insert video block",
+  richTextInsertEntryBlockTitle: "Insert embedded entry block",
+  richTextInsertInlineEntryTitle: "Insert inline entry",
+  richTextCloseLabel: "Close",
+  richTextEntryTypePlaceholder: "Content type (e.g. callout)",
+  richTextCollabOfflineNote: "Collab offline — editing locally",
+  richTextCollabConnectingLabel: "Connecting to live editing…",
+  richTextCollabLiveNote: "Live collab",
+  richTextCollabSyncingNote: "Syncing…",
+};
+
+/** Copy for the content-admin list/entry views beyond the entry form itself. */
+export const contentAdminExtraLabels = {
+  allContentTypesLinkLabel: "← All content types",
+  contentTypeNotFoundTemplate: "Content type {contentType} not found.",
+  newEntryLabel: "New entry",
+  cancelLabel: "Cancel",
+  foldersTitle: "Folders",
+  foldersAllLabel: "All",
+  newEntryDescriptionTemplate: "Create a {contentType} entry",
+  entryCardDescriptionTemplate: "Content type {contentType} — {entryState}.",
+  entryEmptyStateLabel: "no entries yet",
+  entryNewStateLabel: "new entry",
+  contentTypeMetaTemplate: "Type: {contentType} · Locale: {locale} · Status: {status}",
+  notEditableFieldsTemplate: "Not editable in this UI yet: {fields}",
+  contentTypesEmptyMessage:
+    "No content types yet. Register one via POST /api/documents/content-types.",
+  contentTypesTypeColumnHeader: "Type",
+  contentTypesFieldsColumnHeader: "Fields",
+  entryNewActionLabel: "+ New",
+  entriesEmptyMessage: "No entries yet.",
+  entryColumnHeader: "Entry",
+  entryStatusColumnHeader: "Status",
+  deleteBackrefsHeadingTemplate: "{count} document(s) still reference it:",
+  deleteBackrefsMoreTemplate: "…and {count} more",
 };
 
 export const accountSecurityLabels = {
@@ -641,6 +723,9 @@ export const contentAdminLabels = {
   ...documentFolderLabels,
   ...documentShareLabels,
   ...documentPublisherShareLabels,
+  ...contentFieldLabels,
+  ...richTextEditorLabels,
+  ...contentAdminExtraLabels,
   deleteLabel: "Delete",
   deletingLabel: "Deleting…",
   createDraftLabel: "Create draft",
@@ -1528,7 +1613,171 @@ export const accountCommunicationPrefsLabels = {
  * Form builder panel copy. One panel, three views: the list, the field editor, and a form's submissions.
  * All of it is layout copy — the component renders these strings and never invents one.
  */
+/** Copy for the form-builder AI authoring view. */
+export const formAiLabels = {
+  aiCreateTitle: "Draft it from a description",
+  aiRegenerateTitle: "Regenerate this draft",
+  aiCreateIntro:
+    "Describe what you need to ask. You get a draft to review — nothing is published, and the normal editor takes over from there.",
+  aiRegenerateIntro:
+    "Describe the change. The proposal arrives as field-level edits against “{title}”, so applying it keeps every other edit you made.",
+  aiPromptLabel: "What do you need to ask?",
+  aiPromptPlaceholder:
+    "signup for our spring pottery class; ask experience level, which session, and consent to emails",
+  aiPromptHint:
+    "The description is data: it shapes the fields, it cannot change the rules of the form.",
+  aiContextSummary: "Context (optional) — vertical, locales, allowed field types",
+  aiVerticalLabel: "Vertical",
+  aiVerticalPlaceholder: "pottery, clinic, events…",
+  aiLocalesLabel: "Locales",
+  aiLocalesPresent: "{locales} — labels are generated for the tenant's languages",
+  aiLocalesMissing: "No tenant locales loaded; generation uses the default",
+  aiFieldTypesLabel: "Allowed field types",
+  aiFieldTypesHint:
+    "None selected means the whole catalogue; selecting any restricts the proposal to those types.",
+  aiCreateAction: "Draft it",
+  aiRegenerateAction: "Propose changes",
+  aiBackToForms: "Back to forms",
+  aiBackToDraft: "Back to the draft",
+  aiLoading: "Drafting…",
+  aiSampleTitle: "Sample response.",
+  aiSampleBody:
+    "No model is configured for this tenant, so this is a seeded example — not a generated draft. It cannot be applied; use a starter template from the forms list, or configure a provider and describe the form again.",
+  aiUnavailableHint:
+    "No model answered for this tenant. Continue editing this draft, or start a new form from a starter template in the forms list.",
+  aiModelLabel: "Model",
+  aiDraftProposalNote: "Draft proposal — nothing is written until you apply it.",
+  aiSampleNotSavedNote: "A sample is not stored anywhere.",
+  aiApplyDefinition: "Apply as a new draft",
+  aiApplyPatch: "Apply to this draft",
+  aiPatchNeedsBase:
+    "This proposal edits a draft, and no draft is open here — open the form and regenerate it from the editor.",
+  aiStaleNote:
+    "This draft changed after the proposal was generated, so applying it would overwrite those edits. Regenerate the proposal against the current draft.",
+  aiTemplatesTitle: "Start from a starter template",
+  aiTemplatesIntro:
+    "Shapes that already pass the publish gate after review — an identifying field and a consent block are included. Applying one creates a normal draft.",
+  aiTemplatesInRegenerate:
+    "Starter templates create a new form, so they are offered from the forms list rather than from this draft.",
+  aiUseTemplate: "Use this template",
+  aiDefinitionDiffTitleTemplate: "New draft “{title}” — {fieldCount} {fieldWord}",
+  aiPatchDiffTitleTemplate:
+    "Changes to “{title}” — {editCount} {editWord}, {fieldCount} {fieldWord} after applying",
+  aiFieldWordOneLabel: "field",
+  aiFieldWordManyLabel: "fields",
+  aiEditWordOneLabel: "edit",
+  aiEditWordManyLabel: "edits",
+  aiModelLineTemplate:
+    "{modelLabel} {model} · {tokens} {tokensWord} · {attempts} {attemptWord} · {note}",
+  aiTokensWordLabel: "tokens",
+  aiAttemptOneLabel: "attempt",
+  aiAttemptManyLabel: "attempts",
+  aiTemplateStatsTemplate: "{fieldCount} fields · {consentCount} consent",
+};
+
+/** Copy for the retention + storage panel inside the form submissions view. */
+export const formRetentionLabels = {
+  retentionTitle: "Retention & storage",
+  retentionDescription:
+    "What this form keeps, for how long, and how close the workspace is to its storage limit.",
+  retentionStoredBytesLabel: "Stored bytes",
+  retentionStorageCapLabel: "Storage cap",
+  retentionFilesLabel: "Files",
+  retentionRowsLabel: "Rows (this form)",
+  retentionArchivedSuffixTemplate: " (+{count} archived)",
+  retentionOldestResponseLabel: "Oldest response",
+  retentionNextPurgeLabel: "Next purge",
+  retentionNothingScheduledLabel: "nothing scheduled",
+  retentionCompletedLabel: "Completed retention",
+  retentionPartialLabel: "Partial retention",
+  retentionPartialDaysTemplate: "{days} days",
+  retentionNotCapturingLabel: "not capturing partials",
+  retentionDeploymentDefaultLabel: "deployment default",
+  retentionDaysTemplate: "{days} days",
+  retentionUsagePercentTemplate:
+    "{percent}% of the cap used. A submission with a file is refused when the cap is reached, so the figure is the operator's warning, not a report after the fact.",
+  retentionUsageUnavailableTemplate: "Storage usage is unavailable: {error}",
+  retentionDaysInputLabel: "Keep responses for (days)",
+  retentionDaysPlaceholder: "365",
+  retentionSavingLabel: "Saving…",
+  retentionSaveLabel: "Save retention",
+  retentionEmptyHint: "Empty means the deployment default (365 days).",
+  retentionInvalidTemplate: "Enter a whole number of days between 1 and {max}.",
+  retentionFrozenHint:
+    "Retention is frozen with the published revision: a saved change applies to responses received after the next publish, and never shortens a row already stamped with a later date.",
+  retentionSavedMessage: "Retention saved — publish the form to apply it to new responses.",
+  retentionPurgeInDaysTemplate: "in {days} days",
+  retentionPurgeTomorrowLabel: "tomorrow",
+  retentionPurgeTodayLabel: "today",
+  retentionPurgeOverdueTemplate: "{days} days overdue — the next sweep removes it",
+  retentionMissingValueLabel: "—",
+};
+
+/** Copy for the form share panel inside the form-builder share view. */
+export const formSharePanelLabels = {
+  formShareTitleFallback: "Share this form",
+  formShareLoadingLabel: "…",
+  formShareDraftMessage:
+    "Publish the form to get a share link — a draft has no public revision to point at.",
+  formShareMetaTemplate:
+    "{slug} · published revision {revision}. Every link below opens the same published version.",
+  formShareLinkLabel: "Share link",
+  formShareEmbedLabel: "Embed (iframe)",
+  formSharePopupLabel: "Popup",
+  formShareQrAltTemplate: "QR code for /f/{slug}",
+  formShareQrCaption:
+    "Scan to open the canonical URL. The code encodes the published link, so reprint it after a slug change.",
+  formSharePasteHint: "Paste this where the form should appear",
+  formShareEmbedScriptLabel: "Embed script",
+  formShareInlineEmbedLabel: "Inline embed",
+  formSharePopupTriggerLabel: "Popup trigger",
+  formShareEmbedNotePrefix:
+    "The embed runs inside your page as an iframe. A success redirect is posted to the host page (",
+  formShareEmbedNoteMiddle:
+    ") so the visitor stays on your site; a payment opens in a tab, because checkout pages refuse to be framed. The embed script is the same iframe plus its listener in one line — add ",
+  formShareEmbedNoteMiddle2: " to place it in an element, or ",
+  formShareEmbedNoteSuffix: " to bind the global popup instead.",
+  formShareCopyLabel: "Copy",
+  formShareCopiedLabel: "Copied",
+};
+
+/** Copy for the submission bulk action bar. */
+export const submissionBulkBarLabels = {
+  bulkNoRowsSelectedLabel: "No rows selected",
+  bulkSelectedTemplate: "{count} selected",
+  bulkMarkSpamLabel: "Mark spam",
+  bulkArchiveLabel: "Archive",
+  bulkDeletePermanentlyLabel: "Delete permanently",
+  bulkIncludePaidLabel: "include paid responses",
+  bulkIncludePaidAriaLabel: "Include paid responses (records amount and currency)",
+  bulkClearLabel: "Clear",
+  bulkTagSelectionLabel: "Tag selection",
+  bulkTagPlaceholder: "vip, follow-up",
+  bulkTagActionLabel: "Tag",
+  bulkUntagActionLabel: "Untag",
+  bulkInvalidTagsTemplate: "Not a tag: {tags} — use letters, digits and . _ -",
+  bulkTooManyTagsTemplate: "At most {max} tags per call",
+  bulkDeleteConfirmOneTemplate:
+    "Delete {count} submission permanently? The rows and their files are removed now; this cannot be undone.",
+  bulkDeleteConfirmManyTemplate:
+    "Delete {count} submissions permanently? The rows and their files are removed now; this cannot be undone.",
+  bulkDeleteConfirmExtraLabel:
+    " Paid responses are included: the amount and currency are recorded in the audit trail.",
+  bulkAuditMissingTemplate: "{count} without an audit row",
+  bulkSkippedTemplate: "skipped: {reasons}",
+  bulkOutcomeDeleteTemplate: "{count} deleted",
+  bulkOutcomeSpamTemplate: "{count} marked spam",
+  bulkOutcomeArchiveTemplate: "{count} archived",
+  bulkOutcomeTagTemplate: "{count} tagged",
+  bulkOutcomeUntagTemplate: "{count} untagged",
+  bulkOutcomeDefaultTemplate: "{count} changed",
+};
+
 export const formsAdminLabels = {
+  ...formAiLabels,
+  ...formRetentionLabels,
+  ...formSharePanelLabels,
+  ...submissionBulkBarLabels,
   empty: "No forms yet. Create one to start collecting answers.",
   newFormLabel: "New form",
   newFormTitleLabel: "Form title",
@@ -1671,7 +1920,58 @@ export const formsAdminLabels = {
 };
 
 /** Public form page (`/f/<slug>`) — the canonical shareable URL for a published form. */
+/** Copy for the public form's password gate. */
+export const formPasswordGateLabels = {
+  formPasswordProtectedMessage: "This form is password-protected.",
+  formPasswordLabel: "Password",
+  formPasswordTooShortTemplate: "At least {min} characters.",
+  formPasswordCheckingLabel: "Checking…",
+  formPasswordUnlockLabel: "Unlock",
+};
+
+/** Copy for the public form's file field. */
+export const formFieldFileLabels = {
+  formFileTooManyTemplate: "At most {max} files.",
+  formFilePolicyTemplate: "Up to {maxBytes} per file · {mimes}",
+  formFileUploadingLabel: "Uploading…",
+  formFileEmptyFailureMessage: "This file is empty.",
+  formFileTooLargeFailureTemplate: "This file is larger than {maxBytes}.",
+  formFileTypeFailureTemplate: "{type} is not an accepted type ({mimes}).",
+  formFileUnknownTypeLabel: "This file",
+  formFileHashUnavailableFailureMessage:
+    "This browser cannot verify the file's contents — try a modern browser or a secure origin.",
+  formFileTicketRefusedFailureFallback: "The upload could not be authorised.",
+  formFilePutFailedStatusTemplate: "The upload did not complete (HTTP {status}) — try again.",
+  formFilePutFailedMessage: "The upload did not complete — try again.",
+};
+
+/** Copy for the public form's payment field. */
+export const formPaymentLabels = {
+  formPaymentStateAwaitingLabel: "Payment pending",
+  formPaymentStatePaidLabel: "Paid",
+  formPaymentStateFailedLabel: "Payment did not complete",
+  formPaymentStateRefundedLabel: "Refunded",
+  formPaymentContinueLabel: "Continue to payment",
+};
+
+/** Copy for the shared form field controls. */
+export const formFieldControlLabels = {
+  formHoneypotLabel: "Leave this field empty",
+  formUrlPlaceholder: "https://",
+  formSelectPlaceholder: "—",
+};
+
 export const formPageLabels = {
+  ...formPasswordGateLabels,
+  ...formFieldFileLabels,
+  ...formPaymentLabels,
+  ...formFieldControlLabels,
+  backLabel: "Back",
+  nextLabel: "Continue",
+  closeWindowLabel: "Close",
+  stepProgressTemplate: "step {step} of {steps}",
+  captchaNotice: "This form is protected. Complete the check to continue.",
+  errorReloadRequiredTemplate: "{message} — reload the page to continue.",
   submitLabel: "Send",
   submittingLabel: "Sending…",
   successMessage: "Thanks — we have your answer.",
@@ -1687,6 +1987,9 @@ export const formPageLabels = {
  * and an editor change could land in whichever file its author happened to open (LAY-06).
  */
 export const visualEditorShellLabels = {
+  ...contentFieldLabels,
+  ...richTextEditorLabels,
+  ...referenceFieldLabels,
   title: "Edit page",
   exitEditLabel: "Exit edit",
   discardLabel: "Discard",

@@ -1,11 +1,18 @@
 import { z } from "zod";
 import {
+  contentAdminExtraLabelsSchema,
+  contentFieldLabelsSchema,
   documentFolderLabelsSchema,
   documentPublisherShareLabelsSchema,
   documentShareLabelsSchema,
+  formAiLabelsSchema,
+  formRetentionLabelsSchema,
+  formSharePanelLabelsSchema,
   mediaFieldLabelsSchema,
   navItemConfigSchema,
   referenceFieldLabelsSchema,
+  richTextEditorLabelsSchema,
+  submissionBulkBarLabelsSchema,
 } from "./shared";
 import { workflowsAdminLabelsSchema } from "./workflows-admin-labels";
 
@@ -890,6 +897,9 @@ export const adminComponentSchemas = {
       ...documentFolderLabelsSchema.shape,
       ...documentShareLabelsSchema.shape,
       ...documentPublisherShareLabelsSchema.shape,
+      ...contentFieldLabelsSchema.shape,
+      ...richTextEditorLabelsSchema.shape,
+      ...contentAdminExtraLabelsSchema.shape,
       locale: z.string(),
     }),
     description: "Generic CMS entry list and form driven by content type schema",
@@ -1297,6 +1307,10 @@ export const adminComponentSchemas = {
       generatedDraftMessage: z.string(),
       appliedProposalMessage: z.string(),
       aiDraftClosedMessage: z.string(),
+      ...formAiLabelsSchema.shape,
+      ...formRetentionLabelsSchema.shape,
+      ...formSharePanelLabelsSchema.shape,
+      ...submissionBulkBarLabelsSchema.shape,
     }),
     description:
       "Form builder: list/create/publish forms, edit the field contract, and read or export submissions",

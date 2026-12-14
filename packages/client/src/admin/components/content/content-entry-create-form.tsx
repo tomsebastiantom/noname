@@ -1,6 +1,8 @@
+import type { ContentFieldLabels } from "../../../components/content/content-entry-field-input";
 import { ContentEntryFieldInput } from "../../../components/content/content-entry-field-input";
 import type { MediaFieldLabels } from "../../../components/content/MediaFieldInput";
 import type { ReferenceFieldLabels } from "../../../components/content/ReferenceFieldInput";
+import type { RichTextEditorLabels } from "../../../components/rich-text/RichTextTipTapEditor";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -26,6 +28,8 @@ export function ContentEntryCreateForm({
   contentType,
   mediaLabels,
   referenceLabels,
+  contentFieldLabels,
+  richTextLabels,
   referenceOptions,
   error,
   success,
@@ -46,6 +50,8 @@ export function ContentEntryCreateForm({
   contentType?: string;
   mediaLabels: MediaFieldLabels;
   referenceLabels: ReferenceFieldLabels;
+  contentFieldLabels: ContentFieldLabels;
+  richTextLabels: RichTextEditorLabels;
   referenceOptions?: Record<string, ReferenceFieldOptions>;
   error: string | null;
   success: string | null;
@@ -54,6 +60,9 @@ export function ContentEntryCreateForm({
     title: string;
     createDraftLabel: string;
     creatingLabel: string;
+    allContentTypesLinkLabel: string;
+    newEntryLabel: string;
+    cancelLabel: string;
   };
   onValuesChange: (values: Record<string, string>) => void;
   onFolderInputChange: (value: string) => void;
@@ -63,11 +72,13 @@ export function ContentEntryCreateForm({
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <a href="/admin/content" className="text-sm text-muted-foreground hover:text-foreground">
-        ← All content types
+        {labels.allContentTypesLinkLabel}
       </a>
       <Card>
         <CardHeader>
-          <CardTitle>{isNewEntry && entryCount > 0 ? "New entry" : labels.title}</CardTitle>
+          <CardTitle>
+            {isNewEntry && entryCount > 0 ? labels.newEntryLabel : labels.title}
+          </CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent>
@@ -88,6 +99,8 @@ export function ContentEntryCreateForm({
                 onChange={(v) => onValuesChange({ ...values, [field.key]: v })}
                 mediaLabels={mediaLabels}
                 referenceLabels={referenceLabels}
+                contentFieldLabels={contentFieldLabels}
+                richTextLabels={richTextLabels}
                 referenceOptions={referenceOptions}
               />
             ))}
@@ -117,7 +130,7 @@ export function ContentEntryCreateForm({
               </Button>
               {onCancel && (
                 <Button type="button" variant="outline" onClick={onCancel}>
-                  Cancel
+                  {labels.cancelLabel}
                 </Button>
               )}
             </div>

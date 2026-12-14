@@ -1,5 +1,7 @@
+import type { ContentFieldLabels } from "../../../components/content/content-entry-field-input";
 import type { MediaFieldLabels } from "../../../components/content/MediaFieldInput";
 import type { ReferenceFieldLabels } from "../../../components/content/ReferenceFieldInput";
+import type { RichTextEditorLabels } from "../../../components/rich-text/RichTextTipTapEditor";
 import type { ReferenceFieldOptions } from "../../../core/actions/content";
 import type { ContentEntryRow, ContentTypeSchema } from "../../content-entries";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
@@ -13,6 +15,16 @@ export type ContentEntryFormLabels = DocumentAccessLabels & {
   publishingLabel: string;
   deleteLabel: string;
   deletingLabel: string;
+  allContentTypesLinkLabel: string;
+  contentTypeMetaTemplate: string;
+  notEditableFieldsTemplate: string;
+  contentTypesEmptyMessage: string;
+  contentTypesTypeColumnHeader: string;
+  contentTypesFieldsColumnHeader: string;
+  entryNewActionLabel: string;
+  entriesEmptyMessage: string;
+  entryColumnHeader: string;
+  entryStatusColumnHeader: string;
 };
 
 export type ContentEntryEditorProps = {
@@ -27,6 +39,8 @@ export type ContentEntryEditorProps = {
   labels: ContentEntryFormLabels;
   mediaLabels: MediaFieldLabels;
   referenceLabels: ReferenceFieldLabels;
+  contentFieldLabels: ContentFieldLabels;
+  richTextLabels: RichTextEditorLabels;
   referenceOptions?: Record<string, ReferenceFieldOptions>;
   error: string | null;
   success: string | null;

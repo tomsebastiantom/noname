@@ -62,10 +62,43 @@ export interface FormBlockProps {
   loadingLabel: string;
   unavailableMessage: string;
   closedMessage: string;
+  closeWindowLabel: string;
+  stepProgressTemplate: string;
+  captchaNotice: string;
+  errorReloadRequiredTemplate: string;
   honeypotName?: string | null;
-  /** Step navigation copy. Optional so an older page spec keeps working; the catalogue props are a handoff. */
-  backLabel?: string | null;
-  nextLabel?: string | null;
+  backLabel: string;
+  nextLabel: string;
+  formPasswordProtectedMessage: string;
+  formPasswordLabel: string;
+  formPasswordTooShortTemplate: string;
+  formPasswordCheckingLabel: string;
+  formPasswordUnlockLabel: string;
+  formFileTooManyTemplate: string;
+  formFilePolicyTemplate: string;
+  formFileUploadingLabel: string;
+  formFileEmptyFailureMessage: string;
+  formFileTooLargeFailureTemplate: string;
+  formFileTypeFailureTemplate: string;
+  formFileUnknownTypeLabel: string;
+  formFileHashUnavailableFailureMessage: string;
+  formFileTicketRefusedFailureFallback: string;
+  formFilePutFailedStatusTemplate: string;
+  formFilePutFailedMessage: string;
+  formPaymentStateAwaitingLabel: string;
+  formPaymentStatePaidLabel: string;
+  formPaymentStateFailedLabel: string;
+  formPaymentStateRefundedLabel: string;
+  formPaymentContinueLabel: string;
+  formHoneypotLabel: string;
+  formUrlPlaceholder: string;
+  formSelectPlaceholder: string;
+}
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
 }
 
 /**
@@ -337,6 +370,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           message={render.message ?? null}
           error={access.error ?? null}
           pending={access.pending === true}
+          labels={props}
           onSubmit={(password) => {
             void execute({ action: "unlockForm", params: { slug, password } });
           }}
@@ -378,7 +412,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           // A real link as well as the redirect: a blocked navigation still leaves the visitor a way to pay.
           <p className="text-sm">
             <a className="underline" href={payAt} rel="noreferrer noopener">
-              Continue to payment
+              {props.formPaymentContinueLabel}
             </a>
           </p>
         ) : null}
@@ -386,7 +420,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           // Popup entry (RFC-FORM-003 §5.1): a window opened by script may close itself, so the visitor gets a way
           // out that does not leave the host's page in a half-finished state.
           <Button type="button" variant="outline" onClick={() => window.close()}>
-            Close
+            {props.closeWindowLabel}
           </Button>
         ) : null}
       </div>
@@ -446,7 +480,11 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 
       {pages.length > 1 ? (
         <p className="text-xs text-muted-foreground">
-          {currentPage?.title ?? ""} · step {clampedPageIndex + 1} of {pages.length}
+          {currentPage?.title ?? ""} ·{" "}
+          {fillTemplate(props.stepProgressTemplate, {
+            step: clampedPageIndex + 1,
+            steps: pages.length,
+          })}
         </p>
       ) : null}
 
@@ -459,6 +497,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           formId={render.formId ?? ""}
           formVersion={render.version ?? 0}
           clientKey={clientKey.current}
+          labels={props}
         />
       ))}
 
@@ -479,6 +518,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         {(value, onChange) => (
           <HoneypotControl
             name={honeypotName}
+            label={props.formHoneypotLabel}
             value={typeof value === "string" ? value : ""}
             onChange={onChange}
           />
@@ -493,7 +533,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         <BoundControl path={`${FORM_STATE.answers}/${FORM_CONTROL_KEYS.captcha}`}>
           {() => (
             <p className="text-xs text-muted-foreground" data-captcha-provider={captcha.provider}>
-              This form is protected. Complete the check to continue.
+              {props.captchaNotice}
             </p>
           )}
         </BoundControl>
@@ -506,7 +546,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
             variant="outline"
             onClick={() => setPageIndex(Math.max(clampedPageIndex - 1, 0))}
           >
-            {props.backLabel ?? "Back"}
+            {props.backLabel}
           </Button>
         ) : null}
         {isLastPage ? (
@@ -515,7 +555,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           </Button>
         ) : (
           <Button type="button" onClick={() => setPageIndex(clampedPageIndex + 1)}>
-            {props.nextLabel ?? "Continue"}
+            {props.nextLabel}
           </Button>
         )}
       </div>
@@ -524,7 +564,9 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         <div className="space-y-1 text-sm text-destructive" role="alert">
           <p>
             {submit.reloadRequired
-              ? `${submit.message ?? props.errorMessage} — reload the page to continue.`
+              ? fillTemplate(props.errorReloadRequiredTemplate, {
+                  message: submit.message ?? props.errorMessage,
+                })
               : (submit.message ?? props.errorMessage)}
           </p>
           {offPageErrors.length > 0 ? (
@@ -591,6 +633,7 @@ function BoundField({
   formId,
   formVersion,
   clientKey,
+  labels,
 }: {
   field: FormField;
   error?: string;
@@ -600,6 +643,7 @@ function BoundField({
   formId: string;
   formVersion: number;
   clientKey: string;
+  labels: FormBlockProps;
 }) {
   const value = useStateValue<unknown>(`${FORM_STATE.answers}/${field.key}`);
   const { set } = useStateStore();
@@ -663,7 +707,7 @@ function BoundField({
           chrome={chrome}
           value={typeof value === "string" ? value : ""}
           onChange={onChange}
-          placeholder={field.placeholder}
+          placeholder={field.placeholder ?? labels.formUrlPlaceholder}
         />
       );
     case "date":
@@ -682,7 +726,7 @@ function BoundField({
           optionValues={options.map((option) => option.value)}
           value={typeof value === "string" ? value : ""}
           onChange={onChange}
-          placeholder={field.placeholder}
+          placeholder={field.placeholder ?? labels.formSelectPlaceholder}
         />
       );
     case "multiselect":
@@ -724,6 +768,7 @@ function BoundField({
         <FieldFile
           props={{
             ...fileFieldProps(field, formId, formVersion),
+            labels,
             clientKey,
             value: isFileAnswer(value) ? value : null,
           }}
@@ -733,7 +778,7 @@ function BoundField({
       );
     case "payment":
       // No input: the amount is the pinned price and the checkout is created by the server (§3.3).
-      return <FieldPayment props={paymentFieldProps(field)} emit={() => {}} />;
+      return <FieldPayment props={{ ...paymentFieldProps(field), labels }} emit={() => {}} />;
     default:
       return (
         <TextControl

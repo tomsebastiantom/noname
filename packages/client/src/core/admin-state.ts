@@ -278,3 +278,8 @@ export const ADMIN_STATE = {
     error: "/admin/auth/login-branding/error",
   },
 } as const;
+
+/** Per-document direct share lists — one slot (editor/publisher) for one document. */
+export function documentShareStatePath(slot: "editor" | "publisher", documentId: string): string {
+  return `/admin/document-share/${slot}/${documentId}`;
+}

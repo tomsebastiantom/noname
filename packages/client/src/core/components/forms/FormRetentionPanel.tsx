@@ -39,6 +39,48 @@ export interface FormRetentionPanelProps {
   saved?: boolean;
   error?: string | null;
   onSave?: (days: number | null) => void;
+  /** Flat props from the form-builder layout document. */
+  labels: FormRetentionPanelLabels;
+}
+
+export type FormRetentionPanelLabels = {
+  retentionTitle: string;
+  retentionDescription: string;
+  retentionStoredBytesLabel: string;
+  retentionStorageCapLabel: string;
+  retentionFilesLabel: string;
+  retentionRowsLabel: string;
+  retentionArchivedSuffixTemplate: string;
+  retentionOldestResponseLabel: string;
+  retentionNextPurgeLabel: string;
+  retentionNothingScheduledLabel: string;
+  retentionCompletedLabel: string;
+  retentionPartialLabel: string;
+  retentionPartialDaysTemplate: string;
+  retentionNotCapturingLabel: string;
+  retentionDeploymentDefaultLabel: string;
+  retentionDaysTemplate: string;
+  retentionUsagePercentTemplate: string;
+  retentionUsageUnavailableTemplate: string;
+  retentionDaysInputLabel: string;
+  retentionDaysPlaceholder: string;
+  retentionSavingLabel: string;
+  retentionSaveLabel: string;
+  retentionEmptyHint: string;
+  retentionInvalidTemplate: string;
+  retentionFrozenHint: string;
+  retentionSavedMessage: string;
+  retentionPurgeInDaysTemplate: string;
+  retentionPurgeTomorrowLabel: string;
+  retentionPurgeTodayLabel: string;
+  retentionPurgeOverdueTemplate: string;
+  retentionMissingValueLabel: string;
+};
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
 }
 
 /** Bytes to a short human figure. Binary units, because that is what the cap is expressed in. */
@@ -64,15 +106,24 @@ export function daysUntil(at: string, now: Date = new Date()): number | null {
   return Math.ceil((target - now.getTime()) / 86_400_000);
 }
 
-/** "in 12 days", "today", "3 days overdue" — the phrase the panel prints for `nextPurgeAt`. */
-export function purgeCountdown(at: string | null, now: Date = new Date()): string | null {
+export type PurgeCountdownPart =
+  | { kind: "inDays"; days: number }
+  | { kind: "tomorrow" }
+  | { kind: "today" }
+  | { kind: "overdue"; days: number };
+
+/** The facts behind the next-purge phrase; the layout copy turns them into words. */
+export function purgeCountdownParts(
+  at: string | null,
+  now: Date = new Date(),
+): PurgeCountdownPart | null {
   if (!at) return null;
   const days = daysUntil(at, now);
   if (days === null) return null;
-  if (days > 1) return `in ${days} days`;
-  if (days === 1) return "tomorrow";
-  if (days === 0) return "today";
-  return `${Math.abs(days)} days overdue — the next sweep removes it`;
+  if (days > 1) return { kind: "inDays", days };
+  if (days === 1) return { kind: "tomorrow" };
+  if (days === 0) return { kind: "today" };
+  return { kind: "overdue", days: Math.abs(days) };
 }
 
 /**
@@ -151,6 +202,7 @@ export function FormRetentionPanel({
   saved,
   error,
   onSave,
+  labels,
 }: Readonly<FormRetentionPanelProps>) {
   // The editor's value is derived from the saved setting (`retentionDraft`), never captured once at mount: the setting
   // arrives after the panel does. Empty means "inherit the deployment default", which is a real choice (365 days) and
@@ -159,11 +211,22 @@ export function FormRetentionPanel({
   const draft = retentionDraft(retentionDays, edit);
   const input = retentionInput(retentionDays, draft);
   const savedLabel = useMemo(() => {
-    if (retentionDays === null) return "deployment default";
-    return `${retentionDays} days`;
-  }, [retentionDays]);
+    if (retentionDays === null) return labels.retentionDeploymentDefaultLabel;
+    return fillTemplate(labels.retentionDaysTemplate, { days: retentionDays });
+  }, [retentionDays, labels.retentionDeploymentDefaultLabel, labels.retentionDaysTemplate]);
   const usedPercent =
     usage && usage.capBytes > 0 ? Math.min(100, (usage.usedBytes / usage.capBytes) * 100) : null;
+  const purge = purgeCountdownParts(retention?.nextPurgeAt ?? null);
+  const purgeLabel =
+    purge === null
+      ? null
+      : purge.kind === "inDays"
+        ? fillTemplate(labels.retentionPurgeInDaysTemplate, { days: purge.days })
+        : purge.kind === "tomorrow"
+          ? labels.retentionPurgeTomorrowLabel
+          : purge.kind === "today"
+            ? labels.retentionPurgeTodayLabel
+            : fillTemplate(labels.retentionPurgeOverdueTemplate, { days: purge.days });
 
   function saveRetention(): void {
     // The button is disabled in exactly this state; the click asks the same question, so markup or a future refactor
@@ -176,60 +239,68 @@ export function FormRetentionPanel({
   return (
     <section className="space-y-3 rounded-md border border-border p-3" data-form-retention>
       <div>
-        <h3 className="text-sm font-semibold">Retention &amp; storage</h3>
-        <p className="text-xs text-muted-foreground">
-          What this form keeps, for how long, and how close the workspace is to its storage limit.
-        </p>
+        <h3 className="text-sm font-semibold">{labels.retentionTitle}</h3>
+        <p className="text-xs text-muted-foreground">{labels.retentionDescription}</p>
       </div>
 
       <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Stored bytes</dt>
+          <dt className="text-muted-foreground">{labels.retentionStoredBytesLabel}</dt>
           <dd className="font-medium" data-storage-used>
-            {usage ? formatBytes(usage.usedBytes) : "—"}
+            {usage ? formatBytes(usage.usedBytes) : labels.retentionMissingValueLabel}
           </dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Storage cap</dt>
-          <dd className="font-medium">{usage ? formatBytes(usage.capBytes) : "—"}</dd>
-        </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Files</dt>
-          <dd className="font-medium">{usage ? usage.files : "—"}</dd>
-        </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Rows (this form)</dt>
+          <dt className="text-muted-foreground">{labels.retentionStorageCapLabel}</dt>
           <dd className="font-medium">
-            {retention ? retention.rows : "—"}
-            {retention && retention.archived > 0 ? ` (+${retention.archived} archived)` : ""}
+            {usage ? formatBytes(usage.capBytes) : labels.retentionMissingValueLabel}
           </dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Oldest response</dt>
+          <dt className="text-muted-foreground">{labels.retentionFilesLabel}</dt>
+          <dd className="font-medium">{usage ? usage.files : labels.retentionMissingValueLabel}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">{labels.retentionRowsLabel}</dt>
           <dd className="font-medium">
-            {retention?.oldestAt ? new Date(retention.oldestAt).toLocaleDateString() : "—"}
+            {retention ? retention.rows : labels.retentionMissingValueLabel}
+            {retention && retention.archived > 0
+              ? fillTemplate(labels.retentionArchivedSuffixTemplate, {
+                  count: retention.archived,
+                })
+              : ""}
           </dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Next purge</dt>
+          <dt className="text-muted-foreground">{labels.retentionOldestResponseLabel}</dt>
+          <dd className="font-medium">
+            {retention?.oldestAt
+              ? new Date(retention.oldestAt).toLocaleDateString()
+              : labels.retentionMissingValueLabel}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">{labels.retentionNextPurgeLabel}</dt>
           <dd className="font-medium" data-next-purge>
-            {retention?.nextPurgeAt
-              ? `${new Date(retention.nextPurgeAt).toLocaleDateString()} (${purgeCountdown(
-                  retention.nextPurgeAt,
-                )})`
-              : "nothing scheduled"}
+            {retention?.nextPurgeAt && purgeLabel
+              ? `${new Date(retention.nextPurgeAt).toLocaleDateString()} (${purgeLabel})`
+              : labels.retentionNothingScheduledLabel}
           </dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Completed retention</dt>
+          <dt className="text-muted-foreground">{labels.retentionCompletedLabel}</dt>
           <dd className="font-medium" data-retention-days>
             {savedLabel}
           </dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Partial retention</dt>
+          <dt className="text-muted-foreground">{labels.retentionPartialLabel}</dt>
           <dd className="font-medium">
-            {partialRetentionDays ? `${partialRetentionDays} days` : "not capturing partials"}
+            {partialRetentionDays
+              ? fillTemplate(labels.retentionPartialDaysTemplate, {
+                  days: partialRetentionDays,
+                })
+              : labels.retentionNotCapturingLabel}
           </dd>
         </div>
       </dl>
@@ -244,27 +315,27 @@ export function FormRetentionPanel({
             />
           </div>
           <p className="text-[11px] text-muted-foreground">
-            {usedPercent.toFixed(1)}% of the cap used. A submission with a file is refused when the
-            cap is reached, so the figure is the operator&apos;s warning, not a report after the
-            fact.
+            {fillTemplate(labels.retentionUsagePercentTemplate, {
+              percent: usedPercent.toFixed(1),
+            })}
           </p>
         </div>
       ) : null}
 
       {usageError ? (
         <p className="text-xs text-muted-foreground" role="note">
-          Storage usage is unavailable: {usageError}
+          {fillTemplate(labels.retentionUsageUnavailableTemplate, { error: usageError })}
         </p>
       ) : null}
 
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-2">
         <div className="space-y-1">
-          <Label htmlFor="form-retention-days">Keep responses for (days)</Label>
+          <Label htmlFor="form-retention-days">{labels.retentionDaysInputLabel}</Label>
           <Input
             id="form-retention-days"
             className="w-28"
             inputMode="numeric"
-            placeholder="365"
+            placeholder={labels.retentionDaysPlaceholder}
             value={draft}
             onChange={(event) => {
               const seeded = retentionText(retentionDays);
@@ -279,26 +350,21 @@ export function FormRetentionPanel({
           disabled={saving === true || !input.valid || !input.changed}
           onClick={saveRetention}
         >
-          {saving ? "Saving…" : "Save retention"}
+          {saving ? labels.retentionSavingLabel : labels.retentionSaveLabel}
         </Button>
         {draft.trim() === "" ? (
-          <p className="text-[11px] text-muted-foreground">
-            Empty means the deployment default (365 days).
-          </p>
+          <p className="text-[11px] text-muted-foreground">{labels.retentionEmptyHint}</p>
         ) : null}
         {!input.valid ? (
           <p className="text-[11px] text-destructive" role="alert">
-            Enter a whole number of days between 1 and {MAX_RETENTION_DAYS}.
+            {fillTemplate(labels.retentionInvalidTemplate, { max: MAX_RETENTION_DAYS })}
           </p>
         ) : null}
       </div>
-      <p className="text-[11px] text-muted-foreground">
-        Retention is frozen with the published revision: a saved change applies to responses
-        received after the next publish, and never shortens a row already stamped with a later date.
-      </p>
+      <p className="text-[11px] text-muted-foreground">{labels.retentionFrozenHint}</p>
       {saved ? (
         <p className="text-xs" role="status">
-          Retention saved — publish the form to apply it to new responses.
+          {labels.retentionSavedMessage}
         </p>
       ) : null}
       {error ? (

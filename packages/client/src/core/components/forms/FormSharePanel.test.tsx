@@ -1,4 +1,5 @@
 import type { FormDistributionDto } from "@noname/contracts";
+import { formSharePanelLabels } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FormSharePanel } from "./FormSharePanel";
@@ -45,7 +46,9 @@ const distribution: FormDistributionDto = {
 
 describe("FormSharePanel", () => {
   it("shows the canonical link, the embed and the popup with the revision they resolve to", () => {
-    const html = renderToStaticMarkup(<FormSharePanel distribution={distribution} />);
+    const html = renderToStaticMarkup(
+      <FormSharePanel labels={formSharePanelLabels} distribution={distribution} />,
+    );
     expect(html).toContain("https://yogastore.example/f/spring-intake");
     expect(html).toContain("https://yogastore.example/f/spring-intake?mode=embed");
     expect(html).toContain("https://yogastore.example/f/spring-intake?mode=popup");
@@ -54,7 +57,9 @@ describe("FormSharePanel", () => {
   });
 
   it("renders the server's snippets verbatim, in copyable blocks", () => {
-    const html = renderToStaticMarkup(<FormSharePanel distribution={distribution} />);
+    const html = renderToStaticMarkup(
+      <FormSharePanel labels={formSharePanelLabels} distribution={distribution} />,
+    );
     expect(html).toContain("Inline embed");
     expect(html).toContain("Popup trigger");
     expect(html).toContain("referrerpolicy");
@@ -67,6 +72,7 @@ describe("FormSharePanel", () => {
   it("shows the QR as an inline SVG image when the action fetched it", () => {
     const html = renderToStaticMarkup(
       <FormSharePanel
+        labels={formSharePanelLabels}
         distribution={distribution}
         qrSvg={"<svg xmlns='http://www.w3.org/2000/svg'></svg>"}
       />,
@@ -76,19 +82,27 @@ describe("FormSharePanel", () => {
   });
 
   it("omits the QR rather than showing a broken image when it did not load", () => {
-    const html = renderToStaticMarkup(<FormSharePanel distribution={distribution} qrSvg={null} />);
+    const html = renderToStaticMarkup(
+      <FormSharePanel labels={formSharePanelLabels} distribution={distribution} qrSvg={null} />,
+    );
     expect(html).not.toContain("<img");
   });
 
   it("tells the operator to publish instead of handing out a draft link", () => {
-    const html = renderToStaticMarkup(<FormSharePanel distribution={null} />);
+    const html = renderToStaticMarkup(
+      <FormSharePanel labels={formSharePanelLabels} distribution={null} />,
+    );
     expect(html).toContain("Publish the form");
     expect(html).not.toContain("https://");
   });
 
   it("shows the server's refusal (e.g. FORM_NOT_PUBLISHED) instead of an empty panel", () => {
     const html = renderToStaticMarkup(
-      <FormSharePanel distribution={null} error="this form has never been published" />,
+      <FormSharePanel
+        labels={formSharePanelLabels}
+        distribution={null}
+        error="this form has never been published"
+      />,
     );
     expect(html).toContain("never been published");
     expect(html).toContain('role="alert"');

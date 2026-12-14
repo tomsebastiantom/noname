@@ -43,7 +43,57 @@ export type FieldFileProps = {
   formVersion: number;
   clientKey?: string | null;
   value?: FileAnswer | null;
+  labels: FieldFileLabels;
 };
+
+export type FieldFileLabels = {
+  formFileTooManyTemplate: string;
+  formFilePolicyTemplate: string;
+  formFileUploadingLabel: string;
+  formFileEmptyFailureMessage: string;
+  formFileTooLargeFailureTemplate: string;
+  formFileTypeFailureTemplate: string;
+  formFileUnknownTypeLabel: string;
+  formFileHashUnavailableFailureMessage: string;
+  formFileTicketRefusedFailureFallback: string;
+  formFilePutFailedStatusTemplate: string;
+  formFilePutFailedMessage: string;
+};
+
+type FieldFailure = UploadFailure | { code: "too_many_files"; maxFiles: number };
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+function failureText(failure: FieldFailure, labels: FieldFileLabels): string {
+  if (failure.code === "too_many_files") {
+    return fillTemplate(labels.formFileTooManyTemplate, { max: failure.maxFiles });
+  }
+  switch (failure.code) {
+    case "too_large":
+      return failure.reason === "empty"
+        ? labels.formFileEmptyFailureMessage
+        : fillTemplate(labels.formFileTooLargeFailureTemplate, {
+            maxBytes: formatBytes(failure.maxBytes),
+          });
+    case "type_not_allowed":
+      return fillTemplate(labels.formFileTypeFailureTemplate, {
+        type: failure.type || labels.formFileUnknownTypeLabel,
+        mimes: failure.allowedMimes.join(", "),
+      });
+    case "hash_unavailable":
+      return labels.formFileHashUnavailableFailureMessage;
+    case "ticket_refused":
+      return failure.cause ?? labels.formFileTicketRefusedFailureFallback;
+    case "put_failed":
+      return failure.status
+        ? fillTemplate(labels.formFilePutFailedStatusTemplate, { status: failure.status })
+        : labels.formFilePutFailedMessage;
+  }
+}
 
 /** The default transport: the ticket capability, then a plain PUT to the presigned URL. */
 export function browserUploadTransport(options: {
@@ -72,7 +122,7 @@ export function browserUploadTransport(options: {
 
 export function FieldFile({ props, bindings }: ComponentCtx<FieldFileProps>) {
   const [answer, setAnswer] = useBoundProp<FileAnswer>(props.value ?? undefined, bindings?.value);
-  const [failure, setFailure] = useState<UploadFailure | null>(null);
+  const [failure, setFailure] = useState<FieldFailure | null>(null);
   const [busy, setBusy] = useState(false);
   const policy = {
     maxBytes: props.maxBytes ?? 20 * 1024 * 1024,
@@ -90,7 +140,7 @@ export function FieldFile({ props, bindings }: ComponentCtx<FieldFileProps>) {
     if (!file) return;
     setFailure(null);
     if (assets.length >= maxFiles) {
-      setFailure({ code: "too_large", message: `At most ${maxFiles} files.` });
+      setFailure({ code: "too_many_files", maxFiles });
       return;
     }
     setBusy(true);
@@ -154,12 +204,15 @@ export function FieldFile({ props, bindings }: ComponentCtx<FieldFileProps>) {
         }}
       />
       <p className="text-xs text-muted-foreground">
-        Up to {formatBytes(policy.maxBytes)} per file · {policy.allowedMimes.join(", ")}
+        {fillTemplate(props.labels.formFilePolicyTemplate, {
+          maxBytes: formatBytes(policy.maxBytes),
+          mimes: policy.allowedMimes.join(", "),
+        })}
       </p>
-      {busy ? <p className="text-xs">Uploading…</p> : null}
+      {busy ? <p className="text-xs">{props.labels.formFileUploadingLabel}</p> : null}
       {failure ? (
         <p className="text-xs text-red-600" role="alert">
-          {failure.message}
+          {failureText(failure, props.labels)}
         </p>
       ) : null}
       {assets.length > 0 ? (

@@ -10,7 +10,6 @@ import type {
   GeneratedFormDefinitionDto,
   GeneratedFormDto,
 } from "@noname/contracts/ai";
-import type { FormEvent } from "react";
 import { useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -45,95 +44,64 @@ import {
  *   `FORM_PATCH_STALE`, …), because "something went wrong" hides whether the description, the model or
  *   the draft is the problem.
  *
- * The copy is a `labels` bag like the rest of the panel (`FormsAdminProps.labels`): a partial override
- * wins, the defaults below are English, and nothing user-visible is inlined in an element.
+ * Its copy arrives as the form panel's flat layout props, handed to this view as one typed label object;
+ * nothing user-visible is inlined in an element.
  */
-export interface FormAiLabels {
-  createTitle: string;
-  regenerateTitle: string;
-  createIntro: string;
+export type FormAiLabels = {
+  aiCreateTitle: string;
+  aiRegenerateTitle: string;
+  aiCreateIntro: string;
   /** `{title}` is the draft's title. */
-  regenerateIntro: string;
-  promptLabel: string;
-  promptPlaceholder: string;
-  promptHint: string;
-  contextSummary: string;
-  verticalLabel: string;
-  localesLabel: string;
+  aiRegenerateIntro: string;
+  aiPromptLabel: string;
+  aiPromptPlaceholder: string;
+  aiPromptHint: string;
+  aiContextSummary: string;
+  aiVerticalLabel: string;
+  aiVerticalPlaceholder: string;
+  aiLocalesLabel: string;
   /** `{locales}` is the tenant's locale list. */
-  localesPresent: string;
-  localesMissing: string;
-  fieldTypesLabel: string;
-  fieldTypesHint: string;
-  createAction: string;
-  regenerateAction: string;
-  backToForms: string;
-  backToDraft: string;
-  loading: string;
-  sampleTitle: string;
-  sampleBody: string;
-  unavailableHint: string;
-  modelLabel: string;
+  aiLocalesPresent: string;
+  aiLocalesMissing: string;
+  aiFieldTypesLabel: string;
+  aiFieldTypesHint: string;
+  aiCreateAction: string;
+  aiRegenerateAction: string;
+  aiBackToForms: string;
+  aiBackToDraft: string;
+  aiLoading: string;
+  aiSampleTitle: string;
+  aiSampleBody: string;
+  aiUnavailableHint: string;
+  aiModelLabel: string;
   /** Shown under a live proposal: nothing has been written yet. */
-  draftProposalNote: string;
+  aiDraftProposalNote: string;
   /** Shown under a sample: it is not stored anywhere. */
-  sampleNotSavedNote: string;
-  applyDefinition: string;
-  applyPatch: string;
+  aiSampleNotSavedNote: string;
+  aiApplyDefinition: string;
+  aiApplyPatch: string;
   /** Shown when a patch proposal arrives with no draft open: there is nothing to apply it to. */
-  patchNeedsBase: string;
-  staleNote: string;
-  templatesTitle: string;
-  templatesIntro: string;
-  templatesInRegenerate: string;
-  useTemplate: string;
-}
-
-export const DEFAULT_AI_LABELS: FormAiLabels = {
-  createTitle: "Draft it from a description",
-  regenerateTitle: "Regenerate this draft",
-  createIntro:
-    "Describe what you need to ask. You get a draft to review — nothing is published, and the normal editor takes over from there.",
-  regenerateIntro:
-    "Describe the change. The proposal arrives as field-level edits against “{title}”, so applying it keeps every other edit you made.",
-  promptLabel: "What do you need to ask?",
-  promptPlaceholder:
-    "signup for our spring pottery class; ask experience level, which session, and consent to emails",
-  promptHint:
-    "The description is data: it shapes the fields, it cannot change the rules of the form.",
-  contextSummary: "Context (optional) — vertical, locales, allowed field types",
-  verticalLabel: "Vertical",
-  localesLabel: "Locales",
-  localesPresent: "{locales} — labels are generated for the tenant's languages",
-  localesMissing: "No tenant locales loaded; generation uses the default",
-  fieldTypesLabel: "Allowed field types",
-  fieldTypesHint:
-    "None selected means the whole catalogue; selecting any restricts the proposal to those types.",
-  createAction: "Draft it",
-  regenerateAction: "Propose changes",
-  backToForms: "Back to forms",
-  backToDraft: "Back to the draft",
-  loading: "Drafting…",
-  sampleTitle: "Sample response.",
-  sampleBody:
-    "No model is configured for this tenant, so this is a seeded example — not a generated draft. It cannot be applied; use a starter template from the forms list, or configure a provider and describe the form again.",
-  unavailableHint:
-    "No model answered for this tenant. Continue editing this draft, or start a new form from a starter template in the forms list.",
-  modelLabel: "Model",
-  draftProposalNote: "Draft proposal — nothing is written until you apply it.",
-  sampleNotSavedNote: "A sample is not stored anywhere.",
-  applyDefinition: "Apply as a new draft",
-  applyPatch: "Apply to this draft",
-  patchNeedsBase:
-    "This proposal edits a draft, and no draft is open here — open the form and regenerate it from the editor.",
-  staleNote:
-    "This draft changed after the proposal was generated, so applying it would overwrite those edits. Regenerate the proposal against the current draft.",
-  templatesTitle: "Start from a starter template",
-  templatesIntro:
-    "Shapes that already pass the publish gate after review — an identifying field and a consent block are included. Applying one creates a normal draft.",
-  templatesInRegenerate:
-    "Starter templates create a new form, so they are offered from the forms list rather than from this draft.",
-  useTemplate: "Use this template",
+  aiPatchNeedsBase: string;
+  aiStaleNote: string;
+  aiTemplatesTitle: string;
+  aiTemplatesIntro: string;
+  aiTemplatesInRegenerate: string;
+  aiUseTemplate: string;
+  /** `{title}`, `{fieldCount}`, `{fieldWord}` */
+  aiDefinitionDiffTitleTemplate: string;
+  /** `{title}`, `{editCount}`, `{editWord}`, `{fieldCount}`, `{fieldWord}` */
+  aiPatchDiffTitleTemplate: string;
+  aiFieldWordOneLabel: string;
+  aiFieldWordManyLabel: string;
+  aiEditWordOneLabel: string;
+  aiEditWordManyLabel: string;
+  /** `{modelLabel}`, `{model}`, `{tokens}`, `{tokensWord}`, `{attempts}`, `{attemptWord}`, `{note}` */
+  aiModelLineTemplate: string;
+  aiTokensWordLabel: string;
+  aiAttemptOneLabel: string;
+  aiAttemptManyLabel: string;
+  /** `{fieldCount}`, `{consentCount}` */
+  aiTemplateStatsTemplate: string;
 };
 
 /** Fill `{name}` placeholders; an unknown placeholder is left alone rather than replaced with "undefined". */
@@ -152,8 +120,8 @@ export interface FormAiAuthoringProps {
   /** The draft no longer matches the patch's `baseHash`, so Apply is refused before it is clicked. */
   stale?: boolean;
   templates?: readonly FormStarterTemplateDto[];
-  /** Panel copy; a partial override wins over `DEFAULT_AI_LABELS` (the panel's `labels` convention). */
-  labels?: Partial<FormAiLabels>;
+  /** Flat props supplied by the form-builder layout document. */
+  labels: FormAiLabels;
   onGenerate: (input: { prompt: string; context: FormGenerationContextDto }) => void;
   onApplyDefinition: (definition: GeneratedFormDefinitionDto) => void;
   onApplyPatch: (patch: FormPatchDto) => void;
@@ -170,7 +138,7 @@ export function FormAiAuthoring({
   locales,
   stale = false,
   templates = FORM_STARTER_TEMPLATES,
-  labels: overrides,
+  labels,
   onGenerate,
   onApplyDefinition,
   onApplyPatch,
@@ -180,7 +148,6 @@ export function FormAiAuthoring({
   const [vertical, setVertical] = useState("");
   const [fieldTypes, setFieldTypes] = useState<FieldType[]>([]);
   const locale = locales[0] ?? "en";
-  const labels = { ...DEFAULT_AI_LABELS, ...overrides };
 
   const diff = useMemo(
     () => (proposal ? describeProposal(proposal, base, locale) : null),
@@ -199,7 +166,7 @@ export function FormAiAuthoring({
   const patchNeedsBase = proposal?.proposal.kind === "patch" && base === null;
   const applicable = isApplicableProposal(proposal) && !stale && !patchNeedsBase;
 
-  function submit(event: FormEvent) {
+  function submit(event: { preventDefault: () => void }) {
     event.preventDefault();
     const text = prompt.trim();
     if (!text || loading) return;
@@ -216,57 +183,57 @@ export function FormAiAuthoring({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">
-            {base ? labels.regenerateTitle : labels.createTitle}
+            {base ? labels.aiRegenerateTitle : labels.aiCreateTitle}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {base ? fill(labels.regenerateIntro, { title: base.title }) : labels.createIntro}
+            {base ? fill(labels.aiRegenerateIntro, { title: base.title }) : labels.aiCreateIntro}
           </p>
         </div>
         <Button variant="outline" onClick={onCancel}>
-          {base ? labels.backToDraft : labels.backToForms}
+          {base ? labels.aiBackToDraft : labels.aiBackToForms}
         </Button>
       </div>
 
       <form className="space-y-3" onSubmit={submit}>
         <div className="space-y-1">
-          <Label htmlFor="ai-prompt">{labels.promptLabel}</Label>
+          <Label htmlFor="ai-prompt">{labels.aiPromptLabel}</Label>
           <textarea
             id="ai-prompt"
             rows={3}
             maxLength={4000}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            placeholder={labels.promptPlaceholder}
+            placeholder={labels.aiPromptPlaceholder}
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
           />
-          <p className="text-xs text-muted-foreground">{labels.promptHint}</p>
+          <p className="text-xs text-muted-foreground">{labels.aiPromptHint}</p>
         </div>
 
         <details className="rounded-md border border-border p-2">
           <summary className="cursor-pointer text-xs text-muted-foreground">
-            {labels.contextSummary}
+            {labels.aiContextSummary}
           </summary>
           <div className="mt-2 grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="ai-vertical">{labels.verticalLabel}</Label>
+              <Label htmlFor="ai-vertical">{labels.aiVerticalLabel}</Label>
               <Input
                 id="ai-vertical"
                 value={vertical}
-                placeholder="pottery, clinic, events…"
+                placeholder={labels.aiVerticalPlaceholder}
                 onChange={(event) => setVertical(event.target.value)}
               />
             </div>
             <div className="space-y-1">
-              <span className="text-sm font-medium">{labels.localesLabel}</span>
+              <span className="text-sm font-medium">{labels.aiLocalesLabel}</span>
               <p className="text-xs text-muted-foreground">
                 {locales.length > 0
-                  ? fill(labels.localesPresent, { locales: locales.join(", ") })
-                  : labels.localesMissing}
+                  ? fill(labels.aiLocalesPresent, { locales: locales.join(", ") })
+                  : labels.aiLocalesMissing}
               </p>
             </div>
             <div className="space-y-1 md:col-span-2">
-              <span className="text-sm font-medium">{labels.fieldTypesLabel}</span>
-              <p className="text-xs text-muted-foreground">{labels.fieldTypesHint}</p>
+              <span className="text-sm font-medium">{labels.aiFieldTypesLabel}</span>
+              <p className="text-xs text-muted-foreground">{labels.aiFieldTypesHint}</p>
               <div className="flex flex-wrap gap-2 text-xs">
                 {formFieldTypeSchema.options.map((type) => (
                   <label key={type} className="flex items-center gap-1">
@@ -291,11 +258,11 @@ export function FormAiAuthoring({
 
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" disabled={loading || !prompt.trim()}>
-            {base ? labels.regenerateAction : labels.createAction}
+            {base ? labels.aiRegenerateAction : labels.aiCreateAction}
           </Button>
           {loading ? (
             <span className="text-sm text-muted-foreground" role="status">
-              {labels.loading}
+              {labels.aiLoading}
             </span>
           ) : null}
         </div>
@@ -313,7 +280,7 @@ export function FormAiAuthoring({
             {error.status > 0 ? ` · ${error.status}` : null}
           </p>
           <p className="text-xs">{error.message}</p>
-          {unavailable ? <p className="mt-1 text-xs">{labels.unavailableHint}</p> : null}
+          {unavailable ? <p className="mt-1 text-xs">{labels.aiUnavailableHint}</p> : null}
         </div>
       ) : null}
 
@@ -329,7 +296,7 @@ export function FormAiAuthoring({
               role="status"
               data-ai-sample
             >
-              <strong>{labels.sampleTitle}</strong> {labels.sampleBody}
+              <strong>{labels.aiSampleTitle}</strong> {labels.aiSampleBody}
             </p>
           ) : null}
 
@@ -337,18 +304,44 @@ export function FormAiAuthoring({
             {summaryLine(proposal.summary)}
           </p>
           <p className="text-xs text-muted-foreground">
-            {labels.modelLabel} {proposal.model || "—"} · {proposal.tokens} tokens ·{" "}
-            {proposal.attempts} attempt
-            {proposal.attempts === 1 ? "" : "s"} ·{" "}
-            {proposal.mode === "mock" ? labels.sampleNotSavedNote : labels.draftProposalNote}
+            {fill(labels.aiModelLineTemplate, {
+              modelLabel: labels.aiModelLabel,
+              model: proposal.model || "—",
+              tokens: String(proposal.tokens),
+              tokensWord: labels.aiTokensWordLabel,
+              attempts: String(proposal.attempts),
+              attemptWord:
+                proposal.attempts === 1 ? labels.aiAttemptOneLabel : labels.aiAttemptManyLabel,
+              note:
+                proposal.mode === "mock" ? labels.aiSampleNotSavedNote : labels.aiDraftProposalNote,
+            })}
           </p>
 
           {diff ? (
             <div>
               <h3 className="text-sm font-medium">
                 {diff.kind === "definition"
-                  ? `New draft “${diff.title}” — ${diff.fieldCount} field${diff.fieldCount === 1 ? "" : "s"}`
-                  : `Changes to “${diff.title}” — ${diff.entries.length} edit${diff.entries.length === 1 ? "" : "s"}, ${diff.fieldCount} field${diff.fieldCount === 1 ? "" : "s"} after applying`}
+                  ? fill(labels.aiDefinitionDiffTitleTemplate, {
+                      title: diff.title,
+                      fieldCount: String(diff.fieldCount),
+                      fieldWord:
+                        diff.fieldCount === 1
+                          ? labels.aiFieldWordOneLabel
+                          : labels.aiFieldWordManyLabel,
+                    })
+                  : fill(labels.aiPatchDiffTitleTemplate, {
+                      title: diff.title,
+                      editCount: String(diff.entries.length),
+                      editWord:
+                        diff.entries.length === 1
+                          ? labels.aiEditWordOneLabel
+                          : labels.aiEditWordManyLabel,
+                      fieldCount: String(diff.fieldCount),
+                      fieldWord:
+                        diff.fieldCount === 1
+                          ? labels.aiFieldWordOneLabel
+                          : labels.aiFieldWordManyLabel,
+                    })}
               </h3>
               <ul className="mt-1 space-y-1 text-sm" data-ai-diff>
                 {diff.entries.map((entry) => (
@@ -376,7 +369,7 @@ export function FormAiAuthoring({
               role="alert"
               data-ai-stale
             >
-              {labels.staleNote}
+              {labels.aiStaleNote}
             </p>
           ) : null}
 
@@ -393,13 +386,13 @@ export function FormAiAuthoring({
                 }
               }}
             >
-              {proposal.proposal.kind === "patch" ? labels.applyPatch : labels.applyDefinition}
+              {proposal.proposal.kind === "patch" ? labels.aiApplyPatch : labels.aiApplyDefinition}
             </Button>
           ) : null}
 
           {patchNeedsBase ? (
             <p className="text-xs text-muted-foreground" data-ai-patch-needs-base>
-              {labels.patchNeedsBase}
+              {labels.aiPatchNeedsBase}
             </p>
           ) : null}
         </div>
@@ -407,8 +400,8 @@ export function FormAiAuthoring({
 
       {showTemplates ? (
         <section className="space-y-2" data-ai-templates>
-          <h3 className="text-sm font-medium">{labels.templatesTitle}</h3>
-          <p className="text-xs text-muted-foreground">{labels.templatesIntro}</p>
+          <h3 className="text-sm font-medium">{labels.aiTemplatesTitle}</h3>
+          <p className="text-xs text-muted-foreground">{labels.aiTemplatesIntro}</p>
           <div className="grid gap-2 md:grid-cols-3">
             {templates.map((template) => (
               <article
@@ -420,9 +413,13 @@ export function FormAiAuthoring({
                   <h4 className="text-sm font-medium">{template.label}</h4>
                   <p className="mt-1 text-xs text-muted-foreground">{template.description}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {template.definition.fields.length} fields ·{" "}
-                    {template.definition.fields.filter((field) => field.type === "consent").length}{" "}
-                    consent
+                    {fill(labels.aiTemplateStatsTemplate, {
+                      fieldCount: String(template.definition.fields.length),
+                      consentCount: String(
+                        template.definition.fields.filter((field) => field.type === "consent")
+                          .length,
+                      ),
+                    })}
                   </p>
                 </div>
                 <Button
@@ -431,7 +428,7 @@ export function FormAiAuthoring({
                   className="mt-2 self-start"
                   onClick={() => onApplyDefinition(template.definition)}
                 >
-                  {labels.useTemplate}
+                  {labels.aiUseTemplate}
                 </Button>
               </article>
             ))}
@@ -441,7 +438,7 @@ export function FormAiAuthoring({
 
       {templatesInsteadOfDeadEnd ? (
         <p className="text-xs text-muted-foreground" data-ai-templates-blocked>
-          {labels.templatesInRegenerate}
+          {labels.aiTemplatesInRegenerate}
         </p>
       ) : null}
     </section>

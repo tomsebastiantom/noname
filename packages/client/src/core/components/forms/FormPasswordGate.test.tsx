@@ -1,4 +1,5 @@
 import { FORM_PASSWORD_MIN_LENGTH } from "@noname/contracts";
+import { formPasswordGateLabels } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { FormPasswordGate } from "./FormPasswordGate";
@@ -13,7 +14,11 @@ import { FormPasswordGate } from "./FormPasswordGate";
 describe("FormPasswordGate", () => {
   it("renders a masked password field, not a text field that shows the secret", () => {
     const html = renderToStaticMarkup(
-      <FormPasswordGate message="This form is password-protected." onSubmit={vi.fn()} />,
+      <FormPasswordGate
+        message="This form is password-protected."
+        onSubmit={vi.fn()}
+        labels={formPasswordGateLabels}
+      />,
     );
     expect(html).toContain('type="password"');
     expect(html).toContain('autoComplete="current-password"');
@@ -25,11 +30,18 @@ describe("FormPasswordGate", () => {
   });
 
   it("cannot be submitted empty, and stays disabled while an attempt is in flight", () => {
-    const empty = renderToStaticMarkup(<FormPasswordGate message={null} onSubmit={vi.fn()} />);
+    const empty = renderToStaticMarkup(
+      <FormPasswordGate message={null} onSubmit={vi.fn()} labels={formPasswordGateLabels} />,
+    );
     expect(empty).toContain('disabled=""');
 
     const pending = renderToStaticMarkup(
-      <FormPasswordGate message={null} pending onSubmit={vi.fn()} />,
+      <FormPasswordGate
+        message={null}
+        pending
+        onSubmit={vi.fn()}
+        labels={formPasswordGateLabels}
+      />,
     );
     // "Checking…" and a disabled button: one click is one attempt, and the route rate-limits by address.
     expect(pending).toContain("Checking…");
@@ -42,6 +54,7 @@ describe("FormPasswordGate", () => {
         message={null}
         error="too many password attempts — try again in a few minutes"
         onSubmit={vi.fn()}
+        labels={formPasswordGateLabels}
       />,
     );
     expect(html).toContain("too many password attempts");
@@ -50,7 +63,12 @@ describe("FormPasswordGate", () => {
 
   it("shows a refusal in the alert role and keeps the field empty on first render", () => {
     const html = renderToStaticMarkup(
-      <FormPasswordGate message={null} error="that password is not correct" onSubmit={vi.fn()} />,
+      <FormPasswordGate
+        message={null}
+        error="that password is not correct"
+        onSubmit={vi.fn()}
+        labels={formPasswordGateLabels}
+      />,
     );
     // A refusal does not echo the attempt — the page never holds the secret it just sent.
     expect(html).toContain('value=""');
@@ -63,7 +81,11 @@ describe("FormPasswordGate", () => {
     // The bound is the contract's, not a literal in the component: the panel and the route cannot disagree.
     expect(FORM_PASSWORD_MIN_LENGTH).toBeGreaterThan(0);
     const html = renderToStaticMarkup(
-      <FormPasswordGate message={null} onSubmit={vi.fn()} submitLabel="Open" />,
+      <FormPasswordGate
+        message={null}
+        onSubmit={vi.fn()}
+        labels={{ ...formPasswordGateLabels, formPasswordUnlockLabel: "Open" }}
+      />,
     );
     expect(html).toContain(">Open<");
   });
