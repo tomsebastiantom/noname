@@ -54,56 +54,6 @@
     "placeholder": 0,
     "accessible": 0
   },
-  "packages/client/src/editor/components/agent/AgentChatAvatar.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/components/agent/AgentLiveSteps.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/components/agent/AgentSendIcon.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/components/canvas/EditorCanvasPreviewBar.tsx": {
-    "jsx": 6,
-    "placeholder": 0,
-    "accessible": 1
-  },
-  "packages/client/src/editor/components/collab/CollabPeerIcons.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/components/comments/PreviewReviewPanel.tsx": {
-    "jsx": 4,
-    "placeholder": 1,
-    "accessible": 2
-  },
-  "packages/client/src/editor/components/panel/PropsPanel.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/components/shell/EditorChromeRail.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/components/shell/SaveBar.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/editor/hooks/editor-session.tsx": {
-    "jsx": 3,
-    "placeholder": 0,
-    "accessible": 0
-  },
   "packages/client/src/main.tsx": {
     "jsx": 8,
     "placeholder": 0,
