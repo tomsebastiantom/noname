@@ -10,6 +10,11 @@ export function AuthAppleProviderSection({
   teamId,
   keyId,
   privateKey,
+  clientIdLabel,
+  clientIdPlaceholder,
+  teamIdLabel,
+  keyIdLabel,
+  privateKeyLabel,
   keyPlaceholder,
   onClientIdChange,
   onTeamIdChange,
@@ -24,6 +29,11 @@ export function AuthAppleProviderSection({
   teamId: string;
   keyId: string;
   privateKey: string;
+  clientIdLabel: string;
+  clientIdPlaceholder: string;
+  teamIdLabel: string;
+  keyIdLabel: string;
+  privateKeyLabel: string;
   keyPlaceholder: string;
   onClientIdChange: (value: string) => void;
   onTeamIdChange: (value: string) => void;
@@ -43,17 +53,17 @@ export function AuthAppleProviderSection({
         )}
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="apple-client-id">Apple Services ID</Label>
+        <Label htmlFor="apple-client-id">{clientIdLabel}</Label>
         <Input
           id="apple-client-id"
           value={clientId}
           onChange={(e) => onClientIdChange(e.target.value)}
-          placeholder="com.example.web"
+          placeholder={clientIdPlaceholder}
           autoComplete="off"
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="apple-team-id">Apple Team ID</Label>
+        <Label htmlFor="apple-team-id">{teamIdLabel}</Label>
         <Input
           id="apple-team-id"
           value={teamId}
@@ -62,7 +72,7 @@ export function AuthAppleProviderSection({
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="apple-key-id">Apple Key ID</Label>
+        <Label htmlFor="apple-key-id">{keyIdLabel}</Label>
         <Input
           id="apple-key-id"
           value={keyId}
@@ -71,7 +81,7 @@ export function AuthAppleProviderSection({
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="apple-private-key">Apple Sign In private key (.p8)</Label>
+        <Label htmlFor="apple-private-key">{privateKeyLabel}</Label>
         <textarea
           id="apple-private-key"
           value={privateKey}

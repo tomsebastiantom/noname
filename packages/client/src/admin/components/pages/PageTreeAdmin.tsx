@@ -29,6 +29,7 @@ function emptyEntry(): PageTreeEntry {
 
 type PageTreeConfig = {
   locale: string;
+  pageDocumentsHref: string;
 };
 
 type PageTreeLabels = {
@@ -42,6 +43,15 @@ type PageTreeLabels = {
   pageDocumentsLinkLabel: string;
   treeLoadingLabel: string;
   forbiddenLabel: string;
+  emptyMessage: string;
+  entryTitleTemplate: string;
+  entryDescription: string;
+  entryIdLabel: string;
+  pageDocumentKeyLabel: string;
+  pageDocumentKeyPlaceholder: string;
+  urlSlugLabelTemplate: string;
+  urlSlugPlaceholder: string;
+  treeStatusTemplate: string;
 };
 
 type PageTreeAdminProps = ComponentCtx<PageTreeConfig & PageTreeLabels>;
@@ -51,11 +61,13 @@ function PageTreeFields({
   locale,
   labels,
   loadError,
+  pageDocumentsHref,
 }: {
   initialEntries: PageTreeEntry[];
   locale: string;
   labels: PageTreeLabels;
   loadError: string | null | undefined;
+  pageDocumentsHref: string;
 }) {
   const { submit, pending, error, success } = useCatalogSubmit();
   const [entries, setEntries] = useState<PageTreeEntry[]>(initialEntries);
@@ -91,19 +103,21 @@ function PageTreeFields({
       {entries.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            No URL mappings yet. Add an entry to connect a path to a page document.
+            {labels.emptyMessage}
           </CardContent>
         </Card>
       ) : (
         entries.map((entry, index) => (
           <Card key={entry.id}>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Entry {index + 1}</CardTitle>
-              <CardDescription>URL slug → page document key</CardDescription>
+              <CardTitle className="text-base">
+                {labels.entryTitleTemplate.replace("{index}", String(index + 1))}
+              </CardTitle>
+              <CardDescription>{labels.entryDescription}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`entry-id-${index}`}>Entry id</Label>
+                <Label htmlFor={`entry-id-${index}`}>{labels.entryIdLabel}</Label>
                 <Input
                   id={`entry-id-${index}`}
                   value={entry.id}
@@ -112,22 +126,24 @@ function PageTreeFields({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`page-id-${index}`}>Page document key</Label>
+                <Label htmlFor={`page-id-${index}`}>{labels.pageDocumentKeyLabel}</Label>
                 <Input
                   id={`page-id-${index}`}
                   value={entry.pageId}
                   onChange={(e) => updateEntry(index, { pageId: e.target.value })}
-                  placeholder="home"
+                  placeholder={labels.pageDocumentKeyPlaceholder}
                   required
                 />
               </div>
               <div className="flex flex-col gap-1.5 sm:col-span-2">
-                <Label htmlFor={`slug-${index}`}>URL slug ({locale})</Label>
+                <Label htmlFor={`slug-${index}`}>
+                  {labels.urlSlugLabelTemplate.replace("{locale}", locale)}
+                </Label>
                 <Input
                   id={`slug-${index}`}
                   value={entry.slug[locale] ?? ""}
                   onChange={(e) => updateSlug(index, e.target.value)}
-                  placeholder="/about"
+                  placeholder={labels.urlSlugPlaceholder}
                   required
                 />
               </div>
@@ -158,7 +174,7 @@ function PageTreeFields({
           {pending ? labels.savingTreeLabel : labels.saveTreeLabel}
         </Button>
         <a
-          href="/admin/pages"
+          href={pageDocumentsHref}
           className="inline-flex items-center text-sm text-primary hover:underline"
         >
           {labels.pageDocumentsLinkLabel}
@@ -202,7 +218,9 @@ function PageTreeAdminBody({ props }: PageTreeAdminProps) {
       ) : null}
 
       {treeStatus ? (
-        <p className="mb-4 text-xs text-muted-foreground">Tree status: {treeStatus}</p>
+        <p className="mb-4 text-xs text-muted-foreground">
+          {labels.treeStatusTemplate.replace("{status}", treeStatus)}
+        </p>
       ) : null}
 
       <PageTreeFields
@@ -211,6 +229,7 @@ function PageTreeAdminBody({ props }: PageTreeAdminProps) {
         locale={locale}
         labels={labels}
         loadError={loadError}
+        pageDocumentsHref={props.pageDocumentsHref}
       />
     </div>
   );
