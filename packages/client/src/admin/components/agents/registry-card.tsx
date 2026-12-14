@@ -103,7 +103,7 @@ export function RegistryCard({
               id="agent-slug"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              placeholder="copy-assistant"
+              placeholder={labels.slugPlaceholder}
             />
           </div>
           <div className="space-y-2">
@@ -112,7 +112,7 @@ export function RegistryCard({
               id="agent-label"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Copy assistant"
+              placeholder={labels.labelPlaceholder}
             />
           </div>
         </div>

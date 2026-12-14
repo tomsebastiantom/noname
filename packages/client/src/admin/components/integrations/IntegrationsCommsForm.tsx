@@ -27,6 +27,7 @@ type IntegrationsCommsLabels = {
   loadingLabel: string;
   forbiddenLabel: string;
   providerLabel: string;
+  providerLabels: Record<string, string>;
   apiKeyLabel: string;
   apiKeyPlaceholderNew: string;
   apiKeyPlaceholderExisting: string;
@@ -97,14 +98,12 @@ function IntegrationsCommsFields({
         >
           {COMMS_EMAIL_PROVIDERS.map((provider) => (
             <option key={provider} value={provider}>
-              {provider === "ses"
-                ? "Amazon SES"
-                : provider.charAt(0).toUpperCase() + provider.slice(1)}
+              {labels.providerLabels[provider] ?? provider}
             </option>
           ))}
           {COMMS_SMS_PROVIDERS.map((provider) => (
             <option key={provider} value={provider}>
-              Twilio (SMS)
+              {labels.providerLabels[provider] ?? provider}
             </option>
           ))}
         </select>
@@ -191,7 +190,12 @@ export function IntegrationsCommsFormBody({ props }: ComponentCtx<IntegrationsCo
         {loading || !loaded ? (
           <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
         ) : (
-          <IntegrationsCommsFields loaded={loaded} labels={labels} loadError={loadError} />
+          <IntegrationsCommsFields
+            key={loaded.loadedAt}
+            loaded={loaded}
+            labels={labels}
+            loadError={loadError}
+          />
         )}
       </CardContent>
     </Card>

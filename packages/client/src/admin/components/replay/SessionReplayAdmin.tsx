@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAdminRouteSession } from "../../../auth/admin-access";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -13,6 +13,7 @@ import {
 } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import type {
   ReplayBlobProbe,
@@ -25,7 +26,7 @@ import type {
   ReplayVisitorSummary,
 } from "../../../data/session-replay";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
-import { DEFAULT_REPLAY_PLAYER_LABELS, ReplayPlayer } from "./ReplayPlayer";
+import { ReplayPlayer, type ReplayPlayerLabels } from "./ReplayPlayer";
 
 type SessionReplayLabels = {
   title: string;
@@ -33,53 +34,75 @@ type SessionReplayLabels = {
   loadingLabel: string;
   empty: string;
   sessionColumnHeader: string;
-  userColumnHeader?: string;
+  userColumnHeader: string;
   chunksColumnHeader: string;
   lastSeenColumnHeader: string;
-  searchPlaceholder?: string;
-  searchLabel?: string;
-  clearSearchLabel?: string;
-  identifiedMidSessionLabel?: string;
+  searchPlaceholder: string;
+  searchLabel: string;
+  clearSearchLabel: string;
+  identifiedMidSessionLabel: string;
+  anonymousVisitorLabel: string;
+  expandSessionsLabel: string;
+  collapseSessionsLabel: string;
+  storageColumnHeader: string;
+  checkStorageLabel: string;
+  storedLabel: string;
+  missingBlobLabel: string;
+  storageUnavailableLabel: string;
+  expiredLabel: string;
+  filterFromLabel: string;
+  filterToLabel: string;
+  hasChunksLabel: string;
+  showUnavailableLabel: string;
+  noFilterMatchMessage: string;
+  noRecordingsHint: string;
+  recordingUnavailableLabel: string;
+  selectSessionHint: string;
   previewTitle: string;
   previewLoadingLabel: string;
   loadChunkLabel: string;
   playSessionLabel: string;
   playerLoadingLabel: string;
+  playerEmptyLabel: string;
+  playerMissingLabel: string;
+  playerUnavailableLabel: string;
+  playerErrorLabel: string;
+  playerImportFailedLabel: string;
+  playerFailedLabel: string;
+  playerRetryLabel: string;
+  playerPartialLabel: string;
+  playerEventCountLabel: string;
+  retentionTitle: string;
+  retentionDescription: string;
+  retentionDaysLabel: string;
+  retentionBytesLabel: string;
+  retentionSaveLabel: string;
+  retentionSavingLabel: string;
+  retentionSavedLabel: string;
+  retentionApplyLabel: string;
+  retentionAppliedLabel: string;
+  retentionUsageLabel: string;
+  retentionOverCapLabel: string;
+  retentionStorageLabel: string;
+  storageNotConfiguredLabel: string;
+  storageNotConfiguredValueLabel: string;
+  retentionStorageConfiguredLabel: string;
+  retentionPolicyInvalidTemplate: string;
+  retentionReadOnlyLabel: string;
+  retentionUnverifiedLabel: string;
+  retentionUsageSessionsLabel: string;
+  retentionUsageChunksLabel: string;
+  retentionUsageUnknownSizeTemplate: string;
+  retentionUsageExpiredTemplate: string;
+  retentionPolicySourceTemplate: string;
+  retentionPolicyUpdatedTemplate: string;
+  retentionPolicyDaysTemplate: string;
+  retentionPolicyCapTemplate: string;
+  retentionAppliedSkippedTemplate: string;
+  retentionAppliedRemovedTemplate: string;
+  retentionAppliedFailedBlobsTemplate: string;
   forbiddenLabel: string;
   noChunksLabel: string;
-};
-
-/**
- * Copy for the parts this lane added. They are optional props with defaults rather than new catalog props: the catalog schema
- * and `layout-defaults` are shared files, and a missing prop there would strip the copy silently (zod drops unknown keys). The
- * defaults are the English source; a tenant can still override any of them through the spec.
- */
-type ExtendedReplayLabels = {
-  anonymousVisitorLabel?: string;
-  expandSessionsLabel?: string;
-  collapseSessionsLabel?: string;
-  storageColumnHeader?: string;
-  checkStorageLabel?: string;
-  storedLabel?: string;
-  missingBlobLabel?: string;
-  storageUnavailableLabel?: string;
-  storageNotConfiguredLabel?: string;
-  expiredLabel?: string;
-  filterFromLabel?: string;
-  filterToLabel?: string;
-  hasChunksLabel?: string;
-  retentionTitle?: string;
-  retentionDescription?: string;
-  retentionDaysLabel?: string;
-  retentionBytesLabel?: string;
-  retentionSaveLabel?: string;
-  retentionSavingLabel?: string;
-  retentionSavedLabel?: string;
-  retentionApplyLabel?: string;
-  retentionAppliedLabel?: string;
-  retentionUsageLabel?: string;
-  retentionOverCapLabel?: string;
-  retentionStorageLabel?: string;
 };
 
 function formatBytes(bytes: number): string {
@@ -92,6 +115,12 @@ function formatBytes(bytes: number): string {
     index += 1;
   }
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`;
+}
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
 }
 
 function visitorIdentity(
@@ -177,9 +206,101 @@ function ChunkOutcome({
   );
 }
 
+function RetentionControls({
+  labels,
+  retention,
+  canManageRetention,
+  sessionUnverified,
+  retentionSaving,
+  onSave,
+  onApply,
+}: {
+  labels: SessionReplayLabels;
+  retention: ReplayRetentionUsage;
+  canManageRetention: boolean;
+  sessionUnverified: boolean;
+  retentionSaving: boolean;
+  onSave: (retentionDaysDraft: string, retentionBytesDraft: string) => void;
+  onApply: () => void;
+}) {
+  const [retentionDaysDraft, setRetentionDaysDraft] = useState(
+    String(retention.policy.retentionDays),
+  );
+  const [retentionBytesDraft, setRetentionBytesDraft] = useState(
+    String(Math.round((retention.policy.maxBytes / 1024 ** 3) * 10) / 10),
+  );
+
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <span className="flex flex-col text-xs text-muted-foreground">
+        {labels.retentionDaysLabel}
+        <Input
+          type="number"
+          min={1}
+          max={3650}
+          value={retentionDaysDraft}
+          disabled={!canManageRetention}
+          className="w-[10rem]"
+          onChange={(event) => setRetentionDaysDraft(event.target.value)}
+        />
+      </span>
+      <span className="flex flex-col text-xs text-muted-foreground">
+        {labels.retentionBytesLabel}
+        <Input
+          type="number"
+          min={0.05}
+          step={0.5}
+          value={retentionBytesDraft}
+          disabled={!canManageRetention}
+          className="w-[10rem]"
+          onChange={(event) => setRetentionBytesDraft(event.target.value)}
+        />
+      </span>
+      {canManageRetention ? (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            disabled={retentionSaving}
+            onClick={() => onSave(retentionDaysDraft, retentionBytesDraft)}
+          >
+            {retentionSaving ? labels.retentionSavingLabel : labels.retentionSaveLabel}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={retentionSaving}
+            onClick={onApply}
+          >
+            {labels.retentionApplyLabel}
+          </Button>
+        </>
+      ) : (
+        // A replay viewer may read the policy; changing it needs tenant:manage, which is what the route
+        // enforces. When the session read itself failed, do not claim the caller lacks a role they may hold.
+        <p className="pb-2 text-xs text-muted-foreground">
+          {sessionUnverified ? labels.retentionUnverifiedLabel : labels.retentionReadOnlyLabel}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>) {
-  const labels = props as SessionReplayLabels & ExtendedReplayLabels;
-  const playerLabels = DEFAULT_REPLAY_PLAYER_LABELS;
+  const labels = props;
+  const playerLabels: ReplayPlayerLabels = {
+    loading: labels.playerLoadingLabel,
+    empty: labels.playerEmptyLabel,
+    missing: labels.playerMissingLabel,
+    unavailable: labels.playerUnavailableLabel,
+    error: labels.playerErrorLabel,
+    importFailed: labels.playerImportFailedLabel,
+    playerFailed: labels.playerFailedLabel,
+    retry: labels.playerRetryLabel,
+    partial: labels.playerPartialLabel,
+    eventCount: labels.playerEventCountLabel,
+  };
   // One session read for both decisions: may this caller open the panel, and may they change retention. The panel
   // used to keep a second, private copy of the session in a one-shot mount effect; `useActions()` hands back a new
   // `execute` identity on every dispatch (json-render memoises its action context over `loadingActions`), so the
@@ -191,8 +312,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   // A settled-but-unknown session (the read failed or timed out) is not "you lack the role"; say so instead.
   const sessionUnverified = !sessionLoading && session === null;
   const { execute } = useActions();
-  /** The mount effect must dispatch once: a changed `execute` identity is not a new screen. */
-  const loadedRef = useRef(false);
+  useMountAction("listReplaySessions");
+  useMountAction("loadReplayRetention");
 
   const visitors =
     (useStateValue(ADMIN_STATE.replay.sessions) as ReplayVisitorSummary[] | undefined) ?? [];
@@ -250,52 +371,6 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   /** Unavailable recordings (rows whose blobs are gone) are hidden by default; this reveals them with a badge. */
   const [showUnavailable, setShowUnavailable] = useState(false);
   const [expandedVisitor, setExpandedVisitor] = useState<string | null>(null);
-  const [retentionDaysDraft, setRetentionDaysDraft] = useState("");
-  const [retentionBytesDraft, setRetentionBytesDraft] = useState("");
-
-  const userColumnHeader = labels.userColumnHeader ?? "User";
-  // The lookup is an exact id or email match (the server resolves an email to an id); "Search" implied a fuzzy match.
-  const searchPlaceholder = labels.searchPlaceholder ?? "Exact user id or email";
-  const searchLabel = labels.searchLabel ?? "Search";
-  const clearSearchLabel = labels.clearSearchLabel ?? "Clear";
-  const identifiedMidSessionLabel = labels.identifiedMidSessionLabel ?? "Identified mid-session";
-  const anonymousVisitorLabel = labels.anonymousVisitorLabel ?? "Anonymous session";
-  const storageColumnHeader = labels.storageColumnHeader ?? "Storage";
-  const checkStorageLabel = labels.checkStorageLabel ?? "Check storage";
-  const storedLabel = labels.storedLabel ?? "stored";
-  const missingBlobLabel = labels.missingBlobLabel ?? "blob missing";
-  const storageUnavailableLabel = labels.storageUnavailableLabel ?? "storage unavailable";
-  const expiredLabel = labels.expiredLabel ?? "Expired (retention)";
-  const filterFromLabel = labels.filterFromLabel ?? "From";
-  const filterToLabel = labels.filterToLabel ?? "To";
-  const hasChunksLabel = labels.hasChunksLabel ?? "Only sessions with stored chunks";
-  const expandSessionsLabel = labels.expandSessionsLabel ?? "Sessions";
-  const collapseSessionsLabel = labels.collapseSessionsLabel ?? "Hide";
-  const retentionTitle = labels.retentionTitle ?? "Replay retention";
-  const retentionDescription =
-    labels.retentionDescription ??
-    "How long recordings are kept and how much storage they may use. Expiry deletes the stored chunks and their rows together; a purge cannot be undone, and a recording that has been purged cannot be recovered.";
-  const retentionDaysLabel = labels.retentionDaysLabel ?? "Keep recordings for (days)";
-  const retentionBytesLabel = labels.retentionBytesLabel ?? "Storage cap (GB)";
-  const retentionSaveLabel = labels.retentionSaveLabel ?? "Save";
-  const retentionSavingLabel = labels.retentionSavingLabel ?? "Saving…";
-  const retentionSavedLabel = labels.retentionSavedLabel ?? "Saved.";
-  const retentionApplyLabel = labels.retentionApplyLabel ?? "Apply retention now";
-  const retentionAppliedLabel = labels.retentionAppliedLabel ?? "Purge result";
-  const retentionUsageLabel = labels.retentionUsageLabel ?? "Usage";
-  const retentionOverCapLabel = labels.retentionOverCapLabel ?? "Over the storage cap";
-  const retentionStorageLabel = labels.retentionStorageLabel ?? "Object storage";
-
-  useEffect(() => {
-    // One load per mount. The panel is the owner: the spec used to mount a second `listReplaySessions`, and a
-    // re-created `execute` identity made this effect re-dispatch on every state update — the page stayed on
-    // "Loading replay sessions…" and the renderer eventually died. Nothing here is cancellable: the dispatches are
-    // fire-and-forget, so a re-run on a new `execute` identity must not discard a result (that is DEF-WE-2's shape).
-    if (loadedRef.current) return;
-    loadedRef.current = true;
-    void execute({ action: "listReplaySessions", params: {} });
-    void execute({ action: "loadReplayRetention", params: {} });
-  }, [execute]);
 
   useEffect(() => {
     // Probe the first chunk of every session in the open visitor row, so a recording whose blobs are gone is shown
@@ -309,12 +384,6 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
       }
     }
   }, [expandedVisitor, visitors, blobProbes, execute]);
-
-  useEffect(() => {
-    if (!retention) return;
-    setRetentionDaysDraft(String(retention.policy.retentionDays));
-    setRetentionBytesDraft(String(Math.round((retention.policy.maxBytes / 1024 ** 3) * 10) / 10));
-  }, [retention]);
 
   function currentFilter(): {
     q?: string;
@@ -348,7 +417,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     void execute({ action: "probeReplayBlob", params: { storageKey: key } });
   }
 
-  function saveRetention() {
+  function saveRetention(retentionDaysDraft: string, retentionBytesDraft: string) {
     const days = Number(retentionDaysDraft);
     const gigabytes = Number(retentionBytesDraft);
     const params: { retentionDays?: number; maxBytes?: number } = {};
@@ -362,9 +431,9 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const columns: DataTableColumn<ReplayVisitorSummary>[] = [
     {
       key: "user",
-      header: userColumnHeader,
+      header: labels.userColumnHeader,
       cell: (row) => {
-        const identity = visitorIdentity(row, anonymousVisitorLabel);
+        const identity = visitorIdentity(row, labels.anonymousVisitorLabel);
         return (
           <div className="space-y-0.5 text-xs">
             <div className="font-medium">{identity.primary}</div>
@@ -388,7 +457,9 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
               setExpandedVisitor((current) => (current === row.visitorKey ? null : row.visitorKey));
             }}
           >
-            {expandedVisitor === row.visitorKey ? collapseSessionsLabel : expandSessionsLabel}
+            {expandedVisitor === row.visitorKey
+              ? labels.collapseSessionsLabel
+              : labels.expandSessionsLabel}
           </button>
         </div>
       ),
@@ -405,14 +476,14 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     },
     {
       key: "storage",
-      header: storageColumnHeader,
+      header: labels.storageColumnHeader,
       cell: (row) => {
         const first = row.sessions.flatMap((session) => session.storageKeys)[0];
         return (
           <div className="flex flex-col gap-1 text-xs">
             {row.retentionExpired ? (
               <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                {expiredLabel}
+                {labels.expiredLabel}
               </span>
             ) : null}
             {first ? (
@@ -424,14 +495,14 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     void execute({ action: "probeReplayBlob", params: { storageKey: first } });
                   }}
                 >
-                  {checkStorageLabel}
+                  {labels.checkStorageLabel}
                 </button>
                 <ProbeBadge
                   probe={blobProbes[first]}
                   labels={{
-                    stored: storedLabel,
-                    missing: missingBlobLabel,
-                    unavailable: storageUnavailableLabel,
+                    stored: labels.storedLabel,
+                    missing: labels.missingBlobLabel,
+                    unavailable: labels.storageUnavailableLabel,
                   }}
                 />
               </div>
@@ -469,10 +540,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
 
       {storage && !storage.configured ? (
         <Alert variant="destructive">
-          <AlertDescription>
-            {labels.storageNotConfiguredLabel ??
-              "Replay storage is not configured, so no recording can be stored or played."}
-          </AlertDescription>
+          <AlertDescription>{labels.storageNotConfiguredLabel}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -495,12 +563,12 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
               <Input
                 type="search"
                 value={searchQuery}
-                placeholder={searchPlaceholder}
+                placeholder={labels.searchPlaceholder}
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
             </div>
             <span className="flex flex-col text-xs text-muted-foreground">
-              {filterFromLabel}
+              {labels.filterFromLabel}
               <Input
                 type="date"
                 value={fromDate}
@@ -509,7 +577,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
               />
             </span>
             <span className="flex flex-col text-xs text-muted-foreground">
-              {filterToLabel}
+              {labels.filterToLabel}
               <Input
                 type="date"
                 value={toDate}
@@ -523,7 +591,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                 checked={hasChunks}
                 onChange={(event) => setHasChunks(event.target.checked)}
               />
-              {hasChunksLabel}
+              {labels.hasChunksLabel}
             </label>
             <label className="flex items-center gap-2 pb-2 text-xs">
               <input
@@ -531,10 +599,10 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                 checked={showUnavailable}
                 onChange={(event) => setShowUnavailable(event.target.checked)}
               />
-              Show unavailable recordings
+              {labels.showUnavailableLabel}
             </label>
             <Button type="submit" size="sm" disabled={loading}>
-              {searchLabel}
+              {labels.searchLabel}
             </Button>
             {activeSearch || fromDate || toDate || hasChunks ? (
               <Button
@@ -551,7 +619,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                   reload({});
                 }}
               >
-                {clearSearchLabel}
+                {labels.clearSearchLabel}
               </Button>
             ) : null}
           </form>
@@ -563,8 +631,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
               <p className="font-medium">{labels.empty}</p>
               <p className="text-xs">
                 {activeSearch || fromDate || toDate || hasChunks
-                  ? "No visitor matches the current filter."
-                  : "Recordings appear here once a browser session is recorded with replay enabled."}
+                  ? labels.noFilterMatchMessage
+                  : labels.noRecordingsHint}
               </p>
             </div>
           ) : (
@@ -581,8 +649,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
           {expanded ? (
             <div className="space-y-2 rounded-md border p-3">
               <p className="text-sm font-medium">
-                {visitorIdentity(expanded, anonymousVisitorLabel).primary} · {expanded.sessionCount}{" "}
-                {labels.sessionColumnHeader.toLowerCase()}
+                {visitorIdentity(expanded, labels.anonymousVisitorLabel).primary} ·{" "}
+                {expanded.sessionCount} {labels.sessionColumnHeader.toLowerCase()}
               </p>
               <ul className="space-y-3 text-sm">
                 {expanded.sessions.map((session) => (
@@ -597,16 +665,16 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                       </span>
                       {session.identifiedMidSession ? (
                         <span className="text-xs text-muted-foreground">
-                          {identifiedMidSessionLabel}
+                          {labels.identifiedMidSessionLabel}
                         </span>
                       ) : null}
                       {session.retentionExpired ? (
-                        <span className="text-xs text-amber-700">{expiredLabel}</span>
+                        <span className="text-xs text-amber-700">{labels.expiredLabel}</span>
                       ) : null}
                       {session.storageKeys.length > 0 ? (
                         blobProbes[session.storageKeys[0] ?? ""] === "missing" ? (
                           <span className="text-xs text-destructive" role="status">
-                            Recording unavailable — its stored chunks are gone.
+                            {labels.recordingUnavailableLabel}
                           </span>
                         ) : (
                           <Button
@@ -629,7 +697,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                         variant="outline"
                         onClick={() => probe(session)}
                       >
-                        {checkStorageLabel}
+                        {labels.checkStorageLabel}
                       </Button>
                     </div>
                     {session.storageKeys.length > 0 ? (
@@ -654,9 +722,9 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                             <ProbeBadge
                               probe={blobProbes[key]}
                               labels={{
-                                stored: storedLabel,
-                                missing: missingBlobLabel,
-                                unavailable: storageUnavailableLabel,
+                                stored: labels.storedLabel,
+                                missing: labels.missingBlobLabel,
+                                unavailable: labels.storageUnavailableLabel,
                               }}
                             />
                           </li>
@@ -703,17 +771,15 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
           ) : (
             // Loading a single chunk sets `selectedSessionId` but no playback; showing "Loading replay…" for that left the card
             // stuck on a spinner that never resolved.
-            <p className="text-sm text-muted-foreground">
-              Pick a session above to load its chunks or play it.
-            </p>
+            <p className="text-sm text-muted-foreground">{labels.selectSessionHint}</p>
           )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>{retentionTitle}</CardTitle>
-          <CardDescription>{retentionDescription}</CardDescription>
+          <CardTitle>{labels.retentionTitle}</CardTitle>
+          <CardDescription>{labels.retentionDescription}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {retentionLoading ? (
@@ -725,7 +791,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
             </Alert>
           ) : null}
           {retentionSaved ? (
-            <p className="text-xs text-emerald-600">{retentionSavedLabel}</p>
+            <p className="text-xs text-emerald-600">{labels.retentionSavedLabel}</p>
           ) : null}
 
           {retention ? (
@@ -733,109 +799,85 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
               {retention.policy.state !== "ok" ? (
                 <Alert variant="destructive">
                   <AlertDescription>
-                    The stored retention policy is {retention.policy.state}. The purge is blocked
-                    until it is re-saved: running with the default window would delete recordings
-                    this tenant asked to keep.
+                    {fillTemplate(labels.retentionPolicyInvalidTemplate, {
+                      state: retention.policy.state,
+                    })}
                   </AlertDescription>
                 </Alert>
               ) : null}
-              <div className="flex flex-wrap items-end gap-3">
-                <span className="flex flex-col text-xs text-muted-foreground">
-                  {retentionDaysLabel}
-                  <Input
-                    type="number"
-                    min={1}
-                    max={3650}
-                    value={retentionDaysDraft}
-                    disabled={!canManageRetention}
-                    className="w-[10rem]"
-                    onChange={(event) => setRetentionDaysDraft(event.target.value)}
-                  />
-                </span>
-                <span className="flex flex-col text-xs text-muted-foreground">
-                  {retentionBytesLabel}
-                  <Input
-                    type="number"
-                    min={0.05}
-                    step={0.5}
-                    value={retentionBytesDraft}
-                    disabled={!canManageRetention}
-                    className="w-[10rem]"
-                    onChange={(event) => setRetentionBytesDraft(event.target.value)}
-                  />
-                </span>
-                {canManageRetention ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={retentionSaving}
-                      onClick={saveRetention}
-                    >
-                      {retentionSaving ? retentionSavingLabel : retentionSaveLabel}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={retentionSaving}
-                      onClick={() => void execute({ action: "applyReplayRetention", params: {} })}
-                    >
-                      {retentionApplyLabel}
-                    </Button>
-                  </>
-                ) : (
-                  // A replay viewer may read the policy; changing it needs tenant:manage, which is what the route
-                  // enforces. When the session read itself failed, do not claim the caller lacks a role they may hold.
-                  <p className="pb-2 text-xs text-muted-foreground">
-                    {sessionUnverified
-                      ? "Changing retention needs the tenant administrator role — this session could not be verified, so the controls stay read-only."
-                      : "Changing retention needs the tenant administrator role."}
-                  </p>
-                )}
-              </div>
+              <RetentionControls
+                key={`${retention.policy.source}:${retention.policy.state}:${retention.policy.retentionDays}:${retention.policy.maxBytes}:${retention.policy.updatedAt ?? ""}`}
+                labels={labels}
+                retention={retention}
+                canManageRetention={canManageRetention}
+                sessionUnverified={sessionUnverified}
+                retentionSaving={retentionSaving}
+                onSave={saveRetention}
+                onApply={() => void execute({ action: "applyReplayRetention", params: {} })}
+              />
 
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p>
-                  {retentionUsageLabel}: {retention.usage.sessions} sessions ·{" "}
-                  {retention.usage.chunks} chunks · {formatBytes(retention.usage.bytes)}
+                  {labels.retentionUsageLabel}: {retention.usage.sessions}{" "}
+                  {labels.retentionUsageSessionsLabel} · {retention.usage.chunks}{" "}
+                  {labels.retentionUsageChunksLabel} · {formatBytes(retention.usage.bytes)}
                   {retention.usage.unknownSizeChunks > 0
-                    ? ` (+${retention.usage.unknownSizeChunks} of unknown size)`
+                    ? ` ${fillTemplate(labels.retentionUsageUnknownSizeTemplate, {
+                        count: retention.usage.unknownSizeChunks,
+                      })}`
                     : null}
                   {retention.usage.expiredSessions > 0
-                    ? ` · ${retention.usage.expiredSessions} past the window`
+                    ? ` · ${fillTemplate(labels.retentionUsageExpiredTemplate, {
+                        count: retention.usage.expiredSessions,
+                      })}`
                     : null}
-                  {retention.usage.overCap ? ` · ${retentionOverCapLabel}` : null}
+                  {retention.usage.overCap ? ` · ${labels.retentionOverCapLabel}` : null}
                 </p>
                 <p>
-                  {retentionStorageLabel}:{" "}
+                  {labels.retentionStorageLabel}:{" "}
                   {retention.storage.configured
-                    ? (retention.storage.endpoint ?? "configured")
-                    : (labels.storageNotConfiguredLabel ??
-                      "not configured (R2_BUCKET / R2_ENDPOINT)")}
+                    ? (retention.storage.endpoint ?? labels.retentionStorageConfiguredLabel)
+                    : labels.storageNotConfiguredValueLabel}
                 </p>
                 <p>
-                  Policy source: {retention.policy.source}
+                  {fillTemplate(labels.retentionPolicySourceTemplate, {
+                    source: retention.policy.source,
+                  })}
                   {retention.policy.updatedAt
-                    ? ` · updated ${new Date(retention.policy.updatedAt).toLocaleString()}`
+                    ? ` · ${fillTemplate(labels.retentionPolicyUpdatedTemplate, {
+                        when: new Date(retention.policy.updatedAt).toLocaleString(),
+                      })}`
                     : ""}
-                  {` · days ${retention.policy.retentionDays}, cap ${formatBytes(retention.policy.maxBytes)}`}
+                  {` · ${fillTemplate(labels.retentionPolicyDaysTemplate, {
+                    days: retention.policy.retentionDays,
+                  })}, ${fillTemplate(labels.retentionPolicyCapTemplate, {
+                    bytes: formatBytes(retention.policy.maxBytes),
+                  })}`}
                 </p>
               </div>
 
               {retentionApplied ? (
                 <div className="space-y-1 rounded-md border bg-muted/20 p-3 text-xs">
-                  <p className="font-medium">{retentionAppliedLabel}</p>
+                  <p className="font-medium">{labels.retentionAppliedLabel}</p>
                   {retentionApplied.skipped ? (
-                    <p className="text-amber-600">Skipped: {retentionApplied.skipped}</p>
+                    <p className="text-amber-600">
+                      {fillTemplate(labels.retentionAppliedSkippedTemplate, {
+                        reason: retentionApplied.skipped,
+                      })}
+                    </p>
                   ) : (
                     <p>
-                      Removed {retentionApplied.removedRows} rows / {retentionApplied.removedBlobs}{" "}
-                      blobs / {formatBytes(retentionApplied.removedBytes)} · expired{" "}
-                      {retentionApplied.expiredSessions} sessions · evicted{" "}
-                      {retentionApplied.evictedSessions} over the cap.
+                      {fillTemplate(labels.retentionAppliedRemovedTemplate, {
+                        rows: retentionApplied.removedRows,
+                        blobs: retentionApplied.removedBlobs,
+                        bytes: formatBytes(retentionApplied.removedBytes),
+                        expired: retentionApplied.expiredSessions,
+                        evicted: retentionApplied.evictedSessions,
+                      })}
                       {retentionApplied.failedBlobs > 0
-                        ? ` ${retentionApplied.failedBlobs} blob(s) could not be deleted, so their rows were kept for the next run.`
+                        ? ` ${fillTemplate(labels.retentionAppliedFailedBlobsTemplate, {
+                            count: retentionApplied.failedBlobs,
+                          })}`
                         : ""}
                     </p>
                   )}

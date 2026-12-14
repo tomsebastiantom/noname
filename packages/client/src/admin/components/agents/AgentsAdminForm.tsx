@@ -5,9 +5,8 @@ import {
   routeAccessState,
   useAdminSession,
 } from "../../../auth/admin-access";
-import type { AgentTask, RegisteredAgent } from "../../../auth/agents";
-import { type AgentBudgetStatus, loadAgentBudget, saveAgentBudget } from "../../../auth/agents";
-import { fetchScopeCollections, type ScopeCatalogEntry } from "../../../auth/document-scope";
+import type { AgentBudgetStatus, AgentTask, RegisteredAgent } from "../../../auth/agents";
+import type { ScopeCatalogEntry } from "../../../auth/document-scope";
 import {
   type AuthSessionStatus,
   PERMISSIONS,
@@ -53,18 +52,15 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   const { submit, error, success } = catalog;
   const { execute } = useActions();
 
-  useMountAction("loadAgentsAdmin", {});
+  useMountAction("loadAgentsAdmin");
+  useMountAction("loadAgentBudget");
+  useMountAction("listScopeCollections");
 
   // SRV-EX-09: the spend situation and the policy editor. Loaded once on mount; saved field by field.
-  const [budget, setBudget] = useState<AgentBudgetStatus | null>(null);
+  const budget = useStateValue(ADMIN_STATE.agents.budget) as AgentBudgetStatus | null | undefined;
+  const budgetSaved =
+    (useStateValue(ADMIN_STATE.agents.budgetSaved) as boolean | undefined) ?? false;
   const [budgetDraft, setBudgetDraft] = useState<Partial<AgentBudgetStatus["policy"]>>({});
-  const [budgetSaved, setBudgetSaved] = useState(false);
-
-  useEffect(() => {
-    void loadAgentBudget()
-      .then(setBudget)
-      .catch(() => setBudget(null));
-  }, []);
 
   const registry =
     (useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined) ?? [];
@@ -85,7 +81,8 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     | null
     | undefined;
 
-  const [folders, setFolders] = useState<ScopeCatalogEntry[]>([]);
+  const folders =
+    (useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined) ?? [];
   const [slug, setSlug] = useState("");
   const [label, setLabel] = useState("");
   const [selectedAgentId, setSelectedAgentId] = useState<string>("");
@@ -137,20 +134,6 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     execute,
     canReviewTask,
   });
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchScopeCollections()
-      .then((data) => {
-        if (!cancelled) setFolders(data);
-      })
-      .catch(() => {
-        if (!cancelled) setFolders([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (registry.length > 0 && !selectedAgentId) {
@@ -212,7 +195,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
               variant="outline"
               onClick={() => void submit({ action: "clearMintedAgentToken", params: {} })}
             >
-              Dismiss
+              {labels.dismissLabel}
             </Button>
           </AlertDescription>
         </Alert>
@@ -356,10 +339,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                 type="button"
                 size="sm"
                 onClick={() => {
-                  void saveAgentBudget(budgetDraft).then(async () => {
-                    setBudget(await loadAgentBudget());
-                    setBudgetSaved(true);
-                  });
+                  void submit({ action: "saveAgentBudget", params: { policy: budgetDraft } });
                 }}
               >
                 {labels.budgetSaveLabel}

@@ -542,6 +542,22 @@ export const adminActionSchemas = {
   loadWebhookOutboundDeliveries: {
     description: "Load outbound webhook delivery log for this org",
   },
+  createWebhookSubscription: {
+    params: z.object({
+      url: z.string().min(1),
+      eventTypes: z.array(z.string()),
+      description: z.string().optional(),
+    }),
+    description: "Register an outbound webhook subscription and reload the list",
+  },
+  deleteWebhookSubscription: {
+    params: z.object({ subscriptionId: z.string().min(1) }),
+    description: "Delete an outbound webhook subscription and reload the list",
+  },
+  retryWebhookOutboundDelivery: {
+    params: z.object({ deliveryId: z.string().min(1) }),
+    description: "Retry a failed outbound webhook delivery",
+  },
   saveIntegrationsComms: {
     params: z.object({
       emailProvider: commsProviderSchema,
@@ -571,6 +587,33 @@ export const adminActionSchemas = {
   },
   loadAgentsAdmin: {
     description: "Load registered agents and their access grants",
+  },
+  loadAgentBudget: {
+    description: "Load the org's agent spend status and policy",
+  },
+  saveAgentBudget: {
+    params: z.object({
+      policy: z.object({
+        runCeiling: z.number().int().positive().optional(),
+        monthlyBudget: z.number().int().positive().optional(),
+        warnAtPercent: z.number().int().min(1).max(100).optional(),
+        inflightOnExhaustion: z.enum(["stop", "finish"]).optional(),
+      }),
+    }),
+    description: "Save the org's agent budget policy through the tenant settings route",
+  },
+  loadAgentTaskApprovals: {
+    params: z.object({ taskId: z.string().min(1) }),
+    description: "Load the tool decisions recorded for one agent task",
+  },
+  recordAgentTaskToolApproval: {
+    params: z.object({
+      taskId: z.string().min(1),
+      tool: z.string().min(1),
+      decision: z.enum(["approved", "rejected"]),
+      reason: z.string().trim().max(500).optional(),
+    }),
+    description: "Record a tool decision for one task and reload its approvals",
   },
   // F4 G7 (L37): the review and policy panels' vocabulary. Drafts go through the existing lifecycle routes; policy
   // through the existing settings route and switches through the existing kill-switch route — no new endpoint.

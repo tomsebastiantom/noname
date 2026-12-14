@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { layoutEntry } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,22 +56,19 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
   };
 });
 
-const LABELS = {
-  title: "Session replay",
-  description: null,
-  loadingLabel: "Loading replay sessions…",
-  empty: "No recordings",
-  sessionColumnHeader: "Session",
-  chunksColumnHeader: "Chunks",
-  lastSeenColumnHeader: "Last activity",
-  previewTitle: "Preview",
-  previewLoadingLabel: "Loading replay…",
-  loadChunkLabel: "Load chunk",
-  playSessionLabel: "Play session",
-  playerLoadingLabel: "Loading replay player…",
-  forbiddenLabel: "You do not have access to session replay.",
-  noChunksLabel: "No stored chunks",
-};
+function replaySpecProps(): Record<string, unknown> {
+  const layout = layoutEntry("admin_replay");
+  if (!layout) throw new Error('the layout catalogue has no "admin_replay" entry');
+  const spec = layout.spec as {
+    root: string;
+    elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+  };
+  const panel = Object.values(spec.elements).find(
+    (element) => element.type === "SessionReplayAdmin",
+  );
+  if (!panel?.props) throw new Error("the admin_replay panel element has no props");
+  return panel.props;
+}
 
 /** The session `GET /api/auth/<org>/session` returns for the walk's admin (26 permissions, `tenant:manage` among them). */
 const GRANTED: AuthSessionStatus = {
@@ -154,7 +152,7 @@ afterEach(() => {
 /** One render of the panel, as the spec renderer would mount it. */
 function renderPanel(): Promise<void> {
   return act(async () => {
-    root.render(<SessionReplayAdmin props={LABELS} emit={() => {}} />);
+    root.render(<SessionReplayAdmin props={replaySpecProps() as never} emit={() => {}} />);
   });
 }
 

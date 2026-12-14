@@ -39,7 +39,7 @@ export function CreateTaskForm({
             id="task-prompt"
             value={taskPrompt}
             onChange={(e) => setTaskPrompt(e.target.value)}
-            placeholder="Summarize last week's signups and draft a hero layout"
+            placeholder={labels.taskPromptPlaceholder}
           />
         </div>
         <div className="space-y-2">

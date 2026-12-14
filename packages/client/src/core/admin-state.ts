@@ -223,6 +223,11 @@ export const ADMIN_STATE = {
     mintedTokenExpiresAt: "/admin/agents/mintedTokenExpiresAt",
     selectedTaskId: "/admin/agents/selectedTaskId",
     selectedTaskDetail: "/admin/agents/selectedTaskDetail",
+    /** The org spend policy the agents panel edits (SRV-EX-09), and whether the last save succeeded. */
+    budget: "/admin/agents/budget",
+    budgetSaved: "/admin/agents/budgetSaved",
+    /** The open task's per-tool decisions (SRV-EX-08), loaded by a catalog action. */
+    taskApprovals: "/admin/agents/taskApprovals",
   },
   /**
    * The F4 human half (L37): drafts a person reviews and the per-task tool decisions that unblock a parked run.
