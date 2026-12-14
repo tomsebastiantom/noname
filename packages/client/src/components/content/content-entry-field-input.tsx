@@ -1,19 +1,20 @@
 import type { ReferenceFieldOptions } from "../../core/actions/content";
 import type { ContentFieldSchema } from "../../documents/content-entries";
+import type { RichTextEditorLabels } from "../rich-text/RichTextTipTapEditor";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { EmailSpecFieldInput } from "./EmailSpecFieldInput";
+import { EmailSpecFieldInput, type EmailSpecFieldLabels } from "./EmailSpecFieldInput";
 import { MediaFieldInput, type MediaFieldLabels } from "./MediaFieldInput";
 import { ReferenceFieldInput, type ReferenceFieldLabels } from "./ReferenceFieldInput";
 import { RichTextFieldInput } from "./RichTextFieldInput";
 
-const defaultReferenceLabels: ReferenceFieldLabels = {
-  entriesLoadingLabel: "Loading entries…",
-  emptyLabel: "No {type} entries yet.",
-  selectedPrefix: "Selected:",
-  clearLabel: "Clear",
-  missingTargetMessage:
-    'Reference field "{label}" is missing schema references (target content type).',
+export type ContentFieldLabels = EmailSpecFieldLabels & {
+  fieldLocalizedSuffix: string;
+  fieldChooseOptionLabel: string;
+  fieldEmptyOptionLabel: string;
+  fieldJsonArrayPlaceholder: string;
+  fieldMediaListPlaceholder: string;
+  fieldJsonListHint: string;
 };
 
 export function ContentEntryFieldInput({
@@ -23,7 +24,9 @@ export function ContentEntryFieldInput({
   locale,
   contentType,
   mediaLabels,
-  referenceLabels = defaultReferenceLabels,
+  referenceLabels,
+  contentFieldLabels,
+  richTextLabels,
   referenceOptions,
   contentDocumentId,
   collab,
@@ -35,7 +38,9 @@ export function ContentEntryFieldInput({
   locale: string;
   contentType?: string;
   mediaLabels: MediaFieldLabels;
-  referenceLabels?: ReferenceFieldLabels;
+  referenceLabels: ReferenceFieldLabels;
+  contentFieldLabels: ContentFieldLabels;
+  richTextLabels: RichTextEditorLabels;
   referenceOptions?: Record<string, ReferenceFieldOptions>;
   contentDocumentId?: string | null;
   /** Live collaboration is opt-in by the surface that renders the field — see shouldEnableCollab. */
@@ -43,7 +48,14 @@ export function ContentEntryFieldInput({
   onFieldFocus?: () => void;
 }) {
   if (contentType === "notification_email" && field.key === "spec") {
-    return <EmailSpecFieldInput field={field} value={value} onChange={onChange} />;
+    return (
+      <EmailSpecFieldInput
+        field={field}
+        value={value}
+        onChange={onChange}
+        labels={contentFieldLabels}
+      />
+    );
   }
 
   if (field.type === "json") {
@@ -51,7 +63,7 @@ export function ContentEntryFieldInput({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={field.key}>
           {field.label}
-          {field.required ? " *" : ""}
+          {field.required ? contentFieldLabels.fieldRequiredSuffix : ""}
         </Label>
         <textarea
           id={field.key}
@@ -113,8 +125,8 @@ export function ContentEntryFieldInput({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={field.key}>
           {field.label}
-          {field.required ? " *" : ""}
-          {field.isLocalizable ? " (localized)" : ""}
+          {field.required ? contentFieldLabels.fieldRequiredSuffix : ""}
+          {field.isLocalizable ? contentFieldLabels.fieldLocalizedSuffix : ""}
         </Label>
         <textarea
           id={field.key}
@@ -132,12 +144,14 @@ export function ContentEntryFieldInput({
   if (field.type === "richText") {
     return (
       <RichTextFieldInput
-        label={`${field.label}${field.isLocalizable ? " (localized)" : ""}`}
+        label={`${field.label}${field.isLocalizable ? contentFieldLabels.fieldLocalizedSuffix : ""}`}
         required={field.required}
         value={value}
         onChange={onChange}
         referenceTarget={field.references}
         mediaLabels={mediaLabels}
+        richTextLabels={richTextLabels}
+        requiredSuffix={contentFieldLabels.fieldRequiredSuffix}
         constraints={field.constraints}
         contentDocumentId={contentDocumentId}
         collab={collab}
@@ -154,7 +168,7 @@ export function ContentEntryFieldInput({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={field.key}>
           {field.label}
-          {field.required ? " *" : ""}
+          {field.required ? contentFieldLabels.fieldRequiredSuffix : ""}
         </Label>
         <select
           id={field.key}
@@ -164,7 +178,11 @@ export function ContentEntryFieldInput({
           required={field.required}
           className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
         >
-          <option value="">{field.required ? "Choose…" : "—"}</option>
+          <option value="">
+            {field.required
+              ? contentFieldLabels.fieldChooseOptionLabel
+              : contentFieldLabels.fieldEmptyOptionLabel}
+          </option>
           {options.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -180,7 +198,7 @@ export function ContentEntryFieldInput({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={field.key}>
           {field.label}
-          {field.required ? " *" : ""}
+          {field.required ? contentFieldLabels.fieldRequiredSuffix : ""}
         </Label>
         <Input
           id={field.key}
@@ -199,7 +217,7 @@ export function ContentEntryFieldInput({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={field.key}>
           {field.label}
-          {field.required ? " *" : ""}
+          {field.required ? contentFieldLabels.fieldRequiredSuffix : ""}
         </Label>
         <textarea
           id={field.key}
@@ -209,10 +227,14 @@ export function ContentEntryFieldInput({
           rows={4}
           required={field.required}
           spellCheck={false}
-          placeholder={field.type === "mediaList" ? '["asset-id", …]' : "[…]"}
+          placeholder={
+            field.type === "mediaList"
+              ? contentFieldLabels.fieldMediaListPlaceholder
+              : contentFieldLabels.fieldJsonArrayPlaceholder
+          }
           className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
         />
-        <p className="text-xs text-muted-foreground">JSON list; a richer editor is still due.</p>
+        <p className="text-xs text-muted-foreground">{contentFieldLabels.fieldJsonListHint}</p>
       </div>
     );
   }
@@ -221,8 +243,8 @@ export function ContentEntryFieldInput({
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={field.key}>
         {field.label}
-        {field.required ? " *" : ""}
-        {field.isLocalizable ? " (localized)" : ""}
+        {field.required ? contentFieldLabels.fieldRequiredSuffix : ""}
+        {field.isLocalizable ? contentFieldLabels.fieldLocalizedSuffix : ""}
       </Label>
       <Input
         id={field.key}

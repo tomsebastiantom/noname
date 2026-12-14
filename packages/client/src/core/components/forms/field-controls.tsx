@@ -103,7 +103,7 @@ export function UrlControl({
         type="url"
         inputMode="url"
         autoComplete="url"
-        placeholder={placeholder ?? "https://"}
+        placeholder={placeholder ?? ""}
         value={value ?? ""}
         aria-invalid={chrome.error ? true : undefined}
         onChange={(event) => onChange(event.target.value)}
@@ -171,7 +171,7 @@ export function RatingControl({
                 size="sm"
                 variant={selected ? "default" : "outline"}
                 aria-pressed={selected}
-                aria-label={`${rating} of ${max}`}
+                aria-label={`${chrome.label} ${rating}/${max}`}
                 className="h-9 w-9 p-0"
                 onClick={() => onChange(rating)}
               >
@@ -309,16 +309,18 @@ export function ChoiceGroupControl({
  */
 export function HoneypotControl({
   name,
+  label,
   value,
   onChange,
 }: {
   name: string;
+  label: string;
   value: string | null | undefined;
   onChange: (value: string) => void;
 }) {
   return (
     <div aria-hidden="true" className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden">
-      <label htmlFor={name}>Leave this field empty</label>
+      <label htmlFor={name}>{label}</label>
       <input
         id={name}
         name={name}
@@ -438,7 +440,7 @@ export function SelectControl({
         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="">{placeholder ?? "—"}</option>
+        <option value="">{placeholder ?? ""}</option>
         {options.map((label, index) => (
           <option key={optionValues?.[index] ?? label} value={optionValues?.[index] ?? label}>
             {label}

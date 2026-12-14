@@ -1,3 +1,4 @@
+import { formPageLabels } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +24,7 @@ const { FormBlock } = await import("./FormBlock");
 const { FORM_STATE } = await import("../forms-state");
 
 const props = {
+  ...formPageLabels,
   submitLabel: "Send",
   submittingLabel: "Sending…",
   successMessage: "Thanks",
@@ -30,6 +32,9 @@ const props = {
   loadingLabel: "Loading…",
   unavailableMessage: "Unavailable",
   closedMessage: "Closed",
+  formSlug: null,
+  slugFromPath: false,
+  honeypotName: null,
 };
 
 const definition = {

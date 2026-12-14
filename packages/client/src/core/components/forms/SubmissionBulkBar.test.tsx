@@ -1,3 +1,4 @@
+import { submissionBulkBarLabels } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SubmissionBulkBar } from "./SubmissionBulkBar";
@@ -25,14 +26,26 @@ const callbacks = { onTag: vi.fn(), onForceDelete: vi.fn() };
 describe("SubmissionBulkBar", () => {
   it("renders nothing when there is no selection and no result", () => {
     const html = renderToStaticMarkup(
-      <SubmissionBulkBar selectedCount={0} onAction={vi.fn()} onClear={vi.fn()} {...callbacks} />,
+      <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
+        selectedCount={0}
+        onAction={vi.fn()}
+        onClear={vi.fn()}
+        {...callbacks}
+      />,
     );
     expect(html).toBe("");
   });
 
   it("offers the named actions, with the destructive one labelled as permanent", () => {
     const html = renderToStaticMarkup(
-      <SubmissionBulkBar selectedCount={2} onAction={vi.fn()} onClear={vi.fn()} {...callbacks} />,
+      <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
+        selectedCount={2}
+        onAction={vi.fn()}
+        onClear={vi.fn()}
+        {...callbacks}
+      />,
     );
     expect(html).toContain("2 selected");
     expect(html).toContain("Mark spam");
@@ -43,7 +56,13 @@ describe("SubmissionBulkBar", () => {
 
   it("offers tag and untag, and the forced delete as an explicit settlement decision", () => {
     const html = renderToStaticMarkup(
-      <SubmissionBulkBar selectedCount={2} onAction={vi.fn()} onClear={vi.fn()} {...callbacks} />,
+      <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
+        selectedCount={2}
+        onAction={vi.fn()}
+        onClear={vi.fn()}
+        {...callbacks}
+      />,
     );
     expect(html).toContain("Tag selection");
     expect(html).toContain(">Tag<");
@@ -56,6 +75,7 @@ describe("SubmissionBulkBar", () => {
   it("shows the server's per-id outcome, including the reason a row was skipped", () => {
     const html = renderToStaticMarkup(
       <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
         selectedCount={0}
         result={result}
         onAction={vi.fn()}
@@ -70,6 +90,7 @@ describe("SubmissionBulkBar", () => {
   it("names a label outcome as tagging, not as a generic change", () => {
     const html = renderToStaticMarkup(
       <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
         selectedCount={0}
         result={{ action: "tag", requested: 2, changed: ["a", "b"], skipped: [], audited: 2 }}
         onAction={vi.fn()}
@@ -83,6 +104,7 @@ describe("SubmissionBulkBar", () => {
   it("reports a changed row that has no audit row, instead of claiming the trail is complete", () => {
     const html = renderToStaticMarkup(
       <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
         selectedCount={0}
         result={{ ...result, audited: 1 }}
         onAction={vi.fn()}
@@ -96,6 +118,7 @@ describe("SubmissionBulkBar", () => {
   it("disables every action while a call is in flight", () => {
     const html = renderToStaticMarkup(
       <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
         selectedCount={3}
         busy
         onAction={vi.fn()}
@@ -111,6 +134,7 @@ describe("SubmissionBulkBar", () => {
   it("shows a refusal from the server", () => {
     const html = renderToStaticMarkup(
       <SubmissionBulkBar
+        labels={submissionBulkBarLabels}
         selectedCount={1}
         error="A bulk operation may act on at most 100 submissions"
         onAction={vi.fn()}

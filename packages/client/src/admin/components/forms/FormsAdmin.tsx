@@ -50,7 +50,7 @@ import {
 } from "../../../core/components/forms/submission-filter";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
-import { FormAiAuthoring, type FormAiLabels } from "./FormAiAuthoring";
+import { FormAiAuthoring } from "./FormAiAuthoring";
 
 /**
  * Form builder panel — one surface, five views.
@@ -67,14 +67,11 @@ import { FormAiAuthoring, type FormAiLabels } from "./FormAiAuthoring";
  * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
  * it into a file.
  *
- * Every string the logic builder shows comes from `labels` (defaults live in `logic-model.ts`). The catalogue does
- * not declare that prop yet, so this type widens it locally — the handoff that makes it authorable is recorded in
- * `docs/progress/L1.md`. The AI authoring view follows the same rule with `aiLabels` (defaults in
- * `FormAiAuthoring.tsx`), and the same handoff covers both.
+ * Every string the logic builder shows comes from `labels` (defaults live in `logic-model.ts`). The AI authoring
+ * view takes the flat form-panel props as its internal label object.
  */
 export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin"> & {
   labels?: Partial<LogicLabels>;
-  aiLabels?: Partial<FormAiLabels>;
 };
 
 type View = "list" | "edit" | "logic" | "submissions" | "share" | "ai";
@@ -642,6 +639,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           loading={shareLoading}
           error={shareError ?? null}
           title={filled(props.shareTitleTemplate, { title: activeForm.definition.title })}
+          labels={props}
         />
       ) : null}
 
@@ -653,7 +651,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           loading={aiLoading}
           locales={locales}
           stale={aiStale}
-          labels={props.aiLabels}
+          labels={props}
           onGenerate={({ prompt, context }) =>
             run("generateFormDraftAdmin", {
               prompt,
@@ -1524,6 +1522,7 @@ function SubmissionsView({
         saved={retentionSaved}
         error={retentionError}
         onSave={onSaveRetention}
+        labels={props}
       />
 
       <SubmissionBulkBar
@@ -1535,6 +1534,7 @@ function SubmissionsView({
         onTag={onTag}
         onForceDelete={onForceDelete}
         onClear={onClearSelection}
+        labels={props}
       />
 
       <form

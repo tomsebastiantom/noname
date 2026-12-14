@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { bulkOutcomeLabel, parseTagInput } from "./bulk-tags-model";
+import { bulkOutcomeKind, parseTagInput } from "./bulk-tags-model";
 
 /**
  * The bulk action bar (RFC-FORM-003 §6 "select → mark spam / delete / add tag").
@@ -35,6 +35,42 @@ export interface SubmissionBulkBarProps {
   /** Delete the selection **including settled rows**, recording the settlement in the audit trail. */
   onForceDelete: () => void;
   onClear: () => void;
+  /** Flat props from the form-builder layout document. */
+  labels: SubmissionBulkBarLabels;
+}
+
+export type SubmissionBulkBarLabels = {
+  bulkNoRowsSelectedLabel: string;
+  bulkSelectedTemplate: string;
+  bulkMarkSpamLabel: string;
+  bulkArchiveLabel: string;
+  bulkDeletePermanentlyLabel: string;
+  bulkIncludePaidLabel: string;
+  bulkIncludePaidAriaLabel: string;
+  bulkClearLabel: string;
+  bulkTagSelectionLabel: string;
+  bulkTagPlaceholder: string;
+  bulkTagActionLabel: string;
+  bulkUntagActionLabel: string;
+  bulkInvalidTagsTemplate: string;
+  bulkTooManyTagsTemplate: string;
+  bulkDeleteConfirmOneTemplate: string;
+  bulkDeleteConfirmManyTemplate: string;
+  bulkDeleteConfirmExtraLabel: string;
+  bulkAuditMissingTemplate: string;
+  bulkSkippedTemplate: string;
+  bulkOutcomeDeleteTemplate: string;
+  bulkOutcomeSpamTemplate: string;
+  bulkOutcomeArchiveTemplate: string;
+  bulkOutcomeTagTemplate: string;
+  bulkOutcomeUntagTemplate: string;
+  bulkOutcomeDefaultTemplate: string;
+};
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
 }
 
 export function SubmissionBulkBar({
@@ -46,6 +82,7 @@ export function SubmissionBulkBar({
   onTag,
   onForceDelete,
   onClear,
+  labels,
 }: Readonly<SubmissionBulkBarProps>) {
   const [tags, setTags] = useState("");
   const [force, setForce] = useState(false);
@@ -54,9 +91,9 @@ export function SubmissionBulkBar({
   // operator would have to guess which label was the problem.
   const tagProblem =
     parsed.invalid.length > 0
-      ? `Not a tag: ${parsed.invalid.join(", ")} — use letters, digits and . _ -`
+      ? fillTemplate(labels.bulkInvalidTagsTemplate, { tags: parsed.invalid.join(", ") })
       : parsed.tooMany
-        ? `At most ${SUBMISSION_TAGS_MAX} tags per call`
+        ? fillTemplate(labels.bulkTooManyTagsTemplate, { max: SUBMISSION_TAGS_MAX })
         : null;
   const canTag = parsed.tags.length > 0 && tagProblem === null && !busy;
   if (selectedCount === 0 && !result && !error) return null;
@@ -68,7 +105,9 @@ export function SubmissionBulkBar({
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">
-          {selectedCount === 0 ? "No rows selected" : `${selectedCount} selected`}
+          {selectedCount === 0
+            ? labels.bulkNoRowsSelectedLabel
+            : fillTemplate(labels.bulkSelectedTemplate, { count: selectedCount })}
         </span>
         <Button
           size="sm"
@@ -76,7 +115,7 @@ export function SubmissionBulkBar({
           disabled={selectedCount === 0 || busy}
           onClick={() => onAction("spam")}
         >
-          Mark spam
+          {labels.bulkMarkSpamLabel}
         </Button>
         <Button
           size="sm"
@@ -84,7 +123,7 @@ export function SubmissionBulkBar({
           disabled={selectedCount === 0 || busy}
           onClick={() => onAction("archive")}
         >
-          Archive
+          {labels.bulkArchiveLabel}
         </Button>
         <Button
           size="sm"
@@ -94,12 +133,15 @@ export function SubmissionBulkBar({
             // Irreversible: the confirm is part of the control, not a follow-up the operator can click past — and a
             // forced delete says what the trail will record, because that is the part nobody can undo later.
             if (typeof window === "undefined") return;
-            const extra = force
-              ? " Paid responses are included: the amount and currency are recorded in the audit trail."
-              : "";
+            const extra = force ? labels.bulkDeleteConfirmExtraLabel : "";
             if (
               window.confirm(
-                `Delete ${selectedCount} submission${selectedCount === 1 ? "" : "s"} permanently? The rows and their files are removed now; this cannot be undone.${extra}`,
+                `${fillTemplate(
+                  selectedCount === 1
+                    ? labels.bulkDeleteConfirmOneTemplate
+                    : labels.bulkDeleteConfirmManyTemplate,
+                  { count: selectedCount },
+                )}${extra}`,
               )
             ) {
               if (force) onForceDelete();
@@ -107,7 +149,7 @@ export function SubmissionBulkBar({
             }
           }}
         >
-          Delete permanently
+          {labels.bulkDeletePermanentlyLabel}
         </Button>
         <label className="flex items-center gap-1 text-xs text-muted-foreground">
           <input
@@ -115,13 +157,13 @@ export function SubmissionBulkBar({
             checked={force}
             disabled={busy}
             onChange={(event) => setForce(event.target.checked)}
-            aria-label="Include paid responses (records amount and currency)"
+            aria-label={labels.bulkIncludePaidAriaLabel}
           />
-          include paid responses
+          {labels.bulkIncludePaidLabel}
         </label>
         {selectedCount > 0 ? (
           <Button size="sm" variant="ghost" disabled={busy} onClick={onClear}>
-            Clear
+            {labels.bulkClearLabel}
           </Button>
         ) : null}
       </div>
@@ -137,17 +179,17 @@ export function SubmissionBulkBar({
         }}
       >
         <div className="space-y-1">
-          <Label htmlFor="bulk-tags">Tag selection</Label>
+          <Label htmlFor="bulk-tags">{labels.bulkTagSelectionLabel}</Label>
           <Input
             id="bulk-tags"
             className="w-64"
-            placeholder="vip, follow-up"
+            placeholder={labels.bulkTagPlaceholder}
             value={tags}
             onChange={(event) => setTags(event.target.value)}
           />
         </div>
         <Button type="submit" size="sm" variant="outline" disabled={!canTag}>
-          Tag
+          {labels.bulkTagActionLabel}
         </Button>
         <Button
           type="button"
@@ -160,7 +202,7 @@ export function SubmissionBulkBar({
             setTags("");
           }}
         >
-          Untag
+          {labels.bulkUntagActionLabel}
         </Button>
         {tagProblem ? (
           <p className="basis-full text-xs text-destructive" role="alert">
@@ -171,12 +213,29 @@ export function SubmissionBulkBar({
 
       {result ? (
         <p className="text-xs" role="status" data-bulk-result={result.action}>
-          {bulkOutcomeLabel(result.action, result.changed.length)}
+          {fillTemplate(
+            bulkOutcomeKind(result.action) === "delete"
+              ? labels.bulkOutcomeDeleteTemplate
+              : bulkOutcomeKind(result.action) === "spam"
+                ? labels.bulkOutcomeSpamTemplate
+                : bulkOutcomeKind(result.action) === "archive"
+                  ? labels.bulkOutcomeArchiveTemplate
+                  : bulkOutcomeKind(result.action) === "tag"
+                    ? labels.bulkOutcomeTagTemplate
+                    : bulkOutcomeKind(result.action) === "untag"
+                      ? labels.bulkOutcomeUntagTemplate
+                      : labels.bulkOutcomeDefaultTemplate,
+            { count: result.changed.length },
+          )}
           {result.audited < result.changed.length
-            ? ` · ${result.changed.length - result.audited} without an audit row`
+            ? ` · ${fillTemplate(labels.bulkAuditMissingTemplate, {
+                count: result.changed.length - result.audited,
+              })}`
             : ""}
           {result.skipped.length > 0
-            ? ` · skipped: ${result.skipped.map((entry) => entry.reason).join(", ")}`
+            ? ` · ${fillTemplate(labels.bulkSkippedTemplate, {
+                reasons: result.skipped.map((entry) => entry.reason).join(", "),
+              })}`
             : ""}
         </p>
       ) : null}

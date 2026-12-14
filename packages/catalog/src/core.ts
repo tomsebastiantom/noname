@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { loginFormMessagesSchema, loginViewFieldsSchema } from "./login-form-labels";
+import {
+  formFieldControlLabelsSchema,
+  formFieldFileLabelsSchema,
+  formPasswordGateLabelsSchema,
+  formPaymentLabelsSchema,
+} from "./shared";
 
 const signupViewChrome = {
   title: z.string(),
@@ -409,6 +415,7 @@ export const coreComponentSchemas = {
   FieldHoneypot: {
     props: z.object({
       name: z.string().min(1),
+      label: z.string(),
       value: z.string().nullable(),
     }),
     description:
@@ -419,6 +426,8 @@ export const coreComponentSchemas = {
       formSlug: z.string().nullable(),
       /** When true and no slug is given, the page slug is the form slug (`/f/<slug>`). */
       slugFromPath: z.boolean().nullable(),
+      backLabel: z.string(),
+      nextLabel: z.string(),
       submitLabel: z.string(),
       submittingLabel: z.string(),
       successMessage: z.string(),
@@ -426,7 +435,15 @@ export const coreComponentSchemas = {
       loadingLabel: z.string(),
       unavailableMessage: z.string(),
       closedMessage: z.string(),
+      closeWindowLabel: z.string(),
+      stepProgressTemplate: z.string(),
+      captchaNotice: z.string(),
+      errorReloadRequiredTemplate: z.string(),
       honeypotName: z.string().nullable(),
+      ...formPasswordGateLabelsSchema.shape,
+      ...formFieldFileLabelsSchema.shape,
+      ...formPaymentLabelsSchema.shape,
+      ...formFieldControlLabelsSchema.shape,
     }),
     slots: ["default"],
     description:

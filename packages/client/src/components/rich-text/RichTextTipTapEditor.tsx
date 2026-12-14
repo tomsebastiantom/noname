@@ -46,6 +46,39 @@ import {
   useRichTextCollab,
 } from "./use-rich-text-collab";
 
+export type RichTextEditorLabels = {
+  richTextPlaceholder: string;
+  richTextLinkPrompt: string;
+  richTextLinkDefault: string;
+  richTextBoldLabel: string;
+  richTextItalicLabel: string;
+  richTextUnderlineLabel: string;
+  richTextHeading2Label: string;
+  richTextBulletListLabel: string;
+  richTextOrderedListLabel: string;
+  richTextQuoteLabel: string;
+  richTextCodeLabel: string;
+  richTextLinkLabel: string;
+  richTextHorizontalRuleLabel: string;
+  richTextTableLabel: string;
+  richTextAssetBlockLabel: string;
+  richTextAssetInlineLabel: string;
+  richTextEntryBlockLabel: string;
+  richTextEntryInlineLabel: string;
+  richTextVideoBlockLabel: string;
+  richTextInsertAssetBlockTitle: string;
+  richTextInsertInlineAssetTitle: string;
+  richTextInsertVideoBlockTitle: string;
+  richTextInsertEntryBlockTitle: string;
+  richTextInsertInlineEntryTitle: string;
+  richTextCloseLabel: string;
+  richTextEntryTypePlaceholder: string;
+  richTextCollabOfflineNote: string;
+  richTextCollabConnectingLabel: string;
+  richTextCollabLiveNote: string;
+  richTextCollabSyncingNote: string;
+};
+
 function parseInitialDocument(raw: string): RichTextDocument {
   if (!raw.trim()) return emptyRichTextDocument();
   return parseRichTextFieldValue(raw) ?? emptyRichTextDocument();
@@ -75,12 +108,14 @@ type RichTextEditorChromeProps = Readonly<{
   editor: Editor | null;
   referenceTarget?: string;
   mediaLabels: MediaFieldLabels;
+  labels: RichTextEditorLabels;
+  requiredSuffix: string;
   constraints?: Record<string, unknown>;
   onFocus?: () => void;
   collabStatusNote?: string;
 }>;
 
-function buildBaseExtensions(disableUndo: boolean) {
+function buildBaseExtensions(disableUndo: boolean, placeholder: string) {
   return [
     StarterKit.configure({
       heading: { levels: [2, 3] },
@@ -90,7 +125,7 @@ function buildBaseExtensions(disableUndo: boolean) {
     }),
     Underline,
     Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
-    Placeholder.configure({ placeholder: "Write content… paste from web or Word is supported." }),
+    Placeholder.configure({ placeholder }),
     Table.configure({ resizable: true }),
     TableRow,
     TableHeader,
@@ -111,6 +146,8 @@ function RichTextEditorChrome({
   editor,
   referenceTarget,
   mediaLabels,
+  labels,
+  requiredSuffix,
   constraints,
   onFocus,
   collabStatusNote,
@@ -208,7 +245,7 @@ function RichTextEditorChrome({
 
   function promptLink() {
     const previous = editor?.getAttributes("link").href as string | undefined;
-    const href = window.prompt("Link URL", previous ?? "https://");
+    const href = window.prompt(labels.richTextLinkPrompt, previous ?? labels.richTextLinkDefault);
     if (href === null) return;
     if (href === "") {
       editor?.chain().focus().extendMarkRange("link").unsetLink().run();
@@ -221,7 +258,7 @@ function RichTextEditorChrome({
     <div className="flex flex-col gap-2">
       <Label>
         {label}
-        {required ? " *" : ""}
+        {required ? requiredSuffix : ""}
         {collabStatusNote ? (
           <span className="ml-2 text-xs font-normal text-muted-foreground">{collabStatusNote}</span>
         ) : null}
@@ -236,7 +273,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("bold")}
               onClick={() => editor?.chain().focus().toggleBold().run()}
             >
-              Bold
+              {labels.richTextBoldLabel}
             </ToolbarButton>
           )}
           {toolbar.italic && (
@@ -244,7 +281,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("italic")}
               onClick={() => editor?.chain().focus().toggleItalic().run()}
             >
-              Italic
+              {labels.richTextItalicLabel}
             </ToolbarButton>
           )}
           {toolbar.underline && (
@@ -252,7 +289,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("underline")}
               onClick={() => editor?.chain().focus().toggleUnderline().run()}
             >
-              Underline
+              {labels.richTextUnderlineLabel}
             </ToolbarButton>
           )}
           {toolbar.heading && (
@@ -260,7 +297,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("heading", { level: 2 })}
               onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
             >
-              H2
+              {labels.richTextHeading2Label}
             </ToolbarButton>
           )}
           {toolbar.bulletList && (
@@ -268,7 +305,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("bulletList")}
               onClick={() => editor?.chain().focus().toggleBulletList().run()}
             >
-              List
+              {labels.richTextBulletListLabel}
             </ToolbarButton>
           )}
           {toolbar.orderedList && (
@@ -276,7 +313,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("orderedList")}
               onClick={() => editor?.chain().focus().toggleOrderedList().run()}
             >
-              Numbered
+              {labels.richTextOrderedListLabel}
             </ToolbarButton>
           )}
           {toolbar.blockquote && (
@@ -284,7 +321,7 @@ function RichTextEditorChrome({
               active={editor?.isActive("blockquote")}
               onClick={() => editor?.chain().focus().toggleBlockquote().run()}
             >
-              Quote
+              {labels.richTextQuoteLabel}
             </ToolbarButton>
           )}
           {toolbar.codeBlock && (
@@ -292,13 +329,15 @@ function RichTextEditorChrome({
               active={editor?.isActive("codeBlock")}
               onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
             >
-              Code
+              {labels.richTextCodeLabel}
             </ToolbarButton>
           )}
-          {toolbar.link && <ToolbarButton onClick={promptLink}>Link</ToolbarButton>}
+          {toolbar.link && (
+            <ToolbarButton onClick={promptLink}>{labels.richTextLinkLabel}</ToolbarButton>
+          )}
           {toolbar.hr && (
             <ToolbarButton onClick={() => editor?.chain().focus().setHorizontalRule().run()}>
-              Rule
+              {labels.richTextHorizontalRuleLabel}
             </ToolbarButton>
           )}
           {toolbar.table && (
@@ -307,27 +346,33 @@ function RichTextEditorChrome({
                 editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
               }
             >
-              Table
+              {labels.richTextTableLabel}
             </ToolbarButton>
           )}
           {toolbar.assetBlock && (
-            <ToolbarButton onClick={() => setAssetPickerOpen(true)}>Asset</ToolbarButton>
+            <ToolbarButton onClick={() => setAssetPickerOpen(true)}>
+              {labels.richTextAssetBlockLabel}
+            </ToolbarButton>
           )}
           {toolbar.assetInline && (
             <ToolbarButton onClick={() => setAssetInlinePickerOpen(true)}>
-              Inline asset
+              {labels.richTextAssetInlineLabel}
             </ToolbarButton>
           )}
           {toolbar.entryBlock && (
-            <ToolbarButton onClick={() => setEntryPickerOpen(true)}>Entry</ToolbarButton>
+            <ToolbarButton onClick={() => setEntryPickerOpen(true)}>
+              {labels.richTextEntryBlockLabel}
+            </ToolbarButton>
           )}
           {toolbar.entryInline && (
             <ToolbarButton onClick={() => setEntryInlinePickerOpen(true)}>
-              Inline entry
+              {labels.richTextEntryInlineLabel}
             </ToolbarButton>
           )}
           {toolbar.videoBlock && (
-            <ToolbarButton onClick={() => setVideoPickerOpen(true)}>Video</ToolbarButton>
+            <ToolbarButton onClick={() => setVideoPickerOpen(true)}>
+              {labels.richTextVideoBlockLabel}
+            </ToolbarButton>
           )}
         </div>
         {editor ? <EditorContent editor={editor} /> : null}
@@ -335,8 +380,9 @@ function RichTextEditorChrome({
 
       {assetPickerOpen && (
         <AssetPicker
-          title="Insert embedded asset block"
+          title={labels.richTextInsertAssetBlockTitle}
           mediaLabels={mediaLabels}
+          labels={labels}
           assets={assets}
           onClose={() => setAssetPickerOpen(false)}
           onPick={insertAssetBlock}
@@ -345,8 +391,9 @@ function RichTextEditorChrome({
 
       {assetInlinePickerOpen && (
         <AssetPicker
-          title="Insert inline asset"
+          title={labels.richTextInsertInlineAssetTitle}
           mediaLabels={mediaLabels}
+          labels={labels}
           assets={assets}
           onClose={() => setAssetInlinePickerOpen(false)}
           onPick={insertAssetInline}
@@ -355,8 +402,9 @@ function RichTextEditorChrome({
 
       {videoPickerOpen && (
         <AssetPicker
-          title="Insert video block"
+          title={labels.richTextInsertVideoBlockTitle}
           mediaLabels={mediaLabels}
+          labels={labels}
           assets={assets}
           onClose={() => setVideoPickerOpen(false)}
           onPick={(id, name) => insertVideo(id, name)}
@@ -365,7 +413,8 @@ function RichTextEditorChrome({
 
       {entryPickerOpen && (
         <EntryPicker
-          title="Insert embedded entry block"
+          title={labels.richTextInsertEntryBlockTitle}
+          labels={labels}
           entryType={entryType}
           setEntryType={setEntryType}
           entries={entries}
@@ -377,7 +426,8 @@ function RichTextEditorChrome({
 
       {entryInlinePickerOpen && (
         <EntryPicker
-          title="Insert inline entry"
+          title={labels.richTextInsertInlineEntryTitle}
+          labels={labels}
           entryType={entryType}
           setEntryType={setEntryType}
           entries={entries}
@@ -397,6 +447,8 @@ type RichTextFieldEditorProps = Readonly<{
   onChange: (value: string) => void;
   referenceTarget?: string;
   mediaLabels: MediaFieldLabels;
+  labels: RichTextEditorLabels;
+  requiredSuffix: string;
   constraints?: Record<string, unknown>;
   onFocus?: () => void;
   collabStatusNote?: string;
@@ -410,13 +462,18 @@ function RichTextSoloEditor({
   onChange,
   referenceTarget,
   mediaLabels,
+  labels,
+  requiredSuffix,
   constraints,
   onFocus,
   collabStatusNote,
 }: RichTextFieldEditorProps) {
   const lastEmitted = useRef(value);
   const initialDoc = useMemo(() => parseInitialDocument(value), [value]);
-  const extensions = useMemo(() => buildBaseExtensions(false), []);
+  const extensions = useMemo(
+    () => buildBaseExtensions(false, labels.richTextPlaceholder),
+    [labels.richTextPlaceholder],
+  );
   const editor = useEditor(
     {
       immediatelyRender: false,
@@ -448,6 +505,8 @@ function RichTextSoloEditor({
       editor={editor}
       referenceTarget={referenceTarget}
       mediaLabels={mediaLabels}
+      labels={labels}
+      requiredSuffix={requiredSuffix}
       constraints={constraints}
       onFocus={onFocus}
       collabStatusNote={collabStatusNote}
@@ -463,6 +522,8 @@ function RichTextCollabEditor({
   onChange,
   referenceTarget,
   mediaLabels,
+  labels,
+  requiredSuffix,
   constraints,
   contentDocumentId,
   fieldKey,
@@ -487,8 +548,12 @@ function RichTextCollabEditor({
     [binding, contentDocumentId, fieldKey],
   );
   const extensions = useMemo(
-    () => [...buildBaseExtensions(true), collabExt.collaboration, collabExt.collaborationCursor],
-    [collabExt],
+    () => [
+      ...buildBaseExtensions(true, labels.richTextPlaceholder),
+      collabExt.collaboration,
+      collabExt.collaborationCursor,
+    ],
+    [collabExt, labels.richTextPlaceholder],
   );
   const editor = useEditor(
     {
@@ -530,6 +595,8 @@ function RichTextCollabEditor({
       editor={editor}
       referenceTarget={referenceTarget}
       mediaLabels={mediaLabels}
+      labels={labels}
+      requiredSuffix={requiredSuffix}
       constraints={constraints}
       onFocus={onFocus}
       collabStatusNote={collabStatusNote}
@@ -544,6 +611,8 @@ export function RichTextTipTapEditor({
   onChange,
   referenceTarget,
   mediaLabels,
+  labels,
+  requiredSuffix,
   constraints,
   contentDocumentId,
   fieldKey,
@@ -557,6 +626,8 @@ export function RichTextTipTapEditor({
   onChange: (value: string) => void;
   referenceTarget?: string;
   mediaLabels: MediaFieldLabels;
+  labels: RichTextEditorLabels;
+  requiredSuffix: string;
   constraints?: Record<string, unknown>;
   contentDocumentId?: string | null;
   fieldKey?: string;
@@ -584,6 +655,8 @@ export function RichTextTipTapEditor({
     onChange,
     referenceTarget,
     mediaLabels,
+    labels,
+    requiredSuffix,
     constraints,
     onFocus,
   };
@@ -594,7 +667,7 @@ export function RichTextTipTapEditor({
 
   if (collab.error) {
     return (
-      <RichTextSoloEditor {...chromeProps} collabStatusNote="Collab offline — editing locally" />
+      <RichTextSoloEditor {...chromeProps} collabStatusNote={labels.richTextCollabOfflineNote} />
     );
   }
 
@@ -603,16 +676,18 @@ export function RichTextTipTapEditor({
       <div className="flex flex-col gap-2">
         <Label>
           {label}
-          {required ? " *" : ""}
+          {required ? requiredSuffix : ""}
         </Label>
         <div className="rounded-md border border-input bg-muted/20 px-3 py-6 text-sm text-muted-foreground">
-          Connecting to live editing…
+          {labels.richTextCollabConnectingLabel}
         </div>
       </div>
     );
   }
 
-  const collabStatusNote = collab.connected ? "Live collab" : "Syncing…";
+  const collabStatusNote = collab.connected
+    ? labels.richTextCollabLiveNote
+    : labels.richTextCollabSyncingNote;
 
   return (
     <RichTextCollabEditor
@@ -629,12 +704,14 @@ export function RichTextTipTapEditor({
 function AssetPicker({
   title,
   mediaLabels,
+  labels,
   assets,
   onClose,
   onPick,
 }: Readonly<{
   title: string;
   mediaLabels: MediaFieldLabels;
+  labels: RichTextEditorLabels;
   assets: AssetSummary[];
   onClose: () => void;
   onPick: (documentId: string, altText?: string) => void;
@@ -644,7 +721,7 @@ function AssetPicker({
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium">{title}</p>
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-          Close
+          {labels.richTextCloseLabel}
         </Button>
       </div>
       <input
@@ -675,6 +752,7 @@ function AssetPicker({
 
 function EntryPicker({
   title,
+  labels,
   entryType,
   setEntryType,
   entries,
@@ -683,6 +761,7 @@ function EntryPicker({
   onPick,
 }: Readonly<{
   title: string;
+  labels: RichTextEditorLabels;
   entryType: string;
   setEntryType: (value: string) => void;
   entries: ContentEntryRow[];
@@ -695,13 +774,13 @@ function EntryPicker({
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium">{title}</p>
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-          Close
+          {labels.richTextCloseLabel}
         </Button>
       </div>
       <input
         value={entryType}
         onChange={(event) => setEntryType(event.target.value)}
-        placeholder="Content type (e.g. callout)"
+        placeholder={labels.richTextEntryTypePlaceholder}
         className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
       />
       <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">

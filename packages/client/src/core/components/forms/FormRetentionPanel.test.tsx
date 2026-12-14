@@ -1,10 +1,11 @@
+import { formRetentionLabels } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   daysUntil,
   FormRetentionPanel,
   formatBytes,
-  purgeCountdown,
+  purgeCountdownParts,
   retentionDraft,
   retentionInput,
   retentionText,
@@ -45,18 +46,24 @@ describe("purgeCountdown", () => {
 
   it("says when the sweep comes, in days", () => {
     expect(daysUntil("2026-12-11T12:00:00.000Z", now)).toBe(10);
-    expect(purgeCountdown("2026-12-11T12:00:00.000Z", now)).toBe("in 10 days");
-    expect(purgeCountdown("2026-12-02T12:00:00.000Z", now)).toBe("tomorrow");
-    expect(purgeCountdown("2026-12-01T12:00:00.000Z", now)).toBe("today");
+    expect(purgeCountdownParts("2026-12-11T12:00:00.000Z", now)).toEqual({
+      kind: "inDays",
+      days: 10,
+    });
+    expect(purgeCountdownParts("2026-12-02T12:00:00.000Z", now)).toEqual({ kind: "tomorrow" });
+    expect(purgeCountdownParts("2026-12-01T12:00:00.000Z", now)).toEqual({ kind: "today" });
   });
 
   it("reports an overdue purge rather than a negative day count", () => {
-    expect(purgeCountdown("2026-11-21T12:00:00.000Z", now)).toContain("overdue");
+    expect(purgeCountdownParts("2026-11-21T12:00:00.000Z", now)).toEqual({
+      kind: "overdue",
+      days: 10,
+    });
   });
 
   it("says nothing when nothing is scheduled", () => {
-    expect(purgeCountdown(null)).toBeNull();
-    expect(purgeCountdown("not-a-date")).toBeNull();
+    expect(purgeCountdownParts(null)).toBeNull();
+    expect(purgeCountdownParts("not-a-date")).toBeNull();
   });
 });
 
@@ -103,7 +110,12 @@ describe("the retention input is seeded from the saved setting (DEF-WB-1)", () =
 
   it("renders the saved window in the box (the panel the operator sees is seeded)", () => {
     const html = renderToStaticMarkup(
-      <FormRetentionPanel retention={retention} usage={null} retentionDays={120} />,
+      <FormRetentionPanel
+        labels={formRetentionLabels}
+        retention={retention}
+        usage={null}
+        retentionDays={120}
+      />,
     );
     expect(html).toContain('value="120"');
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Save retention<\/button>/);
@@ -114,6 +126,7 @@ describe("FormRetentionPanel", () => {
   it("shows stored bytes against the cap, the file count and the percentage", () => {
     const html = renderToStaticMarkup(
       <FormRetentionPanel
+        labels={formRetentionLabels}
         retention={retention}
         usage={{ usedBytes: 512 * 1024 * 1024, capBytes: 2 * 1024 * 1024 * 1024, files: 34 }}
         usageError={null}
@@ -135,6 +148,7 @@ describe("FormRetentionPanel", () => {
   it("says the window applies at the next publish (it is frozen with the revision)", () => {
     const html = renderToStaticMarkup(
       <FormRetentionPanel
+        labels={formRetentionLabels}
         retention={retention}
         usage={null}
         usageError={null}
@@ -149,6 +163,7 @@ describe("FormRetentionPanel", () => {
   it("states an unavailable storage read instead of rendering zero bytes", () => {
     const html = renderToStaticMarkup(
       <FormRetentionPanel
+        labels={formRetentionLabels}
         retention={null}
         usage={null}
         usageError="this deployment has no upload storage to meter"
@@ -165,6 +180,7 @@ describe("FormRetentionPanel", () => {
     const onSave = vi.fn();
     const html = renderToStaticMarkup(
       <FormRetentionPanel
+        labels={formRetentionLabels}
         retention={retention}
         usage={{ usedBytes: 0, capBytes: 100, files: 0 }}
         usageError={null}

@@ -1,17 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import {
-  type DocumentEditor,
-  fetchDocumentEditors,
-  fetchDocumentPublishers,
-  grantDocumentEditor,
-  grantDocumentPublisher,
-  revokeDocumentEditor,
-  revokeDocumentPublisher,
-} from "../../../auth/document-scope";
-import { fetchTeamUsers, type TeamUser } from "../../../auth/team-users";
+import { useStateValue } from "@json-render/react";
+import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { Label } from "../../../components/ui/label";
+import type { DocumentShareLoaded } from "../../../core/actions/content";
+import { documentShareStatePath } from "../../../core/admin-state";
+import { useMountAction } from "../../../core/components/MountAction";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 
 export type DocumentShareFieldLabels = {
@@ -26,6 +20,7 @@ export type DocumentShareFieldLabels = {
   shareRevokeSuccessMessage: string;
   shareEmptyMessage: string;
   shareLoadingLabel: string;
+  shareSelectPlaceholder: string;
 };
 
 export type DocumentPublisherShareFieldLabels = {
@@ -40,6 +35,7 @@ export type DocumentPublisherShareFieldLabels = {
   publisherShareRevokeSuccessMessage: string;
   publisherShareEmptyMessage: string;
   publisherShareLoadingLabel: string;
+  publisherShareSelectPlaceholder: string;
 };
 
 export type DocumentShareSlotLabels = DocumentShareFieldLabels & DocumentPublisherShareFieldLabels;
@@ -65,6 +61,7 @@ function resolveShareLabels(
       shareRevokeSuccessMessage: labels.shareRevokeSuccessMessage,
       shareEmptyMessage: labels.shareEmptyMessage,
       shareLoadingLabel: labels.shareLoadingLabel,
+      shareSelectPlaceholder: labels.shareSelectPlaceholder,
     };
   }
   return {
@@ -79,27 +76,15 @@ function resolveShareLabels(
     shareRevokeSuccessMessage: labels.publisherShareRevokeSuccessMessage,
     shareEmptyMessage: labels.publisherShareEmptyMessage,
     shareLoadingLabel: labels.publisherShareLoadingLabel,
+    shareSelectPlaceholder: labels.publisherShareSelectPlaceholder,
   };
 }
 
-const SLOT_API = {
-  editor: {
-    fetch: fetchDocumentEditors,
-    grant: grantDocumentEditor,
-    revoke: revokeDocumentEditor,
-  },
-  publisher: {
-    fetch: fetchDocumentPublishers,
-    grant: grantDocumentPublisher,
-    revoke: revokeDocumentPublisher,
-  },
-} as const;
-
 function grantableUsers(
-  users: TeamUser[],
+  users: DocumentShareLoaded["users"],
   sharedIds: Set<string>,
   slot: DocumentShareSlot,
-): TeamUser[] {
+): DocumentShareLoaded["users"] {
   return users.filter((user) => {
     if (sharedIds.has(user.userId)) return false;
     if (slot === "publisher") {
@@ -119,40 +104,20 @@ export function DocumentShareField({
   slot: DocumentShareSlot;
 }) {
   const resolved = resolveShareLabels(labels, slot);
-  const api = SLOT_API[slot];
   const fieldId = `${slot}-share-user-${documentId}`;
-  const { run, error, success, reset } = useCatalogSubmit();
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [members, setMembers] = useState<DocumentEditor[]>([]);
-  const [users, setUsers] = useState<TeamUser[]>([]);
+  const { run, executeAction, error, success, reset } = useCatalogSubmit();
+  const loadParams = useMemo(() => ({ documentId, slot }), [documentId, slot]);
+  useMountAction("loadDocumentShare", loadParams);
+  const stored = useStateValue(documentShareStatePath(slot, documentId)) as
+    | DocumentShareLoaded
+    | undefined;
+  const loading = stored?.loading ?? true;
+  const loadError = stored?.error ?? null;
+  const members = stored?.members ?? [];
+  const users = stored?.users ?? [];
   const [userId, setUserId] = useState("");
   const [granting, setGranting] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    setLoadError(null);
-    const [rows, teamUsers] = await Promise.all([api.fetch(documentId), fetchTeamUsers()]);
-    setMembers(rows);
-    setUsers(teamUsers);
-  }, [api, documentId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void reload()
-      .catch((err) => {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : String(err));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [reload]);
 
   function userLabel(id: string): string {
     const user = users.find((u) => u.userId === id);
@@ -164,9 +129,8 @@ export function DocumentShareField({
     reset();
     await run(
       async () => {
-        await api.grant(documentId, userId);
+        await executeAction("grantDocumentShare", { documentId, slot, userId });
         setUserId("");
-        await reload();
       },
       {
         successMessage: resolved.shareGrantSuccessMessage,
@@ -179,8 +143,7 @@ export function DocumentShareField({
     reset();
     await run(
       async () => {
-        await api.revoke(documentId, memberUserId);
-        await reload();
+        await executeAction("revokeDocumentShare", { documentId, slot, userId: memberUserId });
       },
       {
         successMessage: resolved.shareRevokeSuccessMessage,
@@ -237,7 +200,7 @@ export function DocumentShareField({
           value={userId}
           onChange={(e) => setUserId(e.target.value)}
         >
-          <option value="">Select team member…</option>
+          <option value="">{resolved.shareSelectPlaceholder}</option>
           {selectableUsers.map((user) => (
             <option key={user.userId} value={user.userId}>
               {user.displayName} ({user.email})

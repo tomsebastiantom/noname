@@ -1,5 +1,20 @@
-import { fetchScopeCollections } from "../../auth/document-scope";
-import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
+import {
+  type DocumentEditor,
+  fetchDocumentEditors,
+  fetchDocumentPublishers,
+  fetchScopeCollections,
+  grantDocumentEditor,
+  grantDocumentPublisher,
+  revokeDocumentEditor,
+  revokeDocumentPublisher,
+} from "../../auth/document-scope";
+import {
+  fetchAuthSessionStatus,
+  fetchTeamUsers,
+  PERMISSIONS,
+  sessionHasPermission,
+  type TeamUser,
+} from "../../auth/team-users";
 import type { FolderCatalogEntry } from "../../data/folder-tree";
 import {
   type AssetSummary,
@@ -17,13 +32,32 @@ import {
 } from "../../documents/content-entries";
 import { formatCollectionId } from "../../lib/collection-id";
 import { emptyValuesForSchema } from "../../lib/content-entry-values";
-import { ADMIN_STATE } from "../admin-state";
+import { ADMIN_STATE, documentShareStatePath } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
 export type ReferenceFieldOptions = {
   entries: ContentEntryRow[];
   schema: ContentTypeSchema | null;
 };
+
+export type DocumentShareLoaded = {
+  loadedAt: number;
+  loading: boolean;
+  members: DocumentEditor[];
+  users: TeamUser[];
+  error: string | null;
+};
+
+async function readDocumentShare(
+  documentId: string,
+  slot: "editor" | "publisher",
+): Promise<{ members: DocumentEditor[]; users: TeamUser[] }> {
+  const [members, users] = await Promise.all([
+    slot === "editor" ? fetchDocumentEditors(documentId) : fetchDocumentPublishers(documentId),
+    fetchTeamUsers(),
+  ]);
+  return { members, users };
+}
 
 export type ContentAdminLoaded =
   | {
@@ -216,5 +250,74 @@ export const contentActions = {
     } finally {
       setState(ADMIN_STATE.content.mediaAssetsLoading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  loadDocumentShare: (async (params, setState) => {
+    const { documentId, slot } = params as {
+      documentId: string;
+      slot: "editor" | "publisher";
+    };
+    const path = documentShareStatePath(slot, documentId);
+    setState(path, {
+      loadedAt: Date.now(),
+      loading: true,
+      members: [],
+      users: [],
+      error: null,
+    } satisfies DocumentShareLoaded);
+    try {
+      const { members, users } = await readDocumentShare(documentId, slot);
+      setState(path, {
+        loadedAt: Date.now(),
+        loading: false,
+        members,
+        users,
+        error: null,
+      } satisfies DocumentShareLoaded);
+    } catch (err) {
+      setState(path, {
+        loadedAt: Date.now(),
+        loading: false,
+        members: [],
+        users: [],
+        error: err instanceof Error ? err.message : String(err),
+      } satisfies DocumentShareLoaded);
+    }
+  }) satisfies CatalogActionHandler,
+
+  grantDocumentShare: (async (params, setState) => {
+    const { documentId, slot, userId } = params as {
+      documentId: string;
+      slot: "editor" | "publisher";
+      userId: string;
+    };
+    if (slot === "editor") await grantDocumentEditor(documentId, userId);
+    else await grantDocumentPublisher(documentId, userId);
+    const { members, users } = await readDocumentShare(documentId, slot);
+    setState(documentShareStatePath(slot, documentId), {
+      loadedAt: Date.now(),
+      loading: false,
+      members,
+      users,
+      error: null,
+    } satisfies DocumentShareLoaded);
+  }) satisfies CatalogActionHandler,
+
+  revokeDocumentShare: (async (params, setState) => {
+    const { documentId, slot, userId } = params as {
+      documentId: string;
+      slot: "editor" | "publisher";
+      userId: string;
+    };
+    if (slot === "editor") await revokeDocumentEditor(documentId, userId);
+    else await revokeDocumentPublisher(documentId, userId);
+    const { members, users } = await readDocumentShare(documentId, slot);
+    setState(documentShareStatePath(slot, documentId), {
+      loadedAt: Date.now(),
+      loading: false,
+      members,
+      users,
+      error: null,
+    } satisfies DocumentShareLoaded);
   }) satisfies CatalogActionHandler,
 };

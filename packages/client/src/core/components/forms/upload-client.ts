@@ -34,10 +34,17 @@ export type UploadFailureCode =
   | "ticket_refused"
   | "put_failed";
 
-export interface UploadFailure {
-  code: UploadFailureCode;
-  message: string;
-}
+export type UploadFailure =
+  | { code: "too_large"; reason: "empty" }
+  | { code: "too_large"; reason: "limit"; maxBytes: number }
+  | {
+      code: "type_not_allowed";
+      type: string;
+      allowedMimes: readonly string[];
+    }
+  | { code: "hash_unavailable" }
+  | { code: "ticket_refused"; cause: string | null }
+  | { code: "put_failed"; status?: number };
 
 export type UploadOutcome = { ok: true; assetKey: string } | { ok: false; failure: UploadFailure };
 
@@ -78,19 +85,17 @@ export function checkUploadFile(
   policy: UploadPolicy,
 ): UploadFailure | null {
   if (file.size <= 0) {
-    return { code: "too_large", message: "This file is empty." };
+    return { code: "too_large", reason: "empty" };
   }
   if (file.size > policy.maxBytes) {
-    return {
-      code: "too_large",
-      message: `This file is larger than ${formatBytes(policy.maxBytes)}.`,
-    };
+    return { code: "too_large", reason: "limit", maxBytes: policy.maxBytes };
   }
   const type = file.type.trim().toLowerCase();
   if (type === "" || !policy.allowedMimes.includes(type)) {
     return {
       code: "type_not_allowed",
-      message: `${type || "This file"} is not an accepted type (${policy.allowedMimes.join(", ")}).`,
+      type,
+      allowedMimes: policy.allowedMimes,
     };
   }
   return null;
@@ -131,11 +136,7 @@ export async function uploadFile(
     // one. Refusing is honest; a silently digest-less upload would look verified and would not be.
     return {
       ok: false,
-      failure: {
-        code: "hash_unavailable",
-        message:
-          "This browser cannot verify the file's contents — try a modern browser or a secure origin.",
-      },
+      failure: { code: "hash_unavailable" },
     };
   }
 
@@ -154,10 +155,7 @@ export async function uploadFile(
   } catch (cause) {
     return {
       ok: false,
-      failure: {
-        code: "ticket_refused",
-        message: cause instanceof Error ? cause.message : "The upload could not be authorised.",
-      },
+      failure: { code: "ticket_refused", cause: cause instanceof Error ? cause.message : null },
     };
   }
 
@@ -175,10 +173,7 @@ export async function uploadFile(
   if (!put.ok) {
     return {
       ok: false,
-      failure: {
-        code: "put_failed",
-        message: `The upload did not complete${put.status ? ` (HTTP ${put.status})` : ""} — try again.`,
-      },
+      failure: { code: "put_failed", ...(put.status ? { status: put.status } : {}) },
     };
   }
   return { ok: true, assetKey: grant.assetKey };

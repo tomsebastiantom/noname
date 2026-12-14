@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Label } from "../../../components/ui/label";
-import { mediaFieldLabelsSchema } from "../../../schemas/shared";
 import { ContentEntryFieldInput } from "../../content-fields";
 import { editMetaForType } from "../../lib/edit-metadata";
 import {
@@ -332,8 +331,6 @@ function CmsFieldInput({
 
   const displayValue = contentDraft.values[stateKey] ?? "";
   const cmsField = contentFieldForKey(contentDraft.schema, stateKey);
-  const mediaLabels = mediaFieldLabelsSchema.parse(shellLabels);
-
   return (
     <div className="space-y-1.5">
       {cmsField ? (
@@ -344,7 +341,10 @@ function CmsFieldInput({
             field={cmsField}
             value={displayValue}
             locale={contentDraft.locale}
-            mediaLabels={mediaLabels}
+            mediaLabels={shellLabels}
+            referenceLabels={shellLabels}
+            contentFieldLabels={shellLabels}
+            richTextLabels={shellLabels}
             contentDocumentId={contentDraft.contentRef}
             // The visual editor is where people edit the same field at once; this is the surface that opts in.
             collab

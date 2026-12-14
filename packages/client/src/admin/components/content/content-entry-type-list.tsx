@@ -13,7 +13,13 @@ export function ContentEntryTypeList({
   types,
   error,
 }: {
-  labels: { title: string; description: string | null };
+  labels: {
+    title: string;
+    description: string | null;
+    contentTypesEmptyMessage: string;
+    contentTypesTypeColumnHeader: string;
+    contentTypesFieldsColumnHeader: string;
+  };
   types: { name: string; fieldCount: number }[];
   error?: string | null;
 }) {
@@ -35,16 +41,16 @@ export function ContentEntryTypeList({
           onRowClick={(t) => {
             window.location.href = `/admin/content/${t.name}`;
           }}
-          emptyMessage="No content types yet. Register one via POST /api/documents/content-types."
+          emptyMessage={labels.contentTypesEmptyMessage}
           columns={[
             {
               key: "name",
-              header: "Type",
+              header: labels.contentTypesTypeColumnHeader,
               cell: (t) => <span className="font-medium">{t.name}</span>,
             },
             {
               key: "fields",
-              header: "Fields",
+              header: labels.contentTypesFieldsColumnHeader,
               cell: (t) => <span className="text-muted-foreground">{t.fieldCount}</span>,
             },
           ]}

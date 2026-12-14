@@ -39,20 +39,18 @@ export function parseTagInput(value: string): ParsedTagInput {
   return { tags, invalid, tooMany: tags.length > SUBMISSION_TAGS_MAX };
 }
 
-/** What the bulk bar says after a call, per action — one vocabulary for the response and the button. */
-export function bulkOutcomeLabel(action: FormSubmissionBulkActionDto, changed: number): string {
+/** Which outcome phrase the bulk bar uses after a call; the layout copy supplies the words. */
+export function bulkOutcomeKind(
+  action: FormSubmissionBulkActionDto,
+): "delete" | "spam" | "archive" | "tag" | "untag" | "default" {
   switch (action) {
     case "delete":
-      return `${changed} deleted`;
     case "spam":
-      return `${changed} marked spam`;
     case "archive":
-      return `${changed} archived`;
     case "tag":
-      return `${changed} tagged`;
     case "untag":
-      return `${changed} untagged`;
+      return action;
     default:
-      return `${changed} changed`;
+      return "default";
   }
 }

@@ -210,6 +210,29 @@ export const adminActionSchemas = {
     }),
     description: "Delete a CMS content entry",
   },
+  loadDocumentShare: {
+    params: z.object({
+      documentId: z.string().min(1),
+      slot: z.enum(["editor", "publisher"]),
+    }),
+    description: "Load direct document share members and team candidates",
+  },
+  grantDocumentShare: {
+    params: z.object({
+      documentId: z.string().min(1),
+      slot: z.enum(["editor", "publisher"]),
+      userId: z.string().min(1),
+    }),
+    description: "Grant direct document editor or publisher access",
+  },
+  revokeDocumentShare: {
+    params: z.object({
+      documentId: z.string().min(1),
+      slot: z.enum(["editor", "publisher"]),
+      userId: z.string().min(1),
+    }),
+    description: "Revoke direct document editor or publisher access",
+  },
   loadMediaAssets: {
     description: "Load asset library for media field picker",
   },

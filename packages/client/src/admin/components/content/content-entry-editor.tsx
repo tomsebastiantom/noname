@@ -13,6 +13,10 @@ import { DocumentAccessFields } from "../shared/DocumentAccessFields";
 import { ContentEntryListPanel } from "./content-entry-list-panel";
 import type { ContentEntryEditorProps } from "./content-entry-types";
 
+function fillTemplate(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+}
+
 export function ContentEntryEditor(props: ContentEntryEditorProps) {
   const {
     contentType,
@@ -26,6 +30,8 @@ export function ContentEntryEditor(props: ContentEntryEditorProps) {
     labels,
     mediaLabels,
     referenceLabels,
+    contentFieldLabels,
+    richTextLabels,
     referenceOptions,
     error,
     success,
@@ -51,7 +57,7 @@ export function ContentEntryEditor(props: ContentEntryEditorProps) {
   return (
     <div className="flex max-w-4xl flex-col gap-4">
       <a href="/admin/content" className="text-sm text-muted-foreground hover:text-foreground">
-        ← All content types
+        {labels.allContentTypesLinkLabel}
       </a>
 
       <div className="flex flex-col gap-6 lg:flex-row">
@@ -60,6 +66,7 @@ export function ContentEntryEditor(props: ContentEntryEditorProps) {
           entries={entries}
           schema={schema}
           locale={locale}
+          labels={labels}
           onSelectEntry={onSelectEntry}
           onStartNewEntry={onStartNewEntry}
         />
@@ -69,7 +76,7 @@ export function ContentEntryEditor(props: ContentEntryEditorProps) {
             <CardTitle>{labels.title}</CardTitle>
             {labels.description && <CardDescription>{labels.description}</CardDescription>}
             <p className="text-xs text-muted-foreground">
-              Type: {contentType} · Locale: {locale} · Status: {status}
+              {fillTemplate(labels.contentTypeMetaTemplate, { contentType, locale, status })}
             </p>
           </CardHeader>
           <CardContent>
@@ -90,6 +97,8 @@ export function ContentEntryEditor(props: ContentEntryEditorProps) {
                   onChange={(v) => onValuesChange({ ...values, [field.key]: v })}
                   mediaLabels={mediaLabels}
                   referenceLabels={referenceLabels}
+                  contentFieldLabels={contentFieldLabels}
+                  richTextLabels={richTextLabels}
                   referenceOptions={referenceOptions}
                   contentDocumentId={selectedId}
                 />
@@ -106,7 +115,9 @@ export function ContentEntryEditor(props: ContentEntryEditorProps) {
 
               {skippedFields.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  Not editable in this UI yet: {skippedFields.map((f) => f.label).join(", ")}
+                  {fillTemplate(labels.notEditableFieldsTemplate, {
+                    fields: skippedFields.map((f) => f.label).join(", "),
+                  })}
                 </p>
               )}
 

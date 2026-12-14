@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkOutcomeLabel, parseTagInput } from "./bulk-tags-model";
+import { bulkOutcomeKind, parseTagInput } from "./bulk-tags-model";
 
 /**
  * The bulk bar's label input (RFC-FORM-003 §6 "add tag").
@@ -48,12 +48,12 @@ describe("parseTagInput", () => {
   });
 });
 
-describe("bulkOutcomeLabel", () => {
-  it("names each action in the operator's words, so a tag is never reported as a deletion", () => {
-    expect(bulkOutcomeLabel("tag", 2)).toBe("2 tagged");
-    expect(bulkOutcomeLabel("untag", 2)).toBe("2 untagged");
-    expect(bulkOutcomeLabel("delete", 2)).toBe("2 deleted");
-    expect(bulkOutcomeLabel("archive", 2)).toBe("2 archived");
-    expect(bulkOutcomeLabel("spam", 2)).toBe("2 marked spam");
+describe("bulkOutcomeKind", () => {
+  it("keeps each action a distinct kind, so the layout copy can name it", () => {
+    expect(bulkOutcomeKind("tag")).toBe("tag");
+    expect(bulkOutcomeKind("untag")).toBe("untag");
+    expect(bulkOutcomeKind("delete")).toBe("delete");
+    expect(bulkOutcomeKind("archive")).toBe("archive");
+    expect(bulkOutcomeKind("spam")).toBe("spam");
   });
 });

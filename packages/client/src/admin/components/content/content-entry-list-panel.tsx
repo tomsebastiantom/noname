@@ -10,6 +10,7 @@ export function ContentEntryListPanel({
   entries,
   schema,
   locale,
+  labels,
   onSelectEntry,
   onStartNewEntry,
 }: {
@@ -17,6 +18,12 @@ export function ContentEntryListPanel({
   entries: ContentEntryRow[];
   schema: ContentTypeSchema;
   locale: string;
+  labels: {
+    entryNewActionLabel: string;
+    entriesEmptyMessage: string;
+    entryColumnHeader: string;
+    entryStatusColumnHeader: string;
+  };
   onSelectEntry: (id: string) => void;
   onStartNewEntry: () => void;
 }) {
@@ -25,7 +32,7 @@ export function ContentEntryListPanel({
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-base">{contentType}</CardTitle>
         <Button type="button" variant="ghost" size="sm" onClick={onStartNewEntry}>
-          + New
+          {labels.entryNewActionLabel}
         </Button>
       </CardHeader>
       <CardContent className="p-2 pt-0">
@@ -33,16 +40,16 @@ export function ContentEntryListPanel({
           rows={entries}
           rowKey={(entry) => entry.id}
           onRowClick={(entry) => onSelectEntry(entry.id)}
-          emptyMessage="No entries yet."
+          emptyMessage={labels.entriesEmptyMessage}
           columns={[
             {
               key: "label",
-              header: "Entry",
+              header: labels.entryColumnHeader,
               cell: (entry) => entryLabel(entry, schema, locale),
             },
             {
               key: "status",
-              header: "Status",
+              header: labels.entryStatusColumnHeader,
               cell: (entry) => (
                 <Badge variant={entry.status === "published" ? "success" : "muted"}>
                   {entry.status}

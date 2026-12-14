@@ -1,5 +1,6 @@
 import type { FormDefinitionDto } from "@noname/contracts";
 import type { GeneratedFormDto } from "@noname/contracts/ai";
+import { formAiLabels } from "@noname/layout-defaults";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -78,6 +79,7 @@ describe("FormAiAuthoring — a definition proposal", () => {
   it("offers Apply and lists the generated fields", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={null}
         proposal={proposal()}
         error={null}
@@ -101,6 +103,7 @@ describe("FormAiAuthoring — a definition proposal", () => {
   it("is a creation mode: the prompt box asks the question and offers the templates", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={null}
         proposal={null}
         error={null}
@@ -126,6 +129,7 @@ describe("FormAiAuthoring — a mock proposal is a sample", () => {
   it("labels it, refuses to present it as a draft and opens the template fallback", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={null}
         proposal={proposal({ mode: "mock" })}
         error={null}
@@ -153,6 +157,7 @@ describe("FormAiAuthoring — a regeneration diff", () => {
   it("renders the server's field-level edits and applies to the current draft", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={BASE}
         proposal={proposal({
           summary: { fields: 5, required: 2, consent: 1, steps: 0, identifying: true },
@@ -197,6 +202,7 @@ describe("FormAiAuthoring — a regeneration diff", () => {
   it("surfaces a stale draft and withdraws Apply", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={BASE}
         stale
         proposal={proposal({
@@ -229,6 +235,7 @@ describe("FormAiAuthoring — guardrails that are not copy", () => {
     // (its handler used to return silently, which read as a dead click).
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={null}
         proposal={proposal({
           proposal: {
@@ -252,6 +259,7 @@ describe("FormAiAuthoring — guardrails that are not copy", () => {
   it("disables Apply while a write is in flight", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={null}
         proposal={proposal()}
         error={null}
@@ -275,7 +283,11 @@ describe("FormAiAuthoring — guardrails that are not copy", () => {
         error={null}
         loading={false}
         locales={["en"]}
-        labels={{ createTitle: "Describe the form", createAction: "Suggest it" }}
+        labels={{
+          ...formAiLabels,
+          aiCreateTitle: "Describe the form",
+          aiCreateAction: "Suggest it",
+        }}
         onGenerate={noop}
         onApplyDefinition={noop}
         onApplyPatch={noop}
@@ -294,6 +306,7 @@ describe("FormAiAuthoring — named failures", () => {
   it("prints the code and offers templates when no model is available", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={BASE}
         proposal={null}
         error={{ code: "AI_PROVIDER_UNAVAILABLE", status: 503, message: "no provider" }}
@@ -318,6 +331,7 @@ describe("FormAiAuthoring — named failures", () => {
   it("prints a rejected description's code without pretending it is an outage", () => {
     const html = render(
       <FormAiAuthoring
+        labels={formAiLabels}
         base={BASE}
         proposal={null}
         error={{

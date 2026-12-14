@@ -132,7 +132,7 @@ describe("upload-client", () => {
     );
     expect(refused).toMatchObject({
       ok: false,
-      failure: { code: "ticket_refused", message: "too many uploads" },
+      failure: { code: "ticket_refused", cause: "too many uploads" },
     });
 
     const putFailed = await uploadFile(
