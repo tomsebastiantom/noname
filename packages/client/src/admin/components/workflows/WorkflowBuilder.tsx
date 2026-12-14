@@ -28,6 +28,7 @@ import {
 } from "./model";
 import { ParamEditor } from "./ParamEditor";
 import { TemplatePreview } from "./TemplatePreview";
+import { fillWorkflowLabel, type WorkflowBuilderLabels } from "./workflows-admin-labels";
 
 /**
  * The step-list builder (P4): add / remove / reorder, edit from the manifest, validate with the server.
@@ -48,6 +49,7 @@ export interface WorkflowBuilderProps {
   validating: boolean;
   audiences: AudienceOption[];
   saving: boolean;
+  labels: WorkflowBuilderLabels;
   onDraftChange: (draft: DraftDocument) => void;
   onSelectStep: (index: number | null) => void;
   onValidateNow: () => void;
@@ -63,6 +65,7 @@ export function WorkflowBuilder({
   validating,
   audiences,
   saving,
+  labels,
   onDraftChange,
   onSelectStep,
   onValidateNow,
@@ -105,31 +108,30 @@ export function WorkflowBuilder({
     <section className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold">Step-list builder</h2>
-          <p className="text-sm text-muted-foreground">
-            Add, remove and reorder steps. Every control comes from the server's capability
-            manifest; the server's publish gate is the only validator.
-          </p>
+          <h2 className="text-base font-semibold">{labels.builderTitle}</h2>
+          <p className="text-sm text-muted-foreground">{labels.builderDescription}</p>
         </div>
         <span className="text-xs">
           {validating || (verdict !== null && !verdictIsCurrent(verdict, revision)) ? (
-            <span className="text-muted-foreground">Validating…</span>
+            <span className="text-muted-foreground">{labels.validatingLabel}</span>
           ) : verdict === null ? (
-            <span className="text-muted-foreground">Not validated yet</span>
+            <span className="text-muted-foreground">{labels.notValidatedLabel}</span>
           ) : verdict.valid ? (
-            <span className="text-emerald-600">Publishable</span>
+            <span className="text-emerald-600">{labels.publishableLabel}</span>
           ) : (
-            <span className="text-destructive">{verdict.issues.length} issue(s)</span>
+            <span className="text-destructive">
+              {fillWorkflowLabel(labels.issueCountTemplate, { count: verdict.issues.length })}
+            </span>
           )}
           <button type="button" className="ml-2 underline" onClick={onValidateNow}>
-            Validate now
+            {labels.validateNowLabel}
           </button>
         </span>
       </header>
 
       <div className="grid gap-2 sm:grid-cols-3">
         <label className="text-sm">
-          <span className="block text-muted-foreground">Name</span>
+          <span className="block text-muted-foreground">{labels.nameLabel}</span>
           <input
             className="w-full rounded border border-border px-2 py-1 font-mono text-sm"
             value={draft.name}
@@ -137,16 +139,16 @@ export function WorkflowBuilder({
           />
         </label>
         <label className="text-sm">
-          <span className="block text-muted-foreground">Trigger event</span>
+          <span className="block text-muted-foreground">{labels.triggerEventLabel}</span>
           <input
             className="w-full rounded border border-border px-2 py-1 font-mono text-sm"
             value={draft.trigger.event}
-            placeholder="workflow.welcome.requested"
+            placeholder={labels.triggerEventPlaceholder}
             onChange={(event) => onDraftChange(setDraftEvent(draft, event.target.value))}
           />
         </label>
         <label className="text-sm">
-          <span className="block text-muted-foreground">Description (optional)</span>
+          <span className="block text-muted-foreground">{labels.descriptionLabel}</span>
           <input
             className="w-full rounded border border-border px-2 py-1 text-sm"
             value={draft.description ?? ""}
@@ -154,10 +156,7 @@ export function WorkflowBuilder({
           />
         </label>
       </div>
-      <p className="text-xs text-muted-foreground">
-        The name identifies the workflow family: saving a changed name starts a new family rather
-        than a new version of this one.
-      </p>
+      <p className="text-xs text-muted-foreground">{labels.nameHint}</p>
 
       {documentIssues(issues).length > 0 ? (
         <ul className="space-y-1 rounded border border-destructive/40 p-2 text-xs text-destructive">
@@ -172,11 +171,9 @@ export function WorkflowBuilder({
 
       <div className="grid gap-3 lg:grid-cols-2">
         <section>
-          <h3 className="text-sm font-semibold">Steps</h3>
+          <h3 className="text-sm font-semibold">{labels.stepsTitle}</h3>
           {draft.steps.length === 0 ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              No steps yet. Add a send, a wait or a switch to start.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">{labels.emptyStepsLabel}</p>
           ) : null}
           <ol className="mt-2 space-y-1">
             {draft.steps.map((current, index) => {
@@ -200,7 +197,9 @@ export function WorkflowBuilder({
                     <span className="text-xs text-muted-foreground">{current.kind}</span>
                     {currentIssues.length > 0 ? (
                       <span className="text-xs text-destructive">
-                        {currentIssues.length} issue(s)
+                        {fillWorkflowLabel(labels.issueCountTemplate, {
+                          count: currentIssues.length,
+                        })}
                       </span>
                     ) : null}
                     <span className="ml-auto space-x-2 text-xs">
@@ -213,7 +212,7 @@ export function WorkflowBuilder({
                           onSelectStep(index - 1);
                         }}
                       >
-                        Up
+                        {labels.upLabel}
                       </button>
                       <button
                         type="button"
@@ -224,7 +223,7 @@ export function WorkflowBuilder({
                           onSelectStep(index + 1);
                         }}
                       >
-                        Down
+                        {labels.downLabel}
                       </button>
                       <button
                         type="button"
@@ -234,7 +233,7 @@ export function WorkflowBuilder({
                           onSelectStep(null);
                         }}
                       >
-                        Remove
+                        {labels.removeLabel}
                       </button>
                     </span>
                   </div>
@@ -250,7 +249,7 @@ export function WorkflowBuilder({
 
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <label className="text-sm">
-              <span className="block text-muted-foreground">Step kind</span>
+              <span className="block text-muted-foreground">{labels.stepKindLabel}</span>
               <select
                 className="rounded border border-border px-2 py-1"
                 value={addKind}
@@ -259,7 +258,7 @@ export function WorkflowBuilder({
                 {stepKinds.map((kind) => (
                   <option key={kind.type} value={kind.type}>
                     {kind.type}
-                    {kind.blocking ? " (parks)" : ""}
+                    {kind.blocking ? labels.stepKindParksSuffix : ""}
                   </option>
                 ))}
               </select>
@@ -279,7 +278,7 @@ export function WorkflowBuilder({
                 onSelectStep(result.index);
               }}
             >
-              Add step
+              {labels.addStepLabel}
             </button>
             {stepKinds.find((kind) => kind.type === addKind)?.summary ? (
               <p className="max-w-md text-xs text-muted-foreground">
@@ -289,27 +288,24 @@ export function WorkflowBuilder({
           </div>
           {atCap ? (
             <p className="text-xs text-destructive">
-              The manifest's step limit ({maxSteps}) is reached.
+              {fillWorkflowLabel(labels.stepLimitReachedTemplate, { maxSteps: maxSteps ?? 0 })}
             </p>
           ) : null}
         </section>
 
         <section>
-          <h3 className="text-sm font-semibold">Selected step</h3>
+          <h3 className="text-sm font-semibold">{labels.selectedStepTitle}</h3>
           {!step ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Select a step to edit its parameters. The panel shows only the fields the server's
-              schema declares.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">{labels.selectStepHint}</p>
           ) : (
             <div className="mt-2 space-y-3">
               <div className="flex flex-wrap items-end gap-2">
                 <div className="text-sm">
-                  <span className="block text-muted-foreground">id</span>
+                  <span className="block text-muted-foreground">{labels.stepIdLabel}</span>
                   <code className="rounded border border-border px-2 py-1 text-xs">{step.id}</code>
                 </div>
                 <label className="text-sm">
-                  <span className="block text-muted-foreground">kind</span>
+                  <span className="block text-muted-foreground">{labels.stepKindFieldLabel}</span>
                   <select
                     className="rounded border border-border px-2 py-1 text-sm"
                     value={step.kind}
@@ -341,17 +337,15 @@ export function WorkflowBuilder({
                 value={step.params}
                 onChange={(next) => onDraftChange(setStepParams(draft, selectedStep ?? 0, next))}
                 context={{ stepIds, audiences, audienceFacts }}
+                labels={labels}
                 issuePath={`steps[${selectedStep}].params`}
                 issues={issues}
-                notes={{
-                  userId:
-                    "Stored but not used for routing in this revision — the runner addresses the subject from the run's input/facts (D-010).",
-                }}
+                notes={{ userId: labels.userIdParamNote }}
               />
 
               <div className="grid gap-2 sm:grid-cols-3">
                 <label className={allowsNext ? "text-xs" : "hidden"}>
-                  <span className="block text-muted-foreground">next (optional)</span>
+                  <span className="block text-muted-foreground">{labels.nextLabel}</span>
                   <select
                     className="w-full rounded border border-border px-2 py-1"
                     value={step.next ?? ""}
@@ -361,7 +355,7 @@ export function WorkflowBuilder({
                       )
                     }
                   >
-                    <option value="">(following step)</option>
+                    <option value="">{labels.followingStepOptionLabel}</option>
                     {targetIds.map((target) => (
                       <option key={target} value={target}>
                         {target}
@@ -370,7 +364,7 @@ export function WorkflowBuilder({
                   </select>
                 </label>
                 <label className="text-xs">
-                  <span className="block text-muted-foreground">catch (optional)</span>
+                  <span className="block text-muted-foreground">{labels.catchLabel}</span>
                   <select
                     className="w-full rounded border border-border px-2 py-1"
                     value={step.catch ?? ""}
@@ -385,7 +379,7 @@ export function WorkflowBuilder({
                       )
                     }
                   >
-                    <option value="">(fail the run)</option>
+                    <option value="">{labels.failRunOptionLabel}</option>
                     {targetIds.map((target) => (
                       <option key={target} value={target}>
                         {target}
@@ -394,7 +388,7 @@ export function WorkflowBuilder({
                   </select>
                 </label>
                 <label className="text-xs">
-                  <span className="block text-muted-foreground">retry attempts (optional)</span>
+                  <span className="block text-muted-foreground">{labels.retryAttemptsLabel}</span>
                   <input
                     type="number"
                     min={retryBounds.min ?? undefined}
@@ -417,7 +411,7 @@ export function WorkflowBuilder({
               {step.kind === "resolve" ? (
                 <div className="rounded border border-border p-2">
                   <label className="text-xs font-medium">
-                    Audience
+                    {labels.audienceLabel}
                     <select
                       className="ml-2 rounded border border-border px-2 py-1 text-xs"
                       value={
@@ -440,7 +434,7 @@ export function WorkflowBuilder({
                         );
                       }}
                     >
-                      <option value="">Choose an audience…</option>
+                      <option value="">{labels.chooseAudienceOptionLabel}</option>
                       {audiences.map((audience) => (
                         <option key={audience.key} value={audience.key}>
                           {audience.key}
@@ -449,18 +443,12 @@ export function WorkflowBuilder({
                       ))}
                     </select>
                   </label>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    The audience list is the real one; a workflow run records membership of the key
-                    it names.
-                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{labels.audienceHint}</p>
                 </div>
               ) : null}
 
               {step.kind === "switch" ? (
-                <p className="text-xs text-muted-foreground">
-                  A switch case can test an audience through the fact a resolve step recorded; the
-                  case editor's "Audience…" picker adds that condition.
-                </p>
+                <p className="text-xs text-muted-foreground">{labels.switchAudienceHint}</p>
               ) : null}
             </div>
           )}
@@ -474,7 +462,7 @@ export function WorkflowBuilder({
           disabled={!ready || saving}
           onClick={() => onSave(false)}
         >
-          {saving ? "Saving…" : "Save as new version"}
+          {saving ? labels.builderSavingLabel : labels.saveVersionLabel}
         </button>
         <button
           type="button"
@@ -482,21 +470,21 @@ export function WorkflowBuilder({
           disabled={!ready || saving}
           onClick={() => onSave(true)}
         >
-          {saving ? "Publishing…" : "Save & publish"}
+          {saving ? labels.publishingLabel : labels.saveAndPublishLabel}
         </button>
         {!ready && verdict ? (
-          <span className="text-xs text-muted-foreground">
-            Fix the issues above to enable saving; the server's verdict is what gates this button.
-          </span>
+          <span className="text-xs text-muted-foreground">{labels.fixIssuesHint}</span>
         ) : null}
       </div>
 
-      <TemplatePreview steps={draft.steps} />
+      <TemplatePreview steps={draft.steps} labels={labels} />
 
       {capabilities && capabilities.notYet.length > 0 ? (
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">
-            Not available yet ({capabilities.notYet.length})
+            {fillWorkflowLabel(labels.notAvailableTemplate, {
+              count: capabilities.notYet.length,
+            })}
           </summary>
           <ul className="mt-1 space-y-1">
             {capabilities.notYet.map((entry) => (

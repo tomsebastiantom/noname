@@ -1,7 +1,9 @@
 import type { WorkflowValidationIssueDto } from "@noname/contracts/workflows";
+import { layoutEntry } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ParamEditor } from "./ParamEditor";
+import type { ParamEditorLabels } from "./workflows-admin-labels";
 
 /**
  * A rendered-control test for the one place the "Add default case" guard is visible.
@@ -33,6 +35,15 @@ const SWITCH_SCHEMA = {
 
 const CONTEXT = { stepIds: [], audiences: [], audienceFacts: [] };
 const ISSUES: WorkflowValidationIssueDto[] = [];
+const LABELS = (() => {
+  const spec = layoutEntry("admin_workflows")?.spec as
+    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
+    | undefined;
+  const panel = Object.values(spec?.elements ?? {}).find(
+    (element) => element.type === "WorkflowsAdmin",
+  );
+  return (panel?.props ?? {}) as unknown as ParamEditorLabels;
+})();
 
 function render(cases: Array<{ when: Record<string, unknown> | null; goto: string }>): string {
   return renderToStaticMarkup(
@@ -41,6 +52,7 @@ function render(cases: Array<{ when: Record<string, unknown> | null; goto: strin
       value={cases}
       onChange={() => undefined}
       context={CONTEXT}
+      labels={LABELS}
       issuePath="steps[0].params"
       issues={ISSUES}
     />,

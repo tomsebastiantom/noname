@@ -1,6 +1,9 @@
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import type { WorkflowCapabilitiesDto, WorkflowDocumentDto } from "@noname/contracts/workflows";
-import { useCallback, useEffect, useState } from "react";
-import { formatApiError } from "../../../lib/api";
+import { useEffect, useRef, useState } from "react";
+import type { WorkflowNotice } from "../../../core/actions/workflows";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import type { ComponentCtx } from "../../../core/components/types";
 import {
   type AudienceOption,
   type DraftDocument,
@@ -9,38 +12,20 @@ import {
   documentNeedsUserId,
   emptyDocument,
   serializeDocument,
-  verdictFor,
 } from "./model";
 import { RunHistory } from "./RunHistory";
 import { documentStatusTone } from "./runs";
 import { WorkflowBuilder } from "./WorkflowBuilder";
-import {
-  createWorkflowDraft,
-  loadWorkflowAudiences,
-  loadWorkflowCapabilities,
-  loadWorkflowDocuments,
-  publishWorkflowDocument,
-  startWorkflowRun,
-  validateWorkflowDraft,
-} from "./wire";
+import { fillWorkflowLabel, type WorkflowsAdminLabels } from "./workflows-admin-labels";
 
 /**
  * The workflow admin surface (WORKFLOW-BUILD-SEQUENCE P4).
  *
- * It is a hand-written admin page rather than a spec element because it is one interactive tool, not a document: a
- * step list with a schema-driven editor. The boundary discipline is the same as a catalogue panel's — every response
- * is parsed by `@noname/contracts` at the wire, every path comes from the route table, and the server's own
- * `POST /api/workflows/validate` is the only grammar. The step *authoring* rules live in `model.ts`, where they are
- * testable without a DOM.
- *
- * The surface registers as `WorkflowsAdmin`; the catalogue line and the layout route are handoffs (see
- * `docs/progress/L7.md`), because the registry and layout catalogue are integrator-owned files.
+ * A catalogue panel (`WorkflowsAdmin`) loaded from the layout seed: its `MountAction` loads capabilities, definitions
+ * and audiences through catalog actions, every string is a flat prop, and every write goes through
+ * `useActions().execute`. The step *authoring* rules live in `model.ts`, where they are testable without a DOM; the
+ * server's own `POST /api/workflows/validate` is the only grammar.
  */
-
-export interface WorkflowsAdminProps {
-  title?: string;
-  description?: string | null;
-}
 
 const TONE_CLASS = {
   ok: "text-emerald-600",
@@ -49,61 +34,35 @@ const TONE_CLASS = {
   muted: "text-muted-foreground",
 } as const;
 
-export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps }>) {
-  const [capabilities, setCapabilities] = useState<WorkflowCapabilitiesDto | null>(null);
-  const [definitions, setDefinitions] = useState<WorkflowDocumentDto[] | null>(null);
-  const [audiences, setAudiences] = useState<AudienceOption[]>([]);
-  const [audienceProblem, setAudienceProblem] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<WorkflowsAdminLabels>>) {
+  const { execute } = useActions();
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
+  const { set } = useStateStore();
+
+  const capabilities =
+    useStateValue<WorkflowCapabilitiesDto | null>(ADMIN_STATE.workflows.capabilities) ?? null;
+  const definitions =
+    useStateValue<WorkflowDocumentDto[] | null>(ADMIN_STATE.workflows.definitions) ?? null;
+  const audiences = useStateValue<AudienceOption[]>(ADMIN_STATE.workflows.audiences) ?? [];
+  const audienceProblem =
+    useStateValue<string | null>(ADMIN_STATE.workflows.audienceProblem) ?? null;
+  const error = useStateValue<string | null>(ADMIN_STATE.workflows.error) ?? null;
+  const notice = useStateValue<WorkflowNotice | null>(ADMIN_STATE.workflows.notice) ?? null;
+  const verdict = useStateValue<DraftVerdict | null>(ADMIN_STATE.workflows.verdict) ?? null;
+  const selectedDefinitionId =
+    useStateValue<string | null>(ADMIN_STATE.workflows.selectedDefinitionId) ?? null;
+  const startedRunId = useStateValue<string | null>(ADMIN_STATE.workflows.startedRunId) ?? null;
+
   const [tab, setTab] = useState<"definitions" | "runs">("definitions");
-  const [selectedDefinitionId, setSelectedDefinitionId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftDocument | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
-  const [verdict, setVerdict] = useState<DraftVerdict | null>(null);
   const [validating, setValidating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [runToOpen, setRunToOpen] = useState<string | null>(null);
   const [runTo, setRunTo] = useState("");
   const [runUser, setRunUser] = useState("");
-
-  const refreshDefinitions = useCallback(async () => {
-    const result = await loadWorkflowDocuments();
-    setDefinitions(result.definitions);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [capabilitiesResult, definitionsResult] = await Promise.all([
-          loadWorkflowCapabilities(),
-          loadWorkflowDocuments(),
-        ]);
-        if (cancelled) return;
-        setCapabilities(capabilitiesResult);
-        setDefinitions(definitionsResult.definitions);
-      } catch (cause) {
-        if (!cancelled) setError(formatApiError(cause, "Workflows"));
-      }
-    })();
-    void (async () => {
-      try {
-        const list = await loadWorkflowAudiences();
-        if (!cancelled) setAudiences(list);
-      } catch (cause) {
-        if (!cancelled) {
-          setAudienceProblem(
-            `The audience list could not be loaded (${formatApiError(cause)}). A resolve step's key can still be typed in its parameters.`,
-          );
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Inline validation: every draft change is judged by the server's publish gate, tagged with the revision it saw.
   useEffect(() => {
@@ -115,16 +74,12 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
     let cancelled = false;
     setValidating(true);
     const timer = setTimeout(() => {
-      void validateWorkflowDraft(serializeDocument(draft))
-        .then((result) => {
-          if (!cancelled) setVerdict(verdictFor(judged, result));
+      void executeRef
+        .current({
+          action: "validateWorkflowDraft",
+          params: { document: serializeDocument(draft), revision: judged },
         })
-        .catch((cause) => {
-          if (!cancelled) {
-            setVerdict(null);
-            setError(formatApiError(cause, "Validation"));
-          }
-        })
+        .catch(() => undefined)
         .finally(() => {
           if (!cancelled) setValidating(false);
         });
@@ -135,6 +90,13 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
     };
   }, [draft, revision]);
 
+  useEffect(() => {
+    if (!startedRunId) return;
+    setRunToOpen(startedRunId);
+    setTab("runs");
+    set(ADMIN_STATE.workflows.startedRunId, null);
+  }, [startedRunId, set]);
+
   const changeDraft = (next: DraftDocument) => {
     setDraft(next);
     setRevision((current) => current + 1);
@@ -142,53 +104,40 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
 
   const openEditor = (definition: WorkflowDocumentDto) => {
     setDraft(documentFromDefinition(definition.document));
-    setSelectedDefinitionId(definition.id);
+    set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
     setSelectedStep(null);
-    setVerdict(null);
+    set(ADMIN_STATE.workflows.verdict, null);
     setRevision((current) => current + 1);
-    setNotice(null);
+    set(ADMIN_STATE.workflows.notice, null);
   };
 
   const newFlow = () => {
     setDraft(emptyDocument());
-    setSelectedDefinitionId(null);
+    set(ADMIN_STATE.workflows.selectedDefinitionId, null);
     setSelectedStep(null);
-    setVerdict(null);
+    set(ADMIN_STATE.workflows.verdict, null);
     setRevision((current) => current + 1);
-    setNotice("New draft. Add steps, then save it as a version.");
+    set(ADMIN_STATE.workflows.notice, { kind: "newDraft" } satisfies WorkflowNotice);
   };
 
   const save = async (publish: boolean) => {
     if (!draft) return;
     setSaving(true);
-    setNotice(null);
-    setError(null);
     try {
-      const created = await createWorkflowDraft(serializeDocument(draft));
-      const final = publish ? await publishWorkflowDocument(created.id) : created;
-      await refreshDefinitions();
-      setSelectedDefinitionId(final.id);
-      setNotice(
-        publish
-          ? `Saved as v${created.version} and published.`
-          : `Saved as v${created.version} (draft). Edit again to save another version.`,
-      );
-    } catch (cause) {
-      setError(formatApiError(cause, publish ? "Save and publish" : "Save"));
+      await executeRef.current({
+        action: "createWorkflowDraft",
+        params: { document: serializeDocument(draft), ...(publish ? { publish: true } : {}) },
+      });
     } finally {
       setSaving(false);
     }
   };
 
   const publishRow = async (definition: WorkflowDocumentDto) => {
-    setError(null);
-    try {
-      await publishWorkflowDocument(definition.id);
-      await refreshDefinitions();
-      setNotice(`${definition.name} v${definition.version} published.`);
-    } catch (cause) {
-      setError(formatApiError(cause, "Publish"));
-    }
+    await executeRef.current({
+      action: "publishWorkflowDocument",
+      params: { id: definition.id },
+    });
   };
 
   const selectedDefinition =
@@ -213,31 +162,52 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
 
   const startRun = async () => {
     if (!selectedDefinition || !runTo.trim()) return;
-    setError(null);
-    try {
-      const view = await startWorkflowRun(selectedDefinition.name, {
+    await executeRef.current({
+      action: "startWorkflowRun",
+      params: {
+        name: selectedDefinition.name,
         to: runTo.trim(),
         ...(runUser.trim() ? { userId: runUser.trim() } : {}),
-      });
-      setNotice(`Started run ${view.run.id} (${view.run.status}).`);
-      setRunToOpen(view.run.id);
-      setTab("runs");
-      if (view.run.status === "failed") {
-        setNotice(`Run ${view.run.id} failed: ${view.run.error ?? "no error recorded"}`);
-      }
-    } catch (cause) {
-      setError(formatApiError(cause, "Start run"));
-    }
+      },
+    });
   };
+
+  const noticeText = (() => {
+    if (!notice) return null;
+    switch (notice.kind) {
+      case "newDraft":
+        return labels.newDraftNotice;
+      case "savedDraft":
+        return fillWorkflowLabel(labels.savedDraftNoticeTemplate, { version: notice.version });
+      case "savedPublished":
+        return fillWorkflowLabel(labels.savedPublishedNoticeTemplate, {
+          version: notice.version,
+        });
+      case "published":
+        return fillWorkflowLabel(labels.publishedNoticeTemplate, {
+          name: notice.name,
+          version: notice.version,
+        });
+      case "runStarted":
+        return fillWorkflowLabel(labels.runStartedNoticeTemplate, {
+          runId: notice.runId,
+          status: notice.status,
+        });
+      case "runFailed":
+        return fillWorkflowLabel(labels.runFailedNoticeTemplate, {
+          runId: notice.runId,
+          error: notice.error ?? labels.noErrorRecordedLabel,
+        });
+    }
+  })();
 
   return (
     <section className="space-y-5">
       <header>
-        <h1 className="text-lg font-semibold">{props.title ?? "Workflows"}</h1>
-        <p className="text-sm text-muted-foreground">
-          {props.description ??
-            "Author automation as steps, publish it, and read what each run recorded — including why a send was skipped."}
-        </p>
+        <h1 className="text-lg font-semibold">{labels.title}</h1>
+        {labels.description ? (
+          <p className="text-sm text-muted-foreground">{labels.description}</p>
+        ) : null}
       </header>
 
       <nav className="flex gap-3 border-b border-border text-sm">
@@ -246,30 +216,37 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
           className={`pb-1 ${tab === "definitions" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
           onClick={() => setTab("definitions")}
         >
-          Definitions
+          {labels.definitionsTabLabel}
         </button>
         <button
           type="button"
           className={`pb-1 ${tab === "runs" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
           onClick={() => setTab("runs")}
         >
-          Run history
+          {labels.runHistoryTabLabel}
         </button>
       </nav>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
-      {audienceProblem ? <p className="text-xs text-muted-foreground">{audienceProblem}</p> : null}
+      {noticeText ? <p className="text-sm text-muted-foreground">{noticeText}</p> : null}
+      {audienceProblem ? (
+        <p className="text-xs text-muted-foreground">
+          {fillWorkflowLabel(labels.audienceLoadProblemTemplate, { error: audienceProblem })}
+        </p>
+      ) : null}
 
       {tab === "runs" ? (
-        <RunHistory definitions={definitions ?? []} openRunId={runToOpen} />
+        <RunHistory definitions={definitions ?? []} openRunId={runToOpen} labels={labels} />
       ) : draft ? (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground">
               {selectedDefinition
-                ? `Editing ${selectedDefinition.name} v${selectedDefinition.version}; saving creates a new version.`
-                : "Editing a new workflow. Saving creates its first version."}
+                ? fillWorkflowLabel(labels.editingDefinitionTemplate, {
+                    name: selectedDefinition.name,
+                    version: selectedDefinition.version,
+                  })
+                : labels.editingNewDraftLabel}
             </p>
             <button
               type="button"
@@ -277,10 +254,10 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
               onClick={() => {
                 setDraft(null);
                 setSelectedStep(null);
-                setVerdict(null);
+                set(ADMIN_STATE.workflows.verdict, null);
               }}
             >
-              Close editor
+              {labels.closeEditorLabel}
             </button>
           </div>
           <WorkflowBuilder
@@ -292,10 +269,11 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
             validating={validating}
             audiences={audiences}
             saving={saving}
+            labels={labels}
             onDraftChange={changeDraft}
             onSelectStep={setSelectedStep}
             onValidateNow={() => {
-              setVerdict(null);
+              set(ADMIN_STATE.workflows.verdict, null);
               setRevision((current) => current + 1);
             }}
             onSave={(publish) => void save(publish)}
@@ -309,38 +287,32 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
               className="rounded border border-border px-3 py-1 text-sm"
               onClick={newFlow}
             >
-              New workflow
+              {labels.newWorkflowLabel}
             </button>
             <button
               type="button"
               className="text-sm underline"
               onClick={() => {
-                setError(null);
-                void refreshDefinitions().catch((cause) =>
-                  setError(formatApiError(cause, "Definitions")),
-                );
+                void executeRef.current({ action: "refreshWorkflowDefinitions" });
               }}
             >
-              Refresh
+              {labels.refreshLabel}
             </button>
           </div>
 
           {definitions === null ? (
-            <p className="text-sm text-muted-foreground">Loading definitions…</p>
+            <p className="text-sm text-muted-foreground">{labels.loadingDefinitionsLabel}</p>
           ) : definitions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No workflow definitions yet. Create one, or run the platform seed to publish the demo
-              flow.
-            </p>
+            <p className="text-sm text-muted-foreground">{labels.emptyDefinitionsLabel}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left">
-                  <th className="py-1">Workflow</th>
-                  <th className="py-1">Version</th>
-                  <th className="py-1">Status</th>
-                  <th className="py-1">Steps</th>
-                  <th className="py-1">Published</th>
+                  <th className="py-1">{labels.workflowColumnHeader}</th>
+                  <th className="py-1">{labels.versionColumnHeader}</th>
+                  <th className="py-1">{labels.statusColumnHeader}</th>
+                  <th className="py-1">{labels.stepsColumnHeader}</th>
+                  <th className="py-1">{labels.publishedColumnHeader}</th>
                   <th className="py-1" />
                 </tr>
               </thead>
@@ -352,9 +324,9 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                         type="button"
                         className="font-medium underline"
                         onClick={() => {
-                          setSelectedDefinitionId(definition.id);
+                          set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
                           setDraft(null);
-                          setNotice(null);
+                          set(ADMIN_STATE.workflows.notice, null);
                         }}
                       >
                         {definition.name}
@@ -380,7 +352,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                         className="underline"
                         onClick={() => openEditor(definition)}
                       >
-                        Edit as draft
+                        {labels.editAsDraftLabel}
                       </button>
                       {definition.status === "draft" ? (
                         <button
@@ -388,7 +360,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                           className="ml-2 underline"
                           onClick={() => void publishRow(definition)}
                         >
-                          Publish
+                          {labels.publishLabel}
                         </button>
                       ) : null}
                     </td>
@@ -410,7 +382,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                 </span>
               </header>
               <p className="text-xs text-muted-foreground">
-                Trigger:{" "}
+                {labels.triggerLabel}{" "}
                 <code>
                   {(() => {
                     const trigger = selectedDefinition.document.trigger;
@@ -446,19 +418,19 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
               </ol>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="text-xs">
-                  <span className="block text-muted-foreground">Run for recipient (input.to)</span>
+                  <span className="block text-muted-foreground">{labels.runToLabel}</span>
                   <input
                     className="rounded border border-border px-2 py-1 text-sm"
                     value={runTo}
                     onChange={(event) => setRunTo(event.target.value)}
-                    placeholder="sam@example.com"
+                    placeholder={labels.runToPlaceholder}
                   />
                 </label>
                 <label className="text-xs">
                   <span className="block text-muted-foreground">
                     {selectedNeedsUserId
-                      ? "userId (required: this flow resolves an audience)"
-                      : "userId (optional)"}
+                      ? labels.runUserIdRequiredLabel
+                      : labels.runUserIdOptionalLabel}
                   </span>
                   <input
                     className="rounded border border-border px-2 py-1 text-sm"
@@ -477,21 +449,24 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                   onClick={() => void startRun()}
                 >
                   {runsOlderVersion
-                    ? `Start latest published (v${latestPublished?.version})`
-                    : "Start a run"}
+                    ? fillWorkflowLabel(labels.startLatestPublishedTemplate, {
+                        version: latestPublished?.version ?? "",
+                      })
+                    : labels.startRunLabel}
                 </button>
                 {selectedDefinition.status !== "published" ? (
                   <span className="text-xs text-muted-foreground">
-                    Only a published version can be started.
+                    {labels.startRequiresPublishedLabel}
                   </span>
                 ) : selectedNeedsUserId && !runUser.trim() ? (
                   <span className="text-xs text-muted-foreground">
-                    This flow resolves an audience for input.userId; without it that step fails.
+                    {labels.startUserIdRequiredHint}
                   </span>
                 ) : runsOlderVersion ? (
                   <span className="text-xs text-muted-foreground">
-                    This row is not the latest published version; the run starts v
-                    {latestPublished?.version}.
+                    {fillWorkflowLabel(labels.startLatestPublishedHintTemplate, {
+                      version: latestPublished?.version ?? "",
+                    })}
                   </span>
                 ) : null}
               </div>

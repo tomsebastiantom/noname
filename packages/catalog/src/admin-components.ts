@@ -7,6 +7,7 @@ import {
   navItemConfigSchema,
   referenceFieldLabelsSchema,
 } from "./shared";
+import { workflowsAdminLabelsSchema } from "./workflows-admin-labels";
 
 const panelLabels = {
   title: z.string(),
@@ -988,9 +989,10 @@ export const adminComponentSchemas = {
       "Platform operator console: tenant inventory, provisioning, invite and verdict acknowledgement",
   },
   WorkflowsAdmin: {
+    // Flat props: every workflow-panel string is a top-level prop from the layout seed (`spec-driven-ui`).
     props: z.object({
-      title: z.string().optional(),
-      description: z.string().nullable().optional(),
+      ...panelLabels,
+      ...workflowsAdminLabelsSchema.shape,
     }),
     description: "Workflow definitions, a step-list builder, and run history with why-skipped",
   },

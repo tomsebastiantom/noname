@@ -1,3 +1,4 @@
+import { useActions, useStateValue } from "@json-render/react";
 import {
   WORKFLOW_RUN_STATUSES,
   type WorkflowDocumentDto,
@@ -5,8 +6,10 @@ import {
   type WorkflowRunsDto,
   type WorkflowRunViewDto,
 } from "@noname/contracts/workflows";
-import { useCallback, useEffect, useState } from "react";
-import { formatApiError } from "../../../lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { WorkflowRunNotice } from "../../../core/actions/workflows";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { useMountAction } from "../../../core/components/MountAction";
 import {
   definitionForRun,
   describeExportExpiry,
@@ -19,13 +22,7 @@ import {
   stepStateLabel,
   stepTableCaption,
 } from "./runs";
-import {
-  cancelWorkflowRun,
-  isMissingRoute,
-  loadWorkflowRun,
-  loadWorkflowRuns,
-  resumeWorkflowRun,
-} from "./wire";
+import { fillWorkflowLabel, type RunHistoryLabels } from "./workflows-admin-labels";
 
 /**
  * Run history, and the four questions an operator opens a run to answer (RFC-WORKFLOW-001 §8):
@@ -41,6 +38,7 @@ export interface RunHistoryProps {
   definitions: WorkflowDocumentDto[];
   /** A run to open (e.g. one the definitions panel just started). */
   openRunId?: string | null;
+  labels: RunHistoryLabels;
 }
 
 const TONE_CLASS: Record<StatusTone, string> = {
@@ -64,11 +62,19 @@ function RunStatus({ run }: Readonly<{ run: WorkflowRunDto }>) {
 
 const PAGE_SIZE = 50;
 
-export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>) {
-  const [runs, setRuns] = useState<WorkflowRunsDto | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHistoryProps>) {
+  const { execute } = useActions();
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
+  const runs = useStateValue<WorkflowRunsDto | null>(ADMIN_STATE.workflows.runs) ?? null;
+  const missing = useStateValue<boolean>(ADMIN_STATE.workflows.runsMissing) ?? false;
+  const error = useStateValue<string | null>(ADMIN_STATE.workflows.runsError) ?? null;
+  const loading = useStateValue<boolean>(ADMIN_STATE.workflows.runsLoading) ?? false;
+  const detail = useStateValue<WorkflowRunViewDto | null>(ADMIN_STATE.workflows.runDetail) ?? null;
+  const detailError = useStateValue<string | null>(ADMIN_STATE.workflows.runDetailError) ?? null;
+  const detailLoading = useStateValue<boolean>(ADMIN_STATE.workflows.runDetailLoading) ?? false;
+  const runNotice =
+    useStateValue<WorkflowRunNotice | null>(ADMIN_STATE.workflows.runNotice) ?? null;
   const [name, setName] = useState("");
   const [nameFilter, setNameFilter] = useState("");
   const [status, setStatus] = useState("");
@@ -76,70 +82,34 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
   const [page, setPage] = useState(0);
   const [runIdInput, setRunIdInput] = useState("");
 
-  const [detail, setDetail] = useState<WorkflowRunViewDto | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const query = useMemo(
+    () => ({
+      ...(nameFilter.trim() ? { name: nameFilter.trim() } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+    }),
+    [nameFilter, statusFilter, page],
+  );
+  useMountAction("loadWorkflowRuns", query);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setMissing(false);
-    try {
-      const result = await loadWorkflowRuns({
-        ...(nameFilter.trim() ? { name: nameFilter.trim() } : {}),
-        ...(statusFilter ? { status: statusFilter } : {}),
-        limit: PAGE_SIZE,
-        offset: page * PAGE_SIZE,
-      });
-      setRuns(result);
-    } catch (cause) {
-      if (isMissingRoute(cause)) {
-        setMissing(true);
-        setRuns(null);
-      } else {
-        setError(formatApiError(cause, "Run list"));
-        setRuns(null);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [nameFilter, statusFilter, page]);
-
-  const openRun = useCallback(async (id: string) => {
+  const openRun = (id: string) => {
     const trimmed = id.trim();
     if (!trimmed) return;
-    setDetailLoading(true);
-    setDetailError(null);
-    setNotice(null);
-    try {
-      setDetail(await loadWorkflowRun(trimmed));
-    } catch (cause) {
-      setDetail(null);
-      setDetailError(formatApiError(cause, "Run"));
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
+    void executeRef.current({ action: "loadWorkflowRun", params: { id: trimmed } });
+  };
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  useEffect(() => {
-    if (openRunId) void openRun(openRunId);
-  }, [openRunId, openRun]);
+    if (!openRunId) return;
+    void executeRef.current({ action: "loadWorkflowRun", params: { id: openRunId.trim() } });
+  }, [openRunId]);
 
   const act = async (id: string, action: "resume" | "cancel") => {
-    setNotice(null);
-    try {
-      const view = action === "resume" ? await resumeWorkflowRun(id) : await cancelWorkflowRun(id);
-      setDetail(view);
-      setNotice(action === "resume" ? "Run resumed." : "Run cancelled.");
-      await refresh();
-    } catch (cause) {
-      setDetailError(formatApiError(cause, action === "resume" ? "Resume" : "Cancel"));
-    }
+    await executeRef.current({
+      action: action === "resume" ? "resumeWorkflowRun" : "cancelWorkflowRun",
+      params: { id },
+    });
+    await executeRef.current({ action: "loadWorkflowRuns", params: query });
   };
 
   const now = new Date();
@@ -150,11 +120,8 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
   return (
     <section className="space-y-4">
       <header>
-        <h2 className="text-base font-semibold">Run history</h2>
-        <p className="text-sm text-muted-foreground">
-          What happened, what each step recorded, and why nothing was sent. A parked run shows its
-          <code className="mx-1">next_step_at</code>.
-        </p>
+        <h2 className="text-base font-semibold">{labels.runHistoryTitle}</h2>
+        <p className="text-sm text-muted-foreground">{labels.runHistoryDescription}</p>
       </header>
 
       <form
@@ -167,22 +134,22 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
         }}
       >
         <label className="text-sm">
-          <span className="block text-muted-foreground">Workflow</span>
+          <span className="block text-muted-foreground">{labels.workflowFilterLabel}</span>
           <input
             className="rounded border border-border px-2 py-1"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="welcome-series"
+            placeholder={labels.workflowFilterPlaceholder}
           />
         </label>
         <label className="text-sm">
-          <span className="block text-muted-foreground">Status</span>
+          <span className="block text-muted-foreground">{labels.statusFilterLabel}</span>
           <select
             className="rounded border border-border px-2 py-1"
             value={status}
             onChange={(event) => setStatus(event.target.value)}
           >
-            <option value="">Any</option>
+            <option value="">{labels.anyOptionLabel}</option>
             {WORKFLOW_RUN_STATUSES.map((option) => (
               <option key={option} value={option}>
                 {option}
@@ -191,10 +158,14 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
           </select>
         </label>
         <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-          Apply
+          {labels.applyLabel}
         </button>
-        <button type="button" className="text-sm underline" onClick={() => void refresh()}>
-          {loading ? "Refreshing…" : "Refresh"}
+        <button
+          type="button"
+          className="text-sm underline"
+          onClick={() => void executeRef.current({ action: "loadWorkflowRuns", params: query })}
+        >
+          {loading ? labels.refreshingLabel : labels.refreshLabel}
         </button>
       </form>
 
@@ -206,36 +177,34 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
         }}
       >
         <label className="text-sm">
-          <span className="block text-muted-foreground">Open a run by id</span>
+          <span className="block text-muted-foreground">{labels.openRunByIdLabel}</span>
           <input
             className="w-72 rounded border border-border px-2 py-1 font-mono text-xs"
             value={runIdInput}
             onChange={(event) => setRunIdInput(event.target.value)}
-            placeholder="00000000-0000-0000-0000-000000000000"
+            placeholder={labels.openRunIdPlaceholder}
           />
         </label>
         <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-          Open
+          {labels.openLabel}
         </button>
       </form>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {missing ? (
         <div className="rounded border border-amber-600/40 bg-amber-50 p-3 text-sm">
-          <p className="font-medium">The run-list endpoint is not deployed on this build.</p>
-          <p className="mt-1 text-muted-foreground">
-            The panel calls <code>GET /api/workflows/runs</code> (declared in{" "}
-            <code>packages/contracts/src/workflows.ts</code>). The server route is a handoff to the
-            workflows owner; until it is mounted, a run can still be opened by id above. See
-            <code className="mx-1">docs/progress/L7.md</code> (handoff H1) for the exact shape.
-          </p>
+          <p className="font-medium">{labels.missingRunListTitle}</p>
+          <p className="mt-1 text-muted-foreground">{labels.missingRunListDescription}</p>
         </div>
       ) : null}
       {!missing && runs ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>
-            Showing {page * PAGE_SIZE + (runs.runs.length > 0 ? 1 : 0)}–
-            {page * PAGE_SIZE + runs.runs.length} of {runs.total} run(s).
+            {fillWorkflowLabel(labels.showingRunsTemplate, {
+              start: page * PAGE_SIZE + (runs.runs.length > 0 ? 1 : 0),
+              end: page * PAGE_SIZE + runs.runs.length,
+              total: runs.total,
+            })}
           </span>
           <button
             type="button"
@@ -243,7 +212,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
             disabled={page === 0}
             onClick={() => setPage((current) => Math.max(0, current - 1))}
           >
-            Previous
+            {labels.previousLabel}
           </button>
           <button
             type="button"
@@ -251,22 +220,22 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
             disabled={(page + 1) * PAGE_SIZE >= runs.total}
             onClick={() => setPage((current) => current + 1)}
           >
-            Next
+            {labels.nextPageLabel}
           </button>
         </div>
       ) : null}
       {!missing && runs && runs.runs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No runs yet.</p>
+        <p className="text-sm text-muted-foreground">{labels.noRunsLabel}</p>
       ) : null}
       {!missing && runs && runs.runs.length > 0 ? (
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left">
-              <th className="py-1">Status</th>
-              <th className="py-1">Workflow</th>
-              <th className="py-1">Step</th>
-              <th className="py-1">Started</th>
-              <th className="py-1">Parked until / finished</th>
+              <th className="py-1">{labels.statusColumnHeader}</th>
+              <th className="py-1">{labels.workflowColumnHeader}</th>
+              <th className="py-1">{labels.stepColumnHeader}</th>
+              <th className="py-1">{labels.startedColumnHeader}</th>
+              <th className="py-1">{labels.parkedUntilColumnHeader}</th>
               <th className="py-1" />
             </tr>
           </thead>
@@ -289,7 +258,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
                     className="text-xs underline"
                     onClick={() => void openRun(run.id)}
                   >
-                    Open
+                    {labels.openLabel}
                   </button>
                 </td>
               </tr>
@@ -298,9 +267,15 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
         </table>
       ) : null}
 
-      {detailLoading ? <p className="text-sm text-muted-foreground">Loading run…</p> : null}
+      {detailLoading ? (
+        <p className="text-sm text-muted-foreground">{labels.loadingRunLabel}</p>
+      ) : null}
       {detailError ? <p className="text-sm text-destructive">{detailError}</p> : null}
-      {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
+      {runNotice ? (
+        <p className="text-sm text-muted-foreground">
+          {runNotice === "resumed" ? labels.runResumedMessage : labels.runCancelledMessage}
+        </p>
+      ) : null}
 
       {detail ? (
         <article className="space-y-4 rounded border border-border p-3">
@@ -318,19 +293,19 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
             <div>
-              <dt className="text-muted-foreground">Started</dt>
+              <dt className="text-muted-foreground">{labels.startedLabel}</dt>
               <dd>{localTime(detail.run.startedAt)}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Finished</dt>
+              <dt className="text-muted-foreground">{labels.finishedLabel}</dt>
               <dd>{localTime(detail.run.finishedAt)}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Current step</dt>
+              <dt className="text-muted-foreground">{labels.currentStepLabel}</dt>
               <dd className="font-mono">{detail.run.currentStep ?? "—"}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Steps completed</dt>
+              <dt className="text-muted-foreground">{labels.stepsCompletedLabel}</dt>
               <dd>{detail.run.stepCount}</dd>
             </div>
           </dl>
@@ -340,7 +315,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
               {parkDescription(detail.run, now)}
               {detail.run.nextStepAt ? (
                 <span className="ml-2 text-muted-foreground">
-                  next_step_at: <code>{detail.run.nextStepAt}</code>
+                  {labels.nextStepAtLabel} <code>{detail.run.nextStepAt}</code>
                 </span>
               ) : null}
             </p>
@@ -353,7 +328,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
                 className="rounded border border-border px-2 py-1 text-xs"
                 onClick={() => void act(detail.run.id, "resume")}
               >
-                Resume now (deadline path)
+                {labels.resumeNowLabel}
               </button>
             ) : null}
             {["pending", "running", "waiting"].includes(detail.run.status) ? (
@@ -362,24 +337,30 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
                 className="rounded border border-border px-2 py-1 text-xs"
                 onClick={() => void act(detail.run.id, "cancel")}
               >
-                Cancel run
+                {labels.cancelRunLabel}
               </button>
             ) : null}
           </div>
 
           <section>
-            <h4 className="text-sm font-semibold">Why skipped</h4>
+            <h4 className="text-sm font-semibold">{labels.whySkippedTitle}</h4>
             {skipped.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No send was skipped in this run.</p>
+              <p className="text-xs text-muted-foreground">{labels.noSkippedMessage}</p>
             ) : (
               <ul className="space-y-1 text-xs">
                 {skipped.map((entry) => (
                   <li key={entry.stepId}>
-                    <span className="font-mono">{entry.stepId}</span> · trigger{" "}
+                    <span className="font-mono">{entry.stepId}</span> · {labels.triggerFieldLabel}{" "}
                     <code>{entry.trigger}</code> ·{" "}
                     <span className="font-medium">{entry.reason}</span>
-                    {entry.kind ? ` [${entry.kind}]` : ""}
-                    {entry.channel ? ` on ${entry.channel}` : ""}
+                    {entry.kind
+                      ? fillWorkflowLabel(labels.kindSuffixTemplate, { kind: entry.kind })
+                      : ""}
+                    {entry.channel
+                      ? fillWorkflowLabel(labels.channelSuffixTemplate, {
+                          channel: entry.channel,
+                        })
+                      : ""}
                     {describeExportExpiry(entry.exportExpiry) ? (
                       <span className="text-muted-foreground">
                         {" "}
@@ -396,17 +377,17 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
           </section>
 
           <section>
-            <h4 className="text-sm font-semibold">Steps and facts</h4>
+            <h4 className="text-sm font-semibold">{labels.stepsAndFactsTitle}</h4>
             <p className="text-xs text-muted-foreground">
               {stepTableCaption(selectedDefinition, detail.run)}
             </p>
             <table className="w-full text-xs">
               <thead>
                 <tr className="text-left">
-                  <th className="py-1">Step</th>
-                  <th className="py-1">Kind</th>
-                  <th className="py-1">State</th>
-                  <th className="py-1">Fact</th>
+                  <th className="py-1">{labels.stepColumnHeader}</th>
+                  <th className="py-1">{labels.kindColumnHeader}</th>
+                  <th className="py-1">{labels.stateColumnHeader}</th>
+                  <th className="py-1">{labels.factColumnHeader}</th>
                 </tr>
               </thead>
               <tbody>
@@ -431,7 +412,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
           </section>
 
           <section>
-            <h4 className="text-sm font-semibold">Timeline</h4>
+            <h4 className="text-sm font-semibold">{labels.timelineTitle}</h4>
             <ol className="space-y-1 text-xs">
               {detail.events.map((event) => (
                 <li key={event.id} className="flex gap-2">

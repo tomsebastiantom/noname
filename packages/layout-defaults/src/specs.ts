@@ -40,6 +40,7 @@ import {
   tracesAdminLabels,
   usersAdminLabels,
   visualEditorShellLabels,
+  workflowsAdminLabels,
 } from "./labels";
 
 export const loginSpec = {
@@ -806,14 +807,18 @@ export const adminSiteDomainSpec = adminPanelSpec(["siteDomain"], {
   },
 });
 
-export const adminWorkflowsSpec = adminPanelSpec(["workflowsAdmin"], {
+export const adminWorkflowsSpec = adminPanelSpec(["loadWorkflows", "workflowsAdmin"], {
+  loadWorkflows: {
+    type: "MountAction",
+    props: specProps({ action: "loadWorkflowsAdmin" }, {}),
+  },
   workflowsAdmin: {
     type: "WorkflowsAdmin",
     props: panelProps(
       {},
-      "Workflows",
-      "Author automation as steps, publish it, and read what each run recorded — including why a send was skipped.",
-      {},
+      workflowsAdminLabels.title,
+      workflowsAdminLabels.description,
+      workflowsAdminLabels,
     ),
   },
 });
