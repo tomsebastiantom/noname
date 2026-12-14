@@ -19,26 +19,6 @@
     "placeholder": 0,
     "accessible": 0
   },
-  "packages/client/src/admin/components/content/ContentEntryAdmin.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/content/content-entry-create-form.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/content/content-folder-nav.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/forms/FormAiAuthoring.tsx": {
-    "jsx": 0,
-    "placeholder": 1,
-    "accessible": 0
-  },
   "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx": {
     "jsx": 1,
     "placeholder": 0,
@@ -59,11 +39,6 @@
     "placeholder": 0,
     "accessible": 0
   },
-  "packages/client/src/admin/components/shared/DocumentShareField.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
   "packages/client/src/admin/components/team/scope/folders-section.tsx": {
     "jsx": 1,
     "placeholder": 0,
@@ -74,63 +49,8 @@
     "placeholder": 0,
     "accessible": 0
   },
-  "packages/client/src/components/content/EmailSpecFieldInput.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 1
-  },
-  "packages/client/src/components/content/content-entry-field-input.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/components/rich-text/RichTextTipTapEditor.tsx": {
-    "jsx": 18,
-    "placeholder": 1,
-    "accessible": 5
-  },
   "packages/client/src/core/components/AuthBar.tsx": {
     "jsx": 4,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/FormBlock.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/forms/FormPasswordGate.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/forms/FormRetentionPanel.tsx": {
-    "jsx": 11,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/forms/FormSharePanel.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/forms/SubmissionBulkBar.tsx": {
-    "jsx": 7,
-    "placeholder": 1,
-    "accessible": 1
-  },
-  "packages/client/src/core/components/forms/field-controls.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/forms/field-file.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/forms/field-payment.tsx": {
-    "jsx": 1,
     "placeholder": 0,
     "accessible": 0
   },
