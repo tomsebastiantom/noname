@@ -36,6 +36,14 @@ export function useEditPageOrchestration({
   shellSpec?: Spec | null;
 }>) {
   const {
+    shellLabels,
+    shellLabelsMissing,
+    shellLabelsLoading,
+    mergedShellSpec,
+    labelsMissingMessage,
+  } = useEditorShellConfig({ shellSpecFromEdge, templateName, pageContentRef });
+
+  const {
     draft,
     storedSpec,
     loadError,
@@ -48,20 +56,12 @@ export function useEditPageOrchestration({
     publishDraft,
     discardChanges,
     reloadFromServer,
-  } = useLayoutDraft(templateName, displaySpec);
+  } = useLayoutDraft(templateName, displaySpec, "default", shellLabels);
 
-  const contentDraft = useContentDraft(pageContentRef);
+  const contentDraft = useContentDraft(pageContentRef, undefined, shellLabels);
   const [pendingAdd, setPendingAdd] = useState<PendingBlockAdd | null>(null);
   const [selection, setSelection] = useState<EditSelection | null>(null);
   const dirty = layoutDirty || contentDraft.dirty || pendingAdd !== null;
-
-  const {
-    shellLabels,
-    shellLabelsMissing,
-    shellLabelsLoading,
-    mergedShellSpec,
-    labelsMissingMessage,
-  } = useEditorShellConfig({ shellSpecFromEdge, templateName, pageContentRef });
 
   useEffect(() => {
     activateEditorDevtools();

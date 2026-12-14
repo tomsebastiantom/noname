@@ -1,4 +1,5 @@
 import { analyticsReplayRouteTable, type ReplaySessionSummary } from "@noname/contracts";
+import { sessionReplayAdminLabels } from "@noname/layout-defaults";
 import type { z } from "zod";
 import { apiHeaders } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
@@ -102,7 +103,7 @@ export async function fetchReplayChunk(storageKey: string): Promise<ReplayChunkL
   if (response.status === 404) return { state: "missing", storageKey, reason: "not_found" };
   if (response.status === 403) return { state: "missing", storageKey, reason: "forbidden" };
   if (response.status === 503) {
-    let message = "Replay storage is unavailable.";
+    let message = sessionReplayAdminLabels.playerUnavailableLabel;
     try {
       const body = (await response.json()) as { error?: string };
       if (typeof body.error === "string" && body.error) message = body.error;

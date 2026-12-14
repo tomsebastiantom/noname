@@ -20,6 +20,7 @@ export interface EditorPersistenceShellLabels {
   draftSavedLabel: string;
   publishedLabel: string;
   saveConflictMessage: string;
+  noLayoutToSaveError: string;
 }
 
 /**
@@ -74,7 +75,7 @@ export function useEditorPersistence({
       const pendingAdd = pendingAddRef.current;
       const specAfterPending = pendingAdd ? commitRef.current() : storedSpec;
       if (layoutDirty || pendingAdd) {
-        if (!specAfterPending) throw new Error("No layout to save");
+        if (!specAfterPending) throw new Error(shellLabels.noLayoutToSaveError);
         await saveDraft(specAfterPending);
       }
       setSaveSuccess(shellLabels.draftSavedLabel);
@@ -110,7 +111,7 @@ export function useEditorPersistence({
         await contentDraft.saveContent();
       }
       const specAfterPending = pendingAddRef.current ? commitRef.current() : storedSpec;
-      if (!specAfterPending) throw new Error("No layout to save");
+      if (!specAfterPending) throw new Error(shellLabels.noLayoutToSaveError);
       await publishDraft(specAfterPending);
       if (pageContentRef && contentDraft.parsed) {
         await contentDraft.publishContent();

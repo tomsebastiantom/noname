@@ -4,6 +4,7 @@ import {
   layoutRouteTable,
   layoutsDtoSchema,
 } from "@noname/contracts";
+import { layoutDocumentLabels } from "@noname/layout-defaults";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
 
@@ -109,7 +110,7 @@ export function specToJson(spec: Record<string, unknown> | undefined): string {
 export function parseSpecJson(text: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Layout spec must be a JSON object");
+    throw new Error(layoutDocumentLabels.invalidSpecMessage);
   }
   return parsed as Record<string, unknown>;
 }

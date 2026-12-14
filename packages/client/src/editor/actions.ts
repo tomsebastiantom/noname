@@ -1,6 +1,7 @@
 import type { Spec } from "@json-render/core";
 import type { ContentTypeSchema } from "@noname/documents";
 import { contentAssetActions } from "../core/actions/content-assets";
+import { visualEditorShellLabels } from "@noname/layout-defaults";
 import type { CatalogActionHandler } from "../core/actions/types";
 import {
   getContentType,
@@ -24,9 +25,16 @@ export const editorActionHandlers = {
       templateName?: string;
       segment?: string;
     };
-    if (!templateName) throw new Error("templateName is required");
+    if (!templateName) throw new Error(visualEditorShellLabels.editorTemplateNameRequiredError);
     const row = await getLayoutForTemplate(templateName, segment);
-    if (!row) throw new Error(`Layout "${templateName}" not found`);
+    if (!row) {
+      throw new Error(
+        visualEditorShellLabels.editorLayoutNotFoundTemplate.replace(
+          "{templateName}",
+          templateName,
+        ),
+      );
+    }
     void row;
   }) satisfies CatalogActionHandler,
 
@@ -36,14 +44,16 @@ export const editorActionHandlers = {
       specJson?: string;
       contentRef?: string | null;
     };
-    if (!id || !specJson) throw new Error("id and specJson are required");
+    if (!id || !specJson) {
+      throw new Error(visualEditorShellLabels.editorIdSpecJsonRequiredError);
+    }
     const spec = parseSpecJson(specJson);
     await saveLayout({ id, spec, contentRef });
   }) satisfies CatalogActionHandler,
 
   publishEditorLayout: (async (params) => {
     const { id } = (params ?? {}) as { id?: string };
-    if (!id) throw new Error("id is required");
+    if (!id) throw new Error(visualEditorShellLabels.editorIdRequiredError);
     await publishLayout(id);
   }) satisfies CatalogActionHandler,
 
@@ -52,13 +62,21 @@ export const editorActionHandlers = {
       contentRef?: string;
       locale?: string;
     };
-    if (!contentRef) throw new Error("contentRef is required");
+    if (!contentRef) throw new Error(visualEditorShellLabels.editorContentRefRequiredError);
     const match = /^([^:]+):(.+)$/.exec(contentRef);
-    if (!match?.[1] || !match[2]) throw new Error("Invalid contentRef");
+    if (!match?.[1] || !match[2])
+      throw new Error(visualEditorShellLabels.editorInvalidContentRefError);
     const contentType = match[1];
     const entryId = match[2];
     const typeDef = await getContentType(contentType);
-    if (!typeDef) throw new Error(`Content type "${contentType}" not found`);
+    if (!typeDef) {
+      throw new Error(
+        visualEditorShellLabels.editorContentTypeNotFoundTemplate.replace(
+          "{contentType}",
+          contentType,
+        ),
+      );
+    }
     await loadEntryFields(contentType, entryId, locale);
   }) satisfies CatalogActionHandler,
 
@@ -71,14 +89,16 @@ export const editorActionHandlers = {
       locale?: string;
     };
     if (!contentType || !id || !schema || !values) {
-      throw new Error("contentType, id, schema, and values are required");
+      throw new Error(visualEditorShellLabels.editorContentSaveFieldsRequiredError);
     }
     await saveContentEntry({ contentType, id, schema, values, locale });
   }) satisfies CatalogActionHandler,
 
   publishEditorContent: (async (params) => {
     const { contentType, id } = (params ?? {}) as { contentType?: string; id?: string };
-    if (!contentType || !id) throw new Error("contentType and id are required");
+    if (!contentType || !id) {
+      throw new Error(visualEditorShellLabels.editorContentPublishFieldsRequiredError);
+    }
     await publishContentEntry(contentType, id);
   }) satisfies CatalogActionHandler,
 } satisfies Record<string, CatalogActionHandler>;

@@ -12,10 +12,26 @@ export interface AudienceConditionDraft {
   value?: string;
 }
 
-export function buildAudienceCondition(draft: AudienceConditionDraft): AudienceCondition {
+export type AudienceAuthoringLabels = {
+  conditionUnregisteredMessage: string;
+  conditionInValueRequiredMessage: string;
+  expiryRangeMessage: string;
+  bindingPageKeyRequiredMessage: string;
+  bindingLocaleInvalidMessage: string;
+  bindingGoalEventNotApprovedMessage: string;
+  bindingSchemaVariantRequiredMessage: string;
+  bindingAttributionWindowTemplate: string;
+  expectedFiniteNumberMessage: string;
+  expectedBooleanMessage: string;
+};
+
+export function buildAudienceCondition(
+  draft: AudienceConditionDraft,
+  labels: AudienceAuthoringLabels,
+): AudienceCondition {
   const definition = draft.activity.fields[draft.field];
   if (!definition?.operators.includes(draft.operator as AudienceOperator)) {
-    throw new Error("Condition must use a registered activity field and operator");
+    throw new Error(labels.conditionUnregisteredMessage);
   }
   const operator = draft.operator as AudienceOperator;
   if (operator === "exists") return { field: draft.field, operator: "exists" };
@@ -26,10 +42,10 @@ export function buildAudienceCondition(draft: AudienceConditionDraft): AudienceC
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean)
-          .map((item) => parseTypedValue(item, definition.type))
-      : parseTypedValue(rawValue, definition.type);
+          .map((item) => parseTypedValue(item, definition.type, labels))
+      : parseTypedValue(rawValue, definition.type, labels);
   if (operator === "in" && (!Array.isArray(value) || value.length === 0)) {
-    throw new Error("An 'in' condition requires at least one value");
+    throw new Error(labels.conditionInValueRequiredMessage);
   }
   return { field: draft.field, operator, value };
 }
@@ -44,38 +60,43 @@ export function formatAttributionWindowDays(attributionWindowDays: number): stri
   }).format(attributionWindowDays);
 }
 
-export function buildAudienceExpiry(days: number): AudienceExpiry {
+export function buildAudienceExpiry(days: number, labels: AudienceAuthoringLabels): AudienceExpiry {
   if (!Number.isInteger(days) || days < 1 || days > 365) {
-    throw new Error("Audience membership expiry must be between 1 and 365 days");
+    throw new Error(labels.expiryRangeMessage);
   }
   return { afterMs: days * 24 * 60 * 60 * 1000 };
 }
 
-export function buildExperienceBinding(input: {
-  pageKey: string;
-  locale: string;
-  schemaId: string;
-  variantId: string;
-  goalEvent: string;
-  attributionDays: number;
-  approvedGoalEvents: string[];
-}) {
+export function buildExperienceBinding(
+  input: {
+    pageKey: string;
+    locale: string;
+    schemaId: string;
+    variantId: string;
+    goalEvent: string;
+    attributionDays: number;
+    approvedGoalEvents: string[];
+  },
+  labels: AudienceAuthoringLabels,
+) {
   const pageKey = normalizePageKey(input.pageKey);
-  if (!pageKey) throw new Error("Experience bindings require a normalized page key");
+  if (!pageKey) throw new Error(labels.bindingPageKeyRequiredMessage);
   const locale = normalizeLocale(input.locale);
-  if (input.locale.trim() && !locale) throw new Error("Experience binding locale is invalid");
+  if (input.locale.trim() && !locale) throw new Error(labels.bindingLocaleInvalidMessage);
   if (input.goalEvent && !input.approvedGoalEvents.includes(input.goalEvent)) {
-    throw new Error("Experience bindings require an approved registered outcome event");
+    throw new Error(labels.bindingGoalEventNotApprovedMessage);
   }
   if (!input.schemaId.trim() || !input.variantId.trim()) {
-    throw new Error("Experience bindings require a published schema and variant");
+    throw new Error(labels.bindingSchemaVariantRequiredMessage);
   }
   if (
     !Number.isFinite(input.attributionDays) ||
     input.attributionDays < 1 ||
     input.attributionDays > MAX_ATTRIBUTION_DAYS
   ) {
-    throw new Error(`Attribution window must be between 1 and ${MAX_ATTRIBUTION_DAYS} days`);
+    throw new Error(
+      labels.bindingAttributionWindowTemplate.replace("{max}", String(MAX_ATTRIBUTION_DAYS)),
+    );
   }
   const attributionWindowDays = Number(
     input.attributionDays.toFixed(ATTRIBUTION_DAY_DECIMAL_PLACES),
@@ -132,13 +153,14 @@ export function canActivateAudienceVersion(status: string, validated: boolean): 
 function parseTypedValue(
   value: string,
   type: RegisteredActivityType["fields"][string]["type"],
+  labels: AudienceAuthoringLabels,
 ): string | number | boolean {
   if (type === "string" || type === "date") return value;
   if (type === "number") {
     const parsed = Number(value);
-    if (!Number.isFinite(parsed)) throw new Error("Expected a finite number");
+    if (!Number.isFinite(parsed)) throw new Error(labels.expectedFiniteNumberMessage);
     return parsed;
   }
-  if (value !== "true" && value !== "false") throw new Error("Expected true or false");
+  if (value !== "true" && value !== "false") throw new Error(labels.expectedBooleanMessage);
   return value === "true";
 }

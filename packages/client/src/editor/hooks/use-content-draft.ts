@@ -1,6 +1,7 @@
 import { specValueEqual } from "@noname/collab/spec-equal";
 import type { ContentTypeSchema } from "@noname/documents";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { visualEditorShellLabels } from "@noname/layout-defaults";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatApiError } from "../../lib/api";
 import {
   CONTENT_DEFAULT_LOCALE,
@@ -10,8 +11,13 @@ import {
   saveContentEntry,
 } from "../content-entries";
 import { parseContentRef } from "../content-ref";
+import type { EditorShellLabels } from "../schemas/components";
 
-export function useContentDraft(pageContentRef: string | null, locale = CONTENT_DEFAULT_LOCALE) {
+export function useContentDraft(
+  pageContentRef: string | null,
+  locale = CONTENT_DEFAULT_LOCALE,
+  labels: EditorShellLabels | null = null,
+) {
   const parsed = useMemo(
     () => (pageContentRef ? parseContentRef(pageContentRef) : null),
     [pageContentRef],
@@ -21,6 +27,8 @@ export function useContentDraft(pageContentRef: string | null, locale = CONTENT_
   const [values, setValues] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(Boolean(parsed));
   const [loadError, setLoadError] = useState<string | null>(null);
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
 
   useEffect(() => {
     if (!parsed) {
@@ -40,7 +48,10 @@ export function useContentDraft(pageContentRef: string | null, locale = CONTENT_
       try {
         const typeDef = await getContentType(parsed.contentType);
         if (!typeDef) {
-          throw new Error(`Content type "${parsed.contentType}" not found`);
+          const text = labelsRef.current ?? visualEditorShellLabels;
+          throw new Error(
+            text.contentTypeNotFoundTemplate.replace("{contentType}", parsed.contentType),
+          );
         }
         const fields = await loadEntryFields(parsed.contentType, parsed.entryId, locale);
         if (cancelled) return;
@@ -49,7 +60,8 @@ export function useContentDraft(pageContentRef: string | null, locale = CONTENT_
         setValues(fields);
       } catch (err) {
         if (!cancelled) {
-          setLoadError(formatApiError(err, "Could not load page content"));
+          const text = labelsRef.current ?? visualEditorShellLabels;
+          setLoadError(formatApiError(err, text.loadPageContentFailedMessage));
           setSchema(null);
           setBaseline({});
           setValues({});

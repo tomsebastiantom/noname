@@ -1,24 +1,26 @@
-export function formatAgentTaskError(raw: string): string {
+import type { EditorShellLabels } from "../schemas/components";
+
+export function formatAgentTaskError(raw: string, labels: EditorShellLabels): string {
   const message = raw.trim();
-  if (!message) return "The agent task failed. Try again or refresh the page.";
+  if (!message) return labels.agentTaskFailedMessage;
 
   if (message.includes("Assertion failed")) {
     if (/collab|automerge|layout/i.test(message)) {
-      return "The layout could not be updated safely while live collaboration was active. Refresh the page, then ask the agent to try again.";
+      return labels.agentTaskLayoutCollabErrorMessage;
     }
-    return "The agent hit an internal error while working on this task. Refresh the page, then try again.";
+    return labels.agentTaskInternalErrorMessage;
   }
 
   if (/layout collab session not connected/i.test(message)) {
-    return "The agent lost its connection to the live page. Refresh and run the task again.";
+    return labels.agentTaskCollabDisconnectedMessage;
   }
 
   if (/orchestrate agent tasks are disabled/i.test(message)) {
-    return "Agent orchestration is disabled on this server.";
+    return labels.agentTaskOrchestrationDisabledMessage;
   }
 
   if (/api key|401|403|authentication/i.test(message)) {
-    return "The agent could not reach the language model. Check API credentials and try again.";
+    return labels.agentTaskLlmUnreachableMessage;
   }
 
   return message;

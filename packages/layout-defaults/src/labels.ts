@@ -991,6 +991,17 @@ export const audiencesAdminLabels = {
     "Archive this audience? It will no longer be available for future experience selection.",
   chooseAudienceActivityMessage: "Choose an audience and registered activity",
   chooseBindingTargetMessage: "Choose a published experience variant",
+  conditionUnregisteredMessage: "Condition must use a registered activity field and operator",
+  conditionInValueRequiredMessage: "An 'in' condition requires at least one value",
+  expiryRangeMessage: "Audience membership expiry must be between 1 and 365 days",
+  bindingPageKeyRequiredMessage: "Experience bindings require a normalized page key",
+  bindingLocaleInvalidMessage: "Experience binding locale is invalid",
+  bindingGoalEventNotApprovedMessage:
+    "Experience bindings require an approved registered outcome event",
+  bindingSchemaVariantRequiredMessage: "Experience bindings require a published schema and variant",
+  bindingAttributionWindowTemplate: "Attribution window must be between 1 and {max} days",
+  expectedFiniteNumberMessage: "Expected a finite number",
+  expectedBooleanMessage: "Expected true or false",
   metricsSuppressionNoticeTemplate:
     "Results are withheld below {min} distinct exposed accounts; outcome counts and rates also require at least {min} distinct outcome accounts.",
   noMetricsMessage: "No aggregate experience decisions are available in this window.",
@@ -2627,6 +2638,146 @@ export const visualEditorShellLabels = {
   reviewTraceRevisionPrefix: "rev",
   reviewTraceTimeUtcSuffix: " UTC",
   actionNoneLabel: "None",
+  agentTaskFailedMessage: "The agent task failed. Try again or refresh the page.",
+  agentTaskLayoutCollabErrorMessage:
+    "The layout could not be updated safely while live collaboration was active. Refresh the page, then ask the agent to try again.",
+  agentTaskInternalErrorMessage:
+    "The agent hit an internal error while working on this task. Refresh the page, then try again.",
+  agentTaskCollabDisconnectedMessage:
+    "The agent lost its connection to the live page. Refresh and run the task again.",
+  agentTaskOrchestrationDisabledMessage: "Agent orchestration is disabled on this server.",
+  agentTaskLlmUnreachableMessage:
+    "The agent could not reach the language model. Check API credentials and try again.",
+  agentCanvasOfflineTemplate: "Canvas offline — {error}",
+  agentCanvasOfflineHint: "Canvas offline — refresh the page to reconnect live editing.",
+  agentLiveAgentWorkingTemplate: "{agent} is working — connecting to live collab…",
+  agentLiveAgentEditingTemplate: "{agent} is connected and editing live on the canvas.",
+  agentLiveAgentConnectedLabel: "Agent is connected on the canvas.",
+  agentLiveCanvasReadyLabel: "Live canvas connected — ask the agent to start working.",
+  agentWorksOnPageTemplate:
+    "{agent} works on this page in the canvas while you watch. Ask for a change below.",
+  agentPromptPageTemplate: "Page template: {templateName}.",
+  agentPromptSelectedBlockTemplate: "Selected block: {componentType}.",
+  agentPromptFocusRichTextFieldTemplate: "Focus field: {fieldLabel} (rich text).",
+  agentPromptCurrentExcerptTemplate: 'Current excerpt: "{excerpt}"',
+  agentPromptFocusFieldTemplate: "Focus field: {fieldLabel}.",
+  agentPromptPlaceholderRichTextTemplate: "Ask {agent} to update {fieldLabel}…",
+  agentPromptPlaceholderBlockTemplate: "Ask {agent} to change the {componentType} block…",
+  agentPromptPlaceholderPageTemplate: "Ask {agent} to improve this {templateName} page…",
+  agentPromptFallbackAgentLabel: "the agent",
+  layoutNotFoundTemplate: 'Layout "{templateName}" not found.',
+  loadLayoutFailedMessage: "Could not load layout for editing",
+  noLayoutLoadedError: "No layout loaded",
+  noLayoutToSaveError: "No layout to save",
+  contentTypeNotFoundTemplate: 'Content type "{contentType}" not found',
+  loadPageContentFailedMessage: "Could not load page content",
+  shellLayoutMissingMessage: "Editor shell layout missing.",
+  shellLabelsInvalidMessage: "Editor shell layout missing or labels invalid.",
+  editorTemplateNameRequiredError: "templateName is required",
+  editorLayoutNotFoundTemplate: 'Layout "{templateName}" not found',
+  editorIdSpecJsonRequiredError: "id and specJson are required",
+  editorIdRequiredError: "id is required",
+  editorContentRefRequiredError: "contentRef is required",
+  editorInvalidContentRefError: "Invalid contentRef",
+  editorContentTypeNotFoundTemplate: 'Content type "{contentType}" not found',
+  editorContentSaveFieldsRequiredError: "contentType, id, schema, and values are required",
+  editorContentPublishFieldsRequiredError: "contentType and id are required",
+};
+
+/**
+ * Default palette names and seed copy for storefront blocks inserted from the visual editor
+ * (`editor/lib/editor-overrides.ts`). The editor keeps the structure (parent types, bindings, URLs); the words live
+ * here with every other label default.
+ */
+export const editorComponentOverrideLabels = {
+  TextBase: { label: "Text block", seedLabels: { content: "New text block" } },
+  ButtonBase: { seedLabels: { label: "Click me" } },
+  Hero: { label: "Hero banner", seedLabels: { title: "New hero" } },
+  ProductGrid: { label: "Product grid", seedLabels: { title: "Featured products" } },
+  ProductCard: {
+    seedLabels: {
+      addToCart: "Add to Cart",
+      adding: "Adding…",
+      addedToCart: "Added to cart",
+      addFailed: "Could not add to cart",
+    },
+  },
+  ProductInfo: {
+    label: "Product details",
+    seedLabels: {
+      quantityLabel: "Quantity",
+      decreaseQuantityLabel: "Decrease quantity",
+      increaseQuantityLabel: "Increase quantity",
+      addToCartLabel: "Add to Cart",
+      addingLabel: "Adding…",
+      addedToCartMessage: "Added to cart",
+      addFailedMessage: "Could not add to cart",
+    },
+  },
+  CartDrawer: {
+    label: "Cart drawer",
+    seedLabels: {
+      title: "Your cart",
+      openLabel: "Open cart",
+      closeLabel: "Close cart",
+      loadingLabel: "Loading cart…",
+      emptyLabel: "Your cart is empty",
+      errorLabel: "Your cart could not be updated",
+      subtotalLabel: "Subtotal",
+      removeItemLabel: "Remove",
+      decreaseQuantityLabel: "Decrease quantity",
+      increaseQuantityLabel: "Increase quantity",
+      checkoutLabel: "Checkout",
+      priceUnavailableLabel: "Price unavailable",
+    },
+  },
+  CheckoutButton: {
+    label: "Checkout button",
+    seedLabels: {
+      checkoutLabel: "Checkout",
+      loadingLabel: "Preparing checkout…",
+      errorLabel: "Could not start checkout",
+    },
+  },
+  CollectionPage: {
+    label: "Product collection",
+    seedLabels: {
+      title: "Products",
+      loadingLabel: "Loading products…",
+      emptyLabel: "No products found",
+      errorLabel: "Products could not be loaded",
+      priceUnavailableLabel: "Price unavailable",
+      addToCartLabel: "Add to Cart",
+      addingLabel: "Adding…",
+      addedToCartMessage: "Added to cart",
+      addFailedMessage: "Could not add to cart",
+    },
+  },
+  SearchResults: {
+    label: "Product search",
+    seedLabels: {
+      title: "Search products",
+      searchPlaceholder: "Search products",
+      searchButtonLabel: "Search",
+      loadingLabel: "Searching…",
+      emptyLabel: "No products found",
+      errorLabel: "Products could not be loaded",
+      priceUnavailableLabel: "Price unavailable",
+      addToCartLabel: "Add to Cart",
+      addingLabel: "Adding…",
+      addedToCartMessage: "Added to cart",
+      addFailedMessage: "Could not add to cart",
+    },
+  },
+  Pagination: {
+    label: "Pagination",
+    seedLabels: { previousLabel: "Previous", nextLabel: "Next", pageLabel: "Page" },
+  },
+};
+
+/** Shared layout-document helpers (`client/documents/layout-entries.ts`) — data helpers have no props channel. */
+export const layoutDocumentLabels = {
+  invalidSpecMessage: "Layout spec must be a JSON object",
 };
 
 /**

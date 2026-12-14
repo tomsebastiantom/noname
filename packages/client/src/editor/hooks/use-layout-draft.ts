@@ -1,4 +1,5 @@
 import type { Spec } from "@json-render/core";
+import { visualEditorShellLabels } from "@noname/layout-defaults";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
 import { ApiFailureError, formatApiError } from "../../lib/api";
@@ -11,8 +12,14 @@ import {
 } from "../layout-entries";
 import { cloneSpec } from "../lib/spec-utils";
 import type { LayoutDraft } from "../lib/types";
+import type { EditorShellLabels } from "../schemas/components";
 
-export function useLayoutDraft(templateName: string, displaySpec: Spec, segment = "default") {
+export function useLayoutDraft(
+  templateName: string,
+  displaySpec: Spec,
+  segment = "default",
+  labels: EditorShellLabels | null = null,
+) {
   const [draft, setDraft] = useState<LayoutDraft | null>(null);
   const [storedSpec, setStoredSpec] = useState<Spec | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -23,6 +30,8 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
   const [canPublish, setCanPublish] = useState(false);
   const displaySpecRef = useRef(displaySpec);
   displaySpecRef.current = displaySpec;
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
 
   useEffect(() => {
     let cancelled = false;
@@ -38,7 +47,8 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
 
         const row = await getLayoutForTemplate(templateName, segment);
         if (!row) {
-          throw new Error(`Layout "${templateName}" not found.`);
+          const text = labelsRef.current ?? visualEditorShellLabels;
+          throw new Error(text.layoutNotFoundTemplate.replace("{templateName}", templateName));
         }
 
         const spec = (row.data.spec ?? { root: "", elements: {} }) as unknown as Spec;
@@ -58,7 +68,8 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
         }
       } catch (err) {
         if (!cancelled) {
-          setLoadError(formatApiError(err, "Could not load layout for editing"));
+          const text = labelsRef.current ?? visualEditorShellLabels;
+          setLoadError(formatApiError(err, text.loadLayoutFailedMessage));
           setLoadErrorCode(err instanceof ApiFailureError ? err.code : null);
           setDraft(null);
           setStoredSpec(cloneSpec(displaySpecRef.current));
@@ -81,7 +92,10 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
   const saveDraft = useCallback(
     async (specOverride?: Spec) => {
       const specToSave = specOverride ?? storedSpec;
-      if (!draft || !specToSave) throw new Error("No layout loaded");
+      if (!draft || !specToSave) {
+        const text = labelsRef.current ?? visualEditorShellLabels;
+        throw new Error(text.noLayoutLoadedError);
+      }
       const spec = specToSave as unknown as Record<string, unknown>;
       parseSpecJson(specToJson(spec));
       const saved = await saveLayout({
@@ -109,7 +123,10 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
   const publishDraft = useCallback(
     async (specOverride?: Spec) => {
       const specToSave = specOverride ?? storedSpec;
-      if (!draft || !specToSave) throw new Error("No layout loaded");
+      if (!draft || !specToSave) {
+        const text = labelsRef.current ?? visualEditorShellLabels;
+        throw new Error(text.noLayoutLoadedError);
+      }
       const spec = specToSave as unknown as Record<string, unknown>;
       parseSpecJson(specToJson(spec));
       const saved = await saveLayout({

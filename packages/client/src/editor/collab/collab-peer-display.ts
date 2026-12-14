@@ -1,3 +1,4 @@
+import { visualEditorShellLabels } from "@noname/layout-defaults";
 import type { CollabPeerPresence } from "./presence";
 
 export type CollabPeerDisplayLabels = {
@@ -5,8 +6,8 @@ export type CollabPeerDisplayLabels = {
   agentFallback: string;
 };
 
-export const COLLAB_HUMAN_FALLBACK = "Collaborator";
-export const COLLAB_AGENT_FALLBACK = "Agent";
+export const COLLAB_HUMAN_FALLBACK = visualEditorShellLabels.collabHumanFallbackLabel;
+export const COLLAB_AGENT_FALLBACK = visualEditorShellLabels.collabAgentFallbackLabel;
 
 export function collabPeerDisplayLabelsFromShell(labels: {
   collabHumanFallbackLabel: string;
