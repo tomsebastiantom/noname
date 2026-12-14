@@ -19,6 +19,7 @@ import { scopeActions } from "./scope";
 import { teamActions } from "./team";
 import { tracesActions } from "./traces";
 import type { CatalogActionMap } from "./types";
+import { workflowActions } from "./workflows";
 
 export const coreActionHandlers = {
   ...navigationActions,
@@ -42,6 +43,7 @@ export const coreActionHandlers = {
   ...notificationActions,
   ...formsActions,
   ...formsAdminActions,
+  ...workflowActions,
 } satisfies CatalogActionMap;
 
 export type CoreActionName = keyof typeof coreActionHandlers;

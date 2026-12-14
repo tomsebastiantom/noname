@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DraftStep } from "./model";
 import { previewSends, templateLines } from "./preview";
+import type { TemplatePreviewLabels } from "./workflows-admin-labels";
 
 /**
  * The read-only send preview (P4).
@@ -19,7 +20,10 @@ const DEFAULT_SAMPLE = JSON.stringify(
   2,
 );
 
-function parseSample(text: string): {
+function parseSample(
+  text: string,
+  invalidJsonLabel: string,
+): {
   sample: { input: Record<string, unknown>; facts: Record<string, unknown> };
   problem: string | null;
 } {
@@ -39,28 +43,28 @@ function parseSample(text: string): {
   } catch (cause) {
     return {
       sample: { input: {}, facts: {} },
-      problem: cause instanceof Error ? cause.message : "invalid JSON",
+      problem: cause instanceof Error ? cause.message : invalidJsonLabel,
     };
   }
 }
 
-export function TemplatePreview({ steps }: Readonly<{ steps: DraftStep[] }>) {
+export function TemplatePreview({
+  steps,
+  labels,
+}: Readonly<{ steps: DraftStep[]; labels: TemplatePreviewLabels }>) {
   const [sampleText, setSampleText] = useState(DEFAULT_SAMPLE);
-  const { sample, problem } = parseSample(sampleText);
+  const { sample, problem } = parseSample(sampleText, labels.invalidJsonLabel);
   const previews = previewSends(steps, sample);
 
   return (
     <section className="space-y-3">
       <header>
-        <h3 className="text-sm font-semibold">Template preview</h3>
-        <p className="text-xs text-muted-foreground">
-          What each send hands to its comms template. The email body is owned by comms; this is the
-          workflow's half — trigger, channel, recipient and variables.
-        </p>
+        <h3 className="text-sm font-semibold">{labels.templatePreviewTitle}</h3>
+        <p className="text-xs text-muted-foreground">{labels.templatePreviewDescription}</p>
       </header>
 
       <label className="block text-xs font-medium">
-        Sample data (JSON: <code>input</code> and <code>facts</code>)
+        {labels.sampleDataLabel}
         <textarea
           className="mt-1 h-28 w-full rounded border border-border px-2 py-1 font-mono text-xs"
           value={sampleText}
@@ -70,53 +74,48 @@ export function TemplatePreview({ steps }: Readonly<{ steps: DraftStep[] }>) {
       {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
 
       {previews.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          This flow has no send step yet, so there is nothing to preview.
-        </p>
+        <p className="text-xs text-muted-foreground">{labels.emptyPreviewLabel}</p>
       ) : (
         <div className="space-y-2">
           {previews.map((preview) => (
             <article key={preview.stepId} className="rounded border border-border p-2 text-xs">
               <div className="flex flex-wrap items-baseline gap-2">
                 <span className="font-mono font-medium">{preview.stepId}</span>
-                <span className="text-muted-foreground">trigger</span>
+                <span className="text-muted-foreground">{labels.triggerFieldLabel}</span>
                 <code>{preview.trigger}</code>
                 {preview.channel ? (
                   <>
-                    <span className="text-muted-foreground">channel</span>
+                    <span className="text-muted-foreground">{labels.channelFieldLabel}</span>
                     <code>{preview.channel}</code>
                   </>
                 ) : null}
                 {preview.locale ? (
                   <>
-                    <span className="text-muted-foreground">locale</span>
+                    <span className="text-muted-foreground">{labels.localeFieldLabel}</span>
                     <code>{preview.locale}</code>
                   </>
                 ) : null}
               </div>
               <p className="mt-1">
-                <span className="text-muted-foreground">recipient</span>{" "}
+                <span className="text-muted-foreground">{labels.recipientFieldLabel}</span>{" "}
                 {preview.to.raw ? (
                   <>
                     <code>{preview.to.raw}</code> →{" "}
-                    <code>{preview.to.resolved ?? "unresolved in this sample"}</code>
+                    <code>{preview.to.resolved ?? labels.unresolvedInSampleLabel}</code>
                   </>
                 ) : (
-                  <span className="text-muted-foreground">
-                    the run's subject (input.to / input.email)
-                  </span>
+                  <span className="text-muted-foreground">{labels.subjectHint}</span>
                 )}
                 {preview.userId ? (
                   <>
                     {" · "}
-                    <span className="text-muted-foreground">userId</span>{" "}
-                    <code>{preview.userId}</code> (the runner takes the subject from the run's
-                    input)
+                    <span className="text-muted-foreground">{labels.userIdFieldLabel}</span>{" "}
+                    <code>{preview.userId}</code> {labels.userIdHint}
                   </>
                 ) : null}
               </p>
               {preview.variables.length === 0 ? (
-                <p className="text-muted-foreground">No variables declared.</p>
+                <p className="text-muted-foreground">{labels.noVariablesLabel}</p>
               ) : (
                 <ul className="mt-1 space-y-0.5 font-mono">
                   {templateLines(preview).map((line) => (
@@ -126,7 +125,7 @@ export function TemplatePreview({ steps }: Readonly<{ steps: DraftStep[] }>) {
               )}
               {preview.unresolved.length > 0 ? (
                 <p className="mt-1 text-destructive">
-                  Unresolved in the sample: {preview.unresolved.join(", ")}
+                  {labels.unresolvedListTemplate.replace("{list}", preview.unresolved.join(", "))}
                 </p>
               ) : null}
             </article>

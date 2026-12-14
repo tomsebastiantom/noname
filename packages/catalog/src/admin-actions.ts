@@ -818,4 +818,59 @@ export const adminActionSchemas = {
     }),
     description: "Apply a regeneration to the draft it was derived from and save it",
   },
+  loadWorkflowsAdmin: {
+    description: "Load workflow capabilities, definitions and the audience list",
+  },
+  refreshWorkflowDefinitions: {
+    description: "Reload the workflow definitions list",
+  },
+  validateWorkflowDraft: {
+    params: z.object({
+      document: z.record(z.string(), z.unknown()),
+      revision: z.number().int().nonnegative(),
+    }),
+    description: "Ask the server's publish gate about a draft, tagged with the revision it judged",
+  },
+  createWorkflowDraft: {
+    params: z.object({
+      document: z.record(z.string(), z.unknown()),
+      publish: z.boolean().optional(),
+    }),
+    description: "Create the next workflow draft version, optionally publishing it",
+  },
+  publishWorkflowDocument: {
+    params: z.object({ id: z.string().min(1) }),
+    description: "Publish a stored workflow draft version",
+  },
+  startWorkflowRun: {
+    params: z.object({
+      name: z.string().min(1),
+      to: z.string().min(1),
+      userId: z.string().optional(),
+    }),
+    description: "Start the latest published workflow version by name",
+  },
+  loadWorkflowRuns: {
+    params: z
+      .object({
+        name: z.string().optional(),
+        status: z.string().optional(),
+        limit: z.number().int().positive().optional(),
+        offset: z.number().int().nonnegative().optional(),
+      })
+      .optional(),
+    description: "Load the workflow run list",
+  },
+  loadWorkflowRun: {
+    params: z.object({ id: z.string().min(1) }),
+    description: "Load one workflow run with its events and facts",
+  },
+  resumeWorkflowRun: {
+    params: z.object({ id: z.string().min(1) }),
+    description: "Resume a parked workflow run now",
+  },
+  cancelWorkflowRun: {
+    params: z.object({ id: z.string().min(1) }),
+    description: "Cancel a pending, running or parked workflow run",
+  },
 };

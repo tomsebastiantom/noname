@@ -26,6 +26,7 @@ import {
   switchCasesToParams,
   targetOptionsFor,
 } from "./model";
+import { fillWorkflowLabel, type ParamEditorLabels } from "./workflows-admin-labels";
 
 /**
  * The schema-driven parameter editor.
@@ -53,6 +54,7 @@ export interface ParamEditorProps {
   value: unknown;
   onChange: (value: unknown) => void;
   context: ParamEditorContext;
+  labels: ParamEditorLabels;
   /** Full issue path of this node, e.g. `steps[0].params.trigger`. */
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
@@ -93,6 +95,7 @@ export function ParamEditor(props: ParamEditorProps) {
     value,
     onChange,
     context,
+    labels,
     issuePath,
     issues,
     fieldName,
@@ -103,7 +106,13 @@ export function ParamEditor(props: ParamEditorProps) {
 
   if (depth > MAX_DEPTH) {
     return (
-      <JsonValueEditor value={value} onChange={onChange} issuePath={issuePath} issues={issues} />
+      <JsonValueEditor
+        value={value}
+        onChange={onChange}
+        labels={labels}
+        issuePath={issuePath}
+        issues={issues}
+      />
     );
   }
 
@@ -135,6 +144,7 @@ export function ParamEditor(props: ParamEditorProps) {
                   required={field.required}
                   fieldName={field.name}
                   context={context}
+                  labels={labels}
                   issuePath={fieldPath}
                   issues={issues}
                   depth={depth + 1}
@@ -156,6 +166,7 @@ export function ParamEditor(props: ParamEditorProps) {
         valueSchema={shape.value}
         onChange={onChange}
         context={context}
+        labels={labels}
         issuePath={issuePath}
         issues={issues}
         depth={depth}
@@ -172,6 +183,7 @@ export function ParamEditor(props: ParamEditorProps) {
           branches={itemShape.branches}
           items={items}
           onChange={onChange}
+          labels={labels}
           issuePath={issuePath}
           issues={issues}
           maxItems={shape.maxItems}
@@ -189,6 +201,7 @@ export function ParamEditor(props: ParamEditorProps) {
           stepIds={context.stepIds}
           audiences={context.audiences}
           audienceFacts={context.audienceFacts}
+          labels={labels}
           issuePath={issuePath}
           issues={issues}
         />
@@ -197,19 +210,26 @@ export function ParamEditor(props: ParamEditorProps) {
     return (
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">
-          {items.length} item(s) · {describeSchema(shape.item)}
-          {shape.maxItems !== null ? ` · max ${shape.maxItems}` : ""}
+          {fillWorkflowLabel(labels.itemCountTemplate, {
+            count: items.length,
+            schema: describeSchema(shape.item),
+          })}
+          {shape.maxItems !== null
+            ? fillWorkflowLabel(labels.maxItemsSuffixTemplate, { max: shape.maxItems })
+            : ""}
         </p>
         {items.map((item, index) => (
           <div key={valueToText(item)} className="rounded border border-border p-2">
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">item {index + 1}</span>
+              <span className="text-xs text-muted-foreground">
+                {fillWorkflowLabel(labels.itemLabelTemplate, { index: index + 1 })}
+              </span>
               <button
                 type="button"
                 className="text-xs underline"
                 onClick={() => onChange(items.filter((_, at) => at !== index))}
               >
-                Remove
+                {labels.removeLabel}
               </button>
             </div>
             <ParamEditor
@@ -219,6 +239,7 @@ export function ParamEditor(props: ParamEditorProps) {
                 onChange(items.map((current, at) => (at === index ? next : current)))
               }
               context={context}
+              labels={labels}
               issuePath={`${issuePath}[${index}]`}
               issues={issues}
               depth={depth + 1}
@@ -231,7 +252,7 @@ export function ParamEditor(props: ParamEditorProps) {
           disabled={shape.maxItems !== null && items.length >= shape.maxItems}
           onClick={() => onChange([...items, defaultValueFor(shape.item)])}
         >
-          Add item
+          {labels.addItemLabel}
         </button>
         <FieldMessages issues={issues} path={issuePath} />
       </div>
@@ -246,7 +267,7 @@ export function ParamEditor(props: ParamEditorProps) {
           value={typeof value === "string" ? value : ""}
           onChange={(event) => onChange(event.target.value)}
         >
-          <option value="">Choose…</option>
+          <option value="">{labels.chooseOptionLabel}</option>
           {shape.values.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -300,7 +321,9 @@ export function ParamEditor(props: ParamEditorProps) {
               onChange(event.target.value === "" ? undefined : event.target.value)
             }
           >
-            <option value="">{props.required ? "Choose…" : "(following step)"}</option>
+            <option value="">
+              {props.required ? labels.chooseOptionLabel : labels.followingStepOptionLabel}
+            </option>
             {targets.map((target) => (
               <option key={target} value={target}>
                 {target}
@@ -332,6 +355,7 @@ export function ParamEditor(props: ParamEditorProps) {
           units={units}
           value={value}
           onChange={onChange}
+          labels={labels}
           issuePath={issuePath}
           issues={issues}
         />
@@ -349,9 +373,7 @@ export function ParamEditor(props: ParamEditorProps) {
             value={valueToText(value)}
             onChange={(event) => onChange(coerceScalar(event.target.value))}
           />
-          <p className="text-xs text-muted-foreground">
-            text; true/false become booleans, canonical numbers become numbers
-          </p>
+          <p className="text-xs text-muted-foreground">{labels.scalarInputHint}</p>
           <FieldMessages issues={issues} path={issuePath} />
         </div>
       );
@@ -359,7 +381,13 @@ export function ParamEditor(props: ParamEditorProps) {
   }
 
   return (
-    <JsonValueEditor value={value} onChange={onChange} issuePath={issuePath} issues={issues} />
+    <JsonValueEditor
+      value={value}
+      onChange={onChange}
+      labels={labels}
+      issuePath={issuePath}
+      issues={issues}
+    />
   );
 }
 
@@ -387,6 +415,7 @@ function RecordEditor({
   valueSchema,
   onChange,
   context,
+  labels,
   issuePath,
   issues,
   depth,
@@ -395,6 +424,7 @@ function RecordEditor({
   valueSchema: JsonSchema;
   onChange: (value: unknown) => void;
   context: ParamEditorContext;
+  labels: ParamEditorLabels;
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
   depth: number;
@@ -422,6 +452,7 @@ function RecordEditor({
               value={current}
               onChange={(next) => onChange({ ...value, [key]: next })}
               context={context}
+              labels={labels}
               issuePath={`${issuePath}.${key}`}
               issues={issues}
               depth={depth + 1}
@@ -435,7 +466,7 @@ function RecordEditor({
               onChange(rest);
             }}
           >
-            Remove
+            {labels.removeLabel}
           </button>
         </div>
       ))}
@@ -444,7 +475,7 @@ function RecordEditor({
         className="text-xs underline"
         onClick={() => onChange({ ...value, [uniqueKey()]: defaultValueFor(valueSchema) })}
       >
-        Add entry
+        {labels.addEntryLabel}
       </button>
       <FieldMessages issues={issues} path={issuePath} />
     </div>
@@ -473,12 +504,14 @@ function DurationEditor({
   units,
   value,
   onChange,
+  labels,
   issuePath,
   issues,
 }: Readonly<{
   units: string[];
   value: unknown;
   onChange: (value: unknown) => void;
+  labels: ParamEditorLabels;
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
 }>) {
@@ -488,7 +521,7 @@ function DurationEditor({
   return (
     <div className="flex items-end gap-2">
       <label className="text-xs text-muted-foreground">
-        <span className="block">amount</span>
+        <span className="block">{labels.amountLabel}</span>
         <input
           type="number"
           min={1}
@@ -498,7 +531,7 @@ function DurationEditor({
         />
       </label>
       <label className="text-xs text-muted-foreground">
-        <span className="block">unit</span>
+        <span className="block">{labels.unitLabel}</span>
         <select
           className="rounded border border-border px-2 py-1 text-sm"
           value={current}
@@ -522,11 +555,13 @@ function DurationEditor({
 function JsonValueEditor({
   value,
   onChange,
+  labels,
   issuePath,
   issues,
 }: Readonly<{
   value: unknown;
   onChange: (value: unknown) => void;
+  labels: ParamEditorLabels;
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
 }>) {
@@ -552,7 +587,7 @@ function JsonValueEditor({
             onChange(text.trim() ? JSON.parse(text) : undefined);
             setProblem(null);
           } catch (cause) {
-            setProblem(cause instanceof Error ? cause.message : "invalid JSON");
+            setProblem(cause instanceof Error ? cause.message : labels.invalidJsonLabel);
           }
         }}
       />
@@ -573,6 +608,7 @@ function SwitchCasesEditor({
   stepIds,
   audiences,
   audienceFacts,
+  labels,
   issuePath,
   issues,
 }: Readonly<{
@@ -583,6 +619,7 @@ function SwitchCasesEditor({
   stepIds: string[];
   audiences: AudienceOption[];
   audienceFacts: Array<{ audienceKey: string; fact: string }>;
+  labels: ParamEditorLabels;
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
 }>) {
@@ -605,10 +642,7 @@ function SwitchCasesEditor({
 
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">
-        Cases are evaluated in order; the default (no condition) belongs last. Values keep the type
-        you choose.
-      </p>
+      <p className="text-xs text-muted-foreground">{labels.switchCasesHint}</p>
       {cases.map((entry, index) => {
         const rows = entry.when === null ? [] : conditionRows(entry.when);
         return (
@@ -618,34 +652,33 @@ function SwitchCasesEditor({
           >
             <div className="mb-1 flex items-center justify-between">
               <span className="text-xs font-medium">
-                {entry.when === null ? "Default case (no condition)" : `Case ${index + 1}`}
+                {entry.when === null
+                  ? labels.defaultCaseLabel
+                  : fillWorkflowLabel(labels.caseLabelTemplate, { index: index + 1 })}
               </span>
               <span className="space-x-2 text-xs">
                 <button type="button" className="underline" onClick={() => move(index, -1)}>
-                  Up
+                  {labels.upLabel}
                 </button>
                 <button type="button" className="underline" onClick={() => move(index, 1)}>
-                  Down
+                  {labels.downLabel}
                 </button>
                 <button
                   type="button"
                   className="underline"
                   onClick={() => onChange(cases.filter((_, at) => at !== index))}
                 >
-                  Remove
+                  {labels.removeLabel}
                 </button>
               </span>
             </div>
 
             {entry.when === null ? (
-              <p className="text-xs text-muted-foreground">Reached when no earlier case matches.</p>
+              <p className="text-xs text-muted-foreground">{labels.defaultCaseHint}</p>
             ) : (
               <div className="space-y-2">
                 {Object.keys(entry.when).length === 0 ? (
-                  <p className="text-xs text-destructive">
-                    This case has no condition yet, so it matches everything — fill one in or make
-                    it the default.
-                  </p>
+                  <p className="text-xs text-destructive">{labels.emptyConditionHint}</p>
                 ) : null}
                 {rows.map((row, rowIndex) => {
                   const operatorOptions = [...new Set(["value", ...operators, row.operator])];
@@ -655,11 +688,11 @@ function SwitchCasesEditor({
                       className="flex flex-wrap items-end gap-2"
                     >
                       <label className="text-xs text-muted-foreground">
-                        <span className="block">fact path</span>
+                        <span className="block">{labels.factPathLabel}</span>
                         <input
                           className="w-44 rounded border border-border px-2 py-1 text-xs"
                           value={row.path}
-                          placeholder="repeatBuyer.member"
+                          placeholder={labels.factPathPlaceholder}
                           onChange={(event) => {
                             const next = [...rows];
                             next[rowIndex] = { ...row, path: event.target.value };
@@ -668,7 +701,7 @@ function SwitchCasesEditor({
                         />
                       </label>
                       <label className="text-xs text-muted-foreground">
-                        <span className="block">operator</span>
+                        <span className="block">{labels.operatorLabel}</span>
                         <select
                           className="rounded border border-border px-2 py-1 text-xs"
                           value={row.operator}
@@ -687,7 +720,7 @@ function SwitchCasesEditor({
                       </label>
                       {row.operator === "exists" ? (
                         <label className="text-xs text-muted-foreground">
-                          <span className="block">value</span>
+                          <span className="block">{labels.valueLabel}</span>
                           <select
                             className="rounded border border-border px-2 py-1 text-xs"
                             value={row.text === "false" ? "false" : "true"}
@@ -697,8 +730,8 @@ function SwitchCasesEditor({
                               update(index, setRows(entry, next));
                             }}
                           >
-                            <option value="true">true</option>
-                            <option value="false">false</option>
+                            <option value="true">{labels.booleanTrueLabel}</option>
+                            <option value="false">{labels.booleanFalseLabel}</option>
                           </select>
                         </label>
                       ) : row.operator === "in" ||
@@ -706,7 +739,9 @@ function SwitchCasesEditor({
                         row.operator === "json" ? (
                         <label className="text-xs text-muted-foreground">
                           <span className="block">
-                            value (JSON {row.operator === "in" ? "array" : "object"})
+                            {row.operator === "in"
+                              ? labels.valueJsonArrayLabel
+                              : labels.valueJsonObjectLabel}
                           </span>
                           <input
                             className="w-64 rounded border border-border px-2 py-1 font-mono text-xs"
@@ -721,7 +756,7 @@ function SwitchCasesEditor({
                       ) : (
                         <>
                           <label className="text-xs text-muted-foreground">
-                            <span className="block">value</span>
+                            <span className="block">{labels.valueLabel}</span>
                             <input
                               className="w-40 rounded border border-border px-2 py-1 text-xs"
                               value={row.text}
@@ -733,7 +768,7 @@ function SwitchCasesEditor({
                             />
                           </label>
                           <label className="text-xs text-muted-foreground">
-                            <span className="block">type</span>
+                            <span className="block">{labels.valueTypeLabel}</span>
                             <select
                               className="rounded border border-border px-2 py-1 text-xs"
                               value={row.valueType}
@@ -746,9 +781,9 @@ function SwitchCasesEditor({
                                 update(index, setRows(entry, next));
                               }}
                             >
-                              <option value="string">text</option>
-                              <option value="number">number</option>
-                              <option value="boolean">true/false</option>
+                              <option value="string">{labels.valueTypeTextLabel}</option>
+                              <option value="number">{labels.valueTypeNumberLabel}</option>
+                              <option value="boolean">{labels.valueTypeBooleanLabel}</option>
                             </select>
                           </label>
                         </>
@@ -766,7 +801,7 @@ function SwitchCasesEditor({
                           );
                         }}
                       >
-                        Remove
+                        {labels.removeLabel}
                       </button>
                     </div>
                   );
@@ -785,11 +820,12 @@ function SwitchCasesEditor({
                       )
                     }
                   >
-                    Add condition
+                    {labels.addConditionLabel}
                   </button>
                   <AudienceShortcut
                     audiences={audiences}
                     audienceFacts={audienceFacts}
+                    labels={labels}
                     onAdd={(condition) =>
                       update(index, {
                         ...entry,
@@ -802,7 +838,7 @@ function SwitchCasesEditor({
             )}
 
             <label className="mt-2 block text-xs font-medium">
-              goto
+              {labels.gotoLabel}
               <select
                 className="ml-2 rounded border border-border px-2 py-1 text-xs"
                 value={entry.goto}
@@ -825,7 +861,7 @@ function SwitchCasesEditor({
           className="text-xs underline"
           onClick={() => onChange(addSwitchCase(cases, { when: {}, goto: END_TARGET }))}
         >
-          Add case
+          {labels.addCaseLabel}
         </button>
         <button
           type="button"
@@ -833,7 +869,7 @@ function SwitchCasesEditor({
           disabled={hasDefault}
           onClick={() => onChange(addSwitchCase(cases, { when: null, goto: END_TARGET }))}
         >
-          Add default case
+          {labels.addDefaultCaseLabel}
         </button>
       </div>
       <FieldMessages issues={issues} path={issuePath} />
@@ -851,10 +887,12 @@ function SwitchCasesEditor({
 function AudienceShortcut({
   audiences,
   audienceFacts,
+  labels,
   onAdd,
 }: Readonly<{
   audiences: AudienceOption[];
   audienceFacts: Array<{ audienceKey: string; fact: string }>;
+  labels: ParamEditorLabels;
   onAdd: (condition: Record<string, unknown>) => void;
 }>) {
   const [audience, setAudience] = useState("");
@@ -866,7 +904,7 @@ function AudienceShortcut({
         value={audience}
         onChange={(event) => setAudience(event.target.value)}
       >
-        <option value="">Audience…</option>
+        <option value="">{labels.chooseAudienceOptionLabel}</option>
         {audiences.map((option) => (
           <option key={option.key} value={option.key}>
             {option.key}
@@ -881,7 +919,9 @@ function AudienceShortcut({
           const fact = audienceFacts.find((entry) => entry.audienceKey === audience);
           if (!fact) {
             setNotice(
-              `No resolve step reads "${audience || "that audience"}" yet — add one first; a switch can only test a fact that exists.`,
+              fillWorkflowLabel(labels.audienceNoResolveTemplate, {
+                audience: audience || labels.thatAudienceLabel,
+              }),
             );
             return;
           }
@@ -889,7 +929,7 @@ function AudienceShortcut({
           onAdd(audienceCondition(fact.fact));
         }}
       >
-        Add audience test
+        {labels.addAudienceTestLabel}
       </button>
       {notice ? <span className="text-xs text-destructive">{notice}</span> : null}
     </span>
@@ -904,6 +944,7 @@ function NestedStepList({
   branches,
   items,
   onChange,
+  labels,
   issuePath,
   issues,
   maxItems,
@@ -911,6 +952,7 @@ function NestedStepList({
   branches: StepBranch[];
   items: unknown[];
   onChange: (value: unknown[]) => void;
+  labels: ParamEditorLabels;
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
   maxItems: number | null;
@@ -933,7 +975,7 @@ function NestedStepList({
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        Nested steps run once per item. Allowed kinds come from the manifest: {kinds.join(" / ")}.
+        {fillWorkflowLabel(labels.nestedStepsHintTemplate, { kinds: kinds.join(" / ") })}
       </p>
       {items.map((item, index) => {
         const step = isJsonObject(item) ? item : {};
@@ -946,7 +988,7 @@ function NestedStepList({
           >
             <div className="mb-1 flex flex-wrap items-end gap-2">
               <label className="text-xs text-muted-foreground">
-                <span className="block">id</span>
+                <span className="block">{labels.stepIdLabel}</span>
                 <input
                   className="w-32 rounded border border-border px-2 py-1 text-xs"
                   value={typeof step.id === "string" ? step.id : ""}
@@ -954,7 +996,7 @@ function NestedStepList({
                 />
               </label>
               <label className="text-xs text-muted-foreground">
-                <span className="block">kind</span>
+                <span className="block">{labels.stepKindFieldLabel}</span>
                 <select
                   className="rounded border border-border px-2 py-1 text-xs"
                   value={kind}
@@ -986,7 +1028,7 @@ function NestedStepList({
                     onChange(next);
                   }}
                 >
-                  Up
+                  {labels.upLabel}
                 </button>
                 <button
                   type="button"
@@ -999,14 +1041,14 @@ function NestedStepList({
                     onChange(next);
                   }}
                 >
-                  Down
+                  {labels.downLabel}
                 </button>
                 <button
                   type="button"
                   className="underline"
                   onClick={() => onChange(items.filter((_, at) => at !== index))}
                 >
-                  Remove
+                  {labels.removeLabel}
                 </button>
               </span>
             </div>
@@ -1016,6 +1058,7 @@ function NestedStepList({
                 value={step.params}
                 onChange={(next) => update(index, { ...step, params: next })}
                 context={{ stepIds: [], audiences: [], audienceFacts: [] }}
+                labels={labels}
                 issuePath={`${issuePath}[${index}].params`}
                 issues={issues}
                 depth={1}
@@ -1037,7 +1080,7 @@ function NestedStepList({
           ]);
         }}
       >
-        Add nested step
+        {labels.addNestedStepLabel}
       </button>
       <FieldMessages issues={issues} path={issuePath} />
     </div>
