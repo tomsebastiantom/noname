@@ -1,5 +1,10 @@
 import { withWriteAudit } from "@noname/auth";
-import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
+import {
+  LAYOUT_CATALOGUE_VERSION,
+  type LayoutDefault,
+  layoutEntry,
+  orgMayOwnLayout,
+} from "@noname/layout-defaults";
 import {
   buildLayoutDataPatchPayload,
   buildSpecPatchPayload,
@@ -34,10 +39,26 @@ import {
 /** The stores layouts actually read and write: the polymorphic row, the version history every publish appends to, and the op log (SRV-CX-02 increment 3). */
 type LayoutStores = DocumentRowStore & DocumentVersionHistory & DocumentOpLog;
 
+/**
+ * Refuse an org copy of a build-owned layout (admin panels, login, shells).
+ *
+ * The writer and the reader consult the same rule — `orgMayOwnLayout` — so a row the reader ignores can never be
+ * created, edited or published. Archiving stays available: it is how a legacy leftover row is cleaned up.
+ */
+function assertOrgMayOwnLayout(templateName: string): void {
+  if (!orgMayOwnLayout(templateName)) {
+    throw new ValidationError(
+      "templateName",
+      `"${templateName}" is a built-in layout: it ships with the app and cannot be copied, edited or published by an org`,
+    );
+  }
+}
+
 export function createLayoutService(storage: LayoutStores): LayoutDocumentService {
   return {
     async create(orgId, input) {
       validateTemplateName(input.templateName);
+      assertOrgMayOwnLayout(input.templateName);
       validateSpec(input.spec);
 
       const audit = input.audit;
@@ -101,6 +122,7 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
 
     async update(orgId, id, input, options) {
       const existing = await requireLayoutDocument(storage, id, orgId);
+      assertOrgMayOwnLayout(existing.key);
       if (options?.ifMatchUpdatedAt) {
         const expected = options.ifMatchUpdatedAt.replace(/^W\//, "").replace(/^"|"$/g, "");
         const actual = existing.updatedAt.toISOString();
@@ -175,6 +197,7 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
 
     async addVariant(orgId, templateName, segment, overrides) {
       validateTemplateName(templateName);
+      assertOrgMayOwnLayout(templateName);
       if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
         throw new ValidationError("overrides", "overrides must be an object of dot-path keys");
       }
@@ -245,6 +268,7 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
 
     async publish(orgId, id, audit) {
       const existing = await requireLayoutDocument(storage, id, orgId);
+      assertOrgMayOwnLayout(existing.key);
       // Going live is the last gate before a visitor sees it, so it re-validates what is *stored* rather than trusting
       // that some earlier write did: a row from before this gate existed, or one written by a path that skipped it, would
       // otherwise be published unread (CAT-01).
@@ -295,7 +319,9 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
 
     async archive(orgId, id, audit) {
       const existing = await requireLayoutDocument(storage, id, orgId);
-      if (!isPublished(existing)) {
+      // A build-owned row is a legacy leftover, never a working layout: archiving it is the cleanup path, so it is
+      // allowed whatever its status. A tenant layout keeps the normal rule (only a published one is archived).
+      if (!isPublished(existing) && orgMayOwnLayout(existing.key)) {
         throw new ValidationError("status", "Only published layouts can be archived");
       }
       const archived = await storage.archiveDocument(orgId, id);
@@ -318,6 +344,17 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
       const effectiveSegment = segment || "default";
       const environment = options?.environment ?? "live";
       const entry = layoutEntry(templateName);
+
+      // Build-owned keys: the shared core is the only source. An org row for one of these is a legacy leftover and is
+      // ignored here — `orgMayOwnLayout` is the single rule the reader and the writer both consult, so a copy the
+      // writer refuses can never shadow the shipped words.
+      if (entry && !orgMayOwnLayout(templateName)) {
+        const surface = options?.surface ?? "tenant";
+        if (!entry.surfaces.includes(surface)) return null;
+        return resolvedFromCore(entry, effectiveSegment);
+      }
+
+      // Tenant-owned and tenant-created keys: the org document is the only source.
       const row = await storage.findDocument(
         orgId,
         "layout",
@@ -325,18 +362,6 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
         effectiveSegment,
         environment,
       );
-
-      // Product-owned keys: an explicit published override wins; otherwise the shared core serves.
-      // There is no org document for a product key in the new model.
-      if (entry?.owner === "product") {
-        const surface = options?.surface ?? "tenant";
-        const override = row?.status === "published" ? toResolved(row) : null;
-        if (override) return override;
-        if (!entry.surfaces.includes(surface)) return null;
-        return resolvedFromCore(entry, effectiveSegment);
-      }
-
-      // Tenant-owned and tenant-created keys: the org document is the only source.
       return row ? toResolved(row) : null;
     },
   };

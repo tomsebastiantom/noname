@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ConflictError } from "../../../kernel/errors/domain-error";
+import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { documentRow, ORG } from "../test-helpers";
 import { createLayoutService } from "./layouts.service";
 
@@ -104,5 +104,86 @@ describe("createLayoutService document_ops payload", () => {
     expect(call?.payload?.patch).toEqual([
       { op: "replace", path: "/spec/elements/r/props/title", value: "Bye" },
     ]);
+  });
+});
+
+describe("build-owned layouts are not org-owned", () => {
+  // One rule (`orgMayOwnLayout`) is consulted by reader (`resolve`, tested in layouts.resolve.test.ts) and writer.
+  // These pin the writer: a built-in page cannot be copied, edited or published by an org; archiving a legacy row
+  // stays possible so an operator can clean up.
+  const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
+  const productRow = {
+    ...documentRow("layout-1", "layout"),
+    key: "admin_forms",
+    status: "published" as const,
+    data: { spec },
+  };
+
+  it("refuses to create a copy of a built-in layout", async () => {
+    const storage = { createDocument: vi.fn() } as unknown as Parameters<
+      typeof createLayoutService
+    >[0];
+    const service = createLayoutService(storage);
+
+    await expect(service.create(ORG, { templateName: "admin_forms", spec })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    expect(storage.createDocument).not.toHaveBeenCalled();
+  });
+
+  it("refuses to edit a leftover org row for a built-in layout", async () => {
+    const storage = {
+      findDocumentById: vi.fn(async () => productRow),
+      updateDocument: vi.fn(),
+    } as unknown as Parameters<typeof createLayoutService>[0];
+    const service = createLayoutService(storage);
+
+    await expect(service.update(ORG, "layout-1", { spec })).rejects.toBeInstanceOf(ValidationError);
+    expect(storage.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it("refuses to publish a leftover org row for a built-in layout", async () => {
+    const storage = {
+      findDocumentById: vi.fn(async () => productRow),
+      publishDocument: vi.fn(),
+    } as unknown as Parameters<typeof createLayoutService>[0];
+    const service = createLayoutService(storage);
+
+    await expect(service.publish(ORG, "layout-1")).rejects.toBeInstanceOf(ValidationError);
+    expect(storage.publishDocument).not.toHaveBeenCalled();
+  });
+
+  it("refuses to add a variant of a built-in layout", async () => {
+    const storage = { createDocument: vi.fn() } as unknown as Parameters<
+      typeof createLayoutService
+    >[0];
+    const service = createLayoutService(storage);
+
+    await expect(service.addVariant(ORG, "admin_forms", "v2", {})).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    expect(storage.createDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe("archive is the cleanup path for a leftover org row", () => {
+  it("archives a build-owned leftover even when it is only a draft", async () => {
+    const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
+    const leftover = {
+      ...documentRow("layout-1", "layout"),
+      key: "admin_forms",
+      status: "draft" as const,
+      data: { spec },
+    };
+    const archived = { ...leftover, status: "archived" as const };
+    const storage = {
+      findDocumentById: vi.fn(async () => leftover),
+      archiveDocument: vi.fn(async () => archived),
+    } as unknown as Parameters<typeof createLayoutService>[0];
+    const service = createLayoutService(storage);
+
+    const result = await service.archive(ORG, "layout-1");
+    expect(result).toBe(archived);
+    expect(storage.archiveDocument).toHaveBeenCalledOnce();
   });
 });

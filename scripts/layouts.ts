@@ -90,7 +90,15 @@ async function reconcile() {
     `${dryRun ? "would create" : "created"}=${created} present=${present} conflicts=${conflicts} ` +
       `missing=${missing} productDocs=${productDocs}`,
   );
-  if (!dryRun && (missing > 0 || conflicts > 0 || productDocs > 0)) process.exit(1);
+  if (!dryRun && productDocs > 0) {
+    // Not a failure: reads ignore these rows (the shipped spec wins) and the layouts service refuses edits, so they
+    // are harmless leftovers. The operator decides whether to archive or delete them.
+    console.log(
+      `  ${productDocs} leftover org row(s) for build-owned layouts — ignored by reads and not editable; ` +
+        "archive them to clean up",
+    );
+  }
+  if (!dryRun && (missing > 0 || conflicts > 0)) process.exit(1);
 }
 
 async function main() {

@@ -462,6 +462,21 @@ export function layoutEntry(key: string): LayoutDefault | undefined {
   return BY_KEY.get(key);
 }
 
+/**
+ * May an **org** own a layout document with this template name?
+ *
+ * One rule, three callers that used to answer separately: the reader (`layouts.resolve`), the writer (layout
+ * service) and the housekeeping (`ensureLayoutDefaults`). Today the answer is yes only for keys that are not
+ * build-owned — the tenant-owned catalogue keys (`home`) and tenant-created keys. A build-owned page (admin panels,
+ * login, shells) ships with the app; an org row for one is a legacy leftover that reads ignore and writes refuse.
+ *
+ * A future "a store customises a built-in page" feature changes THIS answer (and the catalogue mark it reads), not
+ * the three call sites.
+ */
+export function orgMayOwnLayout(templateName: string): boolean {
+  return layoutEntry(templateName)?.owner !== "product";
+}
+
 export function entriesForSurface(surface: LayoutSurface): readonly LayoutDefault[] {
   return LAYOUT_CATALOGUE.filter((entry) => entry.surfaces.includes(surface));
 }

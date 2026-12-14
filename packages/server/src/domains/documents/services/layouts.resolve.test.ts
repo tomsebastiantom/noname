@@ -32,17 +32,20 @@ describe("layout.resolve ownership", () => {
     expect(resolved?.spec).toEqual(layoutEntry("admin_orders")?.spec);
   });
 
-  it("prefers a published override", async () => {
-    const override = {
+  it("ignores a published org row for a product key: the build owns the page", async () => {
+    // A legacy leftover row is not an override: reads never consult it, and the writer refuses to create, edit or
+    // publish one. `orgMayOwnLayout` is the one rule both sides consult; see AUDIT-HARDCODED-COPY (2026-12-12) §10.3.
+    const leftover = {
       ...documentRow("layout-1", "layout"),
       key: "admin_orders",
       status: "published" as const,
       data: { spec: { root: "override", elements: {} } },
     };
-    const { service } = serviceWith(override);
+    const { service, findDocument } = serviceWith(leftover);
     const resolved = await service.resolve(ORG, "admin_orders", "default");
 
-    expect(resolved?.spec).toEqual({ root: "override", elements: {} });
+    expect(resolved?.spec).toEqual(layoutEntry("admin_orders")?.spec);
+    expect(findDocument).not.toHaveBeenCalled();
   });
 
   it("returns null for a missing tenant-owned key", async () => {

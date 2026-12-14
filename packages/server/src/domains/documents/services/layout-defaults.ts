@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   LAYOUT_CATALOGUE_VERSION,
   type LayoutSurface,
-  layoutEntry,
+  orgMayOwnLayout,
   tenantEntriesForSurface,
 } from "@noname/layout-defaults";
 import type { CreateLayoutInput, LayoutDTO } from "../../../kernel/documents/ports";
@@ -15,7 +15,7 @@ export interface LayoutDefaultsReport {
   outdated: string[];
   conflicts: { key: string; status: "draft" | "archived" }[];
   missing: string[];
-  /** Product-key documents found in the org. Must be empty in the new model. */
+  /** Org rows for build-owned keys. Reads ignore them and writes refuse them; listed so a legacy row can be removed. */
   productDocs: string[];
 }
 
@@ -28,8 +28,9 @@ export type LayoutDefaultsStore = {
 /**
  * Materialize every tenant-owned catalogue key for an org.
  *
- * Product-owned keys are never written: they resolve from the shared core. An existing product-key
- * document is reported as `productDocs` (an invariant violation), not deleted here.
+ * Build-owned keys (`!orgMayOwnLayout`) are never written, and the layouts service refuses create/update/publish for
+ * them — an existing row for one is a legacy leftover: reads ignore it, and it is reported here (`productDocs`) so an
+ * operator can archive or delete it, never deleted by this function.
  */
 export async function ensureLayoutDefaults(
   layouts: LayoutDefaultsStore,
@@ -47,8 +48,9 @@ export async function ensureLayoutDefaults(
     outdated: [],
     conflicts: [],
     missing: [],
+    // Archived rows are already dealt with; anything else here is a legacy leftover an operator can still archive.
     productDocs: rows
-      .filter((row) => layoutEntry(row.key)?.owner === "product")
+      .filter((row) => row.status !== "archived" && !orgMayOwnLayout(row.key))
       .map((row) => row.key),
   };
 

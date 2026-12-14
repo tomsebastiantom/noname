@@ -132,7 +132,7 @@ describe("ensureLayoutDefaults", () => {
     expect(layouts.rows[0]?.status).toBe("published");
   });
 
-  it("reports product documents as an invariant violation", async () => {
+  it("reports leftover org rows for build-owned layouts (so an operator can remove them)", async () => {
     const product = {
       ...documentRow("layout-1", "layout"),
       key: "admin_shell",
@@ -143,6 +143,19 @@ describe("ensureLayoutDefaults", () => {
     const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
 
     expect(report.productDocs).toEqual(["admin_shell"]);
+  });
+
+  it("does not report an archived leftover again (archiving is the cleanup path)", async () => {
+    const archived = {
+      ...documentRow("layout-1", "layout"),
+      key: "admin_shell",
+      status: "archived" as const,
+      data: { spec: { root: "shell", elements: {} } },
+    };
+    const layouts = fakeLayouts([archived]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.productDocs).toEqual([]);
   });
 
   it("writes nothing in dry-run", async () => {

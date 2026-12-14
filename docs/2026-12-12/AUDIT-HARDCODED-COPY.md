@@ -149,18 +149,19 @@ layout-defaults/src/labels.ts        ← the words (code, not data)
         ▼
 GET /api/edge/schema/:siteId?template=admin_forms
         │  edge service → layouts.resolve(orgId, template)
-        │     owner=product → a published org override, else the CORE spec from the package
+        │     owner=product → always the CORE spec from the package (an org row is ignored)
         │     owner=tenant  → the org's document row (or null)
         ▼
 client useAppPageLoader → Renderer → component props → the words on screen
 ```
 
-`layouts.service.ts:329` states the rule and `layouts.resolve.test.ts` pins it: *"resolves a product key from the
-shared core when the org has no document"*. What that means in practice:
+`orgMayOwnLayout` (`layout-defaults/src/index.ts`) is the one answer to "may an org own a copy of this layout?",
+and the reader, the writer and the housekeeping all consult it. `layouts.resolve.test.ts` pins the read side: a product
+key resolves from the shared core; an org row for one is ignored, not preferred. What that means in practice:
 
 | what | lives in code | lives in Postgres |
 |---|---|---|
-| product keys — every admin panel (incl. `admin_forms`), login, shells, form page, `no_access` | **yes, the only source** | only if someone published an override; `ensureLayoutDefaults` reports such rows as `productDocs` |
+| product keys — every admin panel (incl. `admin_forms`), login, shells, form page, `no_access` | **yes, the only source** | **never**: reads ignore org rows, writes refuse create/edit/publish (`ValidationError`); a legacy leftover is reported by `ensureLayoutDefaults` as `productDocs` so it can be removed |
 | tenant keys — `home`, tenant-created pages, commerce layouts | the seed spec | yes: created at provisioning (`ensureLayouts`), by `pnpm seed:demo`, or by `pnpm layouts:reconcile` |
 | tenant wording — login failure sentences (branding) | default sentences | yes: tenant settings, overlaid at the edge |
 
@@ -170,10 +171,10 @@ bundle it is running. There is no seed, migration or reconcile step for it — d
 
 1. **required, no zod default** — the panel spec must supply the key or the seed is invalid (the full-catalogue
    `validateLayoutSpec` test is what checks that), and a component can never silently fall back to an English literal.
-2. **a schema `.default` is only a fallback for stored overrides** — if an org published a document for a product key
-   before a key existed, the default keeps that document parseable (`parseShellFromSpec` would otherwise treat the
-   shell as missing). It is not a second home for the sentence: the shipped words live in `layout-defaults`. Order of
-   truth: published override → label table → schema default.
+2. **a schema `.default` is not a home for the sentence** — the shipped words live in `layout-defaults/src/labels.ts`.
+   The `agentFailure*` keys keep `.default(...)` from when they were added; with build-owned pages build-only (§10.3)
+   no stored product copy is read, so those defaults are a parse fallback, never a second source. Order of truth for a
+   product page: label table → schema default; for a tenant-owned page, its own document is the source.
 
 | change | what has to run |
 |---|---|
@@ -285,8 +286,8 @@ logic entirely, the same split as `bc252ba7`.
 **The deployment step is a deploy, not a reconcile.** `admin_forms` is `owner: "product"`, and §4.1's rule applies: the
 edge serves that spec from the shipped `@noname/layout-defaults` bundle whenever the org has no document, so there is no
 row to write and nothing to seed. Deploying the server build — or restarting `.\dev.cmd` — is the whole delivery. The
-reconcile caveat belongs to tenant-owned keys such as `home`; the only *stored* thing that could shadow these words is
-a published override of the product key, which `ensureLayoutDefaults` already reports as an invariant violation.
+reconcile caveat belongs to tenant-owned keys such as `home`; an org row for the product key (a legacy leftover) is
+now ignored on read and refused for writes by the rule in §10.3.
 
 **The proof is a test that did not exist.** `validate-spec.test.ts` claimed to accept "every seeded tenant layout", but
 `tenantEntriesForSurface` filters by `owner` and every admin panel is `owner: "product"` — so it validated **one**
@@ -328,7 +329,9 @@ not a claim of one.
 | copy ratchet | 8/8 (incl. five comparator cases); one live probe file observed failing, then green after deletion |
 | full suite | **865 files passed, 5869 tests passed, 68 skipped, exit 0** (5869 includes the two repaired server ratchets and the recorded kernel edge) |
 | full-catalogue spec validation | every seeded layout (`35` entries) validates after the two seed fixes; a dropped value was observed failing by name |
-| label delivery path (§4.1) | `layouts.resolve.test.ts` 7/7 — a product key resolves from the core with no org document, a published override wins, a tenant-owned key needs a row |
+| label delivery path (§4.1) | `layouts.resolve.test.ts` 7/7 — a product key resolves from the core with no org document, an org row for a product key is ignored (not even queried), a tenant-owned key needs a row |
+| build-owned page ownership (§10.3) | `ownership.test.ts` 2/2 · `layouts.service.test.ts` 8/8 (create/edit/publish/variant refused for a built-in key; archive still cleans a leftover) · documents+edge+layout-defaults 288/288 |
+| full suite (after the ownership change) | **866 files passed, 5877 tests passed, 68 skipped, exit 0** |
 | shared-module copy | `dateRangeProblem` returns a code, `presetSummaryParts` returns data — no sentence left in `core/components/forms/*` |
 | browser walk of the failure panel or of `FormsAdmin` | **not run** — stack down (Docker daemon unreachable); the failure panel needs an admin session and a failing agent task, and `FormsAdmin` is covered by the spec/schema path and 506 tests |
 
@@ -341,11 +344,21 @@ not a claim of one.
    (`"Layout collaboration (inferred)"`), while executor/queue append `agentInferredSuffix`. A store that rewords the
    phase must retype the marker. Follow-up: default sentences without the suffix and append it in the panel for every
    inferred fact, one mechanism.
-3. **Published overrides of a product key.** `layout.resolve` lets a published document for a product key win over the
-   core (§4.1), but `ensureLayoutDefaults` reports any such document as an invariant violation (`productDocs`) and
-   `layouts:reconcile` exits 1 on it. The two disagree about whether overriding panel copy is supported; nothing relies
-   on it today. The schema defaults on the failure-panel keys exist so such a document would still parse. Decide before
-   documenting overrides as a feature.
+3. ~~**Published overrides of a product key.**~~ **Decided (2026-12-14): a build-owned page is build-only.** One rule,
+   `orgMayOwnLayout` in `layout-defaults`, now answers "may an org own a copy of this layout?" for all three callers:
+   - **reader** (`layouts.service.resolve`): a build-owned key resolves from the core; an org row for it is not even
+     queried, so a legacy leftover is harmless and the store shows the shipped words;
+   - **writer** (layout service): `create`, `update`, `publish` and `addVariant` refuse a build-owned key with a
+     `ValidationError` naming it; `archive` stays allowed so a leftover can be removed — even a draft one, since a
+     build-owned row is never a working layout;
+   - **housekeeping** (`ensureLayoutDefaults`): lists non-archived such rows as `productDocs`, and `layouts:reconcile`
+     prints them as leftovers and exits 0 (missing/conflicts still exit 1); an archived leftover is no longer reported.
+
+   The seam for later: a "a store customises a built-in page" feature changes `orgMayOwnLayout` (and the catalogue mark
+   it reads) — not the reader, writer or reconcile. When that day comes, the preferred shape is a **per-key wording
+   override** (a tenant settings map keyed by label name) rather than a copy of the whole screen, so new keys still
+   arrive from the build; the schema `.default` fallback on the `agentFailure*` keys is what keeps an old stored
+   document parseable if such overrides ever return.
 4. ~~**Copy inside shared core modules.**~~ **Done.** `dateRangeProblem()` returns `"fromAfterTo"` and
    `presetSummaryParts()` returns data; the panel renders both from labels (§7). No sentence is left in
    `core/components/forms/*`.

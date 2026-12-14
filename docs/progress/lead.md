@@ -180,6 +180,32 @@ scripts/no-hardcoded-copy.mts` → 280/52, exit 0 · **`pnpm test` 865 files / 5
 
 **Next:** convert `RunHistory` (34), and decide then whether `statusText` belongs in the catalog as a shared helper.
 
+## 2026-12-14 — a build-owned page is build-only (one ownership rule)
+
+Follow-up to the 2026-12-12 label work (AUDIT-HARDCODED-COPY §4.1, §10.3), decided by the owner after the
+"who wins: the build or an org row for a product key?" question.
+
+- `orgMayOwnLayout(templateName)` in `layout-defaults/src/index.ts` is now the **one** answer used by all three
+  callers: reader (`layouts.service.resolve`), writer (layout service) and housekeeping (`ensureLayoutDefaults`).
+  Today: true only for tenant-owned / tenant-created keys; false for every build-owned page (admin panels, login,
+  shells, form page, `no_access`).
+- Writer refuses `create` / `update` / `publish` / `addVariant` for a build-owned key with a `ValidationError` naming
+  it; `archive` stays allowed for any status on a build-owned row (a leftover is never a working layout) so a legacy
+  row can be cleaned up.
+- Reader never queries an org row for a build-owned key: the core spec is returned, so a leftover row is harmless and
+  the store sees the shipped words.
+- `layouts:reconcile` no longer exits 1 for `productDocs`; it reports non-archived leftover rows to archive
+  (missing/conflicts still fail). `ensureLayoutDefaults`'s `productDocs` comment updated from "invariant violation"
+  to leftover.
+- The seam: a future "store customises a built-in page" feature changes `orgMayOwnLayout` (and the catalogue mark it
+  reads), not the three call sites. Preferred shape when that day comes: per-key wording overrides in tenant settings
+  (keyed by label name), not a whole-screen copy — so new required keys still arrive from the build.
+
+**Evidence:** ownership.test.ts 2/2 · layouts.service.test.ts 8/8 (create/edit/publish/variant refused; archive cleans
+a draft leftover) · layouts.resolve.test.ts 7/7 (published org row for a product key ignored, `findDocument` not
+called) · documents + edge + layout-defaults 288/288 · server typecheck 0 · layout-defaults typecheck 0 · full
+`pnpm test` 866 files / 5877 tests passed, 68 skipped, exit 0.
+
 ## Resume
 
 Nothing pending. Start the stack with `.\dev.cmd` (or `pnpm dev:stack`); one run owns the ports, and a second
