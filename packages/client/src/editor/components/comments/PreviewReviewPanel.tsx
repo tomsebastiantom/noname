@@ -13,6 +13,7 @@ import {
   traceRevisionLabel,
   traceStepLabel,
 } from "../../preview/review-model";
+import type { EditorShellLabels } from "../../schemas/components";
 
 /**
  * The editor's review panel: per-section comments and the decision trace, side by side.
@@ -47,6 +48,8 @@ export type PreviewReviewPanelProps = {
   onAdd: (body: string, anchor: ReviewAnchor) => void;
   onResolve: (comment: PreviewCommentDto, resolved: boolean) => void;
   onRefresh: () => void;
+  /** Editor shell labels (flat props from the visual_editor layout). */
+  labels: EditorShellLabels;
   /** Test/standalone convenience; the editor mounts it collapsed so it does not crowd the canvas. */
   defaultOpen?: boolean;
 };
@@ -71,18 +74,29 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
     onAdd,
     onResolve,
     onRefresh,
+    labels,
     defaultOpen = false,
   } = props;
   const [open, setOpen] = useState(defaultOpen);
   const [draft, setDraft] = useState("");
   const counts = commentCounts(comments);
-  const groups = groupComments(comments);
-  const anchorLabel = selectedElementId ? selectedElementId : "the whole version";
+  const groups = groupComments(comments, labels);
+  const anchorLabel = selectedElementId ? selectedElementId : labels.reviewWholeVersionAnchor;
+  const countsLabel = `${labels.reviewCountsTemplate
+    .replace("{open}", String(counts.open))
+    .replace("{resolved}", String(counts.resolved))}${
+    counts.orphaned > 0
+      ? labels.reviewOrphanedCountTemplate.replace("{orphaned}", String(counts.orphaned))
+      : ""
+  }`;
+  const commentLabel = `${labels.reviewCommentOnTemplate.replace("{anchor}", anchorLabel)}${
+    locale ? labels.reviewCommentLocaleTemplate.replace("{locale}", locale) : ""
+  }`;
 
   return (
     <section
       className="shrink-0 border-t border-border bg-background/60 px-3 py-1.5"
-      aria-label="Comments and decision trace"
+      aria-label={labels.reviewPanelAriaLabel}
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <button
@@ -91,30 +105,28 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
         >
-          {open ? "Hide review" : "Review"}
+          {open ? labels.reviewHideLabel : labels.reviewShowLabel}
         </button>
         <span className="text-muted-foreground">
-          {counts.open} open · {counts.resolved} resolved
-          {counts.orphaned > 0 ? ` · ${counts.orphaned} orphaned` : ""} on this page
+          {countsLabel} {labels.reviewPageScopeSuffix}
         </span>
-        {trace ? <span className="text-muted-foreground">{traceHeadline(trace)}</span> : null}
+        {trace ? (
+          <span className="text-muted-foreground">{traceHeadline(trace, labels)}</span>
+        ) : null}
         <button
           type="button"
           className="ml-auto rounded-md px-2 py-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
           disabled={!snapshotId || loading}
           onClick={onRefresh}
         >
-          {loading ? "Loading…" : "Refresh"}
+          {loading ? labels.reviewLoadingLabel : labels.reviewRefreshLabel}
         </button>
       </div>
 
       {open ? (
         <div className="mt-1.5 grid gap-3 text-xs">
           {!snapshotId ? (
-            <p className="text-muted-foreground">
-              Publish to preview and choose a changeset to comment on a section and read why the
-              version can be promoted.
-            </p>
+            <p className="text-muted-foreground">{labels.reviewNoChangesetHint}</p>
           ) : (
             <>
               {error ? (
@@ -130,15 +142,14 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
 
               <div className="grid gap-1">
                 <label className="text-muted-foreground" htmlFor="preview-review-comment">
-                  Comment on {anchorLabel}
-                  {locale ? ` (${locale})` : ""}
+                  {commentLabel}
                 </label>
                 <textarea
                   id="preview-review-comment"
                   className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1 text-xs"
                   value={draft}
                   maxLength={4000}
-                  placeholder="What should change here?"
+                  placeholder={labels.reviewCommentPlaceholder}
                   onChange={(event) => setDraft(event.target.value)}
                 />
                 <button
@@ -150,12 +161,12 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                     setDraft("");
                   }}
                 >
-                  Add comment
+                  {labels.reviewAddCommentLabel}
                 </button>
               </div>
 
               {groups.length === 0 ? (
-                <p className="text-muted-foreground">No comments on this changeset yet.</p>
+                <p className="text-muted-foreground">{labels.reviewNoCommentsLabel}</p>
               ) : (
                 groups.map((group) => (
                   <div key={group.key} className="grid gap-1">
@@ -169,13 +180,22 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                             className="rounded-md border border-border bg-background px-2 py-1"
                           >
                             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                              <span>{commentAuthorLabel(comment)}</span>
-                              <span>{formatTraceTime(comment.createdAt)}</span>
+                              <span>{commentAuthorLabel(comment, labels)}</span>
+                              <span>{formatTraceTime(comment.createdAt, labels)}</span>
                               {comment.locale ? <span>{comment.locale}</span> : null}
-                              <span className={STATE_TONE[state]}>{state}</span>
+                              <span className={STATE_TONE[state]}>
+                                {state === "open"
+                                  ? labels.reviewStateOpenLabel
+                                  : state === "resolved"
+                                    ? labels.reviewStateResolvedLabel
+                                    : labels.reviewStateOrphanedLabel}
+                              </span>
                               {comment.carriedFromSnapshotId ? (
-                                <span title="Written against an earlier changeset">
-                                  carried from {comment.carriedFromSnapshotId.slice(0, 8)}
+                                <span title={labels.reviewCarriedTitle}>
+                                  {labels.reviewCarriedFromTemplate.replace(
+                                    "{revision}",
+                                    comment.carriedFromSnapshotId.slice(0, 8),
+                                  )}
                                 </span>
                               ) : null}
                               <button
@@ -186,7 +206,9 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                                 // closed rather than staying open forever.
                                 onClick={() => onResolve(comment, !comment.resolvedAt)}
                               >
-                                {comment.resolvedAt ? "Reopen" : "Resolve"}
+                                {comment.resolvedAt
+                                  ? labels.reviewReopenLabel
+                                  : labels.reviewResolveLabel}
                               </button>
                             </div>
                             <p className="mt-1 text-foreground">{comment.body}</p>
@@ -199,13 +221,13 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
               )}
 
               <div className="grid gap-1 border-t border-border pt-2">
-                <h4 className="font-medium">Decision trace</h4>
+                <h4 className="font-medium">{labels.reviewDecisionTraceTitle}</h4>
                 {trace ? (
                   <>
-                    <p className="text-foreground">{traceHeadline(trace)}</p>
-                    <p className="text-muted-foreground">{traceRevisionLabel(trace)}</p>
+                    <p className="text-foreground">{traceHeadline(trace, labels)}</p>
+                    <p className="text-muted-foreground">{traceRevisionLabel(trace, labels)}</p>
                     <p className="text-muted-foreground">
-                      On this version: {traceCommentSummary(trace)}
+                      {labels.reviewOnThisVersionPrefix} {traceCommentSummary(trace, labels)}
                     </p>
                     {traceBlockers(trace).length > 0 ? (
                       <ul className="list-disc pl-4 text-destructive">
@@ -215,16 +237,20 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                       </ul>
                     ) : (
                       <p className="text-emerald-700 dark:text-emerald-400">
-                        No blocker recorded: the approvals and the changeset agree.
+                        {labels.reviewNoBlockerLabel}
                       </p>
                     )}
                     <ol className="grid gap-0.5 text-muted-foreground">
                       {trace.timeline.map((step) => (
                         <li key={`${step.at}-${step.kind}-${step.actor}`}>
-                          <span className="text-foreground">{traceStepLabel(step)}</span>{" "}
-                          {formatTraceTime(step.at)} · {step.actor}
+                          <span className="text-foreground">{traceStepLabel(step, labels)}</span>{" "}
+                          {formatTraceTime(step.at, labels)} · {step.actor}
                           {step.kind === "approved" ? (
-                            <> · rev {shortRevision(trace.revision.approvedFingerprint)}</>
+                            <>
+                              {" "}
+                              · {labels.reviewTraceRevisionPrefix}{" "}
+                              {shortRevision(trace.revision.approvedFingerprint, labels)}
+                            </>
                           ) : null}
                           {step.detail ? <> — {step.detail}</> : null}
                         </li>
@@ -232,7 +258,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                     </ol>
                   </>
                 ) : (
-                  <p className="text-muted-foreground">No decision recorded yet.</p>
+                  <p className="text-muted-foreground">{labels.reviewNoDecisionLabel}</p>
                 )}
               </div>
             </>

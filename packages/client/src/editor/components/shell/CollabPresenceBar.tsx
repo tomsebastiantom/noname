@@ -32,9 +32,9 @@ function CollabPeerChip({
       title={tooltip}
     >
       {isAgent ? (
-        <CollabAgentIcon className="editor-collab-peer-icon" />
+        <CollabAgentIcon className="editor-collab-peer-icon" title={labels.collabAgentIconTitle} />
       ) : (
-        <CollabHumanIcon className="editor-collab-peer-icon" />
+        <CollabHumanIcon className="editor-collab-peer-icon" title={labels.collabHumanIconTitle} />
       )}
       <span className="editor-collab-peer-dot" style={{ backgroundColor: color }} />
       <span className="editor-collab-peer-name">{name}</span>
@@ -77,9 +77,15 @@ function CollabPeerGroup({
         onClick={() => setExpanded((current) => !current)}
       >
         {kind === "agent" ? (
-          <CollabAgentIcon className="editor-collab-peer-icon" />
+          <CollabAgentIcon
+            className="editor-collab-peer-icon"
+            title={labels.collabAgentIconTitle}
+          />
         ) : (
-          <CollabHumanIcon className="editor-collab-peer-icon" />
+          <CollabHumanIcon
+            className="editor-collab-peer-icon"
+            title={labels.collabHumanIconTitle}
+          />
         )}
         <span>{countLabel}</span>
       </button>
@@ -118,7 +124,7 @@ export function CollabPresenceBar({
         className="editor-collab-peer-chip"
         title={`${labels.collabSelfLabel} (${selfDisplayName})`}
       >
-        <CollabHumanIcon className="editor-collab-peer-icon" />
+        <CollabHumanIcon className="editor-collab-peer-icon" title={labels.collabHumanIconTitle} />
         <span className="editor-collab-peer-name">{labels.collabSelfLabel}</span>
       </span>
       {alone ? (

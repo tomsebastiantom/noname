@@ -1,4 +1,5 @@
 import type { PreviewCommentDto, PreviewDecisionTrace } from "@noname/contracts/edge";
+import { visualEditorShellLabels as LABELS } from "@noname/layout-defaults";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PreviewReviewPanel, type PreviewReviewPanelProps } from "./PreviewReviewPanel";
@@ -99,6 +100,7 @@ function render(overrides: Partial<PreviewReviewPanelProps> = {}): string {
       onAdd={() => undefined}
       onResolve={() => undefined}
       onRefresh={() => undefined}
+      labels={LABELS}
       defaultOpen
       {...overrides}
     />,
@@ -122,6 +124,7 @@ describe("the review panel", () => {
         onAdd={() => undefined}
         onResolve={() => undefined}
         onRefresh={() => undefined}
+        labels={LABELS}
       />,
     );
     expect(html).toContain("Review");

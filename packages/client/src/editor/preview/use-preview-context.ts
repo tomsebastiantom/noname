@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatApiError } from "../../lib/api";
+import type { EditorShellLabels } from "../schemas/components";
 import {
   createReviewShare,
   exitPreview,
@@ -17,7 +18,6 @@ import {
   editorUrlWithoutPreviewParams,
   type PreviewAxes,
   previewTargetPath,
-  SHARE_NEEDS_CHANGESET,
   sessionInput,
   shareAbsoluteUrl,
   shareTokenFromPath,
@@ -41,7 +41,7 @@ export type PreviewShareState = {
  * The share link is the other half: created here against an explicit changeset, approved by the reviewer
  * there, and revocable from here.
  */
-export function usePreviewContext() {
+export function usePreviewContext(labels: EditorShellLabels) {
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState(false);
   const [axes, setAxes] = useState<PreviewAxes>(DEFAULT_PREVIEW_AXES);
@@ -100,11 +100,11 @@ export function usePreviewContext() {
         window.location.replace(editorUrlWithoutPreviewParams(window.location.href));
       } catch (cause) {
         if (!mounted.current) return;
-        setError(formatApiError(cause, "Could not change the preview context"));
+        setError(formatApiError(cause, labels.previewChangeContextError));
         setBusy(false);
       }
     },
-    [axes],
+    [axes, labels],
   );
 
   const openPreview = useCallback(() => {
@@ -120,16 +120,16 @@ export function usePreviewContext() {
       window.location.replace(editorUrlWithoutPreviewParams(window.location.href));
     } catch (cause) {
       if (!mounted.current) return;
-      setError(formatApiError(cause, "Could not exit preview"));
+      setError(formatApiError(cause, labels.previewExitError));
       setBusy(false);
     }
-  }, []);
+  }, [labels]);
 
   const createShare = useCallback(async () => {
     setError(null);
     setNotice(null);
     if (!axes.snapshotId) {
-      setError(SHARE_NEEDS_CHANGESET);
+      setError(labels.previewShareNeedsChangesetMessage);
       return;
     }
     setBusy(true);
@@ -142,18 +142,18 @@ export function usePreviewContext() {
       });
       const url = shareAbsoluteUrl(window.location.origin, created.path);
       const token = shareTokenFromPath(created.path);
-      if (!token) throw new Error("The review link did not contain a token");
+      if (!token) throw new Error(labels.previewShareTokenMissingError);
       const status = await loadReviewShareStatus(token).catch(() => null);
       if (!mounted.current) return;
       setShare({ token, url, status });
-      setNotice("Review link created — copy it to the reviewer.");
+      setNotice(labels.previewShareCreatedNotice);
     } catch (cause) {
       if (!mounted.current) return;
-      setError(formatApiError(cause, "Could not create a review link"));
+      setError(formatApiError(cause, labels.previewCreateShareError));
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [axes]);
+  }, [axes, labels]);
 
   const refreshShare = useCallback(async () => {
     if (!share) return;
@@ -161,9 +161,9 @@ export function usePreviewContext() {
       const status = await loadReviewShareStatus(share.token);
       if (mounted.current) setShare({ ...share, status });
     } catch (cause) {
-      if (mounted.current) setError(formatApiError(cause, "Could not read the review link"));
+      if (mounted.current) setError(formatApiError(cause, labels.previewReadShareError));
     }
-  }, [share]);
+  }, [share, labels]);
 
   const revokeShare = useCallback(async () => {
     if (!share) return;
@@ -173,14 +173,14 @@ export function usePreviewContext() {
       const status = await revokeReviewShare(share.token);
       if (mounted.current) {
         setShare({ ...share, status });
-        setNotice("Review link revoked — it answers 404 from now on.");
+        setNotice(labels.previewShareRevokedNotice);
       }
     } catch (cause) {
-      if (mounted.current) setError(formatApiError(cause, "Could not revoke the review link"));
+      if (mounted.current) setError(formatApiError(cause, labels.previewRevokeShareError));
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [share]);
+  }, [share, labels]);
 
   return {
     ready,

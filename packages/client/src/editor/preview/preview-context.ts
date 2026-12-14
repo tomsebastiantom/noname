@@ -3,6 +3,7 @@ import type {
   ReviewShareState,
   ReviewShareStatus,
 } from "@noname/contracts/edge";
+import type { EditorShellLabels } from "../schemas/components";
 
 /**
  * The preview toolbar's pure half: what the selectors mean, what a preview link should open, and how a
@@ -106,17 +107,27 @@ export function shareTokenFromPath(path: string): string | null {
 
 export type SelectOption = { value: string; label: string };
 
-export function audienceOptions(keys: readonly string[]): SelectOption[] {
+export function audienceOptions(
+  keys: readonly string[],
+  labels: EditorShellLabels,
+): SelectOption[] {
   return [
-    { value: "", label: "All visitors" },
+    { value: "", label: labels.previewAllVisitorsLabel },
     ...[...keys].sort().map((key) => ({ value: key, label: key })),
   ];
 }
 
-export function localeOptions(locales: readonly string[], defaultLocale: string): SelectOption[] {
+export function localeOptions(
+  locales: readonly string[],
+  defaultLocale: string,
+  labels: EditorShellLabels,
+): SelectOption[] {
   const unique = [...new Set([defaultLocale, ...locales].filter(Boolean))];
   return [
-    { value: "", label: `Default (${defaultLocale || "en"})` },
+    {
+      value: "",
+      label: labels.previewLocaleDefaultTemplate.replace("{locale}", defaultLocale || "en"),
+    },
     ...unique.map((locale) => ({ value: locale, label: locale })),
   ];
 }
@@ -126,10 +137,10 @@ export function localeOptions(locales: readonly string[], defaultLocale: string)
  * edit made after the last publish-to-preview is invisible until it is published again. The hint says so —
  * the old label ("pending changes") promised something the read path does not do.
  */
-export function revisionOptions(): SelectOption[] {
+export function revisionOptions(labels: EditorShellLabels): SelectOption[] {
   return [
-    { value: "preview", label: "Preview — published changeset" },
-    { value: "live", label: "Live — what visitors see" },
+    { value: "preview", label: labels.previewRevisionPreviewLabel },
+    { value: "live", label: labels.previewRevisionLiveLabel },
   ];
 }
 
@@ -141,12 +152,17 @@ export function changesetOptions(
     state: "open" | "promoted" | "discarded";
     createdAt: string;
   }[],
+  labels: EditorShellLabels,
 ): SelectOption[] {
   const open = snapshots
     .filter((snapshot) => snapshot.state === "open")
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return [
-    { value: "", label: open.length > 0 ? "No changeset chosen" : "No open changeset" },
+    {
+      value: "",
+      label:
+        open.length > 0 ? labels.previewNoChangesetChosenLabel : labels.previewNoOpenChangesetLabel,
+    },
     ...open.map((snapshot) => ({ value: snapshot.id, label: snapshot.label })),
   ];
 }
@@ -159,25 +175,24 @@ export function latestOpenSnapshot<
   return [...open].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
 }
 
-const SHARE_STATE_LABEL: Record<ReviewShareState, string> = {
-  pending: "Waiting for review",
-  approved: "Approved",
-  changes_requested: "Changes requested",
-  revoked: "Link revoked",
-  expired: "Link expired",
+const SHARE_STATE_LABEL_KEYS: Record<ReviewShareState, keyof EditorShellLabels> = {
+  pending: "previewSharePendingLabel",
+  approved: "previewShareApprovedLabel",
+  changes_requested: "previewShareChangesRequestedLabel",
+  revoked: "previewShareRevokedLabel",
+  expired: "previewShareExpiredLabel",
 };
 
-export function shareStateLabel(state: ReviewShareState): string {
-  return SHARE_STATE_LABEL[state];
+export function shareStateLabel(state: ReviewShareState, labels: EditorShellLabels): string {
+  return labels[SHARE_STATE_LABEL_KEYS[state]];
 }
 
-export function shareStatusSummary(status: ReviewShareStatus | null): string {
-  if (!status) return "No review link yet";
-  if (status.stale)
-    return `${SHARE_STATE_LABEL[status.state]} — stale, the changeset was republished`;
-  return SHARE_STATE_LABEL[status.state];
+export function shareStatusSummary(
+  status: ReviewShareStatus | null,
+  labels: EditorShellLabels,
+): string {
+  if (!status) return labels.previewShareNoLinkLabel;
+  const state = shareStateLabel(status.state, labels);
+  if (status.stale) return labels.previewShareStaleTemplate.replace("{state}", state);
+  return state;
 }
-
-/** Why the toolbar refuses to create a link without a changeset. */
-export const SHARE_NEEDS_CHANGESET =
-  "Publish to preview first and choose the changeset — an approval has to bind to one.";

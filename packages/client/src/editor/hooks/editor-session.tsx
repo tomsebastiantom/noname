@@ -9,6 +9,8 @@ import type { LayerReorderPlacement } from "../lib/spec-utils";
 import type { EditSelection, PendingBlockAdd } from "../lib/types";
 import type { EditorShellLabels } from "../schemas/components";
 
+type AsyncVoid = Promise<void>;
+
 export type AgentTargetField = {
   fieldKey: string;
   locale: string;
@@ -51,8 +53,8 @@ export type EditorSessionActions = {
   stageAdd: (componentType: string, parentId?: string, insertIndex?: number) => void;
   handleStoredChange: (next: Spec) => void;
   patchPendingProps: (fieldPath: string, value: unknown) => void;
-  handleSave: () => Promise<void>;
-  handlePublish: () => Promise<void>;
+  handleSave: () => AsyncVoid;
+  handlePublish: () => AsyncVoid;
   handleDiscard: () => void;
   handleRefreshConflict: () => void;
   undo: () => void;
@@ -64,7 +66,7 @@ export type EditorSessionActions = {
   handleReorder: (elementId: string, targetId: string, placement: LayerReorderPlacement) => void;
   isStoredElement: (elementId: string) => boolean;
   reportCollabPointerMove: (cursorX: number | null, cursorY: number | null) => void;
-  reloadLayoutAfterAgentPatch: () => Promise<void>;
+  reloadLayoutAfterAgentPatch: () => AsyncVoid;
   applyAgentRevertedLayoutSpec: (spec: Spec) => void;
 };
 

@@ -1,4 +1,7 @@
-export function AgentSendIcon({ className }: Readonly<{ className?: string }>) {
+export function AgentSendIcon({
+  className,
+  title,
+}: Readonly<{ className?: string; title: string }>) {
   return (
     <svg
       aria-hidden
@@ -10,7 +13,7 @@ export function AgentSendIcon({ className }: Readonly<{ className?: string }>) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <title>Send</title>
+      <title>{title}</title>
       <path d="M8 12V4" />
       <path d="M5.5 6.5 8 4l2.5 2.5" />
     </svg>

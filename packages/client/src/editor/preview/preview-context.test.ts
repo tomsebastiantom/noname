@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { visualEditorShellLabels as labels } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   audienceOptions,
@@ -10,7 +11,6 @@ import {
   localeOptions,
   previewTargetPath,
   revisionOptions,
-  SHARE_NEEDS_CHANGESET,
   sessionInput,
   shareAbsoluteUrl,
   shareStateLabel,
@@ -100,13 +100,13 @@ describe("preview axes and session", () => {
   });
 
   it("offers the audience, revision and changeset choices without inventing values", () => {
-    expect(audienceOptions(["zeta", "alpha"])).toEqual([
+    expect(audienceOptions(["zeta", "alpha"], labels)).toEqual([
       { value: "", label: "All visitors" },
       { value: "alpha", label: "alpha" },
       { value: "zeta", label: "zeta" },
     ]);
-    expect(revisionOptions().map((option) => option.value)).toEqual(["preview", "live"]);
-    expect(localeOptions(["fr", "de"], "en").map((option) => option.value)).toEqual([
+    expect(revisionOptions(labels).map((option) => option.value)).toEqual(["preview", "live"]);
+    expect(localeOptions(["fr", "de"], "en", labels).map((option) => option.value)).toEqual([
       "",
       "en",
       "fr",
@@ -114,17 +114,20 @@ describe("preview axes and session", () => {
     ]);
     // Only open changesets can be approved; the empty choice is explicit, never "pick one for me".
     expect(
-      changesetOptions([
-        { id: "old", label: "Old", state: "open", createdAt: "2026-12-01T00:00:00Z" },
-        { id: "gone", label: "Gone", state: "promoted", createdAt: "2026-12-04T00:00:00Z" },
-        { id: "new", label: "New", state: "open", createdAt: "2026-12-03T00:00:00Z" },
-      ]),
+      changesetOptions(
+        [
+          { id: "old", label: "Old", state: "open", createdAt: "2026-12-01T00:00:00Z" },
+          { id: "gone", label: "Gone", state: "promoted", createdAt: "2026-12-04T00:00:00Z" },
+          { id: "new", label: "New", state: "open", createdAt: "2026-12-03T00:00:00Z" },
+        ],
+        labels,
+      ),
     ).toEqual([
       { value: "", label: "No changeset chosen" },
       { value: "new", label: "New" },
       { value: "old", label: "Old" },
     ]);
-    expect(changesetOptions([])).toEqual([{ value: "", label: "No open changeset" }]);
+    expect(changesetOptions([], labels)).toEqual([{ value: "", label: "No open changeset" }]);
   });
 
   it("shares only an open changeset: a promoted one has nothing left to approve", () => {
@@ -139,7 +142,7 @@ describe("preview axes and session", () => {
   });
 
   it("says why a share without a changeset is refused", () => {
-    expect(SHARE_NEEDS_CHANGESET).toMatch(/changeset/);
+    expect(labels.previewShareNeedsChangesetMessage).toMatch(/changeset/);
   });
 });
 
@@ -158,21 +161,24 @@ describe("review links", () => {
   });
 
   it("says stale out loud instead of showing a bare approved", () => {
-    expect(shareStateLabel("pending")).toBe("Waiting for review");
+    expect(shareStateLabel("pending", labels)).toBe("Waiting for review");
     expect(
-      shareStatusSummary({
-        shareId: "s",
-        state: "approved",
-        stale: true,
-        expiresAt: "2026-12-19T00:00:00Z",
-        snapshotId: "snap",
-        audienceKey: null,
-        locale: null,
-        decision: "approved",
-        decidedAt: "2026-12-05T00:00:00Z",
-      }),
+      shareStatusSummary(
+        {
+          shareId: "s",
+          state: "approved",
+          stale: true,
+          expiresAt: "2026-12-19T00:00:00Z",
+          snapshotId: "snap",
+          audienceKey: null,
+          locale: null,
+          decision: "approved",
+          decidedAt: "2026-12-05T00:00:00Z",
+        },
+        labels,
+      ),
     ).toMatch(/stale/);
-    expect(shareStatusSummary(null)).toBe("No review link yet");
+    expect(shareStatusSummary(null, labels)).toBe("No review link yet");
   });
 });
 
@@ -185,14 +191,14 @@ describe("the toolbar is wired to the session, not the URL", () => {
 
   it("renders the selectors from the signed view context", () => {
     expect(bar).toMatch(/usePreviewContext/);
-    expect(bar).toContain("Locale");
-    expect(bar).toContain("Audience");
-    expect(bar).toContain("Revision");
-    expect(bar).toContain("Changeset");
+    expect(bar).toContain("labels.previewLocaleLabel");
+    expect(bar).toContain("labels.previewAudienceLabel");
+    expect(bar).toContain("labels.previewRevisionLabel");
+    expect(bar).toContain("labels.previewChangesetLabel");
     // The old path read the parameter from the URL; the toolbar must not.
-    expect(bar).not.toMatch(/previewAudience/);
+    expect(bar).not.toMatch(/previewAudience=/);
     // Revocation is a product path, not an OPS note.
-    expect(bar).toContain("Revoke link");
+    expect(bar).toContain("labels.previewRevokeShareLabel");
   });
 
   it("uses the contract's route table instead of hand-spelled paths", () => {

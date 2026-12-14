@@ -66,6 +66,7 @@ export {
   richTextEditorLabels,
   siteDomainLabels,
   submissionBulkBarLabels,
+  visualEditorShellLabels,
 } from "./labels";
 export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 

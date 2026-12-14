@@ -42,9 +42,15 @@ export function CollabRemoteCursors({
             <span className="editor-remote-cursor-caret" style={{ backgroundColor: color }} />
             <span className="editor-remote-cursor-label" style={{ backgroundColor: color }}>
               {isAgent ? (
-                <CollabAgentIcon className="editor-remote-cursor-icon" />
+                <CollabAgentIcon
+                  className="editor-remote-cursor-icon"
+                  title={labels.collabAgentIconTitle}
+                />
               ) : (
-                <CollabHumanIcon className="editor-remote-cursor-icon" />
+                <CollabHumanIcon
+                  className="editor-remote-cursor-icon"
+                  title={labels.collabHumanIconTitle}
+                />
               )}
               <span className="editor-remote-cursor-name">{name}</span>
               {isAgent ? (

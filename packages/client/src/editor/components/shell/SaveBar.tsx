@@ -4,6 +4,8 @@ import { Button } from "../../../components/ui/button";
 import type { EditorShellLabels } from "../../schemas/components";
 import { EditorPanelCloseButton } from "./editor-panel-controls";
 
+type AsyncVoid = Promise<void>;
+
 export function SaveBar({
   dirty,
   status,
@@ -32,8 +34,8 @@ export function SaveBar({
   activityLabel?: string | null;
   presence?: ReactNode;
   labels: EditorShellLabels;
-  onSave: () => Promise<void>;
-  onPublish: () => Promise<void>;
+  onSave: () => AsyncVoid;
+  onPublish: () => AsyncVoid;
   onDiscard: () => void;
   onExitEdit: () => void;
   onCollapse?: () => void;

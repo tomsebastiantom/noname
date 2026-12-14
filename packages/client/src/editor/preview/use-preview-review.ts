@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatApiError } from "../../lib/api";
+import type { EditorShellLabels } from "../schemas/components";
 import {
   addPreviewComment,
   loadPreviewComments,
@@ -22,8 +23,11 @@ export function usePreviewReview(input: {
   pageKey: string;
   /** The locale the editor is showing; recorded on a new comment. */
   locale: string | null;
+  labels: EditorShellLabels;
 }) {
-  const { snapshotId, pageKey, locale } = input;
+  const { snapshotId, pageKey, locale, labels } = input;
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
   const [comments, setComments] = useState<PreviewComment[]>([]);
   const [trace, setTrace] = useState<PreviewTrace | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,7 +53,7 @@ export function usePreviewReview(input: {
     if (decision.status === "fulfilled") setTrace(decision.value);
     const failure = [list, decision].find((result) => result.status === "rejected");
     if (failure?.status === "rejected") {
-      setError(formatApiError(failure.reason, "Could not load the review"));
+      setError(formatApiError(failure.reason, labelsRef.current.reviewLoadError));
     }
     setLoading(false);
   }, [snapshotId, pageKey]);
@@ -77,10 +81,10 @@ export function usePreviewReview(input: {
           body,
         });
         if (!mounted.current) return;
-        setNotice("Comment added.");
+        setNotice(labelsRef.current.reviewAddedNotice);
         await refresh();
       } catch (cause) {
-        if (mounted.current) setError(formatApiError(cause, "Could not add the comment"));
+        if (mounted.current) setError(formatApiError(cause, labelsRef.current.reviewAddError));
       } finally {
         if (mounted.current) setBusy(false);
       }
@@ -96,10 +100,14 @@ export function usePreviewReview(input: {
       try {
         await resolvePreviewComment(comment.id, resolved);
         if (!mounted.current) return;
-        setNotice(resolved ? "Comment resolved." : "Comment reopened.");
+        setNotice(
+          resolved
+            ? labelsRef.current.reviewResolvedNotice
+            : labelsRef.current.reviewReopenedNotice,
+        );
         await refresh();
       } catch (cause) {
-        if (mounted.current) setError(formatApiError(cause, "Could not update the comment"));
+        if (mounted.current) setError(formatApiError(cause, labelsRef.current.reviewUpdateError));
       } finally {
         if (mounted.current) setBusy(false);
       }
