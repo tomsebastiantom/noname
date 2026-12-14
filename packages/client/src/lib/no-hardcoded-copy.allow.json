@@ -69,31 +69,6 @@
     "placeholder": 0,
     "accessible": 1
   },
-  "packages/client/src/admin/components/workflows/ParamEditor.tsx": {
-    "jsx": 19,
-    "placeholder": 1,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/workflows/RunHistory.tsx": {
-    "jsx": 33,
-    "placeholder": 1,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/workflows/TemplatePreview.tsx": {
-    "jsx": 3,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/workflows/WorkflowBuilder.tsx": {
-    "jsx": 17,
-    "placeholder": 1,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/workflows/WorkflowsAdmin.tsx": {
-    "jsx": 15,
-    "placeholder": 1,
-    "accessible": 0
-  },
   "packages/client/src/auth/callback-page.tsx": {
     "jsx": 2,
     "placeholder": 0,
