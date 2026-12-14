@@ -11,7 +11,7 @@ import {
   readSchema,
   type StepBranch,
   valueToText,
-} from "./json-schema";
+} from "../../../core/workflows/json-schema";
 import {
   type AudienceOption,
   addSwitchCase,
@@ -25,7 +25,7 @@ import {
   switchCases,
   switchCasesToParams,
   targetOptionsFor,
-} from "./model";
+} from "../../../core/workflows/model";
 import { fillWorkflowLabel, type ParamEditorLabels } from "./workflows-admin-labels";
 
 /**

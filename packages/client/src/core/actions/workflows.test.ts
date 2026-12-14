@@ -4,11 +4,11 @@ import type {
   WorkflowDocumentsDto,
 } from "@noname/contracts/workflows";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as wire from "../../admin/components/workflows/wire";
 import { ADMIN_STATE } from "../admin-state";
+import * as wire from "../workflows/wire";
 import { workflowActions } from "./workflows";
 
-vi.mock("../../admin/components/workflows/wire", () => ({
+vi.mock("../workflows/wire", () => ({
   cancelWorkflowRun: vi.fn(),
   createWorkflowDraft: vi.fn(),
   isMissingRoute: vi.fn(() => false),

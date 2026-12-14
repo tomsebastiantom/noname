@@ -1,4 +1,6 @@
-import { verdictFor } from "../../admin/components/workflows/model";
+import { formatApiError } from "../../lib/api";
+import { ADMIN_STATE } from "../admin-state";
+import { verdictFor } from "../workflows/model";
 import {
   cancelWorkflowRun,
   createWorkflowDraft,
@@ -13,9 +15,7 @@ import {
   resumeWorkflowRun,
   startWorkflowRun,
   validateWorkflowDraft,
-} from "../../admin/components/workflows/wire";
-import { formatApiError } from "../../lib/api";
-import { ADMIN_STATE } from "../admin-state";
+} from "../workflows/wire";
 import type { CatalogActionHandler } from "./types";
 
 /**

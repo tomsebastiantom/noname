@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiFailureError } from "../../../lib/api";
+import { ApiFailureError } from "../../lib/api";
 import {
   createWorkflowDraft,
   isMissingRoute,

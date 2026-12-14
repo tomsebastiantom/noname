@@ -11,7 +11,7 @@ import {
   workflowStartRunBodySchema,
   workflowValidateBodySchema,
 } from "@noname/contracts/workflows";
-import { ApiFailureError, apiFetchDataParsed } from "../../../lib/api";
+import { ApiFailureError, apiFetchDataParsed } from "../../lib/api";
 import type { AudienceOption } from "./model";
 
 /**

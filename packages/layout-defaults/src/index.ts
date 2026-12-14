@@ -70,8 +70,8 @@ export {
   richTextEditorLabels,
   siteDomainLabels,
   submissionBulkBarLabels,
-  visualEditorShellLabels,
   surfaceBoundaryLabels,
+  visualEditorShellLabels,
 } from "./labels";
 export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 

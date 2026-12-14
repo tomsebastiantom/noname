@@ -1,6 +1,6 @@
 import type { WorkflowCapabilitiesDto } from "@noname/contracts/workflows";
 import { useState } from "react";
-import { isJsonObject, numberBounds } from "./json-schema";
+import { isJsonObject, numberBounds } from "../../../core/workflows/json-schema";
 import {
   type AudienceOption,
   addStep,
@@ -25,7 +25,7 @@ import {
   stepParamsObject,
   targetOptionsFor,
   verdictIsCurrent,
-} from "./model";
+} from "../../../core/workflows/model";
 import { ParamEditor } from "./ParamEditor";
 import { TemplatePreview } from "./TemplatePreview";
 import { fillWorkflowLabel, type WorkflowBuilderLabels } from "./workflows-admin-labels";

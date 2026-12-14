@@ -1,5 +1,5 @@
-import { isJsonObject } from "./json-schema";
-import { type DraftStep, stepParamsObject } from "./model";
+import { isJsonObject } from "../../../core/workflows/json-schema";
+import { type DraftStep, stepParamsObject } from "../../../core/workflows/model";
 
 /**
  * The read-only send preview (WORKFLOW-BUILD-SEQUENCE P4): the variables a `send` step hands to the comms template.

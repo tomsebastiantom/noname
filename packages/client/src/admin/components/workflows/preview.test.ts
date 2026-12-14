@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DraftStep } from "./model";
+import type { DraftStep } from "../../../core/workflows/model";
 import { previewSend, previewSends, resolveScopePath, templateLines } from "./preview";
 
 const SAMPLE = {

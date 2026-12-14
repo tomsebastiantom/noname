@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { DraftStep } from "./model";
+import type { DraftStep } from "../../../core/workflows/model";
 import { previewSends, templateLines } from "./preview";
 import type { TemplatePreviewLabels } from "./workflows-admin-labels";
 

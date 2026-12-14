@@ -12,7 +12,7 @@ import {
   documentNeedsUserId,
   emptyDocument,
   serializeDocument,
-} from "./model";
+} from "../../../core/workflows/model";
 import { RunHistory } from "./RunHistory";
 import { documentStatusTone } from "./runs";
 import { WorkflowBuilder } from "./WorkflowBuilder";
