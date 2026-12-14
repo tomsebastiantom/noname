@@ -1,4 +1,5 @@
 import { authAccountPath, authAccountRouteTable } from "@noname/contracts";
+import { authFlowLabels } from "@noname/layout-defaults";
 import { apiFetchDataParsed } from "../lib/api";
 import { loadOidcConfig } from "./config";
 import {
@@ -18,7 +19,7 @@ export async function startIdpLogin(
 ): Promise<void> {
   const oidc = await loadOidcConfig();
   if (!oidc) {
-    throw new Error("Sign-in is not configured for this store.");
+    throw new Error(authFlowLabels.signInNotConfiguredError);
   }
 
   const codeVerifier = await createCodeVerifier();
@@ -39,7 +40,7 @@ export async function startIdpLogin(
     throw new Error(
       err instanceof Error && !err.message.startsWith("HTTP")
         ? err.message
-        : `Could not start ${provider} sign-in`,
+        : authFlowLabels.signInStartFailedTemplate.replace("{provider}", provider),
     );
   });
   // The schema guarantees the field; there is nothing to check after the parse.
@@ -50,12 +51,12 @@ export async function startIdpLogin(
 export async function completeOAuthCallback(code: string): Promise<string> {
   const saved = readOAuthState();
   if (!saved) {
-    throw new Error("OAuth session expired — try signing in again");
+    throw new Error(authFlowLabels.oauthSessionExpiredError);
   }
 
   const oidc = await loadOidcConfig();
   if (!oidc) {
-    throw new Error("Sign-in is not configured for this store.");
+    throw new Error(authFlowLabels.signInNotConfiguredError);
   }
 
   const data = await apiFetchDataParsed(
@@ -73,11 +74,13 @@ export async function completeOAuthCallback(code: string): Promise<string> {
     },
   ).catch((err: unknown) => {
     throw new Error(
-      err instanceof Error && !err.message.startsWith("HTTP") ? err.message : "Sign-in failed",
+      err instanceof Error && !err.message.startsWith("HTTP")
+        ? err.message
+        : authFlowLabels.signInFailedError,
     );
   });
   if (!data?.accessToken) {
-    throw new Error("No access token returned");
+    throw new Error(authFlowLabels.noAccessTokenError);
   }
 
   setSessionToken(data.accessToken, data.expiresIn ?? 3600);

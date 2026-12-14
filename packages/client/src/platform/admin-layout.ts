@@ -1,5 +1,6 @@
 import type { Spec } from "@json-render/core";
 import { hasChrome, isTransparent } from "@noname/catalog/capabilities";
+import { hostShellLabels } from "@noname/layout-defaults";
 
 type ShellProps = Record<string, unknown>;
 
@@ -21,7 +22,7 @@ export function adminShellPropsFromSpec(spec: Spec): ShellProps | null {
  */
 export function assertAdminPanelSpec(spec: unknown): Spec {
   if (!spec || typeof spec !== "object") {
-    throw new Error("Admin panel layout is not an object");
+    throw new Error(hostShellLabels.adminLayoutNotObjectError);
   }
   const candidate = spec as Partial<Spec>;
   if (
@@ -29,13 +30,11 @@ export function assertAdminPanelSpec(spec: unknown): Spec {
     !candidate.elements ||
     typeof candidate.elements !== "object"
   ) {
-    throw new Error("Admin panel layout is not a spec (missing root or elements)");
+    throw new Error(hostShellLabels.adminLayoutNotSpecError);
   }
   const rootEl = candidate.elements[candidate.root];
   if (hasChrome(typeof rootEl?.type === "string" ? rootEl.type : null)) {
-    throw new Error(
-      "Admin panel layout must be panel-only (no AdminShell). Publish chrome in a shell layout.",
-    );
+    throw new Error(hostShellLabels.adminLayoutPanelOnlyError);
   }
   return candidate as Spec;
 }

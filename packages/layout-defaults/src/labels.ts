@@ -694,6 +694,7 @@ export const sessionReplayAdminLabels = {
 
 export const analyticsEventsAdminLabels = {
   loadingLabel: "Loading analytics…",
+  loadFailedMessage: "Failed to load analytics",
   emptyEvents: "No events yet. Browse the storefront to generate analytics.",
   emptyAggregations: "No aggregations yet.",
   refreshLabel: "Refresh",
@@ -1045,6 +1046,21 @@ export const platformTenantsAdminLabels = {
   purgedNotice: "Tenant purged. The audit row stays in the platform stream.",
   rolledBackLabel: "rolled back",
   purgeConfirmMessage: "Permanently remove this tenant's rows and IdP org? This cannot be undone.",
+  loadFailedMessage: "Failed to load tenants",
+  createFailedMessage: "Create failed",
+  backfillFailedMessage: "Backfill failed",
+  inviteFailedMessage: "Invite failed",
+  acknowledgeFailedMessage: "Acknowledgement failed",
+  promoteFailedMessage: "Promotion failed",
+  deleteFailedMessage: "Delete failed",
+  purgeFailedMessage: "Purge failed",
+  rollbackFailedMessage: "Rollback failed",
+  historyFailedMessage: "History failed",
+  purgeNoneLabel: "none",
+  purgeDoneLabel: "done",
+  purgeInProgressLabel: "in progress",
+  purgeStuckTemplate: "{step} {status}",
+  purgeStuckErrorTemplate: "{step} {status}: {error}",
 };
 
 export const schedulesAdminLabels = {
@@ -1093,6 +1109,13 @@ export const schedulesAdminLabels = {
   scheduledNoticeTemplate: "Scheduled {definition} at {pattern}.",
   scheduleRemovedNotice: "Schedule removed; history kept.",
   deleteConfirmMessage: "Remove this schedule? Its run history is kept.",
+  loadFailedMessage: "Failed to load schedules",
+  runFailedMessage: "Run failed",
+  pauseFailedMessage: "Pause failed",
+  patternChangeFailedMessage: "Pattern change failed",
+  dryRunChangeFailedMessage: "Dry-run change failed",
+  createFailedMessage: "Create failed",
+  deleteFailedMessage: "Delete failed",
 };
 
 export const adminHomeLinkConfig = [
@@ -1185,6 +1208,9 @@ export const tracesAdminLabels = {
   copyTraceIdLabel: "Copy trace ID",
   copiedTraceIdLabel: "Copied",
   openJaegerLabel: "Open in Jaeger",
+  loadFailedMessage: "Failed to load traces",
+  detailLoadFailedMessage: "Failed to load trace detail",
+  traceNotFoundMessage: "Trace not found",
 };
 
 export const scopeAdminLabels = {
@@ -1257,6 +1283,9 @@ export const scopeAdminLabels = {
   emptyTeamsMessage: "No teams yet — create one above.",
   helpText:
     "1. Create folders and teams. 2. Connect a folder to a team (edit and/or publish). 3. Add people to the team.",
+  foldersLoadFailedMessage: "Failed to load folders",
+  teamsLoadFailedMessage: "Failed to load teams",
+  loadFailedMessage: "Failed to load scope",
 };
 
 export const agentsAdminLabels = {
@@ -2475,6 +2504,21 @@ export const hostShellLabels = {
   loadingEditorLabel: "Loading editor…",
   loadingPageAriaLabel: "Loading page",
   loadingThisPageLabel: "Loading this page…",
+  pageLoadTimeoutMessage: "This page took too long to load. Reload to try again.",
+  addressNotStoreError: "This address does not point at a store.",
+  previewRequiresAdminError: "Preview requires a tenant admin sign-in",
+  noLayoutSpecError: "No layout spec returned",
+  editorLayoutMissingShellError: "Editor layout missing shellRef or shell spec",
+  panelLayoutMissingShellError: "Panel layout missing shellRef or shell spec",
+  shellLayoutMissingAdminShellTemplate: 'Shell layout "{shellRef}" missing AdminShell',
+  adminLayoutNotObjectError: "Admin panel layout is not an object",
+  adminLayoutNotSpecError: "Admin panel layout is not a spec (missing root or elements)",
+  adminLayoutPanelOnlyError:
+    "Admin panel layout must be panel-only (no AdminShell). Publish chrome in a shell layout.",
+  registryMissingImplementationTemplate:
+    "[registry:{surface}] no implementation for catalogue component(s): {missing} — rendering one would blank the block.",
+  registryUnsupportedComponentTemplate:
+    '[registry:{surface}] "{type}" is not implemented on the {surface} surface; a layout naming it cannot render here.',
   previewingAudienceLabel: "Previewing audience",
   previewVariantTemplate: " — variant “{variantId}”",
   previewNoBindingLabel: " — no binding for this page, showing the default variant",
@@ -2507,6 +2551,20 @@ export const authCallbackLabels = {
   missingCodeError: "Missing authorization code",
   backToSignInLabel: "Back to sign in",
   completingLabel: "Completing sign-in…",
+};
+
+/**
+ * Host/auth flows (`idp-login.ts`, `account-flows.ts`, `org.ts`, `session-snapshot.ts`) — host-level modules have no
+ * layout document channel, so their error copy comes from this bundle like the shell's own.
+ */
+export const authFlowLabels = {
+  signInNotConfiguredError: "Sign-in is not configured for this store.",
+  noAccessTokenError: "No access token returned",
+  oauthSessionExpiredError: "OAuth session expired — try signing in again",
+  signInStartFailedTemplate: "Could not start {provider} sign-in",
+  signInFailedError: "Sign-in failed",
+  addressNotStoreError: "This address does not name a store.",
+  sessionCheckTimedOutError: "The session check timed out.",
 };
 
 /** Host error boundary around an admin/storefront/catalog-renderer surface (`SurfaceBoundary`). */

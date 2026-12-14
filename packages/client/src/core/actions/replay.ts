@@ -70,12 +70,10 @@ export const replayActions = {
     try {
       const chunk: ReplayChunkLoad = await fetchReplayChunk(storageKey);
       setState(ADMIN_STATE.replay.chunkPreview, chunk);
-      if (chunk.state === "missing" || chunk.state === "error" || chunk.state === "unavailable") {
-        const explanation =
-          chunk.state === "missing"
-            ? `Chunk ${storageKey} is not stored (${chunk.reason === "forbidden" ? "access denied" : "404"}).`
-            : chunk.message;
-        setState(ADMIN_STATE.replay.error, explanation);
+      // A missing chunk is rendered by `ChunkOutcome` from the preview's own state and the panel's labels;
+      // only a failed/unavailable read carries a message worth surfacing in the panel-level alert.
+      if (chunk.state === "error" || chunk.state === "unavailable") {
+        setState(ADMIN_STATE.replay.error, chunk.message);
       }
     } catch (error) {
       setState(ADMIN_STATE.replay.error, messageOf(error));

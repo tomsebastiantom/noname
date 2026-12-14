@@ -12,6 +12,9 @@ import type { CatalogActionHandler } from "./types";
 
 export type RoutingPageLoaded = RoutingPageView & { loadedAt: number };
 
+/** Code for a page key that has no routing document; `PageEntryAdmin` maps it to its not-found label props. */
+export const ROUTING_PAGE_NOT_FOUND = "routing.pageNotFound";
+
 function withPageLoadedAt(page: RoutingPageView): RoutingPageLoaded {
   return { ...page, loadedAt: Date.now() };
 }
@@ -36,7 +39,7 @@ export const routingActions = {
     try {
       const row = await loadRoutingPage(pageKey);
       if (!row) {
-        throw new Error(`Routing page "${pageKey}" not found`);
+        throw new Error(ROUTING_PAGE_NOT_FOUND);
       }
       setState(ADMIN_STATE.routing.currentPage, withPageLoadedAt(row));
     } catch (err) {

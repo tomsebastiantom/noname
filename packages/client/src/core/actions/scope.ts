@@ -19,7 +19,15 @@ import {
 } from "../../auth/document-scope";
 import { fetchTeamUsers } from "../../auth/team-users";
 import { ADMIN_STATE } from "../admin-state";
+import { actionError } from "./action-error";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
+
+/** Stable codes for failures without a server message; `ScopeAdminForm` maps them to its label props. */
+export const SCOPE_ERROR_CODES = {
+  loadFolders: "scope.foldersLoadFailed",
+  loadTeams: "scope.teamsLoadFailed",
+  loadScope: "scope.loadFailed",
+} as const;
 
 async function refreshScopeCatalog(setState: CatalogSetState): Promise<void> {
   const [collections, teams, bindings, agentBindings] = await Promise.all([
@@ -41,10 +49,7 @@ export const scopeActions = {
     try {
       setState(ADMIN_STATE.scope.collections, await fetchScopeCollections());
     } catch (err) {
-      setState(
-        ADMIN_STATE.scope.error,
-        err instanceof Error ? err.message : "Failed to load folders",
-      );
+      setState(ADMIN_STATE.scope.error, actionError(err, SCOPE_ERROR_CODES.loadFolders));
     } finally {
       setState(ADMIN_STATE.scope.loading, false);
     }
@@ -56,10 +61,7 @@ export const scopeActions = {
     try {
       setState(ADMIN_STATE.scope.teams, await fetchScopeTeams());
     } catch (err) {
-      setState(
-        ADMIN_STATE.scope.error,
-        err instanceof Error ? err.message : "Failed to load teams",
-      );
+      setState(ADMIN_STATE.scope.error, actionError(err, SCOPE_ERROR_CODES.loadTeams));
     } finally {
       setState(ADMIN_STATE.scope.loading, false);
     }
@@ -82,10 +84,7 @@ export const scopeActions = {
       setState(ADMIN_STATE.scope.agentBindings, agentBindings);
       setState(ADMIN_STATE.team.users, users);
     } catch (err) {
-      setState(
-        ADMIN_STATE.scope.error,
-        err instanceof Error ? err.message : "Failed to load scope",
-      );
+      setState(ADMIN_STATE.scope.error, actionError(err, SCOPE_ERROR_CODES.loadScope));
     } finally {
       setState(ADMIN_STATE.scope.loading, false);
     }

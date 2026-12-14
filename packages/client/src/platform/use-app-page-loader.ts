@@ -9,6 +9,7 @@ import {
 } from "@noname/contracts";
 import type { ExtensionActionHandlerFactory } from "@noname/extensions";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
+import { hostShellLabels } from "@noname/layout-defaults";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   apiHeaders,
@@ -67,7 +68,7 @@ export function isAbortError(error: unknown): boolean {
  * replaced with something actionable.
  */
 export function prefetchFailureMessage(error: unknown): string | null {
-  if (isAbortError(error)) return "This page took too long to load. Reload to try again.";
+  if (isAbortError(error)) return hostShellLabels.pageLoadTimeoutMessage;
   return null;
 }
 
@@ -286,7 +287,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     syncObservabilityUserFromSession();
 
     if (!storeSlug) {
-      setError("This address does not point at a store.");
+      setError(hostShellLabels.addressNotStoreError);
       setLoading(false);
       setNavigating(false);
       return;
@@ -429,7 +430,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       if (!res.ok) {
         throw new Error(
           res.status === 403 && previewAudience
-            ? "Preview requires a tenant admin sign-in"
+            ? hostShellLabels.previewRequiresAdminError
             : `HTTP ${res.status}`,
         );
       }
@@ -455,7 +456,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
             if (!res.ok) {
               throw new Error(
                 res.status === 403 && previewAudience
-                  ? "Preview requires a tenant admin sign-in"
+                  ? hostShellLabels.previewRequiresAdminError
                   : `HTTP ${res.status}`,
               );
             }
@@ -466,7 +467,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       if (isStale()) return;
 
       const tree = body.layout as Spec | null;
-      if (!tree) throw new Error("No layout spec returned");
+      if (!tree) throw new Error(hostShellLabels.noLayoutSpecError);
       // Initial state for list-driven layouts: the edge supplies a bounded `state` so a repeat has something to iterate on the first paint (SRV-C-03).
       if (body.state) tree.state = body.state;
       setPreview(body.preview);
@@ -504,7 +505,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         const shellTree = body.shell as Spec | null;
         const shellRef = body.shellRef;
         if (!shellTree || !shellRef) {
-          throw new Error("Editor layout missing shellRef or shell spec");
+          throw new Error(hostShellLabels.editorLayoutMissingShellError);
         }
 
         adminShellCacheRef.current = null;
@@ -520,7 +521,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         const shellTree = body.shell as Spec | null;
         const shellRef = body.shellRef;
         if (!shellTree || !shellRef) {
-          throw new Error("Panel layout missing shellRef or shell spec");
+          throw new Error(hostShellLabels.panelLayoutMissingShellError);
         }
 
         const panelSpec = assertAdminPanelSpec(tree);
@@ -529,7 +530,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
             ? adminShellCacheRef.current.props
             : adminShellPropsFromSpec(shellTree);
         if (!baseShellProps) {
-          throw new Error(`Shell layout "${shellRef}" missing AdminShell`);
+          throw new Error(
+            hostShellLabels.shellLayoutMissingAdminShellTemplate.replace("{shellRef}", shellRef),
+          );
         }
 
         if (adminShellCacheRef.current?.shellRef !== shellRef) {

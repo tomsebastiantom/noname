@@ -11,6 +11,7 @@ import { fetchTeamMembers } from "../../../auth/document-scope";
 import type { TeamUser } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import type { CoreActionName } from "../../../core/actions";
+import { SCOPE_ERROR_CODES } from "../../../core/actions/scope";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
@@ -44,7 +45,15 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
     (useStateValue(ADMIN_STATE.scope.agentBindings) as CollectionAgentBinding[] | undefined) ?? [];
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.scope.loading) as boolean | undefined) ?? true;
-  const loadError = useStateValue(ADMIN_STATE.scope.error) as string | null | undefined;
+  const rawLoadError = useStateValue(ADMIN_STATE.scope.error) as string | null | undefined;
+  const loadError =
+    rawLoadError === SCOPE_ERROR_CODES.loadFolders
+      ? labels.foldersLoadFailedMessage
+      : rawLoadError === SCOPE_ERROR_CODES.loadTeams
+        ? labels.teamsLoadFailedMessage
+        : rawLoadError === SCOPE_ERROR_CODES.loadScope
+          ? labels.loadFailedMessage
+          : rawLoadError;
 
   const [collection, setCollection] = useState("marketing");
   const [team, setTeam] = useState("marketing-team");

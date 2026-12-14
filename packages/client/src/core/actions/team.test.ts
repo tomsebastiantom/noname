@@ -105,9 +105,9 @@ describe("deactivateTeamUser outcome handling (BUG-ADMIN-1)", () => {
     expect(failure).toBeInstanceOf(Error);
     expect(unconfirmedReconcileOf(failure)).toBe("refreshed");
     expect((failure as { code: string }).code).toBe(UNCONFIRMED_MUTATION_CODE);
-    // The fallback sentence is honest on its own (the drawer substitutes the spec's copy), and the upstream
-    // status is not what the operator is shown.
-    expect((failure as Error).message).toContain("Couldn't confirm");
+    // The error carries a machine message; the drawer substitutes the spec's copy from `reconcile`. The
+    // upstream status is not what the operator is shown.
+    expect((failure as Error).message).toBe(`${UNCONFIRMED_MUTATION_CODE}:refreshed`);
     expect((failure as Error).message).not.toContain("Upstream unavailable");
   });
 
@@ -162,7 +162,7 @@ describe("deactivateTeamUser outcome handling (BUG-ADMIN-1)", () => {
       .catch((err: unknown) => err);
 
     expect(unconfirmedReconcileOf(failure)).toBe("unreadable");
-    expect((failure as Error).message).toContain("reload");
+    expect((failure as Error).message).toBe(`${UNCONFIRMED_MUTATION_CODE}:unreadable`);
   });
 
   it("a transport failure (no status at all) is an unknown outcome too, not a refusal", async () => {

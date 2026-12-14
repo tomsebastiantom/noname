@@ -1,4 +1,5 @@
 import { tenantPath, tenantRouteTable } from "@noname/contracts";
+import { authFlowLabels } from "@noname/layout-defaults";
 import { storeSlugFromHost } from "@noname/shared";
 import { apiFetchDataOptionalParsed } from "../lib/api";
 
@@ -7,7 +8,7 @@ let cached: { key: string; orgId: string } | null = null;
 export function requireStoreSlug(): string {
   const slug = storeSlugFromHost(window.location.hostname);
   if (!slug) {
-    throw new Error("This address does not name a store.");
+    throw new Error(authFlowLabels.addressNotStoreError);
   }
   return slug;
 }
@@ -35,7 +36,7 @@ export async function resolveOrgIdFromHostname(hostname: string): Promise<string
 export async function requireOrgId(): Promise<string> {
   const orgId = await resolveOrgIdFromHostname(window.location.hostname);
   if (!orgId) {
-    throw new Error("This address does not name a store.");
+    throw new Error(authFlowLabels.addressNotStoreError);
   }
   return orgId;
 }
