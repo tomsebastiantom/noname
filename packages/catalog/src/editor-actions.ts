@@ -2,6 +2,15 @@ import { z } from "zod";
 
 /** Catalog actions for the storefront visual editor (layout + page content). */
 export const editorActionSchemas = {
+  requestRichTextCollabTicket: {
+    params: z.object({
+      contentDocumentId: z.string().min(1),
+      fieldKey: z.string().min(1),
+      locale: z.string().min(1),
+      requestId: z.string().min(1),
+    }),
+    description: "Mint a one-time rich-text collaboration ticket for the editor's collab field",
+  },
   loadEditorLayout: {
     params: z.object({
       templateName: z.string().min(1),

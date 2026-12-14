@@ -1,11 +1,14 @@
+import { useActions, useStateStore } from "@json-render/react";
 import Collaboration from "@tiptap/extension-collaboration";
 import { useEffect, useRef, useState } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { sessionUserEmail } from "../../auth/session";
-import { mintRichTextCollabTicket, richTextCollabWsBaseUrl } from "../../editor/collab/collab-api";
+import { richTextCollabWsBaseUrl } from "../../editor/collab/collab-api";
+import { COLLAB_HUMAN_FALLBACK } from "../../editor/collab/collab-peer-display";
 import { peerPresenceColor } from "../../editor/collab/presence";
+import { richTextCollabTicketStatePath } from "../../editor/collab/rich-text-collab-state";
 import { YTiptapCollaborationCursor } from "./y-tiptap-collaboration-cursor";
 
 export type RichTextCollabBinding = {
@@ -13,6 +16,13 @@ export type RichTextCollabBinding = {
   provider: WebsocketProvider;
   connected: boolean;
 };
+
+let collabTicketRequestCounter = 0;
+
+function nextCollabTicketRequestId(): string {
+  collabTicketRequestCounter += 1;
+  return `rich-text-collab-ticket-${Date.now()}-${collabTicketRequestCounter}`;
+}
 
 export function useRichTextCollab(input: {
   enabled: boolean;
@@ -27,6 +37,8 @@ export function useRichTextCollab(input: {
   /** Y.Doc synced with server — safe to mount TipTap with Collaboration extensions. */
   ready: boolean;
 } {
+  const { execute } = useActions();
+  const { get } = useStateStore();
   const [binding, setBinding] = useState<RichTextCollabBinding | null>(null);
   const [connected, setConnected] = useState(false);
   const [synced, setSynced] = useState(false);
@@ -34,6 +46,10 @@ export function useRichTextCollab(input: {
   const ydocRef = useRef<Y.Doc | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const persistenceRef = useRef<IndexeddbPersistence | null>(null);
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
+  const getRef = useRef(get);
+  getRef.current = get;
 
   useEffect(() => {
     if (!input.enabled || !input.contentDocumentId) {
@@ -53,12 +69,21 @@ export function useRichTextCollab(input: {
 
     void (async () => {
       try {
-        const ticketPayload = await mintRichTextCollabTicket({
-          contentDocumentId: input.contentDocumentId as string,
-          fieldKey: input.fieldKey,
-          locale: input.locale,
+        const requestId = nextCollabTicketRequestId();
+        await executeRef.current({
+          action: "requestRichTextCollabTicket",
+          params: {
+            contentDocumentId: input.contentDocumentId as string,
+            fieldKey: input.fieldKey,
+            locale: input.locale,
+            requestId,
+          },
         });
         if (cancelled) return;
+        const ticketPayload = getRef.current(richTextCollabTicketStatePath(requestId)) as
+          | { ticket: string; expiresIn: number; roomName: string }
+          | undefined;
+        if (!ticketPayload) throw new Error("Rich text collab ticket unavailable");
 
         const wsProvider = new WebsocketProvider(
           richTextCollabWsBaseUrl(),
@@ -128,7 +153,7 @@ export function useRichTextCollab(input: {
 export function richTextCollabUser(peerSeed: string): { name: string; color: string } {
   const email = sessionUserEmail();
   return {
-    name: email ?? "Editor",
+    name: email ?? COLLAB_HUMAN_FALLBACK,
     color: peerPresenceColor(peerSeed),
   };
 }
