@@ -256,6 +256,18 @@ export const adminActionSchemas = {
   loadMediaAssets: {
     description: "Load asset library for media field picker",
   },
+  loadContentAsset: {
+    params: z.object({
+      assetId: z.string(),
+    }),
+    description: "Load one media asset's preview metadata for a media field",
+  },
+  loadContentReferenceOptions: {
+    params: z.object({
+      contentType: z.string(),
+    }),
+    description: "Load a reference target's schema and entries for the reference field picker",
+  },
   loadContentPickerOptions: {
     params: z.object({
       contentType: z.string(),

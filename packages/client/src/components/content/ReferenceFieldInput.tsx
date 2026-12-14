@@ -1,12 +1,13 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { useStateValue } from "@json-render/react";
+import { type ReactNode, useMemo } from "react";
 import type { ReferenceFieldOptions } from "../../core/actions/content";
+import { ADMIN_STATE, contentReferenceOptionsPath } from "../../core/admin-state";
+import { useMountAction } from "../../core/components/MountAction";
 import {
   type ContentEntryRow,
   type ContentTypeSchema,
   documentIdFromFieldValue,
   entryLabel,
-  getContentType,
-  listEntries,
 } from "../../documents/content-entries";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
@@ -17,6 +18,12 @@ export type ReferenceFieldLabels = {
   selectedPrefix: string;
   clearLabel: string;
   missingTargetMessage: string;
+};
+
+type LoadedReferenceOptions = ReferenceFieldOptions & {
+  contentType: string;
+  loadedAt: number;
+  error: string | null;
 };
 
 function entryPickerBody(options: {
@@ -65,6 +72,7 @@ function entryPickerBody(options: {
 export function ReferenceFieldInput({
   label,
   required,
+  requiredSuffix,
   targetContentType,
   locale,
   value,
@@ -74,6 +82,7 @@ export function ReferenceFieldInput({
 }: Readonly<{
   label: string;
   required: boolean;
+  requiredSuffix: string;
   targetContentType: string;
   locale: string;
   value: string;
@@ -81,50 +90,26 @@ export function ReferenceFieldInput({
   labels: ReferenceFieldLabels;
   referenceOptions?: ReferenceFieldOptions;
 }>) {
-  const [entries, setEntries] = useState<ContentEntryRow[]>(referenceOptions?.entries ?? []);
-  const [targetSchema, setTargetSchema] = useState<ContentTypeSchema | null>(
-    referenceOptions?.schema ?? null,
+  const loadParams = useMemo(
+    () => (referenceOptions ? null : { contentType: targetContentType }),
+    [referenceOptions, targetContentType],
   );
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  useMountAction("loadContentReferenceOptions", loadParams);
+  const loaded = useStateValue(
+    targetContentType
+      ? contentReferenceOptionsPath(targetContentType)
+      : ADMIN_STATE.content.referenceOptions,
+  ) as LoadedReferenceOptions | undefined;
+  const activeLoaded = loaded?.contentType === targetContentType ? loaded : undefined;
+  const entries = referenceOptions?.entries ?? activeLoaded?.entries ?? [];
+  const targetSchema = referenceOptions?.schema ?? activeLoaded?.schema ?? null;
+  const loading = !referenceOptions && targetContentType !== "" && activeLoaded === undefined;
+  const error = referenceOptions ? null : (activeLoaded?.error ?? null);
 
   const selectedDocumentId = documentIdFromFieldValue(value);
   const selectedEntry = selectedDocumentId
     ? entries.find((entry) => entry.id === selectedDocumentId)
     : undefined;
-
-  useEffect(() => {
-    if (referenceOptions) {
-      setEntries(referenceOptions.entries);
-      setTargetSchema(referenceOptions.schema);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
-    let cancelled = false;
-    if (!targetContentType) return;
-
-    setLoading(true);
-    setError(null);
-    void Promise.all([listEntries(targetContentType), getContentType(targetContentType)])
-      .then(([rows, typeDef]) => {
-        if (!cancelled) {
-          setEntries(rows);
-          setTargetSchema(typeDef?.schema ?? null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [targetContentType, referenceOptions]);
 
   if (!targetContentType) {
     return (
@@ -138,7 +123,7 @@ export function ReferenceFieldInput({
     <div className="flex flex-col gap-2">
       <Label>
         {label}
-        {required ? " *" : ""}
+        {required ? requiredSuffix : ""}
         <span className="ml-2 text-xs font-normal text-muted-foreground">
           → {targetContentType}
         </span>

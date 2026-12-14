@@ -135,6 +135,10 @@ export const ADMIN_STATE = {
     error: "/admin/content/error",
     mediaAssets: "/admin/content/mediaAssets",
     mediaAssetsLoading: "/admin/content/mediaAssetsLoading",
+    /** One media asset's preview metadata, keyed by asset id (the field reads it instead of calling the API). */
+    assetPreviews: "/admin/content/assetPreviews",
+    /** One reference target's entries + schema, keyed by content type. */
+    referenceOptions: "/admin/content/referenceOptions",
     richTextPicker: "/admin/content/richTextPicker",
     assetUploads: "/admin/content/assetUploads",
     entries: "/admin/content/entries",
@@ -297,4 +301,14 @@ export function documentShareStatePath(slot: "editor" | "publisher", documentId:
 /** One rich-text asset upload's result, keyed by the request that asked for it. */
 export function contentAssetUploadPath(requestId: string): string {
   return `${ADMIN_STATE.content.assetUploads}/${requestId}`;
+}
+
+/** One media asset's preview metadata, keyed by the asset id the field holds. */
+export function contentAssetPreviewPath(assetId: string): string {
+  return `${ADMIN_STATE.content.assetPreviews}/${assetId}`;
+}
+
+/** One reference target's picker rows + schema, keyed by content type. */
+export function contentReferenceOptionsPath(contentType: string): string {
+  return `${ADMIN_STATE.content.referenceOptions}/${contentType}`;
 }

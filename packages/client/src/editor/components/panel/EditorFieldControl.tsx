@@ -75,6 +75,7 @@ export function EditorFieldControl({
       <MediaFieldInput
         label={field.label}
         required={false}
+        requiredSuffix={shellLabels.fieldRequiredSuffix}
         value={displayValue}
         onChange={(value) => onValueChange(value || null)}
         labels={mediaFieldLabelsSchema.parse(shellLabels)}

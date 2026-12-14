@@ -1,7 +1,7 @@
 import type { Spec } from "@json-render/core";
 import type { ContentTypeSchema } from "@noname/documents";
-import { contentAssetActions } from "../core/actions/content-assets";
 import { visualEditorShellLabels } from "@noname/layout-defaults";
+import { contentAssetActions } from "../core/actions/content-assets";
 import type { CatalogActionHandler } from "../core/actions/types";
 import {
   getContentType,
@@ -16,9 +16,25 @@ import {
   saveLayout,
   specToJson,
 } from "../documents/layout-entries";
+import { mintRichTextCollabTicket } from "./collab/collab-api";
+import { richTextCollabTicketStatePath } from "./collab/rich-text-collab-state";
 
 export const editorActionHandlers = {
   ...contentAssetActions,
+
+  requestRichTextCollabTicket: (async (params, setState) => {
+    const { contentDocumentId, fieldKey, locale, requestId } = (params ?? {}) as {
+      contentDocumentId?: string;
+      fieldKey?: string;
+      locale?: string;
+      requestId?: string;
+    };
+    if (!contentDocumentId || !fieldKey || !locale || !requestId) return;
+    setState(
+      richTextCollabTicketStatePath(requestId),
+      await mintRichTextCollabTicket({ contentDocumentId, fieldKey, locale }),
+    );
+  }) satisfies CatalogActionHandler,
 
   loadEditorLayout: (async (params) => {
     const { templateName, segment = "default" } = (params ?? {}) as {

@@ -1,12 +1,12 @@
-import { useActions, useStateValue } from "@json-render/react";
-import { useEffect, useRef, useState } from "react";
-import { ADMIN_STATE } from "../../core/admin-state";
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import { useMemo, useRef, useState } from "react";
 import {
-  type AssetSummary,
-  documentIdFromFieldValue,
-  getAsset,
-  uploadAsset,
-} from "../../documents/content-entries";
+  ADMIN_STATE,
+  contentAssetPreviewPath,
+  contentAssetUploadPath,
+} from "../../core/admin-state";
+import { useMountAction } from "../../core/components/MountAction";
+import { type AssetSummary, documentIdFromFieldValue } from "../../documents/content-entries";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 
@@ -18,22 +18,32 @@ export type MediaFieldLabels = {
   clearLabel: string;
 };
 
+let mediaRequestCounter = 0;
+
+function nextMediaRequestId(): string {
+  mediaRequestCounter += 1;
+  return `media-asset-${Date.now()}-${mediaRequestCounter}`;
+}
+
 export function MediaFieldInput({
   label,
   required,
+  requiredSuffix,
   value,
   onChange,
   labels,
 }: Readonly<{
   label: string;
   required: boolean;
+  requiredSuffix: string;
   value: string;
   onChange: (value: string) => void;
   labels: MediaFieldLabels;
 }>) {
   const { execute } = useActions();
+  const { get } = useStateStore();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<AssetSummary | null>(null);
+  const [uploadedPreview, setUploadedPreview] = useState<AssetSummary | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,34 +53,34 @@ export function MediaFieldInput({
     (useStateValue(ADMIN_STATE.content.mediaAssetsLoading) as boolean | undefined) ?? false;
 
   const selectedDocumentId = documentIdFromFieldValue(value);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!selectedDocumentId) {
-      setPreview(null);
-      return;
-    }
-
-    void getAsset(selectedDocumentId)
-      .then((asset) => {
-        if (!cancelled) setPreview(asset);
-      })
-      .catch(() => {
-        if (!cancelled) setPreview(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedDocumentId]);
+  const loadParams = useMemo(
+    () => (selectedDocumentId ? { assetId: selectedDocumentId } : null),
+    [selectedDocumentId],
+  );
+  useMountAction("loadContentAsset", loadParams);
+  const loadedPreview = useStateValue(
+    selectedDocumentId
+      ? contentAssetPreviewPath(selectedDocumentId)
+      : ADMIN_STATE.content.assetPreviews,
+  ) as AssetSummary | null | undefined;
+  const preview =
+    selectedDocumentId === null
+      ? null
+      : uploadedPreview?.id === selectedDocumentId
+        ? uploadedPreview
+        : (loadedPreview ?? null);
 
   async function onUpload(file: File) {
     setUploading(true);
     setError(null);
     try {
-      const asset = await uploadAsset(file);
-      onChange(JSON.stringify({ documentId: asset.id }));
-      setPreview(asset);
+      const requestId = nextMediaRequestId();
+      await execute({ action: "uploadContentAsset", params: { file, requestId } });
+      const asset = get(contentAssetUploadPath(requestId)) as AssetSummary | undefined;
+      if (asset) {
+        onChange(JSON.stringify({ documentId: asset.id }));
+        setUploadedPreview(asset);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -92,7 +102,7 @@ export function MediaFieldInput({
     <div className="flex flex-col gap-2">
       <Label>
         {label}
-        {required ? " *" : ""}
+        {required ? requiredSuffix : ""}
       </Label>
 
       {preview?.url && (

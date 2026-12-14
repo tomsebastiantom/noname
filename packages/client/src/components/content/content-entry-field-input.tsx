@@ -97,6 +97,7 @@ export function ContentEntryFieldInput({
       <MediaFieldInput
         label={field.label}
         required={field.required}
+        requiredSuffix={contentFieldLabels.fieldRequiredSuffix}
         value={value}
         onChange={onChange}
         labels={mediaLabels}
@@ -110,6 +111,7 @@ export function ContentEntryFieldInput({
       <ReferenceFieldInput
         label={field.label}
         required={field.required}
+        requiredSuffix={contentFieldLabels.fieldRequiredSuffix}
         targetContentType={targetContentType}
         locale={locale}
         value={value}
