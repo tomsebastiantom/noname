@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../../../components/ui/card";
+import { ANALYTICS_ERROR_CODES } from "../../../core/actions/analytics";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { AnalyticsAggregationRow, AnalyticsEventRow } from "../../../data/analytics";
@@ -41,6 +42,7 @@ type AnalyticsEventsLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  loadFailedMessage: string;
   emptyEvents: string;
   emptyAggregations: string;
   refreshLabel: string;
@@ -68,7 +70,9 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
     (useStateValue(ADMIN_STATE.analytics.aggregations) as AnalyticsAggregationRow[] | undefined) ??
     [];
   const loading = (useStateValue(ADMIN_STATE.analytics.loading) as boolean | undefined) ?? true;
-  const loadError = useStateValue(ADMIN_STATE.analytics.error) as string | null | undefined;
+  const rawLoadError = useStateValue(ADMIN_STATE.analytics.error) as string | null | undefined;
+  const loadError =
+    rawLoadError === ANALYTICS_ERROR_CODES.load ? labels.loadFailedMessage : rawLoadError;
 
   const aggregationColumns: DataTableColumn<AnalyticsAggregationRow>[] = [
     {

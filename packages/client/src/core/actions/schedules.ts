@@ -1,6 +1,7 @@
 import { schedulePath, scheduleRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
+import { actionError } from "./action-error";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -10,6 +11,17 @@ import type { CatalogActionHandler } from "./types";
  * behaviour and behaviour is reviewed. The panel says so instead of offering a form that could never be honest.
  */
 const STATE = ADMIN_STATE.schedules;
+
+/** Stable codes for failures without a server message; `SchedulesAdmin` maps them to its label props. */
+export const SCHEDULE_ERROR_CODES = {
+  load: "schedules.loadFailed",
+  run: "schedules.runFailed",
+  pause: "schedules.pauseFailed",
+  pattern: "schedules.patternChangeFailed",
+  dryRun: "schedules.dryRunChangeFailed",
+  create: "schedules.createFailed",
+  delete: "schedules.deleteFailed",
+} as const;
 
 export type ScheduleNotice =
   | { kind: "ran"; name: string; items: number; dryRun: boolean }
@@ -30,7 +42,7 @@ async function loadSchedules(setState: (path: string, value: unknown) => void): 
     );
     setState(STATE.list, { schedules: data.schedules, definitions: data.definitions });
   } catch (cause) {
-    setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load schedules");
+    setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.load));
     setState(STATE.list, { schedules: [], definitions: [] });
   } finally {
     setState(STATE.loading, false);
@@ -61,7 +73,7 @@ export const scheduleActions = {
       } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Run failed");
+      setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.run));
     }
   }) satisfies CatalogActionHandler,
 
@@ -80,7 +92,7 @@ export const scheduleActions = {
       } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Pause failed");
+      setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.pause));
     }
   }) satisfies CatalogActionHandler,
 
@@ -99,7 +111,7 @@ export const scheduleActions = {
       } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Pattern change failed");
+      setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.pattern));
     }
   }) satisfies CatalogActionHandler,
 
@@ -118,7 +130,7 @@ export const scheduleActions = {
       } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Dry-run change failed");
+      setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.dryRun));
     }
   }) satisfies CatalogActionHandler,
 };
@@ -144,7 +156,7 @@ export const scheduleCreateActions = {
       } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Create failed");
+      setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.create));
     }
   }) satisfies CatalogActionHandler,
 
@@ -157,7 +169,7 @@ export const scheduleCreateActions = {
       setState(STATE.notice, { kind: "deleted" } satisfies ScheduleNotice);
       await loadSchedules(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Delete failed");
+      setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.delete));
     }
   }) satisfies CatalogActionHandler,
 };

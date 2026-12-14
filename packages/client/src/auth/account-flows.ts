@@ -5,6 +5,7 @@ import {
   sessionTokensSchema,
   totpEnrollmentSchema,
 } from "@noname/contracts";
+import { authFlowLabels } from "@noname/layout-defaults";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { loadOidcConfig } from "./config";
 import { createCodeVerifier } from "./oauth";
@@ -14,7 +15,7 @@ import { setSessionIdentity, setSessionToken } from "./session";
 async function loadOidcOrThrow() {
   const oidc = await loadOidcConfig();
   if (!oidc) {
-    throw new Error("Sign-in is not configured for this store.");
+    throw new Error(authFlowLabels.signInNotConfiguredError);
   }
   return oidc;
 }
@@ -90,7 +91,7 @@ export async function loginWithPassword(
   }
 
   if (!data.accessToken) {
-    throw new Error("No access token returned");
+    throw new Error(authFlowLabels.noAccessTokenError);
   }
 
   setSessionToken(data.accessToken, data.expiresIn ?? 3600);

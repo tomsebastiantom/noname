@@ -3,6 +3,7 @@ import { defineRegistry } from "@json-render/react";
 import { shadcnComponents } from "@json-render/shadcn";
 import { type CatalogSchemaGroup, catalogSchemasFor } from "@noname/catalog";
 import type { LayoutRenderAs } from "@noname/contracts";
+import { hostShellLabels } from "@noname/layout-defaults";
 import { coreActionHandlers } from "../core/actions";
 import { coreComponents } from "../core/components";
 import { catalog } from "./catalog";
@@ -65,7 +66,9 @@ export function createPlatformRegistry({
   );
   if (missing.length > 0) {
     throw new Error(
-      `[registry:${surface}] no implementation for catalogue component(s): ${missing.join(", ")} — rendering one would blank the block.`,
+      hostShellLabels.registryMissingImplementationTemplate
+        .replaceAll("{surface}", surface)
+        .replaceAll("{missing}", missing.join(", ")),
     );
   }
 
@@ -74,7 +77,9 @@ export function createPlatformRegistry({
     if (type in implemented) continue;
     guarded[type] = () => {
       throw new Error(
-        `[registry:${surface}] "${type}" is not implemented on the ${surface} surface; a layout naming it cannot render here.`,
+        hostShellLabels.registryUnsupportedComponentTemplate
+          .replaceAll("{surface}", surface)
+          .replaceAll("{type}", type),
       );
     };
   }

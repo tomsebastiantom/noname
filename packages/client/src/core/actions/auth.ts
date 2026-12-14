@@ -158,7 +158,7 @@ export const authActions = {
     const storeSlug = requireStoreSlug();
     const raw = sessionStorage.getItem("noname_mfa_login");
     if (!raw) {
-      throw new Error("MFA session expired — sign in again");
+      throw new Error("MFA_SESSION_EXPIRED");
     }
     const state = JSON.parse(raw) as MfaLoginState;
     await verifyMfaAndLogin(storeSlug, state, totpCode);

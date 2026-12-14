@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../../../components/ui/card";
+import { TRACE_ERROR_CODES } from "../../../core/actions/traces";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { TraceSpanDto, TraceSummaryDto } from "../../../data/traces";
@@ -20,6 +21,9 @@ type TracesAdminLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  loadFailedMessage: string;
+  detailLoadFailedMessage: string;
+  traceNotFoundMessage: string;
   empty: string;
   refreshLabel: string;
   refreshingLabel: string;
@@ -46,6 +50,19 @@ type TracesAdminLabels = {
 function shortTraceId(traceId: string): string {
   if (traceId.length <= 16) return traceId;
   return `${traceId.slice(0, 8)}…${traceId.slice(-4)}`;
+}
+
+function errorText(labels: TracesAdminLabels, error: string | null | undefined) {
+  switch (error) {
+    case TRACE_ERROR_CODES.load:
+      return labels.loadFailedMessage;
+    case TRACE_ERROR_CODES.detail:
+      return labels.detailLoadFailedMessage;
+    case TRACE_ERROR_CODES.notFound:
+      return labels.traceNotFoundMessage;
+    default:
+      return error;
+  }
 }
 
 function SpanWaterfall({
@@ -97,7 +114,10 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
 
   const traces = (useStateValue(ADMIN_STATE.traces.traces) as TraceSummaryDto[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.traces.loading) as boolean | undefined) ?? true;
-  const loadError = useStateValue(ADMIN_STATE.traces.error) as string | null | undefined;
+  const loadError = errorText(
+    labels,
+    useStateValue(ADMIN_STATE.traces.error) as string | null | undefined,
+  );
   const selectedTraceId = useStateValue(ADMIN_STATE.traces.selectedTraceId) as
     | string
     | null
@@ -108,7 +128,10 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     (useStateValue(ADMIN_STATE.traces.detailSpans) as TraceSpanDto[] | undefined) ?? [];
   const detailLoading =
     (useStateValue(ADMIN_STATE.traces.detailLoading) as boolean | undefined) ?? false;
-  const detailError = useStateValue(ADMIN_STATE.traces.detailError) as string | null | undefined;
+  const detailError = errorText(
+    labels,
+    useStateValue(ADMIN_STATE.traces.detailError) as string | null | undefined,
+  );
 
   useEffect(() => {
     // The panel is in the document, so the server already allowed it; the detail request stays API-guarded server-side.

@@ -75,7 +75,7 @@ export const layoutActions = {
 
   saveLoginBranding: (async (params) => {
     const { values } = (params ?? {}) as { values?: LoginBrandingValues };
-    if (!values) throw new Error("Missing login branding values");
+    if (!values) throw new Error("LOGIN_BRANDING_VALUES_REQUIRED");
     await saveLoginBrandingSettings(values);
   }) satisfies CatalogActionHandler,
 

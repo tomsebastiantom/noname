@@ -14,7 +14,7 @@ import {
 } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import type { RoutingPageLoaded } from "../../../core/actions/routing";
+import { ROUTING_PAGE_NOT_FOUND, type RoutingPageLoaded } from "../../../core/actions/routing";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -156,6 +156,15 @@ function PageEntryDetailFields({
   );
 }
 
+function resolvedLoadError(
+  labels: PageEntryLabels,
+  pageKey: string,
+  loadError: string | null | undefined,
+): string | null | undefined {
+  if (loadError !== ROUTING_PAGE_NOT_FOUND) return loadError;
+  return `${labels.pageNotFoundPrefix} ${pageKey} ${labels.pageNotFoundSuffix}`;
+}
+
 function PageEntryAdminBody({ props }: PageEntryAdminProps) {
   const labels = props;
   const pageKey = routingPageKeyFromPath(window.location.pathname);
@@ -168,7 +177,11 @@ function PageEntryAdminBody({ props }: PageEntryAdminProps) {
     | RoutingPageLoaded
     | undefined;
   const loading = (useStateValue(ADMIN_STATE.routing.loading) as boolean | undefined) ?? true;
-  const loadError = useStateValue(ADMIN_STATE.routing.error) as string | null | undefined;
+  const loadError = resolvedLoadError(
+    labels,
+    pageKey,
+    useStateValue(ADMIN_STATE.routing.error) as string | null | undefined,
+  );
 
   const [newPageKey, setNewPageKey] = useState("");
 

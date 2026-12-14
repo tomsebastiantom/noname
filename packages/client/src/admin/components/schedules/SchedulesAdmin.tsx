@@ -1,7 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { ScheduleViewDto } from "@noname/contracts";
 import { useState } from "react";
-import type { ScheduleNotice } from "../../../core/actions/schedules";
+import { SCHEDULE_ERROR_CODES, type ScheduleNotice } from "../../../core/actions/schedules";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 
@@ -49,6 +49,29 @@ function noticeText(props: SchedulesAdminProps, notice: ScheduleNotice): string 
   }
 }
 
+function errorText(props: SchedulesAdminProps, error: string | null): string | null {
+  switch (error) {
+    case null:
+      return null;
+    case SCHEDULE_ERROR_CODES.load:
+      return props.loadFailedMessage;
+    case SCHEDULE_ERROR_CODES.run:
+      return props.runFailedMessage;
+    case SCHEDULE_ERROR_CODES.pause:
+      return props.pauseFailedMessage;
+    case SCHEDULE_ERROR_CODES.pattern:
+      return props.patternChangeFailedMessage;
+    case SCHEDULE_ERROR_CODES.dryRun:
+      return props.dryRunChangeFailedMessage;
+    case SCHEDULE_ERROR_CODES.create:
+      return props.createFailedMessage;
+    case SCHEDULE_ERROR_CODES.delete:
+      return props.deleteFailedMessage;
+    default:
+      return error;
+  }
+}
+
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();
   const data = useStateValue(ADMIN_STATE.schedules.list) as {
@@ -56,7 +79,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
     definitions?: Definition[];
   } | null;
   const loading = useStateValue(ADMIN_STATE.schedules.loading) as boolean | null;
-  const error = useStateValue(ADMIN_STATE.schedules.error) as string | null;
+  const error = errorText(props, useStateValue(ADMIN_STATE.schedules.error) as string | null);
   const notice = useStateValue(ADMIN_STATE.schedules.notice) as ScheduleNotice | null;
 
   const [definition, setDefinition] = useState("");

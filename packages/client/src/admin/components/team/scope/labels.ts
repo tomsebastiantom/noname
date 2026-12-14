@@ -66,4 +66,7 @@ export type ScopeAdminLabels = {
   emptyFoldersMessage: string;
   emptyTeamsMessage: string;
   helpText: string;
+  foldersLoadFailedMessage: string;
+  teamsLoadFailedMessage: string;
+  loadFailedMessage: string;
 };

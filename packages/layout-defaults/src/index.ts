@@ -58,6 +58,7 @@ import {
 export {
   authBarLabels,
   authCallbackLabels,
+  authFlowLabels,
   contentAdminLabels,
   contentFieldLabels,
   editorGateLabels,

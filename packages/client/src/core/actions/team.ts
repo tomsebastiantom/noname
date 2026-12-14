@@ -42,12 +42,8 @@ export class UnconfirmedTeamMutationError extends Error {
     readonly reconcile: TeamRosterReconcile,
     options?: { cause?: unknown },
   ) {
-    super(
-      reconcile === "refreshed"
-        ? "Couldn't confirm the change — the list was refreshed."
-        : "Couldn't confirm the change — reload the page.",
-      options,
-    );
+    // Machine message only: the surface resolves `reconcile` to its own label copy.
+    super(`${UNCONFIRMED_MUTATION_CODE}:${reconcile}`, options);
     this.name = "UnconfirmedTeamMutationError";
   }
 }

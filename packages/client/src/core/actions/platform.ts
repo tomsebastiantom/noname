@@ -10,6 +10,7 @@ import {
 } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
+import { actionError } from "./action-error";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -21,23 +22,38 @@ import type { CatalogActionHandler } from "./types";
  */
 type TenantRow = import("@noname/contracts").TenantDirectoryEntryDto;
 
-/** One line per tenant: "none", "done", or the step that stopped the purge. */
-function purgeSummary(state: TenantRow["purgeState"]): string {
-  if (!state) return "none";
+/**
+ * A structured purge status: the component renders the words from its flat label props.
+ * `none`, `done` and `inProgress` are outcomes; `stuck` carries the step and the server's status/error data.
+ */
+export type PurgeSummary =
+  | { kind: "none" }
+  | { kind: "done" }
+  | { kind: "inProgress" }
+  | { kind: "stuck"; step: string; status: string; lastError: string | null };
+
+function purgeSummary(state: TenantRow["purgeState"]): PurgeSummary {
+  if (!state) return { kind: "none" };
   const steps: string[] = ["documents", "idp", "provisioning", "directory"];
   const stuck = steps.find(
     (step) => state.steps[step] === "failed" || state.steps[step] === "running",
   );
   if (stuck) {
-    const suffix = state.lastError ? `: ${state.lastError}` : "";
-    return `${stuck} ${state.steps[stuck]}${suffix}`;
+    return {
+      kind: "stuck",
+      step: stuck,
+      status: state.steps[stuck] ?? "",
+      lastError: state.lastError ?? null,
+    };
   }
-  return steps.every((step) => state.steps[step] === "done") ? "done" : "in progress";
+  return steps.every((step) => state.steps[step] === "done")
+    ? { kind: "done" }
+    : { kind: "inProgress" };
 }
 
 export { purgeSummary };
 
-type TenantState = { provisioning: string; verdict: string; purge: string };
+type TenantState = { provisioning: string; verdict: string; purge: PurgeSummary };
 
 /** Catalog action parameters arrive untyped; this is the one place the shape is asserted. */
 function orgIdOf(params: unknown): string | undefined {
@@ -57,6 +73,20 @@ export type PlatformNotice =
   | { kind: "purged" };
 
 export const PLATFORM_ROLLBACK_RESULT = "rolledBack";
+
+/** Stable codes for failures without a server message; `PlatformTenantsAdmin` maps them to its label props. */
+export const PLATFORM_ERROR_CODES = {
+  loadTenants: "platform.loadTenantsFailed",
+  create: "platform.createFailed",
+  backfill: "platform.backfillFailed",
+  invite: "platform.inviteFailed",
+  acknowledge: "platform.acknowledgeFailed",
+  promote: "platform.promoteFailed",
+  delete: "platform.deleteFailed",
+  purge: "platform.purgeFailed",
+  rollback: "platform.rollbackFailed",
+  history: "platform.historyFailed",
+} as const;
 
 async function loadRows(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
@@ -89,7 +119,7 @@ async function loadRows(setState: (path: string, value: unknown) => void): Promi
     );
     setState(STATE.rows, states);
   } catch (cause) {
-    setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load tenants");
+    setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.loadTenants));
     setState(STATE.tenants, []);
   } finally {
     setState(STATE.loading, false);
@@ -117,7 +147,7 @@ export const platformActions = {
       setState(STATE.notice, { kind: "provisioning", slug } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Create failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.create));
     }
   }) satisfies CatalogActionHandler,
 
@@ -135,7 +165,7 @@ export const platformActions = {
       } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Backfill failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.backfill));
     }
   }) satisfies CatalogActionHandler,
 
@@ -150,7 +180,7 @@ export const platformActions = {
       });
       setState(STATE.notice, { kind: "invited", email } satisfies PlatformNotice);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Invite failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.invite));
     }
   }) satisfies CatalogActionHandler,
 
@@ -165,7 +195,7 @@ export const platformActions = {
       });
       setState(STATE.notice, { kind: "acknowledged" } satisfies PlatformNotice);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Acknowledgement failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.acknowledge));
     }
   }) satisfies CatalogActionHandler,
 
@@ -192,7 +222,7 @@ export const platformActions = {
       );
       await loadRows(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Promotion failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.promote));
     }
   }) satisfies CatalogActionHandler,
 
@@ -207,7 +237,7 @@ export const platformActions = {
       setState(STATE.notice, { kind: "deleted" } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Delete failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.delete));
     }
   }) satisfies CatalogActionHandler,
 
@@ -223,7 +253,7 @@ export const platformActions = {
       setState(STATE.notice, { kind: "purged" } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "Purge failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.purge));
     }
   }) satisfies CatalogActionHandler,
 
@@ -236,7 +266,7 @@ export const platformActions = {
       await loadRows(setState);
     } catch (cause) {
       // A tenant with no previous release answers 409 with a clear message; surface it rather than inventing one.
-      setState(STATE.error, cause instanceof Error ? cause.message : "Rollback failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.rollback));
     }
   }) satisfies CatalogActionHandler,
 
@@ -251,7 +281,7 @@ export const platformActions = {
       setState(STATE.historyOrgId, orgId);
       setState(STATE.history, events);
     } catch (cause) {
-      setState(STATE.error, cause instanceof Error ? cause.message : "History failed");
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.history));
     }
   }) satisfies CatalogActionHandler,
 };

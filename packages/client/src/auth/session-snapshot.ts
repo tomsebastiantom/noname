@@ -1,3 +1,4 @@
+import { authFlowLabels } from "@noname/layout-defaults";
 import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
 
 /**
@@ -44,7 +45,7 @@ export const SESSION_SNAPSHOT_TIMEOUT_MS = 6_000;
 /** Why a shared read failed when the socket never answered. Callers treat it like any other unavailable read. */
 class SessionReadTimeoutError extends Error {
   constructor() {
-    super("The session check timed out.");
+    super(authFlowLabels.sessionCheckTimedOutError);
     this.name = "SessionReadTimeoutError";
   }
 }

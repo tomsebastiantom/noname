@@ -1,6 +1,14 @@
 import { fetchTraceDetail, fetchTraces } from "../../data/traces";
 import { ADMIN_STATE } from "../admin-state";
+import { actionError } from "./action-error";
 import type { CatalogActionHandler } from "./types";
+
+/** Stable codes for failures without a server message; `TracesAdmin` maps them to its label props. */
+export const TRACE_ERROR_CODES = {
+  load: "traces.loadFailed",
+  notFound: "traces.notFound",
+  detail: "traces.detailLoadFailed",
+} as const;
 
 export const tracesActions = {
   loadTracesAdmin: (async (_params, setState) => {
@@ -12,10 +20,7 @@ export const tracesActions = {
       setState(ADMIN_STATE.traces.selectedTraceId, null);
       setState(ADMIN_STATE.traces.detailSpans, []);
     } catch (err) {
-      setState(
-        ADMIN_STATE.traces.error,
-        err instanceof Error ? err.message : "Failed to load traces",
-      );
+      setState(ADMIN_STATE.traces.error, actionError(err, TRACE_ERROR_CODES.load));
       setState(ADMIN_STATE.traces.traces, []);
       setState(ADMIN_STATE.traces.detailSpans, []);
     } finally {
@@ -31,17 +36,14 @@ export const tracesActions = {
     try {
       const detail = await fetchTraceDetail(traceId);
       if (!detail) {
-        setState(ADMIN_STATE.traces.detailError, "Trace not found");
+        setState(ADMIN_STATE.traces.detailError, TRACE_ERROR_CODES.notFound);
         setState(ADMIN_STATE.traces.detailSpans, []);
         return;
       }
       setState(ADMIN_STATE.traces.selectedTraceId, traceId);
       setState(ADMIN_STATE.traces.detailSpans, detail.spans);
     } catch (err) {
-      setState(
-        ADMIN_STATE.traces.detailError,
-        err instanceof Error ? err.message : "Failed to load trace detail",
-      );
+      setState(ADMIN_STATE.traces.detailError, actionError(err, TRACE_ERROR_CODES.detail));
       setState(ADMIN_STATE.traces.detailSpans, []);
     } finally {
       setState(ADMIN_STATE.traces.detailLoading, false);

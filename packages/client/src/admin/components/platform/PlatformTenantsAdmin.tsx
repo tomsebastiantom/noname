@@ -1,7 +1,12 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { siteDomainLabels } from "@noname/layout-defaults";
 import { Fragment, useState } from "react";
-import { PLATFORM_ROLLBACK_RESULT, type PlatformNotice } from "../../../core/actions/platform";
+import {
+  PLATFORM_ERROR_CODES,
+  PLATFORM_ROLLBACK_RESULT,
+  type PlatformNotice,
+  type PurgeSummary,
+} from "../../../core/actions/platform";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
@@ -14,7 +19,7 @@ import { SiteDomainForm } from "../settings/SiteDomainForm";
  * (spec-driven-ui checklist). Copy that belongs to the product lives in the layout document's props.
  */
 type TenantRow = { orgId: string; slug: string; status: string; plan: string | null };
-type RowState = { provisioning: string; verdict: string; purge: string };
+type RowState = { provisioning: string; verdict: string; purge: PurgeSummary };
 type HistoryEvent = {
   action: string;
   recordedAt: string;
@@ -52,12 +57,58 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
   }
 }
 
+function errorText(props: PlatformTenantsAdminProps, error: string | null): string | null {
+  switch (error) {
+    case null:
+      return null;
+    case PLATFORM_ERROR_CODES.loadTenants:
+      return props.loadFailedMessage;
+    case PLATFORM_ERROR_CODES.create:
+      return props.createFailedMessage;
+    case PLATFORM_ERROR_CODES.backfill:
+      return props.backfillFailedMessage;
+    case PLATFORM_ERROR_CODES.invite:
+      return props.inviteFailedMessage;
+    case PLATFORM_ERROR_CODES.acknowledge:
+      return props.acknowledgeFailedMessage;
+    case PLATFORM_ERROR_CODES.promote:
+      return props.promoteFailedMessage;
+    case PLATFORM_ERROR_CODES.delete:
+      return props.deleteFailedMessage;
+    case PLATFORM_ERROR_CODES.purge:
+      return props.purgeFailedMessage;
+    case PLATFORM_ERROR_CODES.rollback:
+      return props.rollbackFailedMessage;
+    case PLATFORM_ERROR_CODES.history:
+      return props.historyFailedMessage;
+    default:
+      return error;
+  }
+}
+
+function purgeText(props: PlatformTenantsAdminProps, purge: PurgeSummary): string {
+  switch (purge.kind) {
+    case "none":
+      return props.purgeNoneLabel;
+    case "done":
+      return props.purgeDoneLabel;
+    case "inProgress":
+      return props.purgeInProgressLabel;
+    case "stuck":
+      return filled(purge.lastError ? props.purgeStuckErrorTemplate : props.purgeStuckTemplate, {
+        step: purge.step,
+        status: purge.status,
+        error: purge.lastError ?? "",
+      });
+  }
+}
+
 export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTenantsAdminProps>>) {
   const { execute } = useActions();
   const tenants = useStateValue(ADMIN_STATE.platform.tenants) as TenantRow[] | null;
   const rows = (useStateValue(ADMIN_STATE.platform.rows) as Record<string, RowState> | null) ?? {};
   const loading = useStateValue(ADMIN_STATE.platform.loading) as boolean | null;
-  const error = useStateValue(ADMIN_STATE.platform.error) as string | null;
+  const error = errorText(props, useStateValue(ADMIN_STATE.platform.error) as string | null);
   const notice = useStateValue(ADMIN_STATE.platform.notice) as PlatformNotice | null;
   const promoteResult = useStateValue(ADMIN_STATE.platform.promoteResult) as string | null;
   const history = useStateValue(ADMIN_STATE.platform.history) as HistoryEvent[] | null;
@@ -165,7 +216,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                       <td className="py-1">{state?.provisioning ?? props.pendingValueLabel}</td>
                       <td className="py-1">
                         {/* Where a purge stopped, or none/done (SRV-ID-07) — the operator-facing half of the saga. */}
-                        {state?.purge ?? props.pendingValueLabel}
+                        {state?.purge ? purgeText(props, state.purge) : props.pendingValueLabel}
                       </td>
                       <td className="py-1">
                         {state?.verdict ?? props.pendingValueLabel}
