@@ -1,11 +1,12 @@
-import type { useActions } from "@json-render/react";
+import { type useActions, useStateValue } from "@json-render/react";
 import { APPROVAL_GUARDED_TOOLS } from "@noname/contracts";
-import { useCallback, useEffect, useState } from "react";
-import type { AgentTask, OrchestrateOutput } from "../../../auth/agents";
-import { fetchToolApprovals, recordToolApproval, type ToolApproval } from "../../../auth/agents";
+import { useMemo, useState } from "react";
+import type { AgentTask, OrchestrateOutput, ToolApproval } from "../../../auth/agents";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { useMountAction } from "../../../core/components/MountAction";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
 import { artifactHref, stepStatusLabel } from "./orchestrate-output";
 
@@ -22,29 +23,22 @@ export function TaskDetail({
   orchestrateOutput,
   execute,
 }: TaskDetailProps) {
-  // The decisions recorded for this run; fetched on open and after each decision, because the run's toolset depends on them (SRV-EX-08).
-  const [approvals, setApprovals] = useState<ToolApproval[]>([]);
-  const [deciding, setDeciding] = useState<string | null>(null);
   const taskId = selectedTaskDetail.id;
-
-  const reload = useCallback(async () => {
-    try {
-      setApprovals(await fetchToolApprovals(taskId));
-    } catch {
-      // A run with no decisions answers with an empty list; a real failure leaves the surface empty rather than blocking the panel.
-      setApprovals([]);
-    }
-  }, [taskId]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  // The decisions recorded for this run; loaded on open and after each decision, because the run's toolset depends on them (SRV-EX-08).
+  const storedApprovals =
+    (useStateValue(ADMIN_STATE.agents.taskApprovals) as ToolApproval[] | undefined) ?? [];
+  const approvals = storedApprovals.filter((approval) => approval.taskId === taskId);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const loadParams = useMemo(() => ({ taskId }), [taskId]);
+  useMountAction("loadAgentTaskApprovals", loadParams);
 
   const decide = async (tool: string, decision: "approved" | "rejected") => {
     setDeciding(tool);
     try {
-      await recordToolApproval(taskId, { tool, decision });
-      await reload();
+      await execute({
+        action: "recordAgentTaskToolApproval",
+        params: { taskId, tool, decision },
+      });
     } finally {
       setDeciding(null);
     }
@@ -180,7 +174,7 @@ export function TaskDetail({
         variant="ghost"
         onClick={() => void execute({ action: "selectAgentTask", params: { taskId: null } })}
       >
-        Close
+        {labels.closeTaskLabel}
       </Button>
     </div>
   );

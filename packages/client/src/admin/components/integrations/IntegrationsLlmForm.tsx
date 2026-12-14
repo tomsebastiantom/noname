@@ -26,6 +26,7 @@ type IntegrationsLlmLabels = {
   loadingLabel: string;
   forbiddenLabel: string;
   providerLabel: string;
+  providerLabels: Record<string, string>;
   apiKeyLabel: string;
   apiKeyPlaceholderNew: string;
   apiKeyPlaceholderExisting: string;
@@ -88,8 +89,11 @@ function IntegrationsLlmFields({
           value={provider}
           onChange={(e) => setProvider(e.target.value as LlmProviderName)}
         >
-          <option value="openai">OpenAI</option>
-          <option value="anthropic">Anthropic</option>
+          {(["openai", "anthropic"] as const).map((providerOption) => (
+            <option key={providerOption} value={providerOption}>
+              {labels.providerLabels[providerOption] ?? providerOption}
+            </option>
+          ))}
         </select>
         {loaded.hasOrgKey ? (
           <p className="text-xs text-muted-foreground">{labels.configuredBadgeLabel}</p>
@@ -154,7 +158,12 @@ export function IntegrationsLlmFormBody({ props }: ComponentCtx<IntegrationsLlmL
         {loading || !loaded ? (
           <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
         ) : (
-          <IntegrationsLlmFields loaded={loaded} labels={labels} loadError={loadError} />
+          <IntegrationsLlmFields
+            key={loaded.loadedAt}
+            loaded={loaded}
+            labels={labels}
+            loadError={loadError}
+          />
         )}
       </CardContent>
     </Card>

@@ -57,9 +57,9 @@ export function FoldersSection({
               className="rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={newFolderParentId}
               onChange={(e) => onNewFolderParentIdChange(e.target.value)}
-              aria-label="Parent folder"
+              aria-label={labels.folderParentAriaLabel}
             >
-              <option value="">Top-level folder</option>
+              <option value="">{labels.folderParentOptionLabel}</option>
               {folderOptions.map((folder) => (
                 <option key={folder.id} value={folder.id}>
                   {indentFolderLabel(folder.label, folder.depth)}

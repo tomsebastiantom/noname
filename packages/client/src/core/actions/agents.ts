@@ -1,22 +1,36 @@
 import {
+  type AgentBudgetStatus,
   approveAgentTask,
   createAgentTask,
   deleteRegisteredAgent,
+  loadAgentBudget as fetchAgentBudget,
   fetchAgentTaskById,
   fetchAgentTasks,
   fetchRegisteredAgents,
+  fetchToolApprovals,
   grantAgentCollectionEditor,
   mintAgentToken,
+  saveAgentBudget as putAgentBudget,
+  recordToolApproval,
   registerAgent,
   rejectAgentTask,
 } from "../../auth/agents";
 import { ADMIN_STATE } from "../admin-state";
-import type { CatalogActionHandler } from "./types";
+import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 async function refreshAgents(setState: (path: string, value: unknown) => void): Promise<void> {
   const [registry, tasks] = await Promise.all([fetchRegisteredAgents(), fetchAgentTasks()]);
   setState(ADMIN_STATE.agents.registry, registry);
   setState(ADMIN_STATE.agents.tasks, tasks);
+}
+
+async function refreshTaskApprovals(setState: CatalogSetState, taskId: string): Promise<void> {
+  try {
+    setState(ADMIN_STATE.agents.taskApprovals, await fetchToolApprovals(taskId));
+  } catch {
+    // A run with no decisions answers with an empty list; a real failure leaves the surface empty rather than blocking the panel.
+    setState(ADMIN_STATE.agents.taskApprovals, []);
+  }
 }
 
 export const agentActions = {
@@ -71,6 +85,37 @@ export const agentActions = {
   clearMintedAgentToken: (async (_params, setState) => {
     setState(ADMIN_STATE.agents.mintedToken, null);
     setState(ADMIN_STATE.agents.mintedTokenExpiresAt, null);
+  }) satisfies CatalogActionHandler,
+
+  loadAgentBudget: (async (_params, setState) => {
+    try {
+      setState(ADMIN_STATE.agents.budget, await fetchAgentBudget());
+    } catch {
+      setState(ADMIN_STATE.agents.budget, null);
+    }
+  }) satisfies CatalogActionHandler,
+
+  saveAgentBudget: (async (params, setState) => {
+    const { policy } = params as { policy: Partial<AgentBudgetStatus["policy"]> };
+    await putAgentBudget(policy);
+    setState(ADMIN_STATE.agents.budget, await fetchAgentBudget());
+    setState(ADMIN_STATE.agents.budgetSaved, true);
+  }) satisfies CatalogActionHandler,
+
+  loadAgentTaskApprovals: (async (params, setState) => {
+    const { taskId } = params as { taskId: string };
+    await refreshTaskApprovals(setState, taskId);
+  }) satisfies CatalogActionHandler,
+
+  recordAgentTaskToolApproval: (async (params, setState) => {
+    const { taskId, tool, decision, reason } = params as {
+      taskId: string;
+      tool: string;
+      decision: "approved" | "rejected";
+      reason?: string;
+    };
+    await recordToolApproval(taskId, { tool, decision, ...(reason ? { reason } : {}) });
+    await refreshTaskApprovals(setState, taskId);
   }) satisfies CatalogActionHandler,
 
   createAgentTask: (async (params, setState) => {

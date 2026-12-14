@@ -6,7 +6,9 @@ export type AgentsAdminLabels = {
   registrySectionTitle: string;
   registrySectionDescription: string;
   slugLabel: string;
+  slugPlaceholder: string;
   labelLabel: string;
+  labelPlaceholder: string;
   registerLabel: string;
   registeringLabel: string;
   registerSuccessMessage: string;
@@ -17,6 +19,7 @@ export type AgentsAdminLabels = {
   mintingLabel: string;
   mintSuccessMessage: string;
   tokenExpiresLabel: string;
+  dismissLabel: string;
   grantFolderLabel: string;
   grantFolderSuccessMessage: string;
   folderSelectLabel: string;
@@ -39,6 +42,7 @@ export type AgentsAdminLabels = {
   createTaskSectionTitle: string;
   createTaskSectionDescription: string;
   taskPromptLabel: string;
+  taskPromptPlaceholder: string;
   taskAgentLabel: string;
   createTaskLabel: string;
   creatingTaskLabel: string;
@@ -48,6 +52,7 @@ export type AgentsAdminLabels = {
   artifactsSectionTitle: string;
   runSummaryLabel: string;
   noArtifactsMessage: string;
+  closeTaskLabel: string;
   stepStatusOkLabel: string;
   stepStatusDeniedLabel: string;
   stepStatusErrorLabel: string;

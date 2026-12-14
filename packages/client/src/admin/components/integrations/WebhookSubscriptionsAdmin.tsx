@@ -1,12 +1,9 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
-import {
-  createWebhookSubscription,
-  deleteWebhookSubscription,
-  retryWebhookOutboundDelivery,
-  type WebhookOutboundDeliveryRow,
-  type WebhookSubscriptionRow,
+import type {
+  WebhookOutboundDeliveryRow,
+  WebhookSubscriptionRow,
 } from "../../../auth/webhooks-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
@@ -33,7 +30,9 @@ type WebhookSubscriptionsLabels = {
   emptyLabel: string;
   refreshLabel: string;
   urlLabel: string;
+  urlPlaceholder: string;
   eventTypesLabel: string;
+  eventTypesDefault: string;
   eventTypesHelper: string;
   descriptionLabel: string;
   createLabel: string;
@@ -73,7 +72,7 @@ function SubscriptionsTable({
 }: {
   rows: WebhookSubscriptionRow[];
   labels: WebhookSubscriptionsLabels;
-  onDelete: (id: string) => Promise<void>;
+  onDelete: (id: string) => void;
   deletingId: string | null;
 }) {
   if (rows.length === 0) {
@@ -123,30 +122,18 @@ function SubscriptionsTable({
 function OutboundDeliveriesTable({
   rows,
   labels,
-  onRefresh,
+  onRetry,
   loading,
+  retryingId,
+  error,
 }: {
   rows: WebhookOutboundDeliveryRow[];
   labels: WebhookSubscriptionsLabels;
-  onRefresh: () => void;
+  onRetry: (id: string) => void;
   loading: boolean;
+  retryingId: string | null;
+  error: string | null;
 }) {
-  const [retryingId, setRetryingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleRetry(id: string) {
-    setError(null);
-    setRetryingId(id);
-    try {
-      await retryWebhookOutboundDelivery(id);
-      onRefresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRetryingId(null);
-    }
-  }
-
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">{labels.deliveriesEmptyLabel}</p>;
   }
@@ -185,7 +172,7 @@ function OutboundDeliveriesTable({
                       size="sm"
                       variant="outline"
                       disabled={loading || retryingId === row.id}
-                      onClick={() => void handleRetry(row.id)}
+                      onClick={() => onRetry(row.id)}
                     >
                       {retryingId === row.id ? labels.retryingLabel : labels.retryLabel}
                     </Button>
@@ -204,9 +191,10 @@ function OutboundDeliveriesTable({
 
 function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscriptionsLabels>) {
   const labels = props;
-  const { executeAction } = useCatalogSubmit();
-  useMountAction("loadWebhookSubscriptions", {});
-  useMountAction("loadWebhookOutboundDeliveries", {});
+  const catalog = useCatalogSubmit();
+  const { submit, executeAction, error, reset } = catalog;
+  useMountAction("loadWebhookSubscriptions");
+  useMountAction("loadWebhookOutboundDeliveries");
 
   const loading =
     (useStateValue(ADMIN_STATE.integrations.webhooks.loading) as boolean | undefined) ?? true;
@@ -233,11 +221,12 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
       | undefined) ?? [];
 
   const [url, setUrl] = useState("");
-  const [eventTypes, setEventTypes] = useState("order.paid, *");
+  const [eventTypes, setEventTypes] = useState(labels.eventTypesDefault);
   const [description, setDescription] = useState("");
   const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   async function refreshAll() {
     await Promise.all([
@@ -248,34 +237,47 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setCreating(true);
-    setCreateError(null);
-    try {
-      await createWebhookSubscription({
+    reset();
+    await submit({
+      action: "createWebhookSubscription",
+      params: {
         url: url.trim(),
         eventTypes: eventTypes
           .split(",")
           .map((value) => value.trim())
           .filter(Boolean),
         description: description.trim() || undefined,
-      });
-      setUrl("");
-      setDescription("");
-      await refreshAll();
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setCreating(false);
-    }
+      },
+      onPendingChange: setCreating,
+      onSuccess: () => {
+        setUrl("");
+        setDescription("");
+      },
+    });
   }
 
   async function handleDelete(id: string) {
     setDeletingId(id);
+    reset();
     try {
-      await deleteWebhookSubscription(id);
-      await refreshAll();
+      await submit({
+        action: "deleteWebhookSubscription",
+        params: { subscriptionId: id },
+      });
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function handleRetry(id: string) {
+    setRetryError(null);
+    setRetryingId(id);
+    try {
+      await executeAction("retryWebhookOutboundDelivery", { deliveryId: id });
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRetryingId(null);
     }
   }
 
@@ -286,9 +288,9 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
         {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
       </CardHeader>
       <CardContent className="space-y-8">
-        {mergeCatalogError(createError, loadError) ? (
+        {mergeCatalogError(error, loadError) ? (
           <Alert variant="destructive">
-            <AlertDescription>{mergeCatalogError(createError, loadError)}</AlertDescription>
+            <AlertDescription>{mergeCatalogError(error, loadError)}</AlertDescription>
           </Alert>
         ) : null}
 
@@ -301,7 +303,7 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
               required
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://merchant.example/hooks/noname"
+              placeholder={labels.urlPlaceholder}
             />
           </div>
           <div className="space-y-2">
@@ -340,7 +342,7 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
             <SubscriptionsTable
               rows={subscriptions}
               labels={labels}
-              onDelete={handleDelete}
+              onDelete={(id) => void handleDelete(id)}
               deletingId={deletingId}
             />
           )}
@@ -360,7 +362,9 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
               rows={deliveries}
               labels={labels}
               loading={deliveriesLoading}
-              onRefresh={() => void executeAction("loadWebhookOutboundDeliveries")}
+              retryingId={retryingId}
+              error={retryError}
+              onRetry={(id) => void handleRetry(id)}
             />
           )}
         </div>

@@ -21,15 +21,53 @@ import {
   withdrawCommsConsent,
 } from "../../auth/notifications-settings";
 import {
+  createWebhookSubscription,
+  deleteWebhookSubscription,
   loadWebhookOutboundDeliveries,
   loadWebhookSubscriptions,
+  retryWebhookOutboundDelivery,
 } from "../../auth/webhooks-settings";
 import { ADMIN_STATE } from "../admin-state";
-import type { CatalogActionHandler } from "./types";
+import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 export type IntegrationsLlmLoaded = LlmIntegrationState & { loadedAt: number };
 export type IntegrationsCommsLoaded = CommsIntegrationState & { loadedAt: number };
 export type IntegrationsOAuthLoaded = OAuthConnectionsState & { loadedAt: number };
+
+async function loadWebhookSubscriptionsInto(setState: CatalogSetState): Promise<void> {
+  setState(ADMIN_STATE.integrations.webhooks.loading, true);
+  setState(ADMIN_STATE.integrations.webhooks.error, null);
+  try {
+    setState(ADMIN_STATE.integrations.webhooks.loaded, await loadWebhookSubscriptions());
+  } catch (err) {
+    setState(
+      ADMIN_STATE.integrations.webhooks.error,
+      err instanceof Error ? err.message : String(err),
+    );
+    setState(ADMIN_STATE.integrations.webhooks.loaded, null);
+  } finally {
+    setState(ADMIN_STATE.integrations.webhooks.loading, false);
+  }
+}
+
+async function loadWebhookDeliveriesInto(setState: CatalogSetState): Promise<void> {
+  setState(ADMIN_STATE.integrations.webhookDeliveries.loading, true);
+  setState(ADMIN_STATE.integrations.webhookDeliveries.error, null);
+  try {
+    setState(
+      ADMIN_STATE.integrations.webhookDeliveries.loaded,
+      await loadWebhookOutboundDeliveries(50),
+    );
+  } catch (err) {
+    setState(
+      ADMIN_STATE.integrations.webhookDeliveries.error,
+      err instanceof Error ? err.message : String(err),
+    );
+    setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, null);
+  } finally {
+    setState(ADMIN_STATE.integrations.webhookDeliveries.loading, false);
+  }
+}
 
 export const integrationsActions = {
   loadIntegrationsLlm: (async (_params, setState) => {
@@ -242,36 +280,38 @@ export const integrationsActions = {
   }) satisfies CatalogActionHandler,
 
   loadWebhookSubscriptions: (async (_params, setState) => {
-    setState(ADMIN_STATE.integrations.webhooks.loading, true);
-    setState(ADMIN_STATE.integrations.webhooks.error, null);
-    try {
-      const rows = await loadWebhookSubscriptions();
-      setState(ADMIN_STATE.integrations.webhooks.loaded, rows);
-    } catch (err) {
-      setState(
-        ADMIN_STATE.integrations.webhooks.error,
-        err instanceof Error ? err.message : String(err),
-      );
-      setState(ADMIN_STATE.integrations.webhooks.loaded, null);
-    } finally {
-      setState(ADMIN_STATE.integrations.webhooks.loading, false);
-    }
+    await loadWebhookSubscriptionsInto(setState);
   }) satisfies CatalogActionHandler,
 
   loadWebhookOutboundDeliveries: (async (_params, setState) => {
-    setState(ADMIN_STATE.integrations.webhookDeliveries.loading, true);
-    setState(ADMIN_STATE.integrations.webhookDeliveries.error, null);
-    try {
-      const rows = await loadWebhookOutboundDeliveries(50);
-      setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, rows);
-    } catch (err) {
-      setState(
-        ADMIN_STATE.integrations.webhookDeliveries.error,
-        err instanceof Error ? err.message : String(err),
-      );
-      setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, null);
-    } finally {
-      setState(ADMIN_STATE.integrations.webhookDeliveries.loading, false);
-    }
+    await loadWebhookDeliveriesInto(setState);
+  }) satisfies CatalogActionHandler,
+
+  createWebhookSubscription: (async (params, setState) => {
+    const { url, eventTypes, description } = params as {
+      url: string;
+      eventTypes: string[];
+      description?: string;
+    };
+    await createWebhookSubscription({ url, eventTypes, description });
+    await Promise.all([
+      loadWebhookSubscriptionsInto(setState),
+      loadWebhookDeliveriesInto(setState),
+    ]);
+  }) satisfies CatalogActionHandler,
+
+  deleteWebhookSubscription: (async (params, setState) => {
+    const { subscriptionId } = params as { subscriptionId: string };
+    await deleteWebhookSubscription(subscriptionId);
+    await Promise.all([
+      loadWebhookSubscriptionsInto(setState),
+      loadWebhookDeliveriesInto(setState),
+    ]);
+  }) satisfies CatalogActionHandler,
+
+  retryWebhookOutboundDelivery: (async (params, setState) => {
+    const { deliveryId } = params as { deliveryId: string };
+    await retryWebhookOutboundDelivery(deliveryId);
+    await loadWebhookDeliveriesInto(setState);
   }) satisfies CatalogActionHandler,
 };

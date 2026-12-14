@@ -5,6 +5,8 @@ export type ScopeAdminLabels = {
   description: string | null;
   loadingLabel: string;
   folderLabel: string;
+  folderParentAriaLabel: string;
+  folderParentOptionLabel: string;
   folderPlaceholder: string;
   folderSelectLabel: string;
   teamLabel: string;
