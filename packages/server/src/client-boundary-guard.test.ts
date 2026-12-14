@@ -10,8 +10,13 @@ describe("render boundaries", () => {
 
   it("boundary component offers a way out, not a blank document", () => {
     const boundary = readFileSync(new URL("platform/surface-boundary.tsx", root), "utf8");
+    const labels = readFileSync(
+      new URL("../../layout-defaults/src/labels.ts", import.meta.url),
+      "utf8",
+    );
     expect(boundary).toMatch(/getDerivedStateFromError/);
-    expect(boundary).toMatch(/Back to site/);
+    expect(boundary).toMatch(/surfaceBoundaryLabels\.backToSiteLabel/);
+    expect(labels).toMatch(/backToSiteLabel: "Back to site"/);
     expect(boundary).toMatch(/window\.location\.reload/);
   });
 

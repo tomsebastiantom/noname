@@ -31,14 +31,13 @@ export const ACCOUNT_ROUTE_PATHS: Record<AccountRouteId, string> = (() => {
 export type AccountNavLink = {
   id: AccountRouteId;
   href: string;
-  label: string;
 };
 
 /** AuthBar + account nav — mirrors admin-routes pattern for storefront account pages. */
 export const ACCOUNT_NAV_LINKS: readonly AccountNavLink[] = [
-  { id: "preferences", href: ACCOUNT_ROUTE_PATHS.preferences, label: "Preferences" },
-  { id: "notifications", href: ACCOUNT_ROUTE_PATHS.notifications, label: "Notifications" },
-  { id: "security", href: ACCOUNT_ROUTE_PATHS.security, label: "Security" },
+  { id: "preferences", href: ACCOUNT_ROUTE_PATHS.preferences },
+  { id: "notifications", href: ACCOUNT_ROUTE_PATHS.notifications },
+  { id: "security", href: ACCOUNT_ROUTE_PATHS.security },
 ];
 
 export function canAccessAccountRoute(

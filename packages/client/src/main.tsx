@@ -1,5 +1,6 @@
 import "./index.css";
 import { previewRoutes } from "@noname/contracts/edge";
+import { hostShellLabels } from "@noname/layout-defaults";
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthBar } from "./core/components/AuthBar";
@@ -51,6 +52,7 @@ const AdminPlatformView = lazy(() =>
 );
 
 function App() {
+  const labels = hostShellLabels;
   const route = useAppRoute();
   const { storeSlug, pathname, template, adminRoute } = route;
   const page = useAppPageLoader(route);
@@ -85,7 +87,7 @@ function App() {
     return (
       <AppShell template={template}>
         <div className="flex flex-1 items-center justify-center p-12 text-muted-foreground">
-          Loading…
+          {labels.loadingLabel}
         </div>
       </AppShell>
     );
@@ -95,7 +97,7 @@ function App() {
     return (
       <AppShell template={template}>
         <div className="flex flex-1 items-center justify-center p-12 text-destructive">
-          Error: {error}
+          {labels.errorTemplate.replace("{error}", error)}
         </div>
       </AppShell>
     );
@@ -105,7 +107,7 @@ function App() {
     return (
       <AppShell template={template}>
         <div className="flex flex-1 items-center justify-center p-12 text-muted-foreground">
-          No spec found
+          {labels.noSpecLabel}
         </div>
       </AppShell>
     );
@@ -133,7 +135,9 @@ function App() {
   } else if (editorRoute && spec && editorShellSpec && layoutTemplateName) {
     mainContent = (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Suspense fallback={<p className="p-8 text-muted-foreground">Loading editor…</p>}>
+        <Suspense
+          fallback={<p className="p-8 text-muted-foreground">{labels.loadingEditorLabel}</p>}
+        >
           <EditPageView
             displaySpec={spec}
             shellSpec={editorShellSpec}
@@ -173,13 +177,13 @@ function App() {
           className="shrink-0 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-900 dark:text-amber-200"
           role="status"
         >
-          Previewing audience <strong>{preview.audienceKey}</strong>
+          {labels.previewingAudienceLabel} <strong>{preview.audienceKey}</strong>
           {preview.variantId
-            ? ` — variant “${preview.variantId}”`
-            : " — no binding for this page, showing the default variant"}
-          {" · "}
+            ? labels.previewVariantTemplate.replace("{variantId}", preview.variantId)
+            : labels.previewNoBindingLabel}
+          {labels.previewSeparatorLabel}
           <a className="underline" href={exitPreviewHref()}>
-            Exit preview
+            {labels.exitPreviewLabel}
           </a>
         </div>
       ) : null}
@@ -188,11 +192,12 @@ function App() {
           className="shrink-0 border-b border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-900 dark:text-emerald-200"
           role="status"
         >
-          Previewing <strong>unpublished changes</strong> — this page is resolved from the preview
-          environment.
-          {" · "}
+          {labels.previewingUnpublishedLeadLabel}{" "}
+          <strong>{labels.previewUnpublishedStrongLabel}</strong>
+          {labels.previewEnvironmentNoteLabel}
+          {labels.previewSeparatorLabel}
           <button type="button" className="underline" onClick={() => void exitEnvironmentPreview()}>
-            Exit preview
+            {labels.exitPreviewLabel}
           </button>
         </div>
       ) : null}
@@ -206,13 +211,13 @@ function App() {
           <div
             className="pointer-events-none absolute inset-x-0 top-0 z-50 h-0.5 animate-pulse bg-primary"
             role="progressbar"
-            aria-label="Loading page"
+            aria-label={labels.loadingPageAriaLabel}
           />
         ) : null}
         <Suspense
           fallback={
             <div className="flex flex-1 items-center justify-center p-12 text-muted-foreground">
-              Loading this page…
+              {labels.loadingThisPageLabel}
             </div>
           }
         >

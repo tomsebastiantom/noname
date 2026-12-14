@@ -1,3 +1,4 @@
+import { authCallbackLabels } from "@noname/layout-defaults";
 import { useEffect, useState } from "react";
 import {
   initBrowserObservability,
@@ -19,7 +20,7 @@ export function AuthCallbackPage() {
     }
 
     if (!code) {
-      setError("Missing authorization code");
+      setError(authCallbackLabels.missingCodeError);
       return;
     }
 
@@ -39,7 +40,7 @@ export function AuthCallbackPage() {
       <div className="noname-auth flex min-h-screen flex-col items-center justify-center p-6">
         <p className="max-w-md text-center text-destructive">{error}</p>
         <a href="/login" className="mt-4 text-sm text-primary underline-offset-4 hover:underline">
-          Back to sign in
+          {authCallbackLabels.backToSignInLabel}
         </a>
       </div>
     );
@@ -47,7 +48,7 @@ export function AuthCallbackPage() {
 
   return (
     <div className="noname-auth flex min-h-screen items-center justify-center p-6 text-muted-foreground">
-      Completing sign-in…
+      {authCallbackLabels.completingLabel}
     </div>
   );
 }

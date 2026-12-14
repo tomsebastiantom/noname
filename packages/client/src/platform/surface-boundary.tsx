@@ -1,3 +1,4 @@
+import { surfaceBoundaryLabels } from "@noname/layout-defaults";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 type SurfaceBoundaryProps = {
@@ -21,7 +22,7 @@ export class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoun
   state: SurfaceBoundaryState = { error: null };
 
   static getDerivedStateFromError(error: Error): SurfaceBoundaryState {
-    return { error: error.message || "This view failed to render" };
+    return { error: error.message || surfaceBoundaryLabels.errorFallbackLabel };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -36,21 +37,19 @@ export class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoun
           className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-12 text-center"
         >
           <p className="font-medium text-destructive">
-            This view failed to render: {this.state.error}
+            {surfaceBoundaryLabels.errorTemplate.replace("{error}", this.state.error)}
           </p>
-          <p className="text-sm text-muted-foreground">
-            The page specification is server data, so a bad block affects only this surface.
-          </p>
+          <p className="text-sm text-muted-foreground">{surfaceBoundaryLabels.explanationLabel}</p>
           <div className="flex gap-3">
             <button
               type="button"
               className="rounded-md border px-3 py-1 text-sm"
               onClick={() => window.location.reload()}
             >
-              Reload
+              {surfaceBoundaryLabels.reloadLabel}
             </button>
             <a className="rounded-md border px-3 py-1 text-sm" href="/">
-              Back to site
+              {surfaceBoundaryLabels.backToSiteLabel}
             </a>
           </div>
         </div>

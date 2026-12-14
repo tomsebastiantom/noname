@@ -1,3 +1,4 @@
+import { editorGateLabels } from "@noname/layout-defaults";
 import { Component, type ErrorInfo, type ReactNode, Suspense } from "react";
 
 type EditorGateProps = {
@@ -13,7 +14,7 @@ export class EditorGate extends Component<EditorGateProps, EditorGateState> {
   state: EditorGateState = { error: null };
 
   static getDerivedStateFromError(error: Error): EditorGateState {
-    return { error: error.message || "Editor failed to load" };
+    return { error: error.message || editorGateLabels.errorFallbackLabel };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -24,10 +25,10 @@ export class EditorGate extends Component<EditorGateProps, EditorGateState> {
     if (this.state.error) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-12 text-center">
-          <p className="text-destructive">Editor error: {this.state.error}</p>
-          <p className="text-sm text-muted-foreground">
-            Check the browser console, then reload without <code>?edit=true</code>.
+          <p className="text-destructive">
+            {editorGateLabels.errorTemplate.replace("{error}", this.state.error)}
           </p>
+          <p className="text-sm text-muted-foreground">{editorGateLabels.errorHint}</p>
         </div>
       );
     }
@@ -36,7 +37,7 @@ export class EditorGate extends Component<EditorGateProps, EditorGateState> {
       <Suspense
         fallback={
           <div className="flex min-h-0 flex-1 items-center justify-center p-12 text-muted-foreground">
-            Loading editor…
+            {editorGateLabels.loadingLabel}
           </div>
         }
       >

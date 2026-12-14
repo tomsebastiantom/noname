@@ -15,6 +15,8 @@ import { getFlagsSnapshot, subscribeFlags } from "./browser-observability";
 import { handlers as createHandlers } from "./handlers";
 import { SurfaceBoundary } from "./surface-boundary";
 
+type StateRecord = Record<string, unknown>;
+
 /**
  * Renders a layout spec with json-render providers and catalog action handlers.
  *
@@ -64,20 +66,19 @@ export function CatalogUiShell({
     const getState = () => store.getSnapshot();
     const getPathSetState = () => store.set.bind(store) as unknown as SetState;
     const handlers = createHandlers(getPathSetState, getState);
-    const getUpdaterSetState =
-      () => (updater: (previous: Record<string, unknown>) => Record<string, unknown>) => {
-        const previous = store.getSnapshot() as Record<string, unknown>;
-        const next = updater(previous);
-        const updates: Record<string, unknown> = {};
-        const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
-        for (const key of keys) {
-          if (previous[key] !== next[key]) {
-            const escapedKey = key.replace(/~/g, "~0").replace(/\//g, "~1");
-            updates[`/${escapedKey}`] = next[key];
-          }
+    const getUpdaterSetState = () => (updater: (previous: StateRecord) => StateRecord) => {
+      const previous = store.getSnapshot() as Record<string, unknown>;
+      const next = updater(previous);
+      const updates: Record<string, unknown> = {};
+      const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+      for (const key of keys) {
+        if (previous[key] !== next[key]) {
+          const escapedKey = key.replace(/~/g, "~0").replace(/\//g, "~1");
+          updates[`/${escapedKey}`] = next[key];
         }
-        if (Object.keys(updates).length > 0) store.update(updates);
-      };
+      }
+      if (Object.keys(updates).length > 0) store.update(updates);
+    };
     // Same precedence rule as the component merge: platform handlers win unless an extension declares the
     // action as an intentional replacement. `Object.assign` silently overwrote them.
     const merged = mergeActionHandlers([

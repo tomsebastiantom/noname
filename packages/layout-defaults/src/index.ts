@@ -56,16 +56,21 @@ import {
 } from "./specs";
 
 export {
+  authBarLabels,
+  authCallbackLabels,
   contentAdminLabels,
   contentFieldLabels,
+  editorGateLabels,
   formAiLabels,
   formPageLabels,
   formPasswordGateLabels,
   formRetentionLabels,
   formSharePanelLabels,
+  hostShellLabels,
   richTextEditorLabels,
   siteDomainLabels,
   submissionBulkBarLabels,
+  surfaceBoundaryLabels,
 } from "./labels";
 export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 
