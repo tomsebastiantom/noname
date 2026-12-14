@@ -19,16 +19,6 @@
     "placeholder": 0,
     "accessible": 0
   },
-  "packages/client/src/admin/components/audiences/AudiencesAdmin.tsx": {
-    "jsx": 6,
-    "placeholder": 1,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/auth-settings/apple-provider-section.tsx": {
-    "jsx": 4,
-    "placeholder": 1,
-    "accessible": 0
-  },
   "packages/client/src/admin/components/content/ContentEntryAdmin.tsx": {
     "jsx": 1,
     "placeholder": 0,
@@ -64,29 +54,9 @@
     "placeholder": 1,
     "accessible": 0
   },
-  "packages/client/src/admin/components/layout/LoginBrandingForm.tsx": {
-    "jsx": 14,
-    "placeholder": 1,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/pages/PageTreeAdmin.tsx": {
-    "jsx": 3,
-    "placeholder": 1,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/platform/PlatformTenantsAdmin.tsx": {
-    "jsx": 21,
-    "placeholder": 3,
-    "accessible": 0
-  },
   "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx": {
     "jsx": 1,
     "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/admin/components/schedules/SchedulesAdmin.tsx": {
-    "jsx": 14,
-    "placeholder": 1,
     "accessible": 0
   },
   "packages/client/src/admin/components/shared/DocumentShareField.tsx": {
