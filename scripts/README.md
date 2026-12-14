@@ -21,7 +21,7 @@ peer for the Windows host, so host→NodePort traffic is reset while they exist.
 | `check-deploy.mjs` (and `.test.mjs`) | `pnpm check:deploy`, `pnpm test:deploy` |
 | `check-import-surface.mjs` | `pnpm check:surface` |
 | `check-docs-site.mjs` | `pnpm docs:check` |
-| `no-hardcoded-copy.mts`, `route-contracts.mts` | report the ratchet counts (`--write` to record a deliberate change) |
+| `route-contracts.mts` | report the ratchet counts (`--write` to record a deliberate change) |
 
 ## Setup, seeding and operations
 
