@@ -1,4 +1,5 @@
 import type { Spec } from "@json-render/core";
+import { visualEditorShellLabels } from "@noname/layout-defaults";
 import { useMemo } from "react";
 import { mergeShellRuntimeConfig } from "./editor-session";
 import { parseShellFromSpec, useEditorShell } from "./use-editor-shell-labels";
@@ -32,10 +33,18 @@ export function useEditorShellConfig({
 
   const labelsMissingMessage = useMemo(() => {
     if (shellLabels?.labelsMissingHint) return shellLabels.labelsMissingHint;
-    if (!shellSpec?.root) return "Editor shell layout missing.";
+    if (!shellSpec?.root) {
+      return (
+        shellLabels?.shellLayoutMissingMessage ?? visualEditorShellLabels.shellLayoutMissingMessage
+      );
+    }
     const shell = shellSpec.elements[shellSpec.root];
     const hint = (shell?.props as { labelsMissingHint?: string } | undefined)?.labelsMissingHint;
-    return hint ?? "Editor shell layout missing or labels invalid.";
+    return (
+      hint ??
+      shellLabels?.shellLabelsInvalidMessage ??
+      visualEditorShellLabels.shellLabelsInvalidMessage
+    );
   }, [shellLabels, shellSpec]);
 
   return {

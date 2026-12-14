@@ -60,6 +60,7 @@ function AgentMessageBody({
         <p className="editor-agent-message-text editor-agent-message-text--error">
           {formatAgentTaskError(
             task.error ?? diagnostics.rawError ?? labels.agentStatusFailedLabel,
+            labels,
           )}
         </p>
         {onRetry ? (

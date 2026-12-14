@@ -1,5 +1,6 @@
 import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule, PERMISSIONS } from "@noname/auth";
 import { audiencePerformanceSummarySchema } from "@noname/contracts";
+import { audiencesAdminLabels as LABELS } from "@noname/layout-defaults";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RegisteredActivityType } from "../data/audiences";
 import {
@@ -64,49 +65,61 @@ describe("Audience admin surface", () => {
     expect(isRegisteredPredicate(paidActivity, "customer.email", "equals")).toBe(false);
     expect(isRegisteredPredicate(paidActivity, "order.status", "regex")).toBe(false);
     expect(() =>
-      buildAudienceCondition({
-        activity: paidActivity,
-        field: "customer.email",
-        operator: "equals",
-        value: "x@y.test",
-      }),
+      buildAudienceCondition(
+        {
+          activity: paidActivity,
+          field: "customer.email",
+          operator: "equals",
+          value: "x@y.test",
+        },
+        LABELS,
+      ),
     ).toThrow(/registered activity field/);
     expect(() =>
-      buildAudienceCondition({
-        activity: paidActivity,
-        field: "order.status",
-        operator: "regex",
-        value: "paid",
-      }),
+      buildAudienceCondition(
+        {
+          activity: paidActivity,
+          field: "order.status",
+          operator: "regex",
+          value: "paid",
+        },
+        LABELS,
+      ),
     ).toThrow(/registered activity field/);
   });
 
   it("authors typed conditions, explicit membership action/expiry, and only activates validated drafts", () => {
     expect(
-      buildAudienceCondition({
-        activity: paidActivity,
-        field: "order.total",
-        operator: "gte",
-        value: "50.5",
-      }),
+      buildAudienceCondition(
+        {
+          activity: paidActivity,
+          field: "order.total",
+          operator: "gte",
+          value: "50.5",
+        },
+        LABELS,
+      ),
     ).toEqual({
       field: "order.total",
       operator: "gte",
       value: 50.5,
     });
     expect(
-      buildAudienceCondition({
-        activity: paidActivity,
-        field: "order.status",
-        operator: "in",
-        value: "paid, refunded",
-      }),
+      buildAudienceCondition(
+        {
+          activity: paidActivity,
+          field: "order.status",
+          operator: "in",
+          value: "paid, refunded",
+        },
+        LABELS,
+      ),
     ).toEqual({
       field: "order.status",
       operator: "in",
       value: ["paid", "refunded"],
     });
-    expect(buildAudienceExpiry(30)).toEqual({ afterMs: 30 * 24 * 60 * 60 * 1000 });
+    expect(buildAudienceExpiry(30, LABELS)).toEqual({ afterMs: 30 * 24 * 60 * 60 * 1000 });
     expect(canActivateAudienceVersion("draft", false)).toBe(false);
     expect(canActivateAudienceVersion("draft", true)).toBe(true);
     expect(canActivateAudienceVersion("active", true)).toBe(false);
@@ -114,15 +127,18 @@ describe("Audience admin surface", () => {
 
   it("normalizes page scopes and creates finite event attribution bindings", () => {
     expect(
-      buildExperienceBinding({
-        pageKey: " products//featured/ ",
-        locale: "en-US",
-        schemaId: "published-layout-id",
-        variantId: "default",
-        goalEvent: "commerce.order.refunded",
-        attributionDays: 30,
-        approvedGoalEvents: ["commerce.order.refunded"],
-      }),
+      buildExperienceBinding(
+        {
+          pageKey: " products//featured/ ",
+          locale: "en-US",
+          schemaId: "published-layout-id",
+          variantId: "default",
+          goalEvent: "commerce.order.refunded",
+          attributionDays: 30,
+          approvedGoalEvents: ["commerce.order.refunded"],
+        },
+        LABELS,
+      ),
     ).toEqual({
       pageKey: "/products/featured",
       locale: "en-US",
@@ -132,50 +148,62 @@ describe("Audience admin surface", () => {
       attributionWindowDays: 30,
     });
     expect(() =>
-      buildExperienceBinding({
-        pageKey: "/products",
-        locale: "en-US",
-        schemaId: "layout",
-        variantId: "default",
-        goalEvent: "commerce.order.refunded",
-        attributionDays: 31,
-        approvedGoalEvents: ["commerce.order.refunded"],
-      }),
+      buildExperienceBinding(
+        {
+          pageKey: "/products",
+          locale: "en-US",
+          schemaId: "layout",
+          variantId: "default",
+          goalEvent: "commerce.order.refunded",
+          attributionDays: 31,
+          approvedGoalEvents: ["commerce.order.refunded"],
+        },
+        LABELS,
+      ),
     ).toThrow(/1 and 30 days/);
     expect(() =>
-      buildExperienceBinding({
-        pageKey: "/products/../account",
-        locale: "",
-        schemaId: "layout",
-        variantId: "default",
-        goalEvent: "commerce.order.refunded",
-        attributionDays: 30,
-        approvedGoalEvents: ["commerce.order.refunded"],
-      }),
+      buildExperienceBinding(
+        {
+          pageKey: "/products/../account",
+          locale: "",
+          schemaId: "layout",
+          variantId: "default",
+          goalEvent: "commerce.order.refunded",
+          attributionDays: 30,
+          approvedGoalEvents: ["commerce.order.refunded"],
+        },
+        LABELS,
+      ),
     ).toThrow(/normalized page/);
     expect(() =>
-      buildExperienceBinding({
-        pageKey: "/products",
-        locale: "",
-        schemaId: "layout",
-        variantId: "default",
-        goalEvent: "made.up.event",
-        attributionDays: 30,
-        approvedGoalEvents: ["commerce.order.refunded"],
-      }),
+      buildExperienceBinding(
+        {
+          pageKey: "/products",
+          locale: "",
+          schemaId: "layout",
+          variantId: "default",
+          goalEvent: "made.up.event",
+          attributionDays: 30,
+          approvedGoalEvents: ["commerce.order.refunded"],
+        },
+        LABELS,
+      ),
     ).toThrow(/approved registered outcome event/);
   });
 
   it("preserves fractional attribution days in the day-based binding contract", () => {
-    const binding = buildExperienceBinding({
-      pageKey: "/products",
-      locale: "",
-      schemaId: "layout",
-      variantId: "member",
-      goalEvent: "commerce.order.paid",
-      attributionDays: 2.5,
-      approvedGoalEvents: ["commerce.order.paid"],
-    });
+    const binding = buildExperienceBinding(
+      {
+        pageKey: "/products",
+        locale: "",
+        schemaId: "layout",
+        variantId: "member",
+        goalEvent: "commerce.order.paid",
+        attributionDays: 2.5,
+        approvedGoalEvents: ["commerce.order.paid"],
+      },
+      LABELS,
+    );
 
     expect(binding.attributionWindowDays).toBe(2.5);
     expect(formatAttributionWindowDays(binding.attributionWindowDays)).toBe("2.5");

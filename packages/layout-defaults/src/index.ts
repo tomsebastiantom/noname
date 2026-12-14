@@ -56,11 +56,13 @@ import {
 } from "./specs";
 
 export {
+  audiencesAdminLabels,
   authBarLabels,
   authCallbackLabels,
   authFlowLabels,
   contentAdminLabels,
   contentFieldLabels,
+  editorComponentOverrideLabels,
   editorGateLabels,
   formAiLabels,
   formPageLabels,
@@ -68,7 +70,9 @@ export {
   formRetentionLabels,
   formSharePanelLabels,
   hostShellLabels,
+  layoutDocumentLabels,
   richTextEditorLabels,
+  sessionReplayAdminLabels,
   siteDomainLabels,
   submissionBulkBarLabels,
   surfaceBoundaryLabels,

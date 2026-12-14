@@ -6,6 +6,7 @@ import {
   overlayLoginBranding,
   readLoginBranding,
 } from "@noname/documents";
+import { DEFAULT_LOGIN_FORM_VIEWS } from "../core/login-form-labels";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export type LoginErrorValues = Record<keyof LoginErrorCopy, string>;
@@ -33,7 +34,7 @@ const DEFAULTS: LoginBrandingValues = {
   layout: "centered",
   brandTitle: "",
   brandSubtitle: "",
-  title: "Welcome back",
+  title: DEFAULT_LOGIN_FORM_VIEWS.login.title,
   subtitle: "",
   logoUrl: "",
   footerText: "",

@@ -1,5 +1,6 @@
 import { adminComponentSchemas, catalogComponentSchemas } from "@noname/catalog";
 import { isPageBlock } from "@noname/catalog/capabilities";
+import { editorComponentOverrideLabels } from "@noname/layout-defaults";
 
 /**
  * Not draggable in the storefront visual editor.
@@ -28,13 +29,12 @@ export type EditorComponentOverride = {
 /** Editor-only hints — schemas remain the source of truth for fields and types. */
 export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride> = {
   TextBase: {
-    label: "Text block",
+    ...editorComponentOverrideLabels.TextBase,
     preferredParentType: "StackBase",
-    seedLabels: { content: "New text block" },
   },
   ButtonBase: {
+    ...editorComponentOverrideLabels.ButtonBase,
     preferredParentType: "StackBase",
-    seedLabels: { label: "Click me" },
   },
   ImageBase: {
     preferredParentType: "StackBase",
@@ -44,17 +44,20 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
     preferredParentType: "StackBase",
   },
   Hero: {
-    label: "Hero banner",
+    ...editorComponentOverrideLabels.Hero,
     preferredParentType: "StackBase",
-    seedLabels: { title: "New hero" },
   },
   ProductGrid: {
-    label: "Product grid",
+    ...editorComponentOverrideLabels.ProductGrid,
     preferredParentType: "StackBase",
     // `minColumnWidthPx`/`gap` come from the schema's defaults; only labels are seeded here.
-    seedLabels: { title: "Featured products", description: null },
+    seedLabels: {
+      ...editorComponentOverrideLabels.ProductGrid.seedLabels,
+      description: null,
+    },
   },
   ProductCard: {
+    ...editorComponentOverrideLabels.ProductCard,
     preferredParentType: "ProductGrid",
     configStateBindings: {
       productId: "productId",
@@ -63,15 +66,9 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
       image: "image",
       description: "description",
     },
-    seedLabels: {
-      addToCart: "Add to Cart",
-      adding: "Adding…",
-      addedToCart: "Added to cart",
-      addFailed: "Could not add to cart",
-    },
   },
   ProductInfo: {
-    label: "Product details",
+    ...editorComponentOverrideLabels.ProductInfo,
     preferredParentType: "StackBase",
     configStateBindings: {
       productId: "productId",
@@ -81,45 +78,17 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
       description: "description",
     },
     seedConfig: { currency: "CAD", imageAlt: null, maxQuantity: 99 },
-    seedLabels: {
-      quantityLabel: "Quantity",
-      decreaseQuantityLabel: "Decrease quantity",
-      increaseQuantityLabel: "Increase quantity",
-      addToCartLabel: "Add to Cart",
-      addingLabel: "Adding…",
-      addedToCartMessage: "Added to cart",
-      addFailedMessage: "Could not add to cart",
-    },
   },
   CartDrawer: {
-    label: "Cart drawer",
+    ...editorComponentOverrideLabels.CartDrawer,
     preferredParentType: "StackBase",
-    seedLabels: {
-      title: "Your cart",
-      openLabel: "Open cart",
-      closeLabel: "Close cart",
-      loadingLabel: "Loading cart…",
-      emptyLabel: "Your cart is empty",
-      errorLabel: "Your cart could not be updated",
-      subtotalLabel: "Subtotal",
-      removeItemLabel: "Remove",
-      decreaseQuantityLabel: "Decrease quantity",
-      increaseQuantityLabel: "Increase quantity",
-      checkoutLabel: "Checkout",
-      priceUnavailableLabel: "Price unavailable",
-    },
   },
   CheckoutButton: {
-    label: "Checkout button",
+    ...editorComponentOverrideLabels.CheckoutButton,
     preferredParentType: "StackBase",
-    seedLabels: {
-      checkoutLabel: "Checkout",
-      loadingLabel: "Preparing checkout…",
-      errorLabel: "Could not start checkout",
-    },
   },
   CollectionPage: {
-    label: "Product collection",
+    ...editorComponentOverrideLabels.CollectionPage,
     preferredParentType: "StackBase",
     seedConfig: {
       listingKey: "featured-products",
@@ -133,20 +102,9 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
       imageField: "image",
       descriptionField: "description",
     },
-    seedLabels: {
-      title: "Products",
-      loadingLabel: "Loading products…",
-      emptyLabel: "No products found",
-      errorLabel: "Products could not be loaded",
-      priceUnavailableLabel: "Price unavailable",
-      addToCartLabel: "Add to Cart",
-      addingLabel: "Adding…",
-      addedToCartMessage: "Added to cart",
-      addFailedMessage: "Could not add to cart",
-    },
   },
   SearchResults: {
-    label: "Product search",
+    ...editorComponentOverrideLabels.SearchResults,
     preferredParentType: "StackBase",
     seedConfig: {
       listingKey: "product-search",
@@ -160,24 +118,10 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
       imageField: "image",
       descriptionField: "description",
     },
-    seedLabels: {
-      title: "Search products",
-      searchPlaceholder: "Search products",
-      searchButtonLabel: "Search",
-      loadingLabel: "Searching…",
-      emptyLabel: "No products found",
-      errorLabel: "Products could not be loaded",
-      priceUnavailableLabel: "Price unavailable",
-      addToCartLabel: "Add to Cart",
-      addingLabel: "Adding…",
-      addedToCartMessage: "Added to cart",
-      addFailedMessage: "Could not add to cart",
-    },
   },
   Pagination: {
-    label: "Pagination",
+    ...editorComponentOverrideLabels.Pagination,
     preferredParentType: "StackBase",
     seedConfig: { listingKey: "featured-products" },
-    seedLabels: { previousLabel: "Previous", nextLabel: "Next", pageLabel: "Page" },
   },
 };

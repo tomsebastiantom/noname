@@ -84,13 +84,16 @@ export function AgentPanel({
 }>) {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const selectedAgent = agents.find((agent) => agent.id === agentId);
-  const promptPlaceholder = buildAgentPromptPlaceholder({
-    defaultPlaceholder: labels.runAgentPromptPlaceholder,
-    templateName,
-    componentType: selectedComponentType,
-    richTextTarget,
-    agentLabel: selectedAgent?.label || selectedAgent?.slug || null,
-  });
+  const promptPlaceholder = buildAgentPromptPlaceholder(
+    {
+      defaultPlaceholder: labels.runAgentPromptPlaceholder,
+      templateName,
+      componentType: selectedComponentType,
+      richTextTarget,
+      agentLabel: selectedAgent?.label || selectedAgent?.slug || null,
+    },
+    labels,
+  );
   const assistantContext = [
     templateName ? templateName : null,
     selectedComponentType ? selectedComponentType : null,
@@ -100,19 +103,21 @@ export function AgentPanel({
   const liveStatusText = (() => {
     if (!collabConnected) {
       return collabError
-        ? `Canvas offline — ${collabError}`
-        : "Canvas offline — refresh the page to reconnect live editing.";
+        ? labels.agentCanvasOfflineTemplate.replace("{error}", collabError)
+        : labels.agentCanvasOfflineHint;
     }
+    const agentName =
+      selectedAgent?.label || selectedAgent?.slug || labels.collabAgentFallbackLabel;
     if (agentTaskRunning && !agentInPresence) {
-      return `${selectedAgent?.label || "Agent"} is working — connecting to live collab…`;
+      return labels.agentLiveAgentWorkingTemplate.replace("{agent}", agentName);
     }
     if (agentTaskRunning && agentInPresence) {
-      return `${selectedAgent?.label || "Agent"} is connected and editing live on the canvas.`;
+      return labels.agentLiveAgentEditingTemplate.replace("{agent}", agentName);
     }
     if (agentInPresence) {
-      return "Agent is connected on the canvas.";
+      return labels.agentLiveAgentConnectedLabel;
     }
-    return "Live canvas connected — ask the agent to start working.";
+    return labels.agentLiveCanvasReadyLabel;
   })();
 
   const agentLabelForTask = (task: AgentTask): string => {
@@ -138,7 +143,10 @@ export function AgentPanel({
       <p className="editor-agent-welcome-title">{labels.agentPanelTitle}</p>
       <p className="editor-agent-welcome-body">
         {selectedAgent
-          ? `${selectedAgent.label || selectedAgent.slug} works on this page in the canvas while you watch. Ask for a change below.`
+          ? labels.agentWorksOnPageTemplate.replace(
+              "{agent}",
+              selectedAgent.label || selectedAgent.slug,
+            )
           : labels.agentEmptyHint}
       </p>
       {assistantContext.length > 0 ? (

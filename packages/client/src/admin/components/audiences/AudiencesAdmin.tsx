@@ -32,6 +32,7 @@ import type {
 } from "../../../data/audiences";
 import type { LayoutSummary } from "../../../documents/layout-entries";
 import {
+  type AudienceAuthoringLabels,
   audienceListViewState,
   buildAudienceCondition,
   buildAudienceExpiry,
@@ -43,7 +44,7 @@ import {
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { previewStorefrontUrl } from "./preview-url";
 
-type AudiencesLabels = {
+type AudiencesLabels = AudienceAuthoringLabels & {
   title: string;
   description: string | null;
   loadingLabel: string;
@@ -325,13 +326,16 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     try {
       if (!selectedDefinition || !selectedActivity)
         throw new Error(labels.chooseAudienceActivityMessage);
-      const condition = buildAudienceCondition({
-        activity: selectedActivity,
-        field,
-        operator,
-        value: conditionValue,
-      });
-      const expiry = buildAudienceExpiry(Number(expiryDays));
+      const condition = buildAudienceCondition(
+        {
+          activity: selectedActivity,
+          field,
+          operator,
+          value: conditionValue,
+        },
+        labels,
+      );
+      const expiry = buildAudienceExpiry(Number(expiryDays), labels);
       await runAction("createAudienceVersion", {
         audienceKey: selectedDefinition.key,
         activityType: selectedActivity.type,
@@ -350,15 +354,18 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     event.preventDefault();
     try {
       if (!selectedDefinition || !layoutVariant) throw new Error(labels.chooseBindingTargetMessage);
-      const input = buildExperienceBinding({
-        pageKey,
-        locale,
-        schemaId: layoutVariant.id,
-        variantId: layoutVariant.segment,
-        goalEvent,
-        attributionDays: Number(attributionDays),
-        approvedGoalEvents: goalCandidates.map((activity) => activity.type),
-      });
+      const input = buildExperienceBinding(
+        {
+          pageKey,
+          locale,
+          schemaId: layoutVariant.id,
+          variantId: layoutVariant.segment,
+          goalEvent,
+          attributionDays: Number(attributionDays),
+          approvedGoalEvents: goalCandidates.map((activity) => activity.type),
+        },
+        labels,
+      );
       await runAction("createAudienceBinding", { audienceKey: selectedDefinition.key, input });
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : String(error));
