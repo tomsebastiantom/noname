@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import type { AdminComponentProps } from "@noname/catalog";
 import { useEffect, useState } from "react";
 import { useAdminRouteSession } from "../../../auth/admin-access";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
@@ -26,88 +27,18 @@ import type {
   ReplayVisitorSummary,
 } from "../../../data/session-replay";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
-import { ReplayPlayer, type ReplayPlayerLabels } from "./ReplayPlayer";
+import { ReplayPlayer } from "./ReplayPlayer";
 
-type SessionReplayLabels = {
-  title: string;
-  description: string | null;
-  loadingLabel: string;
-  empty: string;
-  sessionColumnHeader: string;
-  userColumnHeader: string;
-  chunksColumnHeader: string;
-  lastSeenColumnHeader: string;
-  searchPlaceholder: string;
-  searchLabel: string;
-  clearSearchLabel: string;
-  identifiedMidSessionLabel: string;
-  anonymousVisitorLabel: string;
-  expandSessionsLabel: string;
-  collapseSessionsLabel: string;
-  storageColumnHeader: string;
-  checkStorageLabel: string;
-  storedLabel: string;
-  missingBlobLabel: string;
-  storageUnavailableLabel: string;
-  expiredLabel: string;
-  filterFromLabel: string;
-  filterToLabel: string;
-  hasChunksLabel: string;
-  showUnavailableLabel: string;
-  noFilterMatchMessage: string;
-  noRecordingsHint: string;
-  recordingUnavailableLabel: string;
-  selectSessionHint: string;
-  previewTitle: string;
-  previewLoadingLabel: string;
-  loadChunkLabel: string;
-  playSessionLabel: string;
-  playerLoadingLabel: string;
-  playerEmptyLabel: string;
-  playerMissingLabel: string;
-  playerUnavailableLabel: string;
-  playerErrorLabel: string;
-  playerImportFailedLabel: string;
-  playerFailedLabel: string;
-  playerRetryLabel: string;
-  playerPartialLabel: string;
-  playerEventCountLabel: string;
-  retentionTitle: string;
-  retentionDescription: string;
-  retentionDaysLabel: string;
-  retentionBytesLabel: string;
-  retentionSaveLabel: string;
-  retentionSavingLabel: string;
-  retentionSavedLabel: string;
-  retentionApplyLabel: string;
-  retentionAppliedLabel: string;
-  retentionUsageLabel: string;
-  retentionOverCapLabel: string;
-  retentionStorageLabel: string;
-  storageNotConfiguredLabel: string;
-  storageNotConfiguredValueLabel: string;
-  retentionStorageConfiguredLabel: string;
-  retentionPolicyInvalidTemplate: string;
-  retentionReadOnlyLabel: string;
-  retentionUnverifiedLabel: string;
-  retentionUsageSessionsLabel: string;
-  retentionUsageChunksLabel: string;
-  retentionUsageUnknownSizeTemplate: string;
-  retentionUsageExpiredTemplate: string;
-  retentionPolicySourceTemplate: string;
-  retentionPolicyUpdatedTemplate: string;
-  retentionPolicyDaysTemplate: string;
-  retentionPolicyCapTemplate: string;
-  retentionAppliedSkippedTemplate: string;
-  retentionAppliedRemovedTemplate: string;
-  retentionAppliedFailedBlobsTemplate: string;
-  forbiddenLabel: string;
-  noChunksLabel: string;
-};
+type SessionReplayLabels = AdminComponentProps<"SessionReplayAdmin">;
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
+function formatBytes(bytes: number, labels: SessionReplayLabels): string {
+  if (bytes < 1024) return `${bytes} ${labels.byteUnitBytesLabel}`;
+  const units = [
+    labels.byteUnitKilobytesLabel,
+    labels.byteUnitMegabytesLabel,
+    labels.byteUnitGigabytesLabel,
+    labels.byteUnitTerabytesLabel,
+  ];
   let value = bytes / 1024;
   let index = 0;
   while (value >= 1024 && index < units.length - 1) {
@@ -289,18 +220,6 @@ function RetentionControls({
 
 export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>) {
   const labels = props;
-  const playerLabels: ReplayPlayerLabels = {
-    loading: labels.playerLoadingLabel,
-    empty: labels.playerEmptyLabel,
-    missing: labels.playerMissingLabel,
-    unavailable: labels.playerUnavailableLabel,
-    error: labels.playerErrorLabel,
-    importFailed: labels.playerImportFailedLabel,
-    playerFailed: labels.playerFailedLabel,
-    retry: labels.playerRetryLabel,
-    partial: labels.playerPartialLabel,
-    eventCount: labels.playerEventCountLabel,
-  };
   // One session read for both decisions: may this caller open the panel, and may they change retention. The panel
   // used to keep a second, private copy of the session in a one-shot mount effect; `useActions()` hands back a new
   // `execute` identity on every dispatch (json-render memoises its action context over `loadingActions`), so the
@@ -754,18 +673,31 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
             <ChunkOutcome
               chunk={chunkPreview}
               labels={{
-                eventCount: playerLabels.eventCount,
-                empty: playerLabels.empty,
-                missing: playerLabels.missing,
-                unavailable: playerLabels.unavailable,
-                error: playerLabels.error,
+                eventCount: labels.playerEventCountLabel,
+                empty: labels.playerEmptyLabel,
+                missing: labels.playerMissingLabel,
+                unavailable: labels.playerUnavailableLabel,
+                error: labels.playerErrorLabel,
               }}
             />
           ) : null}
           {playback ? (
             <ReplayPlayer
               state={playback}
-              labels={playerLabels}
+              playerLoadingLabel={labels.playerLoadingLabel}
+              playerEmptyLabel={labels.playerEmptyLabel}
+              playerMissingLabel={labels.playerMissingLabel}
+              playerUnavailableLabel={labels.playerUnavailableLabel}
+              playerErrorLabel={labels.playerErrorLabel}
+              playerImportFailedLabel={labels.playerImportFailedLabel}
+              playerFailedLabel={labels.playerFailedLabel}
+              playerRetryLabel={labels.playerRetryLabel}
+              playerPartialLabel={labels.playerPartialLabel}
+              playerEventCountLabel={labels.playerEventCountLabel}
+              playerEmptyDetailTemplate={labels.playerEmptyDetailTemplate}
+              playerMissingDetailTemplate={labels.playerMissingDetailTemplate}
+              playerPartialCountTemplate={labels.playerPartialCountTemplate}
+              playerEventCountTemplate={labels.playerEventCountTemplate}
               onRetry={selectedSession ? () => playSession(selectedSession) : undefined}
             />
           ) : (
@@ -820,7 +752,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                 <p>
                   {labels.retentionUsageLabel}: {retention.usage.sessions}{" "}
                   {labels.retentionUsageSessionsLabel} · {retention.usage.chunks}{" "}
-                  {labels.retentionUsageChunksLabel} · {formatBytes(retention.usage.bytes)}
+                  {labels.retentionUsageChunksLabel} · {formatBytes(retention.usage.bytes, labels)}
                   {retention.usage.unknownSizeChunks > 0
                     ? ` ${fillTemplate(labels.retentionUsageUnknownSizeTemplate, {
                         count: retention.usage.unknownSizeChunks,
@@ -851,7 +783,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                   {` · ${fillTemplate(labels.retentionPolicyDaysTemplate, {
                     days: retention.policy.retentionDays,
                   })}, ${fillTemplate(labels.retentionPolicyCapTemplate, {
-                    bytes: formatBytes(retention.policy.maxBytes),
+                    bytes: formatBytes(retention.policy.maxBytes, labels),
                   })}`}
                 </p>
               </div>
@@ -870,7 +802,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                       {fillTemplate(labels.retentionAppliedRemovedTemplate, {
                         rows: retentionApplied.removedRows,
                         blobs: retentionApplied.removedBlobs,
-                        bytes: formatBytes(retentionApplied.removedBytes),
+                        bytes: formatBytes(retentionApplied.removedBytes, labels),
                         expired: retentionApplied.expiredSessions,
                         evicted: retentionApplied.evictedSessions,
                       })}

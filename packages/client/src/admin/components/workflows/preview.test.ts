@@ -1,6 +1,18 @@
+import { layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import type { DraftStep } from "../../../core/workflows/model";
 import { previewSend, previewSends, resolveScopePath, templateLines } from "./preview";
+import type { TemplatePreviewLabels } from "./workflows-admin-labels";
+
+const LABELS = (() => {
+  const spec = layoutEntry("admin_workflows")?.spec as
+    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
+    | undefined;
+  const panel = Object.values(spec?.elements ?? {}).find(
+    (element) => element.type === "WorkflowsAdmin",
+  );
+  return (panel?.props ?? {}) as unknown as TemplatePreviewLabels;
+})();
 
 const SAMPLE = {
   input: { to: "sam@example.com", email: "sam@example.com", userId: "user-42" },
@@ -22,7 +34,7 @@ const SEND: DraftStep = {
 
 describe("send template preview", () => {
   it("resolves the recipient and lists the variables the template receives", () => {
-    const preview = previewSend(SEND, SAMPLE);
+    const preview = previewSend(SEND, SAMPLE, LABELS);
     expect(preview).toEqual({
       stepId: "hello",
       trigger: "welcome",
@@ -46,18 +58,25 @@ describe("send template preview", () => {
 
   it("shows an unresolved dot path instead of guessing a value", () => {
     const params = SEND.params as Record<string, unknown>;
-    const preview = previewSend({ ...SEND, params: { ...params, to: "facts.item.email" } }, SAMPLE);
+    const preview = previewSend(
+      { ...SEND, params: { ...params, to: "facts.item.email" } },
+      SAMPLE,
+      LABELS,
+    );
     expect(preview?.to).toEqual({ raw: "facts.item.email", resolved: "friend@example.com" });
     const missing = previewSend(
       { ...SEND, params: { ...params, to: "facts.nobody.email" } },
       SAMPLE,
+      LABELS,
     );
     expect(missing?.to.resolved).toBeNull();
     expect(missing?.unresolved).toEqual(["to (facts.nobody.email)"]);
   });
 
   it("is null for a step that is not a send", () => {
-    expect(previewSend({ id: "pause", kind: "wait", params: { days: 2 } }, SAMPLE)).toBeNull();
+    expect(
+      previewSend({ id: "pause", kind: "wait", params: { days: 2 } }, SAMPLE, LABELS),
+    ).toBeNull();
   });
 
   it("previews a send nested in a foreach, labelled with both steps", () => {
@@ -79,6 +98,7 @@ describe("send template preview", () => {
         },
       ],
       SAMPLE,
+      LABELS,
     );
     expect(previews.map((preview) => preview.stepId)).toEqual(["each/notify"]);
     expect(previews[0]?.to.resolved).toBe("friend@example.com");
@@ -92,6 +112,7 @@ describe("send template preview", () => {
         { ...SEND, id: "again", params: { trigger: "welcome" } },
       ],
       SAMPLE,
+      LABELS,
     );
     expect(previews.map((preview) => preview.stepId)).toEqual(["hello", "again"]);
   });
