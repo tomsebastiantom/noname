@@ -121,7 +121,7 @@ export function ParamEditor(props: ParamEditorProps) {
     return (
       <div className="space-y-2">
         {shape.fields.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{describeSchema(schema)}</p>
+          <p className="text-xs text-muted-foreground">{describeSchema(schema, labels)}</p>
         ) : null}
         {shape.fields.map((field) => {
           const fieldPath = `${issuePath}.${field.name}`;
@@ -131,7 +131,7 @@ export function ParamEditor(props: ParamEditorProps) {
                 {field.name}
                 {field.required ? <span className="text-destructive"> *</span> : null}
                 <span className="ml-2 font-normal text-muted-foreground">
-                  {describeSchema(field.schema)}
+                  {describeSchema(field.schema, labels)}
                 </span>
               </div>
               {notes?.[field.name] ? (
@@ -212,7 +212,7 @@ export function ParamEditor(props: ParamEditorProps) {
         <p className="text-xs text-muted-foreground">
           {fillWorkflowLabel(labels.itemCountTemplate, {
             count: items.length,
-            schema: describeSchema(shape.item),
+            schema: describeSchema(shape.item, labels),
           })}
           {shape.maxItems !== null
             ? fillWorkflowLabel(labels.maxItemsSuffixTemplate, { max: shape.maxItems })

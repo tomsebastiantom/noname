@@ -114,8 +114,10 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
 
   const now = new Date();
   const selectedDefinition = detail ? definitionForRun(definitions, detail.run) : null;
-  const factRows = detail ? stepFactRows(selectedDefinition, detail.run, detail.events) : [];
-  const skipped = detail ? skippedSends(detail) : [];
+  const factRows = detail
+    ? stepFactRows(selectedDefinition, detail.run, labels, detail.events)
+    : [];
+  const skipped = detail ? skippedSends(detail, labels) : [];
 
   return (
     <section className="space-y-4">
@@ -310,9 +312,9 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
             </div>
           </dl>
 
-          {parkDescription(detail.run, now) ? (
+          {parkDescription(detail.run, now, labels) ? (
             <p className="rounded border border-amber-600/40 bg-amber-50 px-2 py-1 text-xs">
-              {parkDescription(detail.run, now)}
+              {parkDescription(detail.run, now, labels)}
               {detail.run.nextStepAt ? (
                 <span className="ml-2 text-muted-foreground">
                   {labels.nextStepAtLabel} <code>{detail.run.nextStepAt}</code>
@@ -361,10 +363,10 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
                           channel: entry.channel,
                         })
                       : ""}
-                    {describeExportExpiry(entry.exportExpiry) ? (
+                    {describeExportExpiry(entry.exportExpiry, labels) ? (
                       <span className="text-muted-foreground">
                         {" "}
-                        — {describeExportExpiry(entry.exportExpiry)}
+                        — {describeExportExpiry(entry.exportExpiry, labels)}
                       </span>
                     ) : null}
                     {entry.at ? (
@@ -379,7 +381,7 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
           <section>
             <h4 className="text-sm font-semibold">{labels.stepsAndFactsTitle}</h4>
             <p className="text-xs text-muted-foreground">
-              {stepTableCaption(selectedDefinition, detail.run)}
+              {stepTableCaption(selectedDefinition, detail.run, labels)}
             </p>
             <table className="w-full text-xs">
               <thead>
@@ -395,7 +397,7 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
                   <tr key={row.stepId} className="border-t border-border align-top">
                     <td className="py-1 font-mono">{row.stepId}</td>
                     <td className="py-1">{row.kind}</td>
-                    <td className="py-1">{stepStateLabel(row)}</td>
+                    <td className="py-1">{stepStateLabel(row, labels)}</td>
                     <td className="py-1">
                       {row.state === "recorded" ? (
                         <pre className="max-w-md overflow-x-auto whitespace-pre-wrap text-[11px]">
@@ -419,7 +421,7 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
                   <span className="w-40 shrink-0 text-muted-foreground">
                     {localTime(event.createdAt)}
                   </span>
-                  <span>{describeRunEvent(event)}</span>
+                  <span>{describeRunEvent(event, labels)}</span>
                 </li>
               ))}
             </ol>

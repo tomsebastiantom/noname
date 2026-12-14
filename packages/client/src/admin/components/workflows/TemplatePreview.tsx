@@ -54,7 +54,7 @@ export function TemplatePreview({
 }: Readonly<{ steps: DraftStep[]; labels: TemplatePreviewLabels }>) {
   const [sampleText, setSampleText] = useState(DEFAULT_SAMPLE);
   const { sample, problem } = parseSample(sampleText, labels.invalidJsonLabel);
-  const previews = previewSends(steps, sample);
+  const previews = previewSends(steps, sample, labels);
 
   return (
     <section className="space-y-3">

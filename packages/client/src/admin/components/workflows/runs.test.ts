@@ -3,6 +3,7 @@ import type {
   WorkflowRunEventDto,
   WorkflowRunViewDto,
 } from "@noname/contracts/workflows";
+import { layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   definitionForRun,
@@ -18,6 +19,17 @@ import {
   stepStateLabel,
   stepTableCaption,
 } from "./runs";
+import type { RunHistoryLabels } from "./workflows-admin-labels";
+
+const LABELS = (() => {
+  const spec = layoutEntry("admin_workflows")?.spec as
+    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
+    | undefined;
+  const panel = Object.values(spec?.elements ?? {}).find(
+    (element) => element.type === "WorkflowsAdmin",
+  );
+  return (panel?.props ?? {}) as unknown as RunHistoryLabels;
+})();
 
 const NOW = new Date("2026-12-05T10:00:00.000Z");
 
@@ -116,7 +128,7 @@ describe("the pinned definition and step facts", () => {
   });
 
   it("labels a wait that elapsed as completed, not 'not reached'", () => {
-    const rows = stepFactRows(definition, view().run, view().events);
+    const rows = stepFactRows(definition, view().run, LABELS, view().events);
     expect(rows.map((row) => `${row.stepId}:${row.state}`)).toEqual([
       "hello:recorded",
       "pause:completed-no-fact",
@@ -126,8 +138,10 @@ describe("the pinned definition and step facts", () => {
       "done:not-reached",
     ]);
     expect(rows[1]?.detail).toBe("waiting until 2026-12-07T10:00:00.000Z");
-    expect(stepStateLabel(rows[1]!)).toBe("completed — waiting until 2026-12-07T10:00:00.000Z");
-    expect(stepStateLabel(rows[2]!)).toBe("parked here");
+    expect(stepStateLabel(rows[1]!, LABELS)).toBe(
+      "completed — waiting until 2026-12-07T10:00:00.000Z",
+    );
+    expect(stepStateLabel(rows[2]!, LABELS)).toBe("parked here");
     expect(rows[0]?.fact).toMatchObject({ reason: "no_consent" });
   });
 
@@ -151,7 +165,7 @@ describe("the pinned definition and step facts", () => {
       event(6, "newcomer", "step_completed", { next: "done" }),
       event(7, "done", "finished", { reason: "workflow ended" }),
     ];
-    const rows = stepFactRows(definition, done.run, done.events);
+    const rows = stepFactRows(definition, done.run, LABELS, done.events);
     expect(rows.map((row) => `${row.stepId}:${row.state}`)).toEqual([
       "hello:recorded",
       "pause:completed-no-fact",
@@ -180,13 +194,14 @@ describe("the pinned definition and step facts", () => {
       ...failed,
       events: [failed.events[0]!, event(3, "newcomer", "failed", { error: "send: no recipient" })],
     };
-    const rows = stepFactRows(definition, withoutStep.run, withoutStep.events);
+    const rows = stepFactRows(definition, withoutStep.run, LABELS, withoutStep.events);
     const newcomer = rows.find((row) => row.stepId === "newcomer");
     expect(newcomer?.state).toBe("failed");
-    expect(stepStateLabel(newcomer!)).toBe("failed — send: no recipient");
+    expect(stepStateLabel(newcomer!, LABELS)).toBe("failed — send: no recipient");
     expect(
-      stepFactRows(definition, failed.run, failed.events).find((row) => row.stepId === "newcomer")
-        ?.state,
+      stepFactRows(definition, failed.run, LABELS, failed.events).find(
+        (row) => row.stepId === "newcomer",
+      )?.state,
     ).toBe("failed");
   });
 
@@ -221,7 +236,7 @@ describe("the pinned definition and step facts", () => {
         ],
       },
     };
-    const row = stepFactRows(withWait, awaited.run, awaited.events).find(
+    const row = stepFactRows(withWait, awaited.run, LABELS, awaited.events).find(
       (candidate) => candidate.stepId === "wait-open",
     );
     expect(row?.state).toBe("parked-here");
@@ -232,6 +247,7 @@ describe("the pinned definition and step facts", () => {
     const rows = stepFactRows(
       definition,
       view({ facts: { hello: { sent: true }, legacy: { kept: true } } }).run,
+      LABELS,
       [],
     );
     expect(rows.find((row) => row.stepId === "legacy")).toEqual({
@@ -244,7 +260,7 @@ describe("the pinned definition and step facts", () => {
   });
 
   it("works without a definition: every fact becomes a row", () => {
-    const rows = stepFactRows(null, view().run, []);
+    const rows = stepFactRows(null, view().run, LABELS, []);
     expect(rows.map((row) => row.stepId)).toEqual(["hello"]);
   });
 });
@@ -259,40 +275,40 @@ describe("why it took a branch", () => {
         branch: { "repeatBuyer.member": true },
       }),
     ];
-    const row = stepFactRows(definition, switched.run, switched.events).find(
+    const row = stepFactRows(definition, switched.run, LABELS, switched.events).find(
       (candidate) => candidate.stepId === "route",
     );
     expect(row?.detail).toBe('matched {"repeatBuyer.member":true}');
-    expect(row ? stepStateLabel(row) : null).toBe(
+    expect(row ? stepStateLabel(row, LABELS) : null).toBe(
       'completed — matched {"repeatBuyer.member":true}',
     );
     const last = switched.events.at(-1);
-    expect(last ? describeRunEvent(last) : null).toBe(
+    expect(last ? describeRunEvent(last, LABELS) : null).toBe(
       'step completed (step route): matched {"repeatBuyer.member":true}',
     );
   });
 
   it("names the default branch and a foreach item count", () => {
-    expect(describeCompletion({ branch: "default" })).toBe("default branch");
-    expect(describeCompletion({ items: 3 })).toBe("3 item(s)");
-    expect(describeCompletion({ next: "member" })).toBeNull();
-    expect(describeRunEvent(event(1, "route", "step_completed", { branch: "default" }))).toBe(
-      "step completed (step route): default branch",
-    );
-    expect(describeRunEvent(event(2, "each", "step_completed", { items: 3 }))).toBe(
+    expect(describeCompletion({ branch: "default" }, LABELS)).toBe("default branch");
+    expect(describeCompletion({ items: 3 }, LABELS)).toBe("3 item(s)");
+    expect(describeCompletion({ next: "member" }, LABELS)).toBeNull();
+    expect(
+      describeRunEvent(event(1, "route", "step_completed", { branch: "default" }), LABELS),
+    ).toBe("step completed (step route): default branch");
+    expect(describeRunEvent(event(2, "each", "step_completed", { items: 3 }), LABELS)).toBe(
       "step completed (step each): 3 item(s)",
     );
   });
 
   it("captions the table for the half of the record it can show", () => {
-    expect(stepTableCaption(definition, view().run)).toMatch(/pinned definition v1/);
-    expect(stepTableCaption(null, view().run)).toMatch(/not in the definitions list/);
+    expect(stepTableCaption(definition, view().run, LABELS)).toMatch(/pinned definition v1/);
+    expect(stepTableCaption(null, view().run, LABELS)).toMatch(/not in the definitions list/);
   });
 });
 
 describe("why nothing was sent", () => {
   it("reads the skip from the timeline (with its trigger and withdrawal)", () => {
-    const [skip] = skippedSends(view());
+    const [skip] = skippedSends(view(), LABELS);
     expect(skip).toEqual({
       stepId: "hello",
       trigger: "welcome",
@@ -307,28 +323,30 @@ describe("why nothing was sent", () => {
   it("falls back to the run facts when the event is absent (older runs)", () => {
     const older = view();
     older.events = [];
-    const [skip] = skippedSends(older);
+    const [skip] = skippedSends(older, LABELS);
     expect(skip).toMatchObject({ stepId: "hello", reason: "no_consent", at: null });
   });
 
   it("does not double-count a skip recorded in both places", () => {
-    expect(skippedSends(view())).toHaveLength(1);
+    expect(skippedSends(view(), LABELS)).toHaveLength(1);
   });
 
   it("says nothing skipped when nothing was", () => {
     const clean = view({ facts: {} });
     clean.events = [];
-    expect(skippedSends(clean)).toEqual([]);
+    expect(skippedSends(clean, LABELS)).toEqual([]);
   });
 
   it("distinguishes the four export-withdrawal outcomes", () => {
-    expect(describeExportExpiry({ expired: 1 })).toBe("export withdrawn (1)");
-    expect(describeExportExpiry({ undetermined: ["first", "second"] })).toMatch(
+    expect(describeExportExpiry({ expired: 1 }, LABELS)).toBe("export withdrawn (1)");
+    expect(describeExportExpiry({ undetermined: ["first", "second"] }, LABELS)).toMatch(
       /could not name a single export/,
     );
-    expect(describeExportExpiry({ skipped: "not-configured" })).toMatch(/not configured/);
-    expect(describeExportExpiry({ error: "bucket down" })).toBe("withdrawal failed: bucket down");
-    expect(describeExportExpiry(null)).toBeNull();
+    expect(describeExportExpiry({ skipped: "not-configured" }, LABELS)).toMatch(/not configured/);
+    expect(describeExportExpiry({ error: "bucket down" }, LABELS)).toBe(
+      "withdrawal failed: bucket down",
+    );
+    expect(describeExportExpiry(null, LABELS)).toBeNull();
   });
 });
 
@@ -352,7 +370,7 @@ describe("every park shape, and failures that are not results", () => {
         delayMs: 250,
       }),
     ];
-    const row = stepFactRows(definition, retrying.run, retrying.events).find(
+    const row = stepFactRows(definition, retrying.run, LABELS, retrying.events).find(
       (candidate) => candidate.stepId === "newcomer",
     );
     expect(row?.state).toBe("parked-here");
@@ -376,7 +394,7 @@ describe("every park shape, and failures that are not results", () => {
         foreach: { item: 1, itemCount: 3, nextNestedStep: 0 },
       }),
     ];
-    const row = stepFactRows(looping, parked.run, parked.events).find(
+    const row = stepFactRows(looping, parked.run, LABELS, parked.events).find(
       (candidate) => candidate.stepId === "each",
     );
     expect(row?.state).toBe("parked-here");
@@ -398,7 +416,7 @@ describe("every park shape, and failures that are not results", () => {
     timedOut.events = [
       event(1, "wait-open", "timed_out", { event: "comms.delivery.outcome", next: "nudge" }),
     ];
-    const timedRow = stepFactRows(awaited, timedOut.run, timedOut.events).find(
+    const timedRow = stepFactRows(awaited, timedOut.run, LABELS, timedOut.events).find(
       (candidate) => candidate.stepId === "wait-open",
     );
     expect(timedRow?.state).toBe("completed-no-fact");
@@ -408,7 +426,7 @@ describe("every park shape, and failures that are not results", () => {
     received.events = [
       event(1, "wait-open", "event_received", { event: "comms.delivery.outcome" }),
     ];
-    const eventRow = stepFactRows(awaited, received.run, received.events).find(
+    const eventRow = stepFactRows(awaited, received.run, LABELS, received.events).find(
       (candidate) => candidate.stepId === "wait-open",
     );
     expect(eventRow?.state).toBe("completed-no-fact");
@@ -427,7 +445,7 @@ describe("every park shape, and failures that are not results", () => {
       event(1, "newcomer", "step_failed", { error: "send: provider down", catch: "end" }),
       event(2, "newcomer", "finished", { reason: "caught" }),
     ];
-    const row = stepFactRows(definition, caught.run, caught.events).find(
+    const row = stepFactRows(definition, caught.run, LABELS, caught.events).find(
       (candidate) => candidate.stepId === "newcomer",
     );
     expect(row?.state).toBe("failed");
@@ -442,7 +460,7 @@ describe("every park shape, and failures that are not results", () => {
       facts: { newcomer: { retries: 2 } },
     });
     retrying.events = [event(1, "hello", "step_completed", { next: "pause" })];
-    const row = stepFactRows(definition, retrying.run, retrying.events).find(
+    const row = stepFactRows(definition, retrying.run, LABELS, retrying.events).find(
       (candidate) => candidate.stepId === "newcomer",
     );
     expect(row?.state).toBe("parked-here");
@@ -461,7 +479,7 @@ describe("every park shape, and failures that are not results", () => {
       event(1, "route", "step_completed", { next: "newcomer" }),
       event(2, "route", "failed", { error: "step budget of 5 exceeded" }),
     ];
-    const row = stepFactRows(definition, budget.run, budget.events).find(
+    const row = stepFactRows(definition, budget.run, LABELS, budget.events).find(
       (candidate) => candidate.stepId === "route",
     );
     expect(row?.state).toBe("completed-no-fact");
@@ -471,7 +489,7 @@ describe("every park shape, and failures that are not results", () => {
 
 describe("parking", () => {
   it("shows next_step_at and how far away it is", () => {
-    expect(parkDescription(view().run, NOW)).toBe(
+    expect(parkDescription(view().run, NOW, LABELS)).toBe(
       "Parked until 2026-12-07T10:00:00.000Z (in 2d 0h)",
     );
   });
@@ -486,22 +504,26 @@ describe("parking", () => {
         correlationKey: "delivery-1",
       },
     });
-    expect(parkDescription(run.run, NOW)).toBe(
+    expect(parkDescription(run.run, NOW, LABELS)).toBe(
       'Waiting for event "comms.delivery.outcome" — timeout in 1h 0m',
     );
   });
 
   it("is null for a run that is not parked, and honest about a missing deadline", () => {
-    expect(parkDescription(view({ status: "done" }).run, NOW)).toBeNull();
-    expect(parkDescription(view({ nextStepAt: null }).run, NOW)).toBe(
+    expect(parkDescription(view({ status: "done" }).run, NOW, LABELS)).toBeNull();
+    expect(parkDescription(view({ nextStepAt: null }).run, NOW, LABELS)).toBe(
       "Waiting, with no deadline recorded",
     );
   });
 
   it("formats future and overdue distances", () => {
-    expect(formatRelative(new Date("2026-12-05T10:00:30.000Z"), NOW)).toBe("in 30s");
-    expect(formatRelative(new Date("2026-12-05T09:59:00.000Z"), NOW)).toBe("overdue by 1m 0s");
-    expect(formatRelative(new Date("2026-12-05T09:00:00.000Z"), NOW)).toBe("overdue by 1h 0m");
+    expect(formatRelative(new Date("2026-12-05T10:00:30.000Z"), NOW, LABELS)).toBe("in 30s");
+    expect(formatRelative(new Date("2026-12-05T09:59:00.000Z"), NOW, LABELS)).toBe(
+      "overdue by 1m 0s",
+    );
+    expect(formatRelative(new Date("2026-12-05T09:00:00.000Z"), NOW, LABELS)).toBe(
+      "overdue by 1h 0m",
+    );
   });
 });
 
@@ -515,11 +537,14 @@ describe("presentation", () => {
   });
 
   it("summarises the events an operator opens the run for", () => {
-    expect(describeRunEvent(view().events[0]!)).toBe(
+    expect(describeRunEvent(view().events[0]!, LABELS)).toBe(
       "send skipped (step hello): no_consent [policy]",
     );
     expect(
-      describeRunEvent(event(3, "pause", "parked", { nextStepAt: "2026-12-07T10:00:00.000Z" })),
+      describeRunEvent(
+        event(3, "pause", "parked", { nextStepAt: "2026-12-07T10:00:00.000Z" }),
+        LABELS,
+      ),
     ).toBe("parked (step pause) until 2026-12-07T10:00:00.000Z");
   });
 });

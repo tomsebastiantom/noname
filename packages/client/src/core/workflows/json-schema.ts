@@ -253,33 +253,67 @@ export function numberBounds(schema: JsonSchema | undefined): {
   };
 }
 
+export interface SchemaDescriptionLabels {
+  schemaObjectSingleFieldLabel: string;
+  schemaObjectFieldsTemplate: string;
+  schemaRecordLabel: string;
+  schemaListTemplate: string;
+  schemaEnumTemplate: string;
+  schemaTextLabel: string;
+  schemaNumberLabel: string;
+  schemaWholeNumberLabel: string;
+  schemaBooleanLabel: string;
+  schemaDurationTemplate: string;
+  schemaUnionLabel: string;
+  schemaNestedStepsTemplate: string;
+  schemaEmptyObjectLabel: string;
+  schemaJsonLabel: string;
+}
+
+function fillDescription(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
 /** A short human label for a schema node, used as the control's hint. */
-export function describeSchema(schema: JsonSchema | undefined): string {
+export function describeSchema(
+  schema: JsonSchema | undefined,
+  labels: SchemaDescriptionLabels,
+): string {
   const shape = readSchema(schema);
   switch (shape.kind) {
     case "object":
-      return `object (${shape.fields.length} field${shape.fields.length === 1 ? "" : "s"})`;
+      return shape.fields.length === 1
+        ? labels.schemaObjectSingleFieldLabel
+        : fillDescription(labels.schemaObjectFieldsTemplate, { count: shape.fields.length });
     case "record":
-      return "key/value map";
+      return labels.schemaRecordLabel;
     case "array":
-      return `list of ${describeSchema(shape.item)}`;
+      return fillDescription(labels.schemaListTemplate, {
+        item: describeSchema(shape.item, labels),
+      });
     case "enum":
-      return `one of ${shape.values.join(" / ")}`;
+      return fillDescription(labels.schemaEnumTemplate, { values: shape.values.join(" / ") });
     case "string":
-      return "text";
+      return labels.schemaTextLabel;
     case "number":
-      return shape.integer ? "whole number" : "number";
+      return shape.integer ? labels.schemaWholeNumberLabel : labels.schemaNumberLabel;
     case "boolean":
-      return "true / false";
+      return labels.schemaBooleanLabel;
     case "union": {
       const units = durationUnits(schema ?? {});
-      return units ? `duration (${units.join(" / ")})` : "one of several shapes";
+      return units
+        ? fillDescription(labels.schemaDurationTemplate, { units: units.join(" / ") })
+        : labels.schemaUnionLabel;
     }
     case "stepUnion":
-      return `nested steps (${shape.branches.map((branch) => branch.kind).join(" / ")})`;
+      return fillDescription(labels.schemaNestedStepsTemplate, {
+        kinds: shape.branches.map((branch) => branch.kind).join(" / "),
+      });
     case "empty":
-      return "empty object";
+      return labels.schemaEmptyObjectLabel;
     default:
-      return "free-form JSON";
+      return labels.schemaJsonLabel;
   }
 }

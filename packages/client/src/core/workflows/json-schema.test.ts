@@ -1,3 +1,4 @@
+import { layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   coerceScalar,
@@ -7,8 +8,19 @@ import {
   numberBounds,
   publishedOperators,
   readSchema,
+  type SchemaDescriptionLabels,
   valueToText,
 } from "./json-schema";
+
+const LABELS = (() => {
+  const spec = layoutEntry("admin_workflows")?.spec as
+    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
+    | undefined;
+  const panel = Object.values(spec?.elements ?? {}).find(
+    (element) => element.type === "WorkflowsAdmin",
+  );
+  return (panel?.props ?? {}) as unknown as SchemaDescriptionLabels;
+})();
 
 /**
  * The reader is driven by the manifest the server derives from its validator. These fixtures are the shapes
@@ -159,7 +171,7 @@ describe("capability JSON Schema reader", () => {
 
   it("names a duration union and its units", () => {
     expect(durationUnits(WAIT)).toEqual(["seconds", "minutes", "hours", "days"]);
-    expect(describeSchema(WAIT)).toBe("duration (seconds / minutes / hours / days)");
+    expect(describeSchema(WAIT, LABELS)).toBe("duration (seconds / minutes / hours / days)");
   });
 
   it("reads the switch parameters as an array of cases", () => {

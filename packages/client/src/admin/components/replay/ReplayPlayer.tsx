@@ -2,31 +2,31 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type Player from "rrweb-player";
 import type { ReplayPlaybackState } from "../../../data/session-replay";
 
-export interface ReplayPlayerLabels {
-  loading: string;
-  empty: string;
-  missing: string;
-  unavailable: string;
-  error: string;
-  importFailed: string;
-  playerFailed: string;
-  retry: string;
-  partial: string;
-  eventCount: string;
+export interface ReplayPlayerProps {
+  state: ReplayPlaybackState;
+  playerLoadingLabel: string;
+  playerEmptyLabel: string;
+  playerMissingLabel: string;
+  playerUnavailableLabel: string;
+  playerErrorLabel: string;
+  playerImportFailedLabel: string;
+  playerFailedLabel: string;
+  playerRetryLabel: string;
+  playerPartialLabel: string;
+  playerEventCountLabel: string;
+  playerEmptyDetailTemplate: string;
+  playerMissingDetailTemplate: string;
+  playerPartialCountTemplate: string;
+  playerEventCountTemplate: string;
+  /** Parent-owned refetch for `unavailable`/`error`; without it those states carry no dead button. */
+  onRetry?: () => void;
 }
 
-export const DEFAULT_REPLAY_PLAYER_LABELS: ReplayPlayerLabels = {
-  loading: "Loading replay…",
-  empty: "These chunks contain no rrweb events.",
-  missing: "Replay storage no longer has these chunks.",
-  unavailable: "Replay storage is unavailable.",
-  error: "The replay could not be loaded.",
-  importFailed: "The replay player bundle failed to load.",
-  playerFailed: "The replay player could not start.",
-  retry: "Try again",
-  partial: "Some chunks are missing from this recording.",
-  eventCount: "rrweb events",
-};
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
 
 function StateNote({
   tone,
@@ -71,14 +71,22 @@ function StateNote({
  */
 export function ReplayPlayer({
   state,
-  labels = DEFAULT_REPLAY_PLAYER_LABELS,
+  playerLoadingLabel,
+  playerEmptyLabel,
+  playerMissingLabel,
+  playerUnavailableLabel,
+  playerErrorLabel,
+  playerImportFailedLabel,
+  playerFailedLabel,
+  playerRetryLabel,
+  playerPartialLabel,
+  playerEventCountLabel,
+  playerEmptyDetailTemplate,
+  playerMissingDetailTemplate,
+  playerPartialCountTemplate,
+  playerEventCountTemplate,
   onRetry,
-}: {
-  state: ReplayPlaybackState;
-  labels?: ReplayPlayerLabels;
-  /** Parent-owned refetch for `unavailable`/`error`; without it those states carry no dead button. */
-  onRetry?: () => void;
-}) {
+}: ReplayPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<Player | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -151,18 +159,24 @@ export function ReplayPlayer({
     };
   }, [readyEvents, attempt, disposePlayer]);
 
-  const retryAction = { label: labels.retry, onClick: () => setAttempt((value) => value + 1) };
+  const retryAction = {
+    label: playerRetryLabel,
+    onClick: () => setAttempt((value) => value + 1),
+  };
 
   if (state.status === "loading") {
-    return <StateNote tone="muted" title={labels.loading} />;
+    return <StateNote tone="muted" title={playerLoadingLabel} />;
   }
 
   if (state.status === "empty") {
     return (
       <StateNote
         tone="muted"
-        title={labels.empty}
-        detail={`0 ${labels.eventCount} across ${state.totalChunks} chunk(s). The chunks are stored, but they carry no playable events.`}
+        title={playerEmptyLabel}
+        detail={fillTemplate(playerEmptyDetailTemplate, {
+          eventCount: playerEventCountLabel,
+          chunks: state.totalChunks,
+        })}
       />
     );
   }
@@ -171,8 +185,11 @@ export function ReplayPlayer({
     return (
       <StateNote
         tone="destructive"
-        title={labels.missing}
-        detail={`${state.missingChunks} of ${state.totalChunks} chunk(s) answered 404/403. They may have expired or been purged by the retention policy.`}
+        title={playerMissingLabel}
+        detail={fillTemplate(playerMissingDetailTemplate, {
+          missing: state.missingChunks,
+          total: state.totalChunks,
+        })}
       />
     );
   }
@@ -181,9 +198,9 @@ export function ReplayPlayer({
     return (
       <StateNote
         tone="destructive"
-        title={labels.unavailable}
+        title={playerUnavailableLabel}
         detail={state.message}
-        action={onRetry ? { label: labels.retry, onClick: onRetry } : undefined}
+        action={onRetry ? { label: playerRetryLabel, onClick: onRetry } : undefined}
       />
     );
   }
@@ -192,18 +209,18 @@ export function ReplayPlayer({
     return (
       <StateNote
         tone="destructive"
-        title={labels.error}
+        title={playerErrorLabel}
         detail={state.message}
-        action={onRetry ? { label: labels.retry, onClick: onRetry } : undefined}
+        action={onRetry ? { label: playerRetryLabel, onClick: onRetry } : undefined}
       />
     );
   }
 
   const eventCount = state.events.length;
   const failure = importError
-    ? { title: labels.importFailed, detail: importError }
+    ? { title: playerImportFailedLabel, detail: importError }
     : playerError
-      ? { title: labels.playerFailed, detail: playerError }
+      ? { title: playerFailedLabel, detail: playerError }
       : null;
 
   return (
@@ -218,12 +235,19 @@ export function ReplayPlayer({
       ) : null}
       {state.missingChunks > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {labels.partial} {state.missingChunks} of {state.totalChunks} chunk(s) missing.
+          {playerPartialLabel}{" "}
+          {fillTemplate(playerPartialCountTemplate, {
+            missing: state.missingChunks,
+            total: state.totalChunks,
+          })}
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        <span className="font-medium">{eventCount}</span> {labels.eventCount} across{" "}
-        {state.totalChunks - state.missingChunks} chunk(s).
+        {fillTemplate(playerEventCountTemplate, {
+          count: eventCount,
+          eventCount: playerEventCountLabel,
+          chunks: state.totalChunks - state.missingChunks,
+        })}
       </p>
       {/* Always mounted: the retry path needs a target, and a hidden container costs nothing. */}
       <div

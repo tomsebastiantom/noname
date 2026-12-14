@@ -1,5 +1,6 @@
 import { isJsonObject } from "../../../core/workflows/json-schema";
 import { type DraftStep, stepParamsObject } from "../../../core/workflows/model";
+import { fillWorkflowLabel as fill, type TemplatePreviewLabels } from "./workflows-admin-labels";
 
 /**
  * The read-only send preview (WORKFLOW-BUILD-SEQUENCE P4): the variables a `send` step hands to the comms template.
@@ -63,10 +64,14 @@ function literal(value: unknown): string | null {
  * branch, because the grammar rejects an address (no `@` allowed) — a value that is not a path is a definition the
  * server already refused, so the preview reports it unresolved rather than guessing.
  */
-export function previewSend(step: DraftStep, sample: PreviewSample): SendPreview | null {
+export function previewSend(
+  step: DraftStep,
+  sample: PreviewSample,
+  labels: TemplatePreviewLabels,
+): SendPreview | null {
   if (step.kind !== "send") return null;
   const params = stepParamsObject(step);
-  const trigger = literal(params.trigger) ?? "(no trigger)";
+  const trigger = literal(params.trigger) ?? labels.noTriggerLabel;
   const channel = literal(params.channel);
   const locale = literal(params.locale);
   const unresolved: string[] = [];
@@ -76,9 +81,11 @@ export function previewSend(step: DraftStep, sample: PreviewSample): SendPreview
   if (rawTo) {
     if (DOT_PATH.test(rawTo)) {
       resolvedTo = literal(resolveScopePath(sample, rawTo));
-      if (resolvedTo === null) unresolved.push(`to (${rawTo})`);
+      if (resolvedTo === null) {
+        unresolved.push(fill(labels.unresolvedFieldTemplate, { field: "to", path: rawTo }));
+      }
     } else {
-      unresolved.push(`to (${rawTo} is not a dot path)`);
+      unresolved.push(fill(labels.unresolvedNotDotPathTemplate, { field: "to", path: rawTo }));
     }
   }
 
@@ -112,18 +119,19 @@ export function previewSend(step: DraftStep, sample: PreviewSample): SendPreview
 export function previewSends(
   steps: DraftStep[],
   sample: PreviewSample,
+  labels: TemplatePreviewLabels,
   prefix = "",
 ): SendPreview[] {
   return steps.flatMap((step) => {
     const label = prefix ? `${prefix}/${step.id}` : step.id;
-    const preview = previewSend(step, sample);
+    const preview = previewSend(step, sample, labels);
     const out: SendPreview[] = preview ? [{ ...preview, stepId: label }] : [];
     if (step.kind === "foreach") {
       const raw = stepParamsObject(step).steps;
       const nested = Array.isArray(raw)
         ? raw.filter(isJsonObject).map((entry) => entry as unknown as DraftStep)
         : [];
-      out.push(...previewSends(nested, sample, label));
+      out.push(...previewSends(nested, sample, labels, label));
     }
     return out;
   });
