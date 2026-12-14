@@ -2280,3 +2280,68 @@ export const visualEditorShellLabels = {
   reviewTraceTimeUtcSuffix: " UTC",
   actionNoneLabel: "None",
 };
+
+/**
+ * Host shell chrome (`main.tsx`): loading/error gates, preview banners and route-transition status.
+ *
+ * Host-level files have no layout document channel (AUDIT-HARDCODED-COPY section 10.1); this bundle is the small
+ * labels default the shell imports before its first render, so the words still live in the one label table.
+ */
+export const hostShellLabels = {
+  loadingLabel: "Loading…",
+  errorTemplate: "Error: {error}",
+  noSpecLabel: "No spec found",
+  loadingEditorLabel: "Loading editor…",
+  loadingPageAriaLabel: "Loading page",
+  loadingThisPageLabel: "Loading this page…",
+  previewingAudienceLabel: "Previewing audience",
+  previewVariantTemplate: " — variant “{variantId}”",
+  previewNoBindingLabel: " — no binding for this page, showing the default variant",
+  previewingUnpublishedLeadLabel: "Previewing",
+  previewUnpublishedStrongLabel: "unpublished changes",
+  previewEnvironmentNoteLabel: " — this page is resolved from the preview environment.",
+  previewSeparatorLabel: " · ",
+  exitPreviewLabel: "Exit preview",
+};
+
+/**
+ * Storefront account bar (`AuthBar`) — host-level chrome over the layout renderer.
+ *
+ * `nav` is the display-name record for `ACCOUNT_NAV_LINKS`; the structure stays in `auth/account-routes.ts`.
+ */
+export const authBarLabels = {
+  editPageLabel: "Edit page",
+  signedInLabel: "Signed in",
+  signOutLabel: "Sign out",
+  signInLabel: "Sign in",
+  nav: {
+    preferences: "Preferences",
+    notifications: "Notifications",
+    security: "Security",
+  },
+};
+
+/** OAuth callback route (`/auth/callback`) — the thin host handler's complete/error states. */
+export const authCallbackLabels = {
+  missingCodeError: "Missing authorization code",
+  backToSignInLabel: "Back to sign in",
+  completingLabel: "Completing sign-in…",
+};
+
+/** Host error boundary around an admin/storefront/catalog-renderer surface (`SurfaceBoundary`). */
+export const surfaceBoundaryLabels = {
+  errorFallbackLabel: "This view failed to render",
+  errorTemplate: "This view failed to render: {error}",
+  explanationLabel:
+    "The page specification is server data, so a bad block affects only this surface.",
+  reloadLabel: "Reload",
+  backToSiteLabel: "Back to site",
+};
+
+/** Host error boundary around the visual editor chunk (`EditorGate`). */
+export const editorGateLabels = {
+  errorFallbackLabel: "Editor failed to load",
+  errorTemplate: "Editor error: {error}",
+  errorHint: "Check the browser console, then reload without ?edit=true.",
+  loadingLabel: "Loading editor…",
+};

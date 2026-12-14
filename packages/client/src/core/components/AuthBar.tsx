@@ -1,3 +1,4 @@
+import { authBarLabels } from "@noname/layout-defaults";
 import { useEffect, useState } from "react";
 import { ACCOUNT_NAV_LINKS, accountNavLinkVisible } from "../../auth/account-routes";
 import { loadOidcConfig } from "../../auth/config";
@@ -13,7 +14,10 @@ function editPageHref(): string {
   return url.pathname + url.search + url.hash;
 }
 
-function AuthBar({ onAuthChange }: Readonly<{ onAuthChange: () => void }>) {
+function AuthBar({
+  onAuthChange,
+  labels = authBarLabels,
+}: Readonly<{ onAuthChange: () => void; labels?: typeof authBarLabels }>) {
   const [loggedIn, setLoggedIn] = useState(isLoggedIn());
   const [canDraft, setCanDraft] = useState(false);
   const [session, setSession] = useState<AuthSessionStatus | null>(null);
@@ -67,7 +71,7 @@ function AuthBar({ onAuthChange }: Readonly<{ onAuthChange: () => void }>) {
             href={editPageHref()}
             className="font-medium text-foreground underline-offset-4 hover:underline"
           >
-            Edit page
+            {labels.editPageLabel}
           </a>
         ) : null}
       </div>
@@ -81,13 +85,13 @@ function AuthBar({ onAuthChange }: Readonly<{ onAuthChange: () => void }>) {
                   href={link.href}
                   className="text-muted-foreground hover:text-foreground hover:underline"
                 >
-                  {link.label}
+                  {labels.nav[link.id]}
                 </a>
               ) : null,
             )}
-            <span className="text-muted-foreground">Signed in</span>
+            <span className="text-muted-foreground">{labels.signedInLabel}</span>
             <Button type="button" variant="outline" size="sm" onClick={signOut}>
-              Sign out
+              {labels.signOutLabel}
             </Button>
           </>
         ) : (
@@ -95,7 +99,7 @@ function AuthBar({ onAuthChange }: Readonly<{ onAuthChange: () => void }>) {
             href="/login"
             className="font-medium text-foreground underline-offset-4 hover:underline"
           >
-            Sign in
+            {labels.signInLabel}
           </a>
         )}
       </div>
