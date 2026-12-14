@@ -17,7 +17,7 @@ import path from "node:path";
  * (ids, error text) never counts. The allowlist is the record of the current number per file; the ratchet is that it
  * may only fall, one reviewed file at a time.
  *
- * Lives in `packages/client/tools/` — outside `src/`, because it reads the filesystem and must not ship in the bundle.
+ * Lives next to its test in `packages/client/src/`; no application module imports it, so it is not in the browser bundle.
  */
 const ROOT = "packages/client/src";
 const ALLOWLIST = "packages/client/src/lib/no-hardcoded-copy.allow.json";

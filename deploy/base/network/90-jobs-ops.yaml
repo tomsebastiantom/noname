@@ -34,7 +34,7 @@ spec:
     matchLabels: { app: retention-check }
   policyTypes: [Egress]
   egress:
-    # `packages/server/tools/check-retention-triggers.mts` takes DATABASE_URL and nothing else: it measures
+    # `scripts/check-retention-triggers.mts` takes DATABASE_URL and nothing else: it measures
     # Postgres tables, so it gets Postgres and not ClickHouse (a permission nobody needs is a permission that
     # gets used by accident).
     - to:
@@ -82,7 +82,8 @@ spec:
         - { protocol: TCP, port: 8080 }
     # The Job also PATCHes the `noname-env` Secret through the Kubernetes API (scripts/init/patch-secret.mjs
     # uses https://kubernetes.default.svc). The API server address is a cluster property, not a platform one, so
-    # the rule lives in the environment overlay — see deploy/overlays/local/network.yaml.
+    # the rule lives in the environment overlay. The local overlay deletes all NetworkPolicies (k3s enforces
+    # them and the host has no matching peer); staging/prod add this rule in their own overlay.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

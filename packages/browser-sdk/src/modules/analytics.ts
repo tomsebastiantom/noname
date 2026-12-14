@@ -1,7 +1,7 @@
 import { onUnload } from "../core/lifecycle";
 import { touchSession } from "../core/session";
 import { Batcher, sendBeacon, sendWithRetry } from "../core/transport";
-import type { AnalyticsEvent, AnalyticsModule, ObservabilityUser } from "../types";
+import type { AnalyticsModule, BrowserAnalyticsEvent, ObservabilityUser } from "../types";
 
 function userMeta(user: ObservabilityUser | null): Record<string, unknown> {
   if (!user) return {};
@@ -35,14 +35,14 @@ export function createAnalyticsModule(
   flushIntervalMs = 5000,
 ): AnalyticsModule & { dispose: () => void } {
   // Browser events report telemetry only. Experience attribution is supplied by trusted server events.
-  const toPayload = (batch: AnalyticsEvent[]) =>
+  const toPayload = (batch: BrowserAnalyticsEvent[]) =>
     batch.map((e) => ({
       eventType: e.eventType,
       sessionId: e.sessionId,
       meta: e.meta,
     }));
 
-  const batcher = new Batcher<AnalyticsEvent>(
+  const batcher = new Batcher<BrowserAnalyticsEvent>(
     async (batch) => {
       await sendWithRetry(endpoint, JSON.stringify(toPayload(batch)), 1, getHeaders());
     },

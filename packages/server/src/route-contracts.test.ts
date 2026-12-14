@@ -9,7 +9,7 @@ import {
   todoUncontractedCount,
   totals,
   unlistedContractedDomains,
-} from "../tools/route-contracts";
+} from "./route-contracts.test-helper";
 
 /**
  * The route/contract census (CON-01, CON-03).

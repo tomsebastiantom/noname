@@ -26,12 +26,12 @@ browser / browser SDK
 Relevant source areas:
 
 ```text
-packages/workers/src/routes/public-routes.ts
+packages/workers/src/routes/route-manifest.ts
 packages/workers/src/routes/proxy.ts
 packages/workers/src/routes/storefront.ts
 packages/workers/src/resolve-slug.ts
 packages/server/src/domains/edge
-packages/server/src/shared/org.ts
+packages/server/src/platform/org.ts
 ```
 
 ## Dynamic page rendering
@@ -50,7 +50,7 @@ storefront URL
 Relevant source areas:
 
 ```text
-packages/workers/src/renderer.ts
+packages/workers/src/routes/storefront.ts
 packages/client/src/platform/use-app-page-loader.ts
 packages/client/src/editor/catalog-schemas.ts
 packages/client/src/editor/lib/spec-utils.ts

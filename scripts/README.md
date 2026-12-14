@@ -1,64 +1,55 @@
 # Scripts
 
-Local dev helpers grouped by when they run.
+Operational helpers. Root `package.json` scripts are the normal entry points; a file that is not wired there, in a
+deploy manifest, or in a current doc is a one-off and belongs in git history, not this folder.
 
-## Layout
+## Dev loop
 
-```
-scripts/
-├── compose/          # Docker Compose hooks (automatic)
-│   ├── init-dbs.sh           # First postgres boot: create zitadel, nango, keto DBs
-│   └── ensure-extra-dbs.sh   # Every compose up: idempotent DB + extension setup
-├── init/             # One-time setup (manual)
-│   ├── zitadel-oidc.ts       # pnpm init:zitadel — OIDC app + .env + wrangler.toml
-│   ├── nango.ts                # pnpm init:nango — Nango admin + secret + Stripe integration
-│   └── nango-connect.ts        # pnpm init:nango:connect — provider key into Nango vault
-└── seed/             # Demo data (manual, API must be running)
-    ├── demo.ts               # pnpm seed:demo — layouts, admin, users, Keto scope
-    ├── demo-commerce.ts      # pnpm seed:demo:commerce — optional commerce extension
-    ├── demo-users.ts         # Team users module (imported by demo.ts)
-    ├── keto-tuples.ts        # Keto tuple helpers (imported by demo.ts)
-    └── assets/idp/           # SVG icons uploaded during seed
-```
+| Script | Command | What it does |
+|---|---|---|
+| `dev.mjs` | `pnpm dev:stack` | Free the app ports, start API (`PORT` from `.env`) → edge (`API_ORIGIN` follows) → client (`:5173`), wait for real readiness |
+| `rancher.mjs` | `pnpm rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward |
 
-## What runs when
+The local overlay deletes all NetworkPolicies: Rancher Desktop's k3s v1.37.2 enforces them, and its rules have no
+peer for the Windows host, so host→NodePort traffic is reset while they exist. Staging/prod keep the base policies.
 
-| When | Script | Command / trigger |
-|------|--------|-------------------|
-| First `podman compose up` (fresh postgres volume) | `compose/init-dbs.sh` | Mounted into postgres init |
-| Every `podman compose up` | `compose/ensure-extra-dbs.sh` | `postgres-init-dbs` service |
-| Once per aggregate / after ZITADEL reset | `init/zitadel-oidc.ts` | `pnpm init:zitadel` |
-| After API + DB ready | `seed/demo.ts` | `pnpm seed:demo` |
-| Storefront demo | `seed/demo-commerce.ts` | `pnpm seed:demo:commerce` (optional commerce data) |
+## Gates and ratchets
 
-S3 bucket creation is inline in `docker-compose.yml` (`s3-init` service), not a separate script.
+| Script | Command |
+|---|---|
+| `check-contracts.mts` | `pnpm check:contracts` |
+| `check-deploy.mjs` (and `.test.mjs`) | `pnpm check:deploy`, `pnpm test:deploy` |
+| `check-import-surface.mjs` | `pnpm check:surface` |
+| `check-docs-site.mjs` | `pnpm docs:check` |
+| `no-hardcoded-copy.mts`, `route-contracts.mts` | report the ratchet counts (`--write` to record a deliberate change) |
 
-## Typical local flow
+## Setup, seeding and operations
 
-```bash
-podman compose up -d                 # includes Nango on :3003/:3009
-pnpm init:zitadel                    # once
-pnpm init:nango                      # once (Nango admin + secret + Stripe integration)
-pnpm --filter @noname/server db:push # if fresh DB
-pnpm dev                             # API on :3000
-pnpm seed:demo
-pnpm seed:demo:commerce              # optional
-```
+| Script | Entry point / trigger |
+|---|---|
+| `init/zitadel-oidc.ts`, `init/platform-accounts.ts` | `pnpm init:zitadel`, `pnpm init:platform-accounts` |
+| `init/nango.ts`, `init/nango-connect.ts` | `pnpm init:nango`, `pnpm init:nango:connect` |
+| `init/patch-secret.mjs` | Run inside `deploy/base/jobs/identity.yaml`; not a host command |
+| `compose/*` | Docker Compose hooks (the contributor path) |
+| `deploy/client-r2.ts` | `pnpm deploy:client-r2` |
+| `layouts.ts` | `pnpm layouts:reset`, `pnpm layouts:reconcile` |
+| `classify-migrations.ts` | `pnpm migrations:classify` |
+| `generate-workflow-sdk.mts` | `pnpm generate:workflow-sdk` |
+| `ensure-sdk.mjs` | `packages/client` dev/build |
+| `check-retention-triggers.mts` | Run by `deploy/base/jobs/retention-check.yaml` CronJob |
 
-## Nango integrations
+Every script in this folder has a live caller: `package.json`, `docker-compose.yml`,
+`deploy/base/jobs/identity.yaml`, `packages/client/package.json`'s dev script, a gate, or a test.
+
+## Local commands
 
 ```powershell
-# Store a provider key in Nango (key travels memory → vault, never files):
-$env:CREDENTIAL_API_KEY = "rk_test_..."
-pnpm init:nango:connect              # optional: $env:PROVIDER, $env:CONNECTION_ID, $env:STORE_SLUG
+pnpm rancher status        # infra reachability; exit 0 only when every port answers
+pnpm rancher up            # converge infra, then run Postgres migrations
+pnpm dev:stack             # API + edge + client, ready lines printed
+pnpm seed:demo             # demo store/users/layouts (needs API + ZITADEL)
 ```
 
-Files: `init/nango.ts` (provisioning), `init/nango-connect.ts` (key intake).
-
-## Demo users (after `pnpm seed:demo`)
-
-| User | Password | Access |
-|------|----------|--------|
-| `admin@zitadel.localhost` | from `.env` | Admin + all documents |
-| `editor@zitadel.localhost` | `NonameEditor1!` | Editor + all documents |
-| `marketing@zitadel.localhost` | `NonameMarketing1!` | Tag `marketing` only |
+The API port is `PORT` in the root `.env` (default `3100`). On Windows check
+`netsh int ipv4 show excludedportrange protocol=tcp` when a bind fails; set `PORT` outside the reserved blocks and
+`pnpm dev:stack` passes the same origin to the edge.

@@ -3,12 +3,12 @@ import {
   ApiAuthError,
   ApiConflictError,
   ApiFailureError,
-  apiFetch,
+  apiFetchVoid,
   formatApiError,
   isAuthError,
 } from "./api";
 
-/** The node test environment has no session store: apiFetch only needs one that answers "no token". */
+/** The node test environment has no session store: the transport only needs one that answers "no token". */
 function stubBrowserDocument(): void {
   vi.stubGlobal("sessionStorage", {
     getItem: () => null,
@@ -73,7 +73,7 @@ describe("a 401 keeps what the server said", () => {
       ),
     );
 
-    await expect(apiFetch("/api/auth/yogastore/login", { method: "POST" })).rejects.toThrow(
+    await expect(apiFetchVoid("/api/auth/yogastore/login", { method: "POST" })).rejects.toThrow(
       "Invalid email or password",
     );
   });
@@ -87,7 +87,7 @@ describe("a 401 keeps what the server said", () => {
 
     let thrown: unknown;
     try {
-      await apiFetch("/api/auth/yogastore/login", { method: "POST" });
+      await apiFetchVoid("/api/auth/yogastore/login", { method: "POST" });
     } catch (e) {
       thrown = e;
     }

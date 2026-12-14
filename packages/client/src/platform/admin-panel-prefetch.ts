@@ -1,5 +1,5 @@
 import type { Spec } from "@json-render/core";
-import { edgeSchemaResponseSchema } from "@noname/contracts";
+import { edgeSchemaPath, edgeSchemaResponseSchema } from "@noname/contracts";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { apiHeaders } from "../auth/session";
 import { platformTemplateFromPath } from "../platform-routes";
@@ -34,7 +34,7 @@ function panelTemplateFromHref(href: string): string | null {
 async function fetchAdminPanelSpec(storeSlug: string, template: string): Promise<Spec | null> {
   const headers = apiHeaders();
   const res = await fetchWithTimeout(
-    `/api/edge/schema/${storeSlug}?template=${encodeURIComponent(template)}`,
+    edgeSchemaPath(storeSlug, `template=${encodeURIComponent(template)}`),
     { headers },
     HTTP_BUDGETS.prefetch,
   );

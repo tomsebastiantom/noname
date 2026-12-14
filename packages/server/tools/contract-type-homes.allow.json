@@ -1,3 +1,0 @@
-{
-  "packages/browser-sdk/src/types.ts#AnalyticsEvent": "producer-side SDK type: it describes what the SDK *sends* (a subset), not what the server returns"
-}

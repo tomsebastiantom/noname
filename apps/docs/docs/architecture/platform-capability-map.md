@@ -16,7 +16,7 @@ This map shows what the reusable platform provides before a vertical adds busine
 | Identity | OIDC actors, organizations, roles | `packages/auth`, `packages/server/src/domains/auth` |
 | Documents | Content types, entries, rich text, references | `packages/documents`, `packages/server/src/domains/documents` |
 | Layouts | Declarative page composition | `packages/client/src/editor`, documents domain |
-| Rendering | JSON spec to registered UI | `packages/client/src/catalog.ts`, `@json-render/*` |
+| Rendering | JSON spec to registered UI | `packages/client/src/platform/catalog.ts`, `@json-render/*` |
 | Visual editor | Canvas, layers, props, drafts, collaboration | `packages/client/src/editor` |
 | State machines | Durable instance state and document-computed transitions | `packages/server/src/domains/runtime` |
 | Capabilities | Idempotent server execution boundaries | `packages/server/src/domains/capabilities` |

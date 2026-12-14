@@ -12,8 +12,8 @@
 #      using the ServiceAccount token and the Kubernetes API (no kubectl in the image)
 #
 # Idempotent: re-running with an existing org/project reuses them; `init:zitadel` only creates what is
-# missing. It is still a deliberate act — `node scripts/k8s.mjs identity --yes` — because it mints IDs and
-# invalidates existing tokens.
+# missing. It is still a deliberate act — `kubectl apply -f deploy/base/jobs/identity.yaml` (local host:
+# `pnpm init:zitadel`) — because it mints IDs and invalidates existing tokens.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

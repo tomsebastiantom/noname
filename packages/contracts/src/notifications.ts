@@ -343,3 +343,6 @@ export const notificationRoutes = {
   contacts: notificationRouteTable.contacts.path,
   observeReport: notificationRouteTable.observeReport.path,
 } as const;
+
+/** SSE stream opened by `EventSource`; its ticket is minted by `notificationRouteTable.streamTicket`. */
+export const notificationStreamPath = "/api/notifications/stream";

@@ -115,8 +115,8 @@ export const evidenceAuditEvents = pgTable(
     orgId: text("org_id").notNull(),
     /**
      * Position in the org's hash chain, and the chain itself. Nullable because rows written before the
-     * chain existed are backfilled by `scripts/backfill-audit-chain.ts`; a null sequence means "not yet
-     * chained", which verification must treat as a gap rather than silently skipping.
+     * chain existed were backfilled when it was introduced; a null sequence means "not yet chained",
+     * which verification must treat as a gap rather than silently skipping.
      */
     sequence: integer("sequence"),
     prevHash: text("prev_hash"),

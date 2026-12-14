@@ -7,7 +7,7 @@ last_verified: 2026-11-14
 audience: [contributor, operator]
 source_paths:
   - scripts/rancher.mjs
-  - scripts/k8s.mjs
+  - scripts/dev.mjs
   - docker-compose.yml
   - package.json
 ---
@@ -56,20 +56,22 @@ pnpm init:zitadel
 
 ## Start the application
 
-Run these in separate terminals:
+One command starts the API, edge and client in dependency order and waits for each to be ready:
 
 ```bash
-pnpm dev                              # API on :3000 (this is @noname/server only)
-pnpm --filter @noname/client dev      # storefront + admin + editor on :5173
-pnpm --filter @noname/workers dev     # edge on :8787 (wrangler dev)
+pnpm dev:stack
 ```
 
-`pnpm dev` starts the API and nothing else. The storefront is served by the client process, which talks to the edge,
-which signs requests to the API:
+The API port comes from `PORT` in the root `.env` (default `3100`); Windows can reserve that block after a reboot, in
+which case set `PORT` to a port outside `netsh int ipv4 show excludedportrange protocol=tcp` and restart. The edge is
+passed the same origin, and the client proxies `/api` to the edge:
 
 ```text
-browser :5173  →  edge :8787  →  api :3000  →  infra
+browser :5173  →  edge :8787  →  api :$PORT  →  infra
 ```
+
+`pnpm dev` starts the API alone and `pnpm --filter @noname/{server,workers,client} dev` starts one process; the combined
+path is `pnpm dev:stack`.
 
 ## Seed
 

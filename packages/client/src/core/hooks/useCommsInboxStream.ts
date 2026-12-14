@@ -1,4 +1,4 @@
-import { notificationRouteTable } from "@noname/contracts";
+import { notificationRouteTable, notificationStreamPath } from "@noname/contracts";
 import { useEffect, useRef } from "react";
 import { getAccessToken, hydrateTokenFromCookie, sessionUserId } from "../../auth/session";
 import { apiFetchDataParsed } from "../../lib/api";
@@ -28,11 +28,11 @@ export function useCommsInboxStream(onInboxEvent: () => void, enabled = true): v
         );
         if (cancelled) return;
         // SSE, not a JSON route: the stream is opened by the browser's EventSource, so it is not in the route table (and the literal guard counts it).
-        const url = `/api/notifications/stream?stream_ticket=${encodeURIComponent(ticket.ticket)}`;
+        const url = `${notificationStreamPath}?stream_ticket=${encodeURIComponent(ticket.ticket)}`;
         source = new EventSource(url);
       } catch {
         if (cancelled) return;
-        const url = `/api/notifications/stream?access_token=${encodeURIComponent(token)}`;
+        const url = `${notificationStreamPath}?access_token=${encodeURIComponent(token)}`;
         source = new EventSource(url);
       }
 

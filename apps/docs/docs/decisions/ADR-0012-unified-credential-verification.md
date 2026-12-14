@@ -10,7 +10,7 @@ source_documents:
   - docs/2026-08-23/SSE-AUTH-ISSUES-ROOT-CAUSES.md
 implementation_evidence:
   - packages/auth/src/jwt/verify.ts
-  - packages/server/src/domains/auth/verified-token.ts
+  - packages/server/src/kernel/auth/verified-token.ts
   - packages/server/src/domains/auth/adapters/zitadel/jwks.ts
   - packages/server/src/shared/agent-jwt.ts
   - packages/server/src/shared/zitadel-token.ts
@@ -241,7 +241,7 @@ Accept this ADR only when steps 1–4 are implemented and verified, and when the
 
 ## Evidence
 
-- Incident and interim fix: commit `646b90e`; `packages/auth/src/jwt/verify.ts`, `packages/server/src/domains/auth/verified-token.ts`, `packages/server/src/domains/auth/verified-token.test.ts`
+- Incident and interim fix: commit `646b90e`; `packages/auth/src/jwt/verify.ts`, `packages/server/src/kernel/auth/verified-token.ts`, `packages/server/src/kernel/auth/http/verified-token.test.ts`
 - Precedent for the target model: `shared/agent-token.ts:6-66` (removed 2026-11-07; see the amendment above)
 - Secret reuse sites: `workers/src/hmac.ts:28`; `shared/org.ts:21,24`; `notifications/stream-ticket.ts:13`; `flags/routes/stream.ts:6,21`; `collab/collab-ticket.ts:21`; `collab/richtext-collab-ticket.ts:18`
 - Unused signed claim: `workers/src/hmac.ts:27,38`; `getRole` referenced only in `shared/hmac.contract.test.ts`

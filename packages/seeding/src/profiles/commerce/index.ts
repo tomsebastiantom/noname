@@ -808,7 +808,6 @@ async function runCommerceSeed(context: SeedContext) {
   await publishCommerceLayout(COLLECTION_LAYOUT_KEY, collectionSpec, null);
   await publishCommerceLayout(SEARCH_LAYOUT_KEY, searchSpec, null);
   await ensureCommercePageRouting(productId);
-  // Demo evidence is written by `scripts/seed-demo-evidence.mts` after seeding (SEED-01): the seeder stays API-only.
 
   const { data: productSchema } = await api<{
     data: { layout: ResolvedLayout; templateName?: string };

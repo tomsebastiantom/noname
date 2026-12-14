@@ -2,9 +2,10 @@
 /**
  * Rancher Desktop local stack helper.
  *
- * Ports are NOT owned by this script. The cluster owns them: seven services are **NodePorts**
- * (`deploy/overlays/local/nodeports.yaml`, re-created by the Rancher guest agent on every start) and ZITADEL is the one
- * `rdctl` port-forward (its `EXTERNALPORT` is baked into every token's `iss`, so it cannot move).
+ * Ports are NOT owned by this script. The cluster owns them: the infra services are **NodePorts**
+ * (the Service patches in `deploy/overlays/local/kustomization.yaml`, re-created by the Rancher guest agent on every
+ * start) and ZITADEL is the one `rdctl` port-forward (its `EXTERNALPORT` is baked into every token's `iss`, so it
+ * cannot move).
  *
  *   node scripts/rancher.mjs up         apply infra overlay, park autoscalers, scale app deployments to 0, migrate
  *   node scripts/rancher.mjs status     cluster + reachability, read-only
@@ -37,6 +38,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NS = "noname";
 const ENV = join(ROOT, ".env");
 const RDCTL = process.env.RDCTL_PATH ?? "rdctl";
+const IS_WIN = process.platform === "win32";
 
 /**
  * The one S3 port contract. Named once so the probe, `env` and any future check cannot drift apart again.
@@ -47,6 +49,7 @@ export const S3_ENDPOINT = `http://127.0.0.1:${S3_LOCAL_PORT}`;
 const SERVICES = [
   { local: 30432, env: "DATABASE_URL", url: "postgres://noname:noname_dev@127.0.0.1:30432/app" },
   { local: 30379, env: "REDIS_URL", url: "redis://127.0.0.1:30379" },
+  { local: 30380, env: "CACHE_REDIS_URL", url: "redis://127.0.0.1:30380" },
   { local: 30123, env: "CLICKHOUSE_URL", url: "http://127.0.0.1:30123" },
   { local: 30200, env: "VAULT_ADDR", url: "http://127.0.0.1:30200" },
   { local: 30466, env: "KETO_READ_URL", url: "http://127.0.0.1:30466" },
@@ -63,10 +66,26 @@ const SERVICES = [
 ];
 
 function run(cmd, args, opts = {}) {
-  const result = spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", ...opts });
+  // pnpm is a .cmd shim on Windows; CreateProcess cannot start it without a shell. kubectl/rdctl are .exe's.
+  // Invoke cmd.exe explicitly instead of `shell: true` (which deprecates args without escaping).
+  const viaShell = IS_WIN && cmd === "pnpm";
+  const result = spawnSync(
+    viaShell ? (process.env.ComSpec ?? "cmd.exe") : cmd,
+    viaShell ? ["/d", "/s", "/c", ...["pnpm", ...args]] : args,
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      ...opts,
+    },
+  );
   if (result.status !== 0) {
     throw new Error(
-      `${cmd} ${args.join(" ")} failed: ${(result.stderr || result.stdout || "").trim()}`,
+      `${cmd} ${args.join(" ")} failed: ${(
+        result.error?.message ||
+          result.stderr ||
+          result.stdout ||
+          `exit ${result.status ?? "unknown"}`
+      ).trim()}`,
     );
   }
   return (result.stdout || "").trim();
@@ -211,21 +230,13 @@ async function status() {
   }
   if (missing > 0) {
     console.log(
-      `\n${missing} service(s) down - check the NodePorts in deploy/overlays/local/nodeports.yaml and that the pods are Ready.`,
+      `\n${missing} service(s) down - check the NodePorts in deploy/overlays/local/kustomization.yaml and that the pods are Ready.`,
     );
     process.exitCode = 1;
   }
 }
 
-function up() {
-  run("kubectl", ["get", "nodes"]);
-  run("kubectl", ["apply", "-k", "deploy/overlays/local"]);
-  // Park the autoscalers *before* scaling to 0.
-  //
-  // `spec.replicas` belongs to the HPA now (deploy/base/autoscaling.yaml): a bare `kubectl scale` is undone by the
-  // next reconcile, which on this VM means an api replica, a client replica and a browser pod with a 2 GiB tmpfs
-  // Chromium coming back on a laptop that runs the app on the host. Deleting the HPA objects is the documented way
-  // to park a workload (deploy/README.md §3); `node scripts/rancher.mjs autoscale` re-applies them.
+function scaleAppsToZero() {
   run("kubectl", ["-n", NS, "delete", "hpa", "--all", "--ignore-not-found"]);
   run("kubectl", [
     "-n",
@@ -238,7 +249,46 @@ function up() {
     "browser",
     "--replicas=0",
   ]);
-  run("kubectl", ["-n", NS, "delete", "job", "migrate", "--ignore-not-found"]);
+}
+
+/**
+ * Local Jobs are one-shot and re-created by the overlay. Their pod templates are immutable, so once a
+ * Job exists, `kubectl apply` fails with "field is immutable" whenever the manifest changes (as happened
+ * with keto-migrate on 2026-12-14, aborting the rest of the apply). Deleting them first is safe here:
+ * migrations and init steps are idempotent and the overlay recreates them.
+ */
+function applyLocalOverlay() {
+  run("kubectl", ["-n", NS, "delete", "job", "--all", "--ignore-not-found"]);
+  run("kubectl", ["apply", "-k", "deploy/overlays/local"]);
+}
+
+function up() {
+  run("kubectl", ["get", "nodes"]);
+  // Free the app pods before the overlay re-creates the HPAs. The laptop VM is 4 GiB; the transient
+  // in-cluster api/client/browser pods otherwise leave postgres Pending with Insufficient memory while
+  // the postgres rollout needs to land.
+  scaleAppsToZero();
+  applyLocalOverlay();
+  // Park the autoscalers *before* scaling to 0.
+  //
+  // `spec.replicas` belongs to the HPA now (deploy/base/autoscaling.yaml): a bare `kubectl scale` is undone by the
+  // next reconcile, which on this VM means an api replica, a client replica and a browser pod with a 2 GiB tmpfs
+  // Chromium coming back on a laptop that runs the app on the host. Deleting the HPA objects is the documented way
+  // to park a workload (deploy/README.md §3); `node scripts/rancher.mjs autoscale` re-applies them.
+  scaleAppsToZero();
+  // The host runs both schema steps (`db:migrate` here, `clickhouse:migrate` in dev:stack). The overlay's
+  // in-cluster migration Jobs would race them and, for clickhouse-migrate, retry an image pull that does
+  // not exist locally — see it stuck in ImagePullBackOff. Drop both.
+  run("kubectl", [
+    "-n",
+    NS,
+    "delete",
+    "job",
+    "migrate",
+    "clickhouse-migrate",
+    "--ignore-not-found",
+  ]);
+  run("kubectl", ["-n", NS, "rollout", "status", "deploy/postgres", "--timeout=180s"]);
   const database = SERVICES.find((service) => service.env === "DATABASE_URL");
   const databasePort = database?.local ?? 30432;
   if (!listening(databasePort)) {
@@ -263,7 +313,7 @@ function up() {
  * carry no `spec.replicas`, so `apply` leaves the HPA's value alone and the HPA pulls them up to the local floor.
  */
 function autoscale() {
-  run("kubectl", ["apply", "-k", "deploy/overlays/local"]);
+  applyLocalOverlay();
   console.log(
     "autoscalers applied: api/client/browser will return to their local floors (1/1/1). To park them again, delete the HPAs first (node scripts/rancher.mjs up does it).",
   );

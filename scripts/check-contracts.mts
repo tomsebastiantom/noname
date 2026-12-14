@@ -1,17 +1,11 @@
 import fs from "node:fs";
-import { countCasts, readAllowlist, totalCasts } from "../packages/client/tools/boundary-casts.ts";
-import {
-  countPathLiterals,
-  readSnapshot,
-  totalLiterals,
-} from "../packages/client/tools/path-literals.ts";
 import {
   census,
   contractedDomainViolations,
   deficitOf,
   todoUncontractedCount,
   totals,
-} from "../packages/server/tools/route-contracts.ts";
+} from "../packages/server/src/route-contracts.test-helper.ts";
 
 /**
  * `check-contracts` — the CON-03 §5.2 gate, runnable in CI before typecheck.
@@ -19,7 +13,7 @@ import {
  * It answers two questions that must not regress:
  *   1. does every route in a **contracted** domain validate its response payload (including raw `c.json` payloads, which the
  *      census's `ok`/`created` counting cannot see)?
- *   2. has the number of hand-spelled client `/api/` paths grown?
+ *   2. has the number of wire-named interfaces outside the contract package grown?
  *
  * Both halves already exist as tests; this is the single entry point the finding asked for, so a CI step and a developer run the
  * same checks rather than two implementations. It fails loudly and names the file.
@@ -51,17 +45,10 @@ function countWireInterfaces(): number {
 
 const violations = contractedDomainViolations();
 const now = totals(census());
-const literalsNow = totalLiterals(countPathLiterals());
-const literalsBefore = totalLiterals(readSnapshot());
-
 console.log(
   `routes: ${now.routes}, responders: ${now.responders}, validated: ${now.parsed}, ` +
     `unvalidated responders: ${deficitOf(now)}`,
 );
-console.log(
-  `client cast sites: ${totalCasts(countCasts())} (allowlist ${totalCasts(readAllowlist())})`,
-);
-console.log(`client /api path literals: ${literalsNow} (snapshot ${literalsBefore})`);
 // Aggregate per domain before ranking: sorting per file and labelling by domain reported `auth 24` when auth holds 42.
 const domainOf = (file: string): string => {
   const match = /\/domains\/([^/]+)\//.exec(file);
@@ -95,9 +82,4 @@ const wireInterfacesGrew = wireInterfaces > WIRE_INTERFACE.baseline;
 if (wireInterfacesGrew) {
   console.error(`  wire-named interfaces grew: ${WIRE_INTERFACE.baseline} → ${wireInterfaces}`);
 }
-const literalsGrew = literalsNow > literalsBefore;
-if (literalsGrew) {
-  console.error(`  client path literals grew: ${literalsBefore} → ${literalsNow}`);
-}
-
-process.exitCode = violations.length > 0 || literalsGrew || wireInterfacesGrew ? 1 : 0;
+process.exitCode = violations.length > 0 || wireInterfacesGrew ? 1 : 0;

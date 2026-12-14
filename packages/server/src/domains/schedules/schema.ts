@@ -60,7 +60,7 @@ export const scheduleRuns = pgTable(
      * The operator history read is `order by started_at desc limit 400` with **no** WHERE
      * (`domains/schedules/service.ts`), so a bare descending index serves it as an index scan and the
      * planner no longer sorts the whole table. Declared here so `db:push`/`db:generate` do not try to
-     * drop it; created **outside** the migration by `scripts/pg-guardrails.mjs` (`CONCURRENTLY` cannot
+     * drop it; it is created **outside** the migration with `CREATE INDEX CONCURRENTLY` (which cannot
      * run inside drizzle's migration transaction).
      *
      * `nullsFirst()` is explicit and load-bearing: `order by started_at desc` means DESC NULLS FIRST,

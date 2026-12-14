@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * `SEED-01` (plan §O): the seeder is API-only, and demo evidence is written by a server-side script.
+ * `SEED-01` (plan §O): the seeder is API-only.
  *
  * The commerce profile used to call `createDatabase(DATABASE_URL)` and drive the evidence service directly, so an HTTP seeder carried schema
  * knowledge and a second connection path. This guard fails if any seeding **profile** imports a database client again — the regression is
@@ -43,16 +43,5 @@ describe("seeding is API-only", () => {
       );
 
     expect(offenders).toEqual([]);
-  });
-
-  it("ships the evidence step as a script", () => {
-    const script = fs.readFileSync(
-      path.resolve(__dirname, "../../../../../scripts/seed-demo-evidence.mts"),
-      "utf8",
-    );
-
-    expect(script).toMatch(/seedDemoOrderEvidence/);
-    // Idempotent by fixture key: a second run must not duplicate rows.
-    expect(script).toMatch(/commerce:demo:order:1001|seedDemoOrderEvidence/);
   });
 });

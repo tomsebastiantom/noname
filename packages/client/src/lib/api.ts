@@ -1,5 +1,5 @@
 import { TRANSPORT_FALLBACK } from "@noname/catalog/error-labels";
-import { apiErrorSchema, apiSuccessSchema } from "@noname/contracts";
+import { apiErrorSchema, apiSuccessSchema, parseApiData } from "@noname/contracts";
 import type { z } from "zod";
 import { apiHeaders, redirectToLoginAfterUnauthorized } from "../auth/session";
 
@@ -109,8 +109,8 @@ async function readApiError(res: Response): Promise<never> {
   );
 }
 
-/** Authenticated fetch — throws with server error message when `!res.ok`. */
-export async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
+/** Authenticated fetch — throws with the server error message when `!res.ok`. Returns the raw body. */
+async function fetchBody(url: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -124,13 +124,13 @@ export async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<
     await readApiError(res);
   }
   if (res.status === 204) {
-    return undefined as T;
+    return undefined;
   }
-  return (await res.json()) as T;
+  return await res.json();
 }
 
-/** Like `apiFetch` but returns `null` on 404 instead of throwing. */
-export async function apiFetchOptional<T>(url: string, init: RequestInit = {}): Promise<T | null> {
+/** Like `fetchBody` but returns `null` on 404 instead of throwing. */
+async function fetchOptionalBody(url: string, init: RequestInit = {}): Promise<unknown | null> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -147,7 +147,7 @@ export async function apiFetchOptional<T>(url: string, init: RequestInit = {}): 
   if (res.status === 204) {
     return null;
   }
-  return (await res.json()) as T;
+  return await res.json();
 }
 
 /**
@@ -155,12 +155,12 @@ export async function apiFetchOptional<T>(url: string, init: RequestInit = {}): 
  *
  * A bare array or a differently-named key now fails as "not an envelope" rather than a bare "Missing data".
  */
-export function unwrapData<T>(body: unknown): T {
+export function unwrapData(body: unknown): unknown {
   const parsed = apiSuccessSchema.safeParse(body);
   if (!parsed.success) {
     throw new Error("Response is not a { data } envelope");
   }
-  return parsed.data.data as T;
+  return parsed.data.data;
 }
 
 /**
@@ -172,9 +172,9 @@ export type ResponseSchema<T> = { parse(value: unknown): T };
 /**
  * `apiFetch` + unwrap `{ data }` + **parse**.
  *
- * `apiFetchData` returns `(await res.json()) as T`: a type cannot fail at runtime, so a renamed or removed
- * server field became `undefined` in the client instead of an error at the boundary. This entry point keeps the
- * schema's guarantee where a schema exists; routes still on the cast are the shrinking allowlist from CON-03.
+ * A transport that returns a cast cannot fail at runtime, so a renamed or removed server field became
+ * `undefined` in the client instead of an error at the boundary. This entry point keeps the schema's
+ * guarantee where a schema exists; routes still on the cast are the shrinking allowlist from CON-03.
  */
 export async function apiFetchDataParsed<T>(
   url: string,
@@ -182,7 +182,7 @@ export async function apiFetchDataParsed<T>(
   init: RequestInit = {},
 ): Promise<T> {
   try {
-    return schema.parse(unwrapData(await apiFetch<{ data?: unknown }>(url, init)));
+    return parseApiData(schema, await fetchBody(url, init));
   } catch (error) {
     // A transport failure keeps its identity: it carries the status and the envelope's code, and wrapping it as a contract
     // mismatch destroyed both — a 404 became "did not match its contract" (CON-04 at the boundary).
@@ -194,6 +194,23 @@ export async function apiFetchDataParsed<T>(
     ) {
       throw error;
     }
+    throw new Error(
+      `API response from ${url} did not match its contract: ${describeParseError(error)}`,
+    );
+  }
+}
+
+/** Optional JSON response parsed by a schema (no `{ data }` envelope), for non-API boot files. */
+export async function apiFetchOptionalParsed<T>(
+  url: string,
+  schema: ResponseSchema<T>,
+  init: RequestInit = {},
+): Promise<T | null> {
+  const body = await fetchOptionalBody(url, init);
+  if (body === null || body === undefined) return null;
+  try {
+    return schema.parse(body);
+  } catch (error) {
     throw new Error(
       `API response from ${url} did not match its contract: ${describeParseError(error)}`,
     );
@@ -215,31 +232,21 @@ function describeParseError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** `apiFetch` + unwrap `{ data: T }`. */
-export async function apiFetchData<T>(url: string, init: RequestInit = {}): Promise<T> {
-  return unwrapData(await apiFetch<{ data?: T }>(url, init));
-}
-
-/** `apiFetchOptional` + unwrap `{ data: T }`; null when 404 or missing data. */
-export async function apiFetchDataOptional<T>(
-  url: string,
-  init: RequestInit = {},
-): Promise<T | null> {
-  const body = await apiFetchOptional<{ data?: T }>(url, init);
-  return body?.data ?? null;
-}
-
 /** `apiFetchDataOptional` + the contract: null when the endpoint is absent, a typed error when the payload drifted. */
 export async function apiFetchDataOptionalParsed<T>(
   url: string,
   schema: ResponseSchema<T>,
   init: RequestInit = {},
 ): Promise<T | null> {
-  const body = await apiFetchOptional<{ data?: unknown }>(url, init);
+  const body = await fetchOptionalBody(url, init);
   // "Absent" is one thing across the family: `apiFetchDataOptional` maps both `undefined` and `null` to null.
-  if (!body || body.data === undefined || body.data === null) return null;
+  if (body === null || body === undefined) return null;
+  const envelope = apiSuccessSchema.safeParse(body);
+  if (!envelope.success || envelope.data.data === undefined || envelope.data.data === null) {
+    return null;
+  }
   try {
-    return schema.parse(body.data);
+    return schema.parse(envelope.data.data);
   } catch (error) {
     throw new Error(
       `API response from ${url} did not match its contract: ${describeParseError(error)}`,
@@ -249,7 +256,7 @@ export async function apiFetchDataOptionalParsed<T>(
 
 /** PUT/POST/DELETE with no response body. */
 export async function apiFetchVoid(url: string, init: RequestInit = {}): Promise<void> {
-  await apiFetch<void>(url, init);
+  await fetchBody(url, init);
 }
 
 /** Authenticated fetch that returns the raw response text (CSV exports, downloads). */

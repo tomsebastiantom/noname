@@ -5,7 +5,7 @@ import {
   readSnapshot,
   totals,
   writeSnapshot,
-} from "../packages/server/tools/route-contracts.ts";
+} from "../packages/server/src/route-contracts.test-helper.ts";
 
 /**
  * CLI for the route/contract census (CON-01, CON-03).

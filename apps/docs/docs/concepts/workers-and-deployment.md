@@ -44,10 +44,9 @@ Use the repository's normal infrastructure and development commands, then verify
 
 ```text
 packages/workers/src/routes
-packages/workers/src/renderer.ts
 packages/workers/src/hmac.ts
 packages/server/src/bootstrap.ts
-packages/server/src/shared/org.ts
+packages/server/src/platform/org.ts
 packages/server/src/domains/integrations
 packages/server/src/domains/edge
 ```

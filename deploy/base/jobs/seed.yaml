@@ -4,10 +4,11 @@
 # always worked: it is a client, not a database script. That is also why it must run *after* the API is
 # Ready and *after* identity exists — every call is authenticated.
 #
-# Not applied by `k8s-up.ps1`: seeding is a deliberate act (it writes demo content and rebinding
-# evidence). Apply it explicitly after `scripts/k8s-identity.ps1`:
+# Not applied by the local overlay: seeding is a deliberate act (it writes demo content and rebinding
+# evidence). Apply it explicitly after identity exists:
 #   kubectl -n noname delete job seed --ignore-not-found
-#   kubectl apply -f deploy/jobs/seed.yaml
+#   kubectl apply -f deploy/base/jobs/seed.yaml
+# On the host dev stack use `pnpm seed:demo` instead.
 apiVersion: batch/v1
 kind: Job
 metadata:

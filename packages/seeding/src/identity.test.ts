@@ -28,4 +28,9 @@ describe("seed identity", () => {
     // An empty org is what makes the profile stop with "run: pnpm init:zitadel"; a placeholder would seed the wrong org.
     expect(resolveSeedIdentity({}).orgId).toBe("");
   });
+
+  it("follows PORT when API_BASE is not set", () => {
+    // The API port is configuration: a Windows reboot can put the default block into an excluded range.
+    expect(resolveSeedIdentity({ PORT: "3300" }).apiBase).toBe("http://127.0.0.1:3300");
+  });
 });

@@ -10,7 +10,7 @@ source_documents:
   - docs/2026-09-08/XSTATE-REUSE-MIGRATION-PLAN.md
 implementation_evidence:
   - packages/server/src/composition/runtime.ts
-  - packages/server/src/domains/workflows/document-computer.ts
+  - packages/server/src/domains/workflows/document-interpreter.ts
 ---
 
 # ADR-0005: XState is the transition authority
@@ -22,7 +22,7 @@ implementation_evidence:
 
 Machine transitions are no longer computed by XState. The published workflow document for the instance's pinned
 `(machine, definitionVersion, event)` is the computation, executed as one workflow run
-(`packages/server/src/domains/workflows/document-computer.ts`), and the XState implementation, its normaliser, its guard
+(`packages/server/src/domains/workflows/document-interpreter.ts`), and the XState implementation, its normaliser, its guard
 registry and the `xstate` dependency of `packages/server` were deleted in the same change. The instance store, the
 compare-and-swap, the transition log, the relay and the post-commit projection hook survive and are what this ADR's
 "one authority / reloadable state / testable engine" consequences still hold for.
@@ -45,5 +45,5 @@ persisted state/context, executes the transition, and persists the result.
 ## Evidence
 
 - Superseding change: `packages/server/src/composition/runtime.ts` (the composition file, renamed by L34),
-  `packages/server/src/domains/workflows/document-computer.ts`,
+  `packages/server/src/domains/workflows/document-interpreter.ts`,
   `docs/2026-12-08/RFC-WORKFLOW-006-MIGRATION.md` sections 7 and 13.

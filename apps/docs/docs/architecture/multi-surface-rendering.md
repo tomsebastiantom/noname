@@ -37,9 +37,9 @@ JSON spec
 Relevant source areas:
 
 ```text
-packages/client/src/catalog.ts
 packages/client/src/catalog-loader.ts
 packages/client/src/platform/catalog.ts
+packages/client/src/platform/registry.ts
 packages/extensions/src/commerce/registry.ts
 packages/client/src/platform/use-app-page-loader.ts
 ```

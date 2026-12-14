@@ -3,7 +3,7 @@
  * Deterministic local stack for the Noname dev loop.
  *
  * Why this exists: three terminals in prose produced three recurring failures — a stale process still
- * holding 3100/8787/5173 ("restart again"), an API that needs ~2 minutes to boot while the browser is
+ * holding the API/edge/client ports ("restart again"), an API that needs ~2 minutes to boot while the browser is
  * already open ("Error: HTTP 400"), and no single place that says "the stack is ready". This script
  * frees the ports by port (not by process name), starts the three dev servers, waits for real health,
  * and prints one ready line. It owns exactly **one** infra act: the ClickHouse schema step, because a local stack has no
@@ -33,15 +33,31 @@ const IS_WIN = process.platform === "win32";
 // here so the children inherit those values instead of each script growing its own defaults. Values already exported
 // in the shell win, which is how you override one for a single run.
 loadEnvFile({ path: join(ROOT, ".env"), quiet: true });
-const PORTS = { api: 3100, edge: 8787, client: 5173 };
+// The API port is `.env`'s PORT (3100 by default). Windows reserves moving 1,000-port blocks at boot
+// (3081–3180 on 2026-12-14), so the port is configuration, not a hardcoded constant. The edge gets the
+// same value via `--var API_ORIGIN` below, which keeps the browser→edge→API chain on one port.
+const API_PORT = Number(process.env.PORT) || 3100;
+const PORTS = { api: API_PORT, edge: 8787, client: 5173 };
 const READY = {
-  api: "http://127.0.0.1:3100/health",
+  api: `http://127.0.0.1:${API_PORT}/health`,
   edge: "http://127.0.0.1:8787/health",
 };
 const COMMANDS = {
   // One process runs API + workers + scheduler locally; the gate defaults off, so the stack opts in here.
-  api: { args: ["--filter", "@noname/server", "dev"], env: { PORT: "3100", RUN_WORKERS: "true" } },
-  edge: { args: ["--filter", "@noname/workers", "dev"], env: {} },
+  api: {
+    args: ["--filter", "@noname/server", "dev"],
+    env: { PORT: String(API_PORT), RUN_WORKERS: "true" },
+  },
+  edge: {
+    args: [
+      "--filter",
+      "@noname/workers",
+      "dev",
+      "--var",
+      `API_ORIGIN:http://127.0.0.1:${API_PORT}`,
+    ],
+    env: {},
+  },
   client: {
     args: ["--filter", "@noname/client", "dev"],
     env: {
@@ -363,6 +379,6 @@ for (const stage of stages) {
 console.log("");
 console.log(`stack ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 console.log("  storefront  http://yogastore.localhost:5173");
-console.log("  api         http://127.0.0.1:3100/health");
+console.log(`  api         http://127.0.0.1:${API_PORT}/health`);
 console.log("  edge        http://127.0.0.1:8787/health");
 console.log("  ctrl-c      stops the three processes started here");

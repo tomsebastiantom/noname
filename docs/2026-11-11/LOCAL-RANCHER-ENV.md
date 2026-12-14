@@ -18,9 +18,9 @@ supervision after that.
 **Caveat that decided the architecture:** this machine is **Windows 10 21H2 (build 19044)**. WSL
 `networkingMode=mirrored` — the setting that would share localhost between Windows and WSL — requires
 **Windows 11 22H2+**, so it is unavailable. Rancher forwards **NodePort** services to the host through its guest
-agent (verified: `30200`, `30432` survive an engine restart), which is why `deploy/overlays/local/nodeports.yaml` is the
-durable way to reach infra. `svc/zitadel` stays ClusterIP — its `EXTERNALPORT` is in every token — so it is re-created
-with `pnpm rancher forwards`.
+agent (verified: `30200`, `30432` survive an engine restart), which is why the NodePort Service patches in
+`deploy/overlays/local/kustomization.yaml` are the durable way to reach infra. `svc/zitadel` stays ClusterIP — its
+`EXTERNALPORT` is in every token — so it is re-created with `pnpm rancher forwards`.
 
 ## 2. What runs where
 

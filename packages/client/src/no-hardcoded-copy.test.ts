@@ -5,7 +5,7 @@ import {
   countInSource,
   readAllowlist,
   totalCopy,
-} from "../../../packages/client/tools/no-hardcoded-copy";
+} from "./no-hardcoded-copy.test-helper";
 
 /**
  * The hardcoded-copy ratchet (AUDIT-HARDCODED-COPY, 2026-12-12).
@@ -15,8 +15,8 @@ import {
  * 2026-08-07 audit named it. This is the check: a per-file count that may only fall, one reviewed conversion at a
  * time, exactly the shape `boundary-casts.test.ts` uses for CON-01.
  *
- * The guard lives here, in `packages/server/src`, for the same reason as the boundary-cast counter: the counter is a
- * Node tool outside the client's `rootDir`, the server tsconfig excludes `*.test.ts`, and vitest runs it regardless.
+ * The guard lives next to the client source it counts, in `packages/client/src`, and is imported only by tests/scripts;
+ * the browser bundle never reaches it.
  */
 describe("hardcoded UI copy", () => {
   const current = countCopy();

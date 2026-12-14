@@ -33,7 +33,8 @@ function walk(dir: string, found: string[] = []): string[] {
       continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, found);
-    else if (/\.(?:ts|tsx|mts)$/.test(entry.name)) found.push(full);
+    else if (/\.(?:ts|tsx|mts)$/.test(entry.name) && !/\.test-helper\.tsx?$/.test(entry.name))
+      found.push(full);
   }
   return found;
 }

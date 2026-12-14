@@ -4,7 +4,7 @@ import {
   readAllowlist,
   totalCopy,
   writeAllowlist,
-} from "../packages/client/tools/no-hardcoded-copy.ts";
+} from "../packages/client/src/no-hardcoded-copy.test-helper.ts";
 
 /**
  * CLI for the hardcoded-copy allowlist (AUDIT-HARDCODED-COPY).

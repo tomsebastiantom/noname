@@ -1,7 +1,6 @@
 import { documentOpRouteTable } from "@noname/contracts";
-import { apiFetchDataParsed, unwrapData } from "../lib/api";
+import { apiFetchDataParsed } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
-import type { DocumentOpPayload } from "./document-op-types";
 
 export interface DocumentOpRow {
   id: string;
@@ -15,7 +14,7 @@ export interface DocumentOpRow {
   taskId: string | null;
   clientId: string | null;
   clientSeq: number | null;
-  payload: DocumentOpPayload | null;
+  payload: Record<string, unknown> | null;
   createdAt: string;
 }
 
@@ -38,7 +37,7 @@ export async function listDocumentOps(
   const query = params.toString();
   const path = `${documentOpRouteTable.documentOps.path.replace(":id", encodeURIComponent(documentId))}${query ? `?${query}` : ""}`;
   const response = await apiFetchDataParsed(path, documentOpRouteTable.documentOps.response);
-  return unwrapData(response);
+  return response;
 }
 
 export { clientOpHeaders };

@@ -1,7 +1,0 @@
-{
-  "packages/client/src/core/forms-api.ts": 1,
-  "packages/client/src/core/hooks/useCommsInboxStream.ts": 2,
-  "packages/client/src/main.tsx": 1,
-  "packages/client/src/platform/admin-panel-prefetch.ts": 1,
-  "packages/client/src/platform/use-app-page-loader.ts": 2
-}

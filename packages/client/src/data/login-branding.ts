@@ -6,7 +6,7 @@ import {
   overlayLoginBranding,
   readLoginBranding,
 } from "@noname/documents";
-import { apiFetch, apiFetchVoid } from "../lib/api";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export type LoginErrorValues = Record<keyof LoginErrorCopy, string>;
 
@@ -71,45 +71,37 @@ export function extractLoginBranding(spec: Record<string, unknown>): LoginBrandi
   };
 }
 
-interface LoginBrandingSettingsBody {
-  data?: {
-    branding?: {
-      displayName?: string | null;
-      brandSubtitle?: string | null;
-      logoUrl?: string | null;
-      footerText?: string | null;
-    };
-    auth?: {
-      login?: {
-        layout?: "centered" | "split";
-        title?: string | null;
-        subtitle?: string | null;
-        errors?: Partial<Record<keyof LoginErrorCopy, string | null>>;
-      };
-    };
-  };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function optionalString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
 }
 
 export async function loadLoginBrandingSettings(): Promise<LoginBrandingValues> {
-  const body = await apiFetch<LoginBrandingSettingsBody>(
+  const settings = await apiFetchDataParsed(
     tenantSettingsRouteTable.tenantSettings.path,
-  ).catch(() => ({}) as LoginBrandingSettingsBody);
-  const branding = body.data?.branding ?? {};
-  const login = body.data?.auth?.login ?? {};
-  const storedErrors = login.errors ?? {};
+    tenantSettingsRouteTable.tenantSettings.response,
+  ).catch(() => null);
+  const branding: Record<string, unknown> =
+    settings && isRecord(settings.branding) ? settings.branding : {};
+  const auth: Record<string, unknown> = settings && isRecord(settings.auth) ? settings.auth : {};
+  const login = isRecord(auth.login) ? auth.login : {};
+  const storedErrors = isRecord(login.errors) ? login.errors : {};
   return {
     layout: login.layout === "split" ? "split" : "centered",
-    brandTitle: branding.displayName ?? "",
-    brandSubtitle: branding.brandSubtitle ?? "",
-    title: login.title ?? DEFAULTS.title,
-    subtitle: login.subtitle ?? "",
-    logoUrl: branding.logoUrl ?? "",
-    footerText: branding.footerText ?? "",
+    brandTitle: optionalString(branding.displayName) ?? "",
+    brandSubtitle: optionalString(branding.brandSubtitle) ?? "",
+    title: optionalString(login.title) ?? DEFAULTS.title,
+    subtitle: optionalString(login.subtitle) ?? "",
+    logoUrl: optionalString(branding.logoUrl) ?? "",
+    footerText: optionalString(branding.footerText) ?? "",
     errors: {
-      refused: storedErrors.refused ?? "",
-      sessionExpired: storedErrors.sessionExpired ?? "",
-      unreachable: storedErrors.unreachable ?? "",
-      generic: storedErrors.generic ?? "",
+      refused: optionalString(storedErrors.refused) ?? "",
+      sessionExpired: optionalString(storedErrors.sessionExpired) ?? "",
+      unreachable: optionalString(storedErrors.unreachable) ?? "",
+      generic: optionalString(storedErrors.generic) ?? "",
     },
   };
 }

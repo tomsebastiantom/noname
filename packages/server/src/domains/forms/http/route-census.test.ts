@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { census } from "../../../../tools/route-contracts";
+import { census } from "../../../route-contracts.test-helper";
 
 /**
  * The census of this file, pinned (CON-01/CON-03).

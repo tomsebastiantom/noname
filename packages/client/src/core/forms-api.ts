@@ -1,5 +1,6 @@
 import {
   type ConfirmResultDto,
+  capabilityPath,
   confirmResultSchema,
   type FormPasswordUnlockResultDto,
   formPasswordUnlockResultSchema,
@@ -71,7 +72,7 @@ async function postCapability<T>(
     headers.set("Content-Type", "application/json");
     if (key) headers.set("x-publishable-key", key);
     if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
-    return fetch(`/api/capabilities/${name}`, {
+    return fetch(capabilityPath(name), {
       method: "POST",
       headers,
       body: JSON.stringify({ input }),
@@ -105,8 +106,8 @@ async function postCapability<T>(
     throw new FormSubmissionError(message, code);
   }
 
-  const body = (await res.json()) as { data?: unknown };
-  const data = unwrapData<unknown>(body);
+  const body: unknown = await res.json();
+  const data = unwrapData(body);
   const parsed = schema.safeParse(data);
   if (!parsed.success) {
     throw new FormSubmissionError("this form's response did not match its contract", "CONTRACT");
@@ -179,8 +180,8 @@ export async function unlockFormPassword(
     }
     throw new FormSubmissionError(message, code);
   }
-  const body = (await res.json()) as { data?: unknown };
-  const parsed = formPasswordUnlockResultSchema.safeParse(unwrapData<unknown>(body));
+  const body: unknown = await res.json();
+  const parsed = formPasswordUnlockResultSchema.safeParse(unwrapData(body));
   if (!parsed.success) {
     throw new FormSubmissionError("the unlock response did not match its contract", "CONTRACT");
   }

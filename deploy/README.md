@@ -353,8 +353,9 @@ kubectl -n noname logs job/postgres-backup-now -c upload | tail -1     # "backup
 ```
 
 `deploy/base/jobs/identity.yaml` and `jobs/seed.yaml` stay out of the kustomization on purpose: they are deliberate
-acts (they mint identity / write demo data), applied explicitly —
-`node scripts/k8s.mjs identity --yes` and `node scripts/k8s.mjs seed`.
+acts (they mint identity / write demo data), applied explicitly with
+`kubectl apply -f deploy/base/jobs/identity.yaml` and `kubectl apply -f deploy/base/jobs/seed.yaml`. On the host dev
+stack the equivalents are `pnpm init:zitadel` and `pnpm seed:demo`.
 
 Parking a workload on a laptop: the HPA owns `spec.replicas`, so `kubectl scale` is reverted within seconds. Delete
 the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply when you want it back.
@@ -370,7 +371,7 @@ uninstalled (the validator fails `scaler-network-orphan` if the peer outlives th
 
 | Property | Why not |
 |---|---|
-| **Policy enforcement** | Rancher Desktop's k3s runs flannel, which accepts NetworkPolicy and enforces nothing. `kubectl get netpol` showing the objects means the API accepted them, not that any packet was dropped. Calico/Cilium (or a staging cluster of the production class) is the only place §6 step 5 means something. |
+| **Policy enforcement** | Rancher Desktop's k3s v1.37.2 **does** enforce NetworkPolicy (observed 2026-12-14: base policies reset every host→NodePort connection because the host is neither a pod nor a namespace). The local overlay deletes all NetworkPolicy objects so `pnpm dev` can reach infra; Calico/Cilium (or a staging cluster of the production class) remains the place where the rules themselves are exercised. |
 | PDB behaviour | A PDB has no effect on a one-node cluster: there is nowhere to evict to. |
 | HPA scaling | A single node cannot grow, so the HPA can only move pods, not capacity; and without metrics-server it cannot even measure. |
 | KEDA scaling decisions | The ScaledObject needs the operator, a cluster and a real eval backlog. Nothing on a laptop reproduces the queue-depth decision, so the manifests are validated offline (`kubectl kustomize`, the validator) and the scaling itself is a production-class observation. |

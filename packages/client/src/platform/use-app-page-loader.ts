@@ -1,6 +1,12 @@
 import type { Spec } from "@json-render/core";
 import type { ComponentRegistry } from "@json-render/react";
-import { tenantBootstrapSchema, tenantPath, tenantRouteTable } from "@noname/contracts";
+import {
+  EDGE_EXPERIENCE_RENDERED_PATH,
+  edgeSchemaPath,
+  tenantBootstrapSchema,
+  tenantPath,
+  tenantRouteTable,
+} from "@noname/contracts";
 import type { ExtensionActionHandlerFactory } from "@noname/extensions";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -146,7 +152,7 @@ export function createAdminShellRevalidation(): AdminShellRevalidation {
 
 /** The page-spec endpoint for a tenant, built once so the retry cannot drift from the first attempt. */
 function schemaUrl(storeSlug: string, query: string): string {
-  return `/api/edge/schema/${storeSlug}?${query}`;
+  return edgeSchemaPath(storeSlug, query);
 }
 
 async function fetchTenantBootstrap(
@@ -579,7 +585,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         renderHeaders.set("Content-Type", "application/json");
         window.requestAnimationFrame(() => {
           void fetchWithTimeout(
-            "/api/edge/experience/rendered",
+            EDGE_EXPERIENCE_RENDERED_PATH,
             {
               method: "POST",
               headers: renderHeaders,

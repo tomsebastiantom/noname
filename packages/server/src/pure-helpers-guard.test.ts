@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pureHelperCovers, pureHelperViolations } from "../tools/layering";
+import { pureHelperCovers, pureHelperViolations } from "./pure-helpers.test-helper";
 
 /**
  * `SRV-C-08` stage 1: the pure helpers are a leaf.

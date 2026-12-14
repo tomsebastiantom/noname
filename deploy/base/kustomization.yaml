@@ -40,9 +40,9 @@ resources:
   #
   # They are deliberate acts, not convergent state. In an overlay, every `kubectl apply -k` would re-run them -
   # observed: re-applying the overlay re-provisioned identity and re-seeded the database. They are applied
-  # explicitly instead:
-  #   node scripts/k8s.mjs identity --yes     (adopt/refresh identity)
-  #   node scripts/k8s.mjs seed               (demo data)
+  # explicitly instead (in-cluster; local host equivalents are `pnpm init:zitadel` / `pnpm seed:demo`):
+  #   kubectl apply -f deploy/base/jobs/identity.yaml   (adopt/refresh identity)
+  #   kubectl apply -f deploy/base/jobs/seed.yaml       (demo data)
   # keto-migrate and s3-init stay in the overlay because they are safe to re-run: keto-migrate is
   # `migrate up` (idempotent) and s3-init checks for the bucket before creating it.
 

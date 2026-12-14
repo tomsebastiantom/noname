@@ -93,7 +93,8 @@ Every round, in this order:
 1. **Dual code review** — Standards + Spec in parallel, pinned to the commit; plus `ddd-code-reviewer` for
    server/domain/aggregate/layering changes. Fix every finding at root cause and rerun the affected gates.
 2. **Per-merge regression on main** — after every merge: `pnpm -r typecheck`, `pnpm check:contracts`, the merged
-   area's tests, `pnpm check`, then `node scripts/verify-ui.mjs` (the automated regression gate, must be **6/6**).
+   area's tests, `pnpm check`, then the live browser walk. The former `scripts/verify-ui.mjs` gate was removed by
+   the owner on 2026-12-14 pending a proper e2e-test suite; record that gap instead of claiming a UI gate ran.
    Restart the stack from the merged SHA when the merge touched boot, auth, storage, permissions, contracts or
    the edge; otherwise the watching dev stack is enough and the generation is recorded.
 3. **Per-merge live verification on main** — the regression script is **not** the live check. After it is green,

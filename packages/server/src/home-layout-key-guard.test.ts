@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { HOME_LAYOUT_KEY } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
-import { layoutKeyViolations, staleAllowlistEntries } from "../tools/home-layout-key";
+import { layoutKeyViolations, staleAllowlistEntries } from "./home-layout-key.test-helper";
 
 /**
  * LAY-06: the `home` layout key has one spelling, and the guard forbids literals rather than the *correct* literal.

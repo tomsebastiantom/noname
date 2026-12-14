@@ -15,7 +15,7 @@ export interface AnalyticsAttributionContext {
   preview?: boolean;
 }
 
-export interface AnalyticsEvent extends AnalyticsAttributionContext {
+export interface BrowserAnalyticsEvent extends AnalyticsAttributionContext {
   eventType: string;
   sessionId: string;
   meta: Record<string, unknown>;

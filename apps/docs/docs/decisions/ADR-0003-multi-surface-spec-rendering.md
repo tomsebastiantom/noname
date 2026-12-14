@@ -30,7 +30,7 @@ Keep content, layout, component schema, action, machine-event, permission, and a
 
 Current web evidence:
 
-- `packages/client/src/catalog.ts`
+- `packages/client/src/catalog-loader.ts`
 - `packages/client/src/platform/catalog.ts`
 - `packages/extensions/src/commerce/registry.ts`
 

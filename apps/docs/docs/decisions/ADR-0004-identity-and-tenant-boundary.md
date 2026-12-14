@@ -32,5 +32,5 @@ Use ZITADEL for OIDC identity, organizations, project roles, and JWT claims. Use
 - `packages/auth/src/oidc`
 - `packages/auth/src/jwt`
 - `packages/auth/src/permissions.ts`
-- `packages/server/src/shared/org.ts`
+- `packages/server/src/platform/org.ts`
 - `packages/workers/src/auth.ts`

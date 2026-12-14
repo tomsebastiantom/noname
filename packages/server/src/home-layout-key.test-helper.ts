@@ -66,7 +66,11 @@ function files(dir: string, found: string[] = []): string[] {
       continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) files(full, found);
-    else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.test\.[tj]sx?$/.test(entry.name))
+    else if (
+      /\.(?:ts|tsx)$/.test(entry.name) &&
+      !/\.test\.[tj]sx?$/.test(entry.name) &&
+      !/\.test-helper\.tsx?$/.test(entry.name)
+    )
       found.push(full);
   }
   return found;
@@ -84,8 +88,6 @@ export function layoutKeyViolations(): LayoutKeyViolation[] {
     for (const file of files(path.join(ROOT, pkg))) {
       const relative = path.relative(ROOT, file).replaceAll("\\", "/");
       if (ALLOWED.has(relative)) continue;
-      // The guard's own patterns contain a mistyped example; it is not a call site.
-      if (relative.startsWith("packages/server/tools/")) continue;
       const source = fs.readFileSync(file, "utf8");
       for (const pattern of LAYOUT_KEY_CALLS) {
         for (const match of source.matchAll(pattern)) {

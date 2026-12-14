@@ -460,6 +460,15 @@ export const previewRoutes = {
   trace: (snapshotId: string) => `/api/preview/changesets/${encodeURIComponent(snapshotId)}/trace`,
 } as const;
 
+/** Tenant-aware page-schema endpoint: `/api/edge/schema/:siteId?<query>`. */
+export const EDGE_SCHEMA_PATH = "/api/edge/schema";
+export function edgeSchemaPath(siteId: string, query: string): string {
+  return `${EDGE_SCHEMA_PATH}/${encodeURIComponent(siteId)}?${query}`;
+}
+
+/** Personalization render acknowledgement posted after a page decision. */
+export const EDGE_EXPERIENCE_RENDERED_PATH = "/api/edge/experience/rendered";
+
 /**
  * The same envelope with unknown keys **rejected** (CON-06).
  *

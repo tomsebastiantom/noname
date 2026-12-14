@@ -27,9 +27,8 @@ request host/path
 ## Current source areas
 
 ```text
-packages/workers/src/renderer.ts
 packages/workers/src/routes/storefront.ts
-packages/workers/src/routes/public-routes.ts
+packages/workers/src/routes/route-manifest.ts
 packages/workers/src/routes/resolve-proxy-org.ts
 packages/server/src/domains/audiences
 packages/server/src/domains/edge
@@ -55,7 +54,6 @@ Relevant source:
 
 ```text
 packages/workers/src/routes/bot-ssr.ts
-packages/workers/src/renderer.ts
 ```
 
 ## Failure boundaries

@@ -11,12 +11,14 @@ export type SeedIdentity = {
   orgId: string;
 };
 
-const DEFAULT_API_BASE = "http://127.0.0.1:3100";
+const DEFAULT_API_PORT = "3100";
 const DEFAULT_STORE_SLUG = "yogastore";
 
 export function resolveSeedIdentity(env: NodeJS.ProcessEnv = process.env): SeedIdentity {
   return {
-    apiBase: env.API_BASE?.trim() || DEFAULT_API_BASE,
+    // `PORT` is the root .env's API port; 3100 is the repo default, but Windows can reserve that block
+    // after a reboot, which is why the dev stack reads the same value instead of hardcoding 3100.
+    apiBase: env.API_BASE?.trim() || `http://127.0.0.1:${env.PORT?.trim() || DEFAULT_API_PORT}`,
     storeSlug: env.DEMO_STORE_SLUG?.trim() || DEFAULT_STORE_SLUG,
     orgId: env.ZITADEL_DEMO_ORG_ID?.trim() ?? "",
   };

@@ -19,7 +19,7 @@ import path from "node:path";
  * routes: they have no responder, and counting them adds a permanent floor to a deficit nobody can pay down.
  */
 const ROUTE_CONTRACT_ROOTS = ["packages/server/src"];
-const ROUTE_CONTRACT_SNAPSHOT = "packages/server/tools/route-contracts.snapshot.json";
+const ROUTE_CONTRACT_SNAPSHOT = "packages/server/src/route-contracts.snapshot.json";
 
 const REGISTRATION = /\broutes\.(get|post|put|patch|delete|all)\s*\(/g;
 const RESPONDER = /\b(ok|created)\s*\(/g;
@@ -33,7 +33,12 @@ function walk(dir: string): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...walk(full));
-    else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full);
+    else if (
+      /\.tsx?$/.test(entry.name) &&
+      !/\.test\.tsx?$/.test(entry.name) &&
+      !/\.test-helper\.tsx?$/.test(entry.name)
+    )
+      out.push(full);
   }
   return out;
 }

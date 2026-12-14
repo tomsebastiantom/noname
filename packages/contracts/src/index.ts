@@ -111,6 +111,7 @@ export {
   registeredActivityTypeSchema,
 } from "./audiences";
 export * from "./auth-account";
+export * from "./capability";
 export * from "./collab";
 export * from "./commerce-orders";
 export {
@@ -180,10 +181,13 @@ export {
   tenantSettingsRouteTable,
 } from "./documents";
 export {
+  EDGE_EXPERIENCE_RENDERED_PATH,
+  EDGE_SCHEMA_PATH,
   type EdgeSchemaResponse,
   type ExperienceAttribution,
   type ExperiencePreview,
   edgeDroppedSchema,
+  edgeSchemaPath,
   edgeSchemaResponseSchema,
   experienceAttributionSchema,
   experiencePreviewSchema,
@@ -268,6 +272,7 @@ export {
   notificationRouteTable,
   notificationScheduledDtoSchema,
   notificationScheduledListDtoSchema,
+  notificationStreamPath,
   notificationStreamTicketDtoSchema,
   notificationTriggerPrefDtoSchema,
   notificationUnreadDtoSchema,

@@ -4,12 +4,12 @@ import {
   exportedNames,
   kernelStillCarriesVocabulary,
   vocabularyHomeViolations,
-} from "../tools/vocabulary-homes";
+} from "./vocabulary-homes.test-helper";
 
 /**
  * SHD-01 guard: the comms-provider vocabulary has one home.
  *
- * Logic lives in `server/tools/vocabulary-homes.ts` (the same split as `contract-type-homes`) because the invariant is repo-wide;
+ * Logic lives in `server/src/vocabulary-homes.test-helper.ts` (the same split as `contract-type-homes`) because the invariant is repo-wide;
  * names are derived from the owner module, so this test does not have to be edited when the vocabulary changes shape.
  */
 describe("vocabulary homes", () => {

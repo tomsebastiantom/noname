@@ -1,4 +1,5 @@
 import "./index.css";
+import { previewRoutes } from "@noname/contracts/edge";
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthBar } from "./core/components/AuthBar";
@@ -33,7 +34,7 @@ function exitPreviewHref(): string {
 /** Leave the preview environment: the cookie is HttpOnly, so the server clears it. */
 async function exitEnvironmentPreview(): Promise<void> {
   try {
-    await fetch("/api/preview/exit", { method: "POST", credentials: "same-origin" });
+    await fetch(previewRoutes.exit, { method: "POST", credentials: "same-origin" });
   } finally {
     window.location.assign("/");
   }

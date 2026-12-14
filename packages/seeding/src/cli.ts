@@ -38,8 +38,7 @@ const ledger = ledgerDb ? createSeedRunLedger(ledgerDb) : null;
  * Close the ledger's pool and exit.
  *
  * The success path used to just resolve, which left the Postgres pool open — so the process stayed
- * alive forever and `seed:demo:full`'s `&& tsx scripts/seed-demo-evidence.mts` never ran: the seed
- * looked hung after printing "completed full/commerce", with the evidence step silently skipped.
+ * alive forever: the seed looked hung after printing "completed full/commerce".
  * The failure path already exited (1); the success path now exits (0) the same way, after the pool
  * is closed so the last ledger write is not cut off.
  */

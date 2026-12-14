@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CONTRACT_TYPE_REDECLARATIONS_ALLOWED,
-  contractTypeRedeclarations,
-} from "../tools/contract-type-homes";
+import { contractTypeRedeclarations } from "./contract-type-homes.test-helper";
 
 /**
  * CON-03 §5.1, mechanically: a type that `@noname/contracts` exports must not be structurally redeclared elsewhere.
@@ -12,16 +9,7 @@ import {
  * violations — that is the fix, not the crime.
  */
 describe("contract types have one home", () => {
-  it("has no structural copy outside the allowlist", () => {
+  it("has no structural copy outside the contract package", () => {
     expect(contractTypeRedeclarations()).toEqual([]);
-  });
-
-  it("does not keep an allowlist entry whose copy is gone", () => {
-    // A ratchet in both directions: the debt is visible, and paying it requires deleting the entry.
-    const all = new Set(contractTypeRedeclarations({ allowListed: true }));
-
-    expect(
-      Object.keys(CONTRACT_TYPE_REDECLARATIONS_ALLOWED).filter((key) => !all.has(key)),
-    ).toEqual([]);
   });
 });

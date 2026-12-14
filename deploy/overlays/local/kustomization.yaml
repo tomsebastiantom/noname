@@ -16,9 +16,6 @@ resources:
   - secrets.yaml
   # Browser-facing HTTP services on Traefik (host ports 80/443) instead of one port-forward each.
   - ingress.yaml
-  # Local network edges: this cluster's ingress controller is Traefik in `kube-system`, not an `ingress-nginx`
-  # namespace, and the identity Job's API-server address is a k3s property. Additive policies, not rewrites.
-  - network.yaml
 
 patches:
   # ── environment ──────────────────────────────────────────────────────────────────────────────────
@@ -112,9 +109,9 @@ patches:
         value: local-path
 
   # ── NodePort exposure: host → cluster infra ─────────────────────────────────────────────────────
-  # api/worker run on the host (`pnpm dev`) against infra in the cluster. Without this, reaching the services
-  # needs nine `kubectl port-forward` processes that die with their terminal. Fixed ports so `.env` never has to
-  # guess; `node scripts/k8s.mjs nodeports` prints the map and rewrites the addresses.
+  # api/worker run on the host (`pnpm dev:stack`) against infra in the cluster. Without this, reaching the
+  # services needs nine `kubectl port-forward` processes that die with their terminal. Fixed ports so `.env`
+  # never has to guess; `pnpm rancher env` rewrites the addresses and `pnpm rancher status` probes them.
   #
   # Local only, never base/: a NodePort binds a port on every node, which is wrong for staging and production
   # (it bypasses Ingress, TLS and NetworkPolicy). base/ stays ClusterIP.
@@ -164,3 +161,18 @@ patches:
       - { op: add, path: /spec/type, value: NodePort }
       - { op: add, path: /spec/ports/0/nodePort, value: 30686 }
       - { op: add, path: /spec/ports/1/nodePort, value: 30431 }
+
+  # ── no NetworkPolicy enforcement locally ─────────────────────────────────────────────────────────
+  # Observed 2026-12-14 on Rancher Desktop's k3s v1.37.2+k3s1: NetworkPolicy IS enforced. The base
+  # policies have no rule for the Windows host, which is neither a pod nor a namespace, so every
+  # host→NodePort connection (postgres, redis, clickhouse, vault, keto, s3) was reset until the
+  # objects were deleted. Local dev reaches infra through those NodePorts; local is not the security
+  # boundary (staging/prod keep the base policies). Delete all NetworkPolicy objects in this overlay.
+  - target:
+      kind: NetworkPolicy
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: placeholder
