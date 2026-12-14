@@ -43,35 +43,5 @@
     "jsx": 1,
     "placeholder": 0,
     "accessible": 1
-  },
-  "packages/client/src/auth/callback-page.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/core/components/AuthBar.tsx": {
-    "jsx": 4,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/main.tsx": {
-    "jsx": 8,
-    "placeholder": 0,
-    "accessible": 1
-  },
-  "packages/client/src/platform/catalog-ui-shell.tsx": {
-    "jsx": 1,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/platform/editor-gate.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
-  },
-  "packages/client/src/platform/surface-boundary.tsx": {
-    "jsx": 2,
-    "placeholder": 0,
-    "accessible": 0
   }
 }
