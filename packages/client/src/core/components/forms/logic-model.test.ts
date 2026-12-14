@@ -6,6 +6,7 @@ import type {
   FormDefinitionDto,
   FormEndingDto,
 } from "@noname/contracts";
+import { logicEditorLabels } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   addEndingToDraft,
@@ -21,7 +22,6 @@ import {
   draftDefinition,
   draftProblems,
   earlierFields,
-  LOGIC_LABELS,
   type LogicDraft,
   moveFieldInDraft,
   operatorsForField,
@@ -30,7 +30,6 @@ import {
   recordExpectation,
   removeFieldInDraft,
   renameFieldKeyInDraft,
-  resolveLabels,
   runCases,
   saveBody,
   sortStepFields,
@@ -611,25 +610,18 @@ describe("outcome bands", () => {
 });
 
 describe("labels are props, never literals", () => {
-  it("merges overrides over the defaults, including the operator maps", () => {
-    const labels = resolveLabels({ addCondition: "Add a rule", operators: { equals: "=" } });
-    expect(labels.addCondition).toBe("Add a rule");
-    expect(labels.operators.equals).toBe("=");
-    // An untouched operator keeps its default.
-    expect(labels.operators.gte).toBe("is at least");
-  });
-
   it("the editor renders no default label literal of its own", () => {
-    // The merge test above cannot see a copy that was hardcoded in the TSX instead of read from `labels`, so the
-    // source is scanned: every default string must appear only in the defaults table, never in the component.
+    // The defaults live in the layout seed now; the component must still render them only from `labels`.
     const editor = readFileSync(
       fileURLToPath(new URL("./logic-editor.tsx", import.meta.url)),
       "utf8",
     );
     const literals = [
-      ...Object.values(LOGIC_LABELS).filter((value): value is string => typeof value === "string"),
-      ...Object.values(LOGIC_LABELS.operators),
-      ...Object.values(LOGIC_LABELS.expressions),
+      ...Object.values(logicEditorLabels).filter(
+        (value): value is string => typeof value === "string",
+      ),
+      ...Object.values(logicEditorLabels.operators),
+      ...Object.values(logicEditorLabels.expressions),
       // A single lowercase word is an AST/operator key and appears in the component as logic, not as copy
       // (`"round"`, `"sum"`, `"true"`); everything else is user-visible text.
     ].filter((value) => !/^[a-z]+$/.test(value));

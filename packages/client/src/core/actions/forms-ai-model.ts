@@ -5,7 +5,6 @@ import {
   type FormStarterTemplateDto,
   formStarterTemplateSchema,
   type GeneratedFormDto,
-  type GeneratedFormSummaryDto,
 } from "@noname/contracts/ai";
 
 /**
@@ -202,7 +201,63 @@ export async function isStalePatch(
   return (await formPatchDigest(draft)) !== patch.baseHash;
 }
 
-/** One line of the proposal diff, in the operator's terms. */
+/** A field as the proposal describes it; the component owns its wording. */
+export interface ProposalFieldDetail {
+  label: string;
+  type: FormAdminFieldDto["type"];
+  required: boolean;
+  consent: boolean;
+}
+
+export type ProposalChangedPart =
+  | "label"
+  | "helper"
+  | "placeholder"
+  | "required"
+  | "optional"
+  | "constraints"
+  | "consent";
+
+export type ProposalMetaChange =
+  | { field: "title"; from: string; to: string }
+  | { field: "description"; to: string | null };
+
+export type ProposalLogicCounts = {
+  steps?: number;
+  endings?: number;
+  computed?: number;
+  logicTests?: number;
+};
+
+/**
+ * One edit's facts. Every variant is data/codes — the labels and their templates live in the layout seed and are
+ * rendered by `FormAiAuthoring`, so no sentence is assembled in this module.
+ */
+export type ProposalDetail =
+  | { kind: "field"; field: ProposalFieldDetail }
+  | { kind: "fieldAdded"; field: ProposalFieldDetail; position: number }
+  | { kind: "fieldRemoved"; key: string; field: ProposalFieldDetail | null }
+  | { kind: "fieldRenamed"; from: string; to: string; field: ProposalFieldDetail | null }
+  | {
+      kind: "fieldRetyped";
+      key: string;
+      from: string;
+      to: string;
+      field: ProposalFieldDetail | null;
+    }
+  | {
+      kind: "fieldOptions";
+      key: string;
+      from: string[];
+      to: string[];
+      field: ProposalFieldDetail | null;
+    }
+  | { kind: "fieldUpdated"; field: ProposalFieldDetail; changed: ProposalChangedPart[] }
+  | { kind: "fieldsReordered"; keys: string[] }
+  | { kind: "meta"; changes: ProposalMetaChange[] }
+  | { kind: "logic"; counts: ProposalLogicCounts };
+
+/** One line of the proposal diff, as data so the component renders the labels. */
 export interface ProposalDiffEntry {
   /**
    * The entry's position in the operation list. Applying a patch is ordered, so the position *is* the
@@ -212,7 +267,7 @@ export interface ProposalDiffEntry {
   op: FormPatchOperationDto["op"];
   /** The field the line is about, or null for the form-level (`meta`) line. */
   key: string | null;
-  detail: string;
+  detail: ProposalDetail;
 }
 
 /** What the panel renders for a proposal: a field list (creation) or the explicit edits (regeneration). */
@@ -245,7 +300,7 @@ export function describeProposal(
         id: index,
         op: "add",
         key: field.key,
-        detail: fieldDetail(field, locale),
+        detail: { kind: "field", field: fieldSummary(field, locale) },
       })),
       fieldCount: definition.fields.length,
     };
@@ -287,7 +342,11 @@ function describeOperation(
         id,
         op: "add",
         key: op.field.key,
-        detail: `${fieldDetail(op.field, locale)} · added at position ${op.index + 1}`,
+        detail: {
+          kind: "fieldAdded",
+          field: fieldSummary(op.field, locale),
+          position: op.index + 1,
+        },
       };
     case "remove": {
       const field = before.get(op.key);
@@ -295,7 +354,11 @@ function describeOperation(
         id,
         op: "remove",
         key: op.key,
-        detail: field ? `Remove ${fieldDetail(field, locale)}` : `Remove field “${op.key}”`,
+        detail: {
+          kind: "fieldRemoved",
+          key: op.key,
+          field: field ? fieldSummary(field, locale) : null,
+        },
       };
     }
     case "rename": {
@@ -304,7 +367,12 @@ function describeOperation(
         id,
         op: "rename",
         key: op.to,
-        detail: `Rename ${field ? fieldDetail(field, locale) : `“${op.from}”`}: ${op.from} → ${op.to}`,
+        detail: {
+          kind: "fieldRenamed",
+          from: op.from,
+          to: op.to,
+          field: field ? fieldSummary(field, locale) : null,
+        },
       };
     }
     case "retype": {
@@ -313,7 +381,13 @@ function describeOperation(
         id,
         op: "retype",
         key: op.key,
-        detail: `Retype “${field ? labelText(field.label, locale) : op.key}”: ${field?.type ?? "?"} → ${op.field.type}`,
+        detail: {
+          kind: "fieldRetyped",
+          key: op.key,
+          from: field?.type ?? "?",
+          to: op.field.type,
+          field: field ? fieldSummary(field, locale) : null,
+        },
       };
     }
     case "options": {
@@ -324,7 +398,13 @@ function describeOperation(
         id,
         op: "options",
         key: op.key,
-        detail: `Options for “${field ? labelText(field.label, locale) : op.key}”: [${from.join(", ")}] → [${to.join(", ")}]`,
+        detail: {
+          kind: "fieldOptions",
+          key: op.key,
+          from,
+          to,
+          field: field ? fieldSummary(field, locale) : null,
+        },
       };
     }
     case "update": {
@@ -334,53 +414,62 @@ function describeOperation(
         id,
         op: "update",
         key: op.key,
-        detail: `Update ${fieldDetail(op.field, locale)}${changed.length > 0 ? ` · ${changed.join(", ")}` : ""}`,
+        detail: {
+          kind: "fieldUpdated",
+          field: fieldSummary(op.field, locale),
+          changed,
+        },
       };
     }
     case "reorder":
-      return { id, op: "reorder", key: null, detail: `Field order: ${op.keys.join(" → ")}` };
+      return {
+        id,
+        op: "reorder",
+        key: null,
+        detail: { kind: "fieldsReordered", keys: op.keys },
+      };
     case "meta": {
-      const parts: string[] = [];
+      const changes: ProposalMetaChange[] = [];
       if (op.title !== undefined) {
-        parts.push(`title: “${base?.title ?? ""}” → “${op.title}”`);
+        changes.push({ field: "title", from: base?.title ?? "", to: op.title });
       }
       if (op.description !== undefined) {
-        parts.push(`description: ${op.description === null ? "removed" : `“${op.description}”`}`);
+        changes.push({ field: "description", to: op.description });
       }
-      return { id, op: "meta", key: null, detail: `Form details · ${parts.join(" · ")}` };
+      return { id, op: "meta", key: null, detail: { kind: "meta", changes } };
     }
     case "logic": {
-      const parts: string[] = [];
-      if (op.steps !== undefined) parts.push(`${op.steps.length} step(s)`);
-      if (op.endings !== undefined) parts.push(`${op.endings.length} ending(s)`);
-      if (op.computed !== undefined) parts.push(`${op.computed.length} calculated value(s)`);
-      if (op.logicTests !== undefined) parts.push(`${op.logicTests.length} fixture(s)`);
-      return { id, op: "logic", key: null, detail: `Logic: ${parts.join(", ")}` };
+      const counts: ProposalLogicCounts = {};
+      if (op.steps !== undefined) counts.steps = op.steps.length;
+      if (op.endings !== undefined) counts.endings = op.endings.length;
+      if (op.computed !== undefined) counts.computed = op.computed.length;
+      if (op.logicTests !== undefined) counts.logicTests = op.logicTests.length;
+      return { id, op: "logic", key: null, detail: { kind: "logic", counts } };
     }
   }
 }
 
-/** The field, in one line: label, type, and the two properties that change what a submission stores. */
-function fieldDetail(field: FormAdminFieldDto, locale: string): string {
-  const flags = [
-    field.required ? "required" : null,
-    field.type === "consent" ? "records consent" : null,
-  ].filter((flag): flag is string => flag !== null);
-  return `“${labelText(field.label, locale)}” (${field.type})${flags.length > 0 ? ` · ${flags.join(" · ")}` : ""}`;
+/** The field's data: label, type, and the two properties that change what a submission stores. */
+function fieldSummary(field: FormAdminFieldDto, locale: string): ProposalFieldDetail {
+  return {
+    label: labelText(field.label, locale),
+    type: field.type,
+    required: field.required === true,
+    consent: field.type === "consent",
+  };
 }
 
 /** Which parts of a field an `update` operation actually changed — the diff must not say "update" and stop. */
-function changedParts(before: FormAdminFieldDto, after: FormAdminFieldDto): string[] {
-  const parts: string[] = [];
+function changedParts(before: FormAdminFieldDto, after: FormAdminFieldDto): ProposalChangedPart[] {
+  const parts: ProposalChangedPart[] = [];
   if (canonicalValue(before.label) !== canonicalValue(after.label)) parts.push("label");
   if (before.helper !== after.helper) parts.push("helper");
   if (before.placeholder !== after.placeholder) parts.push("placeholder");
-  if (before.required !== after.required)
-    parts.push(after.required ? "now required" : "now optional");
+  if (before.required !== after.required) parts.push(after.required ? "required" : "optional");
   if (canonicalValue(before.constraints) !== canonicalValue(after.constraints)) {
     parts.push("constraints");
   }
-  if (canonicalValue(before.consent) !== canonicalValue(after.consent)) parts.push("consent text");
+  if (canonicalValue(before.consent) !== canonicalValue(after.consent)) parts.push("consent");
   return parts;
 }
 
@@ -388,19 +477,6 @@ function changedParts(before: FormAdminFieldDto, after: FormAdminFieldDto): stri
 function labelText(label: FormAdminFieldDto["label"], locale: string): string {
   if (typeof label === "string") return label;
   return label[locale] ?? label.en ?? Object.values(label)[0] ?? "";
-}
-
-/**
- * The banner's facts — the server counted them from the artifact that validated (`summary`), never the
- * model's claim (contract §rule 3).
- */
-export function summaryLine(summary: GeneratedFormSummaryDto): string {
-  const fields = `${summary.fields} field${summary.fields === 1 ? "" : "s"}`;
-  const required = summary.required > 0 ? ` (${summary.required} required)` : "";
-  const consent = summary.consent > 0 ? `${summary.consent} consent block(s)` : "no consent block";
-  const steps = summary.steps > 0 ? `${summary.steps} step(s)` : "single page";
-  const identifying = summary.identifying ? "identifying field present" : "no identifying field";
-  return `${fields}${required} · ${consent} · ${steps} · ${identifying}`;
 }
 
 /**

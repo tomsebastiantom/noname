@@ -17,13 +17,12 @@ import {
 } from "../../auth/team-users";
 import type { FolderCatalogEntry } from "../../data/folder-tree";
 import {
-  type AssetSummary,
   type ContentEntryRow,
   type ContentTypeSchema,
   createContentEntry,
   deleteContentEntry,
+  fetchRefBackrefs,
   getContentType,
-  listAssets,
   listContentTypes,
   listEntries,
   loadEntryFields,
@@ -33,6 +32,7 @@ import {
 import { formatCollectionId } from "../../lib/collection-id";
 import { emptyValuesForSchema } from "../../lib/content-entry-values";
 import { ADMIN_STATE, documentShareStatePath } from "../admin-state";
+import { contentAssetActions } from "./content-assets";
 import type { CatalogActionHandler } from "./types";
 
 export type ReferenceFieldOptions = {
@@ -84,6 +84,8 @@ export type ContentAdminLoaded =
     };
 
 export const contentActions = {
+  ...contentAssetActions,
+
   loadContentAdmin: (async (params, setState) => {
     const { contentType = "", locale = "en-US" } = (params ?? {}) as {
       contentType?: string;
@@ -239,17 +241,38 @@ export const contentActions = {
     await deleteContentEntry(contentType, id);
   }) satisfies CatalogActionHandler,
 
-  loadMediaAssets: (async (_params, setState) => {
-    setState(ADMIN_STATE.content.mediaAssetsLoading, true);
-    try {
-      const assets = await listAssets();
-      setState(ADMIN_STATE.content.mediaAssets, assets);
-    } catch (err) {
-      setState(ADMIN_STATE.content.error, err instanceof Error ? err.message : String(err));
-      setState(ADMIN_STATE.content.mediaAssets, [] as AssetSummary[]);
-    } finally {
-      setState(ADMIN_STATE.content.mediaAssetsLoading, false);
-    }
+  listContentEntries: (async (params, setState) => {
+    const { contentType } = params as { contentType: string };
+    setState(ADMIN_STATE.content.entries, await listEntries(contentType));
+  }) satisfies CatalogActionHandler,
+
+  loadContentEntryFields: (async (params, setState) => {
+    const {
+      contentType,
+      id,
+      locale = "en-US",
+    } = params as {
+      contentType: string;
+      id: string;
+      locale?: string;
+    };
+    const values = await loadEntryFields(contentType, id, locale);
+    setState(ADMIN_STATE.content.entryFields, {
+      contentType,
+      id,
+      locale,
+      loadedAt: Date.now(),
+      values,
+    });
+  }) satisfies CatalogActionHandler,
+
+  loadContentBackrefs: (async (params, setState) => {
+    const { documentId } = params as { documentId: string };
+    setState(ADMIN_STATE.content.backrefs, {
+      documentId,
+      loadedAt: Date.now(),
+      hits: await fetchRefBackrefs(documentId),
+    });
   }) satisfies CatalogActionHandler,
 
   loadDocumentShare: (async (params, setState) => {

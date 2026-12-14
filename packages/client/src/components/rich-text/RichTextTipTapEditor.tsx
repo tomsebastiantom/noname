@@ -1,3 +1,4 @@
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import {
   DEFAULT_CONTENT_LOCALE,
   emptyRichTextDocument,
@@ -17,14 +18,13 @@ import Underline from "@tiptap/extension-underline";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { RichTextPickerLoaded } from "../../core/actions/content-assets";
+import { ADMIN_STATE, contentAssetUploadPath } from "../../core/admin-state";
+import { useMountAction } from "../../core/components/MountAction";
 import {
   type AssetSummary,
   type ContentEntryRow,
   entryLabel,
-  getContentType,
-  listAssets,
-  listEntries,
-  uploadAsset,
 } from "../../documents/content-entries";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
@@ -82,6 +82,13 @@ export type RichTextEditorLabels = {
 function parseInitialDocument(raw: string): RichTextDocument {
   if (!raw.trim()) return emptyRichTextDocument();
   return parseRichTextFieldValue(raw) ?? emptyRichTextDocument();
+}
+
+let assetRequestCounter = 0;
+
+function nextAssetRequestId(): string {
+  assetRequestCounter += 1;
+  return `rich-text-asset-${Date.now()}-${assetRequestCounter}`;
 }
 
 function ToolbarButton({
@@ -157,31 +164,11 @@ function RichTextEditorChrome({
   const [entryPickerOpen, setEntryPickerOpen] = useState(false);
   const [entryInlinePickerOpen, setEntryInlinePickerOpen] = useState(false);
   const [videoPickerOpen, setVideoPickerOpen] = useState(false);
-  const [assets, setAssets] = useState<AssetSummary[]>([]);
-  const [entries, setEntries] = useState<ContentEntryRow[]>([]);
   const [entryType, setEntryType] = useState(referenceTarget ?? "");
-  const [entrySchema, setEntrySchema] = useState<Awaited<ReturnType<typeof getContentType>>>(null);
   const toolbar = useMemo(
     () => richTextToolbarFlags(parseRichTextConstraints(constraints)),
     [constraints],
   );
-
-  useEffect(() => {
-    if (!assetPickerOpen && !assetInlinePickerOpen && !videoPickerOpen) return;
-    void listAssets()
-      .then(setAssets)
-      .catch(() => setAssets([]));
-  }, [assetPickerOpen, assetInlinePickerOpen, videoPickerOpen]);
-
-  useEffect(() => {
-    if ((!entryPickerOpen && !entryInlinePickerOpen) || !entryType.trim()) return;
-    void getContentType(entryType)
-      .then(setEntrySchema)
-      .catch(() => setEntrySchema(null));
-    void listEntries(entryType)
-      .then(setEntries)
-      .catch(() => setEntries([]));
-  }, [entryPickerOpen, entryInlinePickerOpen, entryType]);
 
   function insertAssetBlock(documentId: string, altText?: string) {
     editor
@@ -383,7 +370,6 @@ function RichTextEditorChrome({
           title={labels.richTextInsertAssetBlockTitle}
           mediaLabels={mediaLabels}
           labels={labels}
-          assets={assets}
           onClose={() => setAssetPickerOpen(false)}
           onPick={insertAssetBlock}
         />
@@ -394,7 +380,6 @@ function RichTextEditorChrome({
           title={labels.richTextInsertInlineAssetTitle}
           mediaLabels={mediaLabels}
           labels={labels}
-          assets={assets}
           onClose={() => setAssetInlinePickerOpen(false)}
           onPick={insertAssetInline}
         />
@@ -405,7 +390,6 @@ function RichTextEditorChrome({
           title={labels.richTextInsertVideoBlockTitle}
           mediaLabels={mediaLabels}
           labels={labels}
-          assets={assets}
           onClose={() => setVideoPickerOpen(false)}
           onPick={(id, name) => insertVideo(id, name)}
         />
@@ -417,8 +401,6 @@ function RichTextEditorChrome({
           labels={labels}
           entryType={entryType}
           setEntryType={setEntryType}
-          entries={entries}
-          entrySchema={entrySchema}
           onClose={() => setEntryPickerOpen(false)}
           onPick={(id) => insertEntryBlock(id, entryType.trim() || "entry")}
         />
@@ -430,8 +412,6 @@ function RichTextEditorChrome({
           labels={labels}
           entryType={entryType}
           setEntryType={setEntryType}
-          entries={entries}
-          entrySchema={entrySchema}
           onClose={() => setEntryInlinePickerOpen(false)}
           onPick={(id) => insertEntryInline(id, entryType.trim() || "entry")}
         />
@@ -705,17 +685,21 @@ function AssetPicker({
   title,
   mediaLabels,
   labels,
-  assets,
   onClose,
   onPick,
 }: Readonly<{
   title: string;
   mediaLabels: MediaFieldLabels;
   labels: RichTextEditorLabels;
-  assets: AssetSummary[];
   onClose: () => void;
   onPick: (documentId: string, altText?: string) => void;
 }>) {
+  const { execute } = useActions();
+  const { get } = useStateStore();
+  const assets =
+    (useStateValue(ADMIN_STATE.content.mediaAssets) as AssetSummary[] | undefined) ?? [];
+  useMountAction("loadMediaAssets");
+
   return (
     <div className="space-y-2 rounded-md border border-input bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -730,7 +714,16 @@ function AssetPicker({
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (!file) return;
-          void uploadAsset(file).then((asset) => onPick(asset.id, asset.fileName));
+          const requestId = nextAssetRequestId();
+          void (async () => {
+            try {
+              await execute({ action: "uploadContentAsset", params: { file, requestId } });
+              const asset = get(contentAssetUploadPath(requestId)) as AssetSummary | undefined;
+              if (asset) onPick(asset.id, asset.fileName);
+            } catch {
+              // The previous upload path ignored a rejected call as well; no asset is inserted.
+            }
+          })();
         }}
       />
       <p className="text-xs text-muted-foreground">{mediaLabels.pickExistingLabel}</p>
@@ -755,8 +748,6 @@ function EntryPicker({
   labels,
   entryType,
   setEntryType,
-  entries,
-  entrySchema,
   onClose,
   onPick,
 }: Readonly<{
@@ -764,11 +755,19 @@ function EntryPicker({
   labels: RichTextEditorLabels;
   entryType: string;
   setEntryType: (value: string) => void;
-  entries: ContentEntryRow[];
-  entrySchema: Awaited<ReturnType<typeof getContentType>>;
   onClose: () => void;
   onPick: (documentId: string) => void;
 }>) {
+  const loaded = useStateValue(ADMIN_STATE.content.richTextPicker) as
+    | RichTextPickerLoaded
+    | null
+    | undefined;
+  const entries: ContentEntryRow[] = loaded?.entries ?? [];
+  const entrySchema = loaded?.schema ?? null;
+  const trimmed = entryType.trim();
+  const loadParams = useMemo(() => ({ contentType: trimmed }), [trimmed]);
+  useMountAction("loadContentPickerOptions", loadParams);
+
   return (
     <div className="space-y-2 rounded-md border border-input bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">

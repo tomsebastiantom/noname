@@ -40,8 +40,8 @@ export type ConditionMode = "all" | "any";
 /**
  * Every user-visible string the builder renders.
  *
- * They live here, not in the JSX, because the catalogue owns copy: `FormsAdmin` accepts a `labels` bag (a catalogue
- * handoff while `packages/catalog` is out of this lane's scope) and these are its defaults.
+ * The words live in the layout seed and reach `FormsAdmin` as flat props; this type is the internal bundle the
+ * logic editor takes after `FormsAdmin` assembles it from those props.
  */
 export interface LogicLabels {
   policyHeading: string;
@@ -107,112 +107,6 @@ export interface LogicLabels {
   redirectExample: string;
   operators: Record<string, string>;
   expressions: Record<string, string>;
-}
-
-export const LOGIC_LABELS: LogicLabels = {
-  policyHeading: "An answer to a hidden question",
-  policyHint:
-    "Visibility is re-derived from the submitted answers. The default is to reject the submission: an answer to a question the visitor was not shown means a stale tab or a hand-rolled request.",
-  policyReject: "Reject the submission",
-  policyDrop: "Discard the answer and accept",
-  visibilityHeading: "Visibility and required",
-  visibilityHint:
-    "A condition may only read fields declared above the field it controls — that is what keeps the form acyclic.",
-  showOnlyWhen: "Show only when",
-  requiredOnlyWhen: "Required only when",
-  firstFieldHint: "The first field cannot be conditional — there is nothing above it to read.",
-  addCondition: "Add condition",
-  clearCondition: "Clear",
-  alwaysShown: "Always shown.",
-  allOf: "all of",
-  anyOf: "any of",
-  remove: "Remove",
-  value: "value",
-  valueList: "a, b, c",
-  chooseAnswer: "choose an answer…",
-  computedHeading: "Calculated values",
-  computedHint:
-    "The server computes these on submit and stores them beside the answers. The visitor sees a live preview of the same expression; the stored value is the server's.",
-  addValue: "Add value",
-  key: "Key",
-  label: "Label",
-  showToVisitor: "show to visitor",
-  stepsHeading: "Steps",
-  stepsHint:
-    "Steps are presentation: a field belongs to at most one step, and a skipped step's fields are not required. Fields in no step render before step 1.",
-  addStep: "Add step",
-  stepTitle: "Title",
-  stepShowOnlyWhen: "Show this step only when",
-  removeStep: "Remove step",
-  endingsHeading: "Endings",
-  endingsHint:
-    'The first matching ending wins and exactly one default is last. The chosen ending is stored with the submission, so "which outcome did they reach" is reportable after any later edit.',
-  addEnding: "Add ending",
-  redirect: "Redirect (optional)",
-  message: "Message",
-  messagePlaceholder: "Thanks ${/form/name}, we'll call you at ${/form/phone}.",
-  pipingHint: "Piping: ${/form/name}",
-  makeDefault: "default (last)",
-  defaultLastHint: "The default ending always matches last.",
-  reachWhen: "Reach this ending when",
-  removeEnding: "Remove ending",
-  casesHeading: "Logic test cases",
-  casesHint:
-    "A row records what this form does for one set of answers. Publishing re-runs every row, so a later edit that changes a branch cannot ship unnoticed.",
-  caseName: "Case name",
-  caseAnswers: "Answers",
-  caseExpected: "Expected",
-  caseResult: "Result",
-  casePass: "pass",
-  caseFail: "does not match",
-  recordCase: "Record case",
-  noCases: "No cases yet.",
-  noAnswers: "(no answers)",
-  booleanTrue: "true",
-  booleanFalse: "false",
-  addTerm: "Add term",
-  unsupportedHere: "Author this branch in the visibility builder.",
-  problemsHeading: "This draft cannot be saved yet",
-  mapExample: "yes=2, no=0",
-  redirectExample: "/tuition",
-  operators: {
-    equals: "is",
-    notEquals: "is not",
-    in: "is one of",
-    gt: "is greater than",
-    gte: "is at least",
-    lt: "is less than",
-    lte: "is at most",
-    exists: "is answered",
-  },
-  expressions: {
-    const: "number",
-    field: "answer",
-    add: "add",
-    sub: "subtract",
-    mul: "multiply",
-    div: "divide",
-    sum: "sum",
-    min: "minimum",
-    max: "maximum",
-    avg: "average",
-    round: "round",
-    count: "count answered",
-    length: "text length",
-    map: "lookup table",
-    if: "if / then / else",
-  },
-};
-
-/** The catalogue's `labels` prop merged over the defaults. */
-export function resolveLabels(overrides?: Partial<LogicLabels> | null): LogicLabels {
-  if (!overrides) return LOGIC_LABELS;
-  return {
-    ...LOGIC_LABELS,
-    ...overrides,
-    operators: { ...LOGIC_LABELS.operators, ...(overrides.operators ?? {}) },
-    expressions: { ...LOGIC_LABELS.expressions, ...(overrides.expressions ?? {}) },
-  };
 }
 
 const NUMERIC_TYPES = new Set(["number", "rating"]);

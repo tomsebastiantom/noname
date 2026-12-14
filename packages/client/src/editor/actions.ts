@@ -1,5 +1,6 @@
 import type { Spec } from "@json-render/core";
 import type { ContentTypeSchema } from "@noname/documents";
+import { contentAssetActions } from "../core/actions/content-assets";
 import type { CatalogActionHandler } from "../core/actions/types";
 import {
   getContentType,
@@ -16,6 +17,8 @@ import {
 } from "../documents/layout-entries";
 
 export const editorActionHandlers = {
+  ...contentAssetActions,
+
   loadEditorLayout: (async (params) => {
     const { templateName, segment = "default" } = (params ?? {}) as {
       templateName?: string;

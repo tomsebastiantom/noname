@@ -15,7 +15,6 @@ import {
   isApplicableProposal,
   isProviderUnavailable,
   isStalePatch,
-  summaryLine,
 } from "./forms-ai-model";
 
 /**
@@ -439,8 +438,23 @@ describe("describeProposal", () => {
     expect(diff.kind).toBe("definition");
     expect(diff.fieldCount).toBe(3);
     expect(diff.entries.map((entry) => entry.op)).toEqual(["add", "add", "add"]);
-    expect(diff.entries[1]?.detail).toContain("required");
-    expect(diff.entries[2]?.detail).toContain("records consent");
+    expect(diff.entries[0]?.detail).toEqual({
+      kind: "field",
+      field: { label: "Full name", type: "text", required: false, consent: false },
+    });
+    expect(diff.entries[1]?.detail).toEqual({
+      kind: "field",
+      field: { label: "Email", type: "email", required: true, consent: false },
+    });
+    expect(diff.entries[2]?.detail).toEqual({
+      kind: "field",
+      field: {
+        label: "I agree to be contacted.",
+        type: "consent",
+        required: false,
+        consent: true,
+      },
+    });
   });
 
   it("renders a regeneration as the server's own edits, with before → after", () => {
@@ -469,9 +483,27 @@ describe("describeProposal", () => {
     );
     expect(diff.kind).toBe("patch");
     expect(diff.entries.map((entry) => entry.op)).toEqual(["add", "remove", "retype", "meta"]);
-    expect(diff.entries[1]?.detail).toContain("Full name");
-    expect(diff.entries[2]?.detail).toContain("select → text");
-    expect(diff.entries[3]?.detail).toContain("Spring workshop");
+    expect(diff.entries[0]?.detail).toEqual({
+      kind: "fieldAdded",
+      field: { label: "Left-handed wheel", type: "checkbox", required: false, consent: false },
+      position: 4,
+    });
+    expect(diff.entries[1]?.detail).toEqual({
+      kind: "fieldRemoved",
+      key: "full_name",
+      field: { label: "Full name", type: "text", required: true, consent: false },
+    });
+    expect(diff.entries[2]?.detail).toEqual({
+      kind: "fieldRetyped",
+      key: "session",
+      from: "select",
+      to: "text",
+      field: { label: "Which session?", type: "select", required: false, consent: false },
+    });
+    expect(diff.entries[3]?.detail).toEqual({
+      kind: "meta",
+      changes: [{ field: "title", from: "Workshop signup", to: "Spring workshop" }],
+    });
     expect(diff.fieldCount).toBe(4);
   });
 
@@ -487,17 +519,11 @@ describe("describeProposal", () => {
     );
     expect(diff.entries).toHaveLength(1);
     expect(diff.fieldCount).toBe(BASE.fields.length);
-  });
-});
-
-describe("the banner's facts", () => {
-  it("prints the server's counts, not a claim", () => {
-    expect(summaryLine({ fields: 6, required: 2, consent: 1, steps: 0, identifying: true })).toBe(
-      "6 fields (2 required) · 1 consent block(s) · single page · identifying field present",
-    );
-    expect(summaryLine({ fields: 1, required: 0, consent: 0, steps: 2, identifying: false })).toBe(
-      "1 field · no consent block · 2 step(s) · no identifying field",
-    );
+    expect(diff.entries[0]?.detail).toEqual({
+      kind: "fieldRemoved",
+      key: "gone",
+      field: null,
+    });
   });
 });
 

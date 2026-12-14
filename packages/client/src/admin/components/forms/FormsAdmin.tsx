@@ -37,7 +37,6 @@ import {
   moveFieldInDraft,
   removeFieldInDraft,
   renameFieldKeyInDraft,
-  resolveLabels,
   saveBody,
   type TransitionResult,
 } from "../../../core/components/forms/logic-model";
@@ -67,12 +66,10 @@ import { FormAiAuthoring } from "./FormAiAuthoring";
  * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
  * it into a file.
  *
- * Every string the logic builder shows comes from `labels` (defaults live in `logic-model.ts`). The AI authoring
- * view takes the flat form-panel props as its internal label object.
+ * Every string the logic builder shows comes from the flat layout props; the builder's nested label object is
+ * assembled here, at the catalog boundary. The AI authoring view takes the same flat form-panel props.
  */
-export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin"> & {
-  labels?: Partial<LogicLabels>;
-};
+export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin">;
 
 type View = "list" | "edit" | "logic" | "submissions" | "share" | "ai";
 
@@ -213,7 +210,72 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     }
   }, [notice, props]);
 
-  const labels = useMemo(() => resolveLabels(props.labels), [props.labels]);
+  const labels = useMemo<LogicLabels>(
+    () => ({
+      policyHeading: props.policyHeading,
+      policyHint: props.policyHint,
+      policyReject: props.policyReject,
+      policyDrop: props.policyDrop,
+      visibilityHeading: props.visibilityHeading,
+      visibilityHint: props.visibilityHint,
+      showOnlyWhen: props.showOnlyWhen,
+      requiredOnlyWhen: props.requiredOnlyWhen,
+      firstFieldHint: props.firstFieldHint,
+      addCondition: props.addCondition,
+      clearCondition: props.clearCondition,
+      alwaysShown: props.alwaysShown,
+      allOf: props.allOf,
+      anyOf: props.anyOf,
+      remove: props.remove,
+      value: props.value,
+      valueList: props.valueList,
+      chooseAnswer: props.chooseAnswer,
+      computedHeading: props.computedHeading,
+      computedHint: props.computedHint,
+      addValue: props.addValue,
+      key: props.key,
+      label: props.label,
+      showToVisitor: props.showToVisitor,
+      stepsHeading: props.stepsHeading,
+      stepsHint: props.stepsHint,
+      addStep: props.addStep,
+      stepTitle: props.stepTitle,
+      stepShowOnlyWhen: props.stepShowOnlyWhen,
+      removeStep: props.removeStep,
+      endingsHeading: props.endingsHeading,
+      endingsHint: props.endingsHint,
+      addEnding: props.addEnding,
+      redirect: props.redirect,
+      message: props.message,
+      messagePlaceholder: props.messagePlaceholder,
+      pipingHint: props.pipingHint,
+      makeDefault: props.makeDefault,
+      defaultLastHint: props.defaultLastHint,
+      reachWhen: props.reachWhen,
+      removeEnding: props.removeEnding,
+      casesHeading: props.casesHeading,
+      casesHint: props.casesHint,
+      caseName: props.caseName,
+      caseAnswers: props.caseAnswers,
+      caseExpected: props.caseExpected,
+      caseResult: props.caseResult,
+      casePass: props.casePass,
+      caseFail: props.caseFail,
+      recordCase: props.recordCase,
+      noCases: props.noCases,
+      noAnswers: props.noAnswers,
+      booleanTrue: props.booleanTrue,
+      booleanFalse: props.booleanFalse,
+      addTerm: props.addTerm,
+      unsupportedHere: props.unsupportedHere,
+      problemsHeading: props.problemsHeading,
+      mapExample: props.mapExample,
+      redirectExample: props.redirectExample,
+      operators: props.operators,
+      expressions: props.expressions,
+    }),
+    [props],
+  );
   // The server's own validator decides whether Save is offered: a definition it would refuse must not be sent, and
   // the operator sees the message before the round trip, not after it.
   const problems = useMemo(() => (draft ? draftProblems(draftDefinition(draft)) : []), [draft]);

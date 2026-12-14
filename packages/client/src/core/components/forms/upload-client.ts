@@ -12,6 +12,9 @@
  *      size or a type swapped after the ticket was minted fails at the bucket, not at our API;
  *   5. hand back the key, which is what the submission stores.
  *
+ * The ticket request is the `requestFormUploadTicket` catalog action; the raw storage PUT stays in
+ * `browserUploadTransport` because `File` bytes are not JSON-serializable action params.
+ *
  * A client-side check is a courtesy, never the authority: `finalize` re-reads the object's head and first bytes.
  */
 
