@@ -77,7 +77,7 @@ describe("route matching", () => {
     ["/admin/pages", "admin_pages"],
     ["/admin/orders/42", "admin_orders"],
     ["/admin/content/page", "admin_content"],
-    ["/admin/settings/security", "admin_account_security"],
+    ["/admin/settings/security", "admin_account"],
     // The nested agent panels beat their parent exact path (longest match first) and share its nav highlight.
     ["/admin/settings/agents", "admin_agents"],
     ["/admin/settings/agents/review", "admin_agents_review"],
@@ -136,8 +136,8 @@ describe("route matching", () => {
   it("highlights the nav item the layout declares", () => {
     expect(adminActiveNavFromPath("/admin/orders/42")).toBe("orders");
     expect(adminActiveNavFromPath("/admin/settings/traces")).toBe("traces");
-    // The settings route and the account panel both highlight the shell's account-security item.
-    expect(adminActiveNavFromPath("/admin/settings/security")).toBe("account_security");
+    // The merged account page and its security alias highlight the shell's single account item.
+    expect(adminActiveNavFromPath("/admin/settings/security")).toBe("account");
     expect(adminActiveNavFromPath("/account/security")).toBe("account_security");
     // The agent review siblings declare `nav: "agents"`, so the sidebar item stays lit on a deeper URL.
     expect(adminActiveNavFromPath("/admin/settings/agents/review")).toBe("agents");

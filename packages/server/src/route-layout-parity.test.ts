@@ -53,8 +53,8 @@ describe("route table and layout catalogue agree", () => {
   it("makes every settings route name its own surface (CLI-01)", () => {
     // The drift this catches: `/admin/settings/auth` resolved to `admin_dashboard`, so that URL rendered another surface's layout.
     const aliases: Record<string, string> = {
-      // The account-security panel is named for the surface it shows, not for the URL segment.
-      security: "admin_account_security",
+      // The legacy account-security URL is an alias to the merged account page.
+      security: "admin_account",
       // The site-domain panel is named for the object it edits, not the URL segment.
       domain: "admin_site_domain",
     };

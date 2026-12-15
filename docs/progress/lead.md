@@ -400,6 +400,30 @@ overview's "Go to" card grid repeated the same navigation.
   pre-existing warnings); `pnpm check:contracts` exit 0; `pnpm -r typecheck` exit 0; full `pnpm test`
   **875 passed files + 21 skipped (896), 5906 passed / 70 skipped, exit 0**; `pnpm -r build` exit 0.
 
+## 2026-12-15 — merge Account security into My account
+
+Owner feedback: the Account section had two links ("My account" and "Account security"); merge them.
+
+- **One page:** `admin_account` now renders `AccountAdminForm` (identity, abilities, avatar/profile, password)
+  followed by `AccountSecurityForm` (TOTP enrollment) and mounts `loadAccountSecuritySession`. The embedded
+  security card shows its own title/description in admin mode; the old outbound "Account security" link,
+  "Manage authenticator" hint and their labels/schema fields are gone. The duplicate Sign out button on the
+  account page was removed (the sidebar keeps Sign out).
+- **One destination:** `adminShellNavConfig.accountItems` / `adminShellNavLabels.account` have only the
+  `account` entry. The `adminAccountSecuritySpec` and `admin_account_security` layout are retired;
+  `/admin/settings/security` remains a compatibility alias path on `admin_account`. The public storefront
+  `/account/security` layout/spec is unchanged.
+- **Tests updated/added:** nav rules (one self-service item), platform routes (security alias resolves to
+  `admin_account`), surface coverage (admin account rows include both components), account catalogue (inline
+  security element validates + no `admin_account_security` layout), account-admin abilities/link assertions.
+  Targeted 9 files / 103 tests passed.
+- **Live verify:** `/admin/settings/account` and `/admin/settings/security` both render one "My account" page
+  with identity, abilities, profile, Password and an inline "Two-factor authentication" card; the Account
+  sidebar section shows only "My account".
+- **Gates:** `pnpm -r typecheck` exit 0; `pnpm check` exit 0 (7 pre-existing warnings); `pnpm check:contracts`
+  exit 0; full `pnpm test` **875 passed files + 21 skipped (896), 5905 passed / 70 skipped, exit 0**;
+  `pnpm -r build` exit 0.
+
 ## Resume
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid

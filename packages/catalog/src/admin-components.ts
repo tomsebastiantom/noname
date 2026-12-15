@@ -368,8 +368,7 @@ export const adminComponentSchemas = {
       mfaSectionTitle: z.string(),
       mfaEnabledLabel: z.string(),
       mfaOffLabel: z.string(),
-      mfaManageLabel: z.string(),
-      securityLinkLabel: z.string(),
+      passwordSectionTitle: z.string(),
       profileSectionTitle: z.string(),
       displayNameLabel: z.string(),
       displayNameMissingLabel: z.string(),
@@ -381,7 +380,6 @@ export const adminComponentSchemas = {
       passwordResetSendingLabel: z.string(),
       passwordResetSentMessage: z.string(),
       passwordResetUnavailableLabel: z.string(),
-      signOutLabel: z.string(),
       requestAccessLabel: z.string(),
       /** L60: the profile-picture control. Customer sessions never see it (the server refuses non-staff writes). */
       avatarSectionTitle: z.string(),
@@ -403,10 +401,9 @@ export const adminComponentSchemas = {
       /** Structure + display names for "what you can open", derived from the shipped admin nav. */
       areaItems: z.array(z.object({ id: z.string() })),
       areas: z.record(z.string(), z.string()),
-      securityHref: z.string(),
     }),
     description:
-      "The signed-in person's own identity, role, openable areas, MFA state and self-service actions",
+      "The signed-in person's own identity, role, openable areas, profile, password and two-factor authentication",
   },
   UsersAdminForm: {
     props: z.object({

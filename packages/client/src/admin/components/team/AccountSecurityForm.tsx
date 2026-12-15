@@ -53,45 +53,29 @@ type AccountSecurityConfig = {
 function resolveCardDescription(
   step: Step,
   sessionLoading: boolean,
-  isAdmin: boolean,
   labels: AccountSecurityLabels,
 ): string | null {
   if (step === "enabled") return labels.enabledDescription;
-  if (sessionLoading || isAdmin) return null;
+  if (sessionLoading) return null;
   return labels.description;
 }
 
 function SecurityCardHeader({
-  isAdmin,
   labels,
   cardDescription,
   showEnabledBadge,
 }: Readonly<{
-  isAdmin: boolean;
   labels: AccountSecurityLabels;
   cardDescription: string | null;
   showEnabledBadge: boolean;
 }>) {
-  if (isAdmin && !cardDescription && !showEnabledBadge) return null;
-
-  if (!isAdmin) {
-    return (
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-col gap-1.5">
-            <CardTitle>{labels.title}</CardTitle>
-            {cardDescription ? <CardDescription>{cardDescription}</CardDescription> : null}
-          </div>
-          {showEnabledBadge ? <Badge variant="success">{labels.enabledBadgeLabel}</Badge> : null}
-        </div>
-      </CardHeader>
-    );
-  }
-
   return (
     <CardHeader>
       <div className="flex items-start justify-between gap-3">
-        {cardDescription ? <CardDescription>{cardDescription}</CardDescription> : <span />}
+        <div className="flex flex-col gap-1.5">
+          <CardTitle>{labels.title}</CardTitle>
+          {cardDescription ? <CardDescription>{cardDescription}</CardDescription> : null}
+        </div>
         {showEnabledBadge ? <Badge variant="success">{labels.enabledBadgeLabel}</Badge> : null}
       </div>
     </CardHeader>
@@ -178,13 +162,13 @@ function SignInRequiredCard({
   labels,
 }: Readonly<{ isAdmin: boolean; labels: AccountSecurityLabels }>) {
   const signInRedirect = isAdmin
-    ? "/login?redirect=%2Fadmin%2Fsettings%2Fsecurity"
+    ? "/login?redirect=%2Fadmin%2Fsettings%2Faccount"
     : "/login?redirect=%2Faccount%2Fsecurity";
 
   return (
     <Card className={isAdmin ? undefined : "mx-auto max-w-lg"}>
       <CardHeader>
-        {!isAdmin ? <CardTitle>{labels.title}</CardTitle> : null}
+        <CardTitle>{labels.title}</CardTitle>
         <CardDescription>{labels.signInRequiredDescription}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -288,19 +272,17 @@ function AccountSecurityEnrollment({
     ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(uri)}`
     : null;
 
-  const cardDescription = resolveCardDescription(step, sessionLoading, isAdmin, labels);
+  const cardDescription = resolveCardDescription(step, sessionLoading, labels);
   const showEnabledBadge = step === "enabled" && !sessionLoading;
-  const needsTopPadding = isAdmin && !cardDescription && !showEnabledBadge;
 
   const card = (
     <Card>
       <SecurityCardHeader
-        isAdmin={isAdmin}
         labels={labels}
         cardDescription={cardDescription}
         showEnabledBadge={showEnabledBadge}
       />
-      <CardContent className={`flex flex-col gap-4${needsTopPadding ? " pt-6" : ""}`}>
+      <CardContent className="flex flex-col gap-4">
         {sessionLoading ? (
           <p className="text-sm text-muted-foreground">{labels.checkingLabel}</p>
         ) : (

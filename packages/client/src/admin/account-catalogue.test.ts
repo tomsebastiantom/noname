@@ -50,6 +50,7 @@ describe("account page registration", () => {
     });
     expect(entry?.paths).toEqual([
       { path: "/admin/settings/account", requiresAuth: true, adminRouteId: "account" },
+      { path: "/admin/settings/security", requiresAuth: true, adminRouteId: "account" },
     ]);
     expect(ADMIN_ROUTE_PATHS.account).toBe("/admin/settings/account");
   });
@@ -79,10 +80,22 @@ describe("account page registration", () => {
     expect(parsed.ok, parsed.ok ? "" : JSON.stringify(parsed)).toBe(true);
   });
 
-  it("keeps the account-security page reachable from the shell's account section", () => {
-    const layout = LAYOUT_CATALOGUE.find((candidate) => candidate.key === "admin_account_security");
-    expect(layout?.paths).toEqual([{ path: "/admin/settings/security", requiresAuth: true }]);
-    expect(layout?.nav).toBe("account_security");
+  it("mounts two-factor authentication inside the account page and keeps the old URL as an alias", () => {
+    const spec = entrySpec("admin_account");
+    const security = Object.values(spec.elements).find(
+      (element) => element.type === "AccountSecurityForm",
+    );
+    if (!security) throw new Error("the admin_account layout has no AccountSecurityForm element");
+    expect(validateCatalogElement(security)).toEqual({ ok: true });
+    expect(parseComponentProps("AccountSecurityForm", security?.props ?? {}).ok).toBe(true);
+    // No second admin layout remains for the old destination.
+    expect(
+      LAYOUT_CATALOGUE.find((candidate) => candidate.key === "admin_account_security"),
+    ).toBeUndefined();
+    // The standalone storefront account-security page is unaffected.
+    expect(
+      LAYOUT_CATALOGUE.find((candidate) => candidate.key === "account_security"),
+    ).toBeDefined();
   });
 });
 

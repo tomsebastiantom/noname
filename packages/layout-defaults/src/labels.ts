@@ -56,14 +56,12 @@ export const adminShellNavConfig = {
     ...extensionAdminNavItems("observability"),
   ],
   /**
-   * The Account section's two self-service entries (L59). A list, not a single raw href: every item is filtered by
-   * `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav (ADMIN-ACCESS §5.1/§5.2). The pre-L59 `accountSecurityHref`
-   * prop is gone from the seed, the catalogue schema and the edge's compatibility normaliser (H2).
+   * The Account section's self-service entry (L59): identity, profile, password and two-factor authentication on one
+   * page. A list, not a single raw href: every item is filtered by `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav
+   * (ADMIN-ACCESS §5.1/§5.2). The pre-L59 `accountSecurityHref` prop is gone from the seed, the catalogue schema and
+   * the edge's compatibility normaliser (H2).
    */
-  accountItems: [
-    { id: "account", href: "/admin/settings/account" },
-    { id: "account_security", href: "/admin/settings/security" },
-  ],
+  accountItems: [{ id: "account", href: "/admin/settings/account" }],
   storefrontHref: "/",
 };
 
@@ -103,7 +101,6 @@ export const adminShellNavLabels = {
   accountSecurity: "Account security",
   account: {
     account: "My account",
-    account_security: "Account security",
   },
   storefront: "← Site",
   signOut: "Sign out",
@@ -144,8 +141,7 @@ export const adminAccountLabels = {
   mfaSectionTitle: "Two-factor authentication",
   mfaEnabledLabel: "Enabled",
   mfaOffLabel: "Off",
-  mfaManageLabel: "Manage authenticator",
-  securityLinkLabel: "Account security",
+  passwordSectionTitle: "Password",
   profileSectionTitle: "Display name",
   displayNameLabel: "Display name",
   displayNameMissingLabel: "No display name",
@@ -157,7 +153,6 @@ export const adminAccountLabels = {
   passwordResetSendingLabel: "Sending…",
   passwordResetSentMessage: "Password reset email sent.",
   passwordResetUnavailableLabel: "No email on file — ask a store admin to set one.",
-  signOutLabel: "Sign out",
   requestAccessLabel: "Need another area? Ask a store admin to grant it.",
   avatarSectionTitle: "Profile photo",
   uploadAvatarLabel: "Upload photo",

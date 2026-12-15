@@ -490,24 +490,40 @@ export const adminUsersSpec = adminPanelSpec(["loadTeam", "usersAdmin"], {
 
 /**
  * The caller's own account page (L59, ADMIN-ACCESS §5.3). Self-service: identity, role, the admin areas this session
- * may open (the same nav ids and labels the shell renders) and the account-security link. Registered at
- * `/admin/settings/account` with `adminRouteId: "account"`.
+ * may open, profile/password actions and two-factor authentication enrollment, all on one page. Registered at
+ * `/admin/settings/account` with `adminRouteId: "account"`; `/admin/settings/security` is a compatibility alias to the
+ * same layout. The standalone `/account/security` page remains for storefront account users.
  */
-export const adminAccountSpec = adminPanelSpec(["accountAdmin"], {
-  accountAdmin: {
-    type: "AccountAdminForm",
-    props: panelProps(
-      {
-        areaItems: adminAccountAreaItems,
-        areas: adminAccountAreaLabels,
-        securityHref: "/admin/settings/security",
-      },
-      "My account",
-      "Your identity, role and the admin areas you can open.",
-      adminAccountLabels,
-    ),
+export const adminAccountSpec = adminPanelSpec(
+  ["loadSecuritySession", "accountAdmin", "securityAdmin"],
+  {
+    loadSecuritySession: {
+      type: "MountAction",
+      props: specProps({ action: "loadAccountSecuritySession" }, {}),
+    },
+    accountAdmin: {
+      type: "AccountAdminForm",
+      props: panelProps(
+        {
+          areaItems: adminAccountAreaItems,
+          areas: adminAccountAreaLabels,
+        },
+        "My account",
+        "Your identity, role, admin areas, password and two-factor authentication.",
+        adminAccountLabels,
+      ),
+    },
+    securityAdmin: {
+      type: "AccountSecurityForm",
+      props: panelProps(
+        { variant: "admin" },
+        accountSecurityLabels.title,
+        accountSecurityLabels.description,
+        accountSecurityLabels,
+      ),
+    },
   },
-});
+);
 
 export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsAdmin"], {
   loadAgents: {
@@ -582,22 +598,6 @@ export const adminLoginBrandingSpec = adminPanelSpec(["loginBranding"], {
       "Login appearance",
       "Edit title, logo, and brand copy on /login. Publish to update the live login page.",
       loginBrandingLabels,
-    ),
-  },
-});
-
-export const adminAccountSecuritySpec = adminPanelSpec(["loadSession", "securityAdmin"], {
-  loadSession: {
-    type: "MountAction",
-    props: specProps({ action: "loadAccountSecuritySession" }, {}),
-  },
-  securityAdmin: {
-    type: "AccountSecurityForm",
-    props: panelProps(
-      { variant: "admin" },
-      accountSecurityLabels.title,
-      accountSecurityLabels.description,
-      accountSecurityLabels,
     ),
   },
 });

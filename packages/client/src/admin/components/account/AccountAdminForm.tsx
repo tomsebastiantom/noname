@@ -38,7 +38,9 @@ function errorMessage(err: unknown): string {
  * Self-service: every signed-in person may open it (`ADMIN_ROUTE_PERMISSIONS.account` is an explicit `{}`). It reads
  * identity from L57's `/session` DTO — never from `sessionStorage` — and derives "what you can open" from the shared
  * route table and the nav labels the spec carries, so it cannot become a second authority. Only the self write
- * controls sit inside `AdminWriteScope`; identity and abilities stay readable when the session check fails.
+ * controls sit inside `AdminWriteScope`; identity and abilities stay readable when the session check fails. Two-factor
+ * authentication management is a sibling `AccountSecurityForm` in the same spec, so the old separate
+ * "Account security" page is no longer a second destination.
  */
 /**
  * The self-avatar read in three states (H1 round 2): `unknown` must not render the "Upload photo" control as if the
@@ -348,18 +350,9 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
 
           <Card>
             <CardHeader>
-              <CardTitle>{labels.mfaSectionTitle}</CardTitle>
+              <CardTitle>{labels.passwordSectionTitle}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <div className="flex items-center gap-3">
-                <Badge variant={session.mfaEnrolled ? "default" : "outline"}>
-                  {session.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
-                </Badge>
-                <a className="text-sm text-primary hover:underline" href={props.securityHref}>
-                  {labels.securityLinkLabel}
-                </a>
-                <span className="text-sm text-muted-foreground">{labels.mfaManageLabel}</span>
-              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -379,18 +372,6 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
           </Card>
         </div>
       </AdminWriteScope>
-
-      <div className="flex items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void execute({ action: "logout" });
-          }}
-        >
-          {labels.signOutLabel}
-        </Button>
-      </div>
 
       {error ? (
         <Alert variant="destructive">

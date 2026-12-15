@@ -68,15 +68,11 @@ const ROUTE_RULES: Record<string, Parameters<typeof matchesPermissionRule>[0]> =
 };
 
 describe("admin route rules are complete", () => {
-  it("declares the account section as two explicit self-service nav items with labels", () => {
+  it("declares the account section as one explicit self-service nav item with a label", () => {
     const props = shellNavProps();
-    expect(props.accountItems).toEqual([
-      { id: "account", href: "/admin/settings/account" },
-      { id: "account_security", href: "/admin/settings/security" },
-    ]);
+    expect(props.accountItems).toEqual([{ id: "account", href: "/admin/settings/account" }]);
     expect(props.account).toMatchObject({
       account: expect.any(String),
-      account_security: expect.any(String),
     });
   });
 
@@ -86,11 +82,11 @@ describe("admin route rules are complete", () => {
     expect(missing).toEqual([]);
   });
 
-  it("withholds every admin surface from a storefront-only customer except the two self-service account pages", () => {
+  it("withholds every admin surface from a storefront-only customer except the self-service account page", () => {
     const customer = new Set<string>(expandPermissions(["customer"]));
     const kept = seededRouteIds().filter((id) => matchesPermissionRule(ROUTE_RULES[id], customer));
 
-    expect(kept).toEqual(["account", "account_security"]);
+    expect(kept).toEqual(["account"]);
   });
 
   it("keeps Forms for a content drafter", () => {

@@ -21,7 +21,6 @@ import {
   accountCommunicationPrefsSpec,
   accountNotificationsSpec,
   accountSecuritySpec,
-  adminAccountSecuritySpec,
   adminAccountSpec,
   adminAgentPolicySpec,
   adminAgentReviewSpec,
@@ -310,9 +309,9 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
   },
   {
     /**
-     * The caller's own account page (L59, ADMIN-ACCESS §5.3): identity, role, openable areas, MFA state and the
-     * self-service actions. Self-service, so it has its own admin route id and an explicit `{}` rule; the shell's
-     * Account section links to it and to Account security.
+     * The caller's own account page (L59, ADMIN-ACCESS §5.3): identity, role, openable areas, profile, password and
+     * two-factor authentication. Self-service, so it has its own admin route id and an explicit `{}` rule. The shell's
+     * Account section links to it; `/admin/settings/security` remains an alias to the same page.
      */
     key: "admin_account",
     owner: "product",
@@ -320,7 +319,10 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/account", requiresAuth: true, adminRouteId: "account" }],
+    paths: [
+      { path: "/admin/settings/account", requiresAuth: true, adminRouteId: "account" },
+      { path: "/admin/settings/security", requiresAuth: true, adminRouteId: "account" },
+    ],
   },
   {
     key: "admin_agents",
@@ -365,17 +367,6 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/settings/login", requiresAuth: true, adminRouteId: "login" }],
-  },
-  {
-    key: "admin_account_security",
-    owner: "product",
-    spec: adminAccountSecuritySpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    // The shell's "Account security" link is its own nav id, not a settings-section item.
-    nav: "account_security",
-    paths: [{ path: "/admin/settings/security", requiresAuth: true }],
   },
   {
     key: "admin_content",

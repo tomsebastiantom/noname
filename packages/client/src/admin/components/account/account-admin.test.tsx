@@ -249,13 +249,13 @@ describe("AccountAdminForm abilities", () => {
     expect(abilities).not.toContain("Content access");
   });
 
-  it("gives a storefront-only customer only the two self-service pages", async () => {
+  it("gives a storefront-only customer only the self-service account page", async () => {
     await renderPage();
     await settle(CUSTOMER);
 
     const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
     expect(abilities).toContain("My account");
-    expect(abilities).toContain("Account security");
+    expect(abilities).not.toContain("Account security");
     expect(abilities).not.toContain("Team members");
   });
 });
@@ -274,11 +274,11 @@ describe("AccountAdminForm security and profile actions", () => {
       action: "requestPasswordReset",
       params: { email: "ada@example.com" },
     });
-    // The account-security page stays linked (owner decision: the link does not disappear).
+    // Security management is inline; the page no longer links to a second destination.
     const securityLink = [...container.querySelectorAll("a")].find(
       (anchor) => anchor.getAttribute("href") === "/admin/settings/security",
     );
-    expect(securityLink).toBeTruthy();
+    expect(securityLink).toBeUndefined();
   });
 
   it("saves the caller's own display name through updateOwnProfile", async () => {
@@ -304,18 +304,6 @@ describe("AccountAdminForm security and profile actions", () => {
       action: "updateOwnProfile",
       params: { displayName: "Ada Lovelace" },
     });
-  });
-
-  it("signs out through the existing logout action", async () => {
-    await renderPage();
-    await settle(ADMIN);
-
-    await act(async () => {
-      buttonByText("Sign out")?.click();
-      await Promise.resolve();
-    });
-
-    expect(hoisted.dispatches).toContainEqual({ action: "logout" });
   });
 
   it("takes the identity section heading from the spec", async () => {

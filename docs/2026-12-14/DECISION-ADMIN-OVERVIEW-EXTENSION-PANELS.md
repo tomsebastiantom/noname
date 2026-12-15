@@ -72,11 +72,17 @@ counts. The fix threads the caller's org through store → service → route and
     user's inbox; an org-wide staff inbox does not exist).
   - **Scheduled & upcoming** — upcoming `comms_scheduled` sends with deliver time, destination and trigger, plus
     the workflow waiting/due/parked backlog.
-  - **Navigation stays on the sidebar.** The owner asked why the overview repeated a "Go to" grid when the
-    sidebar already lists every area the session may open (permission-projected). The duplicate grid and its
-    `links`/`linksConfig`/`linksTitle`/`linksDescription` copy were removed; `adminShellNavConfig` (including
-    extension panels and account items) is the one navigation index. The generic dashboard-links filter in the
-    projection stays for other layouts.
+- **Navigation stays on the sidebar.** The owner asked why the overview repeated a "Go to" grid when the
+  sidebar already lists every area the session may open (permission-projected). The duplicate grid and its
+  `links`/`linksConfig`/`linksTitle`/`linksDescription` copy were removed; `adminShellNavConfig` (including
+  extension panels and account items) is the one navigation index. The generic dashboard-links filter in the
+  projection stays for other layouts.
+- **One account destination.** The Account section also had two links ("My account" and "Account security").
+  They are now one "My account" page: identity, role, abilities, profile/avatar, password reset and the
+  `AccountSecurityForm` (TOTP enrollment) inline. The admin layout `admin_account_security` is retired;
+  `/admin/settings/security` is a compatibility alias to `admin_account`, and the standalone
+  `/account/security` storefront page is unchanged. The admin account page no longer links to a second page or
+  repeats the sidebar's Sign out button.
 - Copy lives in flat layout props (`adminOverviewLabels`), the component contains no hardcoded sentences; the
   server returns codes/counts and the overlay maps them to labels. Capped client-read sources carry a `+` marker.
 

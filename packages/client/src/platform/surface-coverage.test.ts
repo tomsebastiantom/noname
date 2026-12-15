@@ -62,9 +62,10 @@ describe("every shipped layout's blocks are implemented on the surface it render
 
   it("keeps the admin set reachable where it is used today", () => {
     // The account pages are the reason the surface decision is `requiresAuth`, not "starts with /admin".
-    const accountSecurity = rows.filter((row) => row.key === "admin_account_security");
-    expect(accountSecurity.some((row) => row.type === "AccountSecurityForm")).toBe(true);
-    expect(accountSecurity.every((row) => row.surface === "admin")).toBe(true);
+    const adminAccount = rows.filter((row) => row.key === "admin_account");
+    expect(adminAccount.some((row) => row.type === "AccountAdminForm")).toBe(true);
+    expect(adminAccount.some((row) => row.type === "AccountSecurityForm")).toBe(true);
+    expect(adminAccount.every((row) => row.surface === "admin")).toBe(true);
 
     const tenantAccountSecurity = rows.filter((row) => row.key === "account_security");
     expect(tenantAccountSecurity.some((row) => row.type === "AccountSecurityForm")).toBe(true);
