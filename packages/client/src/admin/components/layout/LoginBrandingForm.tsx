@@ -3,6 +3,13 @@ import { useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { LoginBrandingLoaded } from "../../../core/actions/layout";
@@ -23,11 +30,8 @@ type LoginBrandingLabels = {
   description: string | null;
   saveLabel: string;
   savingLabel: string;
-  publishLabel: string;
-  publishingLabel: string;
   previewLoginLabel: string;
   draftSavedMessage: string;
-  publishedMessage: string;
   loadingLabel: string;
   forbiddenLabel: string;
   layoutStyleLabel: string;
@@ -270,19 +274,21 @@ function LoginBrandingFormBody({ props }: LoginBrandingFormProps) {
   }
 
   return (
-    <div className="max-w-lg">
-      {labels.description ? (
-        <p className="mb-6 text-sm text-muted-foreground">{labels.description}</p>
-      ) : null}
-
-      <LoginBrandingFields
-        key={loaded.loadedAt}
-        loaded={loaded}
-        labels={labels}
-        loadError={loadError}
-        previewLoginHref={props.previewLoginHref}
-      />
-    </div>
+    <Card className="max-w-3xl">
+      <CardHeader>
+        <CardTitle>{labels.title}</CardTitle>
+        {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
+      </CardHeader>
+      <CardContent>
+        <LoginBrandingFields
+          key={loaded.loadedAt}
+          loaded={loaded}
+          labels={labels}
+          loadError={loadError}
+          previewLoginHref={props.previewLoginHref}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -291,7 +297,7 @@ function LoginBrandingFormBody({ props }: LoginBrandingFormProps) {
  * (ADMIN-ACCESS §5.1). A failed session read used to print a role message for this panel.
  */
 export function LoginBrandingForm(props: LoginBrandingFormProps) {
-  const write = useAdminRouteState("login");
+  const write = useAdminRouteState("auth");
   return (
     <AdminWriteScope state={write.state} onRetry={write.retry}>
       <LoginBrandingFormBody {...props} />

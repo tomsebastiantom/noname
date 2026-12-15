@@ -82,14 +82,24 @@ counts. The fix threads the caller's org through store → service → route and
   `AccountSecurityForm` (TOTP enrollment) inline. The admin layout `admin_account_security` is retired;
   `/admin/settings/security` is a compatibility alias to `admin_account`, and the standalone
   `/account/security` storefront page is unchanged. The admin account page no longer links to a second page or
-  repeats the sidebar's Sign out button.
-- **Dashboard and collapsible nav groups.** The admin landing page is named **Dashboard** (sidebar label and
-  panel title; the route id stays `home`). Sidebar entries are a tree: a link, or a collapsible group with
-  `children` and `defaultExpanded`. `AdminNav` renders groups with a chevron and `aria-expanded`; the edge projection
-  filters children recursively and prunes a group left with no visible child. Extension contributions declare
-  `groups` (`section`, `id`, `label`, `order`, optional `defaultExpanded`) and panels opt in with `nav.group` and
-  `nav.order`; unknown groups and duplicate group ids fail at composition. Commerce ships an **Orders** group
-  (`orders_group`, order 10) containing **All orders** (route `/admin/orders`, order 0).
+  repeats the sidebar's Sign out button. The security card now uses the same `max-w-3xl` width as the other
+  account cards (it was `max-w-xl` and looked inset).
+- **Dashboard and collapsible navigation.** The admin landing page is named **Dashboard** (sidebar label and
+  panel title; the route id stays `home`). The labelled sidebar sections **Settings**, **Observability** and
+  **Account** are collapsible (`aria-expanded` + chevron). Nav entries may also be a link or a collapsible group
+  with `children`/`defaultExpanded`; the edge projection filters children recursively and prunes a group left
+  with no visible child. Extension contributions keep the generic grouping ability (`groups` +
+  `nav.group`/`nav.order`; unknown groups and duplicate ids fail at composition), but commerce's single Orders
+  panel stays a direct **Orders** link — wrapping one panel in an "Orders → All orders" group was redundant and
+  was reverted.
+- **Auth settings and login appearance merged.** `/admin/settings/auth` now renders `AuthSettingsForm` and
+  `LoginBrandingForm` as two cards on one page; `/admin/settings/login` is a compatibility alias and the
+  `admin_login` layout/nav item is retired. The old outbound "Edit login appearance" link and its label/schema
+  are gone; `LoginBrandingForm` now renders its own full-width card and uses the `auth` write scope. The stale
+  "Publish to update…" copy and unused publish labels were removed (saving applies to live login). The login
+  layout style (centered / split) was verified: the overlay already patched `AuthLayout.layout`, but the split
+  brand panel was `hidden lg:flex`, so below the 1024px breakpoint it looked centered. The panel now renders at
+  every width (stacked above the form on narrow screens); no setting was removed.
 - Copy lives in flat layout props (`adminOverviewLabels`), the component contains no hardcoded sentences; the
   server returns codes/counts and the overlay maps them to labels. Capped client-read sources carry a `+` marker.
 
@@ -104,7 +114,7 @@ New pure module `@noname/extensions/admin-panels`:
   render as its children and prune with it in the permission/installation projection.
 - Commerce's `OrdersAdmin` declaration moved out of `@noname/layout-defaults` and `@noname/auth` into
   `packages/extensions/src/commerce/admin-panel.ts`; its permission key comes from the vertical manifest, and its
-  nav sits in the extension-declared Orders group.
+  nav is a direct link (the grouping ability is there for extensions that contribute several panels).
 - `LAYOUT_CATALOGUE` appends extension panels with `requiresExtension`; the client route table derives from it.
 - The origin's projection merges extension component/route rules (no second copy in `@noname/auth`), filters nav and
   overview links, and checks `extension_installs` before serving a panel (an uninstalled extension's deep link gets

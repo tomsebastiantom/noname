@@ -45,20 +45,13 @@ describe("admin nav coverage", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("keeps navigation on the sidebar and groups extension panels", () => {
-    // The extension declares its panel inside a collapsible group without a platform edit.
-    expect(adminShellNavConfig.navItems).toContainEqual(
-      expect.objectContaining({
-        id: "orders_group",
-        defaultExpanded: true,
-        children: [{ id: "orders", href: "/admin/orders" }],
-      }),
-    );
-    expect(adminShellNavLabels.nav).toMatchObject({
-      orders_group: "Orders",
-      orders: "All orders",
-    });
-    expect(adminShellNavLabels.nav).toHaveProperty("orders");
+  it("keeps navigation on the sidebar without wrapping a lone extension panel", () => {
+    // Grouping is available to extensions, but a lone panel stays a direct link.
+    expect(adminShellNavConfig.navItems).toContainEqual({ id: "orders", href: "/admin/orders" });
+    expect(adminShellNavLabels.nav).toHaveProperty("orders", "Orders");
+    // Auth settings and login appearance are one page now.
+    expect(adminShellNavConfig.settingsItems.map((item) => item.id)).not.toContain("login");
+    expect(adminShellNavLabels.settings).not.toHaveProperty("login");
 
     const elements = adminHomeSpec.elements as Record<
       string,

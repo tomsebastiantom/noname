@@ -46,7 +46,6 @@ type AuthSettingsLabels = {
   avatarVisibilityPublicLabel: string;
   avatarVisibilityTeamHint: string;
   avatarVisibilityPublicWarning: string;
-  loginAppearanceLinkText: string;
   googleLabel: string;
   githubLabel: string;
   appleLabel: string;
@@ -278,15 +277,6 @@ function AuthSettingsFields({
         }}
       />
 
-      <p className="text-sm text-muted-foreground">
-        <a
-          href="/admin/settings/login"
-          className="underline underline-offset-2 hover:text-foreground"
-        >
-          {labels.loginAppearanceLinkText}
-        </a>
-      </p>
-
       {displayError && (
         <Alert variant="destructive">
           <AlertDescription>{displayError}</AlertDescription>
@@ -326,7 +316,7 @@ function AuthSettingsFormBody({ props }: AuthSettingsFormProps) {
   }
 
   return (
-    <Card className="max-w-xl">
+    <Card className="max-w-3xl">
       <CardHeader>
         <CardTitle>{labels.title}</CardTitle>
         {labels.description && <CardDescription>{labels.description}</CardDescription>}

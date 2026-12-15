@@ -109,3 +109,19 @@ describe("AdminNav groups", () => {
     expect(container.querySelector('a[href="/admin/orders"]')).not.toBeNull();
   });
 });
+
+describe("AdminNav sections", () => {
+  it("expands and collapses a labelled sidebar section", () => {
+    render();
+
+    const toggle = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('a[href="/admin/settings/users"]')).not.toBeNull();
+
+    act(() => toggle?.click());
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('a[href="/admin/settings/users"]')).toBeNull();
+  });
+});

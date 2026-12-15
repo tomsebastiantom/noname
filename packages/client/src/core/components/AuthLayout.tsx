@@ -13,9 +13,9 @@ export function AuthLayout({
 
   if (layout === "split") {
     return (
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="hidden w-1/2 flex-col justify-between overflow-y-auto bg-muted p-8 lg:flex lg:p-12">
-          <div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <aside className="flex w-full flex-col justify-between gap-6 bg-muted p-6 lg:w-1/2 lg:overflow-y-auto lg:p-8 xl:p-12">
+          <div className="hidden lg:block">
             {brandTitle && <p className="text-lg font-semibold tracking-tight">{brandTitle}</p>}
           </div>
           <div>

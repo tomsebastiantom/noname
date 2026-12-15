@@ -55,6 +55,8 @@ describe("route table and layout catalogue agree", () => {
     const aliases: Record<string, string> = {
       // The legacy account-security URL is an alias to the merged account page.
       security: "admin_account",
+      // The login-appearance URL is an alias to the merged auth settings page.
+      login: "admin_auth",
       // The site-domain panel is named for the object it edits, not the URL segment.
       domain: "admin_site_domain",
     };

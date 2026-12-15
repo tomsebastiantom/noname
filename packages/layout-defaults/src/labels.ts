@@ -43,7 +43,6 @@ export const adminShellNavConfig = {
     { id: "integrations", href: "/admin/settings/integrations" },
     { id: "users", href: "/admin/settings/users" },
     { id: "scope", href: "/admin/settings/scope" },
-    { id: "login", href: "/admin/settings/login" },
     { id: "agents", href: "/admin/settings/agents" },
     { id: "audiences", href: "/admin/settings/audiences" },
     ...extensionAdminNavItems("settings"),
@@ -85,7 +84,6 @@ export const adminShellNavLabels = {
     integrations: "Integrations",
     users: "Team members",
     scope: "Content access",
-    login: "Login appearance",
     agents: "Agents",
     audiences: "Audiences",
     ...extensionAdminNavLabels("settings"),
@@ -362,7 +360,6 @@ export const authSettingsLabels = {
     "Only signed-in members of this store can load avatars. This is the default.",
   avatarVisibilityPublicWarning:
     "Public avatars can be fetched by anyone, with or without signing in, and a cache may keep serving one for up to 5 minutes after you switch back to team.",
-  loginAppearanceLinkText: "Edit login appearance — title, logo, and brand copy on /login.",
   googleLabel: "Google",
   githubLabel: "GitHub",
   appleLabel: "Apple",
@@ -718,12 +715,10 @@ export const analyticsEventsAdminLabels = {
 };
 
 export const loginBrandingLabels = {
-  ...draftPublishLabels,
   saveLabel: "Save appearance",
   savingLabel: "Saving…",
   previewLoginLabel: "Preview login",
   draftSavedMessage: "Login appearance saved.",
-  publishedMessage: "Login appearance saved.",
   loadingLabel: "Loading login settings…",
   forbiddenLabel: "Login appearance requires the store admin role.",
   layoutStyleLabel: "Layout style",

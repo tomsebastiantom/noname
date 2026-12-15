@@ -90,6 +90,7 @@ describe("route matching", () => {
     ["/admin/forms", "admin_forms"],
     ["/admin/platform", "admin_platform"],
     ["/admin/settings/auth", "admin_auth"],
+    ["/admin/settings/login", "admin_auth"],
     ["/admin/settings/traces", "admin_traces"],
     ["/account", "admin_home"],
     ["/account/unknown", "admin_home"],
@@ -136,6 +137,7 @@ describe("route matching", () => {
   it("highlights the nav item the layout declares", () => {
     expect(adminActiveNavFromPath("/admin/orders/42")).toBe("orders");
     expect(adminActiveNavFromPath("/admin/settings/traces")).toBe("traces");
+    expect(adminActiveNavFromPath("/admin/settings/login")).toBe("auth");
     // The merged account page and its security alias highlight the shell's single account item.
     expect(adminActiveNavFromPath("/admin/settings/security")).toBe("account");
     expect(adminActiveNavFromPath("/account/security")).toBe("account_security");

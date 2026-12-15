@@ -159,6 +159,48 @@ function AdminNavNode({
   );
 }
 
+function AdminNavSection({
+  label,
+  items,
+  activeNav,
+  prefetch,
+}: {
+  label?: string;
+  items: AdminNavItem[];
+  activeNav: string;
+  prefetch: (href: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  if (!label || items.length === 0) return null;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="mb-1 mt-4 flex w-full items-center justify-between px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        <span>{label}</span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <path d="M7 5l6 5-6 5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open
+        ? items.map((item) => (
+            <AdminNavNode key={item.id} item={item} activeNav={activeNav} prefetch={prefetch} />
+          ))
+        : null}
+    </>
+  );
+}
+
 export function AdminNav(props: AdminNavProps) {
   const { execute } = useActions();
   const loggedIn = isLoggedIn();
@@ -194,46 +236,24 @@ export function AdminNav(props: AdminNavProps) {
           <AdminNavNode key={item.id} item={item} activeNav={props.activeNav} prefetch={prefetch} />
         ))}
 
-        {settingsItems.length > 0 ? (
-          <>
-            <p className="mb-1 mt-4 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {props.settingsSectionLabel}
-            </p>
-            {settingsItems.map((item) => (
-              <AdminNavNode
-                key={item.id}
-                item={item}
-                activeNav={props.activeNav}
-                prefetch={prefetch}
-              />
-            ))}
-          </>
-        ) : null}
-
-        {observabilityItems.length > 0 && props.observabilitySectionLabel ? (
-          <>
-            <p className="mb-1 mt-4 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {props.observabilitySectionLabel}
-            </p>
-            {observabilityItems.map((item) => (
-              <AdminNavNode
-                key={item.id}
-                item={item}
-                activeNav={props.activeNav}
-                prefetch={prefetch}
-              />
-            ))}
-          </>
-        ) : null}
-
-        {props.accountSectionLabel && accountItems.length > 0 ? (
-          <p className="mb-1 mt-4 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {props.accountSectionLabel}
-          </p>
-        ) : null}
-        {accountItems.map((item) => (
-          <AdminNavNode key={item.id} item={item} activeNav={props.activeNav} prefetch={prefetch} />
-        ))}
+        <AdminNavSection
+          label={props.settingsSectionLabel}
+          items={settingsItems}
+          activeNav={props.activeNav}
+          prefetch={prefetch}
+        />
+        <AdminNavSection
+          label={props.observabilitySectionLabel}
+          items={observabilityItems}
+          activeNav={props.activeNav}
+          prefetch={prefetch}
+        />
+        <AdminNavSection
+          label={props.accountSectionLabel}
+          items={accountItems}
+          activeNav={props.activeNav}
+          prefetch={prefetch}
+        />
         <AdminNavLink
           href={props.storefrontHref}
           active={false}

@@ -20,7 +20,6 @@ describe("extension admin panel contributions", () => {
     expect(entry?.panel.component).toBe("OrdersAdmin");
     expect(entry?.panel.path).toBe("/admin/orders");
     expect(entry?.panel.nav?.id).toBe("orders");
-    expect(entry?.panel.nav?.group).toBe("orders_group");
     expect(entry?.panel.permission).toEqual({
       all: [COMMERCE_PERMISSION_KEYS.ORDERS_VIEW],
     });
@@ -31,13 +30,11 @@ describe("extension admin panel contributions", () => {
 
   it("derives nav items, labels and permission tables from the declaration", () => {
     expect(extensionAdminNavItems("nav")).toContainEqual({
-      id: "orders_group",
-      defaultExpanded: true,
-      children: [{ id: "orders", href: "/admin/orders" }],
+      id: "orders",
+      href: "/admin/orders",
     });
     expect(extensionAdminNavLabels("nav")).toMatchObject({
-      orders_group: "Orders",
-      orders: "All orders",
+      orders: "Orders",
     });
     const rules = extensionAdminPermissionRules();
     expect(rules.components.OrdersAdmin).toEqual({

@@ -34,7 +34,6 @@ import {
   adminHomeSpec,
   adminIntegrationsSpec,
   adminLayoutSpec,
-  adminLoginBrandingSpec,
   adminPagesSpec,
   adminPagesTreeSpec,
   adminPlatformSpec,
@@ -195,7 +194,10 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/auth", requiresAuth: true, adminRouteId: "auth" }],
+    paths: [
+      { path: "/admin/settings/auth", requiresAuth: true, adminRouteId: "auth" },
+      { path: "/admin/settings/login", requiresAuth: true, adminRouteId: "auth" },
+    ],
   },
   {
     key: "admin_integrations",
@@ -358,15 +360,6 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     surfaces: ["tenant"],
     nav: "agents",
     paths: [{ path: "/admin/settings/agents/policy", requiresAuth: true }],
-  },
-  {
-    key: "admin_login",
-    owner: "product",
-    spec: adminLoginBrandingSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/login", requiresAuth: true, adminRouteId: "login" }],
   },
   {
     key: "admin_content",

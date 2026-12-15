@@ -203,14 +203,23 @@ function panelProps(
   return specProps(config, { title, description, ...labels });
 }
 
-export const adminAuthSpec = adminPanelSpec(["authSettings"], {
+export const adminAuthSpec = adminPanelSpec(["authSettings", "loginBranding"], {
   authSettings: {
     type: "AuthSettingsForm",
     props: panelProps(
       {},
-      "Sign-in methods",
-      "Enable Google, GitHub, or Apple sign-in. Save registers IdPs in ZITADEL and updates platform settings for this org.",
+      "Auth settings",
+      "Configure sign-in methods, MFA/avatar policy and the login page appearance.",
       authSettingsLabels,
+    ),
+  },
+  loginBranding: {
+    type: "LoginBrandingForm",
+    props: panelProps(
+      { segment: "default", previewLoginHref: "/login" },
+      "Login appearance",
+      "Edit title, logo, and brand copy on /login. Saved changes are applied to the live login page.",
+      loginBrandingLabels,
     ),
   },
 });
@@ -586,18 +595,6 @@ export const adminAgentPolicySpec = adminPanelSpec(["loadAgentPolicy", "agentPol
       agentPolicyAdminLabels.title,
       agentPolicyAdminLabels.description,
       agentPolicyAdminLabels,
-    ),
-  },
-});
-
-export const adminLoginBrandingSpec = adminPanelSpec(["loginBranding"], {
-  loginBranding: {
-    type: "LoginBrandingForm",
-    props: panelProps(
-      { segment: "default", previewLoginHref: "/login" },
-      "Login appearance",
-      "Edit title, logo, and brand copy on /login. Publish to update the live login page.",
-      loginBrandingLabels,
     ),
   },
 });
