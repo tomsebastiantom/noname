@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./admin-panels": "./src/admin-panels.ts",
     "./commerce": "./src/commerce/registry.ts",
     "./commerce/catalog-schemas": "./src/commerce/catalog-schemas.ts",
     "./shared": "./src/shared/index.ts"
@@ -18,10 +19,12 @@
   "dependencies": {
     "@json-render/core": "^0.20.0",
     "@json-render/react": "^0.20.0",
+    "@noname/auth": "workspace:*",
     "@noname/catalog": "workspace:*",
     "@noname/contracts": "workspace:*",
     "@noname/documents": "workspace:*",
     "@noname/shared": "workspace:*",
+    "@noname/verticals": "workspace:*",
     "react": "19.2.7",
     "zod": "^4.4.3"
   },

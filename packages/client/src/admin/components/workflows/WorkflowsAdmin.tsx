@@ -293,7 +293,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
               type="button"
               className="text-sm underline"
               onClick={() => {
-                void executeRef.current({ action: "refreshWorkflowDefinitions" });
+                void executeRef.current({ action: "refreshWorkflowDocuments" });
               }}
             >
               {labels.refreshLabel}

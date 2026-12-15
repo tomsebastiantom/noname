@@ -48,7 +48,12 @@ const COMPILED_PACKAGES = new Set(["@noname/browser-sdk"]);
  * Packages included for a **transitive** reason: `@noname/auth` re-exports the edge assertion, which imports `@noname/signing`, so the
  * bundler meets that source without the client importing it directly. The config says so at the include site.
  */
-const TRANSITIVE_PACKAGES = new Set(["@noname/signing"]);
+const TRANSITIVE_PACKAGES = new Set([
+  "@noname/signing",
+  // `@noname/extensions` imports the commerce permission keys from `@noname/verticals/commerce/manifest`
+  // so the extension admin panel and the vertical manifest share one vocabulary.
+  "@noname/verticals",
+]);
 
 /** Packages the bundler is configured to transpile from source. */
 function transpiledPackages(): Set<string> {

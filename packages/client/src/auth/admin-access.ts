@@ -5,6 +5,7 @@ import {
   type PermissionName,
   type PermissionRule,
 } from "@noname/auth";
+import { extensionAdminPermissionRules } from "@noname/extensions/admin-panels";
 import type { AdminRouteId } from "@noname/layout-defaults";
 import { useCallback, useEffect, useState } from "react";
 import { ADMIN_ROUTE_PATHS } from "./admin-routes";
@@ -43,6 +44,16 @@ export {
 export const ANALYTICS_ADMIN_PATH = ADMIN_ROUTE_PATHS.analytics;
 export const REPLAY_ADMIN_PATH = ADMIN_ROUTE_PATHS.replay;
 export const FLAGS_ADMIN_PATH = ADMIN_ROUTE_PATHS.flags;
+
+const EXTENSION_RULES = extensionAdminPermissionRules();
+
+function routeRule(routeId: string): PermissionRule | undefined {
+  return ADMIN_ROUTE_PERMISSIONS[routeId] ?? EXTENSION_RULES.routes[routeId];
+}
+
+function componentRule(componentName: string): PermissionRule | undefined {
+  return COMPONENT_PERMISSIONS[componentName] ?? EXTENSION_RULES.components[componentName];
+}
 
 /**
  * A backstop, not the only bound: the shared read has its own 6 s deadline (`SESSION_SNAPSHOT_TIMEOUT_MS`), so a hung
@@ -178,7 +189,7 @@ export function routeAccessState(
   loading: boolean,
   session: AuthSessionStatus | null,
 ): AdminAccessState {
-  return accessState(ADMIN_ROUTE_PERMISSIONS[routeId], loading, session);
+  return accessState(routeRule(routeId), loading, session);
 }
 
 /**
@@ -190,11 +201,7 @@ export function routeAccessState(
  */
 export function useAdminComponentState(componentName: string): AdminAccessResult {
   const { loading, session, retry } = useAdminSession();
-  return toResult(
-    accessState(COMPONENT_PERMISSIONS[componentName], loading, session),
-    session,
-    retry,
-  );
+  return toResult(accessState(componentRule(componentName), loading, session), session, retry);
 }
 
 /**
@@ -233,7 +240,7 @@ export interface AdminRouteSession {
  */
 export function useAdminRouteSession(routeId: AdminRouteId): AdminRouteSession {
   const { loading, session } = useAdminSession();
-  const state = accessState(ADMIN_ROUTE_PERMISSIONS[routeId], loading, session);
+  const state = accessState(routeRule(routeId), loading, session);
   // A failed read is unknown, not a denial: `null` lets the caller show its loading branch rather than a role message.
   return {
     loading,

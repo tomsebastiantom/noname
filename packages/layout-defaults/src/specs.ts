@@ -9,6 +9,7 @@ import {
   adminAccountLabels,
   adminHomeLinkConfig,
   adminHomeLinkLabels,
+  adminOverviewLabels,
   adminShellNavConfig,
   adminShellNavLabels,
   agentDraftsAdminLabels,
@@ -31,7 +32,6 @@ import {
   layoutAdminLabels,
   loginBrandingLabels,
   loginViewLabels,
-  ordersAdminLabels,
   pageEntryAdminLabels,
   pageTreeAdminLabels,
   platformTenantsAdminLabels,
@@ -458,18 +458,6 @@ export const adminAnalyticsSpec = adminPanelSpec(["loadAnalytics", "analyticsAdm
   },
 });
 
-export const adminOrdersSpec = adminPanelSpec(["ordersAdmin"], {
-  ordersAdmin: {
-    type: "OrdersAdmin",
-    props: panelProps(
-      {},
-      "Orders",
-      "Browse paid commerce orders and inspect their immutable evidence links.",
-      ordersAdminLabels,
-    ),
-  },
-});
-
 export const adminScopeSpec = adminPanelSpec(["loadScope", "scopeAdmin"], {
   loadScope: {
     type: "MountAction",
@@ -711,15 +699,20 @@ export const adminLayoutSpec = adminPanelSpec(["layoutAdmin"], {
   },
 });
 
-export const adminHomeSpec = adminPanelSpec(["home"], {
+export const adminHomeSpec = adminPanelSpec(["loadOverview", "home"], {
+  loadOverview: {
+    type: "MountAction",
+    props: specProps({ action: "loadAdminOverview" }, {}),
+  },
   home: {
     type: "AdminHome",
     props: specProps(
       { links: adminHomeLinkConfig },
       {
-        title: "Dashboard",
-        description: "Manage content, layouts, and auth without re-seeding.",
+        title: "Overview",
+        description: "What needs your attention right now, and where to go next.",
         linksConfig: adminHomeLinkLabels,
+        ...adminOverviewLabels,
       },
     ),
   },
@@ -797,9 +790,9 @@ export const noAccessSpec = adminPanelSpec(["noAccess"], {
     props: specProps(
       {},
       {
-        title: "You do not have access to this panel",
+        title: "This panel is not available",
         description:
-          "Your account is signed in, but it does not hold the permission this panel requires.",
+          "It may require a permission your account does not have, or an extension this store has not enabled.",
         hint: "Ask an administrator for access, or go back to your dashboard.",
       },
     ),

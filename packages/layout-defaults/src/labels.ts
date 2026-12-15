@@ -2,6 +2,12 @@ import {
   DEFAULT_LOGIN_FORM_MESSAGES,
   DEFAULT_LOGIN_FORM_VIEWS,
 } from "@noname/catalog/login-form-labels";
+import {
+  extensionAdminNavDescriptions,
+  extensionAdminNavItems,
+  extensionAdminNavLabels,
+  extensionOverviewProbeLabels,
+} from "@noname/extensions/admin-panels";
 
 export const loginViewLabels = DEFAULT_LOGIN_FORM_VIEWS;
 
@@ -29,7 +35,8 @@ export const adminShellNavConfig = {
     { id: "forms", href: "/admin/forms" },
     { id: "workflows", href: "/admin/workflows" },
     { id: "layout", href: "/admin/layout" },
-    { id: "orders", href: "/admin/orders" },
+    // Extension-owned panels (e.g. commerce orders) append here from their own declaration.
+    ...extensionAdminNavItems("nav"),
   ],
   settingsItems: [
     { id: "auth", href: "/admin/settings/auth" },
@@ -40,12 +47,14 @@ export const adminShellNavConfig = {
     { id: "login", href: "/admin/settings/login" },
     { id: "agents", href: "/admin/settings/agents" },
     { id: "audiences", href: "/admin/settings/audiences" },
+    ...extensionAdminNavItems("settings"),
   ],
   observabilityItems: [
     { id: "analytics", href: "/admin/settings/analytics" },
     { id: "flags", href: "/admin/settings/flags" },
     { id: "replay", href: "/admin/settings/replay" },
     { id: "traces", href: "/admin/settings/traces" },
+    ...extensionAdminNavItems("observability"),
   ],
   /**
    * The Account section's two self-service entries (L59). A list, not a single raw href: every item is filtered by
@@ -71,7 +80,7 @@ export const adminShellNavLabels = {
     forms: "Forms",
     workflows: "Workflows",
     layout: "Layouts",
-    orders: "Orders",
+    ...extensionAdminNavLabels("nav"),
   },
   settings: {
     auth: "Auth settings",
@@ -82,12 +91,14 @@ export const adminShellNavLabels = {
     login: "Login appearance",
     agents: "Agents",
     audiences: "Audiences",
+    ...extensionAdminNavLabels("settings"),
   },
   observability: {
     analytics: "Analytics",
     flags: "Feature flags",
     replay: "Session replay",
     traces: "Traces",
+    ...extensionAdminNavLabels("observability"),
   },
   accountSectionLabel: "Account",
   accountSecurity: "Account security",
@@ -712,67 +723,6 @@ export const analyticsEventsAdminLabels = {
   schemaColumnHeader: "Schema",
 };
 
-export const ordersAdminLabels = {
-  loadingLabel: "Loading orders…",
-  emptyLabel: "No orders match these filters.",
-  refreshLabel: "Refresh",
-  refreshingLabel: "Refreshing…",
-  forbiddenLabel: "Orders require the commerce orders view or manage permission.",
-  orderColumnHeader: "Order",
-  amountColumnHeader: "Amount",
-  currencyColumnHeader: "Currency",
-  paymentColumnHeader: "Payment",
-  dateColumnHeader: "Order date",
-  detailsTitle: "Order details",
-  detailsDescription: "Immutable commerce evidence linked to this order.",
-  linksTitle: "Related evidence",
-  linksLoadingLabel: "Loading related evidence…",
-  noLinksLabel: "No related evidence links.",
-  searchLabel: "Search orders",
-  searchPlaceholder: "Order reference or payment reference",
-  statusFilterLabel: "Order status",
-  allStatusLabel: "All statuses",
-  paidStatusLabel: "Paid",
-  cancelledStatusLabel: "Cancelled",
-  fulfilledStatusLabel: "Fulfilled",
-  unfulfilledStatusLabel: "Unfulfilled",
-  currencyFilterLabel: "Currency code",
-  createdAfterLabel: "Created after",
-  createdBeforeLabel: "Created before",
-  applyFiltersLabel: "Apply filters",
-  clearFiltersLabel: "Clear filters",
-  cancelFormCloseLabel: "Close",
-  nextPageLabel: "Next page",
-  previousPageLabel: "Previous page",
-  orderRefLabel: "Order reference",
-  statusLabel: "Order status",
-  paymentStatusLabel: "Payment status",
-  fulfillmentStatusLabel: "Fulfillment status",
-  lineItemsTitle: "Purchased items",
-  itemLabel: "Item",
-  quantityLabel: "Quantity",
-  unitPriceLabel: "Unit price",
-  lineTotalLabel: "Line total",
-  noLineItemsLabel: "No purchased line items are available.",
-  cancelButtonLabel: "Cancel order",
-  cancelReasonLabel: "Reason for cancellation",
-  cancelConfirmLabel: "Cancel this order? This will not automatically issue a refund.",
-  cancellingLabel: "Cancelling…",
-  fulfillButtonLabel: "Mark fulfilled",
-  fulfillmentReferenceLabel: "Fulfillment reference",
-  carrierLabel: "Carrier",
-  trackingNumberLabel: "Tracking number",
-  fulfillConfirmLabel: "Mark this order fulfilled?",
-  fulfillingLabel: "Saving fulfillment…",
-  actionSuccessLabel: "Order updated.",
-  reasonRequiredLabel: "Enter a cancellation reason of at least 3 characters.",
-  evidenceRecordsLabel: "Immutable order evidence",
-  partialDetailsLabel:
-    "This legacy order has a partial snapshot; some totals or items may be unavailable.",
-  staleRevisionLabel:
-    "The order changed since it was opened. Latest details and results were refreshed.",
-};
-
 export const loginBrandingLabels = {
   ...draftPublishLabels,
   saveLabel: "Save appearance",
@@ -1129,70 +1079,124 @@ export const schedulesAdminLabels = {
   deleteFailedMessage: "Delete failed",
 };
 
-export const adminHomeLinkConfig = [
-  { id: "pages", href: "/admin/pages" },
-  { id: "auth_providers", href: "/admin/content/auth_provider" },
-  { id: "layout", href: "/admin/layout" },
-  { id: "users", href: "/admin/settings/users" },
-  { id: "scope", href: "/admin/settings/scope" },
-  { id: "analytics", href: "/admin/settings/analytics" },
-  { id: "flags", href: "/admin/settings/flags" },
-  { id: "audiences", href: "/admin/settings/audiences" },
-  { id: "replay", href: "/admin/settings/replay" },
-  { id: "auth", href: "/admin/settings/auth" },
-  { id: "integrations", href: "/admin/settings/integrations" },
-  { id: "account_security", href: "/admin/settings/security" },
-  { id: "login", href: "/admin/settings/login" },
-  { id: "agents", href: "/admin/settings/agents" },
+/**
+ * Descriptions for the admin overview's quick links.
+ *
+ * The link ids and labels are derived from `adminShellNavConfig` / `adminShellNavLabels` below — the single source
+ * the sidebar reads — so a panel that joins the sidebar cannot be missing from the overview's links. Extension
+ * panels bring their own description in their contribution.
+ */
+const adminHomeLinkDescriptions: Record<string, string> = {
+  pages: "URL tree and routing page documents",
+  content: "Create and edit CMS entries",
+  forms: "Build forms and review submissions",
+  workflows: "Author workflows, publish versions and inspect runs",
+  layout: "Edit json-render templates (home, login, …)",
+  auth: "Social login (Google, GitHub, Apple) and password toggle",
+  domain: "Public hostname and site domain",
+  integrations: "Email, SMS, webhooks and AI provider settings",
+  users:
+    "Invite staff, assign roles (admin: any; access manager: all except admin), view MFA status",
+  scope: "Folders, teams, and who can edit scoped content",
+  login: "Title, logo, and brand copy on /login",
+  agents: "Register delegated agents, mint tokens, and review completed tasks",
+  audiences: "Author activity-based audience rules and published experience bindings",
+  analytics: "Recent storefront events and counts by event type",
+  flags: "Toggle storefront features live (SSE + json-render)",
+  replay: "Browse recorded browser sessions (replay viewer or admin)",
+  traces: "Recent distributed traces and span waterfalls",
+  account_security: "Set up authenticator app (two-factor sign-in)",
+};
+
+const adminHomeExtensionDescriptions = extensionAdminNavDescriptions();
+
+const adminHomeLinkSources: Array<{
+  items: readonly { id: string; href: string }[];
+  labels: Record<string, string>;
+}> = [
+  { items: adminShellNavConfig.navItems, labels: adminShellNavLabels.nav },
+  { items: adminShellNavConfig.settingsItems, labels: adminShellNavLabels.settings },
+  { items: adminShellNavConfig.observabilityItems, labels: adminShellNavLabels.observability },
 ];
 
-export const adminHomeLinkLabels: Record<string, { label: string; description: string }> = {
-  pages: { label: "Pages", description: "URL tree and routing page documents" },
-  auth_providers: {
-    label: "Identity providers",
-    description: "Custom OAuth/OIDC providers (schema-driven CMS entries)",
+export const adminHomeLinkConfig = adminHomeLinkSources.flatMap(({ items }) =>
+  items.filter((item) => item.id !== "home").map(({ id, href }) => ({ id, href })),
+);
+
+export const adminHomeLinkLabels: Record<string, { label: string; description: string }> =
+  Object.fromEntries(
+    adminHomeLinkSources.flatMap(({ items, labels }) =>
+      items
+        .filter((item) => item.id !== "home")
+        .map(({ id }) => [
+          id,
+          {
+            label: labels[id] ?? id,
+            description: adminHomeLinkDescriptions[id] ?? adminHomeExtensionDescriptions[id] ?? "",
+          },
+        ]),
+    ),
+  );
+
+export const adminOverviewLabels = {
+  loadingLabel: "Checking what needs your attention…",
+  refreshLabel: "Refresh",
+  refreshingLabel: "Refreshing…",
+  errorLabel: "Some checks could not be completed.",
+  retryLabel: "Try again",
+  attentionTitle: "Needs attention",
+  attentionDescription: "Open items across orders, deliveries, workflows, agents and schedules.",
+  attentionEmptyLabel: "Nothing needs your attention right now.",
+  attentionUnavailableLabel: "No checks are available for this account.",
+  itemOpenLabel: "Open",
+  scheduledTitle: "Scheduled sends",
+  scheduledDescription: "Notifications queued to go out later.",
+  scheduledEmptyLabel: "No sends are scheduled.",
+  scheduledAtLabel: "Scheduled for",
+  scheduledToLabel: "To",
+  scheduledTriggerLabel: "Trigger",
+  scheduledUnknownTargetLabel: "Unknown recipient",
+  scheduledUnknownTriggerLabel: "Notification",
+  statusTitle: "System status",
+  statusDescription: "Health of the services behind this admin.",
+  statusOkLabel: "Operational",
+  statusDegradedLabel: "Degraded",
+  statusDownLabel: "Out of service",
+  statusUnknownLabel: "Unknown",
+  statusCheckedLabel: "Last checked",
+  statusComponents: {
+    database: "Database",
+    event_bus: "Event bus",
+    analytics: "Analytics",
   },
-  layout: { label: "Layouts", description: "Edit json-render templates (home, login, …)" },
-  users: {
-    label: "Team members",
-    description:
-      "Invite staff, assign roles (admin: any; access manager: all except admin), view MFA status",
-  },
-  scope: {
-    label: "Content access",
-    description: "Folders, teams, and who can edit scoped content",
-  },
-  analytics: {
-    label: "Analytics",
-    description: "Recent storefront events and counts by event type",
-  },
-  flags: {
-    label: "Feature flags",
-    description: "Toggle storefront features live (SSE + json-render)",
-  },
-  audiences: {
-    label: "Audiences",
-    description: "Author activity-based audience rules and published experience bindings",
-  },
-  replay: {
-    label: "Session replay",
-    description: "Browse recorded browser sessions (replay viewer or admin)",
-  },
-  auth: {
-    label: "Auth settings",
-    description: "Social login (Google, GitHub, Apple) and password toggle",
-  },
-  account_security: {
-    label: "Account security",
-    description: "Set up authenticator app (two-factor sign-in)",
-  },
-  login: {
-    label: "Login appearance",
-    description: "Title, logo, and brand copy on /login",
-  },
-  agents: {
-    label: "Agents",
-    description: "Register delegated agents, mint tokens, and review completed tasks",
+  linksTitle: "Go to",
+  linksDescription: "Every area this account can open.",
+  itemLabels: {
+    deliveries_failed: {
+      label: "Delivery failures",
+      description: "Emails or texts that failed, bounced or were marked as spam.",
+    },
+    webhooks_failed: {
+      label: "Failed webhooks",
+      description: "Outbound webhook events that exhausted their retries.",
+    },
+    workflow_failed: {
+      label: "Failed workflow runs",
+      description: "Workflow runs that ended in failure.",
+    },
+    agents_awaiting: {
+      label: "Agent runs waiting for approval",
+      description: "Agent tasks parked for a tool approval decision.",
+    },
+    agent_drafts: {
+      label: "Agent drafts to review",
+      description: "Generated drafts waiting for approval or apply.",
+    },
+    schedules_failed: {
+      label: "Scheduled jobs failing",
+      description: "Background schedules whose last run failed.",
+    },
+    ...extensionOverviewProbeLabels(),
   },
 };
 

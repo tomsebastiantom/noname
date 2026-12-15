@@ -6,6 +6,7 @@ import {
 } from "@noname/auth";
 import { catalogActionProps } from "@noname/catalog";
 import { hasChrome } from "@noname/catalog/capabilities";
+import { extensionAdminPermissionRules } from "@noname/extensions/admin-panels";
 
 /**
  * Permission projection for layout documents (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md).
@@ -55,22 +56,44 @@ export type ProjectionResult = {
 
 const NAV_PROP_NAMES = ["navItems", "settingsItems", "observabilityItems", "accountItems"] as const;
 
+/**
+ * Extension panels own their permission rules; the platform tables hold only platform surfaces. The merge is
+ * computed once per call so tests and boot checks can create a fresh table, and a new extension never edits
+ * `@noname/auth`.
+ */
+const EXTENSION_PERMISSIONS = extensionAdminPermissionRules();
+
 function componentRequirement(type: string) {
+  if (Object.hasOwn(EXTENSION_PERMISSIONS.components, type)) {
+    return EXTENSION_PERMISSIONS.components[type];
+  }
   return Object.hasOwn(COMPONENT_PERMISSIONS, type) ? COMPONENT_PERMISSIONS[type] : undefined;
+}
+
+function routeRequirement(id: string) {
+  if (Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, id)) return ADMIN_ROUTE_PERMISSIONS[id];
+  if (Object.hasOwn(EXTENSION_PERMISSIONS.routes, id)) return EXTENSION_PERMISSIONS.routes[id];
+  return undefined;
 }
 
 function filterNavItems(
   items: unknown,
   permissions: ReadonlySet<string>,
   removedNav: string[],
+  hiddenNav: ReadonlySet<string>,
 ): unknown {
   if (!Array.isArray(items)) return items;
   return items.filter((item) => {
     if (!item || typeof item !== "object") return true;
     const id = (item as { id?: unknown }).id;
     if (typeof id !== "string") return true;
-    if (!Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, id)) return true; // unlisted = public (decision 17)
-    if (matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[id], permissions)) return true;
+    if (hiddenNav.has(id)) {
+      removedNav.push(id);
+      return false;
+    }
+    const rule = routeRequirement(id);
+    if (!rule) return true; // unlisted = public (decision 17)
+    if (matchesPermissionRule(rule, permissions)) return true;
     removedNav.push(id);
     return false;
   });
@@ -105,8 +128,10 @@ function filterAction(
 export function filterSpecForPermissions(
   spec: Spec,
   permissions: ReadonlySet<string>,
+  options: { hiddenNavIds?: Iterable<string> } = {},
 ): ProjectionResult {
   const result: ProjectionResult = { spec, dropped: [], strippedActions: [], removedNav: [] };
+  const hiddenNav = new Set(options.hiddenNavIds ?? []);
   const elements = spec.elements;
   if (!elements || typeof elements !== "object") return result;
 
@@ -159,7 +184,12 @@ export function filterSpecForPermissions(
       const props: Record<string, unknown> = { ...element.props };
       for (const propName of NAV_PROP_NAMES) {
         if (props[propName] !== undefined) {
-          props[propName] = filterNavItems(props[propName], permissions, result.removedNav);
+          props[propName] = filterNavItems(
+            props[propName],
+            permissions,
+            result.removedNav,
+            hiddenNav,
+          );
         }
       }
       next.props = props;
@@ -169,7 +199,7 @@ export function filterSpecForPermissions(
     if (next.props?.links !== undefined) {
       next.props = {
         ...next.props,
-        links: filterNavItems(next.props.links, permissions, result.removedNav),
+        links: filterNavItems(next.props.links, permissions, result.removedNav, hiddenNav),
       };
     }
     const propsWithoutActions = filterAction(

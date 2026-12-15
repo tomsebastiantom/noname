@@ -6,6 +6,7 @@ import {
   type NotificationObserveReportDto,
   type NotificationPreferencesDto as NotificationPreferences,
   type NotificationRetryResultDto,
+  type NotificationScheduledDto,
   notificationRoutes,
   notificationRouteTable,
 } from "@noname/contracts";
@@ -60,6 +61,14 @@ export async function loadCommsDeliveries(query?: {
   return apiFetchDataParsed(
     `${notificationRoutes.deliveries}${qs ? `?${qs}` : ""}`,
     notificationRouteTable.deliveries.response,
+  );
+}
+
+/** Queued sends waiting for their delivery time (admin integrations permission). */
+export async function loadScheduledSends(): Promise<NotificationScheduledDto[]> {
+  return apiFetchDataParsed(
+    notificationRouteTable.scheduled.path,
+    notificationRouteTable.scheduled.response,
   );
 }
 

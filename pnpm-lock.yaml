@@ -381,6 +381,9 @@ importers:
       '@json-render/react':
         specifier: ^0.20.0
         version: 0.20.0(react@19.2.7)(zod@4.4.3)
+      '@noname/auth':
+        specifier: workspace:*
+        version: link:../auth
       '@noname/catalog':
         specifier: workspace:*
         version: link:../catalog
@@ -393,6 +396,9 @@ importers:
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared
+      '@noname/verticals':
+        specifier: workspace:*
+        version: link:../verticals
       react:
         specifier: 19.2.7
         version: 19.2.7
@@ -436,6 +442,9 @@ importers:
       '@noname/documents':
         specifier: workspace:*
         version: link:../documents
+      '@noname/extensions':
+        specifier: workspace:*
+        version: link:../extensions
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared
@@ -540,6 +549,9 @@ importers:
       '@noname/eval':
         specifier: workspace:*
         version: link:../eval
+      '@noname/extensions':
+        specifier: workspace:*
+        version: link:../extensions
       '@noname/http':
         specifier: workspace:*
         version: link:../http

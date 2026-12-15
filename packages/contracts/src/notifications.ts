@@ -167,6 +167,7 @@ export const notificationScheduledDtoSchema = z.object({
 });
 
 export const notificationScheduledListDtoSchema = z.array(notificationScheduledDtoSchema);
+export type NotificationScheduledDto = z.infer<typeof notificationScheduledDtoSchema>;
 
 export const notificationCancelledDtoSchema = z.object({
   cancelled: z.number().int().nonnegative(),

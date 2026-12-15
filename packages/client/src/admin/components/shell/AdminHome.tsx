@@ -1,5 +1,9 @@
+import { useActions, useStateValue } from "@json-render/react";
+import type { AdminStatusLevel } from "@noname/contracts";
 import type { MouseEvent } from "react";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import type { AdminOverviewData } from "../../../core/overview-model";
 import { navigateApp } from "../../../platform/app-navigation";
 import { isPlatformPath } from "../../../platform-routes";
 
@@ -19,36 +23,264 @@ function adminHomeLinkProps(href: string): { href: string; onClick?: (e: MouseEv
   };
 }
 
+const LEVEL_DOT: Record<AdminStatusLevel, string> = {
+  ok: "bg-emerald-500",
+  degraded: "bg-amber-500",
+  down: "bg-destructive",
+};
+
+const LEVEL_BADGE: Record<AdminStatusLevel, string> = {
+  ok: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  degraded: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  down: "border-destructive/40 bg-destructive/10 text-destructive",
+};
+
+const UNKNOWN_BADGE = "border-border bg-muted text-muted-foreground";
+
+function formatInstant(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
+    date,
+  );
+}
+
 type AdminHomeProps = import("@noname/catalog").AdminComponentProps<"AdminHome">;
 
 export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
-  const labels = props;
+  const { execute } = useActions();
+  const data = (useStateValue(ADMIN_STATE.overview.data) as AdminOverviewData | null) ?? null;
+  const loading = (useStateValue(ADMIN_STATE.overview.loading) as boolean | null) ?? false;
+  const error = (useStateValue(ADMIN_STATE.overview.error) as string | null) ?? null;
 
-  // `links` arrives already filtered by the permission projection (the server applies the same route rules as the nav),
-  // so the component renders what it was given and holds no rules of its own.
+  // `links` arrives already filtered by the permission projection; the component renders what it was given.
   const links = props.links.map((link) => ({
     href: link.href,
     label: props.linksConfig[link.id]?.label ?? link.id,
     description: props.linksConfig[link.id]?.description ?? "",
   }));
 
-  return (
-    <div className="max-w-2xl">
-      {labels.description ? (
-        <p className="mb-6 text-sm text-muted-foreground">{labels.description}</p>
-      ) : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {links.map((link) => (
-          <a
-            key={link.href}
-            {...adminHomeLinkProps(link.href)}
-            className="rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/40"
+  const refresh = () => {
+    void execute({ action: "loadAdminOverview" });
+  };
+
+  function statusLabel(status: AdminStatusLevel | null): string {
+    switch (status) {
+      case "ok":
+        return props.statusOkLabel;
+      case "degraded":
+        return props.statusDegradedLabel;
+      case "down":
+        return props.statusDownLabel;
+      default:
+        return props.statusUnknownLabel;
+    }
+  }
+
+  if (!data) {
+    return (
+      <div className="max-w-4xl">
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/5 p-4"
           >
-            <p className="font-medium">{link.label}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{link.description}</p>
-          </a>
-        ))}
+            <p className="text-sm text-destructive">{props.errorLabel}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{error}</p>
+            <button
+              type="button"
+              onClick={refresh}
+              className="mt-3 rounded-md border px-3 py-1.5 text-sm hover:bg-muted/40"
+            >
+              {props.retryLabel}
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{props.loadingLabel}</p>
+        )}
       </div>
+    );
+  }
+
+  const statusLevel = data.status?.status ?? null;
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {loading ? (
+          <p className="text-sm text-muted-foreground">{props.refreshingLabel}</p>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={loading}
+          className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted/40 disabled:opacity-50"
+        >
+          {loading ? props.refreshingLabel : props.refreshLabel}
+        </button>
+      </div>
+
+      {data.partialError || error ? (
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          <p className="text-sm text-destructive">{props.errorLabel}</p>
+          {error ? <p className="mt-1 text-xs text-muted-foreground">{error}</p> : null}
+          <button
+            type="button"
+            onClick={refresh}
+            className="mt-2 rounded-md border px-3 py-1 text-sm hover:bg-muted/40"
+          >
+            {props.retryLabel}
+          </button>
+        </div>
+      ) : null}
+
+      <section className="rounded-lg border bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-medium">{props.statusTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.statusDescription}</p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+              statusLevel ? LEVEL_BADGE[statusLevel] : UNKNOWN_BADGE
+            }`}
+          >
+            {statusLevel ? (
+              <span className={`h-2 w-2 rounded-full ${LEVEL_DOT[statusLevel]}`} />
+            ) : null}
+            {statusLabel(statusLevel)}
+          </span>
+        </div>
+        {data.status ? (
+          <>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {data.status.components.map((component) => (
+                <span
+                  key={component.key}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs"
+                >
+                  <span className={`h-2 w-2 rounded-full ${LEVEL_DOT[component.status]}`} />
+                  {props.statusComponents[component.key] ?? component.key}
+                </span>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {props.statusCheckedLabel}: {formatInstant(data.status.checkedAt)}
+            </p>
+          </>
+        ) : null}
+      </section>
+
+      <section>
+        <div className="mb-3">
+          <h2 className="font-medium">{props.attentionTitle}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{props.attentionDescription}</p>
+        </div>
+        {!data.attentionAvailable ? (
+          <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+            {props.attentionUnavailableLabel}
+          </p>
+        ) : data.attention.length === 0 ? (
+          <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+            {props.attentionEmptyLabel}
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {data.attention.map((item) => {
+              const label = props.itemLabels[item.id] ?? {
+                label: item.id,
+                description: "",
+              };
+              return (
+                <li key={item.id}>
+                  <a
+                    {...adminHomeLinkProps(item.href)}
+                    className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/40"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2 font-medium">
+                        <span className="rounded-full border px-2 py-0.5 text-xs tabular-nums">
+                          {item.count}
+                          {item.hasMore ? "+" : null}
+                        </span>
+                        {label.label}
+                      </span>
+                      <span className="mt-1 block text-sm text-muted-foreground">
+                        {label.description}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-sm text-muted-foreground">
+                      {props.itemOpenLabel}
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {data.scheduledState === "ok" ? (
+        <section>
+          <div className="mb-3">
+            <h2 className="font-medium">{props.scheduledTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.scheduledDescription}</p>
+          </div>
+          {data.scheduled.length === 0 ? (
+            <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+              {props.scheduledEmptyLabel}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {data.scheduled.map((send) => (
+                <li key={send.id} className="rounded-lg border bg-card p-4 shadow-sm">
+                  <dl className="grid gap-2 text-sm sm:grid-cols-3">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">{props.scheduledAtLabel}</dt>
+                      <dd className="mt-0.5 font-medium">{formatInstant(send.deliverAt)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">{props.scheduledToLabel}</dt>
+                      <dd className="mt-0.5 break-all">
+                        {send.to ?? props.scheduledUnknownTargetLabel}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        {props.scheduledTriggerLabel}
+                      </dt>
+                      <dd className="mt-0.5 break-all">
+                        {send.trigger ?? props.scheduledUnknownTriggerLabel}
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      <section>
+        <div className="mb-3">
+          <h2 className="font-medium">{props.linksTitle}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{props.linksDescription}</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {links.map((link) => (
+            <a
+              key={link.href}
+              {...adminHomeLinkProps(link.href)}
+              className="rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/40"
+            >
+              <p className="font-medium">{link.label}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{link.description}</p>
+            </a>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

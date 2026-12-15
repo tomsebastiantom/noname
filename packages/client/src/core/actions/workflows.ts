@@ -67,7 +67,7 @@ export const workflowActions = {
     setState(STATE.loading, false);
   }) satisfies CatalogActionHandler,
 
-  refreshWorkflowDefinitions: (async (_params, setState) => {
+  refreshWorkflowDocuments: (async (_params, setState) => {
     setState(STATE.error, null);
     try {
       const definitions = await loadWorkflowDocuments();

@@ -5,6 +5,16 @@
  * package: everything here is a request/response shape that crosses the HTTP boundary.
  */
 
+export {
+  type AdminStatusComponentKey,
+  type AdminStatusDto,
+  type AdminStatusLevel,
+  adminStatusComponentKeySchema,
+  adminStatusComponentSchema,
+  adminStatusLevelSchema,
+  adminStatusPath,
+  adminStatusSchema,
+} from "./admin-overview";
 export * from "./agent";
 export {
   type AgentTaskDto,
@@ -246,6 +256,7 @@ export {
   type NotificationObserveReportDto,
   type NotificationPreferencesDto,
   type NotificationRetryResultDto,
+  type NotificationScheduledDto,
   type NotificationTriggerPrefDto,
   notificationBroadcastResultDtoSchema,
   notificationBroadcastStatusDtoSchema,

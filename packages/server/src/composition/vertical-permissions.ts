@@ -1,4 +1,5 @@
 import { assertCapabilityPermissionReferences, PERMISSIONS } from "@noname/auth";
+import { assertExtensionAdminPermissionReferences } from "@noname/extensions/admin-panels";
 import { registerAllVerticalManifests } from "@noname/verticals/manifests";
 
 /**
@@ -10,9 +11,9 @@ import { registerAllVerticalManifests } from "@noname/verticals/manifests";
  * namespaced, a declared permission no role grants, and a duplicate key. It fails closed, so an invalid
  * manifest is a deployment error rather than a silent deny at request time.
  *
- * `assertCapabilityPermissionReferences` is the second half: `@noname/auth`'s capability tables
- * reference `commerce:orders_view` statically, and until registration runs that reference owns nothing.
- * Order matters — register first, then assert.
+ * The two reference checks are the second half: `@noname/auth`'s platform tables and the extension admin panel
+ * declarations both name permissions, and until registration runs a vertical-owned name owns nothing. Order
+ * matters — register first, then assert.
  *
  * The list itself is `@noname/verticals/manifests` (`ALL_VERTICAL_MANIFESTS`), shared with the edge
  * (which may only assert declared role keys, D-001c) and the eval contract validator. One list, so a
@@ -26,4 +27,5 @@ export function registerVerticalPermissions(): void {
   // The kernel union is the collision fence: a vertical may not shadow a core permission.
   registerAllVerticalManifests(Object.values(PERMISSIONS));
   assertCapabilityPermissionReferences();
+  assertExtensionAdminPermissionReferences();
 }

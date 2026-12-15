@@ -1,4 +1,5 @@
 import { isKnownPermission } from "@noname/auth";
+import { assertExtensionAdminPermissionReferences } from "@noname/extensions/admin-panels";
 import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce";
 import { describe, expect, it } from "vitest";
 import { createCommerceStaticManifest } from "./commerce";
@@ -16,6 +17,7 @@ describe("vertical permission registration at boot", () => {
 
     expect(isKnownPermission(COMMERCE_PERMISSION_KEYS.ORDERS_VIEW)).toBe(true);
     expect(isKnownPermission(COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE)).toBe(true);
+    expect(() => assertExtensionAdminPermissionReferences()).not.toThrow();
   });
 
   it("is idempotent, so a re-entered composition path cannot fail spuriously", () => {

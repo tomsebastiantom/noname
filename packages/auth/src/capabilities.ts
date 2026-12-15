@@ -53,17 +53,6 @@ const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
 };
 
 /**
- * The commerce vertical's order-read permission, referenced by the operator surfaces (VER-03 item 7).
- *
- * The kernel does not *own* this name — the commerce manifest declares it and `registerVerticalManifest`
- * records the owner at boot. The projection table still has to reference it, because the orders panel and
- * nav item are classified by capability rather than by extension. `assertCapabilityPermissionReferences`
- * fails startup when a name used here is not declared by a registered vertical, which is what keeps a
- * reference honest now that it is no longer a kernel union member.
- */
-const COMMERCE_ORDERS_VIEW: VerticalPermissionKey = "commerce:orders_view";
-
-/**
  * Admin catalog components → the capability a session needs to receive them in a spec.
  *
  * Every entry of `adminComponentSchemas` must appear here (enforced by the catalog completeness test). Structural
@@ -91,9 +80,6 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   PageEntryAdmin: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
   ContentEntryAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   LayoutEntryAdmin: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
-
-  // commerce
-  OrdersAdmin: { all: [COMMERCE_ORDERS_VIEW] },
 
   // auth / team / scope
   AuthSettingsForm: { all: [PERMISSIONS.AUTH_MANAGE] },
@@ -159,7 +145,6 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   // Forms is content-shaped, like `FormsAdmin` itself: drafters author, publishing is a separate action capability.
   forms: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   layout: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
-  orders: { all: [COMMERCE_ORDERS_VIEW] },
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
   login: { all: [PERMISSIONS.AUTH_MANAGE] },
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },

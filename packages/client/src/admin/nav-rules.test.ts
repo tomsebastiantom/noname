@@ -1,4 +1,5 @@
 import { ADMIN_ROUTE_PERMISSIONS, expandPermissions, matchesPermissionRule } from "@noname/auth";
+import { extensionAdminPermissionRules } from "@noname/extensions/admin-panels";
 import { LAYOUT_CATALOGUE } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 
@@ -60,6 +61,12 @@ function seededRouteIds(): string[] {
   return [...new Set([...shellNavIds(), ...homeLinkIds()])];
 }
 
+/** Platform rules plus the rules each extension panel declares for itself. */
+const ROUTE_RULES: Record<string, Parameters<typeof matchesPermissionRule>[0]> = {
+  ...ADMIN_ROUTE_PERMISSIONS,
+  ...extensionAdminPermissionRules().routes,
+};
+
 describe("admin route rules are complete", () => {
   it("declares the account section as two explicit self-service nav items with labels", () => {
     const props = shellNavProps();
@@ -74,16 +81,14 @@ describe("admin route rules are complete", () => {
   });
 
   it("classifies every nav id the admin shell and dashboard seeds render", () => {
-    const missing = seededRouteIds().filter((id) => !Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, id));
+    const missing = seededRouteIds().filter((id) => !Object.hasOwn(ROUTE_RULES, id));
 
     expect(missing).toEqual([]);
   });
 
   it("withholds every admin surface from a storefront-only customer except the two self-service account pages", () => {
     const customer = new Set<string>(expandPermissions(["customer"]));
-    const kept = seededRouteIds().filter((id) =>
-      matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[id], customer),
-    );
+    const kept = seededRouteIds().filter((id) => matchesPermissionRule(ROUTE_RULES[id], customer));
 
     expect(kept).toEqual(["account", "account_security"]);
   });

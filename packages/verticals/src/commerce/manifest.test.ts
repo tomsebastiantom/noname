@@ -51,9 +51,10 @@ describe("commerceManifest", () => {
     }
   });
 
-  it("satisfies the kernel's projection references once registered", () => {
-    // `OrdersAdmin` and the `orders` nav rule reference `commerce:orders_view`; before registration that
-    // reference is a dead rule and the boot check refuses. Registering this manifest must satisfy it.
+  it("leaves the platform projection tables with no commerce reference of their own", () => {
+    // The Orders panel and nav item carry their own permission in the extension's admin panel declaration
+    // (`@noname/extensions/admin-panels`), which the origin merges into the projection. The kernel table must
+    // not hold a second copy, so registering this manifest only has to keep the platform references clean.
     registerVerticalManifest(commerceManifest);
     expect(() => assertCapabilityPermissionReferences()).not.toThrow();
   });

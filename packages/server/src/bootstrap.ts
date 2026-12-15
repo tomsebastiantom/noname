@@ -598,7 +598,21 @@ export async function createApp(): Promise<Hono> {
     agent.storage.findByZitadelAgentUserId(orgId, zitadelAgentUserId),
   );
   setAgentGrantResolver((orgId, jti) => agent.storage.findTokenGrant(orgId, jti));
-
+  const extensionInstalls = createExtensionInstallService(createExtensionInstallStore(db), {
+    // Every enable/disable lands in the tamper-evident audit chain, with the actor and the new revision.
+    onChanged: async (change) => {
+      await evidence.service.audit({
+        orgId: change.orgId,
+        action: change.enabled ? "extension.enabled" : "extension.disabled",
+        actorType: change.actor ? "user" : "system",
+        actorId: change.actor ?? undefined,
+        subjectType: "extension",
+        subjectId: change.name,
+        metadata: { revision: change.revision },
+        idempotencyKey: `extension:${change.orgId}:${change.name}:${change.revision}`,
+      });
+    },
+  });
   mountEdgeRoutes(app, {
     layout: docs.service.layout,
     content: docs.service.content,
@@ -607,6 +621,7 @@ export async function createApp(): Promise<Hono> {
     audiences: audiences.service,
     flags: flags.service,
     analytics: analytics.service,
+    extensionInstalls,
   });
 
   // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1–P2). Mounted under `/api` so the development proxy
@@ -704,21 +719,6 @@ export async function createApp(): Promise<Hono> {
     },
     selectability: (orgId) => tenantDirectory.service.selectability(orgId),
     verdict: (input) => verdictService.lookup(input),
-  });
-  const extensionInstalls = createExtensionInstallService(createExtensionInstallStore(db), {
-    // Every enable/disable lands in the tamper-evident audit chain, with the actor and the new revision.
-    onChanged: async (change) => {
-      await evidence.service.audit({
-        orgId: change.orgId,
-        action: change.enabled ? "extension.enabled" : "extension.disabled",
-        actorType: change.actor ? "user" : "system",
-        actorId: change.actor ?? undefined,
-        subjectType: "extension",
-        subjectId: change.name,
-        metadata: { revision: change.revision },
-        idempotencyKey: `extension:${change.orgId}:${change.name}:${change.revision}`,
-      });
-    },
   });
   const packSigning = packSigningConfigFromEnv();
   const tenant = createTenantDomain({

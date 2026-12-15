@@ -46,17 +46,14 @@ describe("matchesPermissionRule", () => {
 });
 
 describe("capability tables", () => {
-  it("references exactly one name the kernel does not own", () => {
-    // The orders panel and nav item are classified by the commerce vertical's key (VER-03 item 7). The
-    // inventory is explicit so a second borrowed name cannot appear unnoticed; the verticals package
-    // proves the reference is satisfied by the real manifest.
-    expect(verticalPermissionReferences()).toEqual(["commerce:orders_view"]);
+  it("leaves vertical-owned surfaces to extension panel declarations", () => {
+    // Extension panels declare their own component/route rules and boot checks those; the platform table
+    // must not keep a second copy of a vertical's permission name.
+    expect(verticalPermissionReferences()).toEqual([]);
   });
 
-  it("fails closed while the vertical that owns that name is not registered", () => {
-    // No commerce manifest is registered in this module graph, so the reference is a dead rule and
-    // startup must refuse rather than project the orders surface away for everyone.
-    expect(() => assertCapabilityPermissionReferences()).toThrow(/commerce:orders_view/);
+  it("accepts the platform tables once no vertical-owned name is referenced", () => {
+    expect(() => assertCapabilityPermissionReferences()).not.toThrow();
   });
 
   it("gates the platform console on the platform permission, not a staff role name", () => {

@@ -445,7 +445,9 @@ function createProjectionService(input: {
     ingestServerEvent: vi.fn(async () => undefined),
   } as unknown as AnalyticsService;
 
-  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages);
+  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages, {
+    enabledNames: async () => ["commerce"],
+  });
 }
 
 const ADMIN_SHELL = {

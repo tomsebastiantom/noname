@@ -29,7 +29,9 @@ export type AdminRouteId =
   | "agents"
   | "domain"
   | "workflows"
-  | "platform";
+  | "platform"
+  // Extension panels declare their own route ids; the platform must not enumerate them.
+  | (string & {});
 
 /** Storefront account page ids — personal user settings, not org admin. */
 export type AccountRouteId = "preferences" | "notifications" | "security";

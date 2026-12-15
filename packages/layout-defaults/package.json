@@ -17,6 +17,7 @@
     "@noname/catalog": "workspace:*",
     "@noname/contracts": "workspace:*",
     "@noname/documents": "workspace:*",
+    "@noname/extensions": "workspace:*",
     "@noname/shared": "workspace:*"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./manifests": "./src/manifests.ts",
     "./commerce": "./src/commerce/index.ts",
+    "./commerce/manifest": "./src/commerce/manifest.ts",
     "./commerce/evidence": "./src/commerce/evidence.ts",
     "./commerce/aggregate-types": "./src/commerce/aggregate-types/index.ts",
     "./commerce/aggregate-contract": "./src/commerce/aggregate-contract.ts"

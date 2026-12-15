@@ -206,9 +206,117 @@ a draft leftover) · layouts.resolve.test.ts 7/7 (published org row for a produc
 called) · documents + edge + layout-defaults 288/288 · server typecheck 0 · layout-defaults typecheck 0 · full
 `pnpm test` 866 files / 5877 tests passed, 68 skipped, exit 0.
 
+## 2026-12-14 — OpenUI Lang vs JSX-like authoring (evaluation only)
+
+Owner asked whether to use an OpenUI-Lang-style compact syntax to shrink the JSON UI, leaning
+toward JSX. Recorded the direction in
+[`DECISION-SPEC-AUTHORING-SYNTAX.md`](../2026-12-14/DECISION-SPEC-AUTHORING-SYNTAX.md):
+
+- Keep json-render `Spec` JSON canonical for runtime, persistence, editor and collab. Do not adopt
+  OpenUI Lang's runtime or positional syntax.
+- If a text syntax is pursued, use a restricted JSX-like named-props syntax compiled to `Spec`;
+  no arbitrary JS, stable element ids, existing catalog validation, JSON stays canonical.
+- OpenUI's positional arguments follow Zod key order and are unsafe for Noname's wide flat-props
+  catalog. Its `$variables`/Query/Mutation/runtime overlaps json-render's state/actions, and its
+  drop-invalid tolerance is wrong for persisted layouts.
+- The AI editor currently injects the full spec (truncated at 14k chars) and requires the full
+  spec back through `patchLayoutDraft`; incremental element-id patches likely matter more than
+  syntax. The doc records this as option D, ahead of or alongside the JSX-like pilot.
+
+**Evidence:** inspected OpenUI introduction/specification/architecture on 2026-12-14 plus
+`specs.ts`, catalog schemas, `validateCatalogElement`, `LayoutEntryAdmin`, Automerge spec bridge,
+`patchLayoutDraft` and the AI-editor system prompt. Documentation-only; no code, schema, prompt or
+stored format changed, and no gate was run. Base `0cd2a42b`.
+
+## 2026-12-14 (later) — admin overview: what `/admin` should show (analysis only)
+
+Owner asked for investigation and a document, **not code**: the admin overview is useless; identify
+what admins actually care about, which notification/schedule/billing/infrastructure sources exist,
+research OSS admin homes, then write up options and a recommendation.
+
+- **Docs written (no app code, layout, schema or contract changed):**
+  `docs/2026-12-14/ANALYSIS-ADMIN-OVERVIEW.md`,
+  `docs/2026-12-14/RESEARCH-ADMIN-OVERVIEW-OSS-PRECEDENT.md` (subagent, 13 primary-source profiles,
+  35 source URLs); both indexed in `docs/README-2026-12.md`.
+- **Root cause of "useless":** `admin_home` is a 54-line `AdminHome` rendering 14 static cards
+  (`adminHomeLinkConfig`) with no data mount, no role awareness and no domain awareness; it is a
+  fourth nav list that has already drifted from the 21-id shell nav (omits `content`, `forms`,
+  `workflows`, `orders`, `domain`, `traces`, `account`; adds `auth_providers`). The sidebar already
+  answers "which doors exist", so the home should answer "what needs me now?".
+- **What exists to draw from:** workflow `/backlog` (`waiting/due/oldestWaitingAt/parkedOnChild`)
+  and runs `total`; per-form submission counts; comms deliveries with statuses + scheduled sends +
+  observe report; webhook `consecutiveFailures` + outbound log; team `mfaEnrolled`; tenant audit
+  `GET /api/evidence/audit` (`audit:read`, API-only today); commerce `commerce.orders.search`
+  (page-only, no counts; `refund_pending`); platform `GET /api/platform/schedules` with `lastRun`;
+  orchestrator `/health`, `/ready`, `/metrics` (not in any admin permission model).
+- **Notifications:** full outbound comms stack; `/api/notifications/inbox` is strictly per-user
+  (orgId+userId from session); form operator alerts are emails via `notifyEmails`
+  (`form-submitted`); workflows can send `inbox` → `in_app` to a userId. There is **no org-wide
+  staff notification/inbox model** and **no billing domain** (money = orders/form payments).
+- **Recommendation:** O3 — one server-aggregated, permission-filtered `AdminOverview` endpoint +
+  one spec-driven catalogue component replacing the link grid (sources contributed by
+  domains/verticals, O4's server seam); sections: Needs attention → Set up → At a glance → Recent
+  activity → Your notifications → Scheduled; platform operator overview (schedules/health) as
+  separate O8; O9 permission-aware fallback for narrow roles; O7 org-wide staff inbox deferred.
+  9 options compared with cost/blast radius/rollback; naming: keep "Overview", drop "Dashboard".
+- **Owner decisions queued (§12):** notifications scope (computed alerts vs staff inbox), role
+  landing, platform vs tenant split for schedules/infrastructure, new count queries, "Orders/
+  Payments" wording, freshness/caching.
+- **Evidence:** repo read at `d26e215b`; no stack/browser walk (API port closed; docs-only change,
+  no gate run). OSS claims are citations in the research file, not a live run.
+
+## 2026-12-14 (later still) — live admin overview + extension-owned admin panels (implemented)
+
+Owner followed up the analysis with "fix it": the `/admin` overview should show what an admin cares about
+(notifications/failed items, scheduled sends, orders needing action, infrastructure status) and any
+extension/domain must be able to add an admin panel generically, not just commerce as a one-off.
+
+- **Root cause named:** `admin_home` mounted no data and rendered 14 static cards from a fourth
+  hand-maintained list (`adminHomeLinkConfig`) that had drifted from the shell nav; the commerce
+  Orders panel's route, layout, labels, nav item and permission rules were all hard-coded in
+  `layout-defaults`/`auth`, so an extension could contribute components but not a panel.
+- **Decision + implementation:** [`DECISION-ADMIN-OVERVIEW-EXTENSION-PANELS.md`](../2026-12-14/DECISION-ADMIN-OVERVIEW-EXTENSION-PANELS.md).
+  - `admin_home` mounts `loadAdminOverview`; `AdminHome` renders system status, needs-attention
+    items, scheduled sends and the Go-to grid. Each source classifies independently
+    (`ok`/`unavailable`/`error`); copy is in flat layout props; quick links derive from
+    `adminShellNavConfig`, so they cannot drift. The duplicate "Dashboard" description render is gone.
+  - New `GET /api/admin/status` (staff-only, coarse database/event-bus/analytics levels; no error
+    text, role or metrics) feeds the status card.
+  - New `@noname/extensions/admin-panels` pure contribution module. A panel declares key/path/route
+    id/component/permission/spec/nav (+ optional overview probes). `layout-defaults` appends panels
+    to the catalogue with `requiresExtension`; the edge merges extension permission rules, hides
+    uninstalled extension nav/links and serves the no-access fallback for an uninstalled panel; the
+    client's admin-affordance hooks merge the same rules; boot validates extension permission
+    references. Commerce `OrdersAdmin` moved into the extension as the proof; adding a panel to a new
+    extension needs no edit to `layout-defaults`, `auth`, client routes or the edge projection.
+  - `AdminRouteId` is open to extension route ids; `rspack.config.mjs` includes `verticals/src` for
+    the permission-key import; the no-access copy now names both permission and extension absence.
+  - Verification-gate fix found on the way: `refreshWorkflowDefinitions` → `refreshWorkflowDocuments`
+    (catalog + action + panel) to clear the pre-existing retired-vocabulary scan failure.
+- **Evidence (run):** full workspace `pnpm -r typecheck` exit 0; `pnpm check` exit 0 (7 pre-existing
+  warnings); `pnpm check:contracts` exit 0; targeted suites 31/31 (overview model, admin status,
+  extension panels, layout nav, edge projection, extension gating, client bundle coverage, registry
+  import graph, legacy vocabulary, nav rules, workflow actions, bootstrap size). Full `pnpm test`:
+  872/893 files passed, 5886 tests passed, 66 skipped, 4 failed — all four are the MCP authorization
+  tests in `domains/mcp/http/routes.test.ts` timing out at 15 s while the parallel suite hammered
+  ZITADEL (`listProjectAuthorizations`); the same file rerun alone passed 22/22 in 5.7 s. Recorded as
+  an environment/flaky external-IdP gate, not a code regression. Live walk on the dev stack (DSH sidebar,
+  `yogastore.localhost:5173/admin`): Overview title + description once, System status Operational
+  (Database / Event bus / Analytics) with last-checked time, Needs attention all-clear, Scheduled
+  sends empty; a temporary `comms_scheduled` row rendered its time, `admin@example.com` and trigger
+  (row deleted after the walk). Commerce disable → `/admin` sidebar and Go-to lost Orders and
+  `/admin/orders` rendered the no-access panel; enable restored both (install revision 3).
+
+**Open follow-ups (named, not hidden):** exact attention counts need the server aggregate/source
+seam from the analysis (current capped lists show `+`); platform operator overview and org-wide staff
+inbox remain separate workstreams.
+
 ## Resume
 
-Nothing pending. Start the stack with `.\dev.cmd` (or `pnpm dev:stack`); one run owns the ports, and a second
-run stops the first instead of racing it. Next decision queued for the owner: the production env contract
-(one schema validated at boot, required only when `NODE_ENV=production`, values declared per overlay). The copy
-ratchet in `AUDIT-HARDCODED-COPY.md` is the queued follow-up if the owner picks it up before the env contract.
+Nothing pending in this lane. Start the stack with `.\dev.cmd` (or `pnpm dev:stack`); one run owns
+the ports, and a second run stops the first instead of racing it. The production env contract (one
+schema validated at boot, required only when `NODE_ENV=production`, values declared per overlay) is
+still the next owner decision queued; the copy ratchet in `AUDIT-HARDCODED-COPY.md` remains the
+queued follow-up if the owner picks it up first. The spec-authoring-syntax decision is recorded; if
+picked up, start with the AI-editor incremental patch/truncation issue (option D) or the JSX-like
+parser pilot (option C), not an OpenUI renderer migration.

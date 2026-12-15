@@ -1,6 +1,8 @@
 import { isTransparent } from "@noname/catalog/capabilities";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
+import { extensionAdminNavIdsNotInstalled } from "@noname/extensions/admin-panels";
+import { layoutEntry } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
@@ -142,6 +144,7 @@ export function createEdgeService(
   flagService: FlagService,
   analytics: AnalyticsService,
   pages: PageTreeService,
+  extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> },
 ): EdgeService {
   // Read once at construction: the surface decision is configuration, not request state, and resolving it here
   // keeps `getSchema` testable without touching `process.env` mid-request.
@@ -163,6 +166,19 @@ export function createEdgeService(
       // service caches, but the request should not depend on that cache for its shape.
       let settingsPromise: Promise<TenantSettingsView> | null = null;
       const settings = () => (settingsPromise ??= tenantSettings.get(siteId));
+      // Extension installs are read only for surfaces that can carry an extension panel or its nav item; a
+      // storefront page must not pay for an extra query.
+      let enabledExtensionsPromise: Promise<string[]> | null = null;
+      const enabledExtensions = () => {
+        if (enabledExtensionsPromise) return enabledExtensionsPromise;
+        enabledExtensionsPromise = extensionInstalls
+          ? extensionInstalls.enabledNames(siteId).catch((cause: unknown) => {
+              noteSwallowed("edge.service#extensions", cause);
+              return [] as string[];
+            })
+          : Promise.resolve([] as string[]);
+        return enabledExtensionsPromise;
+      };
 
       const { template, contentRef, locale, pageKey } = await resolvePageRequest(
         pages,
@@ -190,7 +206,21 @@ export function createEdgeService(
           sessionId,
         });
 
-      const effectiveContentRef = contentRef ?? resolved?.contentRef ?? null;
+      // An extension-owned panel exists only for an org that has the extension installed. Resolving it as the
+      // no-access panel (the same fallback as a permission drop) keeps a deep link honest instead of rendering a
+      // component the store's catalog never loaded.
+      const requiredExtension = layoutEntry(template)?.requiresExtension;
+      let effectiveResolved = resolved;
+      if (requiredExtension && !(await enabledExtensions()).includes(requiredExtension)) {
+        effectiveResolved = await layout.resolve(
+          siteId,
+          NO_ACCESS_TEMPLATE,
+          DEFAULT_LAYOUT_VARIANT,
+          layoutSurface,
+        );
+      }
+
+      const effectiveContentRef = contentRef ?? effectiveResolved?.contentRef ?? null;
       const subject = verifiedUserId
         ? { kind: "account" as const, key: verifiedUserId }
         : sessionId
@@ -216,9 +246,9 @@ export function createEdgeService(
       });
       const flagMap = evaluationsToFlagMap(flags);
 
-      let renderAs = resolved?.renderAs ?? "standalone";
-      let shellRef = resolved?.shellRef ?? null;
-      let layoutSpec = resolved?.spec ?? null;
+      let renderAs = effectiveResolved?.renderAs ?? "standalone";
+      let shellRef = effectiveResolved?.shellRef ?? null;
+      let layoutSpec = effectiveResolved?.spec ?? null;
       let shellSpec: Record<string, unknown> | null = null;
 
       if (renderAs === "panel" && shellRef) {
@@ -301,6 +331,10 @@ export function createEdgeService(
         shellSpec,
         renderAs,
         shellRef,
+        hiddenNavIds:
+          layoutEntry(template)?.requiresExtension || shellRef
+            ? extensionAdminNavIdsNotInstalled(await enabledExtensions())
+            : [],
       });
       layoutSpec = visibility.layoutSpec;
       shellSpec = visibility.shellSpec;
@@ -494,8 +528,9 @@ async function projectVisibility(input: {
   shellSpec: Record<string, unknown> | null;
   renderAs: LayoutRenderAs;
   shellRef: string | null;
+  hiddenNavIds: readonly string[];
 }): Promise<VisibilityResult> {
-  const { permissions, layoutSurface, layout, siteId } = input;
+  const { permissions, layoutSurface, layout, siteId, hiddenNavIds } = input;
   let { layoutSpec, shellSpec, renderAs, shellRef } = input;
   const dropped: DroppedBlock[] = [];
 
@@ -504,13 +539,13 @@ async function projectVisibility(input: {
   const rootChildrenBefore = rootChildCount(layoutSpec);
   let layoutDroppedCount = 0;
   if (layoutSpec) {
-    const projected = filterSpecForPermissions(layoutSpec, permissions);
+    const projected = filterSpecForPermissions(layoutSpec, permissions, { hiddenNavIds });
     layoutSpec = projected.spec;
     layoutDroppedCount = projected.dropped.length;
     dropped.push(...projected.dropped);
   }
   if (shellSpec) {
-    const projectedShell = filterSpecForPermissions(shellSpec, permissions);
+    const projectedShell = filterSpecForPermissions(shellSpec, permissions, { hiddenNavIds });
     shellSpec = projectedShell.spec ?? shellSpec;
     dropped.push(...projectedShell.dropped);
   }
@@ -534,7 +569,8 @@ async function projectVisibility(input: {
       if (shellSpec) {
         // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
         // unfiltered nav back with the no-access panel.
-        shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
+        shellSpec =
+          filterSpecForPermissions(shellSpec, permissions, { hiddenNavIds }).spec ?? shellSpec;
       }
     }
   }

@@ -9,6 +9,7 @@ import { getRedisFanoutStatus } from "../kernel/runtime/redis-fanout-status";
 import type { ObservabilityInput } from "../platform/observability";
 import { buildReadiness } from "../platform/observability";
 import { replicaRole } from "../platform/worker-runtime";
+import { mountAdminStatusRoute } from "./admin-status";
 
 /**
  * Mounts `/ready` and `/metrics`. Extracted from `bootstrap.ts` (SRV-C-01): the block needs a database probe and the observability readers, all of which are
@@ -84,4 +85,6 @@ export function mountHealthRoutes(
       "Content-Type": registry.contentType,
     });
   });
+
+  mountAdminStatusRoute(app, { probe });
 }

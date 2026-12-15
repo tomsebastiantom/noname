@@ -23,10 +23,9 @@ describe("admin capability classification", () => {
   });
 
   it("does not classify components that no longer exist", () => {
-    // Commerce panels live in the extension packs, not the admin catalog; they are classified in
-    // COMPONENT_PERMISSIONS because the projection sees them once the extension is enabled for an org.
-    const extensionComponents = new Set(["OrdersAdmin"]);
-    const known = new Set([...components, ...extensionComponents]);
+    // Extension panels classify their own components in `@noname/extensions/admin-panels`; this table is only the
+    // platform's admin catalog.
+    const known = new Set(components);
     const stale = Object.keys(COMPONENT_PERMISSIONS).filter((type) => !known.has(type));
     expect(stale).toEqual([]);
   });

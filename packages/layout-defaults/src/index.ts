@@ -36,7 +36,6 @@ import {
   adminIntegrationsSpec,
   adminLayoutSpec,
   adminLoginBrandingSpec,
-  adminOrdersSpec,
   adminPagesSpec,
   adminPagesTreeSpec,
   adminPlatformSpec,
@@ -84,6 +83,7 @@ export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 export type LayoutOwner = "product" | "tenant";
 export type LayoutSurface = "tenant" | "platform";
 
+import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
 import type { LayoutPath } from "./routes";
 
 /** Route identity and ids live with the catalogue that declares them, so `@noname/client` can derive its table. */
@@ -112,6 +112,11 @@ export interface LayoutDefault {
    * admin/account id is the highlight — the common case, since an admin surface and its sidebar item share an id.
    */
   nav?: string;
+  /**
+   * The extension that supplies this panel. Absent for platform panels. The origin checks the org's installs before
+   * serving the panel and the client hides its nav item when the extension is not installed.
+   */
+  requiresExtension?: string;
 }
 
 /** Bumped when the shared product UI changes in a way that matters to a running process. */
@@ -119,7 +124,7 @@ export const LAYOUT_CATALOGUE_VERSION = 2;
 
 const shellRef = "admin_shell";
 
-export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
+const PLATFORM_CATALOGUE: LayoutDefault[] = [
   {
     key: "login",
     owner: "product",
@@ -284,15 +289,6 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/settings/analytics", requiresAuth: true, adminRouteId: "analytics" }],
-  },
-  {
-    key: "admin_orders",
-    owner: "product",
-    spec: adminOrdersSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/orders", prefix: true, requiresAuth: true, adminRouteId: "orders" }],
   },
   {
     key: "admin_scope",
@@ -477,6 +473,34 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
       },
     ],
   },
+];
+
+// Extension-owned admin panels join the catalogue from their own declarations. The panel owns its spec, labels,
+// route, nav item and permission; adding one to an extension no longer edits this package.
+const EXTENSION_CATALOGUE: LayoutDefault[] = extensionAdminPanelEntries().map(
+  ({ extension, panel }) => ({
+    key: panel.key,
+    owner: "product",
+    spec: panel.spec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    paths: [
+      {
+        path: panel.path,
+        ...(panel.prefix ? { prefix: true } : {}),
+        requiresAuth: true,
+        adminRouteId: panel.adminRouteId,
+      },
+    ],
+    ...(panel.nav ? { nav: panel.nav.id } : {}),
+    requiresExtension: extension,
+  }),
+);
+
+export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
+  ...PLATFORM_CATALOGUE,
+  ...EXTENSION_CATALOGUE,
 ];
 
 const BY_KEY = new Map(LAYOUT_CATALOGUE.map((entry) => [entry.key, entry]));

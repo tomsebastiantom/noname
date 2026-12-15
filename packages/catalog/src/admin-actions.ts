@@ -933,7 +933,7 @@ export const adminActionSchemas = {
   loadWorkflowsAdmin: {
     description: "Load workflow capabilities, definitions and the audience list",
   },
-  refreshWorkflowDefinitions: {
+  refreshWorkflowDocuments: {
     description: "Reload the workflow definitions list",
   },
   validateWorkflowDraft: {

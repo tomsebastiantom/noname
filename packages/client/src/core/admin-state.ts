@@ -1,5 +1,10 @@
 /** json-render $state paths for admin panels (load actions write, components read). */
 export const ADMIN_STATE = {
+  overview: {
+    data: "/admin/overview/data",
+    loading: "/admin/overview/loading",
+    error: "/admin/overview/error",
+  },
   forms: {
     list: "/admin/forms/list",
     loading: "/admin/forms/loading",

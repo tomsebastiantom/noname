@@ -24,6 +24,8 @@ export interface EdgeDomainDeps {
   analytics: AnalyticsService;
   /** The platform-role lookup, chosen by the composition root (SRV-C-08). */
   authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">;
+  /** Installed extensions per org — gates extension-owned admin panels and nav items. */
+  extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> };
 }
 
 export function createEdgeDomain(deps: EdgeDomainDeps) {
@@ -35,6 +37,7 @@ export function createEdgeDomain(deps: EdgeDomainDeps) {
     deps.flags,
     deps.analytics,
     deps.pages,
+    deps.extensionInstalls,
   );
   const routes = createEdgeRoutes(service, deps.tenantSettings, deps.authorizations);
   return { service, routes };
