@@ -375,6 +375,6 @@ still the next owner decision queued; the copy ratchet in `AUDIT-HARDCODED-COPY.
 queued follow-up if the owner picks it up first. The spec-authoring-syntax decision is recorded; if
 picked up, start with the AI-editor incremental patch/truncation issue (option D) or the JSX-like
 parser pilot (option C), not an OpenUI renderer migration.
-The admin overview server aggregate + review fixes are implemented and verified in the tree based on
-`2fa82509` (full `pnpm test` 875/896 files, 5906 passed, exit 0; `pnpm -r build` exit 0; live walk done).
-Next action: commit and push; nothing else pending.
+The admin overview server aggregate + review fixes are implemented, verified and pushed in commit
+`389b08a7` on `main` (full `pnpm test` 875/896 files, 5906 passed / 70 skipped, exit 0; `pnpm -r build`
+exit 0; live walk done). This progress note is a docs-only follow-up. Nothing else pending.
