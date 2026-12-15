@@ -240,7 +240,9 @@ export function fixtureToolDeps(overrides: Partial<AgentToolDeps> = {}): AgentTo
     analytics: {
       query: async () => [],
       aggregate: async () => [],
-      listReplaySessionIds: async () => ["session-1"],
+      listReplaySessionRefs: async () => [
+        { sessionId: "session-1", lastTimestamp: "2026-12-04T12:00:00.000Z" },
+      ],
       loadReplaySessionIdentities: async () => ({
         "session-1": { userId: "user-1", identifiedMidSession: false },
       }),

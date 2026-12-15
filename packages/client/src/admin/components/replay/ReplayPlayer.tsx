@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type Player from "rrweb-player";
 import type { ReplayPlaybackState } from "../../../data/session-replay";
+import { buildReplayTimeline } from "./replay-timeline";
 
 export interface ReplayPlayerProps {
   state: ReplayPlaybackState;
@@ -18,8 +19,23 @@ export interface ReplayPlayerProps {
   playerMissingDetailTemplate: string;
   playerPartialCountTemplate: string;
   playerEventCountTemplate: string;
+  timelineTitle: string;
+  timelineHint: string;
+  timelineNavigationLabel: string;
+  timelineClickLabel: string;
+  timelineInputLabel: string;
+  timelineCustomLabel: string;
   /** Parent-owned refetch for `unavailable`/`error`; without it those states carry no dead button. */
   onRetry?: () => void;
+}
+
+function formatOffset(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
 }
 
 function fillTemplate(template: string, values: Record<string, string | number>): string {
@@ -85,6 +101,12 @@ export function ReplayPlayer({
   playerMissingDetailTemplate,
   playerPartialCountTemplate,
   playerEventCountTemplate,
+  timelineTitle,
+  timelineHint,
+  timelineNavigationLabel,
+  timelineClickLabel,
+  timelineInputLabel,
+  timelineCustomLabel,
   onRetry,
 }: ReplayPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -105,6 +127,14 @@ export function ReplayPlayer({
   }, []);
 
   const readyEvents = state.status === "ready" && state.events.length > 0 ? state.events : null;
+  const timeline = readyEvents
+    ? buildReplayTimeline(readyEvents, {
+        timelineNavigationLabel,
+        timelineClickLabel,
+        timelineInputLabel,
+        timelineCustomLabel,
+      })
+    : null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is the retry trigger, read only to force a re-run.
   useEffect(() => {
@@ -256,6 +286,28 @@ export function ReplayPlayer({
           failure ? "hidden" : ""
         }`}
       />
+      {timeline && timeline.length > 0 ? (
+        <div className="space-y-1 rounded-md border p-3">
+          <p className="text-xs font-medium">{timelineTitle}</p>
+          <p className="text-xs text-muted-foreground">{timelineHint}</p>
+          <ul className="max-h-48 divide-y overflow-y-auto rounded border">
+            {timeline.map((marker) => (
+              <li key={marker.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted/40"
+                  onClick={() => playerRef.current?.goto?.(marker.offsetMs, true)}
+                >
+                  <span className="font-mono text-muted-foreground">
+                    {formatOffset(marker.offsetMs)}
+                  </span>
+                  <span>{marker.label}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }

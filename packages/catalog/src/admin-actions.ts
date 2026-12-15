@@ -393,6 +393,10 @@ export const adminActionSchemas = {
         /** Inclusive ISO instants bounding the chunk timestamps (the table's date filter). */
         from: z.string().optional(),
         to: z.string().optional(),
+        /** Opaque keyset cursor returned as `nextCursor` by a previous page. */
+        cursor: z.string().optional(),
+        /** Append the page to the existing rows instead of replacing them (used by Load more). */
+        append: z.boolean().optional(),
       })
       .optional(),
     description: "List playable session replay recordings for this org (admin only)",

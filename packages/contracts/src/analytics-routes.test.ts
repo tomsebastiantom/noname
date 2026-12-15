@@ -30,6 +30,7 @@ const SESSION = {
 
 const REPLAY_PAGE = {
   sessions: [SESSION],
+  nextCursor: null,
   retention: {
     retentionDays: 30,
     maxBytes: 5_368_709_120,

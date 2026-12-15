@@ -224,6 +224,12 @@ function toClickHouseTimestamp(value: Date | string): string {
   return date.toISOString().replace("T", " ").replace("Z", "");
 }
 
+/** ClickHouse returns DateTime64 as "YYYY-MM-DD HH:MM:SS.sss" in UTC; the API cursor uses ISO instants. */
+function fromClickHouseTimestamp(value: string): string {
+  const normalized = value.includes("T") ? value : value.replace(" ", "T");
+  return new Date(normalized.endsWith("Z") ? normalized : `${normalized}Z`).toISOString();
+}
+
 function uuidOrNull(value: string | null | undefined): string | null {
   if (!value?.trim()) return null;
   return value;
@@ -550,31 +556,6 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       return { clusters, totalEvents };
     },
 
-    async listReplaySessionIdsForUser(orgId, filter) {
-      const { sql, params } = userMatchConditions(filter);
-      if (!sql) return [];
-
-      const rs = await state.client!.query({
-        query: `
-          SELECT DISTINCT session_id AS sessionId
-          FROM analytics_events
-          WHERE org_id = {orgId:String}
-            AND session_id != {nilSessionId:String}
-            AND (${sql})
-          ORDER BY sessionId DESC
-          LIMIT 500
-        `,
-        format: "JSONEachRow",
-        query_params: {
-          orgId,
-          nilSessionId: NIL_SESSION_ID,
-          ...params,
-        },
-      });
-      const rows = await rs.json<{ sessionId: string }>();
-      return rows.map((r) => String(r.sessionId));
-    },
-
     /**
      * The list's page selection: sessions ordered by **last activity**, not chunk rows.
      *
@@ -582,7 +563,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
      * whole page and every other visitor disappeared from the table. Selecting sessions first — then reading those sessions'
      * rows — makes the page count people, and the row ceiling only bounds how heavy one page can be.
      */
-    async listReplaySessionIds(orgId, options) {
+    async listReplaySessionRefs(orgId, options) {
       const conditions = [
         `org_id = {orgId:String}`,
         `event_type = 'session_replay.chunk'`,
@@ -590,27 +571,53 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       ];
       if (options.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
       if (options.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
+      const queryParams: Record<string, string | number> = {
+        orgId,
+        nilSessionId: NIL_SESSION_ID,
+        limit: options.limit,
+      };
+      if (options.from) {
+        queryParams.from = toClickHouseTimestamp(options.from);
+      }
+      if (options.to) {
+        queryParams.to = toClickHouseTimestamp(options.to);
+      }
+
+      if (options.userFilter) {
+        const user = userMatchConditions(options.userFilter);
+        if (!user.sql) return [];
+        conditions.push(
+          `session_id IN (SELECT session_id FROM analytics_events WHERE org_id = {orgId:String} AND session_id != {nilSessionId:String} AND (${user.sql}))`,
+        );
+        Object.assign(queryParams, user.params);
+      }
+
+      let having = "";
+      if (options.cursor) {
+        having = `HAVING max(timestamp) < toDateTime64({cursorAt:String}, 3)
+          OR (max(timestamp) = toDateTime64({cursorAt:String}, 3) AND toString(session_id) < {cursorSessionId:String})`;
+        queryParams.cursorAt = toClickHouseTimestamp(options.cursor.lastTimestamp);
+        queryParams.cursorSessionId = options.cursor.sessionId;
+      }
 
       const rs = await state.client!.query({
         query: `
-          SELECT toString(session_id) AS sessionId
+          SELECT toString(session_id) AS sessionId, max(timestamp) AS lastTimestamp
           FROM analytics_events
           WHERE ${conditions.join(" AND ")}
           GROUP BY session_id
-          ORDER BY max(timestamp) DESC
+          ${having}
+          ORDER BY max(timestamp) DESC, sessionId DESC
           LIMIT {limit:UInt32}
         `,
         format: "JSONEachRow",
-        query_params: {
-          orgId,
-          nilSessionId: NIL_SESSION_ID,
-          from: options.from?.toISOString().replace("T", " ").replace("Z", ""),
-          to: options.to?.toISOString().replace("T", " ").replace("Z", ""),
-          limit: options.limit,
-        },
+        query_params: queryParams,
       });
-      const rows = await rs.json<{ sessionId: string }>();
-      return rows.map((row) => String(row.sessionId));
+      const rows = await rs.json<{ sessionId: string; lastTimestamp: string }>();
+      return rows.map((row) => ({
+        sessionId: String(row.sessionId),
+        lastTimestamp: fromClickHouseTimestamp(String(row.lastTimestamp)),
+      }));
     },
 
     async loadReplaySessionIdentities(orgId, sessionIds) {

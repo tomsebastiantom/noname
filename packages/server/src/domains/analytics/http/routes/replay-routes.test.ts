@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { ORG_ID_KEY, USER_ID_KEY } from "../../../../platform/org";
+import { resetReplayAvailabilityCacheForTests } from "../../replay-availability-cache";
 import {
   createReplayRetentionStore,
   type ReplayPolicyStorage,
@@ -92,8 +93,9 @@ function harness(
 
   const service = {
     query: overrides.query ?? vi.fn(async () => [CHUNK_EVENT]),
-    listReplaySessionIdsForUser: vi.fn(async () => [CHUNK_EVENT.sessionId]),
-    listReplaySessionIds: vi.fn(async () => [CHUNK_EVENT.sessionId]),
+    listReplaySessionRefs: vi.fn(async () => [
+      { sessionId: CHUNK_EVENT.sessionId, lastTimestamp: "2026-12-04T10:00:00.000Z" },
+    ]),
     loadReplaySessionIdentities: vi.fn(async () => ({
       [CHUNK_EVENT.sessionId]: { userId: "user-1", identifiedMidSession: true },
     })),
@@ -152,6 +154,7 @@ async function data<T>(response: Response): Promise<T> {
 
 beforeEach(() => {
   resetReplayRetentionCacheForTests();
+  resetReplayAvailabilityCacheForTests();
 });
 
 describe("GET /replay/sessions", () => {
@@ -205,6 +208,33 @@ describe("GET /replay/sessions", () => {
 
     expect(response.status).toBe(503);
     expect(((await response.json()) as { code?: string }).code).toBe("REPLAY_STORAGE_DOWN");
+  });
+
+  it("reuses a first-chunk probe within the availability cache TTL", async () => {
+    const { routes, storage } = harness();
+    expect((await routes.request("/replay/sessions")).status).toBe(200);
+    expect((await routes.request("/replay/sessions")).status).toBe(200);
+    expect(storage.headChunk).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the availability cache after a manual retention apply", async () => {
+    const { routes, storage } = harness();
+    expect((await routes.request("/replay/sessions")).status).toBe(200);
+    expect((await routes.request("/replay/sessions")).status).toBe(200);
+    expect(storage.headChunk).toHaveBeenCalledTimes(1);
+
+    const applied = await routes.request("/replay/retention/apply", { method: "POST" });
+    expect(applied.status).toBe(200);
+    expect((await routes.request("/replay/sessions")).status).toBe(200);
+    expect(storage.headChunk).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a malformed cursor instead of silently starting a different page", async () => {
+    const { routes } = harness();
+    const response = await routes.request("/replay/sessions?cursor=not-a-cursor");
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
   });
 
   it("rejects an unparseable date window with a named error", async () => {

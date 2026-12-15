@@ -114,6 +114,8 @@ export const replaySessionsSchema = z.object({
    * wire concern; the console shows one row per session.
    */
   sessions: z.array(replaySessionSummarySchema),
+  /** Opaque keyset cursor for the next page; `null` on the final page. */
+  nextCursor: z.string().nullable(),
   retention: replayRetentionPolicySchema,
   storage: replayStorageStatusSchema,
 });

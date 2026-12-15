@@ -4,6 +4,7 @@ import type { AnalyticsEventDTO } from "./ports";
 import { resetReplayIdentityCacheForTests } from "./replay-identity";
 import { defaultRetentionPolicy } from "./replay-retention";
 import {
+  decodeReplayCursor,
   groupReplayChunkEvents,
   listReplaySessions,
   parseReplayUserFilter,
@@ -114,8 +115,9 @@ describe("listReplaySessions", () => {
   function service(events: AnalyticsEventDTO[]) {
     return {
       query: vi.fn(async () => events),
-      listReplaySessionIdsForUser: vi.fn(async () => ["s1"]),
-      listReplaySessionIds: vi.fn(async () => ["s1"]),
+      listReplaySessionRefs: vi.fn(async () => [
+        { sessionId: "s1", lastTimestamp: "2026-12-04T10:00:00.000Z" },
+      ]),
       loadReplaySessionIdentities: vi.fn(async () => ({
         s1: { userId: "u1", identifiedMidSession: false },
       })),
@@ -162,7 +164,10 @@ describe("listReplaySessions", () => {
     });
 
     expect(dir.findIdByEmail).toHaveBeenCalledWith("org-1", "editor@zitadel.localhost");
-    expect(svc.listReplaySessionIdsForUser).toHaveBeenCalledWith("org-1", { userId: "u1" });
+    expect(svc.listReplaySessionRefs).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ userFilter: { userId: "u1" } }),
+    );
     expect(svc.query).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: "org-1", sessionIds: ["s1"] }),
     );
@@ -189,8 +194,11 @@ describe("listReplaySessions", () => {
         chunk("keyless", "2026-12-04T10:00:00Z", null),
         chunk("live", "2026-12-04T11:00:00Z", "replays/org-1/live/a.json"),
       ]),
-      listReplaySessionIdsForUser: vi.fn(),
-      listReplaySessionIds: vi.fn(async () => ["old", "keyless", "live"]),
+      listReplaySessionRefs: vi.fn(async () => [
+        { sessionId: "old", lastTimestamp: "2026-10-01T10:00:00.000Z" },
+        { sessionId: "keyless", lastTimestamp: "2026-12-04T10:00:00.000Z" },
+        { sessionId: "live", lastTimestamp: "2026-12-04T11:00:00.000Z" },
+      ]),
       loadReplaySessionIdentities: vi.fn(async () => ({})),
     };
 
@@ -205,8 +213,10 @@ describe("listReplaySessions", () => {
         chunk("present", "2026-12-04T10:00:00Z", "replays/org-1/present/a.json"),
         chunk("missing", "2026-12-04T11:00:00Z", "replays/org-1/missing/a.json"),
       ]),
-      listReplaySessionIdsForUser: vi.fn(),
-      listReplaySessionIds: vi.fn(async () => ["present", "missing"]),
+      listReplaySessionRefs: vi.fn(async () => [
+        { sessionId: "present", lastTimestamp: "2026-12-04T10:00:00.000Z" },
+        { sessionId: "missing", lastTimestamp: "2026-12-04T11:00:00.000Z" },
+      ]),
       loadReplaySessionIdentities: vi.fn(async () => ({})),
     };
     const isAvailable = vi.fn(async (key: string) =>
@@ -241,5 +251,83 @@ describe("listReplaySessions", () => {
     await listReplaySessions(svc, identity(), policy, "org-1", { from, to, now });
 
     expect(svc.query).toHaveBeenCalledWith(expect.objectContaining({ from, to }));
+  });
+
+  it("returns a keyset cursor across pages and asks for one extra ref", async () => {
+    const refs = [
+      { sessionId: "s3", lastTimestamp: "2026-12-04T12:00:00.000Z" },
+      { sessionId: "s2", lastTimestamp: "2026-12-04T11:00:00.000Z" },
+      { sessionId: "s1", lastTimestamp: "2026-12-04T10:00:00.000Z" },
+    ];
+    const allEvents = [
+      chunk("s3", "2026-12-04T12:00:00Z", "replays/org-1/s3/a.json"),
+      chunk("s2", "2026-12-04T11:00:00Z", "replays/org-1/s2/a.json"),
+      chunk("s1", "2026-12-04T10:00:00Z", "replays/org-1/s1/a.json"),
+    ];
+    const svc = {
+      query: vi.fn(async (filters: { sessionIds?: string[] }) =>
+        allEvents.filter((event) => filters.sessionIds?.includes(event.sessionId)),
+      ),
+      listReplaySessionRefs: vi.fn(async () => refs),
+      loadReplaySessionIdentities: vi.fn(async () => ({})),
+    };
+
+    const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
+      limit: 2,
+      now,
+    });
+
+    expect(svc.listReplaySessionRefs).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ limit: 3 }),
+    );
+    expect(page.sessions.map((session) => session.sessionId)).toEqual(["s3", "s2"]);
+    expect(decodeReplayCursor(page.nextCursor)).toEqual({
+      lastTimestamp: "2026-12-04T11:00:00.000Z",
+      sessionId: "s2",
+    });
+
+    await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
+      limit: 2,
+      cursor: { lastTimestamp: "2026-12-04T11:00:00.000Z", sessionId: "s2" },
+      now,
+    });
+    expect(svc.listReplaySessionRefs).toHaveBeenLastCalledWith(
+      "org-1",
+      expect.objectContaining({
+        cursor: { lastTimestamp: "2026-12-04T11:00:00.000Z", sessionId: "s2" },
+      }),
+    );
+  });
+
+  it("keeps the keyset cursor when some rows of a page are hidden", async () => {
+    const events = [
+      chunk("visible", "2026-12-04T12:00:00Z", "replays/org-1/visible/a.json"),
+      chunk("keyless", "2026-12-04T11:00:00Z", null),
+      chunk("later-page", "2026-12-04T10:00:00Z", "replays/org-1/later/a.json"),
+    ];
+    const refs = [
+      { sessionId: "visible", lastTimestamp: "2026-12-04T12:00:00.000Z" },
+      { sessionId: "keyless", lastTimestamp: "2026-12-04T11:00:00.000Z" },
+      { sessionId: "later-page", lastTimestamp: "2026-12-04T10:00:00.000Z" },
+    ];
+    const svc = {
+      query: vi.fn(async (filters: { sessionIds?: string[] }) =>
+        events.filter((event) => filters.sessionIds?.includes(event.sessionId)),
+      ),
+      listReplaySessionRefs: vi.fn(async () => refs),
+      loadReplaySessionIdentities: vi.fn(async () => ({})),
+    };
+
+    const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
+      limit: 2,
+      now,
+    });
+
+    expect(page.sessions.map((session) => session.sessionId)).toEqual(["visible"]);
+    expect(decodeReplayCursor(page.nextCursor)).toEqual({
+      lastTimestamp: "2026-12-04T11:00:00.000Z",
+      sessionId: "keyless",
+    });
   });
 });

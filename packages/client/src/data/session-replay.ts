@@ -25,6 +25,8 @@ export interface ReplaySessionListFilter {
   /** ISO instants bounding the chunk timestamps (the table's date filter). */
   from?: string;
   to?: string;
+  /** Opaque keyset cursor returned as `nextCursor` by the previous page. */
+  cursor?: string;
 }
 
 /**
@@ -56,6 +58,7 @@ function replaySessionsQuery(filter?: ReplaySessionListFilter): string {
   if (filter.q?.trim()) params.set("q", filter.q.trim());
   if (filter.from?.trim()) params.set("from", filter.from.trim());
   if (filter.to?.trim()) params.set("to", filter.to.trim());
+  if (filter.cursor?.trim()) params.set("cursor", filter.cursor.trim());
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }

@@ -1,4 +1,5 @@
 import type { ReplayChunkRow } from "./ports";
+import { invalidateReplayAvailabilityCache } from "./replay-availability-cache";
 import {
   applyReplayRetention,
   previewReplayRetention,
@@ -148,6 +149,9 @@ export function createReplayRetentionSweep(deps: ReplayRetentionSweepDeps): Repl
             deleteBlobs: (keys) => storage.deleteChunks(keys),
             deleteRows: (eventIds) => deps.analytics.deleteReplayChunkEvents(orgId, eventIds),
           });
+          // The scheduled sweep deletes the same blobs as the manual apply; do not leave the list cache claiming
+          // a removed first chunk is still present until its TTL expires.
+          invalidateReplayAvailabilityCache();
           items += result.removedRows;
           log(
             `[schedules] replay-retention-sweep applied ${orgId}: expired ${result.expiredChunks} chunk(s)/` +

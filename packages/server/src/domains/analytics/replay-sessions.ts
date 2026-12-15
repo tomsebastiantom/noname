@@ -1,7 +1,13 @@
 import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@noname/contracts";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { mapWithConcurrency } from "../../platform/concurrency";
 import { noteSwallowed } from "../../platform/swallowed";
-import type { AnalyticsEventDTO, AnalyticsService } from "./ports";
+import type {
+  AnalyticsEventDTO,
+  AnalyticsService,
+  ReplaySessionCursor,
+  ReplaySessionRef,
+} from "./ports";
 import type { ReplayIdentityResolver } from "./replay-identity";
 import type { ReplayRetentionPolicy } from "./replay-retention";
 
@@ -25,6 +31,8 @@ export interface ListReplaySessionsOptions {
   from?: Date | null;
   /** Inclusive upper bound. */
   to?: Date | null;
+  /** Keyset position from the previous page's `nextCursor`; invalid/absent means the first page. */
+  cursor?: ReplaySessionCursor | null;
   /**
    * Ask the blob store whether the first chunk still exists. Only `present` sessions are returned; a missing blob
    * hides the session. `unavailable` (or a probe exception) is an outage, not data loss: the list throws a 503 so the
@@ -37,11 +45,41 @@ export interface ListReplaySessionsOptions {
 export interface ReplaySessionsPage {
   sessions: ReplaySessionSummary[];
   retention: ReplayRetentionPolicy;
+  /** Opaque next-page key; `null` when this is the final page. */
+  nextCursor: string | null;
 }
 
 const USER_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{1,253}$/;
 const DAY_MS = 86_400_000;
+const REPLAY_PROBE_CONCURRENCY = 8;
+
+/** Encode the last session of a page as an opaque keyset cursor. */
+export function encodeReplayCursor(cursor: ReplaySessionCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+/** Decode a cursor from the query string; anything malformed is "no cursor", never a 500. */
+export function decodeReplayCursor(value: string | null | undefined): ReplaySessionCursor | null {
+  const text = value?.trim();
+  if (!text) return null;
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(text, "base64url").toString("utf8"),
+    ) as Partial<ReplaySessionCursor>;
+    if (
+      typeof decoded.lastTimestamp !== "string" ||
+      typeof decoded.sessionId !== "string" ||
+      !decoded.sessionId ||
+      Number.isNaN(Date.parse(decoded.lastTimestamp))
+    ) {
+      return null;
+    }
+    return { lastTimestamp: decoded.lastTimestamp, sessionId: decoded.sessionId };
+  } catch {
+    return null;
+  }
+}
 
 /** Parse optional `userId`, `userEmail`, or combined `q` search params. */
 export function parseReplayUserFilter(search: {
@@ -154,34 +192,42 @@ export function groupReplayChunkEvents(
 export async function listReplaySessions(
   service: Pick<
     AnalyticsService,
-    "query" | "listReplaySessionIds" | "listReplaySessionIdsForUser" | "loadReplaySessionIdentities"
+    "query" | "listReplaySessionRefs" | "loadReplaySessionIdentities"
   >,
   identity: Pick<ReplayIdentityResolver, "resolveMany" | "findIdByEmail">,
   retention: ReplayRetentionPolicy,
   orgId: string,
   options: ListReplaySessionsOptions = {},
 ): Promise<ReplaySessionsPage> {
-  const limit = options.limit ?? 500;
+  const limit = options.limit ?? 50;
   const now = options.now ?? new Date();
   const userFilter = options.userFilter ?? null;
 
   let effectiveFilter: ReplayUserFilter | null = userFilter;
   if (userFilter?.userEmail) {
     const resolved = await identity.findIdByEmail(orgId, userFilter.userEmail);
-    if (!resolved) return { sessions: [], retention };
+    if (!resolved) return { sessions: [], retention, nextCursor: null };
     effectiveFilter = { userId: resolved };
   }
 
-  // The page is selected **by session**, ordered by last activity: applying the limit to chunk rows let one busy session fill
-  // the whole page and hide every other visitor. A user filter keeps its own (stitched) id source.
-  const sessionIds = effectiveFilter?.userId
-    ? await service.listReplaySessionIdsForUser(orgId, { userId: effectiveFilter.userId })
-    : await service.listReplaySessionIds(orgId, {
-        limit,
-        from: options.from ?? undefined,
-        to: options.to ?? undefined,
-      });
-  if (sessionIds.length === 0) return { sessions: [], retention };
+  // Keyset page selection: ask for one extra row to learn whether another page exists. A page can end up with fewer
+  // visible sessions after retention/blob filtering; the cursor still advances over the raw page, so no session is
+  // skipped and no offset scan is needed.
+  const pageRefs = await service.listReplaySessionRefs(orgId, {
+    limit: limit + 1,
+    from: options.from ?? undefined,
+    to: options.to ?? undefined,
+    cursor: options.cursor ?? undefined,
+    userFilter: effectiveFilter ?? undefined,
+  });
+  const page = pageRefs.slice(0, limit);
+  const hasMore = pageRefs.length > limit;
+  const nextCursor =
+    hasMore && page.length > 0
+      ? encodeReplayCursor(page[page.length - 1] as ReplaySessionRef)
+      : null;
+  if (page.length === 0) return { sessions: [], retention, nextCursor: null };
+  const sessionIds = page.map((ref) => ref.sessionId);
 
   const events = await service.query({
     orgId,
@@ -199,14 +245,16 @@ export async function listReplaySessions(
   sessions = sessions.filter(
     (session) => session.storageKeys.length > 0 && !session.retentionExpired,
   );
-  if (sessions.length === 0) return { sessions: [], retention };
+  if (sessions.length === 0) return { sessions: [], retention, nextCursor };
 
   // A missing first chunk hides the session. A store outage (or a failed probe) is not data loss: throw 503 so the
   // console can show a storage-unavailable state instead of claiming the tenant has no recordings.
   if (options.isAvailable) {
     const probe = options.isAvailable;
-    const availability = await Promise.all(
-      sessions.map(async (session) => {
+    const availability = await mapWithConcurrency(
+      sessions,
+      REPLAY_PROBE_CONCURRENCY,
+      async (session) => {
         const key = session.storageKeys[0];
         if (!key) return false;
         try {
@@ -220,11 +268,11 @@ export async function listReplaySessions(
           noteSwallowed("analytics.replay-availability-probe", cause);
           throw new ServiceUnavailableError("Replay storage is unavailable.");
         }
-      }),
+      },
     );
     sessions = sessions.filter((_, index) => availability[index]);
   }
-  if (sessions.length === 0) return { sessions: [], retention };
+  if (sessions.length === 0) return { sessions: [], retention, nextCursor };
 
   const identities = await service.loadReplaySessionIdentities(
     orgId,
@@ -259,5 +307,6 @@ export async function listReplaySessions(
       };
     }),
     retention,
+    nextCursor,
   };
 }

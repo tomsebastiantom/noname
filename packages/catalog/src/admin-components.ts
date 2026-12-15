@@ -874,6 +874,13 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      loadMoreLabel: z.string(),
+      timelineTitle: z.string(),
+      timelineHint: z.string(),
+      timelineNavigationLabel: z.string(),
+      timelineClickLabel: z.string(),
+      timelineInputLabel: z.string(),
+      timelineCustomLabel: z.string(),
       sessionsTabLabel: z.string(),
       retentionTabLabel: z.string(),
       refreshSessionsLabel: z.string(),

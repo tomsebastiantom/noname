@@ -8,6 +8,7 @@ import { getUserId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requirePermission } from "../../../auth/http/middleware";
 import { createZitadelReplayUserDirectory } from "../../adapters/zitadel-user-directory";
+import { sharedReplayAvailabilityCache } from "../../replay-availability-cache";
 import { createReplayIdentityResolver } from "../../replay-identity";
 import { assertReplayStorageKey, isReplayPolicyKey } from "../../replay-ingest";
 import {
@@ -16,7 +17,11 @@ import {
   summarizeReplayUsage,
 } from "../../replay-retention";
 import { createReplayRetentionStore } from "../../replay-retention-store";
-import { listReplaySessions, parseReplayUserFilter } from "../../replay-sessions";
+import {
+  decodeReplayCursor,
+  listReplaySessions,
+  parseReplayUserFilter,
+} from "../../replay-sessions";
 import { describeReplayStorage, replayStorageUnavailableMessage } from "../../replay-storage";
 import { denyUnlessSessionReplay, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";
@@ -54,6 +59,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     deps.replay?.identity ?? createReplayIdentityResolver(createZitadelReplayUserDirectory());
   const now = deps.replay?.now ?? (() => new Date());
   const storage = () => describeReplayStorage(replayStorage);
+  const availabilityCache = sharedReplayAvailabilityCache();
 
   routes.get("/replay/sessions", async (c) => {
     const denied = await denyUnlessSessionReplay(c);
@@ -61,7 +67,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     const orgId = requireTrustedOrgId(c);
     if (orgId instanceof Response) return orgId;
 
-    const { limit } = parseLimitOffset(c, { defaultLimit: 500, maxLimit: 500 });
+    const { limit } = parseLimitOffset(c, { defaultLimit: 50, maxLimit: 100 });
     const userFilter = parseReplayUserFilter({
       userId: c.req.query("userId"),
       userEmail: c.req.query("userEmail"),
@@ -80,6 +86,11 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     const toAt = to ? new Date(to) : null;
     if (from && Number.isNaN(fromAt?.getTime())) return invalidDateResponse(c, "from", from);
     if (to && Number.isNaN(toAt?.getTime())) return invalidDateResponse(c, "to", to);
+    const cursorRaw = c.req.query("cursor");
+    const cursor = decodeReplayCursor(cursorRaw);
+    if (cursorRaw && !cursor) {
+      return c.json({ error: "Invalid replay cursor", code: "INVALID_CURSOR" }, 400);
+    }
 
     const storageInfo = storage();
     const blobStorage = replayStorage;
@@ -98,7 +109,9 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       userFilter,
       from: fromAt,
       to: toAt,
-      isAvailable: (key) => blobStorage.headChunk(key),
+      cursor,
+      isAvailable: (key) =>
+        availabilityCache.resolve(key, (nextKey) => blobStorage.headChunk(nextKey)),
       now: now(),
     });
 
@@ -106,7 +119,12 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       c,
       parseWire(
         analyticsReplayRouteTable.sessions.response,
-        { sessions: page.sessions, retention: page.retention, storage: storageInfo },
+        {
+          sessions: page.sessions,
+          nextCursor: page.nextCursor,
+          retention: page.retention,
+          storage: storageInfo,
+        },
         "replay sessions",
       ),
     );
@@ -317,6 +335,8 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       deleteBlobs: (keys) => replayStorage.deleteChunks(keys),
       deleteRows: (eventIds) => service.deleteReplayChunkEvents(orgId, eventIds),
     });
+    // A purge changes blob existence; any probe cached before it must not keep a deleted recording playable.
+    availabilityCache.clear();
 
     // Audited after the run with what it actually removed — the numbers a reviewer would ask for. A failure here surfaces as a
     // 500; the run is idempotent, so a retry records the audit and deletes nothing new.

@@ -33,8 +33,10 @@ The current page mixes three different jobs into one long screen:
 > Verified with targeted replay/catalog/layout tests **16 files / 100 tests**, affected package typechecks
 > (server, contracts, client, catalog, layout-defaults), `pnpm check`, and a live browser walk: flat playable
 > rows with human labels, `?session=` selection and direct reload, player loading, Diagnostics disclosure,
-> Back to sessions, mobile list/player split and the Retention tab. Phase 2 (timeline polish, pagination/cached
-> availability) and Phase 3 (console/network/DOM capture) are follow-ons, not part of this implementation.
+> Back to sessions, mobile list/player split and the Retention tab. The follow-up RFC
+> [`RFC-SESSION-REPLAY-FOLLOWUPS.md`](RFC-SESSION-REPLAY-FOLLOWUPS.md) records the next milestones; M1 (server-side
+> keyset pagination + availability cache) and M2 (interaction timeline) are now implemented. M3-M7 (console/network/
+> DOM capture, error/trace markers, highlights/sharing) remain queued one at a time.
 
 It also exposes implementation concepts - session UUIDs, chunk counts, chunk storage keys, blob
 `HEAD` probes, and "Load chunk" - as primary UI. The result is noisy, makes "Play" feel like it did not

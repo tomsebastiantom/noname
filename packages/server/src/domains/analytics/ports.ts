@@ -60,6 +60,26 @@ export interface ReplayUserFilter {
   userEmail?: string;
 }
 
+/** One row of the replay page selection: the session and its last activity (the keyset page key). */
+export interface ReplaySessionRef {
+  sessionId: string;
+  lastTimestamp: string;
+}
+
+/** Opaque keyset cursor: the last session of the previous page, ordered by activity then id. */
+export interface ReplaySessionCursor {
+  lastTimestamp: string;
+  sessionId: string;
+}
+
+export interface ListReplaySessionRefsOptions {
+  limit: number;
+  from?: Date;
+  to?: Date;
+  cursor?: ReplaySessionCursor;
+  userFilter?: ReplayUserFilter;
+}
+
 /**
  * The identity facts a replay session has, read from ClickHouse.
  *
@@ -122,13 +142,15 @@ export interface AnalyticsStorage {
   aggregate(filters: AggregationFilters): Promise<AggregationResult[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
-  /** Sessions where any event (or user_identified) carries the user — O1 stitch at read time. */
-  listReplaySessionIdsForUser(orgId: string, filter: ReplayUserFilter): Promise<string[]>;
-  /** The org's replay sessions, most recently active first — the list's page selection, before any chunk rows are read. */
-  listReplaySessionIds(
+  /**
+   * One keyset page of replay sessions, most recently active first — before any chunk rows are read. A user filter
+   * selects sessions where any event carries that user; `limit` is intentionally `pageSize + 1` so the caller can
+   * tell whether another page exists without counting the whole estate.
+   */
+  listReplaySessionRefs(
     orgId: string,
-    options: { limit: number; from?: Date; to?: Date },
-  ): Promise<string[]>;
+    options: ListReplaySessionRefsOptions,
+  ): Promise<ReplaySessionRef[]>;
   loadReplaySessionIdentities(
     orgId: string,
     sessionIds: string[],
@@ -160,11 +182,10 @@ export interface AnalyticsService {
   aggregate(filters: AggregationFilters): Promise<AggregationResult[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
-  listReplaySessionIdsForUser(orgId: string, filter: ReplayUserFilter): Promise<string[]>;
-  listReplaySessionIds(
+  listReplaySessionRefs(
     orgId: string,
-    options: { limit: number; from?: Date; to?: Date },
-  ): Promise<string[]>;
+    options: ListReplaySessionRefsOptions,
+  ): Promise<ReplaySessionRef[]>;
   loadReplaySessionIdentities(
     orgId: string,
     sessionIds: string[],

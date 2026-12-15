@@ -178,4 +178,40 @@ describe("ClickHouse analytics dimensions", () => {
     });
     expect(clickhouseClient.query.mock.calls[2]?.[0].query).not.toContain("context_hash");
   });
+
+  it("pages replay sessions by keyset and keeps the user filter inside the chunk query", async () => {
+    clickhouseClient.query.mockResolvedValue({
+      json: vi.fn(async () => [
+        { sessionId: "s2", lastTimestamp: "2026-12-04 11:00:00.000" },
+        { sessionId: "s1", lastTimestamp: "2026-12-04 10:00:00.000" },
+      ]),
+    });
+    const storage = createClickHouseAnalyticsStorage();
+
+    const refs = await storage.listReplaySessionRefs("org-1", {
+      limit: 3,
+      cursor: { lastTimestamp: "2026-12-04T11:00:00.000Z", sessionId: "s2" },
+      userFilter: { userId: "u1" },
+    });
+
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain("max(timestamp) < toDateTime64({cursorAt:String}, 3)");
+    expect(call.query).toContain("toString(session_id) < {cursorSessionId:String}");
+    expect(call.query).toContain("ORDER BY max(timestamp) DESC, sessionId DESC");
+    expect(call.query).toContain("session_id IN (SELECT session_id");
+    expect(call.query).not.toContain("DISTINCT");
+    expect(call.query_params).toMatchObject({
+      limit: 3,
+      cursorAt: "2026-12-04 11:00:00.000",
+      cursorSessionId: "s2",
+      userId: "u1",
+    });
+    expect(refs).toEqual([
+      { sessionId: "s2", lastTimestamp: "2026-12-04T11:00:00.000Z" },
+      { sessionId: "s1", lastTimestamp: "2026-12-04T10:00:00.000Z" },
+    ]);
+  });
 });

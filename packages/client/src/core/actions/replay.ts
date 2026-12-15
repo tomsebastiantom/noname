@@ -7,6 +7,7 @@ import {
   type ReplayRetentionApply,
   type ReplayRetentionUsage,
   type ReplaySessionListFilter,
+  type ReplaySessionSummary,
   saveReplayRetention,
 } from "../../data/session-replay";
 import { ADMIN_STATE } from "../admin-state";
@@ -23,28 +24,57 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Handler state is the nested renderer snapshot; read a slash-path without assuming the top-level key shape. */
+function stateAt<T>(state: Record<string, unknown> | undefined, path: string): T | undefined {
+  let value: unknown = state;
+  for (const segment of path.split("/").filter(Boolean)) {
+    if (value === null || typeof value !== "object") return undefined;
+    value = (value as Record<string, unknown>)[segment];
+  }
+  return value as T | undefined;
+}
+
 async function loadSessions(
   filter: ReplaySessionListFilter | undefined,
   setState: (path: string, value: unknown) => void,
+  options: { append?: boolean; state?: Record<string, unknown> } = {},
 ): Promise<void> {
+  const append = options.append === true;
   setState(ADMIN_STATE.replay.loading, true);
   setState(ADMIN_STATE.replay.error, null);
-  setState(ADMIN_STATE.replay.filters, filter ?? {});
+  if (!append) setState(ADMIN_STATE.replay.filters, filter ?? {});
   try {
     const page = await fetchReplaySessions(filter);
-    setState(ADMIN_STATE.replay.sessions, page.sessions);
+    if (append) {
+      const previous =
+        stateAt<ReplaySessionSummary[]>(options.state, ADMIN_STATE.replay.sessions) ?? [];
+      const seen = new Set(previous.map((session) => session.sessionId));
+      setState(ADMIN_STATE.replay.sessions, [
+        ...previous,
+        ...page.sessions.filter((session) => !seen.has(session.sessionId)),
+      ]);
+    } else {
+      setState(ADMIN_STATE.replay.sessions, page.sessions);
+    }
+    setState(ADMIN_STATE.replay.nextCursor, page.nextCursor ?? null);
     setState(ADMIN_STATE.replay.storage, page.storage);
   } catch (error) {
     setState(ADMIN_STATE.replay.error, messageOf(error));
-    setState(ADMIN_STATE.replay.sessions, []);
+    if (!append) {
+      setState(ADMIN_STATE.replay.sessions, []);
+      setState(ADMIN_STATE.replay.nextCursor, null);
+    }
   } finally {
     setState(ADMIN_STATE.replay.loading, false);
   }
 }
 
 export const replayActions = {
-  listReplaySessions: (async (params, setState) => {
-    await loadSessions((params ?? {}) as ReplaySessionListFilter, setState);
+  listReplaySessions: (async (params, setState, state) => {
+    const { append, ...filter } = (params ?? {}) as ReplaySessionListFilter & {
+      append?: boolean;
+    };
+    await loadSessions(filter, setState, { append: append === true, state });
   }) satisfies CatalogActionHandler,
 
   playReplaySession: (async (params, setState) => {
@@ -93,7 +123,7 @@ export const replayActions = {
       setState(ADMIN_STATE.replay.storage, view.storage);
       setState(ADMIN_STATE.replay.retentionSaved, true);
       // The window changed, so the rows' expired badges did too: reload the table with the filters it was shown with.
-      const filters = state[ADMIN_STATE.replay.filters] as ReplaySessionListFilter | undefined;
+      const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters);
       await loadSessions(filters, setState);
     } catch (error) {
       setState(ADMIN_STATE.replay.retentionError, messageOf(error));
@@ -110,7 +140,7 @@ export const replayActions = {
       setState(ADMIN_STATE.replay.retentionApplied, applied);
       const view = await fetchReplayRetention();
       setState(ADMIN_STATE.replay.retention, view);
-      const filters = state[ADMIN_STATE.replay.filters] as ReplaySessionListFilter | undefined;
+      const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters);
       await loadSessions(filters, setState);
     } catch (error) {
       setState(ADMIN_STATE.replay.retentionError, messageOf(error));

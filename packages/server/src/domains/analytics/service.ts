@@ -128,12 +128,8 @@ export function createAnalyticsService(
       return storage.segmentEvents(filters);
     },
 
-    async listReplaySessionIdsForUser(orgId, filter) {
-      return storage.listReplaySessionIdsForUser(orgId, filter);
-    },
-
-    async listReplaySessionIds(orgId, options) {
-      return storage.listReplaySessionIds(orgId, options);
+    async listReplaySessionRefs(orgId, options) {
+      return storage.listReplaySessionRefs(orgId, options);
     },
 
     async loadReplaySessionIdentities(orgId, sessionIds) {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { orgMiddleware } from "../../../platform/org";
 import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
 import type { AnalyticsEventDTO, AnalyticsService } from "../ports";
+import { resetReplayAvailabilityCacheForTests } from "../replay-availability-cache";
 import type { ReplayBlobStorage } from "../replay-storage";
 import { createAnalyticsRoutes } from "./api";
 import type { AnalyticsRouteDeps } from "./routes/deps";
@@ -73,8 +74,9 @@ function testApp(
 function replayService(overrides: Partial<AnalyticsService>): AnalyticsService {
   return {
     query: vi.fn(async () => []),
-    listReplaySessionIdsForUser: vi.fn(async () => []),
-    listReplaySessionIds: vi.fn(async () => ["sess-1"]),
+    listReplaySessionRefs: vi.fn(async () => [
+      { sessionId: "sess-1", lastTimestamp: "2026-12-04T12:00:00.000Z" },
+    ]),
     loadReplaySessionIdentities: vi.fn(async () => ({})),
     ...overrides,
   } as unknown as AnalyticsService;
@@ -82,6 +84,7 @@ function replayService(overrides: Partial<AnalyticsService>): AnalyticsService {
 
 describe("analytics read auth", () => {
   beforeEach(() => {
+    resetReplayAvailabilityCacheForTests();
     vi.stubEnv("ZITADEL_PROJECT_ID", "proj-123");
   });
 
@@ -262,9 +265,11 @@ describe("analytics read auth", () => {
   });
 
   it("GET /replay/sessions filters by userId via query-time stitch", async () => {
-    const listReplaySessionIdsForUser = vi.fn(async () => ["sess-1"]);
+    const listReplaySessionRefs = vi.fn(async () => [
+      { sessionId: "sess-1", lastTimestamp: "2026-12-04T12:00:00.000Z" },
+    ]);
     const query = vi.fn(async () => [sampleEvent]);
-    const app = testApp(replayService({ query, listReplaySessionIdsForUser }), {
+    const app = testApp(replayService({ query, listReplaySessionRefs }), {
       headChunk: async () => "present",
     } as unknown as ReplayBlobStorage);
     const res = await app.request("/api/analytics/replay/sessions?userId=user-1", {
@@ -274,7 +279,10 @@ describe("analytics read auth", () => {
       },
     });
     expect(res.status).toBe(200);
-    expect(listReplaySessionIdsForUser).toHaveBeenCalledWith("org-1", { userId: "user-1" });
+    expect(listReplaySessionRefs).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ userFilter: { userId: "user-1" } }),
+    );
     expect(query).toHaveBeenCalledWith(
       expect.objectContaining({
         orgId: "org-1",

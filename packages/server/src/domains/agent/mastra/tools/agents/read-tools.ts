@@ -395,11 +395,12 @@ export function createReadReplaySessionsTool(deps: AgentToolDeps, scope: AgentTo
         return refuse("invalid_window", { message: (error as Error).message });
       }
       const wanted = clampReadLimit(limit);
-      const sessionIds = await deps.analytics.listReplaySessionIds(orgId, {
+      const sessionRefs = await deps.analytics.listReplaySessionRefs(orgId, {
         limit: wanted,
         from: window.from,
         to: window.to,
       });
+      const sessionIds = sessionRefs.map((ref) => ref.sessionId);
       const identities = await deps.analytics.loadReplaySessionIdentities(orgId, sessionIds);
       return {
         from: window.from.toISOString(),

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReplayChunkRow } from "./ports";
+import {
+  resetReplayAvailabilityCacheForTests,
+  sharedReplayAvailabilityCache,
+} from "./replay-availability-cache";
 import { DEFAULT_MAX_BYTES, ReplayRetentionError } from "./replay-retention";
 import {
   createReplayRetentionSweep,
@@ -113,6 +117,19 @@ describe("replay-retention sweep — dry run", () => {
 });
 
 describe("replay-retention sweep — apply", () => {
+  it("invalidates the shared availability cache after deleting recordings", async () => {
+    resetReplayAvailabilityCacheForTests();
+    const key = "replays/org/sess-expired/exp-1.json.gz";
+    const cache = sharedReplayAvailabilityCache();
+    await cache.resolve(key, async () => "present");
+    expect(cache.get(key)).toBe("present");
+
+    const ctx = harness({ org: sampleRows() });
+    await ctx.sweep({ dryRun: false });
+
+    expect(cache.get(key)).toBeUndefined();
+  });
+
   it("removes expired rows and the orphaned session, and keeps a session with a present chunk", async () => {
     const ctx = harness({ org: sampleRows() });
 

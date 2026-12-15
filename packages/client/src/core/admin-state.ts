@@ -97,6 +97,8 @@ export const ADMIN_STATE = {
   replay: {
     /** One row per playable session; the server filters unavailable/expired sessions before sending the list. */
     sessions: "/admin/replay/sessions",
+    /** Opaque cursor for the next page; `null` when the list is complete. */
+    nextCursor: "/admin/replay/nextCursor",
     loading: "/admin/replay/loading",
     error: "/admin/replay/error",
     selectedSessionId: "/admin/replay/selectedSessionId",

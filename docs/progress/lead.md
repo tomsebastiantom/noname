@@ -77,6 +77,7 @@ boot lines that read as crashes but were dependency-state noise.
 | D5 | Replay probe budget 1.5 s → 5 s (`replay-storage.ts`) + classified | a cold signed `HeadBucket` through the `:30900` forward exceeded 1.5 s and reported a **healthy** store as unavailable |
 | D6 | `lib/api.ts` reads the 401 envelope before classifying; copy moved to the label layer (`@noname/catalog`), codes stay in code | the canned "sign in to edit" string replaced the server's reason ("Invalid email or password"), and it named a demo account + dev port |
 | D7 | `dev.cmd` launcher at the repo root | `pnpm dev:stack` required knowing the repo layout; double-click now works and a failure keeps the window readable |
+| D8 | Replay list uses keyset `(lastTimestamp, sessionId)` pagination plus a bounded TTL/single-flight availability cache; manual apply and the scheduled sweep invalidate it | hard `LIMIT 500` made older sessions unreachable and repeated every refresh's `HEAD`s; `OFFSET` scans and shifts under inserts, while a stale "present" would offer a deleted recording |
 
 **Decision (D6), alternatives:** (a) map every failure code to a stored per-tenant document — rejected for login
 because *"Login is shared product UI; the demo's branding is settings data, not a layout copy"*
@@ -571,6 +572,60 @@ implemented parts.
   shows 132 rrweb events, Diagnostics opens, Back returns to the list, mobile list/player split and Retention
   tab work. Full suite not re-run (owner asked for edited surfaces).
 - **Commit:** `3cbdb991`.
+
+## 2026-12-15 — Session Replay follow-ups M1/M2 (keyset pagination, availability cache, timeline)
+
+Owner asked to continue the follow-ups one at a time, with proper scalable server-side pagination/cache rather than a
+client/offset shortcut, then code review, fix findings, a sidebar-browser walk, and commit. M1 and M2 shipped; the
+remaining milestones are queued in `docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS.md`.
+
+- **M1 server pagination:** `listReplaySessionRefs(orgId, {limit, from, to, cursor, userFilter})` replaces the two
+  id-only reads. ClickHouse returns `(sessionId, lastTimestamp)` ordered by `max(timestamp) DESC, sessionId DESC`;
+  the opaque `cursor` is `{lastTimestamp, sessionId}` and is applied in `HAVING` (keyset, no OFFSET). The user-filter
+  path is a subquery over the same event table, so page order is the session's real last activity. The page asks for
+  `limit + 1`; default 50, max 100; malformed cursor is `400 INVALID_CURSOR`; `nextCursor` is built from the last raw
+  ref so hidden rows cannot skip a page.
+- **M1 availability cache:** `replay-availability-cache.ts` is a bounded (20k, LRU) TTL (30 s) single-flight cache;
+  only `present`/`missing` are cached, `unavailable` is retried, and `clear()` bumps a generation so an in-flight
+  pre-purge probe cannot restore a stale "present". Route list uses bounded concurrency 8 via
+  `platform/concurrency.mapWithConcurrency`; manual retention apply and the **scheduled sweep** both invalidate the
+  shared cache (the sweep calls the same invalidation hook).
+- **M1 contract/client:** `replaySessionsSchema` adds `nextCursor`; `limit` default 50/max 100. Client append uses
+  the nested renderer state (`stateAt` slash-path helper — the prior flat `state[path]` lookup was a latent bug for
+  multi-segment paths), dedupes by session id, exposes **Load more**, and walks cursors when a deep link targets an
+  older session. Contract/server/agent callers updated; the agent read tool maps refs to ids.
+- **M2 timeline:** `replay-timeline.ts` derives navigation/click/input/custom markers from rrweb events (safe
+  pathname only; URL query tokens stripped; max 200; repeated chunk-checkout Meta events with the same pathname are
+  deduped). The player renders the marker list only when non-empty and calls `rrweb-player.goto(offset, true)`.
+  Labels are flat spec props; no unused startedAt/duration/empty-panel knob remains.
+- **Review fixes:** dual Standards+Spec review run on the diff. Fixed hard findings (RFC claimed progress evidence
+  before it was written; RFC lacked alternatives/precedent; the scheduled sweep did not invalidate the cache
+  initially). Fixed judgement findings that mattered: reused `mapWithConcurrency`, named the list-options type,
+  reused `toClickHouseTimestamp`, narrowed timeline labels, removed unused timeline fields, added cursor/user-filter
+  adapter coverage, filtered-short-page coverage, manual-apply + scheduled-sweep invalidation tests, and a
+  `ReplayPlayer` marker→goto test. Note: the three replay caches (retention, identity, availability) still share a
+  TTL/single-flight shape; extracting one shared utility would touch two pre-existing caches and was left out of this
+  milestone (no behaviour defect, judgement smell only).
+- **Evidence:** final targeted run **22 files / 134 tests** (server replay sessions 17, cache 3, sweep 14, ClickHouse
+  adapter 5, routes 25, read-auth 11, route contracts 6; contracts 3; client action 2, replay UI 10, timeline 2,
+  ReplayPlayer 1, label encoding 2; catalog + layout defaults suites); affected typechecks server/contracts/client/
+  catalog/layout-defaults exit 0; `pnpm check` exit 0 with 7 pre-existing warnings. Live sidebar-browser walk on the
+  running stack: signed-in admin `/admin/settings/replay` showed 50 playable rows with human labels/durations and a
+  Load more control when `nextCursor` was present; direct `?session=` URL showed the player with 49 rrweb events;
+  Timeline showed `Navigation · /login`, inputs and `Navigation · /admin/settings/replay` (duplicate chunk Meta
+  suppressed); Diagnostics opened; Back returned to the list; Retention tab rendered. Browser-authenticated API probe
+  at `limit=10` returned 10 first-page ids, a non-empty opaque cursor, and a disjoint second page. Full suite not
+  re-run (owner asked to test edited surfaces).
+- **Commit:** (pending; this section is committed with the code).
+
+### Decision (D8), alternatives
+
+Chosen: keyset `(lastTimestamp, sessionId)` cursor, bounded page, and a bounded TTL/single-flight availability cache
+with generation-scoped clear. Rejected: keeping `LIMIT 500` (older sessions unreachable, N probes per refresh);
+`OFFSET` (ClickHouse scans the skipped groups, insert shifts duplicate/skip rows); no cache (repeated HEADs); and
+persisted/bucket-listing availability (more write-path and adapter surface than needed now). Precedent: cursor APIs
+such as GitHub REST and Stripe `starting_after`, and standard single-flight cache-aside (Go `singleflight`); the repo's
+retention/identity caches already use TTL + single-flight shapes. Full option table is in RFC §6.
 
 ## Resume
 

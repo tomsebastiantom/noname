@@ -206,6 +206,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     | string
     | null
     | undefined;
+  const nextCursor = useStateValue(ADMIN_STATE.replay.nextCursor) as string | null | undefined;
   const playback = useStateValue(ADMIN_STATE.replay.playback) as
     | ReplayPlaybackState
     | null
@@ -242,6 +243,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   // The action context changes identity on every dispatch; keep a stable handle for URL-driven effects.
   const executeRef = useRef(execute);
   executeRef.current = execute;
+  const autoLoadKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const onPopState = () => setRequestedSessionId(readSessionIdFromUrl());
@@ -277,10 +279,42 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     }
   }, [loading, sessions, selectedSessionId]);
 
+  // A deep link may point at a session older than the first page. Walk the keyset cursor only while the requested id
+  // is absent; once found (or the list is exhausted) this stops. The cursor is the progress key, so a repeat request
+  // cannot spin.
+  useEffect(() => {
+    if (loading || !requestedSessionId || selectedSessionId === requestedSessionId) return;
+    if (sessions.some((item) => item.sessionId === requestedSessionId) || !nextCursor) return;
+    const key = `${requestedSessionId}:${nextCursor}`;
+    if (autoLoadKeyRef.current === key) return;
+    autoLoadKeyRef.current = key;
+    const params: { q?: string; from?: string; to?: string; cursor: string; append: boolean } = {
+      cursor: nextCursor,
+      append: true,
+    };
+    if (activeSearch) params.q = activeSearch;
+    if (fromDate) params.from = new Date(`${fromDate}T00:00:00`).toISOString();
+    if (toDate) params.to = new Date(`${toDate}T23:59:59.999`).toISOString();
+    executeRef.current({
+      action: "listReplaySessions",
+      params,
+    });
+  }, [
+    requestedSessionId,
+    loading,
+    sessions,
+    selectedSessionId,
+    nextCursor,
+    activeSearch,
+    fromDate,
+    toDate,
+  ]);
+
   const selectedSession = sessions.find((item) => item.sessionId === selectedSessionId) ?? null;
   const requestedMissing =
     !loading &&
     !loadError &&
+    !nextCursor &&
     requestedSessionId !== null &&
     !sessions.some((item) => item.sessionId === requestedSessionId);
 
@@ -295,6 +329,14 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
 
   function reload(q?: string) {
     void execute({ action: "listReplaySessions", params: currentFilter(q) });
+  }
+
+  function loadMore() {
+    if (!nextCursor) return;
+    void execute({
+      action: "listReplaySessions",
+      params: { ...currentFilter(activeSearch), cursor: nextCursor, append: true },
+    });
   }
 
   function openSession(sessionItem: ReplaySessionSummary) {
@@ -510,6 +552,17 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     })}
                   </ul>
                 )}
+                {nextCursor ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={loading}
+                    onClick={loadMore}
+                  >
+                    {labels.loadMoreLabel}
+                  </Button>
+                ) : null}
               </CardContent>
             </Card>
 
@@ -558,6 +611,12 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                         playerMissingDetailTemplate={labels.playerMissingDetailTemplate}
                         playerPartialCountTemplate={labels.playerPartialCountTemplate}
                         playerEventCountTemplate={labels.playerEventCountTemplate}
+                        timelineTitle={labels.timelineTitle}
+                        timelineHint={labels.timelineHint}
+                        timelineNavigationLabel={labels.timelineNavigationLabel}
+                        timelineClickLabel={labels.timelineClickLabel}
+                        timelineInputLabel={labels.timelineInputLabel}
+                        timelineCustomLabel={labels.timelineCustomLabel}
                         onRetry={playSelectedSession}
                       />
                     ) : (

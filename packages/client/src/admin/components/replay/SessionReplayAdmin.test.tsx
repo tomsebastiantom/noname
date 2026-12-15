@@ -28,6 +28,8 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   /** The actions the panel dispatched, in order. */
   dispatches: [] as string[],
+  /** Full action bindings (params included) for pagination assertions. */
+  bindings: [] as Array<{ action: string; params?: unknown }>,
   /** Session reads the shared hook started; the test decides when each settles. */
   sessionReads: [] as { resolve: (status: AuthSessionStatus) => void }[],
 }));
@@ -36,8 +38,9 @@ vi.mock("@json-render/react", () => ({
   // The real provider's context value is a `useMemo` over `loadingActions`, so every dispatch changes `execute`
   // identity. Building a fresh object per render reproduces exactly that churn — the condition the defect needs.
   useActions: () => ({
-    execute: async (binding: { action: string }) => {
+    execute: async (binding: { action: string; params?: unknown }) => {
       hoisted.dispatches.push(binding.action);
+      hoisted.bindings.push(binding);
     },
   }),
   useStateValue: (path: string) => hoisted.state[path],
@@ -121,6 +124,7 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/admin/settings/replay");
   hoisted.state = {
     [ADMIN_STATE.replay.sessions]: [],
+    [ADMIN_STATE.replay.nextCursor]: null,
     [ADMIN_STATE.replay.loading]: false,
     [ADMIN_STATE.replay.error]: null,
     [ADMIN_STATE.replay.storage]: null,
@@ -134,6 +138,7 @@ beforeEach(() => {
     [ADMIN_STATE.replay.playback]: null,
   };
   hoisted.dispatches = [];
+  hoisted.bindings = [];
   hoisted.sessionReads = [];
   container = document.createElement("div");
   document.body.append(container);
@@ -306,5 +311,32 @@ describe("SessionReplayAdmin session list", () => {
     await renderPanel();
 
     expect(container.textContent).toContain("This recording is no longer available.");
+  });
+
+  it("offers Load more and requests the next keyset page with append", async () => {
+    hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
+    hoisted.state[ADMIN_STATE.replay.loading] = false;
+    hoisted.state[ADMIN_STATE.replay.nextCursor] = "cursor-2";
+    await renderPanel();
+
+    await clickButton("Load more");
+
+    expect(hoisted.bindings).toContainEqual({
+      action: "listReplaySessions",
+      params: { cursor: "cursor-2", append: true },
+    });
+  });
+
+  it("walks the cursor to find a deep-linked session that is older than the first page", async () => {
+    window.history.replaceState({}, "", "/admin/settings/replay?session=older-session");
+    hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
+    hoisted.state[ADMIN_STATE.replay.loading] = false;
+    hoisted.state[ADMIN_STATE.replay.nextCursor] = "cursor-2";
+    await renderPanel();
+
+    expect(hoisted.bindings).toContainEqual({
+      action: "listReplaySessions",
+      params: { cursor: "cursor-2", append: true },
+    });
   });
 });
