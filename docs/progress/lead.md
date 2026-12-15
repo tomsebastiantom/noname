@@ -427,8 +427,9 @@ Owner feedback: the Account section had two links ("My account" and "Account sec
 ## Resume
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid
-removal is in commit `9f13f251` (this note is a docs-only follow-up). Full `pnpm test` on the final tree:
-875 passed files + 21 skipped (896), 5906 passed / 70 skipped, exit 0; `pnpm -r build` exit 0; live walk of
-`/admin` done. Nothing pending. Next action: none — restart the stack with `.\dev.cmd` (or `pnpm dev:stack`)
-when needed. The queued owner decisions in the earlier Resume (production env contract, hardcoded-copy
-ratchet, spec-authoring syntax) remain unchanged.
+removal is in commit `9f13f251`; the Account security / My account merge is in commit `474e535b` (this note
+is a docs-only follow-up). Full `pnpm test` on the final tree: 875 passed files + 21 skipped (896), 5905
+passed / 70 skipped, exit 0; `pnpm -r build` exit 0; live walk of `/admin` and the merged account page
+done. Nothing pending. Next action: none — restart the stack with `.\dev.cmd` (or `pnpm dev:stack`) when
+needed. The queued owner decisions in the earlier Resume (production env contract, hardcoded-copy ratchet,
+spec-authoring syntax) remain unchanged.
