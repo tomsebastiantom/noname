@@ -525,19 +525,41 @@ cadence was demo-only and dry-run was (and remains) read-only.
   exit 0; `pnpm check` exit 0 (7 pre-existing warnings). Full suite not re-run (owner asked for edited surfaces).
 - **Commit:** `e76cd87f`.
 
+## 2026-12-15 — Session Replay UX proposal (awaiting owner approval)
+
+Owner reviewed the current Session Replay page, asked for a written document with all options and a
+recommendation before any implementation, and will read/approve it.
+
+- **Created:** `docs/2026-12-15/DECISION-SESSION-REPLAY-EXPERIENCE.md` (proposal, no application code).
+- **Current-state inventory:** one page stacks the visitor table, nested session list, player card and
+  retention card; `hasChunks` is metadata presence while `available` is a first-chunk HEAD; `Check storage`
+  repeats that HEAD and the client also auto-probes on visitor expand; the player is rrweb-only.
+- **Options:** do nothing, minimal cleanup, flat playable-session list + master-detail player
+  (recommended), two-page list/detail, visitor-first master-detail, full evaluation workbench.
+- **Recommendation:** Option B, with server-side playable-only flat session rows, human labels, `?session=`
+  deep links, diagnostics drawer, retention tab, no hidden-session client cache, and bounded/cached
+  availability later. Console/network/DOM evaluation is a separate capture phase because the current
+  recorder only records rrweb.
+- **Owner decisions queued:** shape (B/C/D), playable-only, expired-but-stored visibility, grouping,
+  deep-link form, phase-1 evaluation scope, retention placement. No app changes until approval.
+- **Commit:** `78371130` (docs only).
+
 ## Resume
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid
 removal is in commit `9f13f251`; the Account security / My account merge is in commit `474e535b`; Dashboard
 naming + collapsible extension nav groups are in commit `a15e5d31`; the sidebar/auth UX follow-up is in commit
 `ce859aea`; the browser telemetry feedback-loop + dev launcher fix is in commit `d2054ebc` (this note is a
-docs-only follow-up); the replay-retention sweep is now daily in commit `e76cd87f`. The last full `pnpm test` on an
+docs-only follow-up); the replay-retention sweep is now daily in commit `e76cd87f`; the Session Replay UX
+proposal is in commit `78371130` (docs only) and awaits the owner's answers to its seven decisions before any
+phase-1 implementation. The last full `pnpm test` on an
 earlier tree (`a15e5d31`) was 875 passed files + 21
 skipped (896), 5910 passed / 70 skipped, exit 0, with `pnpm -r build` exit 0. After the owner asked to test only
 the edited surfaces, the final follow-up ran targeted tests (browser SDK performance 3/3 + init-subsystems 8/8,
 admin/auth/status targeted suites earlier), typecheck, SDK/client builds and `pnpm check` — all green; the full
 suite was cancelled and not re-run. Live walks covered Dashboard, collapsible sections, merged account/auth
-pages, and a fresh dev stack `stack ready in 66.6 s`. Nothing pending. Next action: none — restart the stack with
+pages, and a fresh dev stack `stack ready in 66.6 s`. No implementation is pending until the replay proposal is
+approved. Next action: none for code — restart the stack with
 `.\dev.cmd` (or `pnpm dev:stack`) when needed, but first reload/hard-refresh existing app tabs so they pick up
 the fixed browser SDK. The Rancher Desktop/WSL host remains memory-tight (known E-01/E-02), so if the node goes
 NotReady again restart Rancher Desktop. The queued owner decisions in the earlier Resume (production env
