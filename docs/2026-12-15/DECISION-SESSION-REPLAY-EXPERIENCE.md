@@ -1,7 +1,7 @@
 # Decision: Session Replay experience
 
 **Date:** 2026-12-15 (America/New_York)  
-**Status:** Proposed - awaiting owner approval. No application code has changed.  
+**Status:** Approved by the owner on 2026-12-15; Phase 1 implemented and verified (evidence in `docs/progress/lead.md`).  
 **Scope:** the admin Session Replay page, its player, the session-list read API, and the placement of replay retention controls.
 
 ## 1. Why this document exists
@@ -19,6 +19,23 @@ The current page mixes three different jobs into one long screen:
 2. **Watch and evaluate a recording** (the player and session detail).
 3. **Configure retention** (days, storage cap, apply now).
 
+> **Implementation note (2026-12-15):** The owner approved the recommended choices and asked to implement them.
+> Section 2 describes the page and API **before** this change. The implemented Phase 1 now uses:
+>
+> - a **flat, playable-only session list** from the server (one item per session; no visitor grouping, no
+>   `hasChunks`, no expired/missing/no-key rows; a storage outage returns 503 instead of an empty list);
+> - one client session list + one player, human session labels (person/email or `Anonymous visitor #XXXX`),
+>   `?session=<id>` deep links/back-forward, a separate **Retention** tab and a collapsed **Diagnostics** disclosure;
+> - no `Check storage`, `Load chunk`, chunk column, storage keys, `Show unavailable`, `Only sessions with stored
+>   chunks`, per-row probes or chunk preview in the primary UI/action surface;
+> - server-owned filtering, sorting and availability; the client only renders the session list and player.
+>
+> Verified with targeted replay/catalog/layout tests **16 files / 100 tests**, affected package typechecks
+> (server, contracts, client, catalog, layout-defaults), `pnpm check`, and a live browser walk: flat playable
+> rows with human labels, `?session=` selection and direct reload, player loading, Diagnostics disclosure,
+> Back to sessions, mobile list/player split and the Retention tab. Phase 2 (timeline polish, pagination/cached
+> availability) and Phase 3 (console/network/DOM capture) are follow-ons, not part of this implementation.
+
 It also exposes implementation concepts - session UUIDs, chunk counts, chunk storage keys, blob
 `HEAD` probes, and "Load chunk" - as primary UI. The result is noisy, makes "Play" feel like it did not
 navigate anywhere, and hides the one question an operator should be able to answer at a glance:
@@ -28,7 +45,7 @@ This document inventories the current behavior, compares the common patterns in 
 OpenReplay, lists the options, and recommends a phased direction for approval. No implementation is included
 in this change.
 
-## 2. What the current page actually does
+## 2. What the page did before this change
 
 ### 2.1 Client
 
@@ -379,7 +396,7 @@ Target list behavior:
 
 ## 7. Phased plan
 
-### Phase 1 - the approval target
+### Phase 1 - implemented (the approval target)
 
 1. Server: playable-only, flat session list; filter missing/expired before response; update contract and
    tests; remove client-side availability probes/toggle from the main path.
@@ -417,9 +434,9 @@ Target list behavior:
 - Narrow-screen layout works with list and player as separate steps.
 - Contract, server list/availability tests, client rendering tests and a live browser walk cover the above.
 
-## 9. Decisions requested from the owner
+## 9. Decisions approved by the owner
 
-Please approve or change these before implementation:
+Approved on 2026-12-15 with the recommendation as written:
 
 1. **Recommended shape:** Option B (flat playable session list + master-detail player, with a separate
    player view on mobile). Alternatives: C (two separate pages) or D (visitor-first).

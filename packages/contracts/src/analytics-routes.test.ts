@@ -18,6 +18,7 @@ const TRACE_ROW = {
 const SESSION = {
   sessionId: "sess-1",
   chunkCount: 3,
+  firstTimestamp: "2026-11-30T09:55:00.000Z",
   lastTimestamp: "2026-11-30T10:00:00.000Z",
   storageKeys: ["org-1/sess-1/0.json"],
   userId: "user-1",
@@ -27,21 +28,8 @@ const SESSION = {
   retentionExpired: false,
 };
 
-const VISITOR = {
-  visitorKey: "u:user-1",
-  identified: true,
-  userId: "user-1",
-  userEmail: null,
-  userDisplayName: null,
-  sessionCount: 1,
-  chunkCount: 3,
-  lastTimestamp: "2026-11-30T10:00:00.000Z",
-  retentionExpired: false,
-  sessions: [SESSION],
-};
-
 const REPLAY_PAGE = {
-  visitors: [VISITOR],
+  sessions: [SESSION],
   retention: {
     retentionDays: 30,
     maxBytes: 5_368_709_120,
@@ -84,7 +72,7 @@ describe("analytics route contracts", () => {
     expect(
       analyticsReplayRouteTable.sessions.response.safeParse({
         ...REPLAY_PAGE,
-        visitors: [{ ...VISITOR, chunkCount: -1 }],
+        sessions: [{ ...SESSION, chunkCount: -1 }],
       }).success,
     ).toBe(false);
   });

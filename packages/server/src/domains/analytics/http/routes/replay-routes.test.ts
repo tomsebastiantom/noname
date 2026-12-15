@@ -155,7 +155,7 @@ beforeEach(() => {
 });
 
 describe("GET /replay/sessions", () => {
-  it("publishes visitor rows that satisfy the contract, with identity from the directory", async () => {
+  it("publishes flat playable sessions that satisfy the contract, with identity from the directory", async () => {
     const { routes } = harness();
     const response = await routes.request("/replay/sessions");
     const payload = await data<unknown>(response);
@@ -163,19 +163,48 @@ describe("GET /replay/sessions", () => {
     expect(response.status).toBe(200);
     expect(analyticsReplayRouteTable.sessions.response.safeParse(payload).success).toBe(true);
     const page = payload as {
-      visitors: Array<Record<string, unknown>>;
+      sessions: Array<Record<string, unknown>>;
       retention: { retentionDays: number };
       storage: { configured: boolean };
     };
-    expect(page.visitors).toHaveLength(1);
-    expect(page.visitors[0]).toMatchObject({
-      visitorKey: "u:user-1",
+    expect(page.sessions).toHaveLength(1);
+    expect(page.sessions[0]).toMatchObject({
+      sessionId: CHUNK_EVENT.sessionId,
       userEmail: "editor@zitadel.localhost",
       userDisplayName: "Editor",
-      sessionCount: 1,
+      userId: "user-1",
     });
     expect(page.retention.retentionDays).toBe(30);
     expect(page.storage.configured).toBe(true);
+  });
+
+  it("filters out a session whose first chunk blob is missing", async () => {
+    const { routes } = harness({
+      storage: { headChunk: vi.fn(async () => "missing" as const) },
+    });
+    const response = await routes.request("/replay/sessions");
+    const payload = await data<{ sessions: unknown[] }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.sessions).toEqual([]);
+  });
+
+  it("answers 503 when replay storage is unavailable instead of pretending there are no sessions", async () => {
+    const { routes } = harness({
+      storage: { headChunk: vi.fn(async () => "unavailable" as const) },
+    });
+    const response = await routes.request("/replay/sessions");
+
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { code?: string }).code).toBe("SERVICE_UNAVAILABLE");
+  });
+
+  it("answers 503 with a named code when replay storage is not configured", async () => {
+    const { routes } = harness({ storage: null });
+    const response = await routes.request("/replay/sessions");
+
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { code?: string }).code).toBe("REPLAY_STORAGE_DOWN");
   });
 
   it("rejects an unparseable date window with a named error", async () => {

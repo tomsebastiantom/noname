@@ -393,11 +393,9 @@ export const adminActionSchemas = {
         /** Inclusive ISO instants bounding the chunk timestamps (the table's date filter). */
         from: z.string().optional(),
         to: z.string().optional(),
-        /** Keep only sessions the server can play (at least one stored blob key). */
-        hasChunks: z.boolean().optional(),
       })
       .optional(),
-    description: "List session replay visitors for this org (admin only)",
+    description: "List playable session replay recordings for this org (admin only)",
   },
   loadAnalyticsAdmin: {
     description: "Load recent analytics events and event-type aggregations",
@@ -411,13 +409,6 @@ export const adminActionSchemas = {
     }),
     description: "Load span waterfall for one trace",
   },
-  loadReplayChunk: {
-    params: z.object({
-      storageKey: z.string().min(1),
-      sessionId: z.string().optional(),
-    }),
-    description: "Load one rrweb replay chunk by storage key",
-  },
   playReplaySession: {
     params: z.object({
       sessionId: z.string().min(1),
@@ -425,10 +416,8 @@ export const adminActionSchemas = {
     }),
     description: "Load and merge all replay chunks for playback",
   },
-  probeReplayBlob: {
-    params: z.object({ storageKey: z.string().min(1) }),
-    description:
-      "HEAD one replay chunk to fill the missing-blob badge (on demand, never per row on load)",
+  clearReplayPlayback: {
+    description: "Deselect the current replay session and clear its player state",
   },
   loadReplayRetention: {
     description: "Read the tenant's replay retention policy and its storage usage",

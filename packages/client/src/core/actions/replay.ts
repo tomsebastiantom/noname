@@ -1,12 +1,8 @@
 import {
   applyReplayRetention,
-  fetchReplayChunk,
   fetchReplayRetention,
   fetchReplaySessionPlayback,
   fetchReplaySessions,
-  probeReplayChunk,
-  type ReplayBlobProbe,
-  type ReplayChunkLoad,
   type ReplayPlaybackState,
   type ReplayRetentionApply,
   type ReplayRetentionUsage,
@@ -23,14 +19,6 @@ import type { CatalogActionHandler } from "./types";
  * array means nothing happened": the parent rendered a blank card for a 404, a 403 and an empty recording alike.
  */
 
-/**
- * The probe results, owned here rather than re-read from the state snapshot.
- *
- * Two probes started from the same render receive the same snapshot, so a read-modify-write in the handler dropped whichever
- * finished first. The action is the only writer, so it keeps the map and publishes a copy.
- */
-const blobProbes = new Map<string, ReplayBlobProbe>();
-
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -44,11 +32,8 @@ async function loadSessions(
   setState(ADMIN_STATE.replay.filters, filter ?? {});
   try {
     const page = await fetchReplaySessions(filter);
-    setState(ADMIN_STATE.replay.sessions, page.visitors);
+    setState(ADMIN_STATE.replay.sessions, page.sessions);
     setState(ADMIN_STATE.replay.storage, page.storage);
-    // A reload invalidates every on-demand probe: a blob that was present a moment ago may have been purged since.
-    blobProbes.clear();
-    setState(ADMIN_STATE.replay.blobProbes, {});
   } catch (error) {
     setState(ADMIN_STATE.replay.error, messageOf(error));
     setState(ADMIN_STATE.replay.sessions, []);
@@ -62,33 +47,10 @@ export const replayActions = {
     await loadSessions((params ?? {}) as ReplaySessionListFilter, setState);
   }) satisfies CatalogActionHandler,
 
-  loadReplayChunk: (async (params, setState) => {
-    const { storageKey, sessionId } = params as { storageKey: string; sessionId?: string };
-    setState(ADMIN_STATE.replay.chunkLoading, true);
-    setState(ADMIN_STATE.replay.error, null);
-    if (sessionId) setState(ADMIN_STATE.replay.selectedSessionId, sessionId);
-    try {
-      const chunk: ReplayChunkLoad = await fetchReplayChunk(storageKey);
-      setState(ADMIN_STATE.replay.chunkPreview, chunk);
-      // A missing chunk is rendered by `ChunkOutcome` from the preview's own state and the panel's labels;
-      // only a failed/unavailable read carries a message worth surfacing in the panel-level alert.
-      if (chunk.state === "error" || chunk.state === "unavailable") {
-        setState(ADMIN_STATE.replay.error, chunk.message);
-      }
-    } catch (error) {
-      setState(ADMIN_STATE.replay.error, messageOf(error));
-      setState(ADMIN_STATE.replay.chunkPreview, null);
-    } finally {
-      setState(ADMIN_STATE.replay.chunkLoading, false);
-    }
-  }) satisfies CatalogActionHandler,
-
   playReplaySession: (async (params, setState) => {
     const { sessionId, storageKeys } = params as { sessionId: string; storageKeys: string[] };
     setState(ADMIN_STATE.replay.error, null);
     setState(ADMIN_STATE.replay.selectedSessionId, sessionId);
-    // A chunk preview from another session would sit under the player and read as this session's: clear it.
-    setState(ADMIN_STATE.replay.chunkPreview, null);
     setState(ADMIN_STATE.replay.playback, { status: "loading" } satisfies ReplayPlaybackState);
     try {
       const playback = await fetchReplaySessionPlayback(storageKeys ?? []);
@@ -101,14 +63,9 @@ export const replayActions = {
     }
   }) satisfies CatalogActionHandler,
 
-  /** Check one row's first chunk on demand — never a HEAD per row on load. */
-  probeReplayBlob: (async (params, setState) => {
-    const { storageKey } = params as { storageKey: string };
-    blobProbes.set(storageKey, "checking");
-    setState(ADMIN_STATE.replay.blobProbes, Object.fromEntries(blobProbes));
-    const result = await probeReplayChunk(storageKey);
-    blobProbes.set(storageKey, result);
-    setState(ADMIN_STATE.replay.blobProbes, Object.fromEntries(blobProbes));
+  clearReplayPlayback: (async (_params, setState) => {
+    setState(ADMIN_STATE.replay.selectedSessionId, null);
+    setState(ADMIN_STATE.replay.playback, null);
   }) satisfies CatalogActionHandler,
 
   loadReplayRetention: (async (_params, setState) => {

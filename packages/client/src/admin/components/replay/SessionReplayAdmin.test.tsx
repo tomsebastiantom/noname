@@ -118,6 +118,7 @@ beforeEach(() => {
   sessionStorage.setItem("noname:access_token", "walk-e-token");
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
+  window.history.replaceState({}, "", "/admin/settings/replay");
   hoisted.state = {
     [ADMIN_STATE.replay.sessions]: [],
     [ADMIN_STATE.replay.loading]: false,
@@ -130,10 +131,7 @@ beforeEach(() => {
     [ADMIN_STATE.replay.retentionError]: null,
     [ADMIN_STATE.replay.retentionApplied]: null,
     [ADMIN_STATE.replay.selectedSessionId]: null,
-    [ADMIN_STATE.replay.chunkPreview]: null,
-    [ADMIN_STATE.replay.chunkLoading]: false,
     [ADMIN_STATE.replay.playback]: null,
-    [ADMIN_STATE.replay.blobProbes]: {},
   };
   hoisted.dispatches = [];
   hoisted.sessionReads = [];
@@ -147,6 +145,7 @@ afterEach(() => {
   container.remove();
   sessionStorage.clear();
   invalidateSessionSnapshot();
+  window.history.replaceState({}, "", "/admin/settings/replay");
 });
 
 /** One render of the panel, as the spec renderer would mount it. */
@@ -162,6 +161,16 @@ function buttons(): string[] {
   );
 }
 
+async function clickButton(text: string): Promise<void> {
+  const button = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+  if (!button) throw new Error(`No button with text "${text}"`);
+  await act(async () => {
+    button.click();
+  });
+}
+
 function numberInputs(): HTMLInputElement[] {
   return [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
 }
@@ -169,6 +178,7 @@ function numberInputs(): HTMLInputElement[] {
 describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
   it("renders the save and apply controls once a granted session lands, even though the panel re-rendered first", async () => {
     await renderPanel();
+    await clickButton("Retention");
     // The mount effect dispatched its two loads; the changed `execute` identity re-rendered the panel while the
     // session read was still in flight. On the parent this discarded the read for good.
     await renderPanel();
@@ -190,6 +200,7 @@ describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
 
   it("keeps the write controls after a later re-render of the same granted session", async () => {
     await renderPanel();
+    await clickButton("Retention");
     await act(async () => {
       for (const read of hoisted.sessionReads) read.resolve(GRANTED);
       await Promise.resolve();
@@ -205,6 +216,7 @@ describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
 
   it("keeps the card read-only for a replay viewer without tenant:manage", async () => {
     await renderPanel();
+    await clickButton("Retention");
     await act(async () => {
       for (const read of hoisted.sessionReads) read.resolve(VIEWER);
       await Promise.resolve();
@@ -220,6 +232,7 @@ describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
 
   it("says the session could not be verified instead of claiming the role is missing", async () => {
     await renderPanel();
+    await clickButton("Retention");
     // The shared hook settles an unanswered read as "unknown" after its 8 s bound; then the controls stay read-only
     // but the copy must not tell an admin they lack a role they hold.
     await act(async () => {
@@ -229,5 +242,69 @@ describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
 
     expect(buttons()).not.toContain("Save");
     expect(container.textContent).toContain("this session could not be verified");
+  });
+});
+
+const SESSION = {
+  sessionId: "11111111-1111-4111-8111-111111111111",
+  chunkCount: 2,
+  firstTimestamp: "2026-12-15T12:00:00.000Z",
+  lastTimestamp: "2026-12-15T12:02:30.000Z",
+  storageKeys: ["replays/org-1/11111111-1111-4111-8111-111111111111/a.json"],
+  userId: "398655937177124900",
+  userEmail: "admin@example.com",
+  userDisplayName: "Ada Admin",
+  identifiedMidSession: false,
+  retentionExpired: false,
+  available: true,
+};
+
+describe("SessionReplayAdmin session list", () => {
+  it("renders one human session row and no storage or chunk controls", async () => {
+    hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
+    hoisted.state[ADMIN_STATE.replay.loading] = false;
+    await renderPanel();
+
+    expect(container.textContent).toContain("Ada Admin <admin@example.com>");
+    expect(container.textContent).not.toContain(SESSION.sessionId);
+    expect(buttons()).not.toContain("Check storage");
+    expect(buttons()).not.toContain("Load chunk");
+    expect(container.textContent).not.toContain("Show unavailable recordings");
+    expect(container.textContent).not.toContain("Only sessions with stored chunks");
+  });
+
+  it("selects a row through the URL and dispatches playback through the action", async () => {
+    hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
+    hoisted.state[ADMIN_STATE.replay.loading] = false;
+    await renderPanel();
+
+    const row = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Ada Admin"),
+    );
+    if (!row) throw new Error("session row not found");
+    await act(async () => {
+      row.click();
+    });
+
+    expect(window.location.search).toBe(`?session=${SESSION.sessionId}`);
+    expect(hoisted.dispatches).toContain("playReplaySession");
+  });
+
+  it("loads the session named in the URL", async () => {
+    window.history.replaceState({}, "", `/admin/settings/replay?session=${SESSION.sessionId}`);
+    hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
+    hoisted.state[ADMIN_STATE.replay.loading] = false;
+    await renderPanel();
+
+    expect(hoisted.dispatches).toContain("playReplaySession");
+  });
+
+  it("explains an unavailable deep link instead of showing a stale player", async () => {
+    window.history.replaceState({}, "", "/admin/settings/replay?session=missing-session");
+    hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
+    hoisted.state[ADMIN_STATE.replay.loading] = false;
+    await renderPanel();
+
+    expect(container.textContent).toContain("This recording is no longer available.");
   });
 });

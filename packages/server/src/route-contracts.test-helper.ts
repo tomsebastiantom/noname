@@ -304,7 +304,7 @@ export const UNCONTRACTED_REQUESTS = [
   // Replay (L21): the read filters and the retention write body are bounded by `replay-retention.ts` (derived from the
   // contract's own field schemas) but are not declared as route descriptors, because a query string has no descriptor slot in
   // this census. Listed so the gap is visible rather than implied.
-  "domains/analytics/http/routes/replay.ts: sessions query params (q, userId, userEmail, from, to, hasChunks)",
+  "domains/analytics/http/routes/replay.ts: sessions query params (q, userId, userEmail, from, to)",
   "domains/analytics/http/routes/replay.ts: replayRetentionUpdateSchema (the PUT body)",
 ] as const;
 

@@ -1,4 +1,5 @@
 import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@noname/contracts";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { AnalyticsEventDTO, AnalyticsService } from "./ports";
 import type { ReplayIdentityResolver } from "./replay-identity";
@@ -12,23 +13,6 @@ export interface ReplaySessionIdentity {
 /** The wire shape is the domain shape (CON-03 §5.1): one declaration, in the contract. */
 export type ReplaySessionSummary = ContractReplaySessionSummary;
 
-/**
- * A visitor row: one identified person, or one anonymous session. The contract owns the wire shape; this alias exists so the
- * domain reads like the table it builds.
- */
-export type ReplayVisitorSummary = {
-  visitorKey: string;
-  identified: boolean;
-  userId: string | null;
-  userEmail: string | null;
-  userDisplayName: string | null;
-  sessionCount: number;
-  chunkCount: number;
-  lastTimestamp: string;
-  retentionExpired: boolean;
-  sessions: ReplaySessionSummary[];
-};
-
 export interface ReplayUserFilter {
   userId?: string;
   userEmail?: string;
@@ -41,18 +25,17 @@ export interface ListReplaySessionsOptions {
   from?: Date | null;
   /** Inclusive upper bound. */
   to?: Date | null;
-  /** Keep only sessions with at least one stored blob key — the difference between "listed" and "playable". */
-  hasChunks?: boolean;
   /**
-   * Ask the blob store whether the first chunk still exists. `missing` marks the session unavailable (the console
-   * hides it by default); `unavailable` (store down) and `found` leave it listed, because an outage is not data loss.
+   * Ask the blob store whether the first chunk still exists. Only `present` sessions are returned; a missing blob
+   * hides the session. `unavailable` (or a probe exception) is an outage, not data loss: the list throws a 503 so the
+   * console can show a storage-unavailable state instead of an empty list.
    */
   isAvailable?: (storageKey: string) => Promise<"present" | "missing" | "unavailable">;
   now?: Date;
 }
 
 export interface ReplaySessionsPage {
-  visitors: ReplayVisitorSummary[];
+  sessions: ReplaySessionSummary[];
   retention: ReplayRetentionPolicy;
 }
 
@@ -92,6 +75,7 @@ export function parseReplayUserFilter(search: {
 interface SessionAccumulator {
   sessionId: string;
   chunkCount: number;
+  firstTimestamp: string;
   lastTimestamp: string;
   storageKeys: string[];
 }
@@ -120,12 +104,14 @@ export function groupReplayChunkEvents(
     const existing = bySession.get(sessionId);
     if (existing) {
       existing.chunkCount += 1;
+      if (ts < existing.firstTimestamp) existing.firstTimestamp = ts;
       if (ts > existing.lastTimestamp) existing.lastTimestamp = ts;
       if (storageKey) existing.keyed.push({ ts: event.timestamp.getTime(), key: storageKey });
     } else {
       bySession.set(sessionId, {
         sessionId,
         chunkCount: 1,
+        firstTimestamp: ts,
         lastTimestamp: ts,
         storageKeys: [],
         keyed: storageKey ? [{ ts: event.timestamp.getTime(), key: storageKey }] : [],
@@ -146,6 +132,7 @@ export function groupReplayChunkEvents(
       return {
         sessionId: row.sessionId,
         chunkCount: row.chunkCount,
+        firstTimestamp: row.firstTimestamp,
         lastTimestamp: row.lastTimestamp,
         storageKeys: [...new Set(ordered)],
         userId: null,
@@ -156,75 +143,6 @@ export function groupReplayChunkEvents(
         available: true,
       };
     });
-}
-
-function sessionExpired(session: ReplaySessionSummary, retentionDays: number, now: Date): boolean {
-  return new Date(session.lastTimestamp).getTime() < now.getTime() - retentionDays * DAY_MS;
-}
-
-/**
- * Group sessions into visitor rows.
- *
- * The identity of the row is the `userId` when there is one and the `sessionId` when there is not — the only two keys a replay
- * row has. A visitor is "expired" only when **every** session is, so one live session keeps the row actionable.
- */
-export function groupReplayVisitors(
-  sessions: ReplaySessionSummary[],
-  identities: Record<string, ReplaySessionIdentity>,
-  profiles: Record<string, { email: string | null; displayName: string | null } | null>,
-  options: { retentionDays: number; now: Date },
-): ReplayVisitorSummary[] {
-  const byVisitor = new Map<string, ReplayVisitorSummary>();
-
-  for (const session of sessions) {
-    const identity = identities[session.sessionId];
-    const userId = identity?.userId ?? null;
-    const profile = userId ? (profiles[userId] ?? null) : null;
-    const enriched: ReplaySessionSummary = {
-      ...session,
-      userId,
-      // Never the event's own email: only the directory can say who this is.
-      userEmail: profile?.email ?? null,
-      userDisplayName: profile?.displayName ?? null,
-      identifiedMidSession: identity?.identifiedMidSession ?? false,
-      retentionExpired: sessionExpired(session, options.retentionDays, options.now),
-    };
-
-    const visitorKey = userId ? `u:${userId}` : `s:${session.sessionId}`;
-    const existing = byVisitor.get(visitorKey);
-    if (existing) {
-      existing.sessions.push(enriched);
-      existing.sessionCount += 1;
-      existing.chunkCount += enriched.chunkCount;
-      if (enriched.lastTimestamp > existing.lastTimestamp) {
-        existing.lastTimestamp = enriched.lastTimestamp;
-      }
-      existing.retentionExpired = existing.retentionExpired && enriched.retentionExpired;
-      continue;
-    }
-
-    byVisitor.set(visitorKey, {
-      visitorKey,
-      identified: userId !== null,
-      userId,
-      userEmail: enriched.userEmail,
-      userDisplayName: enriched.userDisplayName,
-      sessionCount: 1,
-      chunkCount: enriched.chunkCount,
-      lastTimestamp: enriched.lastTimestamp,
-      retentionExpired: enriched.retentionExpired,
-      sessions: [enriched],
-    });
-  }
-
-  return [...byVisitor.values()]
-    .sort((a, b) => b.lastTimestamp.localeCompare(a.lastTimestamp))
-    .map((visitor) => ({
-      ...visitor,
-      sessions: [...visitor.sessions].sort((a, b) =>
-        b.lastTimestamp.localeCompare(a.lastTimestamp),
-      ),
-    }));
 }
 
 /**
@@ -250,7 +168,7 @@ export async function listReplaySessions(
   let effectiveFilter: ReplayUserFilter | null = userFilter;
   if (userFilter?.userEmail) {
     const resolved = await identity.findIdByEmail(orgId, userFilter.userEmail);
-    if (!resolved) return { visitors: [], retention };
+    if (!resolved) return { sessions: [], retention };
     effectiveFilter = { userId: resolved };
   }
 
@@ -263,7 +181,7 @@ export async function listReplaySessions(
         from: options.from ?? undefined,
         to: options.to ?? undefined,
       });
-  if (sessionIds.length === 0) return { visitors: [], retention };
+  if (sessionIds.length === 0) return { sessions: [], retention };
 
   const events = await service.query({
     orgId,
@@ -276,28 +194,37 @@ export async function listReplaySessions(
   });
 
   let sessions = groupReplayChunkEvents(events, { retentionDays: retention.retentionDays, now });
-  if (options.hasChunks) sessions = sessions.filter((session) => session.storageKeys.length > 0);
-  if (sessions.length === 0) return { visitors: [], retention };
+  // Only sessions that can actually play belong in the console list. A row with no storage key, or one already past
+  // the retention window, is hidden before we spend a blob probe on it.
+  sessions = sessions.filter(
+    (session) => session.storageKeys.length > 0 && !session.retentionExpired,
+  );
+  if (sessions.length === 0) return { sessions: [], retention };
 
-  // Availability is a property of the store, not of the row: a session whose first chunk is gone cannot play. One
-  // HEAD per session (bounded by the page), and an unavailable store leaves the session listed rather than hiding it.
+  // A missing first chunk hides the session. A store outage (or a failed probe) is not data loss: throw 503 so the
+  // console can show a storage-unavailable state instead of claiming the tenant has no recordings.
   if (options.isAvailable) {
     const probe = options.isAvailable;
-    sessions = await Promise.all(
+    const availability = await Promise.all(
       sessions.map(async (session) => {
         const key = session.storageKeys[0];
-        if (!key) return { ...session, available: false };
+        if (!key) return false;
         try {
           const state = await probe(key);
-          return { ...session, available: state !== "missing" };
+          if (state === "unavailable") {
+            throw new ServiceUnavailableError("Replay storage is unavailable.");
+          }
+          return state === "present";
         } catch (cause) {
-          // An unreadable probe is not data loss: keep the session listed, but record that the check failed.
+          if (cause instanceof ServiceUnavailableError) throw cause;
           noteSwallowed("analytics.replay-availability-probe", cause);
-          return { ...session, available: true };
+          throw new ServiceUnavailableError("Replay storage is unavailable.");
         }
       }),
     );
+    sessions = sessions.filter((_, index) => availability[index]);
   }
+  if (sessions.length === 0) return { sessions: [], retention };
 
   const identities = await service.loadReplaySessionIdentities(
     orgId,
@@ -317,9 +244,19 @@ export async function listReplaySessions(
   }
 
   return {
-    visitors: groupReplayVisitors(sessions, identities, profiles, {
-      retentionDays: retention.retentionDays,
-      now,
+    sessions: sessions.map((session) => {
+      const identity = identities[session.sessionId];
+      const userId = identity?.userId ?? null;
+      const profile = userId ? (profiles[userId] ?? null) : null;
+      return {
+        ...session,
+        userId,
+        userEmail: profile?.email ?? null,
+        userDisplayName: profile?.displayName ?? null,
+        identifiedMidSession: identity?.identifiedMidSession ?? false,
+        retentionExpired: false,
+        available: true,
+      };
     }),
     retention,
   };

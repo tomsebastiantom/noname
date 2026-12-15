@@ -602,6 +602,20 @@ export const usersAdminLabels = {
 };
 
 export const sessionReplayAdminLabels = {
+  sessionsTabLabel: "Sessions",
+  retentionTabLabel: "Retention",
+  refreshSessionsLabel: "Refresh",
+  diagnosticsLabel: "Diagnostics",
+  diagnosticsHint: "Technical details for this recording and its stored chunks.",
+  sessionIdLabel: "Session ID",
+  storageKeysLabel: "Stored chunk keys",
+  copySessionIdLabel: "Copy session ID",
+  copiedLabel: "Copied",
+  sessionNoLongerAvailableMessage: "This recording is no longer available.",
+  backToSessionsLabel: "Back to sessions",
+  durationHoursMinutesTemplate: "{hours}h {minutes}m",
+  durationMinutesSecondsTemplate: "{minutes}m {seconds}s",
+  durationSecondsTemplate: "{seconds}s",
   loadingLabel: "Loading replay sessions…",
   empty: "No replay sessions yet. Browse the storefront with replay enabled to record sessions.",
   sessionColumnHeader: "Session",
@@ -612,7 +626,7 @@ export const sessionReplayAdminLabels = {
   searchLabel: "Search",
   clearSearchLabel: "Clear",
   identifiedMidSessionLabel: "Identified mid-session",
-  anonymousVisitorLabel: "Anonymous session",
+  anonymousVisitorLabel: "Anonymous visitor",
   expandSessionsLabel: "Sessions",
   collapseSessionsLabel: "Hide",
   storageColumnHeader: "Storage",
@@ -649,7 +663,7 @@ export const sessionReplayAdminLabels = {
   playerMissingDetailTemplate:
     "{missing} of {total} chunk(s) answered 404/403. They may have expired or been purged by the retention policy.",
   playerPartialCountTemplate: "{missing} of {total} chunk(s) missing.",
-  playerEventCountTemplate: "{count} {eventCount} across {chunks} chunk(s).",
+  playerEventCountTemplate: "{count} {eventCount}.",
   retentionTitle: "Replay retention",
   retentionDescription:
     "How long recordings are kept and how much storage they may use. Expiry deletes the stored chunks and their rows together; a purge cannot be undone, and a recording that has been purged cannot be recovered.",

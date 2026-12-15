@@ -1,6 +1,6 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAdminRouteSession } from "../../../auth/admin-access";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -17,16 +17,12 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import type {
-  ReplayBlobProbe,
-  ReplayChunkLoad,
   ReplayPlaybackState,
   ReplayRetentionApply,
   ReplayRetentionUsage,
   ReplaySessionSummary,
   ReplayStorageStatus,
-  ReplayVisitorSummary,
 } from "../../../data/session-replay";
-import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import { ReplayPlayer } from "./ReplayPlayer";
 
 type SessionReplayLabels = AdminComponentProps<"SessionReplayAdmin">;
@@ -54,87 +50,60 @@ function fillTemplate(template: string, values: Record<string, string | number>)
   );
 }
 
-function visitorIdentity(
-  row: ReplayVisitorSummary,
+function shortSessionId(sessionId: string): string {
+  const tail = sessionId
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(-4)
+    .toUpperCase();
+  return tail || "----";
+}
+
+function sessionIdentity(
+  session: ReplaySessionSummary,
   anonymousLabel: string,
-): {
-  primary: string;
-  secondary: string | null;
-} {
-  if (!row.identified) {
-    return { primary: `${anonymousLabel} · ${row.sessions[0]?.sessionId ?? "—"}`, secondary: null };
+): { primary: string; secondary: string | null } {
+  if (!session.userId) {
+    return {
+      primary: `${anonymousLabel} #${shortSessionId(session.sessionId)}`,
+      secondary: null,
+    };
   }
-  const id = row.userId ?? "—";
-  // `Name <email>` with the numeric id underneath; when ZITADEL could not resolve the user, the id is the row.
-  if (row.userDisplayName && row.userEmail) {
-    return { primary: `${row.userDisplayName} <${row.userEmail}>`, secondary: id };
+  if (session.userDisplayName && session.userEmail) {
+    return { primary: `${session.userDisplayName} <${session.userEmail}>`, secondary: null };
   }
-  if (row.userEmail) return { primary: row.userEmail, secondary: id };
-  if (row.userDisplayName) return { primary: row.userDisplayName, secondary: id };
-  return { primary: id, secondary: null };
+  if (session.userEmail) return { primary: session.userEmail, secondary: null };
+  if (session.userDisplayName) return { primary: session.userDisplayName, secondary: null };
+  return { primary: session.userId, secondary: null };
 }
 
-function ProbeBadge({
-  probe,
-  labels,
-}: {
-  probe: ReplayBlobProbe | undefined;
-  labels: { stored: string; missing: string; unavailable: string };
-}) {
-  // Unchecked rows say nothing: a permanent "…" reads as "still loading" for every row the operator never asked about.
-  if (!probe) return null;
-  if (probe === "checking") {
-    return <span className="text-xs text-muted-foreground">…</span>;
+function formatDuration(session: ReplaySessionSummary, labels: SessionReplayLabels): string {
+  const start = Date.parse(session.firstTimestamp);
+  const end = Date.parse(session.lastTimestamp);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "";
+  const totalSeconds = Math.round((end - start) / 1000);
+  if (totalSeconds < 60) {
+    return fillTemplate(labels.durationSecondsTemplate, { seconds: totalSeconds });
   }
-  if (probe === "present") {
-    return <span className="text-xs text-emerald-600">{labels.stored}</span>;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return fillTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
   }
-  if (probe === "missing") {
-    return <span className="text-xs text-destructive">{labels.missing}</span>;
-  }
-  return <span className="text-xs text-amber-600">{labels.unavailable}</span>;
+  return fillTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
 }
 
-function ChunkOutcome({
-  chunk,
-  labels,
-}: {
-  chunk: ReplayChunkLoad;
-  labels: {
-    eventCount: string;
-    empty: string;
-    missing: string;
-    unavailable: string;
-    error: string;
-  };
-}) {
-  if (chunk.state === "loaded") {
-    return (
-      <p className="text-xs">
-        <span className="font-medium">{chunk.events.length}</span> {labels.eventCount}
-        {chunk.events.length === 0 ? ` — ${labels.empty}` : null}
-      </p>
-    );
-  }
-  if (chunk.state === "missing") {
-    return (
-      <p className="text-xs text-destructive">
-        0 {labels.eventCount} — {labels.missing} ({chunk.reason === "forbidden" ? "403" : "404"})
-      </p>
-    );
-  }
-  if (chunk.state === "unavailable") {
-    return (
-      <p className="text-xs text-amber-600">
-        {labels.unavailable} — {chunk.message}
-      </p>
-    );
-  }
-  return (
-    <p className="text-xs text-destructive">
-      {labels.error} — {chunk.message}
-    </p>
-  );
+function readSessionIdFromUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("session");
+}
+
+function writeSessionIdToUrl(sessionId: string | null): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (sessionId) url.searchParams.set("session", sessionId);
+  else url.searchParams.delete("session");
+  window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function RetentionControls({
@@ -208,8 +177,6 @@ function RetentionControls({
           </Button>
         </>
       ) : (
-        // A replay viewer may read the policy; changing it needs tenant:manage, which is what the route
-        // enforces. When the session read itself failed, do not claim the caller lacks a role they may hold.
         <p className="pb-2 text-xs text-muted-foreground">
           {sessionUnverified ? labels.retentionUnverifiedLabel : labels.retentionReadOnlyLabel}
         </p>
@@ -220,22 +187,15 @@ function RetentionControls({
 
 export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>) {
   const labels = props;
-  // One session read for both decisions: may this caller open the panel, and may they change retention. The panel
-  // used to keep a second, private copy of the session in a one-shot mount effect; `useActions()` hands back a new
-  // `execute` identity on every dispatch (json-render memoises its action context over `loadingActions`), so the
-  // effect's cleanup cancelled the fetch it had just started and the `loadedRef` early return meant it was never
-  // re-issued — a session read that **succeeded** was dropped and the retention controls never rendered (DEF-WE-2).
   const { loading: sessionLoading, session } = useAdminRouteSession("replay");
-  // Retention writes need tenant:manage (the route enforces it); the panel is read-only for a replay viewer.
   const canManageRetention = sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE);
-  // A settled-but-unknown session (the read failed or timed out) is not "you lack the role"; say so instead.
   const sessionUnverified = !sessionLoading && session === null;
   const { execute } = useActions();
   useMountAction("listReplaySessions");
   useMountAction("loadReplayRetention");
 
-  const visitors =
-    (useStateValue(ADMIN_STATE.replay.sessions) as ReplayVisitorSummary[] | undefined) ?? [];
+  const sessions =
+    (useStateValue(ADMIN_STATE.replay.sessions) as ReplaySessionSummary[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.replay.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.replay.error) as string | null | undefined;
   const storage = useStateValue(ADMIN_STATE.replay.storage) as
@@ -246,23 +206,10 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     | string
     | null
     | undefined;
-  // The player's retry for parent-owned states re-runs the same action the Play button uses.
-  const selectedSession = visitors
-    .flatMap((visitor) => visitor.sessions ?? [])
-    .find((session) => session.sessionId === selectedSessionId);
-  const chunkPreview = useStateValue(ADMIN_STATE.replay.chunkPreview) as
-    | ReplayChunkLoad
-    | null
-    | undefined;
-  const chunkLoading =
-    (useStateValue(ADMIN_STATE.replay.chunkLoading) as boolean | undefined) ?? false;
   const playback = useStateValue(ADMIN_STATE.replay.playback) as
     | ReplayPlaybackState
     | null
     | undefined;
-  const blobProbes =
-    (useStateValue(ADMIN_STATE.replay.blobProbes) as Record<string, ReplayBlobProbe> | undefined) ??
-    {};
   const retention = useStateValue(ADMIN_STATE.replay.retention) as
     | ReplayRetentionUsage
     | null
@@ -282,58 +229,95 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     | null
     | undefined;
 
+  const [tab, setTab] = useState<"sessions" | "retention">("sessions");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeSearch, setActiveSearch] = useState<string | undefined>(undefined);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [hasChunks, setHasChunks] = useState(false);
-  /** Unavailable recordings (rows whose blobs are gone) are hidden by default; this reveals them with a badge. */
-  const [showUnavailable, setShowUnavailable] = useState(false);
-  const [expandedVisitor, setExpandedVisitor] = useState<string | null>(null);
+  const [requestedSessionId, setRequestedSessionId] = useState<string | null>(() =>
+    readSessionIdFromUrl(),
+  );
+  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+
+  // The action context changes identity on every dispatch; keep a stable handle for URL-driven effects.
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
 
   useEffect(() => {
-    // Probe the first chunk of every session in the open visitor row, so a recording whose blobs are gone is shown
-    // as unavailable instead of offering Play and then failing chunk by chunk. One HEAD per session, on demand.
-    if (!expandedVisitor) return;
-    const visitor = visitors.find((entry) => entry.visitorKey === expandedVisitor);
-    for (const session of visitor?.sessions ?? []) {
-      const key = session.storageKeys[0];
-      if (key && !blobProbes[key]) {
-        void execute({ action: "probeReplayBlob", params: { storageKey: key } });
-      }
-    }
-  }, [expandedVisitor, visitors, blobProbes, execute]);
+    const onPopState = () => setRequestedSessionId(readSessionIdFromUrl());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
-  function currentFilter(): {
-    q?: string;
-    from?: string;
-    to?: string;
-    hasChunks?: boolean;
-  } {
-    const filter: { q?: string; from?: string; to?: string; hasChunks?: boolean } = {};
-    // `<input type="date">` is a **local** calendar day, so the bounds are local-day instants converted to UTC. Using a `Z`
-    // suffix read the operator's "today" as UTC midnight and dropped/added hours at the edges.
+  // A session in the URL is the single source of the player selection: deep links, the back button and row clicks
+  // all converge here instead of each doing their own fetch.
+  useEffect(() => {
+    if (loading) return;
+    if (!requestedSessionId) {
+      if (selectedSessionId) {
+        executeRef.current({ action: "clearReplayPlayback", params: {} });
+      }
+      return;
+    }
+    if (selectedSessionId === requestedSessionId) return;
+    const requested = sessions.find((item) => item.sessionId === requestedSessionId);
+    if (!requested) return;
+    executeRef.current({
+      action: "playReplaySession",
+      params: { sessionId: requested.sessionId, storageKeys: requested.storageKeys },
+    });
+  }, [requestedSessionId, loading, sessions, selectedSessionId]);
+
+  // A retention run or filter can remove the selected session from the playable list; clear the player instead of
+  // leaving a cached recording underneath a list that no longer contains it.
+  useEffect(() => {
+    if (loading) return;
+    if (selectedSessionId && !sessions.some((item) => item.sessionId === selectedSessionId)) {
+      executeRef.current({ action: "clearReplayPlayback", params: {} });
+    }
+  }, [loading, sessions, selectedSessionId]);
+
+  const selectedSession = sessions.find((item) => item.sessionId === selectedSessionId) ?? null;
+  const requestedMissing =
+    !loading &&
+    !loadError &&
+    requestedSessionId !== null &&
+    !sessions.some((item) => item.sessionId === requestedSessionId);
+
+  function currentFilter(q?: string): { q?: string; from?: string; to?: string } {
+    const filter: { q?: string; from?: string; to?: string } = {};
+    if (q) filter.q = q;
+    // `<input type="date">` is a local calendar day, so the bounds are local-day instants converted to UTC.
     if (fromDate) filter.from = new Date(`${fromDate}T00:00:00`).toISOString();
     if (toDate) filter.to = new Date(`${toDate}T23:59:59.999`).toISOString();
-    if (hasChunks) filter.hasChunks = true;
     return filter;
   }
 
-  function reload(filter: { q?: string; from?: string; to?: string; hasChunks?: boolean }) {
-    void execute({ action: "listReplaySessions", params: filter });
+  function reload(q?: string) {
+    void execute({ action: "listReplaySessions", params: currentFilter(q) });
   }
 
-  function playSession(session: ReplaySessionSummary) {
+  function openSession(sessionItem: ReplaySessionSummary) {
+    writeSessionIdToUrl(sessionItem.sessionId);
+    setRequestedSessionId(sessionItem.sessionId);
+    setCopiedSessionId(null);
+  }
+
+  function closeSession() {
+    writeSessionIdToUrl(null);
+    setRequestedSessionId(null);
+    setCopiedSessionId(null);
+  }
+
+  function playSelectedSession() {
+    if (!selectedSession) return;
     void execute({
       action: "playReplaySession",
-      params: { sessionId: session.sessionId, storageKeys: session.storageKeys },
+      params: {
+        sessionId: selectedSession.sessionId,
+        storageKeys: selectedSession.storageKeys,
+      },
     });
-  }
-
-  function probe(session: ReplaySessionSummary) {
-    const key = session.storageKeys[0];
-    if (!key) return;
-    void execute({ action: "probeReplayBlob", params: { storageKey: key } });
   }
 
   function saveRetention(retentionDaysDraft: string, retentionBytesDraft: string) {
@@ -347,110 +331,23 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     void execute({ action: "saveReplayRetention", params });
   }
 
-  const columns: DataTableColumn<ReplayVisitorSummary>[] = [
-    {
-      key: "user",
-      header: labels.userColumnHeader,
-      cell: (row) => {
-        const identity = visitorIdentity(row, labels.anonymousVisitorLabel);
-        return (
-          <div className="space-y-0.5 text-xs">
-            <div className="font-medium">{identity.primary}</div>
-            {identity.secondary ? (
-              <div className="font-mono text-muted-foreground">{identity.secondary}</div>
-            ) : null}
-          </div>
-        );
-      },
-    },
-    {
-      key: "sessions",
-      header: labels.sessionColumnHeader,
-      cell: (row) => (
-        <div className="flex items-center gap-2 text-xs">
-          <span>{row.sessionCount}</span>
-          <button
-            type="button"
-            className="underline"
-            onClick={() => {
-              setExpandedVisitor((current) => (current === row.visitorKey ? null : row.visitorKey));
-            }}
-          >
-            {expandedVisitor === row.visitorKey
-              ? labels.collapseSessionsLabel
-              : labels.expandSessionsLabel}
-          </button>
-        </div>
-      ),
-    },
-    {
-      key: "chunks",
-      header: labels.chunksColumnHeader,
-      cell: (row) => row.chunkCount,
-    },
-    {
-      key: "lastSeen",
-      header: labels.lastSeenColumnHeader,
-      cell: (row) => new Date(row.lastTimestamp).toLocaleString(),
-    },
-    {
-      key: "storage",
-      header: labels.storageColumnHeader,
-      cell: (row) => {
-        const first = row.sessions.flatMap((session) => session.storageKeys)[0];
-        return (
-          <div className="flex flex-col gap-1 text-xs">
-            {row.retentionExpired ? (
-              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                {labels.expiredLabel}
-              </span>
-            ) : null}
-            {first ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="underline"
-                  onClick={() => {
-                    void execute({ action: "probeReplayBlob", params: { storageKey: first } });
-                  }}
-                >
-                  {labels.checkStorageLabel}
-                </button>
-                <ProbeBadge
-                  probe={blobProbes[first]}
-                  labels={{
-                    stored: labels.storedLabel,
-                    missing: labels.missingBlobLabel,
-                    unavailable: labels.storageUnavailableLabel,
-                  }}
-                />
-              </div>
-            ) : (
-              <span className="text-muted-foreground">{labels.noChunksLabel}</span>
-            )}
-          </div>
-        );
-      },
-    },
-  ];
+  async function copySessionId(sessionId: string) {
+    try {
+      await navigator.clipboard?.writeText(sessionId);
+      setCopiedSessionId(sessionId);
+    } catch {
+      // The id is selectable in the diagnostics panel, so a blocked clipboard is not a dead end.
+    }
+  }
 
-  // Rows whose blobs are gone cannot play; hide them by default so the console never offers a dead recording.
-  const visibleVisitors = showUnavailable
-    ? visitors
-    : visitors
-        .map((visitor) => ({
-          ...visitor,
-          sessions: visitor.sessions.filter((session) => session.available),
-        }))
-        .filter((visitor) => visitor.sessions.length > 0);
-  const expanded =
-    visibleVisitors.find((visitor) => visitor.visitorKey === expandedVisitor) ?? null;
-
-  // No route-level gate: the panel is in the document because the edge projected it for this session. The session read
-  // above exists only for the retention write affordance below (tenant:manage), which is narrower than the panel.
+  const hasFilters = Boolean(activeSearch || fromDate || toDate);
+  const selectedIdentity = selectedSession
+    ? sessionIdentity(selectedSession, labels.anonymousVisitorLabel)
+    : null;
+  const selectedDuration = selectedSession ? formatDuration(selectedSession, labels) : "";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {loadError ? (
         <Alert variant="destructive">
           <AlertDescription>{loadError}</AlertDescription>
@@ -463,362 +360,381 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
         </Alert>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const q = searchQuery.trim();
-              setActiveSearch(q || undefined);
-              reload({ ...currentFilter(), ...(q ? { q } : {}) });
-            }}
-          >
-            <div className="min-w-[14rem] flex-1">
-              <Input
-                type="search"
-                value={searchQuery}
-                placeholder={labels.searchPlaceholder}
-                onChange={(event) => setSearchQuery(event.target.value)}
-              />
-            </div>
-            <span className="flex flex-col text-xs text-muted-foreground">
-              {labels.filterFromLabel}
-              <Input
-                type="date"
-                value={fromDate}
-                className="w-[10rem]"
-                onChange={(event) => setFromDate(event.target.value)}
-              />
-            </span>
-            <span className="flex flex-col text-xs text-muted-foreground">
-              {labels.filterToLabel}
-              <Input
-                type="date"
-                value={toDate}
-                className="w-[10rem]"
-                onChange={(event) => setToDate(event.target.value)}
-              />
-            </span>
-            <label className="flex items-center gap-2 pb-2 text-xs">
-              <input
-                type="checkbox"
-                checked={hasChunks}
-                onChange={(event) => setHasChunks(event.target.checked)}
-              />
-              {labels.hasChunksLabel}
-            </label>
-            <label className="flex items-center gap-2 pb-2 text-xs">
-              <input
-                type="checkbox"
-                checked={showUnavailable}
-                onChange={(event) => setShowUnavailable(event.target.checked)}
-              />
-              {labels.showUnavailableLabel}
-            </label>
-            <Button type="submit" size="sm" disabled={loading}>
-              {labels.searchLabel}
-            </Button>
-            {activeSearch || fromDate || toDate || hasChunks ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={loading}
-                onClick={() => {
-                  setSearchQuery("");
-                  setActiveSearch(undefined);
-                  setFromDate("");
-                  setToDate("");
-                  setHasChunks(false);
-                  reload({});
-                }}
-              >
-                {labels.clearSearchLabel}
-              </Button>
-            ) : null}
-          </form>
+      <div role="tablist" className="flex gap-2 border-b pb-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "sessions"}
+          className={`rounded-md px-3 py-1.5 text-sm ${
+            tab === "sessions" ? "bg-muted font-medium" : "text-muted-foreground"
+          }`}
+          onClick={() => setTab("sessions")}
+        >
+          {labels.sessionsTabLabel}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "retention"}
+          className={`rounded-md px-3 py-1.5 text-sm ${
+            tab === "retention" ? "bg-muted font-medium" : "text-muted-foreground"
+          }`}
+          onClick={() => setTab("retention")}
+        >
+          {labels.retentionTabLabel}
+        </button>
+      </div>
 
-          {loading ? (
-            <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-          ) : visibleVisitors.length === 0 ? (
-            <div className="space-y-1 rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground">
-              <p className="font-medium">{labels.empty}</p>
-              <p className="text-xs">
-                {activeSearch || fromDate || toDate || hasChunks
-                  ? labels.noFilterMatchMessage
-                  : labels.noRecordingsHint}
-              </p>
-            </div>
-          ) : (
-            <div className="max-h-[28rem] overflow-y-auto">
-              <DataTable
-                columns={columns}
-                rows={visibleVisitors}
-                rowKey={(row) => row.visitorKey}
-                emptyMessage={labels.empty}
-              />
-            </div>
-          )}
+      {tab === "sessions" ? (
+        <>
+          {requestedMissing ? (
+            <Alert>
+              <AlertDescription>{labels.sessionNoLongerAvailableMessage}</AlertDescription>
+            </Alert>
+          ) : null}
 
-          {expanded ? (
-            <div className="space-y-2 rounded-md border p-3">
-              <p className="text-sm font-medium">
-                {visitorIdentity(expanded, labels.anonymousVisitorLabel).primary} ·{" "}
-                {expanded.sessionCount} {labels.sessionColumnHeader.toLowerCase()}
-              </p>
-              <ul className="space-y-3 text-sm">
-                {expanded.sessions.map((session) => (
-                  <li key={session.sessionId} className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <code className="rounded bg-muted px-2 py-1 text-xs">
-                        {session.sessionId}
-                      </code>
-                      <span className="text-xs text-muted-foreground">
-                        {session.chunkCount} {labels.chunksColumnHeader.toLowerCase()} ·{" "}
-                        {new Date(session.lastTimestamp).toLocaleString()}
-                      </span>
-                      {session.identifiedMidSession ? (
-                        <span className="text-xs text-muted-foreground">
-                          {labels.identifiedMidSessionLabel}
-                        </span>
-                      ) : null}
-                      {session.retentionExpired ? (
-                        <span className="text-xs text-amber-700">{labels.expiredLabel}</span>
-                      ) : null}
-                      {session.storageKeys.length > 0 ? (
-                        blobProbes[session.storageKeys[0] ?? ""] === "missing" ? (
-                          <span className="text-xs text-destructive" role="status">
-                            {labels.recordingUnavailableLabel}
-                          </span>
-                        ) : (
+          <div className="grid gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+            <Card className={selectedSession ? "hidden lg:block" : ""}>
+              <CardHeader>
+                <CardTitle>{labels.title}</CardTitle>
+                {labels.description ? (
+                  <CardDescription>{labels.description}</CardDescription>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const q = searchQuery.trim();
+                    setActiveSearch(q || undefined);
+                    reload(q || undefined);
+                  }}
+                >
+                  <div className="min-w-[14rem] flex-1">
+                    <Input
+                      type="search"
+                      value={searchQuery}
+                      aria-label={labels.searchLabel}
+                      placeholder={labels.searchPlaceholder}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                    />
+                  </div>
+                  <span className="flex flex-col text-xs text-muted-foreground">
+                    {labels.filterFromLabel}
+                    <Input
+                      type="date"
+                      value={fromDate}
+                      className="w-[10rem]"
+                      onChange={(event) => setFromDate(event.target.value)}
+                    />
+                  </span>
+                  <span className="flex flex-col text-xs text-muted-foreground">
+                    {labels.filterToLabel}
+                    <Input
+                      type="date"
+                      value={toDate}
+                      className="w-[10rem]"
+                      onChange={(event) => setToDate(event.target.value)}
+                    />
+                  </span>
+                  <Button type="submit" size="sm" disabled={loading}>
+                    {labels.searchLabel}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={loading}
+                    onClick={() => reload(activeSearch)}
+                  >
+                    {labels.refreshSessionsLabel}
+                  </Button>
+                  {hasFilters ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={loading}
+                      onClick={() => {
+                        setSearchQuery("");
+                        setActiveSearch(undefined);
+                        setFromDate("");
+                        setToDate("");
+                        reload(undefined);
+                      }}
+                    >
+                      {labels.clearSearchLabel}
+                    </Button>
+                  ) : null}
+                </form>
+
+                {loading ? (
+                  <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
+                ) : sessions.length === 0 ? (
+                  <div className="space-y-1 rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground">
+                    <p className="font-medium">{labels.empty}</p>
+                    <p className="text-xs">
+                      {hasFilters ? labels.noFilterMatchMessage : labels.noRecordingsHint}
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="max-h-[70vh] divide-y overflow-y-auto rounded-md border">
+                    {sessions.map((sessionItem) => {
+                      const identity = sessionIdentity(sessionItem, labels.anonymousVisitorLabel);
+                      const duration = formatDuration(sessionItem, labels);
+                      const isSelected = sessionItem.sessionId === selectedSessionId;
+                      return (
+                        <li key={sessionItem.sessionId}>
+                          <button
+                            type="button"
+                            aria-current={isSelected ? "true" : undefined}
+                            className={`w-full space-y-1 px-3 py-3 text-left ${
+                              isSelected ? "bg-muted" : "hover:bg-muted/40"
+                            }`}
+                            onClick={() => openSession(sessionItem)}
+                          >
+                            <span className="block text-sm font-medium">{identity.primary}</span>
+                            {identity.secondary ? (
+                              <span className="block font-mono text-xs text-muted-foreground">
+                                {identity.secondary}
+                              </span>
+                            ) : null}
+                            <span className="block text-xs text-muted-foreground">
+                              {new Date(sessionItem.lastTimestamp).toLocaleString()}
+                              {duration ? ` · ${duration}` : ""}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className={selectedSession ? "" : "hidden lg:block"}>
+              <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+                <div>
+                  <CardTitle>{labels.previewTitle}</CardTitle>
+                  {selectedSession && selectedIdentity ? (
+                    <CardDescription>
+                      {selectedIdentity.primary}
+                      {" · "}
+                      {new Date(selectedSession.lastTimestamp).toLocaleString()}
+                      {selectedDuration ? ` · ${selectedDuration}` : ""}
+                    </CardDescription>
+                  ) : null}
+                </div>
+                {selectedSession ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="lg:hidden"
+                    onClick={closeSession}
+                  >
+                    {labels.backToSessionsLabel}
+                  </Button>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {selectedSession ? (
+                  <>
+                    {playback ? (
+                      <ReplayPlayer
+                        state={playback}
+                        playerLoadingLabel={labels.playerLoadingLabel}
+                        playerEmptyLabel={labels.playerEmptyLabel}
+                        playerMissingLabel={labels.playerMissingLabel}
+                        playerUnavailableLabel={labels.playerUnavailableLabel}
+                        playerErrorLabel={labels.playerErrorLabel}
+                        playerImportFailedLabel={labels.playerImportFailedLabel}
+                        playerFailedLabel={labels.playerFailedLabel}
+                        playerRetryLabel={labels.playerRetryLabel}
+                        playerPartialLabel={labels.playerPartialLabel}
+                        playerEventCountLabel={labels.playerEventCountLabel}
+                        playerEmptyDetailTemplate={labels.playerEmptyDetailTemplate}
+                        playerMissingDetailTemplate={labels.playerMissingDetailTemplate}
+                        playerPartialCountTemplate={labels.playerPartialCountTemplate}
+                        playerEventCountTemplate={labels.playerEventCountTemplate}
+                        onRetry={playSelectedSession}
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">{labels.playerLoadingLabel}</p>
+                    )}
+                    <details className="rounded-md border p-3 text-xs">
+                      <summary className="cursor-pointer font-medium">
+                        {labels.diagnosticsLabel}
+                      </summary>
+                      <div className="mt-3 space-y-2 text-muted-foreground">
+                        <p>{labels.diagnosticsHint}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>{labels.sessionIdLabel}:</span>
+                          <code className="select-all rounded bg-muted px-2 py-1 text-[11px] text-foreground">
+                            {selectedSession.sessionId}
+                          </code>
                           <Button
                             type="button"
                             size="sm"
-                            disabled={blobProbes[session.storageKeys[0] ?? ""] === "checking"}
-                            onClick={() => playSession(session)}
+                            variant="outline"
+                            onClick={() => void copySessionId(selectedSession.sessionId)}
                           >
-                            {labels.playSessionLabel}
+                            {copiedSessionId === selectedSession.sessionId
+                              ? labels.copiedLabel
+                              : labels.copySessionIdLabel}
                           </Button>
-                        )
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          {labels.noChunksLabel}
-                        </span>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => probe(session)}
-                      >
-                        {labels.checkStorageLabel}
-                      </Button>
-                    </div>
-                    {session.storageKeys.length > 0 ? (
-                      <ul className="space-y-1">
-                        {session.storageKeys.map((key) => (
-                          <li key={key} className="flex flex-wrap items-center gap-2">
-                            <code className="rounded bg-muted px-2 py-1 text-[11px]">{key}</code>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={chunkLoading && selectedSessionId === session.sessionId}
-                              onClick={() =>
-                                void execute({
-                                  action: "loadReplayChunk",
-                                  params: { storageKey: key, sessionId: session.sessionId },
-                                })
-                              }
-                            >
-                              {labels.loadChunkLabel}
-                            </Button>
-                            <ProbeBadge
-                              probe={blobProbes[key]}
-                              labels={{
-                                stored: labels.storedLabel,
-                                missing: labels.missingBlobLabel,
-                                unavailable: labels.storageUnavailableLabel,
-                              }}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
+                        </div>
+                        <p>
+                          {labels.chunksColumnHeader}: {selectedSession.chunkCount}
+                        </p>
+                        <div className="space-y-1">
+                          <p>{labels.storageKeysLabel}:</p>
+                          {selectedSession.storageKeys.length > 0 ? (
+                            <ul className="space-y-1">
+                              {selectedSession.storageKeys.map((key) => (
+                                <li key={key}>
+                                  <code className="select-all rounded bg-muted px-2 py-1 text-[11px] text-foreground">
+                                    {key}
+                                  </code>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p>{labels.noChunksLabel}</p>
+                          )}
+                        </div>
+                        {selectedSession.identifiedMidSession ? (
+                          <p>{labels.identifiedMidSessionLabel}</p>
+                        ) : null}
+                      </div>
+                    </details>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {requestedMissing
+                      ? labels.sessionNoLongerAvailableMessage
+                      : labels.selectSessionHint}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>{labels.retentionTitle}</CardTitle>
+            <CardDescription>{labels.retentionDescription}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {retentionLoading ? (
+              <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
+            ) : null}
+            {retentionError ? (
+              <Alert variant="destructive">
+                <AlertDescription>{retentionError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {retentionSaved ? (
+              <p className="text-xs text-emerald-600">{labels.retentionSavedLabel}</p>
+            ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.previewTitle}</CardTitle>
-          <CardDescription className="font-mono text-xs">
-            {selectedSessionId ?? "—"}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {chunkLoading ? (
-            <p className="text-sm text-muted-foreground">{labels.previewLoadingLabel}</p>
-          ) : null}
-          {chunkPreview ? (
-            <ChunkOutcome
-              chunk={chunkPreview}
-              labels={{
-                eventCount: labels.playerEventCountLabel,
-                empty: labels.playerEmptyLabel,
-                missing: labels.playerMissingLabel,
-                unavailable: labels.playerUnavailableLabel,
-                error: labels.playerErrorLabel,
-              }}
-            />
-          ) : null}
-          {playback ? (
-            <ReplayPlayer
-              state={playback}
-              playerLoadingLabel={labels.playerLoadingLabel}
-              playerEmptyLabel={labels.playerEmptyLabel}
-              playerMissingLabel={labels.playerMissingLabel}
-              playerUnavailableLabel={labels.playerUnavailableLabel}
-              playerErrorLabel={labels.playerErrorLabel}
-              playerImportFailedLabel={labels.playerImportFailedLabel}
-              playerFailedLabel={labels.playerFailedLabel}
-              playerRetryLabel={labels.playerRetryLabel}
-              playerPartialLabel={labels.playerPartialLabel}
-              playerEventCountLabel={labels.playerEventCountLabel}
-              playerEmptyDetailTemplate={labels.playerEmptyDetailTemplate}
-              playerMissingDetailTemplate={labels.playerMissingDetailTemplate}
-              playerPartialCountTemplate={labels.playerPartialCountTemplate}
-              playerEventCountTemplate={labels.playerEventCountTemplate}
-              onRetry={selectedSession ? () => playSession(selectedSession) : undefined}
-            />
-          ) : (
-            // Loading a single chunk sets `selectedSessionId` but no playback; showing "Loading replay…" for that left the card
-            // stuck on a spinner that never resolved.
-            <p className="text-sm text-muted-foreground">{labels.selectSessionHint}</p>
-          )}
-        </CardContent>
-      </Card>
+            {retention ? (
+              <>
+                {retention.policy.state !== "ok" ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {fillTemplate(labels.retentionPolicyInvalidTemplate, {
+                        state: retention.policy.state,
+                      })}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <RetentionControls
+                  key={`${retention.policy.source}:${retention.policy.state}:${retention.policy.retentionDays}:${retention.policy.maxBytes}:${retention.policy.updatedAt ?? ""}`}
+                  labels={labels}
+                  retention={retention}
+                  canManageRetention={canManageRetention}
+                  sessionUnverified={sessionUnverified}
+                  retentionSaving={retentionSaving}
+                  onSave={saveRetention}
+                  onApply={() => void execute({ action: "applyReplayRetention", params: {} })}
+                />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.retentionTitle}</CardTitle>
-          <CardDescription>{labels.retentionDescription}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {retentionLoading ? (
-            <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-          ) : null}
-          {retentionError ? (
-            <Alert variant="destructive">
-              <AlertDescription>{retentionError}</AlertDescription>
-            </Alert>
-          ) : null}
-          {retentionSaved ? (
-            <p className="text-xs text-emerald-600">{labels.retentionSavedLabel}</p>
-          ) : null}
-
-          {retention ? (
-            <>
-              {retention.policy.state !== "ok" ? (
-                <Alert variant="destructive">
-                  <AlertDescription>
-                    {fillTemplate(labels.retentionPolicyInvalidTemplate, {
-                      state: retention.policy.state,
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  <p>
+                    {labels.retentionUsageLabel}: {retention.usage.sessions}{" "}
+                    {labels.retentionUsageSessionsLabel} · {retention.usage.chunks}{" "}
+                    {labels.retentionUsageChunksLabel} ·{" "}
+                    {formatBytes(retention.usage.bytes, labels)}
+                    {retention.usage.unknownSizeChunks > 0
+                      ? ` ${fillTemplate(labels.retentionUsageUnknownSizeTemplate, {
+                          count: retention.usage.unknownSizeChunks,
+                        })}`
+                      : null}
+                    {retention.usage.expiredSessions > 0
+                      ? ` · ${fillTemplate(labels.retentionUsageExpiredTemplate, {
+                          count: retention.usage.expiredSessions,
+                        })}`
+                      : null}
+                    {retention.usage.overCap ? ` · ${labels.retentionOverCapLabel}` : null}
+                  </p>
+                  <p>
+                    {labels.retentionStorageLabel}:{" "}
+                    {retention.storage.configured
+                      ? (retention.storage.endpoint ?? labels.retentionStorageConfiguredLabel)
+                      : labels.storageNotConfiguredValueLabel}
+                  </p>
+                  <p>
+                    {fillTemplate(labels.retentionPolicySourceTemplate, {
+                      source: retention.policy.source,
                     })}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              <RetentionControls
-                key={`${retention.policy.source}:${retention.policy.state}:${retention.policy.retentionDays}:${retention.policy.maxBytes}:${retention.policy.updatedAt ?? ""}`}
-                labels={labels}
-                retention={retention}
-                canManageRetention={canManageRetention}
-                sessionUnverified={sessionUnverified}
-                retentionSaving={retentionSaving}
-                onSave={saveRetention}
-                onApply={() => void execute({ action: "applyReplayRetention", params: {} })}
-              />
-
-              <div className="space-y-1 text-xs text-muted-foreground">
-                <p>
-                  {labels.retentionUsageLabel}: {retention.usage.sessions}{" "}
-                  {labels.retentionUsageSessionsLabel} · {retention.usage.chunks}{" "}
-                  {labels.retentionUsageChunksLabel} · {formatBytes(retention.usage.bytes, labels)}
-                  {retention.usage.unknownSizeChunks > 0
-                    ? ` ${fillTemplate(labels.retentionUsageUnknownSizeTemplate, {
-                        count: retention.usage.unknownSizeChunks,
-                      })}`
-                    : null}
-                  {retention.usage.expiredSessions > 0
-                    ? ` · ${fillTemplate(labels.retentionUsageExpiredTemplate, {
-                        count: retention.usage.expiredSessions,
-                      })}`
-                    : null}
-                  {retention.usage.overCap ? ` · ${labels.retentionOverCapLabel}` : null}
-                </p>
-                <p>
-                  {labels.retentionStorageLabel}:{" "}
-                  {retention.storage.configured
-                    ? (retention.storage.endpoint ?? labels.retentionStorageConfiguredLabel)
-                    : labels.storageNotConfiguredValueLabel}
-                </p>
-                <p>
-                  {fillTemplate(labels.retentionPolicySourceTemplate, {
-                    source: retention.policy.source,
-                  })}
-                  {retention.policy.updatedAt
-                    ? ` · ${fillTemplate(labels.retentionPolicyUpdatedTemplate, {
-                        when: new Date(retention.policy.updatedAt).toLocaleString(),
-                      })}`
-                    : ""}
-                  {` · ${fillTemplate(labels.retentionPolicyDaysTemplate, {
-                    days: retention.policy.retentionDays,
-                  })}, ${fillTemplate(labels.retentionPolicyCapTemplate, {
-                    bytes: formatBytes(retention.policy.maxBytes, labels),
-                  })}`}
-                </p>
-              </div>
-
-              {retentionApplied ? (
-                <div className="space-y-1 rounded-md border bg-muted/20 p-3 text-xs">
-                  <p className="font-medium">{labels.retentionAppliedLabel}</p>
-                  {retentionApplied.skipped ? (
-                    <p className="text-amber-600">
-                      {fillTemplate(labels.retentionAppliedSkippedTemplate, {
-                        reason: retentionApplied.skipped,
-                      })}
-                    </p>
-                  ) : (
-                    <p>
-                      {fillTemplate(labels.retentionAppliedRemovedTemplate, {
-                        rows: retentionApplied.removedRows,
-                        blobs: retentionApplied.removedBlobs,
-                        bytes: formatBytes(retentionApplied.removedBytes, labels),
-                        expired: retentionApplied.expiredSessions,
-                        evicted: retentionApplied.evictedSessions,
-                      })}
-                      {retentionApplied.failedBlobs > 0
-                        ? ` ${fillTemplate(labels.retentionAppliedFailedBlobsTemplate, {
-                            count: retentionApplied.failedBlobs,
-                          })}`
-                        : ""}
-                    </p>
-                  )}
+                    {retention.policy.updatedAt
+                      ? ` · ${fillTemplate(labels.retentionPolicyUpdatedTemplate, {
+                          when: new Date(retention.policy.updatedAt).toLocaleString(),
+                        })}`
+                      : ""}
+                    {` · ${fillTemplate(labels.retentionPolicyDaysTemplate, {
+                      days: retention.policy.retentionDays,
+                    })}, ${fillTemplate(labels.retentionPolicyCapTemplate, {
+                      bytes: formatBytes(retention.policy.maxBytes, labels),
+                    })}`}
+                  </p>
                 </div>
-              ) : null}
-            </>
-          ) : null}
-        </CardContent>
-      </Card>
+
+                {retentionApplied ? (
+                  <div className="space-y-1 rounded-md border bg-muted/20 p-3 text-xs">
+                    <p className="font-medium">{labels.retentionAppliedLabel}</p>
+                    {retentionApplied.skipped ? (
+                      <p className="text-amber-600">
+                        {fillTemplate(labels.retentionAppliedSkippedTemplate, {
+                          reason: retentionApplied.skipped,
+                        })}
+                      </p>
+                    ) : (
+                      <p>
+                        {fillTemplate(labels.retentionAppliedRemovedTemplate, {
+                          rows: retentionApplied.removedRows,
+                          blobs: retentionApplied.removedBlobs,
+                          bytes: formatBytes(retentionApplied.removedBytes, labels),
+                          expired: retentionApplied.expiredSessions,
+                          evicted: retentionApplied.evictedSessions,
+                        })}
+                        {retentionApplied.failedBlobs > 0
+                          ? ` ${fillTemplate(labels.retentionAppliedFailedBlobsTemplate, {
+                              count: retentionApplied.failedBlobs,
+                            })}`
+                          : ""}
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

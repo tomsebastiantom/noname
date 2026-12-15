@@ -15,6 +15,8 @@ export const replaySessionSummarySchema = z
   .object({
     sessionId: z.string(),
     chunkCount: z.number().int().nonnegative(),
+    /** First chunk timestamp (the oldest event), used by the console for a session's duration. */
+    firstTimestamp: z.string(),
     lastTimestamp: z.string(),
     storageKeys: z.array(z.string().regex(REPLAY_CHUNK_KEY, "not a replay chunk key")),
     userId: z.string().nullable(),
@@ -42,27 +44,6 @@ export const replaySessionSummarySchema = z
   });
 
 export type ReplaySessionSummary = z.infer<typeof replaySessionSummarySchema>;
-
-/**
- * One visitor row: a person (identified by `userId`) or one anonymous browser session.
- *
- * The table used to be one row per session, so one person appeared N times and "unique visitors" could not be read off it.
- * Grouping is a server rule because identity resolution and the retention window are server-side facts.
- */
-export const replayVisitorSummarySchema = z.object({
-  /** `u:<userId>` for an identified visitor, `s:<sessionId>` for an anonymous one — stable across re-lists. */
-  visitorKey: z.string(),
-  identified: z.boolean(),
-  userId: z.string().nullable(),
-  userEmail: z.string().nullable(),
-  userDisplayName: z.string().nullable(),
-  sessionCount: z.number().int().nonnegative(),
-  chunkCount: z.number().int().nonnegative(),
-  lastTimestamp: z.string(),
-  /** `true` only when every session in the row is past retention; one live session keeps the row live. */
-  retentionExpired: z.boolean(),
-  sessions: z.array(replaySessionSummarySchema),
-});
 
 /**
  * The retention policy wire shape. The bounds are here, on the fields, and the server derives its request validator from
@@ -128,7 +109,11 @@ export const replayRetentionApplySchema = z.object({
 });
 
 export const replaySessionsSchema = z.object({
-  visitors: z.array(replayVisitorSummarySchema),
+  /**
+   * One item per session, already filtered by the server to recordings it can play. Visitor grouping is not a
+   * wire concern; the console shows one row per session.
+   */
+  sessions: z.array(replaySessionSummarySchema),
   retention: replayRetentionPolicySchema,
   storage: replayStorageStatusSchema,
 });

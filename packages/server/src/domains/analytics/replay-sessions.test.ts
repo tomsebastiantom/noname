@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import type { AnalyticsEventDTO } from "./ports";
 import { resetReplayIdentityCacheForTests } from "./replay-identity";
 import { defaultRetentionPolicy } from "./replay-retention";
 import {
   groupReplayChunkEvents,
-  groupReplayVisitors,
   listReplaySessions,
   parseReplayUserFilter,
 } from "./replay-sessions";
@@ -62,7 +62,7 @@ function chunk(sessionId: string, ts: string, key: string | null): AnalyticsEven
 }
 
 describe("groupReplayChunkEvents", () => {
-  it("groups chunks by session and sorts sessions by last activity", () => {
+  it("groups chunks by session, records both bounds and sorts by last activity", () => {
     const grouped = groupReplayChunkEvents([
       chunk("s1", "2026-01-01T10:00:00Z", "replays/org-1/s1/a.json"),
       chunk("s1", "2026-01-01T11:00:00Z", "replays/org-1/s1/b.json"),
@@ -71,12 +71,12 @@ describe("groupReplayChunkEvents", () => {
     expect(grouped).toHaveLength(2);
     expect(grouped[0]?.sessionId).toBe("s2");
     expect(grouped[1]?.chunkCount).toBe(2);
+    expect(grouped[1]?.firstTimestamp).toBe("2026-01-01T10:00:00.000Z");
+    expect(grouped[1]?.lastTimestamp).toBe("2026-01-01T11:00:00.000Z");
     expect(grouped[1]?.storageKeys).toHaveLength(2);
   });
 
   it("orders storageKeys oldest first even when the query returned them newest first", () => {
-    // ClickHouse answers `ORDER BY timestamp DESC` (the list wants newest sessions first); the timeline needs the opposite.
-    // The parent published the keys in query order, so the "Load chunk" list read backwards.
     const grouped = groupReplayChunkEvents([
       chunk("s1", "2026-01-01T12:00:00Z", "replays/org-1/s1/c.json"),
       chunk("s1", "2026-01-01T11:00:00Z", "replays/org-1/s1/b.json"),
@@ -107,83 +107,6 @@ describe("groupReplayChunkEvents", () => {
   });
 });
 
-describe("groupReplayVisitors", () => {
-  const now = new Date("2026-12-05T12:00:00Z");
-
-  it("collapses several sessions of one identified user into one visitor row", () => {
-    const sessions = groupReplayChunkEvents([
-      chunk("s1", "2026-12-01T10:00:00Z", "replays/org-1/s1/a.json"),
-      chunk("s2", "2026-12-03T10:00:00Z", "replays/org-1/s2/a.json"),
-      chunk("s2", "2026-12-03T11:00:00Z", "replays/org-1/s2/b.json"),
-    ]);
-
-    const visitors = groupReplayVisitors(
-      sessions,
-      {
-        s1: { userId: "u1", identifiedMidSession: true },
-        s2: { userId: "u1", identifiedMidSession: false },
-      },
-      { u1: { email: "editor@zitadel.localhost", displayName: "Editor" } },
-      { retentionDays: 30, now },
-    );
-
-    expect(visitors).toHaveLength(1);
-    expect(visitors[0]).toMatchObject({
-      visitorKey: "u:u1",
-      identified: true,
-      userEmail: "editor@zitadel.localhost",
-      userDisplayName: "Editor",
-      sessionCount: 2,
-      chunkCount: 3,
-      lastTimestamp: "2026-12-03T11:00:00.000Z",
-    });
-    // Sessions inside a visitor are newest first, like the table.
-    expect(visitors[0]?.sessions.map((session) => session.sessionId)).toEqual(["s2", "s1"]);
-  });
-
-  it("keeps an anonymous session as its own visitor row and never invents an email", () => {
-    const sessions = groupReplayChunkEvents([
-      chunk("anon-1", "2026-12-04T10:00:00Z", "replays/org-1/anon-1/a.json"),
-    ]);
-
-    const visitors = groupReplayVisitors(
-      sessions,
-      { "anon-1": { userId: null, identifiedMidSession: false } },
-      {},
-      { retentionDays: 30, now },
-    );
-
-    expect(visitors[0]).toMatchObject({
-      visitorKey: "s:anon-1",
-      identified: false,
-      userId: null,
-      userEmail: null,
-    });
-  });
-
-  it("does not treat a visitor as expired when one of their sessions is still live", () => {
-    const sessions = groupReplayChunkEvents([
-      chunk("s1", "2026-09-01T10:00:00Z", "replays/org-1/s1/a.json"),
-      chunk("s2", "2026-12-04T10:00:00Z", "replays/org-1/s2/a.json"),
-    ]);
-
-    const visitors = groupReplayVisitors(
-      sessions,
-      {
-        s1: { userId: "u1", identifiedMidSession: false },
-        s2: { userId: "u1", identifiedMidSession: false },
-      },
-      {},
-      { retentionDays: 30, now },
-    );
-
-    expect(visitors[0]?.retentionExpired).toBe(false);
-    expect(
-      visitors[0]?.sessions.find((session) => session.sessionId === "s1")?.retentionExpired,
-    ).toBe(true);
-  });
-});
-
 describe("listReplaySessions", () => {
   const now = new Date("2026-12-05T12:00:00Z");
   const policy = defaultRetentionPolicy();
@@ -208,6 +131,27 @@ describe("listReplaySessions", () => {
     };
   }
 
+  function anonymousIdentity() {
+    return {
+      resolveMany: vi.fn(async () => ({})),
+      findIdByEmail: vi.fn(async () => null),
+    };
+  }
+
+  it("returns flat sessions with identity resolved from the directory", async () => {
+    const svc = service([chunk("s1", "2026-12-04T10:00:00Z", "replays/org-1/s1/a.json")]);
+
+    const page = await listReplaySessions(svc, identity(), policy, "org-1", { now });
+
+    expect(page.sessions).toHaveLength(1);
+    expect(page.sessions[0]).toMatchObject({
+      sessionId: "s1",
+      userEmail: "editor@zitadel.localhost",
+      userDisplayName: "Editor",
+      userId: "u1",
+    });
+  });
+
   it("resolves an email search to an id before querying, never to an event field", async () => {
     const svc = service([chunk("s1", "2026-12-04T10:00:00Z", "replays/org-1/s1/a.json")]);
     const dir = identity();
@@ -222,10 +166,10 @@ describe("listReplaySessions", () => {
     expect(svc.query).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: "org-1", sessionIds: ["s1"] }),
     );
-    expect(page.visitors[0]?.userEmail).toBe("editor@zitadel.localhost");
+    expect(page.sessions[0]?.userEmail).toBe("editor@zitadel.localhost");
   });
 
-  it("returns an empty page when the email belongs to nobody, without querying events", async () => {
+  it("returns an empty list when the email belongs to nobody, without querying events", async () => {
     const svc = service([]);
     const dir = { resolveMany: vi.fn(), findIdByEmail: vi.fn(async () => null) };
 
@@ -234,30 +178,59 @@ describe("listReplaySessions", () => {
       now,
     });
 
-    expect(page.visitors).toEqual([]);
+    expect(page.sessions).toEqual([]);
     expect(svc.query).not.toHaveBeenCalled();
   });
 
-  it("keeps only sessions with stored chunks when asked", async () => {
+  it("hides sessions with no storage key and sessions past retention", async () => {
     const svc = {
       query: vi.fn(async () => [
-        chunk("s1", "2026-12-04T10:00:00Z", "replays/org-1/s1/a.json"),
-        chunk("s2", "2026-12-04T11:00:00Z", null),
+        chunk("old", "2026-10-01T10:00:00Z", "replays/org-1/old/a.json"),
+        chunk("keyless", "2026-12-04T10:00:00Z", null),
+        chunk("live", "2026-12-04T11:00:00Z", "replays/org-1/live/a.json"),
       ]),
       listReplaySessionIdsForUser: vi.fn(),
-      listReplaySessionIds: vi.fn(async () => ["s1", "s2"]),
+      listReplaySessionIds: vi.fn(async () => ["old", "keyless", "live"]),
       loadReplaySessionIdentities: vi.fn(async () => ({})),
     };
 
-    const page = await listReplaySessions(
-      svc,
-      { resolveMany: vi.fn(async () => ({})), findIdByEmail: vi.fn() },
-      policy,
-      "org-1",
-      { hasChunks: true, now },
+    const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", { now });
+
+    expect(page.sessions.map((session) => session.sessionId)).toEqual(["live"]);
+  });
+
+  it("returns only sessions whose first chunk is present and keeps their recording status", async () => {
+    const svc = {
+      query: vi.fn(async () => [
+        chunk("present", "2026-12-04T10:00:00Z", "replays/org-1/present/a.json"),
+        chunk("missing", "2026-12-04T11:00:00Z", "replays/org-1/missing/a.json"),
+      ]),
+      listReplaySessionIdsForUser: vi.fn(),
+      listReplaySessionIds: vi.fn(async () => ["present", "missing"]),
+      loadReplaySessionIdentities: vi.fn(async () => ({})),
+    };
+    const isAvailable = vi.fn(async (key: string) =>
+      key.includes("/present/") ? ("present" as const) : ("missing" as const),
     );
 
-    expect(page.visitors.map((visitor) => visitor.visitorKey)).toEqual(["s:s1"]);
+    const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
+      isAvailable,
+      now,
+    });
+
+    expect(isAvailable).toHaveBeenCalledTimes(2);
+    expect(page.sessions.map((session) => session.sessionId)).toEqual(["present"]);
+  });
+
+  it("throws a storage-unavailable error instead of presenting an empty or stale list", async () => {
+    const svc = service([chunk("s1", "2026-12-04T10:00:00Z", "replays/org-1/s1/a.json")]);
+
+    await expect(
+      listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
+        isAvailable: async () => "unavailable",
+        now,
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("passes the date window to the query, not to the page", async () => {

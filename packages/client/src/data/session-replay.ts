@@ -11,7 +11,6 @@ export type { ReplaySessionSummary };
  * parses the response and infers the type.
  */
 export type ReplaySessionsPage = z.infer<typeof analyticsReplayRouteTable.sessions.response>;
-export type ReplayVisitorSummary = ReplaySessionsPage["visitors"][number];
 export type ReplayRetentionPolicy = ReplaySessionsPage["retention"];
 export type ReplayStorageStatus = ReplaySessionsPage["storage"];
 export type ReplayRetentionUsage = z.infer<typeof analyticsReplayRouteTable.retention.response>;
@@ -26,13 +25,6 @@ export interface ReplaySessionListFilter {
   /** ISO instants bounding the chunk timestamps (the table's date filter). */
   from?: string;
   to?: string;
-  /** Keep only sessions the server can actually play (at least one stored blob key). */
-  hasChunks?: boolean;
-}
-
-export interface ReplayChunkPreview {
-  storageKey: string;
-  eventCount: number;
 }
 
 /**
@@ -46,8 +38,6 @@ export type ReplayChunkLoad =
   | { state: "error"; storageKey: string; message: string };
 
 /** The per-row badge's state: `checking` is only ever transient (one request in flight, per row). */
-export type ReplayBlobProbe = "checking" | "present" | "missing" | "unavailable" | "error";
-
 export type ReplayPlayback =
   | { status: "ready"; events: unknown[]; missingChunks: number; totalChunks: number }
   | { status: "empty"; events: []; missingChunks: number; totalChunks: number }
@@ -66,7 +56,6 @@ function replaySessionsQuery(filter?: ReplaySessionListFilter): string {
   if (filter.q?.trim()) params.set("q", filter.q.trim());
   if (filter.from?.trim()) params.set("from", filter.from.trim());
   if (filter.to?.trim()) params.set("to", filter.to.trim());
-  if (filter.hasChunks) params.set("hasChunks", "1");
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }
@@ -160,22 +149,6 @@ export async function fetchReplaySessionPlayback(storageKeys: string[]): Promise
       : { status: "empty", events: [], missingChunks, totalChunks };
   }
   return { status: "ready", events: merged, missingChunks, totalChunks };
-}
-
-/** The per-row badge's probe: one HEAD, on demand, never N of them on page load. */
-export async function probeReplayChunk(storageKey: string): Promise<ReplayBlobProbe> {
-  try {
-    const response = await fetch(chunkUrl(storageKey), {
-      method: "HEAD",
-      headers: apiHeaders() as Record<string, string>,
-    });
-    if (response.ok) return "present";
-    if (response.status === 404 || response.status === 403) return "missing";
-    if (response.status === 503) return "unavailable";
-    return "error";
-  } catch {
-    return "error";
-  }
 }
 
 export async function fetchReplayRetention(): Promise<ReplayRetentionUsage> {

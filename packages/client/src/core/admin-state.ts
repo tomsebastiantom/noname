@@ -95,13 +95,11 @@ export const ADMIN_STATE = {
     treeError: "/admin/routing/tree/error",
   },
   replay: {
-    /** One row per visitor (`u:<userId>` / `s:<sessionId>`); sessions hang off the row. */
+    /** One row per playable session; the server filters unavailable/expired sessions before sending the list. */
     sessions: "/admin/replay/sessions",
     loading: "/admin/replay/loading",
     error: "/admin/replay/error",
     selectedSessionId: "/admin/replay/selectedSessionId",
-    chunkPreview: "/admin/replay/chunkPreview",
-    chunkLoading: "/admin/replay/chunkLoading",
     /** The player's explicit outcome — loading/ready/empty/missing/unavailable/error — never "no events, so nothing". */
     playback: "/admin/replay/playback",
     /** The tenant's retention policy as last read or saved, plus its usage. */
@@ -112,8 +110,6 @@ export const ADMIN_STATE = {
     retentionSaved: "/admin/replay/retentionSaved",
     /** The last apply run's result (what the purge actually removed). */
     retentionApplied: "/admin/replay/retentionApplied",
-    /** Per-storage-key blob existence, filled only by an explicit per-row check. */
-    blobProbes: "/admin/replay/blobProbes",
     /** The filters the table was last loaded with, so a save can reload the same view. */
     filters: "/admin/replay/filters",
     /** The storage backend descriptor the server reported. */

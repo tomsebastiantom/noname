@@ -81,15 +81,24 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     if (from && Number.isNaN(fromAt?.getTime())) return invalidDateResponse(c, "from", from);
     if (to && Number.isNaN(toAt?.getTime())) return invalidDateResponse(c, "to", to);
 
-    const hasChunks = c.req.query("hasChunks") === "1" || c.req.query("hasChunks") === "true";
+    const storageInfo = storage();
+    const blobStorage = replayStorage;
+    if (!blobStorage) {
+      return c.json(
+        {
+          error: replayStorageUnavailableMessage(storageInfo.endpoint),
+          code: "REPLAY_STORAGE_DOWN",
+        },
+        503,
+      );
+    }
     const policy = await retentionStore.get(orgId);
     const page = await listReplaySessions(service, identity, policy, orgId, {
       limit,
       userFilter,
       from: fromAt,
       to: toAt,
-      hasChunks,
-      isAvailable: replayStorage ? (key) => replayStorage.headChunk(key) : undefined,
+      isAvailable: (key) => blobStorage.headChunk(key),
       now: now(),
     });
 
@@ -97,7 +106,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       c,
       parseWire(
         analyticsReplayRouteTable.sessions.response,
-        { visitors: page.visitors, retention: page.retention, storage: storage() },
+        { sessions: page.sessions, retention: page.retention, storage: storageInfo },
         "replay sessions",
       ),
     );

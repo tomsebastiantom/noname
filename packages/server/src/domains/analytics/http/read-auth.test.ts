@@ -64,6 +64,7 @@ function testApp(
           updatedAt: new Date().toISOString(),
         }),
       },
+      now: () => new Date("2026-12-05T12:00:00.000Z"),
     }),
   );
   return app;
@@ -89,7 +90,7 @@ describe("analytics read auth", () => {
     orgId: "org-1",
     eventType: "session_replay.chunk",
     eventSource: "frontend",
-    timestamp: new Date("2026-01-01T12:00:00Z"),
+    timestamp: new Date("2026-12-04T12:00:00Z"),
     sessionId: "sess-1",
     schemaId: null,
     variantId: null,
@@ -225,7 +226,7 @@ describe("analytics read auth", () => {
     expect(audiencePerformance).not.toHaveBeenCalled();
   });
 
-  it("GET /replay/sessions groups chunk events into a visitor row for admin", async () => {
+  it("GET /replay/sessions returns flat playable sessions for admin", async () => {
     const query = vi.fn(async () => [sampleEvent]);
     const loadReplaySessionIdentities = vi.fn(async () => ({
       "sess-1": {
@@ -233,7 +234,9 @@ describe("analytics read auth", () => {
         identifiedMidSession: true,
       },
     }));
-    const app = testApp(replayService({ query, loadReplaySessionIdentities }));
+    const app = testApp(replayService({ query, loadReplaySessionIdentities }), {
+      headChunk: async () => "present",
+    } as unknown as ReplayBlobStorage);
     const res = await app.request("/api/analytics/replay/sessions", {
       headers: {
         Authorization: `Bearer ${adminToken}`,
@@ -241,31 +244,29 @@ describe("analytics read auth", () => {
       },
     });
     expect(res.status).toBe(200);
-    // The table is one row per visitor now (a person, or an anonymous session), with the sessions nested.
     const body = (await res.json()) as {
       data: {
-        visitors: Array<{
-          visitorKey: string;
-          sessionCount: number;
+        sessions: Array<{
+          sessionId: string;
           chunkCount: number;
           userId: string | null;
-          sessions: Array<{ sessionId: string; identifiedMidSession: boolean }>;
+          identifiedMidSession: boolean;
         }>;
       };
     };
-    expect(body.data.visitors).toHaveLength(1);
-    expect(body.data.visitors[0]?.visitorKey).toBe("u:user-1");
-    expect(body.data.visitors[0]?.sessionCount).toBe(1);
-    expect(body.data.visitors[0]?.chunkCount).toBe(1);
-    expect(body.data.visitors[0]?.userId).toBe("user-1");
-    expect(body.data.visitors[0]?.sessions[0]?.sessionId).toBe("sess-1");
-    expect(body.data.visitors[0]?.sessions[0]?.identifiedMidSession).toBe(true);
+    expect(body.data.sessions).toHaveLength(1);
+    expect(body.data.sessions[0]?.sessionId).toBe("sess-1");
+    expect(body.data.sessions[0]?.chunkCount).toBe(1);
+    expect(body.data.sessions[0]?.userId).toBe("user-1");
+    expect(body.data.sessions[0]?.identifiedMidSession).toBe(true);
   });
 
   it("GET /replay/sessions filters by userId via query-time stitch", async () => {
     const listReplaySessionIdsForUser = vi.fn(async () => ["sess-1"]);
     const query = vi.fn(async () => [sampleEvent]);
-    const app = testApp(replayService({ query, listReplaySessionIdsForUser }));
+    const app = testApp(replayService({ query, listReplaySessionIdsForUser }), {
+      headChunk: async () => "present",
+    } as unknown as ReplayBlobStorage);
     const res = await app.request("/api/analytics/replay/sessions?userId=user-1", {
       headers: {
         Authorization: `Bearer ${adminToken}`,
@@ -284,7 +285,9 @@ describe("analytics read auth", () => {
   });
 
   it("GET /replay/sessions rejects invalid user filter", async () => {
-    const app = testApp(replayService({}));
+    const app = testApp(replayService({}), {
+      headChunk: async () => "present",
+    } as unknown as ReplayBlobStorage);
     const res = await app.request("/api/analytics/replay/sessions?userId=bad%20id", {
       headers: {
         Authorization: `Bearer ${adminToken}`,

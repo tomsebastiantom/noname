@@ -427,7 +427,7 @@ export const adminReplaySpec = adminPanelSpec(["replayAdmin"], {
     props: panelProps(
       {},
       "Session replay",
-      "Sessions are grouped from analytics chunks. Select a row to inspect stored rrweb events.",
+      "Playable recordings only. Select a session to watch it and inspect its details.",
       sessionReplayAdminLabels,
     ),
   },
