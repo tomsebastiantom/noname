@@ -6,7 +6,7 @@ import {
   type UploadFileLike,
   type UploadTicketGrantLike,
   uploadFile,
-} from "./upload-client";
+} from "../../uploads/upload-client";
 
 const policy = { maxBytes: 1024, allowedMimes: ["image/png", "application/pdf"] };
 

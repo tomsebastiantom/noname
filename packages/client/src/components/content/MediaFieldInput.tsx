@@ -1,11 +1,11 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import { useMemo, useRef, useState } from "react";
-import {
-  ADMIN_STATE,
-  contentAssetPreviewPath,
-  contentAssetUploadPath,
-} from "../../core/admin-state";
+import { ADMIN_STATE, contentAssetPreviewPath } from "../../core/admin-state";
 import { useMountAction } from "../../core/components/MountAction";
+import {
+  contentUploadFailureMessage,
+  createContentAssetUploader,
+} from "../../core/uploads/content/content-asset-uploader";
 import { type AssetSummary, documentIdFromFieldValue } from "../../documents/content-entries";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
@@ -17,13 +17,6 @@ export type MediaFieldLabels = {
   loadingAssetsLabel: string;
   clearLabel: string;
 };
-
-let mediaRequestCounter = 0;
-
-function nextMediaRequestId(): string {
-  mediaRequestCounter += 1;
-  return `media-asset-${Date.now()}-${mediaRequestCounter}`;
-}
 
 export function MediaFieldInput({
   label,
@@ -74,12 +67,17 @@ export function MediaFieldInput({
     setUploading(true);
     setError(null);
     try {
-      const requestId = nextMediaRequestId();
-      await execute({ action: "uploadContentAsset", params: { file, requestId } });
-      const asset = get(contentAssetUploadPath(requestId)) as AssetSummary | undefined;
-      if (asset) {
-        onChange(JSON.stringify({ documentId: asset.id }));
-        setUploadedPreview(asset);
+      const uploader = createContentAssetUploader({
+        execute: ({ action, params }) => execute({ action, params }),
+        getState: get,
+      });
+      const outcome = await uploader.upload(file);
+      if (outcome.ok) {
+        onChange(JSON.stringify({ documentId: outcome.asset.id }));
+        setUploadedPreview(outcome.asset);
+      } else {
+        const message = contentUploadFailureMessage(outcome.failure);
+        if (message !== null) setError(message);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

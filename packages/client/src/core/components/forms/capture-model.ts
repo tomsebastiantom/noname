@@ -9,7 +9,7 @@ import {
   MAX_FILE_BYTES,
   resolveFieldLabel,
 } from "@noname/documents";
-import type { UploadPolicy } from "./upload-client";
+import type { UploadPolicy } from "../../uploads/upload-contract";
 
 /**
  * The capture surface's derived text and decisions (RFC-FORM-003 §3.2–§5.2), kept DOM-free so the rules are

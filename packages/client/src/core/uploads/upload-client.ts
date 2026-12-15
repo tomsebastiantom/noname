@@ -1,5 +1,5 @@
 /**
- * The browser half of a signed upload (RFC-FORM-003 §3.2 / D1).
+ * The shared upload rules (RFC-FORM-003 §3.2 / D1): the form upload ordering plus the pure policy/digest helpers.
  *
  * The bytes never touch our API: the browser asks for a ticket, PUTs straight to object storage with the ticket's
  * URL, and submits the **key**. This module is the ordering that makes that safe, and it is DOM-free on purpose so
@@ -12,81 +12,40 @@
  *      size or a type swapped after the ticket was minted fails at the bucket, not at our API;
  *   5. hand back the key, which is what the submission stores.
  *
- * The ticket request is the `requestFormUploadTicket` catalog action; the raw storage PUT stays in
- * `browserUploadTransport` because `File` bytes are not JSON-serializable action params.
+ * The ticket request and raw storage PUT are injected as an `UploadTransport`: production callers use
+ * `core/uploads/form/form-ticket-transport.ts` (catalog action + the sole raw-fetch module in
+ * `core/uploads/form/storage-put.ts`) because `File` bytes are not JSON-serializable action params.
  *
  * A client-side check is a courtesy, never the authority: `finalize` re-reads the object's head and first bytes.
  */
 
-export interface UploadFileLike {
-  name: string;
-  size: number;
-  type: string;
-  arrayBuffer(): Promise<ArrayBuffer>;
-}
+import type {
+  FormUploadFailure,
+  UploadFileLike,
+  UploadOutcome,
+  UploadPolicy,
+  UploadTicketGrantLike,
+  UploadTransport,
+} from "./upload-contract";
 
-export interface UploadPolicy {
-  maxBytes: number;
-  allowedMimes: readonly string[];
-}
-
-export type UploadFailureCode =
-  | "too_large"
-  | "type_not_allowed"
-  | "hash_unavailable"
-  | "ticket_refused"
-  | "put_failed";
-
-export type UploadFailure =
-  | { code: "too_large"; reason: "empty" }
-  | { code: "too_large"; reason: "limit"; maxBytes: number }
-  | {
-      code: "type_not_allowed";
-      type: string;
-      allowedMimes: readonly string[];
-    }
-  | { code: "hash_unavailable" }
-  | { code: "ticket_refused"; cause: string | null }
-  | { code: "put_failed"; status?: number };
-
-export type UploadOutcome = { ok: true; assetKey: string } | { ok: false; failure: UploadFailure };
-
-export interface UploadTicketAsk {
-  formId: string;
-  formVersion: number;
-  fieldKey: string;
-  fileName: string;
-  mimeType: string;
-  bytes: number;
-  /** Required: the PUT signs it and the bucket verifies the body against it. */
-  sha256: string;
-  clientKey?: string;
-}
-
-export interface UploadTicketGrantLike {
-  uploadUrl: string;
-  assetKey: string;
-  expiresAt: string;
-  maxBytes: number;
-  allowedMimes: readonly string[];
-}
-
-export interface UploadTransport {
-  requestTicket(input: UploadTicketAsk): Promise<UploadTicketGrantLike>;
-  put(
-    url: string,
-    headers: Record<string, string>,
-    body: UploadFileLike,
-  ): Promise<{ ok: boolean; status?: number }>;
-  /** Injectable for tests; defaults to `globalThis.crypto.subtle`. */
-  subtle?: Pick<SubtleCrypto, "digest"> | null;
-}
+export type {
+  ContentUploadFailure,
+  FormUploadFailure,
+  UploadFailure,
+  UploadFailureCode,
+  UploadFileLike,
+  UploadOutcome,
+  UploadPolicy,
+  UploadTicketAsk,
+  UploadTicketGrantLike,
+  UploadTransport,
+} from "./upload-contract";
 
 /** The courtesy check, in the order that avoids a pointless network call. */
 export function checkUploadFile(
   file: Pick<UploadFileLike, "name" | "size" | "type">,
   policy: UploadPolicy,
-): UploadFailure | null {
+): FormUploadFailure | null {
   if (file.size <= 0) {
     return { code: "too_large", reason: "empty" };
   }
@@ -129,7 +88,7 @@ export async function uploadFile(
     clientKey?: string;
   },
   transport: UploadTransport,
-): Promise<UploadOutcome> {
+): Promise<UploadOutcome<{ assetKey: string }, FormUploadFailure>> {
   const refused = checkUploadFile(input.file, input.policy);
   if (refused) return { ok: false, failure: refused };
 
