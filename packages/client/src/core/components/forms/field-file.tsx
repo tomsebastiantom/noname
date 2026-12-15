@@ -1,18 +1,11 @@
 import { useActions, useBoundProp, useStateStore } from "@json-render/react";
 import type { FormField } from "@noname/documents";
 import { useState } from "react";
-import { formUploadTicketStatePath } from "../../forms-state";
+import { createFormTicketTransport } from "../../uploads/form/form-ticket-transport";
+import { formatBytes, uploadFile } from "../../uploads/upload-client";
+import type { FormUploadFailure, UploadFileLike } from "../../uploads/upload-contract";
 import type { ComponentCtx } from "../types";
 import { fieldLabel, maxFilesOf, uploadPolicyOf } from "./capture-model";
-import {
-  formatBytes,
-  type UploadFailure,
-  type UploadFileLike,
-  type UploadTicketAsk,
-  type UploadTicketGrantLike,
-  type UploadTransport,
-  uploadFile,
-} from "./upload-client";
 
 /**
  * `FieldFile` — the visible half of the signed-upload flow (RFC-FORM-003 §3.2).
@@ -62,14 +55,7 @@ export type FieldFileLabels = {
   formFilePutFailedMessage: string;
 };
 
-type FieldFailure = UploadFailure | { code: "too_many_files"; maxFiles: number };
-
-let uploadRequestCounter = 0;
-
-function nextUploadRequestId(): string {
-  uploadRequestCounter += 1;
-  return `upload-${Date.now()}-${uploadRequestCounter}`;
-}
+type FieldFailure = FormUploadFailure | { code: "too_many_files"; maxFiles: number };
 
 function fillTemplate(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
@@ -104,29 +90,6 @@ function failureText(failure: FieldFailure, labels: FieldFileLabels): string {
   }
 }
 
-/**
- * The browser transport's storage half.
- *
- * Documented exception: `File` bytes are not JSON-serializable action params, so the raw PUT to the presigned
- * object-storage URL stays here instead of in a catalog action. The ticket that authorises that PUT is requested
- * through the `requestFormUploadTicket` action, and this function only consumes its grant.
- */
-export function browserUploadTransport(
-  requestTicket: UploadTransport["requestTicket"],
-): UploadTransport {
-  return {
-    requestTicket,
-    put: async (url, headers, body) => {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers,
-        body: new Blob([await body.arrayBuffer()], { type: body.type }),
-      });
-      return { ok: response.ok, status: response.status };
-    },
-  };
-}
-
 export function FieldFile({ props, bindings }: ComponentCtx<FieldFileProps>) {
   const { execute } = useActions();
   const { get } = useStateStore();
@@ -154,18 +117,6 @@ export function FieldFile({ props, bindings }: ComponentCtx<FieldFileProps>) {
     }
     setBusy(true);
     try {
-      const requestTicket = async (ask: UploadTicketAsk): Promise<UploadTicketGrantLike> => {
-        const requestId = nextUploadRequestId();
-        await execute({
-          action: "requestFormUploadTicket",
-          params: { ...ask, requestId },
-        });
-        const grant = get(formUploadTicketStatePath(requestId)) as
-          | UploadTicketGrantLike
-          | undefined;
-        if (!grant) throw new Error(props.labels.formFileTicketRefusedFailureFallback);
-        return grant;
-      };
       const outcome = await uploadFile(
         {
           file,
@@ -175,7 +126,11 @@ export function FieldFile({ props, bindings }: ComponentCtx<FieldFileProps>) {
           policy,
           ...(props.clientKey ? { clientKey: props.clientKey } : {}),
         },
-        browserUploadTransport(requestTicket),
+        createFormTicketTransport({
+          execute: ({ action, params }) => execute({ action, params }),
+          getState: get,
+          missingGrantMessage: props.labels.formFileTicketRefusedFailureFallback,
+        }),
       );
       if (outcome.ok) {
         setAnswer({
