@@ -399,3 +399,12 @@ overview's "Go to" card grid repeated the same navigation.
 - **Gates (rerun after this change):** targeted 7 files / 36 tests passed; `pnpm check` exit 0 (7
   pre-existing warnings); `pnpm check:contracts` exit 0; `pnpm -r typecheck` exit 0; full `pnpm test`
   **875 passed files + 21 skipped (896), 5906 passed / 70 skipped, exit 0**; `pnpm -r build` exit 0.
+
+## Resume
+
+The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid
+removal is in commit `9f13f251` (this note is a docs-only follow-up). Full `pnpm test` on the final tree:
+875 passed files + 21 skipped (896), 5906 passed / 70 skipped, exit 0; `pnpm -r build` exit 0; live walk of
+`/admin` done. Nothing pending. Next action: none — restart the stack with `.\dev.cmd` (or `pnpm dev:stack`)
+when needed. The queued owner decisions in the earlier Resume (production env contract, hardcoded-copy
+ratchet, spec-authoring syntax) remain unchanged.
