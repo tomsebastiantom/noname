@@ -525,7 +525,7 @@ cadence was demo-only and dry-run was (and remains) read-only.
   exit 0; `pnpm check` exit 0 (7 pre-existing warnings). Full suite not re-run (owner asked for edited surfaces).
 - **Commit:** `e76cd87f`.
 
-## 2026-12-15 — Session Replay UX proposal (awaiting owner approval)
+## 2026-12-15 — Session Replay UX proposal (approved; implementation below)
 
 Owner reviewed the current Session Replay page, asked for a written document with all options and a
 recommendation before any implementation, and will read/approve it.
@@ -540,9 +540,37 @@ recommendation before any implementation, and will read/approve it.
   deep links, diagnostics drawer, retention tab, no hidden-session client cache, and bounded/cached
   availability later. Console/network/DOM evaluation is a separate capture phase because the current
   recorder only records rrweb.
-- **Owner decisions queued:** shape (B/C/D), playable-only, expired-but-stored visibility, grouping,
-  deep-link form, phase-1 evaluation scope, retention placement. No app changes until approval.
+- **Owner decisions:** the owner approved the recommended choices on 2026-12-15 and asked to implement them.
 - **Commit:** `78371130` (docs only).
+
+## 2026-12-15 — Session Replay Phase 1 implemented
+
+Owner approved the recommendation and asked to implement it; also asked the decision doc to show the currently
+implemented parts.
+
+- **Server/API:** `listReplaySessions` returns a flat `sessions` list. It drops no-key rows and sessions past
+  retention before probing, keeps only sessions whose first chunk is `present`, and throws a 503 storage-outage
+  error instead of returning stale rows. The route returns 503 when replay storage is not configured. The
+  contract adds `firstTimestamp` for duration, removes visitor grouping and `hasChunks`, and the route no longer
+  accepts `hasChunks`.
+- **Client:** one flat playable-session list + one player (master-detail on desktop, list/player views on
+  mobile). Rows use person name/email or `Anonymous visitor #XXXX`, timestamp and duration; no UUID/chunk/column
+  in the primary list. `?session=<id>` drives selection, deep links, reload and Back/Forward; opening a row
+  updates the URL. Retention is a separate tab; Diagnostics is a collapsed disclosure with full id, chunk
+  count/keys and copy. Selection is cleared when its session leaves the playable list.
+- **Removed from main UI/actions/state:** `Show unavailable`, `Only sessions with stored chunks`, `Check
+  storage`, `Load chunk`, Chunk column, chunk preview, per-row probes and blob-probe state; old actions
+  `loadReplayChunk`/`probeReplayBlob` replaced by `clearReplayPlayback`. Labels/specs updated ("Playable recordings
+  only..." and `Anonymous visitor`).
+- **Docs:** `docs/2026-12-15/DECISION-SESSION-REPLAY-EXPERIENCE.md` updated with an implementation note showing
+  the current API/UI and the Phase 1 scope; Phase 2 (timeline/pagination/cached availability) and Phase 3
+  (console/network/DOM capture) remain follow-ons.
+- **Evidence:** targeted replay/catalog/layout tests **16 files / 100 tests**; typechecks for server, contracts,
+  client, catalog and layout-defaults; `pnpm check` exit 0 (7 pre-existing warnings). Live browser walk on the
+  running stack: flat playable rows with labels/durations, direct `?session=` reload plays the recording, player
+  shows 132 rrweb events, Diagnostics opens, Back returns to the list, mobile list/player split and Retention
+  tab work. Full suite not re-run (owner asked for edited surfaces).
+- **Commit:** `3cbdb991`.
 
 ## Resume
 
@@ -551,15 +579,19 @@ removal is in commit `9f13f251`; the Account security / My account merge is in c
 naming + collapsible extension nav groups are in commit `a15e5d31`; the sidebar/auth UX follow-up is in commit
 `ce859aea`; the browser telemetry feedback-loop + dev launcher fix is in commit `d2054ebc` (this note is a
 docs-only follow-up); the replay-retention sweep is now daily in commit `e76cd87f`; the Session Replay UX
-proposal is in commit `78371130` (docs only) and awaits the owner's answers to its seven decisions before any
-phase-1 implementation. The last full `pnpm test` on an
+proposal is in commit `78371130`; the owner approved the recommendation and Phase 1 is implemented in commit
+`3cbdb991` (including the updated decision document). The last full `pnpm test` on an
 earlier tree (`a15e5d31`) was 875 passed files + 21
 skipped (896), 5910 passed / 70 skipped, exit 0, with `pnpm -r build` exit 0. After the owner asked to test only
 the edited surfaces, the final follow-up ran targeted tests (browser SDK performance 3/3 + init-subsystems 8/8,
 admin/auth/status targeted suites earlier), typecheck, SDK/client builds and `pnpm check` — all green; the full
 suite was cancelled and not re-run. Live walks covered Dashboard, collapsible sections, merged account/auth
-pages, and a fresh dev stack `stack ready in 66.6 s`. No implementation is pending until the replay proposal is
-approved. Next action: none for code — restart the stack with
+pages, and a fresh dev stack `stack ready in 66.6 s`. The replay proposal is approved and Phase 1 is implemented.
+No further Phase 1 work is pending. Targeted replay/catalog/layout tests are 16 files /
+100 tests, affected typechecks and `pnpm check` are green; a live walk covered the flat playable list, human
+labels, direct `?session=` reload, 132-event player, Diagnostics, Back, mobile list/player and Retention tab.
+Phase 2 (timeline/pagination/cached availability) and Phase 3 (console/network/DOM capture) remain follow-ons.
+Next action: none for Phase 1 — restart the stack with
 `.\dev.cmd` (or `pnpm dev:stack`) when needed, but first reload/hard-refresh existing app tabs so they pick up
 the fixed browser SDK. The Rancher Desktop/WSL host remains memory-tight (known E-01/E-02), so if the node goes
 NotReady again restart Rancher Desktop. The queued owner decisions in the earlier Resume (production env
