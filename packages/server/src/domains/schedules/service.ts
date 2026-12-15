@@ -237,15 +237,29 @@ export function createScheduleService(deps: {
       const existing = await store.list();
       let created = 0;
       for (const definition of SCHEDULE_DEFINITIONS) {
-        if (existing.some((row) => row.definition === definition.name)) continue;
-        await store.insertSchedule({
-          definition: definition.name,
-          pattern: definition.defaultPattern,
-          dryRun: definition.dryRunDefault ? "true" : "false",
-          isDefault: "true",
-          createdBy: "system",
-        });
-        created += 1;
+        const rows = existing.filter((row) => row.definition === definition.name);
+        if (rows.length === 0) {
+          await store.insertSchedule({
+            definition: definition.name,
+            pattern: definition.defaultPattern,
+            dryRun: definition.dryRunDefault ? "true" : "false",
+            isDefault: "true",
+            createdBy: "system",
+          });
+          created += 1;
+          continue;
+        }
+        // An auto-created schedule still on a pattern that used to be this definition's default is upgraded
+        // once; a custom schedule, or an operator who chose another pattern, is left alone.
+        for (const row of rows) {
+          if (
+            row.isDefault === "true" &&
+            row.pattern !== definition.defaultPattern &&
+            definition.retiredDefaultPatterns?.includes(row.pattern)
+          ) {
+            await store.updateSchedule(row.id, { pattern: definition.defaultPattern });
+          }
+        }
       }
       return created;
     },

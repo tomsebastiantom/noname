@@ -161,7 +161,7 @@ function memoryStore(): ScheduleStore {
 }
 
 describe("the replay-retention sweep on the schedules surface", () => {
-  it("appears in list with its two-minute default, dry, and with a handler behind it", async () => {
+  it("appears in list with its daily default, dry, and with a handler behind it", async () => {
     // What an operator sees after a deployment: the definition, and the default schedule created from it. This is the
     // observation path the coordinator uses (`/admin/platform` reads this response).
     const service = createScheduleService({
@@ -187,9 +187,9 @@ describe("the replay-retention sweep on the schedules surface", () => {
 
     expect(
       payload.definitions.find((item) => item.name === "replay-retention-sweep"),
-    ).toMatchObject({ defaultPattern: "*/2 * * * *", dryRunDefault: true });
+    ).toMatchObject({ defaultPattern: "30 4 * * *", dryRunDefault: true });
     expect(
       payload.schedules.find((row) => row.definition === "replay-retention-sweep"),
-    ).toMatchObject({ pattern: "*/2 * * * *", paused: false, dryRun: true, available: true });
+    ).toMatchObject({ pattern: "30 4 * * *", paused: false, dryRun: true, available: true });
   });
 });

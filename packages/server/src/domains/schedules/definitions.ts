@@ -14,6 +14,11 @@ export type ScheduleDefinition = {
   /** Cron expression (5 fields). The state table may override it at runtime. */
   defaultPattern: string;
   /**
+   * Defaults this definition shipped with before. Only an auto-created schedule (`isDefault`) still on one of
+   * these is moved to the current default at boot; operator-chosen patterns and custom schedules are untouched.
+   */
+  retiredDefaultPatterns?: readonly string[];
+  /**
    * Handlers start in dry-run unless explicitly told otherwise. A new schedule must not be able to destroy data
    * merely by being deployed.
    */
@@ -105,13 +110,14 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
   },
   {
     // The scheduled form of the console's "Apply retention now": same service, same orphan rule, every tenant that has
-    // replay. Two minutes so an operator can watch a tick; dry by default because this one deletes recordings and the
-    // platform rule is that a new schedule must not act merely by being deployed. Enabling it is the owner's decision,
-    // taken on the schedules surface, and the dry-run counts are what that decision is made on.
+    // replay. Daily off-peak by default; dry by default because this one deletes recordings and the platform rule is
+    // that a new schedule must not act merely by being deployed. Enabling it is the owner's decision, taken on the
+    // schedules surface, and the dry-run counts are what that decision is made on.
     name: "replay-retention-sweep",
     description:
-      "Run every tenant's replay retention: remove chunks past the window or over the storage cap, and remove orphaned sessions whose sampled chunks are all missing from the object store (a `present` or `unavailable` probe keeps the session). Every two minutes so an operator can watch it. Dry-run by default (platform rule): the owner enables it from the schedules surface, so a deployment cannot delete a single recording before that decision.",
-    defaultPattern: "*/2 * * * *",
+      "Run every tenant's replay retention: remove chunks past the window or over the storage cap, and remove orphaned sessions whose sampled chunks are all missing from the object store (a `present` or `unavailable` probe keeps the session). Runs daily at 04:30 so an operator can review the dry-run counts without a two-minute log stream. Dry-run by default (platform rule): the owner enables it from the schedules surface, so a deployment cannot delete a single recording before that decision.",
+    defaultPattern: "30 4 * * *",
+    retiredDefaultPatterns: ["*/2 * * * *"],
     dryRunDefault: true,
   },
 ];
