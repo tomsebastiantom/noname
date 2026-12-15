@@ -506,13 +506,33 @@ stack timeouts. Root cause and research are in
   restarted / more free memory if the node goes NotReady again; that is the known E-01/E-02 local-stack issue in
   `docs/progress/ISSUES.md`.
 
+## 2026-12-15 — replay retention sweep goes daily
+
+Owner asked why the `replay-retention-sweep dry-run` lines appear every two minutes and decided it must run once a
+day. Those lines were the scheduled retention-check job, not the Session Replay page; the old `*/2 * * * *`
+cadence was demo-only and dry-run was (and remains) read-only.
+
+- **Definition:** `replay-retention-sweep` now defaults to `30 4 * * *` (daily 04:30) and its description no longer
+  promises a two-minute log stream. It still ships `dryRunDefault: true`; enabling deletion remains an owner action
+  on the schedules surface.
+- **Existing default rows:** `ScheduleDefinition` gained optional `retiredDefaultPatterns`; `ensureDefaults` now
+  updates only auto-created (`isDefault`) rows still on a retired default pattern to the current default. Custom
+  schedules and operator-chosen patterns are left alone. This avoids requiring a data migration while not silently
+  rewriting an operator's schedule.
+- **Live verify:** the existing dev row is now
+  `00b0786d-... | replay-retention-sweep | 30 4 * * * | is_default=true | dry_run=true | paused=false`.
+- **Tests:** schedules definitions, schedules HTTP surface and service tests **3 files / 15 tests**; server typecheck
+  exit 0; `pnpm check` exit 0 (7 pre-existing warnings). Full suite not re-run (owner asked for edited surfaces).
+- **Commit:** `e76cd87f`.
+
 ## Resume
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid
 removal is in commit `9f13f251`; the Account security / My account merge is in commit `474e535b`; Dashboard
 naming + collapsible extension nav groups are in commit `a15e5d31`; the sidebar/auth UX follow-up is in commit
 `ce859aea`; the browser telemetry feedback-loop + dev launcher fix is in commit `d2054ebc` (this note is a
-docs-only follow-up). The last full `pnpm test` on an earlier tree (`a15e5d31`) was 875 passed files + 21
+docs-only follow-up); the replay-retention sweep is now daily in commit `e76cd87f`. The last full `pnpm test` on an
+earlier tree (`a15e5d31`) was 875 passed files + 21
 skipped (896), 5910 passed / 70 skipped, exit 0, with `pnpm -r build` exit 0. After the owner asked to test only
 the edited surfaces, the final follow-up ran targeted tests (browser SDK performance 3/3 + init-subsystems 8/8,
 admin/auth/status targeted suites earlier), typecheck, SDK/client builds and `pnpm check` — all green; the full
