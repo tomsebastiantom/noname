@@ -616,7 +616,7 @@ remaining milestones are queued in `docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS
   suppressed); Diagnostics opened; Back returned to the list; Retention tab rendered. Browser-authenticated API probe
   at `limit=10` returned 10 first-page ids, a non-empty opaque cursor, and a disjoint second page. Full suite not
   re-run (owner asked to test edited surfaces).
-- **Commit:** (pending; this section is committed with the code).
+- **Commit:** `c42ca053`.
 
 ### Decision (D8), alternatives
 
@@ -635,17 +635,19 @@ naming + collapsible extension nav groups are in commit `a15e5d31`; the sidebar/
 `ce859aea`; the browser telemetry feedback-loop + dev launcher fix is in commit `d2054ebc` (this note is a
 docs-only follow-up); the replay-retention sweep is now daily in commit `e76cd87f`; the Session Replay UX
 proposal is in commit `78371130`; the owner approved the recommendation and Phase 1 is implemented in commit
-`3cbdb991` (including the updated decision document). The last full `pnpm test` on an
+`3cbdb991` (including the updated decision document); follow-up M1 (server keyset pagination + availability cache)
+and M2 (interaction timeline) are in commit `c42ca053`, with remaining milestones queued in
+`docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS.md`. The last full `pnpm test` on an
 earlier tree (`a15e5d31`) was 875 passed files + 21
 skipped (896), 5910 passed / 70 skipped, exit 0, with `pnpm -r build` exit 0. After the owner asked to test only
 the edited surfaces, the final follow-up ran targeted tests (browser SDK performance 3/3 + init-subsystems 8/8,
 admin/auth/status targeted suites earlier), typecheck, SDK/client builds and `pnpm check` — all green; the full
 suite was cancelled and not re-run. Live walks covered Dashboard, collapsible sections, merged account/auth
 pages, and a fresh dev stack `stack ready in 66.6 s`. The replay proposal is approved and Phase 1 is implemented.
-No further Phase 1 work is pending. Targeted replay/catalog/layout tests are 16 files /
-100 tests, affected typechecks and `pnpm check` are green; a live walk covered the flat playable list, human
-labels, direct `?session=` reload, 132-event player, Diagnostics, Back, mobile list/player and Retention tab.
-Phase 2 (timeline/pagination/cached availability) and Phase 3 (console/network/DOM capture) remain follow-ons.
+No further Phase 1 work is pending. The M1/M2 follow-up is 22 files / 134 tests with affected typechecks and
+`pnpm check` green; live walks covered the flat playable list, human labels, `?session=` reload, Timeline
+navigation/input markers, Diagnostics, Back, Retention and browser-authenticated cursor pages. M3-M7
+(console/network/DOM capture, error/trace markers, highlights/sharing) are queued one at a time in the RFC.
 Next action: none for Phase 1 — restart the stack with
 `.\dev.cmd` (or `pnpm dev:stack`) when needed, but first reload/hard-refresh existing app tabs so they pick up
 the fixed browser SDK. The Rancher Desktop/WSL host remains memory-tight (known E-01/E-02), so if the node goes
