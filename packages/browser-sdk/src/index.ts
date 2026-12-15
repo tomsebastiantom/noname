@@ -21,6 +21,7 @@ import type {
   BrowserSDK,
   BrowserSDKOptions,
   ObservabilityUser,
+  PerformanceModule,
 } from "./types";
 
 const DEFAULT_ANALYTICS_ENDPOINT = "/api/analytics/track";
@@ -64,6 +65,16 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   });
 
   const getHeaders = options.getHeaders ?? (() => ({}));
+  // The SDK's own transport requests must be invisible to its resource observer; otherwise an analytics POST
+  // creates a resource entry, which emits another event and another POST. Include every configured telemetry
+  // endpoint, not only the defaults.
+  const telemetryEndpoints = [
+    options.analytics?.endpoint ?? DEFAULT_ANALYTICS_ENDPOINT,
+    options.errors?.endpoint ?? DEFAULT_ERRORS_ENDPOINT,
+    options.trace?.endpoint ?? DEFAULT_SPANS_ENDPOINT,
+    options.flags?.endpoint ?? DEFAULT_FLAGS_ENDPOINT,
+    options.replay?.endpoint ?? DEFAULT_REPLAY_ENDPOINT,
+  ];
 
   const trace = createTraceModule({
     enabled: options.trace?.enabled ?? true,
@@ -105,14 +116,15 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
           options.errors?.breadcrumbsEnabled ?? true,
         );
 
-  const performance =
+  const performance: PerformanceModule & { dispose: () => void } =
     options.performance?.enabled === false
-      ? noopPerformance
+      ? { ...noopPerformance, dispose: () => undefined }
       : createPerformanceModule(
           (eventType, meta) => analytics.track(eventType, meta),
           options.performance?.captureWebVitals ?? true,
           options.performance?.captureNavigationTiming ?? true,
           options.performance?.captureResourceTiming ?? true,
+          telemetryEndpoints,
         );
 
   const flags =
@@ -220,6 +232,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       analytics.dispose();
       errors.dispose();
       replay.dispose();
+      performance.dispose();
       identity.clearUser();
       errors.setUser(null);
     },

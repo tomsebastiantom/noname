@@ -90,6 +90,10 @@ export function initBrowserObservability(): Promise<void> {
     try {
       sdk = await init({
         getHeaders,
+        // Performance resource entries are diagnostic noise for product analytics, and each observation of the
+        // analytics transport itself used to feed another event back into it. Keep web vitals/navigation timing;
+        // resource timing stays available to SDK consumers that opt in.
+        performance: { captureResourceTiming: false },
         replay: { sampleRate: isLocalDevHost() ? 1 : 0 },
         trace: { propagateFetch: true },
       });

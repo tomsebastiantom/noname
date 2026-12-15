@@ -448,6 +448,64 @@ a group of extension-defined admin panels (Orders as a group).
   full `pnpm test` **875 passed files + 21 skipped (896), 5910 passed / 70 skipped, exit 0**; `pnpm -r build`
   exit 0.
 
+## 2026-12-15 — sidebar sections, merged auth page, full-width cards
+
+Owner feedback after testing the Dashboard/nav change:
+
+- **Orders flat again:** reverted the commerce `Orders -> All orders` group. The generic extension grouping/order
+  capability stays; commerce's single panel is a direct `Orders` link.
+- **All labelled sections collapsible:** `AdminNav` renders Settings, Observability and Account headers as toggles
+  (`aria-expanded`), using the same collapsible node machinery as extension groups. Edge filtering/nesting is
+  unchanged.
+- **Auth settings + Login appearance merged:** `adminAuthSpec` renders `AuthSettingsForm` and `LoginBrandingForm` on
+  one page at `/admin/settings/auth`; `/admin/settings/login` is an alias on `admin_auth`, `admin_login` and the
+  Login appearance nav item are retired. `AuthSettingsForm`'s outbound link and label/schema are gone;
+  `LoginBrandingForm` renders its own full-width card, uses the `auth` write scope, and the stale "Publish to..."
+  copy/unused publish labels were removed.
+- **Full-width cards:** account security now uses `max-w-3xl` like the other account cards; auth/login branding cards
+  use `max-w-3xl`.
+- **Login layout style checked and fixed:** the server overlay already patched `AuthLayout.layout`; the split brand
+  panel was `hidden lg:flex`, so below the 1024 px breakpoint it looked like centered. It now renders at all widths
+  (stacked above the form on narrow screens); an `AuthLayout` test covers it. No setting was removed.
+- **Commit:** `ce859aea` (`fix(admin): collapsible sections, merged auth page, full-width cards`).
+- **Evidence:** targeted 13 files / 131 tests + AuthLayout 2/2; `pnpm -r typecheck` exit 0; `pnpm check` exit 0 (7
+  pre-existing warnings); live walk showed one account page, merged auth page, flat Orders link, collapsible
+  sections, and split login panel after Save.
+
+## 2026-12-15 — resource_timing feedback loop + dev stack readiness
+
+Owner showed Analytics → Events by type with `resource_timing` at 179,116 (193,043 in ClickHouse) and repeated dev
+stack timeouts. Root cause and research are in
+`docs/2026-12-15/DECISION-BROWSER-TELEMETRY-SELF-INSTRUMENTATION.md`.
+
+- **Root cause:** the browser SDK's resource observer observed its own `/api/analytics/track` POST, emitting another
+  `resource_timing` event and another batch; the loop flooded API/ClickHouse, raised API boot to ~190 s and helped
+  push the Rancher node into NotReady/readiness-probe timeouts. `reportNavigation` also re-registered observers and
+  `destroy()` never disposed them; web-vitals off disabled all performance observers.
+- **SDK fix:** telemetry endpoints (configured analytics/errors/spans/flags/replay endpoints) are excluded from
+  resource entries; `startObservers` is idempotent; navigation/resource observers are independent of web vitals;
+  `dispose()` disconnects observers and `sdk.destroy()` calls it. This follows the self-transport exclusion practice
+  used by Sentry/OpenTelemetry browser instrumentation.
+- **Product fix:** `initBrowserObservability` opts out of `captureResourceTiming` (no product consumer), keeping web
+  vitals/navigation timing. Removed 193,043 historical `resource_timing` rows from dev ClickHouse.
+- **Dev launcher:** `scripts/dev.mjs` strips ANSI before the compile-line match, accepts an HTTP `/main.js` fallback
+  (rspack serves it only after a compile), fails fast when a child exits before readiness, and defaults to a 300 s
+  per-stage timeout. Verified: after the fix `stack ready in 66.6 s` (API 44.0 s, edge 56.4 s, client 66.6 s) vs
+  API 189.7 s / stack 211.6 s before; the old API logs also showed ClickHouse timeouts and Postgres/Redis ECONNRESET
+  from the runaway load.
+- **Tests:** new `packages/browser-sdk/src/modules/performance.test.ts` 3/3 (telemetry endpoint ignored, observers
+  registered once/disposed, capture flags independent); `init-subsystems` 8/8; `pnpm --filter @noname/browser-sdk
+  build`, `pnpm --filter @noname/client typecheck`, `pnpm --filter @noname/client build`, `node --check
+  scripts/dev.mjs`, `pnpm check` (7 pre-existing warnings) all exit 0. The full suite was cancelled at the owner's
+  request (run only edited surfaces); the last full-suite run on the prior tree is recorded above.
+- **Note:** existing browser tabs keep the old SDK until reloaded (Ctrl+Shift+R); reload open app tabs before judging
+  the event count. Historical `resource_timing` rows were deleted manually from the dev cluster (not code).
+- **Infra caveat (Rancher Desktop/WSL):** the cluster also went NodeNotReady during the investigation while the
+  host was at ~85% CPU / ~500 MB free RAM and the 4 GB WSL VM was ~80% used; all pod readiness probes timed out
+  together and Postgres restarted. The analytics loop is now fixed, but this machine still needs Rancher Desktop
+  restarted / more free memory if the node goes NotReady again; that is the known E-01/E-02 local-stack issue in
+  `docs/progress/ISSUES.md`.
+
 ## Resume
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid

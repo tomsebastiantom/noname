@@ -14,7 +14,7 @@
  *   node scripts/dev.mjs                 # free ports, start api + edge + client, wait, print ready
  *   node scripts/dev.mjs --no-kill       # never kill an existing listener (fail loudly instead)
  *   node scripts/dev.mjs --only api,edge # start a subset
- *   node scripts/dev.mjs --timeout 240   # readiness timeout in seconds (default 180)
+ *   node scripts/dev.mjs --timeout 240   # readiness timeout in seconds (default 300)
  *   node scripts/dev.mjs --help          # usage and exit
  *
  * Exit codes: 0 the stack reached readiness (children keep running until Ctrl+C), 1 failed to start.
@@ -76,7 +76,7 @@ const value = (name, fallback) => {
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback;
 };
 
-const timeoutSec = Number(value("--timeout", "180"));
+const timeoutSec = Number(value("--timeout", "300"));
 const only = value("--only", "api,edge,client")
   .split(",")
   .map((s) => s.trim())
@@ -91,15 +91,15 @@ if (flag("--help") || flag("-h")) {
   --only <list>      comma-separated subset of api,edge,client (default: all three)
   --no-kill          never stop an existing listener; fail loudly instead
   --parallel         start all three at once (loses to contention on 4 cores)
-  --timeout <sec>    readiness timeout in seconds (default: 180)
+  --timeout <sec>    readiness timeout in seconds (default: 300)
   --help, -h         this text
 
 ownership: a run that finds a previous dev:stack alive stops it first. Every run owns the ports, so a
 second run started while the first is still booting cannot make the two kill each other's servers.
 
 readiness is per service, not per port: api and edge must answer GET /health with 200, and the client
-must print "compiled successfully". exit 0 means the stack reached readiness and keeps serving until
-ctrl+c; exit 1 means a target never became ready.
+must report a successful compile or serve its compiled entry bundle. exit 0 means the stack reached
+readiness and keeps serving until ctrl+c; exit 1 means a target never became ready.
 
 the thin windows launcher is .\\dev.cmd — same flags, runs from any directory.`);
   process.exit(0);
@@ -222,8 +222,31 @@ const healthy = async (url) => {
   }
 };
 
+/**
+ * The compile line is the primary readiness signal, but a terminal that misses it (ANSI/Progress formatting,
+ * a child whose stdout was inherited differently, an already-warm cache) must not fail an otherwise healthy
+ * client. Rspack's dev server only answers its entry bundle once the first build exists, so a successful GET
+ * of `/main.js` is an independent, HTTP-level proof of readiness.
+ */
+const clientBundleReady = async () => {
+  try {
+    const res = await fetch(`http://127.0.0.1:${PORTS.client}/main.js`, {
+      signal: AbortSignal.timeout(2500),
+      headers: { accept: "text/javascript, application/javascript, */*" },
+    });
+    const ok = res.ok && /javascript/i.test(res.headers.get("content-type") ?? "");
+    await res.body?.cancel();
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
 const children = [];
 const readyFlags = { clientCompiled: false };
+const exited = new Set();
+const CLIENT_COMPILED_RE = /compiled successfully|compiled with \d+ warning/i;
+const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 function start(name) {
   const { args, env } = COMMANDS[name];
@@ -246,7 +269,7 @@ function start(name) {
         // The dev server binds the port before its first bundle exists: a TCP check would call the
         // client "ready" ~9 s early and a page load would race the build. The compile line is the
         // only honest readiness signal the client emits.
-        if (name === "client" && /compiled successfully|compiled with \d+ warning/i.test(line)) {
+        if (name === "client" && CLIENT_COMPILED_RE.test(line.replace(ANSI_RE, ""))) {
           readyFlags.clientCompiled = true;
         }
         write(`${tag} ${line}`);
@@ -256,6 +279,7 @@ function start(name) {
   relay(child.stdout, (line) => console.log(line));
   relay(child.stderr, (line) => console.error(line));
   child.on("exit", (code, signal) => {
+    exited.add(name);
     console.error(`${tag} exited (code=${code ?? "null"}${signal ? `, signal=${signal}` : ""})`);
   });
   children.push(child);
@@ -336,13 +360,19 @@ const startOne = async (name) => {
 };
 
 const readyFor = async (name) => {
-  if (name === "client") return readyFlags.clientCompiled;
+  if (name === "client") return readyFlags.clientCompiled || (await clientBundleReady());
   return READY[name] ? healthy(READY[name]) : portFree(PORTS[name]).then((free) => !free);
 };
 
 const waitFor = async (names, deadline) => {
   const pending = new Set(names);
   while (pending.size > 0 && Date.now() < deadline) {
+    for (const name of [...pending]) {
+      if (exited.has(name)) {
+        console.error(`dev: ${name} exited before becoming ready — see the ${name} logs above`);
+        shutdown(1);
+      }
+    }
     for (const name of [...pending]) {
       if (await readyFor(name)) {
         pending.delete(name);
