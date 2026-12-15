@@ -378,3 +378,24 @@ parser pilot (option C), not an OpenUI renderer migration.
 The admin overview server aggregate + review fixes are implemented, verified and pushed in commit
 `389b08a7` on `main` (full `pnpm test` 875/896 files, 5906 passed / 70 skipped, exit 0; `pnpm -r build`
 exit 0; live walk done). This progress note is a docs-only follow-up. Nothing else pending.
+
+## 2026-12-15 — remove the duplicate "Go to" grid from the admin overview
+
+Owner feedback: the sidebar already lists every area the session can open (permission-projected), so the
+overview's "Go to" card grid repeated the same navigation.
+
+- **Removed the duplicate navigation:** `AdminHome` no longer maps/renders `links`; `adminHomeSpec` no
+  longer passes `links`/`linksConfig`; the catalog `AdminHome` schema drops `links`, `linksConfig`,
+  `linksTitle`, `linksDescription`; `adminOverviewLabels` drops the two labels.
+- **Removed the dead quick-link vocabulary:** `adminHomeLinkConfig`, `adminHomeLinkLabels`,
+  `adminHomeLinkSources`, `adminHomeLinkDescriptions`/`adminHomeExtensionDescriptions` and the export
+  `extensionAdminNavDescriptions` are gone. The generic dashboard-links filter in the edge projection
+  stays for other layouts.
+- **Test updated:** `admin-nav.test.ts` now asserts the sidebar still carries the extension `orders` panel
+  and that the overview spec has no `links`, `linksConfig` or `linksTitle` props.
+- **Live verify:** reloaded `/admin` — "Go to" is gone; sidebar still shows all areas including Orders,
+  My account and Account security; description now "What needs your attention right now, and what
+  happened recently."
+- **Gates (rerun after this change):** targeted 7 files / 36 tests passed; `pnpm check` exit 0 (7
+  pre-existing warnings); `pnpm check:contracts` exit 0; `pnpm -r typecheck` exit 0; full `pnpm test`
+  **875 passed files + 21 skipped (896), 5906 passed / 70 skipped, exit 0**; `pnpm -r build` exit 0.

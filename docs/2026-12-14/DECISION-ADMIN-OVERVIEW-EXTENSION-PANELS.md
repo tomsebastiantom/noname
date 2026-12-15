@@ -72,8 +72,11 @@ counts. The fix threads the caller's org through store → service → route and
     user's inbox; an org-wide staff inbox does not exist).
   - **Scheduled & upcoming** — upcoming `comms_scheduled` sends with deliver time, destination and trigger, plus
     the workflow waiting/due/parked backlog.
-  - **Go to** — the quick links are derived from `adminShellNavConfig`/`adminShellNavLabels` including the account
-    section (the sidebar's single source), so the list cannot drift again; extension panels append to both.
+  - **Navigation stays on the sidebar.** The owner asked why the overview repeated a "Go to" grid when the
+    sidebar already lists every area the session may open (permission-projected). The duplicate grid and its
+    `links`/`linksConfig`/`linksTitle`/`linksDescription` copy were removed; `adminShellNavConfig` (including
+    extension panels and account items) is the one navigation index. The generic dashboard-links filter in the
+    projection stays for other layouts.
 - Copy lives in flat layout props (`adminOverviewLabels`), the component contains no hardcoded sentences; the
   server returns codes/counts and the overlay maps them to labels. Capped client-read sources carry a `+` marker.
 
@@ -123,9 +126,9 @@ empty home.
 - "Staff notification" is still computed attention + the operator's own inbox; no org-wide staff inbox exists.
 - Platform overview (tenant provisioning, schedule console, health detail) is not part of this change; only the
   coarse status card is surfaced. Schedules/schedule failures are not read by the tenant aggregate.
-- Narrow roles (analyst, replay/trace viewer, flags manager) get the coarse status, their own inbox and the Go-to
-  links, but no analytics/traces/replay recent-work block yet. The analysis's O9 permission-aware fallback or
-  role-specific recent views remain the follow-up for those roles.
+- Narrow roles (analyst, replay/trace viewer, flags manager) get the coarse status and their own inbox, while
+  navigation stays in the sidebar; they have no analytics/traces/replay recent-work block yet. The analysis's O9
+  permission-aware fallback or role-specific recent views remain the follow-up for those roles.
 - Partial failures inside an `ok` section are surfaced as a page-level "Some checks could not be completed" banner
   with retry (the failed source's row is omitted); there are no per-source error ids or per-section retry buttons.
 - The MFA-gap source calls `listTeamUsers` (one IdP MFA lookup per user) on every load when `requireMfaForAdmin` is

@@ -3,7 +3,6 @@ import {
   DEFAULT_LOGIN_FORM_VIEWS,
 } from "@noname/catalog/login-form-labels";
 import {
-  extensionAdminNavDescriptions,
   extensionAdminNavItems,
   extensionAdminNavLabels,
   extensionOverviewProbeLabels,
@@ -1079,67 +1078,6 @@ export const schedulesAdminLabels = {
   deleteFailedMessage: "Delete failed",
 };
 
-/**
- * Descriptions for the admin overview's quick links.
- *
- * The link ids and labels are derived from `adminShellNavConfig` / `adminShellNavLabels` below — the single source
- * the sidebar reads — so a panel that joins the sidebar cannot be missing from the overview's links. Extension
- * panels bring their own description in their contribution.
- */
-const adminHomeLinkDescriptions: Record<string, string> = {
-  pages: "URL tree and routing page documents",
-  content: "Create and edit CMS entries",
-  forms: "Build forms and review submissions",
-  workflows: "Author workflows, publish versions and inspect runs",
-  layout: "Edit json-render templates (home, login, …)",
-  auth: "Social login (Google, GitHub, Apple) and password toggle",
-  domain: "Public hostname and site domain",
-  integrations: "Email, SMS, webhooks and AI provider settings",
-  users:
-    "Invite staff, assign roles (admin: any; access manager: all except admin), view MFA status",
-  scope: "Folders, teams, and who can edit scoped content",
-  login: "Title, logo, and brand copy on /login",
-  agents: "Register delegated agents, mint tokens, and review completed tasks",
-  audiences: "Author activity-based audience rules and published experience bindings",
-  analytics: "Recent storefront events and counts by event type",
-  flags: "Toggle storefront features live (SSE + json-render)",
-  replay: "Browse recorded browser sessions (replay viewer or admin)",
-  traces: "Recent distributed traces and span waterfalls",
-  account: "Your profile, role, avatar and own sessions",
-  account_security: "Set up authenticator app (two-factor sign-in)",
-};
-
-const adminHomeExtensionDescriptions = extensionAdminNavDescriptions();
-
-const adminHomeLinkSources: Array<{
-  items: readonly { id: string; href: string }[];
-  labels: Record<string, string>;
-}> = [
-  { items: adminShellNavConfig.navItems, labels: adminShellNavLabels.nav },
-  { items: adminShellNavConfig.settingsItems, labels: adminShellNavLabels.settings },
-  { items: adminShellNavConfig.observabilityItems, labels: adminShellNavLabels.observability },
-  { items: adminShellNavConfig.accountItems, labels: adminShellNavLabels.account },
-];
-
-export const adminHomeLinkConfig = adminHomeLinkSources.flatMap(({ items }) =>
-  items.filter((item) => item.id !== "home").map(({ id, href }) => ({ id, href })),
-);
-
-export const adminHomeLinkLabels: Record<string, { label: string; description: string }> =
-  Object.fromEntries(
-    adminHomeLinkSources.flatMap(({ items, labels }) =>
-      items
-        .filter((item) => item.id !== "home")
-        .map(({ id }) => [
-          id,
-          {
-            label: labels[id] ?? id,
-            description: adminHomeLinkDescriptions[id] ?? adminHomeExtensionDescriptions[id] ?? "",
-          },
-        ]),
-    ),
-  );
-
 export const adminOverviewLabels = {
   loadingLabel: "Checking what needs your attention…",
   refreshLabel: "Refresh",
@@ -1228,8 +1166,6 @@ export const adminOverviewLabels = {
     event_bus: "Event bus",
     analytics: "Analytics",
   },
-  linksTitle: "Go to",
-  linksDescription: "Every area this account can open.",
   itemLabels: {
     deliveries_failed: {
       label: "Delivery failures",

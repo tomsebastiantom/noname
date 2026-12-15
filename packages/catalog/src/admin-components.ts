@@ -1095,25 +1095,10 @@ export const adminComponentSchemas = {
       statusUnknownLabel: z.string(),
       statusCheckedLabel: z.string(),
       statusComponents: z.record(z.string(), z.string()),
-      linksTitle: z.string(),
-      linksDescription: z.string(),
       itemLabels: z.record(z.string(), z.object({ label: z.string(), description: z.string() })),
-      linksConfig: z.record(
-        z.string(),
-        z.object({
-          label: z.string(),
-          description: z.string(),
-        }),
-      ),
-      links: z.array(
-        z.object({
-          id: z.string(),
-          href: z.string(),
-        }),
-      ),
     }),
     description:
-      "Admin overview: attention items, setup, metrics, activity, notifications, scheduled work, system status and links",
+      "Admin overview: attention items, setup, metrics, activity, notifications, scheduled work and system status",
   },
   PageTreeAdmin: {
     props: z.object({

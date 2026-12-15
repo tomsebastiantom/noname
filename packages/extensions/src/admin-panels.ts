@@ -89,14 +89,6 @@ export function extensionAdminNavLabels(section: ExtensionAdminNavSection): Reco
   );
 }
 
-export function extensionAdminNavDescriptions(): Record<string, string> {
-  return Object.fromEntries(
-    extensionAdminPanelEntries().flatMap(({ panel }) =>
-      panel.nav ? [[panel.nav.id, panel.nav.description]] : [],
-    ),
-  );
-}
-
 /**
  * Component and route permission rules declared by extensions.
  *

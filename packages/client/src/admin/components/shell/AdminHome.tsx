@@ -53,13 +53,6 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
   const loading = (useStateValue(ADMIN_STATE.overview.loading) as boolean | null) ?? false;
   const error = (useStateValue(ADMIN_STATE.overview.error) as string | null) ?? null;
 
-  // `links` arrives already filtered by the permission projection; the component renders what it was given.
-  const links = props.links.map((link) => ({
-    href: link.href,
-    label: props.linksConfig[link.id]?.label ?? link.id,
-    description: props.linksConfig[link.id]?.description ?? "",
-  }));
-
   const refresh = () => {
     void execute({ action: "loadAdminOverview" });
   };
@@ -457,25 +450,6 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
             </p>
           </>
         ) : null}
-      </section>
-
-      <section>
-        <div className="mb-3">
-          <h2 className="font-medium">{props.linksTitle}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{props.linksDescription}</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {links.map((link) => (
-            <a
-              key={link.href}
-              {...adminHomeLinkProps(link.href)}
-              className="rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/40"
-            >
-              <p className="font-medium">{link.label}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{link.description}</p>
-            </a>
-          ))}
-        </div>
       </section>
     </div>
   );

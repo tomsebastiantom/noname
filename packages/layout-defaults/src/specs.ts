@@ -7,8 +7,6 @@ import {
   adminAccountAreaItems,
   adminAccountAreaLabels,
   adminAccountLabels,
-  adminHomeLinkConfig,
-  adminHomeLinkLabels,
   adminOverviewLabels,
   adminShellNavConfig,
   adminShellNavLabels,
@@ -707,11 +705,10 @@ export const adminHomeSpec = adminPanelSpec(["loadOverview", "home"], {
   home: {
     type: "AdminHome",
     props: specProps(
-      { links: adminHomeLinkConfig },
+      {},
       {
         title: "Overview",
-        description: "What needs your attention right now, and where to go next.",
-        linksConfig: adminHomeLinkLabels,
+        description: "What needs your attention right now, and what happened recently.",
         ...adminOverviewLabels,
       },
     ),

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  adminHomeLinkConfig,
-  adminHomeLinkLabels,
-  adminShellNavConfig,
-  adminShellNavLabels,
-} from "./labels";
+import { adminShellNavConfig, adminShellNavLabels } from "./labels";
 import { adminHomeSpec } from "./specs";
 
 /**
@@ -36,23 +31,18 @@ describe("admin nav coverage", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("derives every overview quick link from the sidebar it mirrors", () => {
-    const sidebar = [
-      ...adminShellNavConfig.navItems,
-      ...adminShellNavConfig.settingsItems,
-      ...adminShellNavConfig.observabilityItems,
-      ...adminShellNavConfig.accountItems,
-    ].filter((item) => item.id !== "home");
+  it("keeps navigation on the sidebar and does not repeat it on the overview", () => {
+    // The extension's panel joins the sidebar without a platform edit.
+    expect(adminShellNavConfig.navItems).toContainEqual({ id: "orders", href: "/admin/orders" });
+    expect(adminShellNavLabels.nav).toHaveProperty("orders");
 
-    expect(adminHomeLinkConfig.map((link) => link.id)).toEqual(sidebar.map((item) => item.id));
-    for (const item of sidebar) {
-      const label = adminHomeLinkLabels[item.id];
-      expect(label, `${item.id} has a quick-link label`).toBeDefined();
-      expect(label?.label).toBeTruthy();
-      expect(label?.description).toBeTruthy();
-    }
-    // The commerce extension's panel joins the sidebar and the overview without a platform edit.
-    expect(adminHomeLinkConfig).toContainEqual({ id: "orders", href: "/admin/orders" });
+    const elements = adminHomeSpec.elements as Record<
+      string,
+      { type?: string; props?: Record<string, unknown> }
+    >;
+    expect(elements.home?.props).not.toHaveProperty("links");
+    expect(elements.home?.props).not.toHaveProperty("linksConfig");
+    expect(elements.home?.props).not.toHaveProperty("linksTitle");
   });
 
   it("loads the overview on mount and ships its attention labels as flat props", () => {
