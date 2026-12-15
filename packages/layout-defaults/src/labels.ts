@@ -602,7 +602,10 @@ export const usersAdminLabels = {
 };
 
 export const sessionReplayAdminLabels = {
-  loadMoreLabel: "Load more",
+  firstPageLabel: "First",
+  previousPageLabel: "Previous",
+  nextPageLabel: "Next",
+  pageLabelTemplate: "Page {page}",
   timelineTitle: "Timeline",
   timelineHint: "Jump to an interaction in the recording.",
   timelineNavigationLabel: "Navigation",

@@ -207,6 +207,10 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     | null
     | undefined;
   const nextCursor = useStateValue(ADMIN_STATE.replay.nextCursor) as string | null | undefined;
+  const pageCursors = useStateValue(ADMIN_STATE.replay.pageCursors) as
+    | Array<string | null>
+    | undefined;
+  const pageNumber = Math.max(1, pageCursors?.length ?? 1);
   const playback = useStateValue(ADMIN_STATE.replay.playback) as
     | ReplayPlaybackState
     | null
@@ -288,27 +292,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     const key = `${requestedSessionId}:${nextCursor}`;
     if (autoLoadKeyRef.current === key) return;
     autoLoadKeyRef.current = key;
-    const params: { q?: string; from?: string; to?: string; cursor: string; append: boolean } = {
-      cursor: nextCursor,
-      append: true,
-    };
-    if (activeSearch) params.q = activeSearch;
-    if (fromDate) params.from = new Date(`${fromDate}T00:00:00`).toISOString();
-    if (toDate) params.to = new Date(`${toDate}T23:59:59.999`).toISOString();
-    executeRef.current({
-      action: "listReplaySessions",
-      params,
-    });
-  }, [
-    requestedSessionId,
-    loading,
-    sessions,
-    selectedSessionId,
-    nextCursor,
-    activeSearch,
-    fromDate,
-    toDate,
-  ]);
+    executeRef.current({ action: "nextReplayPage", params: {} });
+  }, [requestedSessionId, loading, sessions, selectedSessionId, nextCursor]);
 
   const selectedSession = sessions.find((item) => item.sessionId === selectedSessionId) ?? null;
   const requestedMissing =
@@ -331,12 +316,14 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     void execute({ action: "listReplaySessions", params: currentFilter(q) });
   }
 
-  function loadMore() {
+  function nextPage() {
     if (!nextCursor) return;
-    void execute({
-      action: "listReplaySessions",
-      params: { ...currentFilter(activeSearch), cursor: nextCursor, append: true },
-    });
+    void execute({ action: "nextReplayPage", params: {} });
+  }
+
+  function previousPage() {
+    if (pageNumber <= 1) return;
+    void execute({ action: "previousReplayPage", params: {} });
   }
 
   function openSession(sessionItem: ReplaySessionSummary) {
@@ -552,16 +539,41 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     })}
                   </ul>
                 )}
-                {nextCursor ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={loading}
-                    onClick={loadMore}
-                  >
-                    {labels.loadMoreLabel}
-                  </Button>
+                {pageNumber > 1 || nextCursor || sessions.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={loading || pageNumber <= 1}
+                        onClick={() => reload(activeSearch)}
+                      >
+                        {labels.firstPageLabel}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={loading || pageNumber <= 1}
+                        onClick={previousPage}
+                      >
+                        {labels.previousPageLabel}
+                      </Button>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {fillTemplate(labels.pageLabelTemplate, { page: pageNumber })}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={loading || !nextCursor}
+                      onClick={nextPage}
+                    >
+                      {labels.nextPageLabel}
+                    </Button>
+                  </div>
                 ) : null}
               </CardContent>
             </Card>

@@ -78,6 +78,7 @@ boot lines that read as crashes but were dependency-state noise.
 | D6 | `lib/api.ts` reads the 401 envelope before classifying; copy moved to the label layer (`@noname/catalog`), codes stay in code | the canned "sign in to edit" string replaced the server's reason ("Invalid email or password"), and it named a demo account + dev port |
 | D7 | `dev.cmd` launcher at the repo root | `pnpm dev:stack` required knowing the repo layout; double-click now works and a failure keeps the window readable |
 | D8 | Replay list uses keyset `(lastTimestamp, sessionId)` pagination plus a bounded TTL/single-flight availability cache; manual apply and the scheduled sweep invalidate it | hard `LIMIT 500` made older sessions unreachable and repeated every refresh's `HEAD`s; `OFFSET` scans and shifts under inserts, while a stale "present" would offer a deleted recording |
+| D9 | Replay switching uses explicit **First / Previous / Page N / Next** with a client cursor-history stack; "Load more" append was removed | the append control had no page number and no way back to page 1; the first append also replaced the list because handler state is nested (`stateAt` fixed that lookup) |
 
 **Decision (D6), alternatives:** (a) map every failure code to a stored per-tenant document — rejected for login
 because *"Login is shared product UI; the demo's branding is settings data, not a layout copy"*
@@ -590,10 +591,12 @@ remaining milestones are queued in `docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS
   pre-purge probe cannot restore a stale "present". Route list uses bounded concurrency 8 via
   `platform/concurrency.mapWithConcurrency`; manual retention apply and the **scheduled sweep** both invalidate the
   shared cache (the sweep calls the same invalidation hook).
-- **M1 contract/client:** `replaySessionsSchema` adds `nextCursor`; `limit` default 50/max 100. Client append uses
-  the nested renderer state (`stateAt` slash-path helper — the prior flat `state[path]` lookup was a latent bug for
-  multi-segment paths), dedupes by session id, exposes **Load more**, and walks cursors when a deep link targets an
-  older session. Contract/server/agent callers updated; the agent read tool maps refs to ids.
+- **M1 contract/client:** `replaySessionsSchema` adds `nextCursor`; `limit` default 50/max 100. Client page controls
+  are **First / Previous / Page N / Next** with a cursor-history stack (Next replaces the rows; Previous/First go
+  back); a deep link walks pages until its session is found. The follow-up initially shipped "Load more" append; the
+  owner rejected it because it had no page numbers/back control. The flat `state[path]` append lookup was also a
+  latent bug (handler state is nested; `stateAt` now reads slash paths) before append was removed.
+  Contract/server/agent callers updated; the agent read tool maps refs to ids.
 - **M2 timeline:** `replay-timeline.ts` derives navigation/click/input/custom markers from rrweb events (safe
   pathname only; URL query tokens stripped; max 200; repeated chunk-checkout Meta events with the same pathname are
   deduped). The player renders the marker list only when non-empty and calls `rrweb-player.goto(offset, true)`.
@@ -606,12 +609,13 @@ remaining milestones are queued in `docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS
   `ReplayPlayer` marker→goto test. Note: the three replay caches (retention, identity, availability) still share a
   TTL/single-flight shape; extracting one shared utility would touch two pre-existing caches and was left out of this
   milestone (no behaviour defect, judgement smell only).
-- **Evidence:** final targeted run **22 files / 134 tests** (server replay sessions 17, cache 3, sweep 14, ClickHouse
+- **Evidence:** final targeted run **22 files / 135 tests** (server replay sessions 17, cache 3, sweep 14, ClickHouse
   adapter 5, routes 25, read-auth 11, route contracts 6; contracts 3; client action 2, replay UI 10, timeline 2,
   ReplayPlayer 1, label encoding 2; catalog + layout defaults suites); affected typechecks server/contracts/client/
   catalog/layout-defaults exit 0; `pnpm check` exit 0 with 7 pre-existing warnings. Live sidebar-browser walk on the
-  running stack: signed-in admin `/admin/settings/replay` showed 50 playable rows with human labels/durations and a
-  Load more control when `nextCursor` was present; direct `?session=` URL showed the player with 49 rrweb events;
+  running stack: signed-in admin `/admin/settings/replay` showed 50 playable rows with human labels/durations; page
+  controls showed `Page 1`, `Next` became page 2 (2 rows, Next disabled, First/Previous enabled), `Previous` returned
+  to page 1 (50 rows), and `First` returned from page 2; direct `?session=` URL showed the player with 49 rrweb events;
   Timeline showed `Navigation · /login`, inputs and `Navigation · /admin/settings/replay` (duplicate chunk Meta
   suppressed); Diagnostics opened; Back returned to the list; Retention tab rendered. Browser-authenticated API probe
   at `limit=10` returned 10 first-page ids, a non-empty opaque cursor, and a disjoint second page. Full suite not
@@ -626,6 +630,16 @@ with generation-scoped clear. Rejected: keeping `LIMIT 500` (older sessions unre
 persisted/bucket-listing availability (more write-path and adapter surface than needed now). Precedent: cursor APIs
 such as GitHub REST and Stripe `starting_after`, and standard single-flight cache-aside (Go `singleflight`); the repo's
 retention/identity caches already use TTL + single-flight shapes. Full option table is in RFC §6.
+
+**Pagination UX correction (D9):** The first M1 client shipped "Load more" append. Live use showed the UX problem:
+no page numbers and no way back to page 1; the append also replaced the list until the nested-state lookup was fixed.
+The owner asked for page switching. Replaced with **First / Previous / Page N / Next** and a cursor-history stack
+(`pageCursors`): Next pushes the server cursor and replaces rows, Previous pops, First requests page 1 through the
+normal filter reset. State is reset on search/refresh/retention reload; URL selection is unchanged. The append code
+and its action parameter were removed. Alternatives considered: keep append/infinite scroll (rejected: no page
+identity/back control); numbered pages with OFFSET (rejected: same scan/shift problem D8 avoided); numbered pages
+over keyset history (chosen, no total-page query required). Verified live with 50-row page 1 and 2-row page 2:
+Next/Previous/First changed `Page N` and returned the correct rows; no Load more control remains.
 
 ## Resume
 

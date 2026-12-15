@@ -125,6 +125,7 @@ beforeEach(() => {
   hoisted.state = {
     [ADMIN_STATE.replay.sessions]: [],
     [ADMIN_STATE.replay.nextCursor]: null,
+    [ADMIN_STATE.replay.pageCursors]: [null],
     [ADMIN_STATE.replay.loading]: false,
     [ADMIN_STATE.replay.error]: null,
     [ADMIN_STATE.replay.storage]: null,
@@ -313,21 +314,23 @@ describe("SessionReplayAdmin session list", () => {
     expect(container.textContent).toContain("This recording is no longer available.");
   });
 
-  it("offers Load more and requests the next keyset page with append", async () => {
+  it("shows page controls and asks for the next page by number", async () => {
     hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
     hoisted.state[ADMIN_STATE.replay.loading] = false;
     hoisted.state[ADMIN_STATE.replay.nextCursor] = "cursor-2";
     await renderPanel();
 
-    await clickButton("Load more");
+    expect(container.textContent).toContain("Page 1");
+    expect(buttons()).toEqual(expect.arrayContaining(["First", "Previous", "Next"]));
+    await clickButton("Next");
 
     expect(hoisted.bindings).toContainEqual({
-      action: "listReplaySessions",
-      params: { cursor: "cursor-2", append: true },
+      action: "nextReplayPage",
+      params: {},
     });
   });
 
-  it("walks the cursor to find a deep-linked session that is older than the first page", async () => {
+  it("advances pages to find a deep-linked session that is older than the first page", async () => {
     window.history.replaceState({}, "", "/admin/settings/replay?session=older-session");
     hoisted.state[ADMIN_STATE.replay.sessions] = [SESSION];
     hoisted.state[ADMIN_STATE.replay.loading] = false;
@@ -335,8 +338,8 @@ describe("SessionReplayAdmin session list", () => {
     await renderPanel();
 
     expect(hoisted.bindings).toContainEqual({
-      action: "listReplaySessions",
-      params: { cursor: "cursor-2", append: true },
+      action: "nextReplayPage",
+      params: {},
     });
   });
 });

@@ -7,7 +7,6 @@ import {
   type ReplayRetentionApply,
   type ReplayRetentionUsage,
   type ReplaySessionListFilter,
-  type ReplaySessionSummary,
   saveReplayRetention,
 } from "../../data/session-replay";
 import { ADMIN_STATE } from "../admin-state";
@@ -37,32 +36,28 @@ function stateAt<T>(state: Record<string, unknown> | undefined, path: string): T
 async function loadSessions(
   filter: ReplaySessionListFilter | undefined,
   setState: (path: string, value: unknown) => void,
-  options: { append?: boolean; state?: Record<string, unknown> } = {},
+  options: {
+    pageCursors?: Array<string | null>;
+  } = {},
 ): Promise<void> {
-  const append = options.append === true;
   setState(ADMIN_STATE.replay.loading, true);
   setState(ADMIN_STATE.replay.error, null);
-  if (!append) setState(ADMIN_STATE.replay.filters, filter ?? {});
+  const storedFilter = { ...(filter ?? {}) };
+  delete storedFilter.cursor;
+  setState(ADMIN_STATE.replay.filters, storedFilter);
   try {
     const page = await fetchReplaySessions(filter);
-    if (append) {
-      const previous =
-        stateAt<ReplaySessionSummary[]>(options.state, ADMIN_STATE.replay.sessions) ?? [];
-      const seen = new Set(previous.map((session) => session.sessionId));
-      setState(ADMIN_STATE.replay.sessions, [
-        ...previous,
-        ...page.sessions.filter((session) => !seen.has(session.sessionId)),
-      ]);
-    } else {
-      setState(ADMIN_STATE.replay.sessions, page.sessions);
-    }
+    setState(ADMIN_STATE.replay.sessions, page.sessions);
     setState(ADMIN_STATE.replay.nextCursor, page.nextCursor ?? null);
     setState(ADMIN_STATE.replay.storage, page.storage);
+    setState(ADMIN_STATE.replay.pageCursors, options.pageCursors ?? [null]);
   } catch (error) {
     setState(ADMIN_STATE.replay.error, messageOf(error));
-    if (!append) {
+    // A failed reset clears the list; a failed Next/Previous keeps the page the operator was already looking at.
+    if (!options.pageCursors) {
       setState(ADMIN_STATE.replay.sessions, []);
       setState(ADMIN_STATE.replay.nextCursor, null);
+      setState(ADMIN_STATE.replay.pageCursors, [null]);
     }
   } finally {
     setState(ADMIN_STATE.replay.loading, false);
@@ -70,11 +65,31 @@ async function loadSessions(
 }
 
 export const replayActions = {
-  listReplaySessions: (async (params, setState, state) => {
-    const { append, ...filter } = (params ?? {}) as ReplaySessionListFilter & {
-      append?: boolean;
-    };
-    await loadSessions(filter, setState, { append: append === true, state });
+  listReplaySessions: (async (params, setState) => {
+    await loadSessions((params ?? {}) as ReplaySessionListFilter, setState);
+  }) satisfies CatalogActionHandler,
+
+  nextReplayPage: (async (_params, setState, state) => {
+    const nextCursor = stateAt<string>(state, ADMIN_STATE.replay.nextCursor);
+    if (!nextCursor) return;
+    const history = stateAt<Array<string | null>>(state, ADMIN_STATE.replay.pageCursors) ?? [null];
+    const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters) ?? {};
+    await loadSessions({ ...filters, cursor: nextCursor }, setState, {
+      pageCursors: [...history, nextCursor],
+    });
+  }) satisfies CatalogActionHandler,
+
+  previousReplayPage: (async (_params, setState, state) => {
+    const history = stateAt<Array<string | null>>(state, ADMIN_STATE.replay.pageCursors) ?? [null];
+    if (history.length <= 1) return;
+    const previousHistory = history.slice(0, -1);
+    const previousCursor = previousHistory[previousHistory.length - 1] ?? null;
+    const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters) ?? {};
+    await loadSessions(
+      previousCursor ? { ...filters, cursor: previousCursor } : filters,
+      setState,
+      { pageCursors: previousHistory },
+    );
   }) satisfies CatalogActionHandler,
 
   playReplaySession: (async (params, setState) => {

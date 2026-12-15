@@ -874,7 +874,10 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
-      loadMoreLabel: z.string(),
+      firstPageLabel: z.string(),
+      previousPageLabel: z.string(),
+      nextPageLabel: z.string(),
+      pageLabelTemplate: z.string(),
       timelineTitle: z.string(),
       timelineHint: z.string(),
       timelineNavigationLabel: z.string(),

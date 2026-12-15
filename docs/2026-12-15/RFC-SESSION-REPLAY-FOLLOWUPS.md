@@ -37,9 +37,10 @@ also ordered sessions by raw id rather than last activity.
   built from the last **raw** ref, so hidden (expired/missing) sessions cannot make a client loop or skip a page.
 - The user-filter selection is a subquery over `analytics_events`, so its page order still follows the session's last
   activity rather than the identification event.
-- API: `limit` defaults to 50 (max 100), `cursor` is optional, response adds `nextCursor`. The client appends unique
-  rows through the same list action and exposes **Load more**; deep links walk cursors until the requested session is
-  found or the list ends. A retention apply clears the availability cache.
+- API: `limit` defaults to 50 (max 100), `cursor` is optional, response adds `nextCursor`. The client exposes explicit
+  **First / Previous / Page N / Next** controls: Next fetches the next keyset page and replaces the rows, Previous pops
+  the page-cursor history stack, First requests page one. Deep links walk pages until the requested session is found or
+  the list ends. No append/"Load more" mode. A retention apply clears the availability cache.
 - Availability is resolved by a bounded, single-flight, TTL+LRU cache. Concurrent probes for one key share one
   `HEAD`; `unavailable` is never cached; `clear()` bumps a generation so an in-flight probe from before a purge cannot
   repopulate a stale "present".
@@ -52,7 +53,8 @@ or purge from masquerading as fresh availability. Cursor + cache are server-owne
 
 - page 2 contains no session from page 1 and does not scan an offset;
 - malformed/stale cursor is rejected (or a stale cursor returns the next safe page);
-- filtering can leave a short page with a non-null cursor, and the client's Load more continues;
+- filtering can leave a short page with a non-null cursor, and Next continues to the following page; Previous/First
+  return to visited pages/page one;
 - a deep link older than page 1 resolves;
 - two list requests inside TTL do one `HEAD` per key; outage probes retry; retention apply invalidates;
 - route/server/contract tests cover cursor, cache, cache clear and the user-filter query path.
@@ -169,7 +171,7 @@ preserves URL filters/selection and has no second API shape.
   adapter keyset/user-filter SQL coverage, scheduled-sweep cache invalidation coverage; agent caller updated.
 - M2: `replay-timeline.test.ts` marker derivation + URL sanitization; `ReplayPlayer` renders timeline and calls
   `goto` (`ReplayPlayer.test.tsx`); chunk-Meta navigation dedupe; catalog/spec labels added.
-- Final targeted run: **22 files / 134 tests**; affected package typechecks and `pnpm check` exit 0 (7 pre-existing
+- Final targeted run: **22 files / 135 tests**; affected package typechecks and `pnpm check` exit 0 (7 pre-existing
   warnings). Live sidebar-browser walk and review resolutions are recorded in `docs/progress/lead.md` for this
   round.
 

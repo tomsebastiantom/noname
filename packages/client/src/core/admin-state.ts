@@ -99,6 +99,8 @@ export const ADMIN_STATE = {
     sessions: "/admin/replay/sessions",
     /** Opaque cursor for the next page; `null` when the list is complete. */
     nextCursor: "/admin/replay/nextCursor",
+    /** Cursor stack for visited pages: index 0 is page 1 (`null`), each Next pushes its fetch cursor. */
+    pageCursors: "/admin/replay/pageCursors",
     loading: "/admin/replay/loading",
     error: "/admin/replay/error",
     selectedSessionId: "/admin/replay/selectedSessionId",

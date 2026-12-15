@@ -395,11 +395,15 @@ export const adminActionSchemas = {
         to: z.string().optional(),
         /** Opaque keyset cursor returned as `nextCursor` by a previous page. */
         cursor: z.string().optional(),
-        /** Append the page to the existing rows instead of replacing them (used by Load more). */
-        append: z.boolean().optional(),
       })
       .optional(),
     description: "List playable session replay recordings for this org (admin only)",
+  },
+  nextReplayPage: {
+    description: "Load the next keyset page of replay sessions",
+  },
+  previousReplayPage: {
+    description: "Return to the previously visited replay session page",
   },
   loadAnalyticsAdmin: {
     description: "Load recent analytics events and event-type aggregations",
