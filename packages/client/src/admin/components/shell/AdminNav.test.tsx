@@ -79,3 +79,33 @@ describe("AdminNav account link", () => {
     expect(container.textContent).not.toContain("Account");
   });
 });
+
+describe("AdminNav groups", () => {
+  it("expands and collapses a parent group without losing its child link", () => {
+    render({
+      navItems: [
+        { id: "home", label: "Dashboard", href: "/admin" },
+        {
+          id: "orders_group",
+          label: "Orders",
+          defaultExpanded: true,
+          children: [{ id: "orders", label: "All orders", href: "/admin/orders" }],
+        },
+      ],
+    });
+
+    const toggle = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Orders",
+    );
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('a[href="/admin/orders"]')?.textContent).toBe("All orders");
+
+    act(() => toggle?.click());
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('a[href="/admin/orders"]')).toBeNull();
+
+    act(() => toggle?.click());
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('a[href="/admin/orders"]')).not.toBeNull();
+  });
+});

@@ -5,19 +5,19 @@ import { getPathname, subscribeAppLocation } from "../../../platform/app-navigat
 import { adminActiveNavFromPath } from "../../../platform-routes";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
-import { resolveNavItems } from "./nav-utils";
+import { type NavSourceItem, resolveNavItems } from "./nav-utils";
 
 type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell"> & {
   /** Derived at render, not carried by the spec. */
   activeNav: string;
-  navItems: { id: string; href: string }[];
-  settingsItems: { id: string; href: string }[];
-  observabilityItems?: { id: string; href: string }[];
+  navItems: NavSourceItem[];
+  settingsItems: NavSourceItem[];
+  observabilityItems?: NavSourceItem[];
   /**
    * Projected account-section nav: the edge filters the seed's `accountItems` through the same route table as the rest
    * of the nav. There is no raw href prop (the pre-L59 `accountSecurityHref` was removed in H2).
    */
-  accountItems?: { id: string; href: string }[];
+  accountItems?: NavSourceItem[];
   /** Optional account-section label map; `accountSecurityLabel` is the `account_security` entry's label. */
   account?: Record<string, string>;
   storefrontHref: string;

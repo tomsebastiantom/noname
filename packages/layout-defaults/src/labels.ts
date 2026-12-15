@@ -71,7 +71,7 @@ export const adminShellNavLabels = {
   settingsSectionLabel: "Settings",
   observabilitySectionLabel: "Observability",
   nav: {
-    home: "Overview",
+    home: "Dashboard",
     pages: "Pages",
     content: "Content",
     forms: "Forms",

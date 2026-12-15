@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
  * catalogue from the kernel would couple the permission vocabulary to seed data.
  */
 
-type NavItem = { id: string; href: string };
+type NavItem = { id: string; href?: string; children?: NavItem[] };
 type ShellNavProps = {
   navItems?: NavItem[];
   settingsItems?: NavItem[];
@@ -41,12 +41,15 @@ function shellNavProps(): ShellNavProps {
 /** The ids the user can click in the sidebar plus the shell's account link(s). */
 function shellNavIds(): string[] {
   const props = shellNavProps();
-  return [
+  const items = [
     ...(props.navItems ?? []),
     ...(props.settingsItems ?? []),
     ...(props.observabilityItems ?? []),
     ...(props.accountItems ?? []),
-  ].map((item) => item.id);
+  ];
+  const linkIds = (nodes: readonly NavItem[]): string[] =>
+    nodes.flatMap((item) => [...(item.href ? [item.id] : []), ...linkIds(item.children ?? [])]);
+  return linkIds(items);
 }
 
 /** The dashboard shortcut ids (`adminHomeSpec`'s `links`) — a fourth list that already drifted from the sidebar. */

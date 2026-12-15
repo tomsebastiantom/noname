@@ -424,6 +424,30 @@ Owner feedback: the Account section had two links ("My account" and "Account sec
   exit 0; full `pnpm test` **875 passed files + 21 skipped (896), 5905 passed / 70 skipped, exit 0**;
   `pnpm -r build` exit 0.
 
+## 2026-12-15 — Dashboard naming and collapsible extension nav groups
+
+Owner feedback: give the overview a better name, make the sidebar support expand/collapse per menu item, and allow
+a group of extension-defined admin panels (Orders as a group).
+
+- **Rename:** the landing page is now **Dashboard** in the sidebar and panel title (`adminShellNavLabels.nav.home` and
+  `adminHomeSpec.title`); the route id stays `home`.
+- **Nav tree:** `navItemConfigSchema` now accepts optional `href`, `children` and `defaultExpanded`; `AdminNav` renders
+  link or collapsible group nodes with a chevron and `aria-expanded`; `AdminShell`/`resolveNavItems` recursively label
+  the tree. The edge `filterNavItems` filters children recursively and prunes a group left with no visible child.
+- **Extension groups/order:** `ExtensionAdminContribution` gains `groups` (`section`, `id`, `label`, `description?`,
+  `order?`, `defaultExpanded?`); panel nav gains `group?`/`order?`. Groups and ungrouped panels are sorted by `order`
+  (declaration order breaks ties); a panel referencing an unknown group or a duplicate group id fails loudly at
+  composition. Commerce now declares an **Orders** group (`orders_group`, order 10, expanded) containing **All orders**
+  (`orders` route `/admin/orders`, order 0).
+- **Tests updated/added:** extension declaration/ordering/unknown-group tests; nav seed asserts the Orders group and
+  labels; nav-rules recurses links for permission coverage; edge filter nested-group/prune test; AdminNav toggle test;
+  parsed shell props nested-group test. Targeted 11 files / 70 tests passed.
+- **Live verify:** `/admin` shows **Dashboard**; the sidebar shows an Orders group with **All orders**; clicking Orders
+  sets `aria-expanded=false` and hides the child, clicking again restores it.
+- **Gates:** `pnpm -r typecheck` exit 0; `pnpm check` exit 0 (7 pre-existing warnings); `pnpm check:contracts` exit 0;
+  full `pnpm test` **875 passed files + 21 skipped (896), 5910 passed / 70 skipped, exit 0**; `pnpm -r build`
+  exit 0.
+
 ## Resume
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid

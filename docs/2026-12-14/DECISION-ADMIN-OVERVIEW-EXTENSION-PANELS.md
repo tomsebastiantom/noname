@@ -83,6 +83,13 @@ counts. The fix threads the caller's org through store → service → route and
   `/admin/settings/security` is a compatibility alias to `admin_account`, and the standalone
   `/account/security` storefront page is unchanged. The admin account page no longer links to a second page or
   repeats the sidebar's Sign out button.
+- **Dashboard and collapsible nav groups.** The admin landing page is named **Dashboard** (sidebar label and
+  panel title; the route id stays `home`). Sidebar entries are a tree: a link, or a collapsible group with
+  `children` and `defaultExpanded`. `AdminNav` renders groups with a chevron and `aria-expanded`; the edge projection
+  filters children recursively and prunes a group left with no visible child. Extension contributions declare
+  `groups` (`section`, `id`, `label`, `order`, optional `defaultExpanded`) and panels opt in with `nav.group` and
+  `nav.order`; unknown groups and duplicate group ids fail at composition. Commerce ships an **Orders** group
+  (`orders_group`, order 10) containing **All orders** (route `/admin/orders`, order 0).
 - Copy lives in flat layout props (`adminOverviewLabels`), the component contains no hardcoded sentences; the
   server returns codes/counts and the overlay maps them to labels. Capped client-read sources carry a `+` marker.
 
@@ -90,11 +97,14 @@ counts. The fix threads the caller's org through store → service → route and
 
 New pure module `@noname/extensions/admin-panels`:
 
-- `ExtensionAdminContribution` = `{ panels, overviewProbes? }`.
+- `ExtensionAdminContribution` = `{ panels, groups?, overviewProbes? }`.
 - A panel declares its layout key, path, admin route id, component, permission rule, full layout spec (including its
-  labels), and optional sidebar `{ section, id, label, description }`.
+  labels), and optional sidebar `{ section, id, label, description, group?, order? }`. A contribution may declare
+  collapsible `groups` (`section`, `id`, `label`, `description?`, `order?`, `defaultExpanded?`); panels in a group
+  render as its children and prune with it in the permission/installation projection.
 - Commerce's `OrdersAdmin` declaration moved out of `@noname/layout-defaults` and `@noname/auth` into
-  `packages/extensions/src/commerce/admin-panel.ts`; its permission key comes from the vertical manifest.
+  `packages/extensions/src/commerce/admin-panel.ts`; its permission key comes from the vertical manifest, and its
+  nav sits in the extension-declared Orders group.
 - `LAYOUT_CATALOGUE` appends extension panels with `requiresExtension`; the client route table derives from it.
 - The origin's projection merges extension component/route rules (no second copy in `@noname/auth`), filters nav and
   overview links, and checks `extension_installs` before serving a panel (an uninstalled extension's deep link gets

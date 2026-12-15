@@ -45,7 +45,7 @@ const adminShellConfig = {
   observabilityItems: z.array(navItemConfigSchema).optional(),
   /**
    * Account-section nav, filtered by the server projection like every other nav list (`AdminNav` renders only this).
-   * Optional for a stored shell that predates it; the seed always declares both self-service entries. This replaced the
+   * Optional for a stored shell that predates it; the seed always declares the self-service entry. This replaced the
    * old raw `accountSecurityHref` prop, which no route rule ever saw (ADMIN-ACCESS §2.5) and which has been removed.
    */
   accountItems: z.array(navItemConfigSchema).optional(),

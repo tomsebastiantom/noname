@@ -421,11 +421,24 @@ export const formFieldControlLabelsSchema = z.object({
   formSelectPlaceholder: z.string(),
 });
 
-/** Nav row structure — display name in labels.nav[id] */
-export const navItemConfigSchema = z.object({
-  id: z.string(),
-  href: z.string(),
-});
+export type NavItemConfig = {
+  id: string;
+  /** A link target; groups with children may omit it. */
+  href?: string;
+  /** Whether a collapsible group starts open (default true). */
+  defaultExpanded?: boolean;
+  children?: NavItemConfig[];
+};
+
+/** Nav node structure (link or collapsible group) — display name in labels.nav[id]. */
+export const navItemConfigSchema: z.ZodType<NavItemConfig> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    href: z.string().optional(),
+    defaultExpanded: z.boolean().optional(),
+    children: z.array(navItemConfigSchema).optional(),
+  }),
+);
 
 export const adminLinkConfigSchema = z.object({
   id: z.string(),

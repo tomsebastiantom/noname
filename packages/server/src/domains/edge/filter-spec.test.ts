@@ -190,6 +190,51 @@ describe("filterSpecForPermissions", () => {
     expect(projected.removedNav).toContain("orders");
   });
 
+  it("filters nested nav groups recursively and prunes a group left with no visible children", () => {
+    const spec: Spec = {
+      root: "shell",
+      elements: {
+        shell: {
+          type: "AdminShell",
+          props: {
+            navItems: [
+              {
+                id: "orders_group",
+                defaultExpanded: true,
+                children: [
+                  { id: "orders", href: "/admin/orders" },
+                  { id: "pages", href: "/admin/pages" },
+                ],
+              },
+              {
+                id: "users_group",
+                children: [{ id: "users", href: "/admin/settings/users" }],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const editor = perms(PERMISSIONS.PAGE_DRAFT_WRITE);
+    const { spec: projected, removedNav } = filterSpecForPermissions(spec, editor);
+    const shellProps = projected?.elements?.shell?.props as {
+      navItems: Array<{
+        id: string;
+        defaultExpanded?: boolean;
+        children?: Array<{ id: string; href: string }>;
+      }>;
+    };
+
+    expect(shellProps.navItems).toEqual([
+      {
+        id: "orders_group",
+        defaultExpanded: true,
+        children: [{ id: "pages", href: "/admin/pages" }],
+      },
+    ]);
+    expect(removedNav).toEqual(expect.arrayContaining(["orders", "users"]));
+  });
+
   it("is pure: the input spec is not mutated", () => {
     const input = consoleSpec();
     const before = JSON.stringify(input);

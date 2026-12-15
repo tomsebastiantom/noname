@@ -93,6 +93,16 @@ const ordersPanelSpec = {
 };
 
 export const commerceAdminContribution: ExtensionAdminContribution = {
+  groups: [
+    {
+      section: "nav",
+      id: "orders_group",
+      label: "Orders",
+      description: "Orders and related commerce records.",
+      order: 10,
+      defaultExpanded: true,
+    },
+  ],
   panels: [
     {
       key: "admin_orders",
@@ -105,8 +115,10 @@ export const commerceAdminContribution: ExtensionAdminContribution = {
       nav: {
         section: "nav",
         id: "orders",
-        label: "Orders",
+        label: "All orders",
         description: "Browse paid commerce orders and inspect their immutable evidence links.",
+        group: "orders_group",
+        order: 0,
       },
     },
   ],

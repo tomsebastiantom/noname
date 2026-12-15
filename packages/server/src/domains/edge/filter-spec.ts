@@ -83,20 +83,38 @@ function filterNavItems(
   hiddenNav: ReadonlySet<string>,
 ): unknown {
   if (!Array.isArray(items)) return items;
-  return items.filter((item) => {
-    if (!item || typeof item !== "object") return true;
-    const id = (item as { id?: unknown }).id;
-    if (typeof id !== "string") return true;
+  const kept: unknown[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") {
+      kept.push(item);
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    const id = record.id;
+    if (typeof id !== "string") {
+      kept.push(item);
+      continue;
+    }
     if (hiddenNav.has(id)) {
       removedNav.push(id);
-      return false;
+      continue;
     }
     const rule = routeRequirement(id);
-    if (!rule) return true; // unlisted = public (decision 17)
-    if (matchesPermissionRule(rule, permissions)) return true;
-    removedNav.push(id);
-    return false;
-  });
+    if (rule && !matchesPermissionRule(rule, permissions)) {
+      removedNav.push(id);
+      continue;
+    }
+    // Nested groups are recursive: a group stays only when it still has at least one visible child. The group id
+    // itself is structural, so an unlisted group is public (decision 17) and never grants access to a child.
+    if (Array.isArray(record.children)) {
+      const children = filterNavItems(record.children, permissions, removedNav, hiddenNav);
+      if (!Array.isArray(children) || children.length === 0) continue;
+      kept.push({ ...record, children });
+    } else {
+      kept.push(item);
+    }
+  }
+  return kept;
 }
 
 /**

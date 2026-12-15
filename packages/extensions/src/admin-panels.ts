@@ -11,6 +11,30 @@ import { commerceAdminContribution } from "./commerce/admin-panel";
  */
 export type ExtensionAdminNavSection = "nav" | "settings" | "observability";
 
+/**
+ * An extension-owned sidebar group. Panels in the same section that name its `id` in `nav.group` render as children
+ * of this collapsible group, ordered by their own `order`. A group with no visible children (for example because the
+ * extension is not installed or the caller lacks every child permission) is pruned by the permission projection.
+ */
+export type ExtensionAdminNavGroup = {
+  section: ExtensionAdminNavSection;
+  id: string;
+  label: string;
+  description?: string;
+  /** Lower values render first within the section; the declaration order breaks ties. */
+  order?: number;
+  /** Sidebar groups are collapsible; this controls whether they start open (default true). */
+  defaultExpanded?: boolean;
+};
+
+/** One node in a section's sidebar tree: a link, or a group of links. */
+export type ExtensionAdminNavItem = {
+  id: string;
+  href?: string;
+  defaultExpanded?: boolean;
+  children?: ExtensionAdminNavItem[];
+};
+
 export type ExtensionAdminPanel = {
   /** Layout template key, e.g. `admin_orders`. */
   key: string;
@@ -29,6 +53,10 @@ export type ExtensionAdminPanel = {
     id: string;
     label: string;
     description: string;
+    /** Optional parent group id declared in the contribution's `groups`. */
+    group?: string;
+    /** Lower values render first within its group or section; declaration order breaks ties. */
+    order?: number;
   };
 };
 
@@ -50,6 +78,7 @@ export type ExtensionOverviewProbe = {
 
 export type ExtensionAdminContribution = {
   panels: readonly ExtensionAdminPanel[];
+  groups?: readonly ExtensionAdminNavGroup[];
   overviewProbes?: readonly ExtensionOverviewProbe[];
 };
 
@@ -72,21 +101,89 @@ export function extensionAdminPanelEntries(): Array<{
   );
 }
 
-/** Sidebar items an extension adds to one shell section, in declaration order. */
-export function extensionAdminNavItems(
-  section: ExtensionAdminNavSection,
-): Array<{ id: string; href: string }> {
-  return extensionAdminPanelEntries().flatMap(({ panel }) =>
-    panel.nav?.section === section ? [{ id: panel.nav.id, href: panel.path }] : [],
+function extensionAdminNavLayout(section: ExtensionAdminNavSection): {
+  groups: Array<{ group: ExtensionAdminNavGroup; index: number }>;
+  panels: Array<{
+    panel: ExtensionAdminPanel;
+    index: number;
+  }>;
+} {
+  const groups = Object.values(extensionAdminContributions).flatMap((contribution) =>
+    (contribution.groups ?? [])
+      .filter((group) => group.section === section)
+      .map((group, index) => ({ group, index })),
   );
+  const panels = extensionAdminPanelEntries().flatMap(({ panel }, index) =>
+    panel.nav?.section === section ? [{ panel, index }] : [],
+  );
+  const groupIds = new Set<string>();
+  for (const { group } of groups) {
+    if (groupIds.has(group.id)) {
+      throw new Error(`duplicate extension admin nav group "${group.id}" in "${section}"`);
+    }
+    groupIds.add(group.id);
+  }
+  for (const { panel } of panels) {
+    if (panel.nav?.group && !groupIds.has(panel.nav.group)) {
+      throw new Error(
+        `extension admin panel "${panel.key}" references unknown nav group "${panel.nav.group}"`,
+      );
+    }
+    if (groupIds.has(panel.nav?.id ?? "")) {
+      throw new Error(
+        `extension admin panel "${panel.key}" reuses the nav group id "${panel.nav?.id}"`,
+      );
+    }
+  }
+  return { groups, panels };
+}
+
+/**
+ * Sidebar entries an extension adds to one shell section: flat links and collapsible groups, sorted by `order`
+ * (declaration order on ties). A group is emitted only while it has visible panels; unknown group references fail
+ * loudly at composition time.
+ */
+export function extensionAdminNavItems(section: ExtensionAdminNavSection): ExtensionAdminNavItem[] {
+  const { groups, panels } = extensionAdminNavLayout(section);
+  const top: Array<{ order: number; index: number; item: ExtensionAdminNavItem }> = [];
+  let sequence = 0;
+  for (const { group } of groups) {
+    const children = panels
+      .filter(({ panel }) => panel.nav?.group === group.id)
+      .sort(
+        (left, right) =>
+          (left.panel.nav?.order ?? 0) - (right.panel.nav?.order ?? 0) || left.index - right.index,
+      )
+      .map(({ panel }) => ({ id: panel.nav!.id, href: panel.path }));
+    if (children.length === 0) continue;
+    top.push({
+      order: group.order ?? 0,
+      index: sequence++,
+      item: {
+        id: group.id,
+        ...(group.defaultExpanded !== undefined ? { defaultExpanded: group.defaultExpanded } : {}),
+        children,
+      },
+    });
+  }
+  for (const { panel } of panels) {
+    if (panel.nav?.group) continue;
+    top.push({
+      order: panel.nav?.order ?? 0,
+      index: sequence++,
+      item: { id: panel.nav!.id, href: panel.path },
+    });
+  }
+  top.sort((left, right) => left.order - right.order || left.index - right.index);
+  return top.map(({ item }) => item);
 }
 
 export function extensionAdminNavLabels(section: ExtensionAdminNavSection): Record<string, string> {
-  return Object.fromEntries(
-    extensionAdminPanelEntries().flatMap(({ panel }) =>
-      panel.nav?.section === section ? [[panel.nav.id, panel.nav.label]] : [],
-    ),
-  );
+  const { groups, panels } = extensionAdminNavLayout(section);
+  const labels: Record<string, string> = {};
+  for (const { group } of groups) labels[group.id] = group.label;
+  for (const { panel } of panels) labels[panel.nav!.id] = panel.nav!.label;
+  return labels;
 }
 
 /**

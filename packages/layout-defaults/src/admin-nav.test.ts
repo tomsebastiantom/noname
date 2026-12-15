@@ -8,6 +8,20 @@ import { adminHomeSpec } from "./specs";
  */
 const OBSERVABILITY_SURFACES = ["analytics", "flags", "replay", "traces"] as const;
 
+type SeedNavItem = {
+  id: string;
+  href?: string;
+  defaultExpanded?: boolean;
+  children?: SeedNavItem[];
+};
+
+function linkHrefs(items: readonly SeedNavItem[]): string[] {
+  return items.flatMap((item) => [
+    ...(item.href ? [item.href] : []),
+    ...linkHrefs(item.children ?? []),
+  ]);
+}
+
 describe("admin nav coverage", () => {
   it("links every observability surface", () => {
     const ids = adminShellNavConfig.observabilityItems.map((item) => item.id);
@@ -22,18 +36,28 @@ describe("admin nav coverage", () => {
   });
 
   it("keeps hrefs unique across all sections", () => {
-    const hrefs = [
+    const hrefs = linkHrefs([
       ...adminShellNavConfig.navItems,
       ...adminShellNavConfig.settingsItems,
       ...adminShellNavConfig.observabilityItems,
-    ].map((item) => item.href);
+    ]);
 
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("keeps navigation on the sidebar and does not repeat it on the overview", () => {
-    // The extension's panel joins the sidebar without a platform edit.
-    expect(adminShellNavConfig.navItems).toContainEqual({ id: "orders", href: "/admin/orders" });
+  it("keeps navigation on the sidebar and groups extension panels", () => {
+    // The extension declares its panel inside a collapsible group without a platform edit.
+    expect(adminShellNavConfig.navItems).toContainEqual(
+      expect.objectContaining({
+        id: "orders_group",
+        defaultExpanded: true,
+        children: [{ id: "orders", href: "/admin/orders" }],
+      }),
+    );
+    expect(adminShellNavLabels.nav).toMatchObject({
+      orders_group: "Orders",
+      orders: "All orders",
+    });
     expect(adminShellNavLabels.nav).toHaveProperty("orders");
 
     const elements = adminHomeSpec.elements as Record<

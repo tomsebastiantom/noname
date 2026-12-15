@@ -1,6 +1,7 @@
 import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce/manifest";
 import { describe, expect, it } from "vitest";
 import {
+  extensionAdminContributions,
   extensionAdminNavIdsNotInstalled,
   extensionAdminNavItems,
   extensionAdminNavLabels,
@@ -19,6 +20,7 @@ describe("extension admin panel contributions", () => {
     expect(entry?.panel.component).toBe("OrdersAdmin");
     expect(entry?.panel.path).toBe("/admin/orders");
     expect(entry?.panel.nav?.id).toBe("orders");
+    expect(entry?.panel.nav?.group).toBe("orders_group");
     expect(entry?.panel.permission).toEqual({
       all: [COMMERCE_PERMISSION_KEYS.ORDERS_VIEW],
     });
@@ -29,10 +31,14 @@ describe("extension admin panel contributions", () => {
 
   it("derives nav items, labels and permission tables from the declaration", () => {
     expect(extensionAdminNavItems("nav")).toContainEqual({
-      id: "orders",
-      href: "/admin/orders",
+      id: "orders_group",
+      defaultExpanded: true,
+      children: [{ id: "orders", href: "/admin/orders" }],
     });
-    expect(extensionAdminNavLabels("nav")).toMatchObject({ orders: "Orders" });
+    expect(extensionAdminNavLabels("nav")).toMatchObject({
+      orders_group: "Orders",
+      orders: "All orders",
+    });
     const rules = extensionAdminPermissionRules();
     expect(rules.components.OrdersAdmin).toEqual({
       all: [COMMERCE_PERMISSION_KEYS.ORDERS_VIEW],
@@ -44,6 +50,110 @@ describe("extension admin panel contributions", () => {
   it("hides the panels of an extension the org has not installed", () => {
     expect(extensionAdminNavIdsNotInstalled([])).toContain("orders");
     expect(extensionAdminNavIdsNotInstalled(["commerce"])).toEqual([]);
+  });
+
+  it("orders extension groups and panels and prunes empty groups", () => {
+    extensionAdminContributions["test-ordering"] = {
+      groups: [
+        { section: "settings", id: "late_group", label: "Late", order: 20 },
+        { section: "settings", id: "early_group", label: "Early", order: 10 },
+      ],
+      panels: [
+        {
+          key: "test_late",
+          path: "/admin/test-late",
+          adminRouteId: "test_late",
+          component: "TestLate",
+          permission: {},
+          spec: {},
+          nav: {
+            section: "settings",
+            id: "test_late",
+            label: "Late panel",
+            description: "Late panel",
+            group: "late_group",
+            order: 2,
+          },
+        },
+        {
+          key: "test_early",
+          path: "/admin/test-early",
+          adminRouteId: "test_early",
+          component: "TestEarly",
+          permission: {},
+          spec: {},
+          nav: {
+            section: "settings",
+            id: "test_early",
+            label: "Early panel",
+            description: "Early panel",
+            group: "early_group",
+            order: 1,
+          },
+        },
+        {
+          key: "test_flat",
+          path: "/admin/test-flat",
+          adminRouteId: "test_flat",
+          component: "TestFlat",
+          permission: {},
+          spec: {},
+          nav: {
+            section: "settings",
+            id: "test_flat",
+            label: "Flat panel",
+            description: "Flat panel",
+            order: 5,
+          },
+        },
+      ],
+    };
+    try {
+      expect(extensionAdminNavItems("settings")).toEqual([
+        { id: "test_flat", href: "/admin/test-flat" },
+        {
+          id: "early_group",
+          children: [{ id: "test_early", href: "/admin/test-early" }],
+        },
+        {
+          id: "late_group",
+          children: [{ id: "test_late", href: "/admin/test-late" }],
+        },
+      ]);
+      expect(extensionAdminNavLabels("settings")).toMatchObject({
+        early_group: "Early",
+        test_early: "Early panel",
+      });
+    } finally {
+      delete extensionAdminContributions["test-ordering"];
+    }
+  });
+
+  it("rejects a panel that names an undeclared nav group", () => {
+    extensionAdminContributions["test-bad-group"] = {
+      panels: [
+        {
+          key: "test_bad",
+          path: "/admin/test-bad",
+          adminRouteId: "test_bad",
+          component: "TestBad",
+          permission: {},
+          spec: {},
+          nav: {
+            section: "settings",
+            id: "test_bad",
+            label: "Bad panel",
+            description: "Bad panel",
+            group: "missing_group",
+          },
+        },
+      ],
+    };
+    try {
+      expect(() => extensionAdminNavItems("settings")).toThrow(/unknown nav group/);
+    } finally {
+      delete extensionAdminContributions["test-bad-group"];
+    }
   });
 
   it("declares overview attention probes with labels", () => {

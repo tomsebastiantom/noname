@@ -707,7 +707,7 @@ export const adminHomeSpec = adminPanelSpec(["loadOverview", "home"], {
     props: specProps(
       {},
       {
-        title: "Overview",
+        title: "Dashboard",
         description: "What needs your attention right now, and what happened recently.",
         ...adminOverviewLabels,
       },

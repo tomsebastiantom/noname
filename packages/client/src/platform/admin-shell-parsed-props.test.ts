@@ -77,4 +77,29 @@ describe("AdminShell accountItems survives the catalogue seam", () => {
     if (!parsed.ok) return;
     expect(parsed.props.accountSecurityHref).toBeUndefined();
   });
+
+  it("keeps nested nav groups (children and defaultExpanded) through the catalogue seam", () => {
+    const parsed = parseComponentProps("AdminShell", {
+      ...SHELL_PROPS,
+      navItems: [
+        { id: "home", href: "/admin" },
+        {
+          id: "orders_group",
+          defaultExpanded: true,
+          children: [{ id: "orders", href: "/admin/orders" }],
+        },
+      ],
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.props.navItems).toEqual([
+      { id: "home", href: "/admin" },
+      {
+        id: "orders_group",
+        defaultExpanded: true,
+        children: [{ id: "orders", href: "/admin/orders" }],
+      },
+    ]);
+  });
 });

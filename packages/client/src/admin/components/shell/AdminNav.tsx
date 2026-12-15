@@ -1,17 +1,20 @@
 import { useActions } from "@json-render/react";
 import { storeSlugFromHost } from "@noname/shared";
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useState } from "react";
 import { isLoggedIn } from "../../../auth/session";
 import { Button } from "../../../components/ui/button";
 import { Separator } from "../../../components/ui/separator";
 import { prefetchAdminPanel } from "../../../platform/admin-panel-prefetch";
 import { navigateApp } from "../../../platform/app-navigation";
 import { isPlatformPath } from "../../../platform-routes";
+import { type NavSourceItem, resolveNavItems } from "./nav-utils";
 
 export type AdminNavItem = {
   id: string;
   label: string;
-  href: string;
+  href?: string;
+  defaultExpanded?: boolean;
+  children?: AdminNavItem[];
 };
 
 export type AdminNavProps = {
@@ -28,7 +31,7 @@ export type AdminNavProps = {
    * Account-section items, **already filtered by the server projection**: they are nav entries like any other. The old
    * single raw href prop no rule ever saw was retired (H2).
    */
-  accountItems?: { id: string; href: string }[];
+  accountItems?: NavSourceItem[];
   /** Optional label map for the account section; `accountSecurityLabel` is the `account_security` entry's label. */
   account?: Record<string, string>;
   accountSecurityLabel: string;
@@ -87,6 +90,75 @@ function AdminNavLink({
   );
 }
 
+function hasActiveItem(items: readonly AdminNavItem[], activeNav: string): boolean {
+  return items.some(
+    (item) => item.id === activeNav || hasActiveItem(item.children ?? [], activeNav),
+  );
+}
+
+function AdminNavGroup({
+  item,
+  activeNav,
+  prefetch,
+}: {
+  item: AdminNavItem;
+  activeNav: string;
+  prefetch: (href: string) => void;
+}) {
+  const [open, setOpen] = useState(item.defaultExpanded ?? true);
+  const active = hasActiveItem(item.children ?? [], activeNav);
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={`${navLinkClass(active)} flex w-full items-center justify-between text-left`}
+      >
+        <span>{item.label}</span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <path d="M7 5l6 5-6 5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && item.children && item.children.length > 0 ? (
+        <div className="ml-2 flex flex-col gap-1 border-l pl-2">
+          {item.children.map((child) => (
+            <AdminNavNode key={child.id} item={child} activeNav={activeNav} prefetch={prefetch} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AdminNavNode({
+  item,
+  activeNav,
+  prefetch,
+}: {
+  item: AdminNavItem;
+  activeNav: string;
+  prefetch: (href: string) => void;
+}) {
+  if (item.children && item.children.length > 0) {
+    return <AdminNavGroup item={item} activeNav={activeNav} prefetch={prefetch} />;
+  }
+  const href = item.href;
+  if (!href) return null;
+  return (
+    <AdminNavLink href={href} active={activeNav === item.id} onPrefetch={() => prefetch(href)}>
+      {item.label}
+    </AdminNavLink>
+  );
+}
+
 export function AdminNav(props: AdminNavProps) {
   const { execute } = useActions();
   const loggedIn = isLoggedIn();
@@ -103,13 +175,10 @@ export function AdminNav(props: AdminNavProps) {
   const observabilityItems = props.observabilityItems ?? [];
   const observabilityIds = new Set(observabilityItems.map((item) => item.id));
   const settingsItems = props.settingsItems.filter((item) => !observabilityIds.has(item.id));
-  const accountItems = (props.accountItems ?? []).map((item) => ({
-    id: item.id,
-    href: item.href,
-    label:
-      props.account?.[item.id] ??
-      (item.id === "account_security" ? props.accountSecurityLabel : item.id),
-  }));
+  const accountItems = resolveNavItems(props.accountItems ?? [], {
+    ...(props.accountSecurityLabel ? { account_security: props.accountSecurityLabel } : {}),
+    ...(props.account ?? {}),
+  });
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col overflow-y-auto border-r bg-muted/30">
@@ -122,14 +191,7 @@ export function AdminNav(props: AdminNavProps) {
       <Separator />
       <nav className="flex flex-1 flex-col gap-1 p-3">
         {navItems.map((item) => (
-          <AdminNavLink
-            key={item.id}
-            href={item.href}
-            active={props.activeNav === item.id}
-            onPrefetch={() => prefetch(item.href)}
-          >
-            {item.label}
-          </AdminNavLink>
+          <AdminNavNode key={item.id} item={item} activeNav={props.activeNav} prefetch={prefetch} />
         ))}
 
         {settingsItems.length > 0 ? (
@@ -138,14 +200,12 @@ export function AdminNav(props: AdminNavProps) {
               {props.settingsSectionLabel}
             </p>
             {settingsItems.map((item) => (
-              <AdminNavLink
+              <AdminNavNode
                 key={item.id}
-                href={item.href}
-                active={props.activeNav === item.id}
-                onPrefetch={() => prefetch(item.href)}
-              >
-                {item.label}
-              </AdminNavLink>
+                item={item}
+                activeNav={props.activeNav}
+                prefetch={prefetch}
+              />
             ))}
           </>
         ) : null}
@@ -156,14 +216,12 @@ export function AdminNav(props: AdminNavProps) {
               {props.observabilitySectionLabel}
             </p>
             {observabilityItems.map((item) => (
-              <AdminNavLink
+              <AdminNavNode
                 key={item.id}
-                href={item.href}
-                active={props.activeNav === item.id}
-                onPrefetch={() => prefetch(item.href)}
-              >
-                {item.label}
-              </AdminNavLink>
+                item={item}
+                activeNav={props.activeNav}
+                prefetch={prefetch}
+              />
             ))}
           </>
         ) : null}
@@ -174,14 +232,7 @@ export function AdminNav(props: AdminNavProps) {
           </p>
         ) : null}
         {accountItems.map((item) => (
-          <AdminNavLink
-            key={item.id}
-            href={item.href}
-            active={props.activeNav === item.id}
-            onPrefetch={() => prefetch(item.href)}
-          >
-            {item.label}
-          </AdminNavLink>
+          <AdminNavNode key={item.id} item={item} activeNav={props.activeNav} prefetch={prefetch} />
         ))}
         <AdminNavLink
           href={props.storefrontHref}
