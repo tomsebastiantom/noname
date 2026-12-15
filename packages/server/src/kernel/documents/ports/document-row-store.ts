@@ -25,6 +25,16 @@ export interface DocumentRowStore {
     announce?: (row: DocumentDTO) => { topic: string; payload: Record<string, unknown> },
   ): Promise<DocumentDTO>;
   listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]>;
+  /**
+   * Exact row count under the same filters as `listDocuments`, ignoring paging.
+   *
+   * A first-page `.some(...)` is not an existence check once there are more rows than the page; the setup checklist
+   * and admin overview ask for the count instead.
+   */
+  countDocuments(
+    orgId: string,
+    filters?: Omit<DocumentFilters, "limit" | "offset">,
+  ): Promise<number>;
   findDocument(
     orgId: string,
     type: string,

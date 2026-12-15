@@ -3,6 +3,7 @@ import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-erro
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
 import type { NotificationsStorage } from "../adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO } from "../adapters/postgres";
+import { FAILED_DELIVERY_STATUSES } from "../delivery-state";
 import { createInboxProjection } from "../inbox-projection";
 import type {
   CommsDeliveryDTO,
@@ -51,6 +52,10 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
       }
 
       return rows.map((row) => toDeliveryDTO(row, eventsByDelivery.get(row.id) ?? []));
+    },
+
+    countFailedDeliveries(orgId: string): Promise<number> {
+      return storage.countDeliveries(orgId, FAILED_DELIVERY_STATUSES);
     },
 
     async handleProviderWebhook(

@@ -174,6 +174,48 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
     expect(reclaimed?.status).toBe("waiting");
     expect(reclaimed?.nextStepAt).not.toBeNull();
   });
+
+  it("scopes the waiting backlog to the requested org", async () => {
+    const otherOrg = `${ORG}-backlog-${randomUUID()}`;
+    try {
+      const before = await store.backlog(ORG, T0);
+      const definition = await store.createDocument({
+        orgId: otherOrg,
+        name: "backlog-other",
+        version: 1,
+        document: {
+          name: "backlog-other",
+          trigger: { event: "store.request" },
+          steps: [{ id: "done", kind: "end", params: {} }],
+        },
+        createdBy: "e2e",
+      });
+      const created = await store.createRun({
+        orgId: otherOrg,
+        definitionId: definition.id,
+        name: "backlog-other",
+        version: 1,
+        driver: "durable",
+        currentStep: "done",
+        input: {},
+      });
+      await store.saveRun({ ...created, status: "waiting", nextStepAt: T0 });
+
+      await expect(store.backlog(ORG, T0)).resolves.toEqual(before);
+      await expect(store.backlog(otherOrg, T0)).resolves.toEqual({
+        waiting: 1,
+        due: 1,
+        oldestWaitingAt: T0,
+        parkedOnChild: 0,
+      });
+    } finally {
+      await db.execute(
+        `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${otherOrg}')`,
+      );
+      await db.execute(`delete from workflow_runs where org_id = '${otherOrg}'`);
+      await db.execute(`delete from workflow_documents where org_id = '${otherOrg}'`);
+    }
+  });
 });
 
 /**

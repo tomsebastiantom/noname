@@ -153,6 +153,14 @@ export function createWebhooksService(deps: {
       return rows.map(toOutboundDeliveryDTO);
     },
 
+    countFailedOutboundDeliveries(orgId) {
+      return storage.countFailedOutboundDeliveries(orgId);
+    },
+
+    countFailingSubscriptions(orgId) {
+      return storage.countFailingSubscriptions(orgId);
+    },
+
     async retryOutboundDelivery(orgId, deliveryId) {
       const row = await storage.findOutboundDeliveryForOrg(orgId, deliveryId);
       if (!row) {

@@ -107,6 +107,7 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     findOrgIdByOAuthConnectionId: async () => null,
     upsertTenantSettings: async () => tenantSettings,
     listDocuments: async () => [],
+    countDocuments: async () => 0,
     listPublishedContent: async () => [],
     findDocument: async () => null,
     updateDocument: async () => {
@@ -222,6 +223,10 @@ export function memoryDocumentStorage(orgId = ORG) {
       [...rows.values()].filter(
         (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),
       ),
+    countDocuments: async (rowOrgId: string, filters?: { type?: string }) =>
+      [...rows.values()].filter(
+        (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),
+      ).length,
     updateDocument: async (_rowOrgId: string, id: string, data: Record<string, unknown>) => {
       const row = rows.get(id);
       if (!row) throw new Error(`no row ${id}`);

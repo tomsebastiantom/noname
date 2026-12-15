@@ -672,7 +672,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     await startParent(harness);
 
     // Parent + child are both waiting; the child has a deadline 1 h out and the parent has none.
-    const backlog = await harness.service.backlog();
+    const backlog = await harness.service.backlog(ORG);
     expect(backlog.waiting).toBe(2);
     expect(backlog.due).toBe(0);
     expect(backlog.parkedOnChild).toBe(1);

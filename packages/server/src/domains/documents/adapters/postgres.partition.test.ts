@@ -73,6 +73,7 @@ const PARTITION = {
   DocumentRowStore: [
     "createDocument",
     "listDocuments",
+    "countDocuments",
     "findDocument",
     "findDocumentById",
     "findDocumentsByIds",
@@ -148,7 +149,7 @@ describe("DocumentStorage partition", () => {
     ).toEqual({
       ContentTypeRegistry: 4,
       TenantSettingsStore: 4,
-      DocumentRowStore: 10,
+      DocumentRowStore: 11,
       ContentDocumentStore: 2,
       ContentCollectionStore: 2,
       AssetDocumentStore: 1,

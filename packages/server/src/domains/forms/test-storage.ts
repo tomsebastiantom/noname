@@ -62,6 +62,9 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
     async listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]> {
       return rows.filter((row) => row.orgId === orgId && matches(row, filters));
     },
+    async countDocuments(orgId: string, filters?: DocumentFilters): Promise<number> {
+      return rows.filter((row) => row.orgId === orgId && matches(row, filters)).length;
+    },
     async findDocument(
       orgId: string,
       type: string,

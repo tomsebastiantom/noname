@@ -277,6 +277,8 @@ export interface NotificationsService {
   enqueueTemplatedEmail(orgId: string, input: SendTemplatedEmailInput): Promise<SendEmailResult>;
   notify(orgId: string, input: NotifyInput): Promise<SendEmailResult>;
   listDeliveries(orgId: string, query?: ListDeliveriesQuery): Promise<CommsDeliveryDTO[]>;
+  /** Exact count of deliveries that failed, bounced or were complained about (admin overview attention). */
+  countFailedDeliveries(orgId: string): Promise<number>;
   retryDelivery(orgId: string, deliveryId: string): Promise<SendEmailResult>;
   handleProviderWebhook(
     provider: string,

@@ -1,7 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { createClient } from "@clickhouse/client";
 import { coerceScalarString } from "@noname/shared";
-import { MIGRATIONS_DIR, readMigrations } from "../../../../clickhouse/migrate";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
 import type {
@@ -13,6 +12,7 @@ import type {
   SegmentEventsInput,
   SegmentEventsResult,
 } from "../ports";
+import { MIGRATIONS_DIR, readMigrations } from "./clickhouse-migrations";
 
 function aggregateGroupColumn(groupBy: AnalyticsGroupBy | undefined): string {
   switch (groupBy) {

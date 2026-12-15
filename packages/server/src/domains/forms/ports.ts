@@ -83,6 +83,8 @@ export interface PublishFormResult {
 
 export interface FormsService {
   list(orgId: string): Promise<FormDTO[]>;
+  /** Exact number of published forms (the setup checklist's existence check, not a page scan). */
+  countPublished(orgId: string): Promise<number>;
   get(orgId: string, formId: string): Promise<FormDTO | null>;
   create(orgId: string, input: CreateFormInput): Promise<FormDTO>;
   update(

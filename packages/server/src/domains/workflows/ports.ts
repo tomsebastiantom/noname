@@ -232,7 +232,10 @@ export interface WorkflowRunStore {
    * them), so the counter is not alarm-worthy on its own, but a growing one with a flat `resumed` rate means child
    * workflows are not reaching a terminal state.
    */
-  backlog(now: Date): Promise<{
+  backlog(
+    orgId: string,
+    now: Date,
+  ): Promise<{
     waiting: number;
     due: number;
     oldestWaitingAt: Date | null;

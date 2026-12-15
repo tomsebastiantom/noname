@@ -103,6 +103,7 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
   }
 
   const statusLevel = data.status?.status ?? null;
+  const setupVisible = data.setupState === "ok" && data.setup.some((item) => item.done === false);
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -136,51 +137,18 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
         </div>
       ) : null}
 
-      <section className="rounded-lg border bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-medium">{props.statusTitle}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{props.statusDescription}</p>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-              statusLevel ? LEVEL_BADGE[statusLevel] : UNKNOWN_BADGE
-            }`}
-          >
-            {statusLevel ? (
-              <span className={`h-2 w-2 rounded-full ${LEVEL_DOT[statusLevel]}`} />
-            ) : null}
-            {statusLabel(statusLevel)}
-          </span>
-        </div>
-        {data.status ? (
-          <>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {data.status.components.map((component) => (
-                <span
-                  key={component.key}
-                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs"
-                >
-                  <span className={`h-2 w-2 rounded-full ${LEVEL_DOT[component.status]}`} />
-                  {props.statusComponents[component.key] ?? component.key}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">
-              {props.statusCheckedLabel}: {formatInstant(data.status.checkedAt)}
-            </p>
-          </>
-        ) : null}
-      </section>
-
       <section>
         <div className="mb-3">
           <h2 className="font-medium">{props.attentionTitle}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{props.attentionDescription}</p>
         </div>
-        {!data.attentionAvailable ? (
+        {data.attentionState === "unavailable" ? (
           <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
             {props.attentionUnavailableLabel}
+          </p>
+        ) : data.attentionState === "error" ? (
+          <p className="rounded-lg border bg-card p-4 text-sm text-destructive">
+            {props.attentionErrorLabel}
           </p>
         ) : data.attention.length === 0 ? (
           <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
@@ -222,46 +190,274 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
         )}
       </section>
 
-      {data.scheduledState === "ok" ? (
+      {setupVisible ? (
         <section>
           <div className="mb-3">
-            <h2 className="font-medium">{props.scheduledTitle}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{props.scheduledDescription}</p>
+            <h2 className="font-medium">{props.setupTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.setupDescription}</p>
           </div>
-          {data.scheduled.length === 0 ? (
+          <ul className="space-y-2">
+            {data.setup.map((item) => {
+              const label = props.setupItemLabels[item.id] ?? {
+                label: item.id,
+                description: "",
+              };
+              return (
+                <li key={item.id}>
+                  <a
+                    {...adminHomeLinkProps(item.href)}
+                    className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/40"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2 font-medium">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-xs ${
+                            item.done
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              : ""
+                          }`}
+                        >
+                          {item.done ? props.setupDoneLabel : props.setupTodoLabel}
+                        </span>
+                        {label.label}
+                      </span>
+                      <span className="mt-1 block text-sm text-muted-foreground">
+                        {label.description}
+                      </span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {data.metricsState === "ok" && data.metrics.length > 0 ? (
+        <section>
+          <div className="mb-3">
+            <h2 className="font-medium">{props.metricsTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.metricsDescription}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {data.metrics.map((metric) => (
+              <a
+                key={metric.id}
+                {...adminHomeLinkProps(metric.href)}
+                className="block rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/40"
+              >
+                <span className="block text-xs text-muted-foreground">
+                  {props.metricLabels[metric.id]?.label ?? metric.id}
+                </span>
+                <span className="mt-1 block text-2xl font-semibold tabular-nums">
+                  {metric.value}
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {data.activityState === "ok" ? (
+        <section>
+          <div className="mb-3">
+            <h2 className="font-medium">{props.activityTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.activityDescription}</p>
+          </div>
+          {data.activity.length === 0 ? (
             <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-              {props.scheduledEmptyLabel}
+              {props.activityEmptyLabel}
             </p>
           ) : (
-            <ul className="space-y-2">
-              {data.scheduled.map((send) => (
-                <li key={send.id} className="rounded-lg border bg-card p-4 shadow-sm">
-                  <dl className="grid gap-2 text-sm sm:grid-cols-3">
-                    <div>
-                      <dt className="text-xs text-muted-foreground">{props.scheduledAtLabel}</dt>
-                      <dd className="mt-0.5 font-medium">{formatInstant(send.deliverAt)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">{props.scheduledToLabel}</dt>
-                      <dd className="mt-0.5 break-all">
-                        {send.to ?? props.scheduledUnknownTargetLabel}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">
-                        {props.scheduledTriggerLabel}
-                      </dt>
-                      <dd className="mt-0.5 break-all">
-                        {send.trigger ?? props.scheduledUnknownTriggerLabel}
-                      </dd>
-                    </div>
-                  </dl>
+            <ul className="divide-y rounded-lg border bg-card shadow-sm">
+              {data.activity.map((event) => (
+                <li
+                  key={event.id}
+                  className="flex flex-wrap items-baseline gap-x-2 gap-y-1 p-3 text-sm"
+                >
+                  <span className="font-medium break-all">{event.action}</span>
+                  <span className="text-muted-foreground break-all">
+                    {event.actorType}
+                    {event.actorId ? `:${event.actorId}` : ""}
+                  </span>
+                  <span className="text-muted-foreground break-all">{event.subjectType}</span>
+                  <span className="text-muted-foreground break-all">{event.subjectId}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {formatInstant(event.at)}
+                  </span>
                 </li>
               ))}
             </ul>
           )}
         </section>
       ) : null}
+
+      {data.notificationsState === "ok" ? (
+        <section>
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-medium">{props.notificationsTitle}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{props.notificationsDescription}</p>
+            </div>
+            <a
+              {...adminHomeLinkProps("/account/notifications")}
+              className="text-sm text-muted-foreground underline hover:text-foreground"
+            >
+              {props.notificationsOpenLabel}
+            </a>
+          </div>
+          <div className="mb-2 text-xs text-muted-foreground">
+            {data.notifications.unread > 0
+              ? props.notificationsUnreadTemplate.replace(
+                  "{count}",
+                  String(data.notifications.unread),
+                )
+              : props.notificationsAllReadLabel}
+          </div>
+          {data.notifications.items.length === 0 ? (
+            <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+              {props.notificationsEmptyLabel}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {data.notifications.items.map((item) => (
+                <li key={item.id} className="rounded-lg border bg-card p-4 shadow-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <p className="font-medium">{item.title}</p>
+                    {item.read ? null : (
+                      <span className="rounded-full border px-2 py-0.5 text-xs">
+                        {props.notificationsUnreadItemLabel}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">{item.body}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {formatInstant(item.createdAt)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {data.scheduledState === "ok" || data.backlogState === "ok" ? (
+        <section>
+          <div className="mb-3">
+            <h2 className="font-medium">{props.scheduledTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.scheduledDescription}</p>
+          </div>
+          {data.scheduledState === "ok" ? (
+            data.scheduled.length === 0 ? (
+              <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+                {props.scheduledEmptyLabel}
+              </p>
+            ) : (
+              <ul className="mb-4 space-y-2">
+                {data.scheduled.map((send) => (
+                  <li key={send.id} className="rounded-lg border bg-card p-4 shadow-sm">
+                    <dl className="grid gap-2 text-sm sm:grid-cols-3">
+                      <div>
+                        <dt className="text-xs text-muted-foreground">{props.scheduledAtLabel}</dt>
+                        <dd className="mt-0.5 font-medium">{formatInstant(send.deliverAt)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">{props.scheduledToLabel}</dt>
+                        <dd className="mt-0.5 break-all">
+                          {send.to ?? props.scheduledUnknownTargetLabel}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">
+                          {props.scheduledTriggerLabel}
+                        </dt>
+                        <dd className="mt-0.5 break-all">
+                          {send.trigger ?? props.scheduledUnknownTriggerLabel}
+                        </dd>
+                      </div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+          {data.backlogState === "ok" && data.backlog ? (
+            <div>
+              <h3 className="font-medium">{props.backlogTitle}</h3>
+              <p className="mb-2 mt-1 text-sm text-muted-foreground">{props.backlogDescription}</p>
+              {data.backlog.waiting === 0 ? (
+                <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+                  {props.backlogEmptyLabel}
+                </p>
+              ) : (
+                <dl className="grid gap-3 sm:grid-cols-4">
+                  <div className="rounded-lg border bg-card p-3">
+                    <dt className="text-xs text-muted-foreground">{props.backlogWaitingLabel}</dt>
+                    <dd className="mt-1 text-xl font-semibold tabular-nums">
+                      {data.backlog.waiting}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border bg-card p-3">
+                    <dt className="text-xs text-muted-foreground">{props.backlogDueLabel}</dt>
+                    <dd className="mt-1 text-xl font-semibold tabular-nums">{data.backlog.due}</dd>
+                  </div>
+                  <div className="rounded-lg border bg-card p-3">
+                    <dt className="text-xs text-muted-foreground">{props.backlogParkedLabel}</dt>
+                    <dd className="mt-1 text-xl font-semibold tabular-nums">
+                      {data.backlog.parkedOnChild}
+                    </dd>
+                  </div>
+                  {data.backlog.oldestWaitingAt ? (
+                    <div className="rounded-lg border bg-card p-3">
+                      <dt className="text-xs text-muted-foreground">{props.backlogOldestLabel}</dt>
+                      <dd className="mt-1 text-sm font-medium">
+                        {formatInstant(data.backlog.oldestWaitingAt)}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              )}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section className="rounded-lg border bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-medium">{props.statusTitle}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{props.statusDescription}</p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+              statusLevel ? LEVEL_BADGE[statusLevel] : UNKNOWN_BADGE
+            }`}
+          >
+            {statusLevel ? (
+              <span className={`h-2 w-2 rounded-full ${LEVEL_DOT[statusLevel]}`} />
+            ) : null}
+            {statusLabel(statusLevel)}
+          </span>
+        </div>
+        {data.status ? (
+          <>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {data.status.components.map((component) => (
+                <span
+                  key={component.key}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs"
+                >
+                  <span className={`h-2 w-2 rounded-full ${LEVEL_DOT[component.status]}`} />
+                  {props.statusComponents[component.key] ?? component.key}
+                </span>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {props.statusCheckedLabel}: {formatInstant(data.status.checkedAt)}
+            </p>
+          </>
+        ) : null}
+      </section>
 
       <section>
         <div className="mb-3">

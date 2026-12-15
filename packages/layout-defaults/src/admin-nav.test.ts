@@ -41,6 +41,7 @@ describe("admin nav coverage", () => {
       ...adminShellNavConfig.navItems,
       ...adminShellNavConfig.settingsItems,
       ...adminShellNavConfig.observabilityItems,
+      ...adminShellNavConfig.accountItems,
     ].filter((item) => item.id !== "home");
 
     expect(adminHomeLinkConfig.map((link) => link.id)).toEqual(sidebar.map((item) => item.id));

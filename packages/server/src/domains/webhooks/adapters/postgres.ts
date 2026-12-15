@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import type { WebhookOutboundDeliveryDTO, WebhookSubscriptionDTO } from "../ports";
@@ -82,6 +82,10 @@ export interface WebhooksStorage {
   findOutboundDelivery(id: string): Promise<WebhookOutboundDeliveryRow | null>;
   findOutboundDeliveryForOrg(orgId: string, id: string): Promise<WebhookOutboundDeliveryRow | null>;
   listOutboundDeliveries(orgId: string, limit?: number): Promise<WebhookOutboundDeliveryRow[]>;
+  /** Exact failed outbound-delivery count for one org (admin overview attention). */
+  countFailedOutboundDeliveries(orgId: string): Promise<number>;
+  /** Exact count of subscriptions with at least one failure in a row. */
+  countFailingSubscriptions(orgId: string): Promise<number>;
 }
 
 function mapSubscription(row: typeof webhookSubscriptions.$inferSelect): WebhookSubscriptionRow {
@@ -257,6 +261,32 @@ export function createWebhooksStorage(db: Database): WebhooksStorage {
         .orderBy(desc(webhookOutboundDeliveries.createdAt))
         .limit(Math.min(limit, 200));
       return rows.map(mapOutbound);
+    },
+
+    async countFailedOutboundDeliveries(orgId) {
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(webhookOutboundDeliveries)
+        .where(
+          and(
+            eq(webhookOutboundDeliveries.orgId, orgId),
+            eq(webhookOutboundDeliveries.status, "failed"),
+          ),
+        );
+      return row?.count ?? 0;
+    },
+
+    async countFailingSubscriptions(orgId) {
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(webhookSubscriptions)
+        .where(
+          and(
+            eq(webhookSubscriptions.orgId, orgId),
+            sql`${webhookSubscriptions.consecutiveFailures} > 0`,
+          ),
+        );
+      return row?.count ?? 0;
     },
   };
 }

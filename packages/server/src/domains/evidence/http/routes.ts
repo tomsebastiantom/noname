@@ -6,6 +6,7 @@ import { error, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { requireActorPermission, requirePermission } from "../../auth/http/middleware";
 import type { EvidenceService } from "../ports";
+import { filterVisibleAudit } from "../visibility";
 
 export type EvidenceRouteOptions = {
   permission?: PermissionName;
@@ -120,12 +121,11 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
     }
     const records = await service.listAudit(orgId, subjectType, c.req.query("subjectId"));
     const permissionCache = new Map<PermissionName, boolean>();
-    const visible = [];
-    for (const record of records) {
-      const permission = options.permissionsBySubjectType?.[record.subjectType];
-      if (permission && !(await hasEvidencePermission(c, permission, permissionCache))) continue;
-      visible.push(record);
-    }
+    const visible = await filterVisibleAudit(
+      records,
+      options.permissionsBySubjectType,
+      (permission) => hasEvidencePermission(c, permission, permissionCache),
+    );
     return ok(c, visible);
   });
 

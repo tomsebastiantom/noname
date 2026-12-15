@@ -3,6 +3,7 @@ import { createCommerceOrderProjector } from "@noname/verticals/commerce";
 import type { Hono } from "hono";
 import { createEvidenceDomain } from "../domains/evidence";
 import { createEvidencePostgresService } from "../domains/evidence/adapters/postgres";
+import { evidenceAuditSubjectPermissions } from "../domains/evidence/visibility";
 
 /**
  * Composes and mounts the evidence domain, returning it and the commerce order projector the aggregate transition hook needs.
@@ -23,7 +24,11 @@ export function mountEvidenceRoutes(
 ): {
   evidence: ReturnType<typeof createEvidenceDomain>;
   commerceOrderProjector: ReturnType<typeof createCommerceOrderProjector>;
+  auditSubjectPermissions: Record<string, PermissionName>;
 } {
+  const auditSubjectPermissions = evidenceAuditSubjectPermissions(
+    options.evidencePermissions.subjectTypes,
+  );
   const evidence = createEvidenceDomain({
     service: createEvidencePostgresService(options.db),
     routeOptions: {
@@ -32,15 +37,10 @@ export function mountEvidenceRoutes(
       permissionsByRecordType: {
         ...options.evidencePermissions.recordTypes,
       },
-      permissionsBySubjectType: {
-        ...options.evidencePermissions.subjectTypes,
-        "tenant.storefront": PERMISSIONS.AUDIT_READ,
-        "platform.environment": PERMISSIONS.AUDIT_READ,
-        "platform.release_channel": PERMISSIONS.AUDIT_READ,
-      },
+      permissionsBySubjectType: auditSubjectPermissions,
     },
   });
   app.route("/api/evidence", evidence.routes);
   const commerceOrderProjector = createCommerceOrderProjector(evidence.service);
-  return { evidence, commerceOrderProjector };
+  return { evidence, commerceOrderProjector, auditSubjectPermissions };
 }

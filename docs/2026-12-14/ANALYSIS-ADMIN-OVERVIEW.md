@@ -1,7 +1,10 @@
 # Admin overview: what `/admin` should show
 
-**Status:** analysis only — **no code, layout, schema, contract or API changed**. Written for owner
-review on 2026-12-14 (America/New_York).
+**Status:** analysis delivered for owner review (no code, layout, schema, contract or API changed in this
+analysis). Written on 2026-12-14 (America/New_York).
+**Implementation note:** the owner approved this direction on 2026-12-14; the core v1 (server aggregate,
+exact counts, sections and extension-owned panels) is implemented and recorded in
+[DECISION-ADMIN-OVERVIEW-EXTENSION-PANELS.md](DECISION-ADMIN-OVERVIEW-EXTENSION-PANELS.md).
 **Base:** `d26e215b` (`main`); repo facts below were read at that revision.
 **Scope:** the default screen an org admin lands on after sign-in (`/admin` → `admin_home`), its
 content, naming, role/domain variation, and the data/notification/schedule/infrastructure sources

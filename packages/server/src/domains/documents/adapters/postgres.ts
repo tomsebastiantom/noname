@@ -261,6 +261,22 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .offset(offset);
       return rows.map(mapDocument);
     },
+    async countDocuments(orgId, filters = {}) {
+      const conditions = [eq(documents.orgId, orgId)];
+      if (filters.type) conditions.push(eq(documents.type, filters.type));
+      if (filters.segment) conditions.push(eq(documents.segment, filters.segment));
+      if (filters.environment) conditions.push(eq(documents.environment, filters.environment));
+      if (filters.status) conditions.push(eq(documents.status, filters.status));
+      if (filters.key) conditions.push(eq(documents.key, filters.key));
+      if (filters.collectionId) {
+        conditions.push(eq(documents.collectionId, filters.collectionId));
+      }
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(documents)
+        .where(and(...conditions));
+      return row?.count ?? 0;
+    },
     async listPublishedContent(filters: PublishedContentFilters) {
       const conditions = [
         eq(documents.orgId, filters.orgId),

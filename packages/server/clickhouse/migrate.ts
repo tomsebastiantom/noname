@@ -22,19 +22,15 @@
  * 2 = could not run (no connection, bad migration).
  */
 import "dotenv/config";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@clickhouse/client";
+import {
+  type ClickHouseMigration,
+  MIGRATIONS_DIR,
+  readMigrations,
+} from "../src/domains/analytics/adapters/clickhouse-migrations";
 
-/** Resolved from this file, not the caller's cwd: the Job runs it from /app, a developer from anywhere. */
-export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
-
-export interface ClickHouseMigration {
-  /** The file name without `.sql` — the value recorded in `schema_migrations`. */
-  version: string;
-  sql: string;
-}
+export { type ClickHouseMigration, MIGRATIONS_DIR, readMigrations };
 
 export function clickHouseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return env.CLICKHOUSE_URL?.trim() || "http://localhost:8123";
@@ -71,23 +67,6 @@ export function stripSqlComments(sql: string): string {
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("--"))
     .join("\n");
-}
-
-/**
- * The migration files in apply order.
- *
- * Lexical order is the contract: `0001_`, `0002_`, … zero-padded so a tenth migration cannot sort before
- * the second. A migration is applied whole-file; the statements inside it are split because ClickHouse's
- * HTTP interface runs one command per request.
- */
-export function readMigrations(dir: string = MIGRATIONS_DIR): ClickHouseMigration[] {
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".sql"))
-    .sort()
-    .map((name) => ({
-      version: name.replace(/\.sql$/, ""),
-      sql: readFileSync(join(dir, name), "utf8"),
-    }));
 }
 
 /** The versions already recorded in `schema_migrations` (empty on a fresh database). */

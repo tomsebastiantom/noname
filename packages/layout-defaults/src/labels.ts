@@ -1105,6 +1105,7 @@ const adminHomeLinkDescriptions: Record<string, string> = {
   flags: "Toggle storefront features live (SSE + json-render)",
   replay: "Browse recorded browser sessions (replay viewer or admin)",
   traces: "Recent distributed traces and span waterfalls",
+  account: "Your profile, role, avatar and own sessions",
   account_security: "Set up authenticator app (two-factor sign-in)",
 };
 
@@ -1117,6 +1118,7 @@ const adminHomeLinkSources: Array<{
   { items: adminShellNavConfig.navItems, labels: adminShellNavLabels.nav },
   { items: adminShellNavConfig.settingsItems, labels: adminShellNavLabels.settings },
   { items: adminShellNavConfig.observabilityItems, labels: adminShellNavLabels.observability },
+  { items: adminShellNavConfig.accountItems, labels: adminShellNavLabels.account },
 ];
 
 export const adminHomeLinkConfig = adminHomeLinkSources.flatMap(({ items }) =>
@@ -1145,18 +1147,75 @@ export const adminOverviewLabels = {
   errorLabel: "Some checks could not be completed.",
   retryLabel: "Try again",
   attentionTitle: "Needs attention",
-  attentionDescription: "Open items across orders, deliveries, workflows, agents and schedules.",
+  attentionDescription: "Open items across orders, deliveries, workflows, agents and forms.",
   attentionEmptyLabel: "Nothing needs your attention right now.",
   attentionUnavailableLabel: "No checks are available for this account.",
+  attentionErrorLabel: "Could not check what needs attention.",
   itemOpenLabel: "Open",
-  scheduledTitle: "Scheduled sends",
-  scheduledDescription: "Notifications queued to go out later.",
+  setupTitle: "Set up",
+  setupDescription: "Finish these to make this admin fully ready.",
+  setupDoneLabel: "Done",
+  setupTodoLabel: "To do",
+  setupItemLabels: {
+    email_provider: {
+      label: "Connect an email provider",
+      description: "Sends notifications, receipts and password resets.",
+    },
+    notification_template: {
+      label: "Publish a notification template",
+      description: "Messages need a published template for their trigger.",
+    },
+    first_form: {
+      label: "Publish a form",
+      description: "Collect responses and route them to your team.",
+    },
+    mfa_policy: {
+      label: "Require two-factor sign-in for admins",
+      description: "Protect staff accounts with an authenticator app.",
+    },
+    site_address: {
+      label: "Set your site address",
+      description: "The public hostname this site is served from.",
+    },
+  },
+  metricsTitle: "At a glance",
+  metricsDescription: "Counts from the areas this account can manage.",
+  metricLabels: {
+    forms_submitted: { label: "Submitted forms" },
+    forms_paid: { label: "Paid form responses" },
+    forms_partial: { label: "Partially filled forms" },
+    workflow_runs_waiting: { label: "Waiting workflow runs" },
+    workflow_runs_due: { label: "Due workflow runs" },
+    workflow_documents_draft: { label: "Draft workflow versions" },
+    team_members: { label: "Team members" },
+    team_mfa_missing: { label: "Team members without MFA" },
+  },
+  activityTitle: "Recent activity",
+  activityDescription: "Latest changes recorded in the audit log.",
+  activityEmptyLabel: "No recent activity.",
+  notificationsTitle: "Your notifications",
+  notificationsDescription: "Messages addressed to your account.",
+  notificationsEmptyLabel: "No notifications yet.",
+  notificationsUnreadTemplate: "{count} unread",
+  notificationsAllReadLabel: "No unread messages",
+  notificationsOpenLabel: "Open notifications",
+  notificationsUnreadItemLabel: "Unread",
+  scheduledTitle: "Scheduled & upcoming",
+  scheduledDescription:
+    "Notifications queued to go out later and workflow runs waiting to continue.",
   scheduledEmptyLabel: "No sends are scheduled.",
   scheduledAtLabel: "Scheduled for",
   scheduledToLabel: "To",
   scheduledTriggerLabel: "Trigger",
   scheduledUnknownTargetLabel: "Unknown recipient",
   scheduledUnknownTriggerLabel: "Notification",
+  backlogTitle: "Waiting workflow runs",
+  backlogDescription: "Runs parked for a deadline, a reply or a child workflow.",
+  backlogWaitingLabel: "Waiting",
+  backlogDueLabel: "Due",
+  backlogOldestLabel: "Oldest due",
+  backlogParkedLabel: "Parked on a child",
+  backlogEmptyLabel: "No workflow runs are waiting.",
   statusTitle: "System status",
   statusDescription: "Health of the services behind this admin.",
   statusOkLabel: "Operational",
@@ -1180,9 +1239,25 @@ export const adminOverviewLabels = {
       label: "Failed webhooks",
       description: "Outbound webhook events that exhausted their retries.",
     },
+    webhooks_failing: {
+      label: "Failing webhook endpoints",
+      description: "Subscriptions with at least one failed delivery in a row.",
+    },
     workflow_failed: {
       label: "Failed workflow runs",
       description: "Workflow runs that ended in failure.",
+    },
+    workflows_due: {
+      label: "Workflow runs due now",
+      description: "Waiting runs whose deadline has passed and the sweep has not resumed.",
+    },
+    forms_awaiting_payment: {
+      label: "Form payments awaiting settlement",
+      description: "Submissions whose payment has not been confirmed yet.",
+    },
+    team_mfa_missing: {
+      label: "Team members without MFA",
+      description: "Active staff who have not enrolled an authenticator app.",
     },
     agents_awaiting: {
       label: "Agent runs waiting for approval",
@@ -1191,10 +1266,6 @@ export const adminOverviewLabels = {
     agent_drafts: {
       label: "Agent drafts to review",
       description: "Generated drafts waiting for approval or apply.",
-    },
-    schedules_failed: {
-      label: "Scheduled jobs failing",
-      description: "Background schedules whose last run failed.",
     },
     ...extensionOverviewProbeLabels(),
   },

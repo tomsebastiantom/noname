@@ -372,6 +372,8 @@ describe("workflow definitions and runs (P1)", () => {
     expect(body.data.due).toBe(1);
     // Regression guard: the field L23 added must survive the contract parse, not be stripped by it.
     expect(body.data.parkedOnChild).toBe(1);
+    // The backlog is tenant-wide, never global: the route passes the resolved org into the service.
+    expect(service.backlog).toHaveBeenCalledWith("org-1");
   });
 
   it("maps a refusal to its status, keeps the issues and names a code", async () => {

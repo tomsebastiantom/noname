@@ -218,7 +218,7 @@ export interface WorkflowService {
     limit?: number,
   ): Promise<{ runs: number; events: number; cutoff: string }>;
   /** Waiting-run backlog: waiting count, due count, the oldest deadline, and how many are parked on a child (no deadline). */
-  backlog(): Promise<{
+  backlog(orgId: string): Promise<{
     waiting: number;
     due: number;
     oldestWaitingAt: Date | null;
@@ -1124,8 +1124,8 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { ...purged, cutoff: cutoff.toISOString() };
     },
 
-    async backlog() {
-      return deps.store.backlog(now());
+    async backlog(orgId) {
+      return deps.store.backlog(orgId, now());
     },
 
     async cancelRun(orgId, actor, runId) {

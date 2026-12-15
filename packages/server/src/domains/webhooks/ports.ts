@@ -49,6 +49,10 @@ export interface WebhooksService {
     eventId?: string,
   ): Promise<{ deliveryIds: string[] }>;
   listOutboundDeliveries(orgId: string, limit?: number): Promise<WebhookOutboundDeliveryDTO[]>;
+  /** Exact failed outbound-delivery count for one org. */
+  countFailedOutboundDeliveries(orgId: string): Promise<number>;
+  /** Exact count of subscriptions with at least one failure in a row. */
+  countFailingSubscriptions(orgId: string): Promise<number>;
   retryOutboundDelivery(
     orgId: string,
     deliveryId: string,

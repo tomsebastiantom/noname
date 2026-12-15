@@ -154,6 +154,13 @@ export interface NotificationsStorage extends CommsContactStorage {
     idempotencyKey: string,
   ): Promise<CommsDeliveryRow | null>;
   listDeliveries(orgId: string, query?: ListDeliveriesQuery): Promise<CommsDeliveryRow[]>;
+  /**
+   * Exact delivery count for one org, optionally restricted to a status set.
+   *
+   * The admin overview used to count a page of 100 rows and mark `+`; this is the aggregate the page actually asks
+   * for. An empty status list means "none", never "all".
+   */
+  countDeliveries(orgId: string, statuses?: readonly string[]): Promise<number>;
   findDeliveryByProviderMessageId(
     provider: string,
     providerMessageId: string,
@@ -331,6 +338,17 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
         .offset(offset);
 
       return rows.map(mapRow);
+    },
+
+    async countDeliveries(orgId, statuses) {
+      if (statuses && statuses.length === 0) return 0;
+      const conditions = [eq(commsDeliveries.orgId, orgId)];
+      if (statuses) conditions.push(inArray(commsDeliveries.status, [...statuses]));
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(commsDeliveries)
+        .where(and(...conditions));
+      return row?.count ?? 0;
     },
 
     async findDeliveryByProviderMessageId(provider, providerMessageId) {

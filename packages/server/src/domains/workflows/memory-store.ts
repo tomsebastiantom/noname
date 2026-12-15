@@ -269,8 +269,8 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return reclaimed;
     },
 
-    async backlog(now) {
-      const waiting = runs.filter((entry) => entry.status === "waiting");
+    async backlog(orgId, now) {
+      const waiting = runs.filter((entry) => entry.orgId === orgId && entry.status === "waiting");
       const due = waiting.filter((entry) => entry.nextStepAt !== null && entry.nextStepAt <= now);
       const oldest = waiting
         .map((entry) => entry.nextStepAt)

@@ -20,6 +20,9 @@ export const DELIVERY_STATUSES = [
 
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
+/** The statuses the admin overview counts as a delivery that needs attention. */
+export const FAILED_DELIVERY_STATUSES = ["failed", "bounced", "complained"] as const;
+
 /** Terminal states: no provider event moves a delivery out of them. */
 const TERMINAL: ReadonlySet<DeliveryStatus> = new Set([
   "delivered",

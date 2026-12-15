@@ -196,7 +196,10 @@ export async function requireAuthenticatedActor(
   // *platform* project, not the tenant project. Resolving against the tenant project made every platform aggregate
   // token permissionless outside `requirePlatformOperator`, so ordinary platform routes (creating a release in the
   // platform org) answered 403.
-  if (permissions.length === 0 && projectId) {
+  // A token that already carries a declared vertical role has role-derived permissions too; treating it as a
+  // role-less service account would ask ZITADEL for grants that do not exist for a human user and could overwrite
+  // the vertical permissions the token legitimately carried.
+  if (permissions.length === 0 && verticalPermissions.length === 0 && projectId) {
     const orgId = getOrgId(c);
     const grantProjectId = grantProjectIdForOrg(orgId, projectId);
     if (orgId && grantProjectId) {

@@ -1,12 +1,22 @@
-import { PERMISSIONS, zitadelProjectRolesClaimKey } from "@noname/auth";
+import { PERMISSIONS, registerVerticalManifest, zitadelProjectRolesClaimKey } from "@noname/auth";
+import { commerceManifest } from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installTestJwks, signTestToken } from "../../../domains/auth/testing/test-tokens";
-import { requirePermission } from "./guards";
+import { listProjectAuthorizations } from "../zitadel/authorizations";
+import { requireAuthenticatedActor, requirePermission } from "./guards";
 
 vi.mock("../../runtime/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
+
+vi.mock("../zitadel/authorizations", () => ({
+  listProjectAuthorizations: vi.fn(async () => {
+    throw new Error("ZITADEL authorization lookup should not run for a token with role claims");
+  }),
+}));
+
+registerVerticalManifest(commerceManifest);
 
 function appWithGuard() {
   const app = new Hono();
@@ -67,5 +77,31 @@ describe("requirePermission", () => {
       headers: { Authorization: `Bearer header.${body}.sig` },
     });
     expect(res.status).toBe(401);
+  });
+
+  it("does not treat a token carrying only declared vertical roles as a role-less service account", async () => {
+    const protectedApp = new Hono();
+    protectedApp.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
+    });
+    protectedApp.get("/protected", async (c) => {
+      const auth = await requireAuthenticatedActor(c);
+      if (auth instanceof Response) return auth;
+      return c.json({ verticalPermissions: auth.verticalPermissions ?? [] });
+    });
+    const token = signTestToken({
+      sub: "operator-1",
+      [zitadelProjectRolesClaimKey("proj-123")]: { "commerce:viewer": {} },
+    });
+
+    const res = await protectedApp.request("/protected", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()) as { verticalPermissions: string[] }).toEqual({
+      verticalPermissions: ["commerce:orders_view"],
+    });
+    expect(listProjectAuthorizations).not.toHaveBeenCalled();
   });
 });

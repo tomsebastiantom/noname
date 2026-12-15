@@ -1,16 +1,10 @@
 import { matchesPermissionRule, STAFF_PERMISSION_ANY } from "@noname/auth";
 import { adminStatusSchema } from "@noname/contracts";
 import type { Hono } from "hono";
-import {
-  getClickHouseReadiness,
-  getClickHouseSchemaStatus,
-} from "../domains/analytics/adapters/clickhouse";
+import { readAdminStatus } from "../composition/admin-status";
 import { requireAuthenticatedActor } from "../kernel/auth/http/guards";
 import { parseWire } from "../kernel/http/parsed-response";
 import { error, ok } from "../kernel/http/respond";
-import { isDraining } from "../kernel/runtime/lifecycle";
-import { getRedisFanoutStatus } from "../kernel/runtime/redis-fanout-status";
-import { buildAdminStatus } from "../platform/admin-status";
 import type { DatabaseProbe } from "./health";
 
 /**
@@ -28,19 +22,7 @@ export function mountAdminStatusRoute(app: Hono, options: { probe: DatabaseProbe
       return error(c, "Forbidden", 403);
     }
 
-    const databaseOk = await options.probe.current();
-    const redis = getRedisFanoutStatus();
-    const analytics = getClickHouseReadiness();
-    const schema = getClickHouseSchemaStatus();
-    const schemaBehind = schema !== null && schema.pending.length > 0;
-    const payload = buildAdminStatus({
-      databaseOk,
-      draining: isDraining(),
-      redis,
-      analytics,
-      analyticsSchemaBehind: schemaBehind,
-      checkedAt: new Date().toISOString(),
-    });
+    const payload = await readAdminStatus(options.probe);
     return ok(c, parseWire(adminStatusSchema, payload, "admin status"));
   });
 }

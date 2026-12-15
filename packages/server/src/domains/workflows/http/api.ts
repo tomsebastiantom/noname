@@ -518,7 +518,7 @@ export function createWorkflowsRoutes(
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
-    return answer(c, "backlog", projectBacklog(await service.backlog()));
+    return answer(c, "backlog", projectBacklog(await service.backlog(caller.orgId)));
   });
 
   /* -----------------------------------------------------------------------------------------------

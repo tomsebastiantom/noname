@@ -21,27 +21,61 @@ spec, labels, sidebar item, nav description, route/component permission rules an
 hard-coded into `@noname/layout-defaults` and `@noname/auth`. A second extension could not add an admin panel without
 editing the platform in four places.
 
+Wiring the workflow backlog into the overview exposed a tenancy defect: `workflowStore.backlog()` had no org predicate
+while its comment and route promised "tenant-wide", so `GET /api/workflows/backlog` returned every tenant's waiting
+counts. The fix threads the caller's org through store → service → route and adds a parent-failing org-isolation test
+(memory store) plus a real-Postgres integration case.
+
 ## Shape
 
 ### 1. The overview is live, permission-filtered and spec-driven
 
 - `admin_home` now mounts `loadAdminOverview` and renders `AdminHome` from flat layout props. Title is **Overview**
   (the sidebar label); the duplicate panel description render is gone.
-- `loadAdminOverview` reads the existing permission-guarded endpoints in parallel and classifies every source
-  independently: `ok`, `unavailable` (403 = missing permission, 404 = extension capability not installed) or `error`
-  (shown with retry, never mistaken for "all clear"). One failing source does not blank the page.
+- `loadAdminOverview` now reads one server aggregate, `GET /api/admin/overview` (`buildAdminOverview` in
+  `packages/server/src/composition/admin-overview.ts`; the route only authenticates and parses), and merges the two
+  sources the browser still reads itself (the
+  agent approval/draft queues and extension capability probes). Every section is `ok`, `unavailable` (the caller lacks
+  the panel's permission, or an extension capability is absent) or `error` (shown with retry, never mistaken for
+  "all clear"); one failing source does not blank the page.
+- Exact counts replace the capped-list `+` for the core domains: `countFailedDeliveries` (grouped SQL on
+  failed/bounced/complained), `countFailedOutboundDeliveries` and `countFailingSubscriptions` (SQL on webhooks), the
+  run store's unpaged `total` for failed workflow runs, `formSubmissions.counts` for forms, `countPublished` (published
+  forms) and `content.countPublishedByType` (published notification templates) for setup, all on `DocumentRowStore`'s
+  exact `countDocuments`, and the team roster when the tenant's MFA policy is on. The workflow backlog
+  (`waiting/due/oldestWaitingAt/parkedOnChild`) is now **org-scoped** in the store/service/route; before this fix
+  `GET /api/workflows/backlog` counted every tenant's waiting runs while its comment claimed "tenant-wide". The
+  client-read agent queues now ask for a page of 100 (`fetchAgentTasks` gained `limit`) and extension capability pages
+  stay page-bounded (the `+` marker only appears where a page was actually cap-limited).
+- The notification-template and first-form setup items are gated on `content:publish` (the action that completes
+  them), not draft write; the integrations setup item uses the integrations readiness rule (`resolveCommsCredentials`
+  + a From address), not raw settings; and the activity feed applies the same per-subject-type audit permission
+  filter as `/api/evidence/audit` (`filterVisibleAudit` + `evidenceAuditSubjectPermissions`, both callers sharing the
+  map; commerce rows need `commerce:orders_view`).
 - Sections:
   - **System status** from `GET /api/admin/status`: database, event bus and analytics as ok/degraded/down. The route
     is staff-only and returns the coarse status the observability modules already compute; it does not expose
     `/health`'s error text, metrics or replica role.
-  - **Needs attention** rows: failed/bounced/complained deliveries, failed webhook outbound deliveries, failed
-    workflow runs (`total`), agent runs waiting for approval, agent drafts awaiting review, failed platform
-    schedules (platform operators only) and extension probes (commerce: paid/unfulfilled and refund-pending orders).
-  - **Scheduled sends** — upcoming `comms_scheduled` rows with deliver time, destination and trigger.
-  - **Go to** — the quick links are derived from `adminShellNavConfig`/`adminShellNavLabels` (the sidebar's single
-    source), so the list cannot drift again; extension panels append to both.
-- Copy lives in flat layout props (`adminOverviewLabels`), the component contains no hardcoded sentences. Capped
-  source lists (100 rows, orders 50) carry a `+` marker when the page reports more.
+  - **Needs attention** rows: failed/bounced/complained deliveries, failed webhook outbound deliveries, failing
+    webhook subscriptions, failed workflow runs, workflow runs due now, forms awaiting payment, active team members
+    without MFA when the org requires it, agent runs waiting for approval, agent drafts awaiting review and extension
+    probes (commerce: paid/unfulfilled and refund-pending orders). Platform schedule failures are **not** included:
+    `/api/platform/schedules` is global and operator-guarded, so it belongs to the platform operator overview
+    (follow-on), not this tenant aggregate.
+  - **Set up** — permission-filtered first-run checklist (email provider — readiness rule; notification template and
+    published form — `content:publish`; MFA policy — `auth:manage`; site address — `tenant:manage`); items the caller
+    cannot act on are omitted and a completed checklist hides itself.
+  - **At a glance** — linkable exact counts per permitted domain (forms, workflows, team MFA coverage).
+  - **Recent activity** — the latest tenant audit events visible to the caller (`audit:read` plus the per-subject
+    permission filter), with actor, action and subject shown.
+  - **Your notifications** — the signed-in admin's own unread count and latest in-app inbox items (never another
+    user's inbox; an org-wide staff inbox does not exist).
+  - **Scheduled & upcoming** — upcoming `comms_scheduled` sends with deliver time, destination and trigger, plus
+    the workflow waiting/due/parked backlog.
+  - **Go to** — the quick links are derived from `adminShellNavConfig`/`adminShellNavLabels` including the account
+    section (the sidebar's single source), so the list cannot drift again; extension panels append to both.
+- Copy lives in flat layout props (`adminOverviewLabels`), the component contains no hardcoded sentences; the
+  server returns codes/counts and the overlay maps them to labels. Capped client-read sources carry a `+` marker.
 
 ### 2. Extensions own their admin panels
 
@@ -69,8 +103,8 @@ needed; enabling the extension per org is the only runtime switch.
 
 | Decision | Alternatives considered | Why this one |
 |---|---|---|
-| Declaration module in `@noname/extensions/admin-panels`, imported by layout-defaults/client/server | Add a commerce case to each platform table (status quo); server-only panel registry; dynamic client widget registry | Removes the four hard-coded seams without a new architecture. The declaration is pure data so the origin, layout catalogue and client routes read one statement. A server-only registry is the right next step when domain counts need SQL aggregates; the current client read uses the endpoints each panel already uses. |
-| Client action reads existing endpoints in parallel; one new status route | One new aggregate endpoint with per-domain source registry (the prior analysis's O3) | Ships the visible overview now without inventing cross-domain count queries; each source is permission-guarded by the existing route. The capped-list `+` marker keeps the count honest. The aggregate endpoint remains compatible with this component and is the follow-on for exact counts. |
+| Declaration module in `@noname/extensions/admin-panels`, imported by layout-defaults/client/server | Add a commerce case to each platform table (status quo); server-only panel registry; dynamic client widget registry | Removes the four hard-coded seams without a new architecture. The declaration is pure data so the origin, layout catalogue and client routes read one statement. A server-side contribution registry for overview sources remains the next step when more domains contribute counts. |
+| Server aggregate `GET /api/admin/overview` (one permission-filtered read) plus client-read agent/extension probes | Keep the first cut's parallel list reads; one aggregate with a formal per-domain contribution registry (analysis O4); reuse raw `/health` for status | The parallel reads counted capped pages (a `+` on 100 rows is not the number), duplicated each panel's permission rule in the browser, and multiplied the round trips. The aggregate asks each owning service for the exact number, gates each source at the same permission its route checks, and degrades per source. Agent queues (owner-scoped rules) and extension capability probes stay on their existing routes until they get server-side count methods; a formal registry is the follow-on once more domains contribute. |
 | Coarse staff-readable system status (3 components, no errors/role/metrics) | Reuse `/health`/`/ready`; platform-only health; no health in overview | The owner asked for infrastructure information in the admin panel. A coarse status is not tenant data and leaks no deployment detail; the raw health payload stays on the orchestrator endpoints. |
 | Extension panel declarations carry their own permissions; rules merged in projection and client hooks | Keep platform permission tables and enumerate extension ids | New extensions stop editing `@noname/auth`; boot still fails closed on an undeclared permission. |
 | Panel visibility gated by `extension_installs` at the origin | Rely on permission alone; hide only in the client | A role can hold a vertical permission after an extension is disabled, and the client bundle would render a missing component on a deep link. The origin is the authority for both panel and nav. |
@@ -82,23 +116,52 @@ empty home.
 
 ## Known limits
 
-- Delivery/webhook/agent attention counts are page-bounded (100) and show `+` when capped; orders are bounded at 50.
-  Exact counts need the server aggregate/source seam named in the analysis.
+- Agent approval/draft queues are read client-side (owner-scoped API) with an explicit page of 100, and extension
+  capability probes (commerce orders) stay page-bounded (50) — both show `+` only when that page filled. An exact
+  commerce order count needs a vertical `orders.summary` capability (and a runtime count query). Every other attention
+  count is exact.
 - "Staff notification" is still computed attention + the operator's own inbox; no org-wide staff inbox exists.
 - Platform overview (tenant provisioning, schedule console, health detail) is not part of this change; only the
-  schedule-failed attention row and the coarse status card are surfaced.
-- No DOM/component test layer exists; the overview model, status derivation, projection, catalogue derivation and
-  extension declarations are unit-tested and the page is walked in the browser.
+  coarse status card is surfaced. Schedules/schedule failures are not read by the tenant aggregate.
+- Narrow roles (analyst, replay/trace viewer, flags manager) get the coarse status, their own inbox and the Go-to
+  links, but no analytics/traces/replay recent-work block yet. The analysis's O9 permission-aware fallback or
+  role-specific recent views remain the follow-up for those roles.
+- Partial failures inside an `ok` section are surfaced as a page-level "Some checks could not be completed" banner
+  with retry (the failed source's row is omitted); there are no per-source error ids or per-section retry buttons.
+- The MFA-gap source calls `listTeamUsers` (one IdP MFA lookup per user) on every load when `requireMfaForAdmin` is
+  on; caching it is a follow-up.
+- The activity feed shows raw audit action/subject values (and actor); there is no audit-log panel or human-readable
+  event vocabulary yet.
+- No DOM/component test layer exists; the overview aggregate, overview model, status derivation, projection,
+  catalogue derivation and extension declarations are unit-tested and the page is walked in the browser.
 
 ## Evidence
 
-- Unit: overview model 4/4, admin status 4/4, extension panels 4/4, layout nav 5/5, edge projection 14/14,
-  extension panel gating 2/2, client bundle coverage 2/2, registry import graph 4/4, legacy vocabulary 2/2,
-  auth capabilities 14/14, vertical permission boot 2/2, bootstrap size 2/2, nav rules 4/4.
-- Full suite: 872/893 files passed, 5886 tests passed, 66 skipped, 4 failed — the four MCP
-  authorization tests timed out at 15 s in the parallel run while calling ZITADEL; the same file
-  rerun alone passed 22/22. Details in `docs/progress/lead.md`.
-- Live walk (DSH sidebar, `yogastore.localhost:5173/admin`): Overview title/description once; System status
-  Operational with Database / Event bus / Analytics; Needs attention all-clear; Scheduled sends empty; Go to lists
-  all sidebar areas including Orders. With a temporary `comms_scheduled` row the Scheduled sends card rendered the
-  deliver time, `admin@example.com` and trigger; the row was removed after the walk.
+- Unit (final working tree): `composition/admin-overview.test.ts` 11/11 (permission skips for every source, exact
+  counts, commerce audit visibility, publish-gated setup, comms readiness, org-scoped backlog, partial/error
+  sections); `contracts/admin-overview.test.ts` 2/2; client `overview-model` 5/5; evidence routes 7/7; workflows
+  store 4/4 + subworkflow-park 22/22; document partition 5/5; admin-nav 5/5; validate-spec 6/6; catalog
+  completeness 4/4; both no-hardcoded-copy gates; admin status 4/4. Initial base-suite evidence is in
+  `docs/progress/lead.md`.
+- Real Postgres (explicit `DATABASE_URL=postgres://noname:noname_dev@127.0.0.1:30432/app`):
+  `routes/admin-overview-sources.integration.test.ts` 3/3 (delivery count, failed outbound webhooks, failing
+  subscriptions, org isolation) and `domains/workflows/store.integration.test.ts` 10/10 (including the new
+  backlog org-scoping case) — 13/13.
+- Gates: `pnpm -r typecheck` exit 0; `pnpm check` exit 0 (7 pre-existing warnings); `pnpm check:contracts`
+  exit 0; `pnpm check:deploy` + `pnpm test:deploy` 93/93 exit 0; `pnpm -r build` exit 0 (full production build;
+  the pre-existing server `rootDir` failure is fixed); `pnpm clickhouse:migrate --status` exit 0. Full
+  `pnpm test` final run: **875 passed files + 21 skipped (896);
+  5906 tests passed / 70 skipped; exit 0** (integration files that need an explicit `DATABASE_URL` are among the
+  skipped, and were run separately above).
+- Full-suite flake root-caused while re-running: the auth guard called ZITADEL `ListAuthorizations` for a token
+  carrying only declared vertical role claims (it checked only kernel permissions), so the MCP authorization test
+  timed out under parallel load. The fallback now runs only when both permission sets are empty; a guard
+  regression test covers a `commerce:viewer` token, and the 22 MCP tests run in ~0.5 s without IdP latency.
+- Live walk (stack restarted: API 3300, edge 8787, client 5173): API `/api/admin/overview` as admin returns
+  attention/metrics/setup/activity/notifications/scheduled/backlog all `ok`, setup count 5, activity 8; analyst
+  gets only `status` + own inbox (domain sections `unavailable`); editor gets forms metrics/attention `ok`,
+  setup `unavailable` (publish-gated), no audit/scheduled/backlog. Browser reload of
+  `yogastore.localhost:5173/admin` (DSH sidebar) renders all sections; Go to includes My account and Account
+  security; activity shows actor/action/subject; metrics are links. Earlier base live walk (before the aggregate)
+  covered status, scheduled-send row rendering/cleanup and commerce disable/enable panel gating; those extension
+  panel tests are unchanged and still pass.

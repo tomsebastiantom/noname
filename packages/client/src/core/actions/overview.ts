@@ -1,26 +1,16 @@
-import {
-  adminStatusPath,
-  adminStatusSchema,
-  capabilityPath,
-  scheduleRouteTable,
-} from "@noname/contracts";
+import { adminOverviewPath, adminOverviewSchema, capabilityPath } from "@noname/contracts";
 import { extensionOverviewProbes } from "@noname/extensions/admin-panels";
 import { z } from "zod";
 import { fetchAgentDrafts, fetchAgentTasks } from "../../auth/agents";
-import { loadCommsDeliveries, loadScheduledSends } from "../../auth/notifications-settings";
-import { loadWebhookOutboundDeliveries } from "../../auth/webhooks-settings";
 import { ApiFailureError, apiFetchDataParsed } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
   type AdminOverviewData,
+  mergeOverviewAttention,
+  type OverviewExtraAttention,
   type OverviewItem,
-  overviewAttentionItems,
-  overviewDeliveryCount,
-  overviewFailedCount,
   overviewProbeItem,
-  overviewScheduledSends,
 } from "../overview-model";
-import { loadWorkflowRuns } from "../workflows/wire";
 import type { CatalogActionHandler } from "./types";
 
 const STATE = ADMIN_STATE.overview;
@@ -51,8 +41,8 @@ const capabilityPageSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-const FAILED_DELIVERY_STATUSES = ["failed", "bounced", "complained"] as const;
 const REVIEW_DRAFT_STATUSES = ["draft", "approved"] as const;
+const PROBE_PAGE = 100;
 
 export const overviewActions = {
   loadAdminOverview: (async (_params, setState) => {
@@ -60,35 +50,14 @@ export const overviewActions = {
     setState(STATE.error, null);
     try {
       const probes = extensionOverviewProbes();
-      const [
-        deliveries,
-        scheduled,
-        webhooks,
-        workflows,
-        awaitingTasks,
-        reviewDrafts,
-        schedules,
-        status,
-        probeResults,
-      ] = await Promise.all([
-        Promise.all(
-          FAILED_DELIVERY_STATUSES.map((deliveryStatus) =>
-            settle(() => loadCommsDeliveries({ status: deliveryStatus, limit: 100 })),
-          ),
-        ),
-        settle(() => loadScheduledSends()),
-        settle(() => loadWebhookOutboundDeliveries(100)),
-        settle(() => loadWorkflowRuns({ status: "failed", limit: 100 })),
-        settle(() => fetchAgentTasks("awaiting_approval")),
+      const [overview, awaitingTasks, reviewDrafts, probeResults] = await Promise.all([
+        apiFetchDataParsed(adminOverviewPath, adminOverviewSchema),
+        settle(() => fetchAgentTasks("awaiting_approval", PROBE_PAGE)),
         Promise.all(
           REVIEW_DRAFT_STATUSES.map((draftStatus) =>
-            settle(() => fetchAgentDrafts({ status: draftStatus, limit: 100 })),
+            settle(() => fetchAgentDrafts({ status: draftStatus, limit: PROBE_PAGE })),
           ),
         ),
-        settle(() =>
-          apiFetchDataParsed(scheduleRouteTable.list.path, scheduleRouteTable.list.response),
-        ),
-        settle(() => apiFetchDataParsed(adminStatusPath, adminStatusSchema)),
         Promise.all(
           probes.map((probe) =>
             settle(() =>
@@ -102,138 +71,82 @@ export const overviewActions = {
         ),
       ]);
 
-      let partialError = false;
-      let attentionAvailable = false;
-      const attention: OverviewItem[] = [];
-      const mark = (state: "ok" | "unavailable" | "error") => {
-        if (state === "error") partialError = true;
-        if (state === "ok") attentionAvailable = true;
-      };
-
-      const deliverySummary = overviewDeliveryCount(
-        deliveries.map((entry) => ({
-          state: entry.state,
-          rows: entry.state === "ok" ? entry.value : [],
-        })),
-      );
-      mark(deliverySummary.state);
-      if (deliverySummary.count > 0) {
-        const deliveryCapped = deliveries.some(
-          (entry) => entry.state === "ok" && entry.value.length >= 100,
-        );
-        attention.push({
-          id: "deliveries_failed",
-          count: deliverySummary.count,
-          href: "/admin/settings/integrations",
-          hasMore: deliveryCapped,
-        });
-      }
-
-      if (webhooks.state === "ok") {
-        mark("ok");
-        const failed = overviewFailedCount(webhooks.value);
-        if (failed.count > 0) {
-          attention.push({
-            id: "webhooks_failed",
-            count: failed.count,
-            href: "/admin/settings/integrations",
-            hasMore: failed.hasMore,
-          });
-        }
-      } else {
-        mark(webhooks.state);
-      }
-
-      if (workflows.state === "ok") {
-        mark("ok");
-        if (workflows.value.total > 0) {
-          attention.push({
-            id: "workflow_failed",
-            count: workflows.value.total,
-            href: "/admin/workflows",
-            hasMore: workflows.value.total > workflows.value.runs.length,
-          });
-        }
-      } else {
-        mark(workflows.state);
-      }
+      const extras: OverviewExtraAttention[] = [];
 
       if (awaitingTasks.state === "ok") {
-        mark("ok");
-        if (awaitingTasks.value.length > 0) {
-          attention.push({
-            id: "agents_awaiting",
-            count: awaitingTasks.value.length,
-            href: "/admin/settings/agents/review",
-            hasMore: false,
-          });
-        }
+        extras.push({
+          state: "ok",
+          items:
+            awaitingTasks.value.length > 0
+              ? [
+                  {
+                    id: "agents_awaiting",
+                    count: awaitingTasks.value.length,
+                    href: "/admin/settings/agents/review",
+                    hasMore: awaitingTasks.value.length >= PROBE_PAGE,
+                  },
+                ]
+              : [],
+        });
       } else {
-        mark(awaitingTasks.state);
+        extras.push({ state: awaitingTasks.state, items: [] });
       }
 
-      const draftStates = reviewDrafts.map((entry) => entry.state);
+      const draftOk = reviewDrafts.some((entry) => entry.state === "ok");
+      const draftError = reviewDrafts.some((entry) => entry.state === "error");
       const draftCount = reviewDrafts.reduce(
         (sum, entry) => sum + (entry.state === "ok" ? entry.value.length : 0),
         0,
       );
-      if (draftStates.some((entry) => entry === "ok")) mark("ok");
-      if (draftStates.some((entry) => entry === "error")) mark("error");
-      if (draftCount > 0) {
-        const draftsCapped = reviewDrafts.some(
-          (entry) => entry.state === "ok" && entry.value.length >= 100,
-        );
-        attention.push({
-          id: "agent_drafts",
-          count: draftCount,
-          href: "/admin/settings/agents/review",
-          hasMore: draftsCapped,
-        });
-      }
-
-      if (schedules.state === "ok") {
-        mark("ok");
-        const failedSchedules = schedules.value.schedules.filter(
-          (schedule) => schedule.lastRun?.status === "failed",
-        ).length;
-        if (failedSchedules > 0) {
-          attention.push({
-            id: "schedules_failed",
-            count: failedSchedules,
-            href: "/admin/platform",
-            hasMore: false,
-          });
-        }
-      } else {
-        mark(schedules.state);
-      }
+      const draftsCapped = reviewDrafts.some(
+        (entry) => entry.state === "ok" && entry.value.length >= PROBE_PAGE,
+      );
+      extras.push({
+        state: draftOk ? "ok" : draftError ? "error" : "unavailable",
+        items:
+          draftCount > 0
+            ? [
+                {
+                  id: "agent_drafts",
+                  count: draftCount,
+                  href: "/admin/settings/agents/review",
+                  hasMore: draftsCapped,
+                },
+              ]
+            : [],
+      });
 
       probes.forEach((probe, index) => {
         const result = probeResults[index];
         if (!result) return;
         if (result.state === "ok") {
-          mark("ok");
-          attention.push(overviewProbeItem(probe, result.value));
+          extras.push({
+            state: "ok",
+            items: [overviewProbeItem(probe, result.value) satisfies OverviewItem],
+          });
         } else {
-          mark(result.state);
+          extras.push({ state: result.state, items: [] });
         }
       });
 
-      const scheduledState = scheduled.state;
+      const attention = mergeOverviewAttention({
+        baseItems: overview.attention,
+        baseState: overview.attentionState,
+        basePartialError: overview.partialError,
+        extras,
+      });
+
       const data: AdminOverviewData = {
+        ...overview,
         loadedAt: Date.now(),
-        attention: overviewAttentionItems(attention),
-        attentionAvailable,
-        partialError,
-        scheduled: scheduled.state === "ok" ? overviewScheduledSends(scheduled.value) : [],
-        scheduledState,
-        status: status.state === "ok" ? status.value : null,
-        statusState: status.state,
+        attention: attention.items,
+        attentionState: attention.state,
+        partialError: attention.partialError,
       };
       setState(STATE.data, data);
     } catch (cause) {
-      // Building the summary itself failed (a programming error, not a refused source): surface it instead of
-      // pretending the checks came back empty.
+      // The aggregate itself failed (transport/auth/programming error): surface it instead of pretending the checks
+      // came back empty.
       setState(STATE.error, cause instanceof Error ? cause.message : String(cause));
     } finally {
       setState(STATE.loading, false);

@@ -349,7 +349,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return result.count ?? 0;
     },
 
-    async backlog(now) {
+    async backlog(orgId, now) {
       const nowIso = now.toISOString();
       const [row] = await db
         .select({
@@ -365,7 +365,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           )::int`,
         })
         .from(workflowRuns)
-        .where(eq(workflowRuns.status, "waiting"));
+        .where(and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.status, "waiting")));
       const oldest = row?.oldest ? new Date(row.oldest) : null;
       return {
         waiting: row?.waiting ?? 0,

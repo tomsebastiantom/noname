@@ -108,9 +108,18 @@ export async function grantAgentCollectionEditor(
   );
 }
 
-export async function fetchAgentTasks(status?: AgentTaskStatus): Promise<AgentTask[]> {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  return apiFetchDataParsed(`${agentRouteTable.tasks.path}${query}`, agentTasksDtoSchema);
+export async function fetchAgentTasks(
+  status?: AgentTaskStatus,
+  limit?: number,
+): Promise<AgentTask[]> {
+  const query = new URLSearchParams();
+  if (status) query.set("status", status);
+  if (limit !== undefined) query.set("limit", String(limit));
+  const search = query.toString();
+  return apiFetchDataParsed(
+    `${agentRouteTable.tasks.path}${search ? `?${search}` : ""}`,
+    agentTasksDtoSchema,
+  );
 }
 
 export async function fetchAgentTasksForLayout(

@@ -231,6 +231,9 @@ export function createContentService(
       return rows;
     },
 
+    countPublishedByType: (orgId, type) =>
+      storage.countDocuments(orgId, { type, status: "published" }),
+
     search: async (orgId, type, query) => {
       const trimmed = query.trim();
       if (!trimmed) return [];

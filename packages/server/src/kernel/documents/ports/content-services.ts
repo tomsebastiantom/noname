@@ -28,6 +28,8 @@ export interface ContentDocumentService {
     type: string,
     page?: { limit?: number; offset?: number },
   ): Promise<ContentEntryDTO[]>;
+  /** Exact number of published entries of one content type (setup-checklist existence check). */
+  countPublishedByType(orgId: string, type: string): Promise<number>;
   search(orgId: string, type: string, query: string): Promise<ContentEntryDTO[]>;
   findById(orgId: string, id: string, opts?: ContentContentOpts): Promise<ContentEntryDTO | null>;
   updateById(

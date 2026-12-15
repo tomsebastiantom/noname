@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
+import { createFormContactPort } from "./composition/form-contact";
 import { createRuntimeComposition } from "./composition/runtime";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
@@ -47,9 +48,9 @@ import { createEdgeSlugCacheFromEnv } from "./domains/edge/slug-cache";
 import { createLateBoundAuditWriter } from "./domains/evidence/audit-writer";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import type { EvidenceService } from "./domains/evidence/ports";
+import { filterVisibleAudit } from "./domains/evidence/visibility";
 import {
   createIntegrationFormCheckout,
-  type FormContactPort,
   registerFormActivityTypes,
   registerFormCapabilities,
   registerFormSettlementSubscriber,
@@ -117,6 +118,7 @@ import { orgMiddleware } from "./platform/org";
 import { orgTracingMiddleware } from "./platform/org-tracing";
 import { assertProductionSecrets } from "./platform/production-secrets";
 import { noteSwallowed } from "./platform/swallowed";
+import { mountAdminOverviewRoute } from "./routes/admin-overview";
 import { mountAttestationRoutes } from "./routes/attestation";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
@@ -319,50 +321,7 @@ export async function createApp(): Promise<Hono> {
       audiences.service.listActiveMemberUserIds(orgId, audienceKey, new Date(), limit),
   });
 
-  // The contact port double opt-in and opt-out ride: the notifications contact store owns the consent ledger and the
-  // suppression list, so forms writes through it rather than owning a second one (RFC-FORM-003 §3.5).
-  const formContact: FormContactPort = {
-    async findByEmail(orgId, email) {
-      const contact = await notifications.storage.findContactByAddress(orgId, "email", email);
-      return contact ? { contactId: contact.id } : null;
-    },
-    async withdrawMarketingConsent(orgId, contactId, evidence) {
-      await notifications.storage.appendConsent({
-        orgId,
-        contactId,
-        purpose: "marketing",
-        state: "withdrawn",
-        textVersion: "form-opt-out",
-        source: "form-opt-out",
-        evidence,
-      });
-      await notifications.storage.recordContactEvent({
-        orgId,
-        contactId,
-        type: "consent_withdrawn",
-        reason: "form-opt-out",
-      });
-    },
-    async suppress(orgId, input) {
-      await notifications.storage.addSuppression({
-        orgId,
-        channel: input.channel,
-        address: input.address,
-        reason: input.reason,
-      });
-    },
-    async grantMarketingConsent(orgId, contactId, evidence) {
-      await notifications.storage.appendConsent({
-        orgId,
-        contactId,
-        purpose: "marketing",
-        state: "granted",
-        textVersion: "form-double-opt-in",
-        source: "form-double-opt-in",
-        evidence,
-      });
-    },
-  };
+  const formContact = createFormContactPort(notifications.storage);
   const auth = createAuthDomain({
     secretStore,
     teams: createContentTeamScope(db),
@@ -409,7 +368,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/analytics", analytics.routes);
 
   const commerceStatic = createCommerceStaticManifest();
-  const { evidence, commerceOrderProjector } = mountEvidenceRoutes(app, {
+  const { evidence, commerceOrderProjector, auditSubjectPermissions } = mountEvidenceRoutes(app, {
     db,
     evidencePermissions: commerceStatic.evidencePermissions,
   });
@@ -977,6 +936,31 @@ export async function createApp(): Promise<Hono> {
 
   app.route("/api/auth", auth.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
+  mountAdminOverviewRoute(app, {
+    probe: databaseProbe,
+    settings: docs.service.tenantSettings,
+    content: {
+      countPublishedByType: (orgId, type) => docs.service.content.countPublishedByType(orgId, type),
+    },
+    forms: {
+      counts: (orgId) => formSubmissions.counts(orgId),
+      countPublished: (orgId) => formsService.countPublished(orgId),
+    },
+    notifications: notifications.service,
+    webhooks: webhooks.service,
+    workflows: workflows.service,
+    team: auth.identity,
+    audit: {
+      listVisible: async (orgId, permissions) =>
+        filterVisibleAudit(
+          await evidence.service.listAudit(orgId),
+          auditSubjectPermissions,
+          (permission) => permissions.has(permission),
+        ),
+    },
+    commsReady: async (orgId) =>
+      Boolean((await secrets.service.resolveCommsCredentials(orgId))?.fromEmail),
+  });
 
   await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db);
 

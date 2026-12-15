@@ -234,6 +234,10 @@ export function createFormsService(deps: {
         .map(toDTO);
     },
 
+    countPublished(orgId) {
+      return storage.countDocuments(orgId, { type: FORM_DOCUMENT_TYPE, status: "published" });
+    },
+
     async get(orgId, formId) {
       const row = await loadForm(orgId, formId);
       return row ? toDTO(row) : null;

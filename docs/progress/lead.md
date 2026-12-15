@@ -307,9 +307,64 @@ extension/domain must be able to add an admin panel generically, not just commer
   (row deleted after the walk). Commerce disable → `/admin` sidebar and Go-to lost Orders and
   `/admin/orders` rendered the no-access panel; enable restored both (install revision 3).
 
-**Open follow-ups (named, not hidden):** exact attention counts need the server aggregate/source
-seam from the analysis (current capped lists show `+`); platform operator overview and org-wide staff
-inbox remain separate workstreams.
+**Open follow-ups (named, not hidden):** platform operator overview and org-wide staff inbox remain
+separate workstreams.
+
+## 2026-12-15 — admin overview: server aggregate, exact counts, review fixes
+
+Owner approved the analysis recommendation; implemented on top of `2fa82509` (the first live overview).
+
+- **One server aggregate:** `GET /api/admin/overview` (`composition/admin-overview.ts`; route thin).
+  Sections: Needs attention, Set up, At a glance, Recent activity, Your notifications, Scheduled &
+  upcoming, System status, Go to (now includes Account items). Builder moved from `routes/` to
+  `composition/`; `readAdminStatus` to `composition/admin-status.ts`; `formContact` to
+  `composition/form-contact.ts` (bootstrap stays under the 985-line ratchet).
+- **Exact counts (core):** `notifications.countFailedDeliveries` with new storage `countDeliveries`;
+  `webhooks.countFailedOutboundDeliveries` + `countFailingSubscriptions` (SQL + service);
+  `formsService.countPublished` and `content.countPublishedByType` on new
+  `DocumentRowStore.countDocuments`; form submission counts via `formSubmissions.counts`; team MFA only
+  when the policy is on.
+- **Review fixes (three independent reviews: standards, spec, DDD):**
+  - P0 audit leak fixed: shared `filterVisibleAudit` + `evidenceAuditSubjectPermissions` used by
+    `/api/evidence/audit` and the overview (`commerce.order` rows require `commerce:orders_view`).
+  - P1 schedules removed from the tenant aggregate (global `/api/platform/schedules` needs the platform
+    operator guard/`PLATFORM_AUDIT_READ`; belongs to the platform overview follow-on).
+  - P1/P2 capped setup checks ended (`webhooks_failing` SQL count; published form/template existence via
+    document counts instead of 200/50-row lists).
+  - Email-provider setup uses `secrets.resolveCommsCredentials` readiness; publish setup items require
+    `content:publish` (editors no longer see tasks they cannot complete).
+  - `fetchAgentTasks` gained an explicit 100-row page (the agent probe's `+` is now truthful); metrics
+    have hrefs; activity shows actor; dead labels removed; Go-to includes account links.
+  - Production build fixed: `analytics/adapters/clickhouse.ts` imported `clickhouse/migrate.ts` outside
+    `rootDir`, so `pnpm -r build` failed on main. Shared migration reader moved to
+    `src/domains/analytics/adapters/clickhouse-migrations.ts`; CLI re-exports it.
+  - Full-suite flake root-caused: the auth guard treated a token carrying only declared **vertical**
+    role claims as a role-less service account and called ZITADEL `ListAuthorizations` for the
+    requested org (MCP authorization tests timed out under load). It now falls back to ZITADEL only
+    when both kernel and vertical permissions are empty; regression test in
+    `kernel/auth/http/guards.test.ts`; the 22 MCP tests now run fast without IdP latency.
+- **Known limits recorded in the decision doc:** agent/extension overview probes stay client-read and
+  page-capped (100 / 50); platform overview remains separate; narrow roles (analyst/replay/trace/flags)
+  get status + own inbox + links only (O9/analytics follow-up); partial failures show the page banner with
+  retry; team MFA read is N+1 ZITADEL calls on load.
+- **Evidence (run):** `pnpm -r typecheck` exit 0; `pnpm check` exit 0 (7 pre-existing warnings);
+  `pnpm check:contracts` exit 0; `pnpm check:deploy` + `pnpm test:deploy` 93/93 exit 0;
+  `pnpm -r build` exit 0 (full production build; server `rootDir` failure fixed);
+  `pnpm clickhouse:migrate --status` exit 0.
+  Targeted: `composition/admin-overview.test.ts` 11/11, `contracts/admin-overview.test.ts` 2/2,
+  `client overview-model` 5/5, evidence routes 7/7, workflows store 4/4 + subworkflow-park 22/22,
+  document partition 5/5, admin-nav 5/5, validate-spec 6/6, catalog completeness 4/4,
+  no-hardcoded-copy both, admin status 4/4. Real Postgres (explicit `DATABASE_URL`):
+  `routes/admin-overview-sources.integration.test.ts` 3/3 and
+  `domains/workflows/store.integration.test.ts` 10/10 (13/13). Full `pnpm test` final run: **875 passed
+  files + 21 skipped (896), 5906 tests passed / 70 skipped, exit 0** (the two earlier failures were fixed:
+  `admin-nav` now derives from the account items; the MCP timeout was the vertical-role auth guard bug above).
+- **Live walk (stack restarted; 3300 API / 8787 edge / 5173 client):** API `/api/admin/overview` as
+  admin returns attention/metrics/setup/activity/notifications/scheduled/backlog all `ok`, setup 5,
+  activity 8; analyst gets only status + own inbox (all domain sections `unavailable`); editor gets
+  forms metrics/attention `ok`, setup `unavailable` (publish-gated), no audit/scheduled/backlog.
+  Browser reload of `yogastore.localhost:5173/admin` renders all sections, "overview" title once, Go to
+  now includes My account + Account security, activity shows actor, metrics have hrefs.
 
 ## Resume
 
@@ -320,3 +375,6 @@ still the next owner decision queued; the copy ratchet in `AUDIT-HARDCODED-COPY.
 queued follow-up if the owner picks it up first. The spec-authoring-syntax decision is recorded; if
 picked up, start with the AI-editor incremental patch/truncation issue (option D) or the JSX-like
 parser pilot (option C), not an OpenUI renderer migration.
+The admin overview server aggregate + review fixes are implemented and verified in the tree based on
+`2fa82509` (full `pnpm test` 875/896 files, 5906 passed, exit 0; `pnpm -r build` exit 0; live walk done).
+Next action: commit and push; nothing else pending.
