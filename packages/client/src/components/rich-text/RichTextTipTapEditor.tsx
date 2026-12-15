@@ -19,8 +19,9 @@ import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RichTextPickerLoaded } from "../../core/actions/content-assets";
-import { ADMIN_STATE, contentAssetUploadPath } from "../../core/admin-state";
+import { ADMIN_STATE } from "../../core/admin-state";
 import { useMountAction } from "../../core/components/MountAction";
+import { createContentAssetUploader } from "../../core/uploads/content/content-asset-uploader";
 import {
   type AssetSummary,
   type ContentEntryRow,
@@ -82,13 +83,6 @@ export type RichTextEditorLabels = {
 function parseInitialDocument(raw: string): RichTextDocument {
   if (!raw.trim()) return emptyRichTextDocument();
   return parseRichTextFieldValue(raw) ?? emptyRichTextDocument();
-}
-
-let assetRequestCounter = 0;
-
-function nextAssetRequestId(): string {
-  assetRequestCounter += 1;
-  return `rich-text-asset-${Date.now()}-${assetRequestCounter}`;
 }
 
 function ToolbarButton({
@@ -696,6 +690,10 @@ function AssetPicker({
 }>) {
   const { execute } = useActions();
   const { get } = useStateStore();
+  const uploader = useMemo(
+    () => createContentAssetUploader({ execute, getState: get }),
+    [execute, get],
+  );
   const assets =
     (useStateValue(ADMIN_STATE.content.mediaAssets) as AssetSummary[] | undefined) ?? [];
   useMountAction("loadMediaAssets");
@@ -714,15 +712,9 @@ function AssetPicker({
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (!file) return;
-          const requestId = nextAssetRequestId();
           void (async () => {
-            try {
-              await execute({ action: "uploadContentAsset", params: { file, requestId } });
-              const asset = get(contentAssetUploadPath(requestId)) as AssetSummary | undefined;
-              if (asset) onPick(asset.id, asset.fileName);
-            } catch {
-              // The previous upload path ignored a rejected call as well; no asset is inserted.
-            }
+            const outcome = await uploader.upload(file);
+            if (outcome.ok) onPick(outcome.asset.id, outcome.asset.fileName);
           })();
         }}
       />
