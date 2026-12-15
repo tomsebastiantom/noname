@@ -14,7 +14,8 @@
  *
  * The ticket request and raw storage PUT are injected as an `UploadTransport`: production callers use
  * `core/uploads/form/form-ticket-transport.ts` (catalog action + the sole raw-fetch module in
- * `core/uploads/form/storage-put.ts`) because `File` bytes are not JSON-serializable action params.
+ * `core/uploads/form/storage-put.ts`). The PUT is a browser-to-storage transport step, not persisted action/state
+ * data; the media upload path is different and proxies its runtime `File` through an API action instead.
  *
  * A client-side check is a courtesy, never the authority: `finalize` re-reads the object's head and first bytes.
  */

@@ -4,11 +4,12 @@ import type { UploadFileLike } from "../upload-contract";
  * The storage half of the signed-upload flow — the **only** client module allowed to raw-fetch the signed storage
  * PUT.
  *
- * Why a module of its own: `File` bytes are not JSON-serializable action params, so the binary PUT cannot go
- * through a catalog action. The ticket that authorises that PUT is requested through the `requestFormUploadTicket`
- * action; this module consumes only that grant's presigned URL and the headers the shared flow signed into it. It
- * never accepts a URL from component props, never builds request headers from app state, and attaches no
- * application credentials (cookies/auth are omitted explicitly) — the signature in the URL is the authorization.
+ * Why a module of its own: the signed PUT is a browser-to-storage transport step, not a catalog action or persisted
+ * state. (A runtime `File` can be passed to an action — the media path does — but that is a different, API-proxied
+ * upload.) The ticket that authorises this PUT is requested through the `requestFormUploadTicket` action; this
+ * module consumes only that grant's presigned URL and the headers the shared flow signed into it. It never accepts a
+ * URL from component props, never builds request headers from app state, and attaches no application credentials
+ * (cookies/auth are omitted explicitly) — the signature in the URL is the authorization.
  */
 
 export interface StoragePutTarget {
