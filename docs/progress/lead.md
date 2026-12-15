@@ -651,7 +651,8 @@ docs-only follow-up); the replay-retention sweep is now daily in commit `e76cd87
 proposal is in commit `78371130`; the owner approved the recommendation and Phase 1 is implemented in commit
 `3cbdb991` (including the updated decision document); follow-up M1 (server keyset pagination + availability cache)
 and M2 (interaction timeline) are in commit `c42ca053`, with remaining milestones queued in
-`docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS.md`. The last full `pnpm test` on an
+`docs/2026-12-15/RFC-SESSION-REPLAY-FOLLOWUPS.md`; the numbered First/Previous/Page N/Next pagination correction
+(replacing Load more) is in commit `6ceb5f8f`. The last full `pnpm test` on an
 earlier tree (`a15e5d31`) was 875 passed files + 21
 skipped (896), 5910 passed / 70 skipped, exit 0, with `pnpm -r build` exit 0. After the owner asked to test only
 the edited surfaces, the final follow-up ran targeted tests (browser SDK performance 3/3 + init-subsystems 8/8,
