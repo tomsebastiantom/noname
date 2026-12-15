@@ -510,9 +510,15 @@ stack timeouts. Root cause and research are in
 
 The admin overview server aggregate + review fixes are in commit `389b08a7`; the duplicate "Go to" grid
 removal is in commit `9f13f251`; the Account security / My account merge is in commit `474e535b`; Dashboard
-naming + collapsible extension nav groups are in commit `a15e5d31` (this note is a docs-only follow-up). Full
-`pnpm test` on the final tree: 875 passed files + 21 skipped (896), 5910 passed / 70 skipped, exit 0;
-`pnpm -r build` exit 0; live walk of `/admin` (Dashboard, collapsible Orders group), the merged account page
-and the alias done. Nothing pending. Next action: none — restart the stack with `.\dev.cmd` (or
-`pnpm dev:stack`) when needed. The queued owner decisions in the earlier Resume (production env contract,
-hardcoded-copy ratchet, spec-authoring syntax) remain unchanged.
+naming + collapsible extension nav groups are in commit `a15e5d31`; the sidebar/auth UX follow-up is in commit
+`ce859aea`; the browser telemetry feedback-loop + dev launcher fix is in commit `d2054ebc` (this note is a
+docs-only follow-up). The last full `pnpm test` on an earlier tree (`a15e5d31`) was 875 passed files + 21
+skipped (896), 5910 passed / 70 skipped, exit 0, with `pnpm -r build` exit 0. After the owner asked to test only
+the edited surfaces, the final follow-up ran targeted tests (browser SDK performance 3/3 + init-subsystems 8/8,
+admin/auth/status targeted suites earlier), typecheck, SDK/client builds and `pnpm check` — all green; the full
+suite was cancelled and not re-run. Live walks covered Dashboard, collapsible sections, merged account/auth
+pages, and a fresh dev stack `stack ready in 66.6 s`. Nothing pending. Next action: none — restart the stack with
+`.\dev.cmd` (or `pnpm dev:stack`) when needed, but first reload/hard-refresh existing app tabs so they pick up
+the fixed browser SDK. The Rancher Desktop/WSL host remains memory-tight (known E-01/E-02), so if the node goes
+NotReady again restart Rancher Desktop. The queued owner decisions in the earlier Resume (production env
+contract, hardcoded-copy ratchet, spec-authoring syntax) remain unchanged.
