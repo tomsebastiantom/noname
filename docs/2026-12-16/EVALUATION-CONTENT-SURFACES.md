@@ -15,7 +15,7 @@ Do Layout templates and Pages have the same problem as Content entries? Are they
 
 There is, however, a real underlying model collision today: **routing Pages and CMS `page` content entries are both stored as documents with type `page`**. That ambiguity should be removed before building a unified content search index or a polished entries list. The right direction is:
 
-> **Keep one shared `documents` store, but give each document family its own dedicated `type` and owning contract. Routing pages become a distinct reserved type in that same store, not another table or service. Then present separate Entries, Routes and Layouts workspaces that share the shell, patterns and primitives — not one heterogeneous row list.**
+> **Keep one shared `documents` store, but give each document family its own dedicated `type` and owning contract. Routing pages become a distinct reserved type in that same store, not another table or service. Then present separate Entries, Routes and Layouts workspaces that share the shell, patterns and primitives — not one heterogeneous row list. An operator-facing Route is the URL mapping (path + locale → page target), not the binding alone.**
 
 ## Shared store, dedicated type — what “split” means
 
@@ -33,11 +33,17 @@ In this vocabulary, `page_route` is **not a new infrastructure “document type 
 | Operator surface | What it really represents | Shape / expected scale | Editing job |
 |---|---|---|---|
 | **Content entries** (`/admin/content`) | Authorable content records whose fields come from a content type schema (`page`, `product`, `auth_provider`, etc.) | Many types and potentially millions of rows | Find, create, edit, publish arbitrary schema-driven fields |
-| **Pages** (`/admin/pages`) | Routing bindings: a page key that points at a layout (`layoutRef`) and optional content (`contentRef`) | One binding per routable page; moderate, growing with site structure | Decide what each page key composes; create a route binding |
+| **Page targets** (the binding half of the current **Pages** panel at `/admin/pages`) | Routing bindings: a target key that points at a layout (`layoutRef`) and optional content (`contentRef`) | One binding per reusable page target; moderate, growing with site structure | Decide what a target renders; reusable by one or more URLs |
 | **Layout templates** (`/admin/layout`) | Presentation documents with a json-render `spec`, optional content reference, segment/version and draft/publish state | Usually a smaller set of templates/variants, but still an unbounded API list | Edit a layout spec and publish it |
-| **URL tree** (`/admin/pages/tree`) | One `page_tree/main` document containing an array of `{pageId, slug, id}` mappings from storefront paths to page keys | A topology, not a collection of independent rows | Define which URL paths resolve to which routing page |
+| **Routes** (stored today as the **URL tree** at `/admin/pages/tree`) | One `page_tree/main` document containing an array of mappings from storefront path + locale to a page-target key | The operator-facing route set; each mapping is a route, although today they share one document | Define which URL serves which page target |
 
 A storefront URL resolves through the layers: **path → URL tree → routing page → layoutRef + contentRef**. A content entry is the data those pieces may reference; a layout is the presentation; a routing page is the binding between them. They are related resources, not rows of one content type.
+
+### A Route is the URL mapping
+
+The clearest operator name for the current `page_tree` mapping is **Routes**: one route is a path and locale that resolves to a page target. A complete route row can show the path, target key, target layout, referenced content, status and updated time. Example: `/products/demo-sneakers` (`en-US`) is a route whose target is `product-demo`, whose binding selects the product-detail layout and the product content ref. Calling that whole visible entry “a routing page” or “URL tree node” is less clear than calling it a route.
+
+Keep the two underlying responsibilities explicit: **Route** is the URL mapping; **page target** (or page binding/composition) is the thing the route resolves to. If multiple URLs/localizations share one target, Routes can group those paths or show one row per path with a shared target; the user edits the route and reaches the target without being taught raw `{pageId, slug, id}` fields. Do not use the name **Routes** for the binding-only panel while leaving the real URL mappings in a separate “URL tree”.
 
 ## Important finding: the current storage model conflates two of them
 
@@ -85,9 +91,9 @@ All three list views also repeat at least some title/description chrome that the
 **Navigation area:** group these under one Content-oriented area with distinct subviews/tabs: **Entries**, **Routes**, **Layouts**. The exact top-level label can be settled in a small naming pass; `Content` is the natural umbrella for editors.
 
 1. **Entries** — the full-width searchable cursor-paged master list from the Content UX review. `page` content is one type here; routing rows are not content entries and must not appear here.
-2. **Routes** — replace the operator-facing name **Pages** (too easily confused with the `page` content type) with **Routes**. A route row should show a human route name/key, the storefront path(s) from the URL tree, target layout, optional target content entry, status and last updated. Search path/key/layout/content and filter status/layout; apply the shared cursor pager if the list grows. Row opens a full-width route detail with layout and content selectors plus a link to the URL tree.
+2. **Routes** — replace the operator-facing name **URL tree** with **Routes**. A route row is a path/locale mapping shown with its target key, target layout, optional content entry, status and last updated. Search path/key/layout/content and filter status/layout; apply the shared cursor pager if the list grows. Opening a route gives a full-width editor for path/locale and target selection. The existing binding-only **Pages** screen is then understood as **Page targets** (advanced/secondary if targets are shared), not a second independent “Routes” concept.
 3. **Layouts** — keep separate from content search. Use the shared page shell and table conventions, with a real list DTO/page contract when it grows, but do not add content-only filters merely for symmetry. Template name, segment, status, used-by-route count, updated are more useful columns than the current yes/no “Content ref”. Raw JSON authoring is a separate design track.
-4. **URLs / URL mapping** — a mode under or beside Routes rather than a Content entries table. Its job is a validated mapping of paths to route keys. Keep tree edits separate from entry rows; do not send its single document through generic content pagination. If thousands of paths become real, design a dedicated tree/path editor with search and safe per-row operations rather than paginating the saved document response.
+4. **Do not present the path map as an entry table.** A route list is a directory over path-to-target mappings, not a Content entries table. It must not paginate a single `page_tree/main` document as though each row were independently stored and saved. For long-term scale, individually addressable route records (reserved type in the shared document store) are the clean target: they can have unique path constraints, per-route ownership/status, cursor indexes and safe concurrent edits. If the route count remains small, the current single-document save may be an accepted interim implementation limitation — but calling it Routes does not change that data shape.
 
 **Cross-links:** From a route, open its layout and referenced content entry; from a layout or entry, show where it is used (or a simple “Used by routes” link). This is more useful than flattening the models because it preserves the relationship the editor is actually trying to understand.
 
@@ -104,7 +110,7 @@ All three list views also repeat at least some title/description chrome that the
 
 1. **Do not merge the records into one table.** Answer to “are they the same content?”: only content entries are schema-driven content; routing pages are bindings, layout templates are presentation specs and URL tree is one mapping document.
 2. **First fix the model collision** between content `page` and routing `Pages`, direct clean migration/reset, no shim.
-3. **Then present one coherent Content-area UX with Entries, Routes, Layouts and URL mapping as distinct workspaces sharing the same primitives.**
+3. **Then present one coherent Content-area UX with Entries, Routes (the URL mappings), Layouts and — only as needed — Page targets as distinct workspaces sharing the same primitives.**
 4. **Run a dedicated UX review for Routes/Layouts** if the owner wants their visual redesign included; this document is only an evaluation and does not approve implementation or expand the current RFCs automatically.
 
 ## Why this is the long-term recommendation
