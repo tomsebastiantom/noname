@@ -281,9 +281,11 @@ describe("the store CAS predicates are derived from the table", () => {
 });
 
 describe("a retirement's blast radius", () => {
+  const CALLEE_WORKFLOW = "callee-workflow";
   const caller = (name: string, callee: string, status = "published") =>
     definitionRow({
       id: `def-${name}`,
+      workflowId: `workflow-${name}`,
       name,
       version: 1,
       status: status as "published",
@@ -291,18 +293,19 @@ describe("a retirement's blast radius", () => {
         name,
         trigger: { event: "order.paid" },
         steps: [
-          { id: "call", kind: "workflow", params: { name: callee } },
+          { id: "call", kind: "workflow", params: { workflowId: callee } },
           { id: "done", kind: "end", params: {} },
         ],
       },
     });
 
   it("counts a caller only when the version a run would execute calls the callee", () => {
-    // A name counts once, and only through the version a start would run (the newest startable one). Counting a name
-    // because an *older* published version called the callee would over-report: the runs execute the newer document.
+    // A workflow counts once, and only through the version a start would run (the newest startable one). Counting it
+    // because an older published version called the callee would over-report: the runs execute the newer document.
     const calling = (id: string, name: string, version: number) =>
       definitionRow({
         id,
+        workflowId: `workflow-${name}`,
         name,
         version,
         status: "published",
@@ -310,7 +313,7 @@ describe("a retirement's blast radius", () => {
           name,
           trigger: { event: "order.paid" },
           steps: [
-            { id: "call", kind: "workflow", params: { name: "callee" } },
+            { id: "call", kind: "workflow", params: { workflowId: CALLEE_WORKFLOW } },
             { id: "done", kind: "end", params: {} },
           ],
         },
@@ -318,6 +321,7 @@ describe("a retirement's blast radius", () => {
     const plain = (id: string, name: string, version: number) =>
       definitionRow({
         id,
+        workflowId: `workflow-${name}`,
         name,
         version,
         status: "published",
@@ -330,32 +334,34 @@ describe("a retirement's blast radius", () => {
 
     // v1 calls the callee, v2 dropped the call: the runs execute v2, so nothing re-resolves.
     expect(
-      publishedCallersOf([calling("d1", "dropped", 1), plain("d2", "dropped", 2)], "callee"),
-    ).toEqual({
-      published: 0,
-      names: [],
-    });
-    // v1 was plain, v2 calls it: the runs execute v2, so this name is affected.
+      publishedCallersOf([calling("d1", "dropped", 1), plain("d2", "dropped", 2)], CALLEE_WORKFLOW),
+    ).toEqual({ published: 0, names: [] });
+    // v1 was plain, v2 calls it: the runs execute v2, so this workflow is affected.
     expect(
-      publishedCallersOf([plain("a1", "added", 1), calling("a2", "added", 2)], "callee"),
-    ).toEqual({
-      published: 1,
-      names: ["added"],
-    });
+      publishedCallersOf([plain("a1", "added", 1), calling("a2", "added", 2)], CALLEE_WORKFLOW),
+    ).toEqual({ published: 1, names: ["added"] });
   });
 
-  it("counts published callers by name, and ignores drafts and the callee itself", () => {
+  it("counts published callers by workflow id, and ignores drafts and the callee itself", () => {
     const rows = [
-      caller("parent-a", "callee"),
-      caller("parent-b", "callee"),
-      caller("parent-draft", "callee", "draft"),
-      caller("parent-other", "other"),
-      definitionRow({ name: "callee", status: "published" }),
+      caller("parent-a", CALLEE_WORKFLOW),
+      caller("parent-b", CALLEE_WORKFLOW),
+      caller("parent-draft", CALLEE_WORKFLOW, "draft"),
+      caller("parent-other", "other-workflow"),
+      definitionRow({
+        workflowId: CALLEE_WORKFLOW,
+        name: "callee",
+        status: "published",
+      }),
     ];
-    expect(publishedCallersOf(rows, "callee")).toEqual({
+    expect(publishedCallersOf(rows, CALLEE_WORKFLOW)).toEqual({
       published: 2,
       names: ["parent-a", "parent-b"],
     });
     expect(publishedCallersOf(rows, "nobody")).toEqual({ published: 0, names: [] });
+    // The callee is identified by id: a caller that happens to share its display name is still a caller.
+    expect(
+      publishedCallersOf([caller("same-label", CALLEE_WORKFLOW)], CALLEE_WORKFLOW).names,
+    ).toEqual(["same-label"]);
   });
 });

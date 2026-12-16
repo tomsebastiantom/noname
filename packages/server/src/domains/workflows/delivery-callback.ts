@@ -62,7 +62,7 @@ export function startWorkflowDeliveryCallback(deps: WorkflowDeliveryCallbackDeps
       // resolved by another customer's callback (the same rule as every other awaited event, RFC-004 D14).
       correlationKey: payload.deliveryId,
       // A provider callback carries no workflow scope: it is the platform's own event, delivered tenant-wide.
-      workflow: null,
+      workflowId: null,
     });
   });
 }

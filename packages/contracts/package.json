@@ -10,6 +10,7 @@
     "./edge": "./src/edge.ts",
     "./mcp": "./src/mcp.ts",
     "./workflows": "./src/workflows.ts",
+    "./workflow-templates": "./src/workflow-templates.ts",
     "./workflows-sdk": "./src/workflows-sdk/index.ts",
     "./workflows-sdk/generate": "./src/workflows-sdk/generate.ts"
   },

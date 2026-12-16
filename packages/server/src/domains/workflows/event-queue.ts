@@ -16,7 +16,7 @@ export interface WorkflowAdvanceJob extends Record<string, unknown> {
    * must be narrowed by it. It is carried in the job rather than re-derived in the worker because the worker has no
    * request and therefore no credential; the route is the last place the scope is known.
    */
-  workflow: string | null;
+  workflowId: string | null;
 }
 
 /** The job payload: the event plus the trace carrier, so the worker's span continues the caller's trace (SRV-C-09). */
@@ -53,7 +53,7 @@ export function getWorkflowAdvanceQueue() {
  * deduplication would otherwise drop the second as a duplicate of the first (a delivery silently lost).
  */
 export function workflowAdvanceJobId(job: WorkflowAdvanceJob): string {
-  return `wf_advance_${job.orgId}_${job.workflow ?? "_all"}_${job.event}_${job.correlationKey ?? "_unkeyed"}_${hashPayload(job.payload)}`.replaceAll(
+  return `wf_advance_${job.orgId}_${job.workflowId ?? "_all"}_${job.event}_${job.correlationKey ?? "_unkeyed"}_${hashPayload(job.payload)}`.replaceAll(
     ":",
     "_",
   );

@@ -31,6 +31,7 @@ import { AccountSecurityForm } from "./components/team/AccountSecurityForm";
 import { ScopeAdminForm } from "./components/team/ScopeAdminForm";
 import { UsersAdminForm } from "./components/team/UsersAdminForm";
 import { TracesAdmin } from "./components/traces/TracesAdmin";
+import { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin";
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
 export { AccountAdminForm } from "./components/account/AccountAdminForm";
@@ -65,6 +66,7 @@ export { AccountSecurityForm } from "./components/team/AccountSecurityForm";
 export { ScopeAdminForm } from "./components/team/ScopeAdminForm";
 export { UsersAdminForm } from "./components/team/UsersAdminForm";
 export { TracesAdmin } from "./components/traces/TracesAdmin";
+export { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin";
 export { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
 /** json-render component map for platform admin panels. */
@@ -103,4 +105,5 @@ export const adminComponents = {
   FormsAdmin,
   SiteDomainForm,
   WorkflowsAdmin,
+  WorkflowEditorAdmin,
 };

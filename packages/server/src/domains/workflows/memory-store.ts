@@ -6,8 +6,8 @@ import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./li
 import type {
   CreateDocumentInput,
   CreateRunInput,
-  GuardedCreateDocumentInput,
   WorkflowDocumentRow,
+  WorkflowRow,
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunStore,
@@ -19,75 +19,186 @@ import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
  * two behaviours the engine depends on: events get a monotonic `seq`, and a terminal run is immutable.
  */
 export function createMemoryWorkflowStore(): WorkflowRunStore {
+  const workflows: WorkflowRow[] = [];
   const definitions: WorkflowDocumentRow[] = [];
   const runs: WorkflowRunRow[] = [];
   const events: WorkflowRunEventRow[] = [];
 
   return {
     async createDocument(input: CreateDocumentInput) {
-      // Fixture seeding with a caller-chosen version, but the family-origin rule still holds (D2).
-      const family = definitions.filter(
-        (entry) => entry.orgId === input.orgId && entry.name === input.name,
+      // Raw fixture seeding: the owning workflow must already exist. Family origin is enforced by workflowId, never by name.
+      const owner = workflows.find(
+        (entry) => entry.orgId === input.orgId && entry.id === input.workflowId,
       );
-      if (input.source && family.some((entry) => entry.source === null)) {
+      if (!owner)
+        throw new StorageError("workflow not found for document", { table: "workflow_documents" });
+      const family = definitions.filter(
+        (entry) => entry.orgId === input.orgId && entry.workflowId === input.workflowId,
+      );
+      const compiled = family.some((entry) => entry.source !== null);
+      const handAuthored = family.some((entry) => entry.source === null);
+      if (input.source && handAuthored)
         throw new StorageError("workflow family already has a hand-authored version", {
           table: "workflow_documents",
-          name: input.name,
+          id: input.workflowId,
         });
-      }
-      if (!input.source && family.some((entry) => entry.source !== null)) {
+      if (!input.source && compiled)
         throw new StorageError("workflow family already has a compiled version", {
           table: "workflow_documents",
-          name: input.name,
+          id: input.workflowId,
         });
-      }
+      if (family.some((entry) => entry.version === input.version))
+        throw new StorageError("workflow version already exists", { table: "workflow_documents" });
       const row: WorkflowDocumentRow = {
         id: randomUUID(),
         orgId: input.orgId,
+        workflowId: input.workflowId,
         name: input.name,
         version: input.version,
         status: "draft",
         document: input.document as WorkflowDocument,
         createdBy: input.createdBy,
         createdAt: new Date(),
+        updatedAt: new Date(),
         publishedAt: null,
         source: input.source ?? null,
       };
       definitions.push(row);
-      return row;
+      return { ...row };
     },
 
-    async createDocumentGuarded(input: GuardedCreateDocumentInput) {
-      // No await between the family read and the push, so this mirrors the Postgres transaction's atomicity for the
-      // single-threaded test runtime.
-      const family = definitions.filter(
-        (entry) => entry.orgId === input.orgId && entry.name === input.name,
+    async listWorkflows(orgId) {
+      return workflows
+        .filter((entry) => entry.orgId === orgId)
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+        .map((entry) => ({ ...entry }));
+    },
+
+    async getWorkflow(orgId, workflowId) {
+      const row = workflows.find((entry) => entry.orgId === orgId && entry.id === workflowId);
+      return row ? { ...row } : null;
+    },
+
+    async findWorkflowByOrigin(orgId, origin) {
+      const row = workflows.find(
+        (entry) =>
+          entry.orgId === orgId &&
+          entry.source?.stateMachine === origin.stateMachine &&
+          entry.source?.event === origin.event,
       );
-      const compiled = family.some((entry) => entry.source !== null);
-      const handAuthored = family.some((entry) => entry.source === null);
-      if (input.source && handAuthored)
-        return { ok: false as const, conflict: "hand-authored" as const };
-      if (!input.source && compiled) return { ok: false as const, conflict: "compiled" as const };
-      const version = family.reduce((max, entry) => Math.max(max, entry.version), 0) + 1;
-      const row: WorkflowDocumentRow = {
+      return row ? { ...row } : null;
+    },
+
+    async getWorkflowView(orgId, workflowId) {
+      const workflow = workflows.find((entry) => entry.orgId === orgId && entry.id === workflowId);
+      if (!workflow) return null;
+      return {
+        ...workflow,
+        versions: definitions
+          .filter((entry) => entry.orgId === orgId && entry.workflowId === workflowId)
+          .sort((a, b) => b.version - a.version)
+          .map((entry) => ({ ...entry })),
+      };
+    },
+
+    async createWorkflow(input) {
+      const origin = input.source ?? null;
+      if (input.seedKey) {
+        const taken = workflows.find(
+          (entry) => entry.orgId === input.orgId && entry.seedKey === input.seedKey,
+        );
+        if (taken)
+          throw new StorageError("workflow seed key already exists", {
+            table: "workflows",
+            id: taken.id,
+          });
+      }
+      if (origin) {
+        const existing = workflows.find(
+          (entry) =>
+            entry.orgId === input.orgId &&
+            entry.source?.stateMachine === origin.stateMachine &&
+            entry.source?.event === origin.event,
+        );
+        if (existing)
+          throw new StorageError("generated workflow already exists for this origin", {
+            table: "workflows",
+            id: existing.id,
+          });
+      }
+      const at = new Date();
+      const workflow: WorkflowRow = {
         id: randomUUID(),
         orgId: input.orgId,
         name: input.name,
-        version,
-        status: "draft",
-        document: input.document as WorkflowDocument,
         createdBy: input.createdBy,
-        createdAt: new Date(),
+        createdAt: at,
+        updatedAt: at,
+        source:
+          input.source && input.source !== null
+            ? { stateMachine: input.source.stateMachine, event: input.source.event }
+            : null,
+        seedKey: input.seedKey ?? null,
+      };
+      workflows.push(workflow);
+      const draft: WorkflowDocumentRow = {
+        id: randomUUID(),
+        orgId: input.orgId,
+        workflowId: workflow.id,
+        name: input.name,
+        version: 1,
+        status: "draft",
+        document: input.document,
+        createdBy: input.createdBy,
+        createdAt: at,
+        updatedAt: at,
         publishedAt: null,
         source: input.source ?? null,
       };
-      definitions.push(row);
-      return { ok: true as const, row };
+      definitions.push(draft);
+      return { ...workflow, versions: [{ ...draft }] };
+    },
+
+    async saveDraft(orgId, workflowId, input) {
+      const workflow = workflows.find((entry) => entry.orgId === orgId && entry.id === workflowId);
+      if (!workflow) return null;
+      const at = new Date();
+      const draft = definitions.find(
+        (entry) =>
+          entry.orgId === orgId && entry.workflowId === workflowId && entry.status === "draft",
+      );
+      if (draft) {
+        draft.document = input.document;
+        draft.name = input.name;
+        draft.updatedAt = at;
+        if (input.source) draft.source = input.source;
+      } else {
+        const max = definitions
+          .filter((entry) => entry.orgId === orgId && entry.workflowId === workflowId)
+          .reduce((value, entry) => Math.max(value, entry.version), 0);
+        definitions.push({
+          id: randomUUID(),
+          orgId,
+          workflowId,
+          name: input.name,
+          version: max + 1,
+          status: "draft",
+          document: input.document,
+          createdBy: input.createdBy,
+          createdAt: at,
+          updatedAt: at,
+          publishedAt: null,
+          source: input.source ?? null,
+        });
+      }
+      workflow.name = input.name;
+      workflow.updatedAt = at;
+      return this.getWorkflowView(orgId, workflowId);
     },
 
     async getDocument(orgId, id) {
       // A **copy**: the SQL adapter answers a fresh row, and a test that snapshots a definition to prove immutability
-      // would otherwise compare the same reference to itself (RFC-WORKFLOW-005 §D2's test).
+      // would otherwise compare the same reference to itself.
       const row = definitions.find((entry) => entry.orgId === orgId && entry.id === id);
       return row ? { ...row } : null;
     },
@@ -101,30 +212,27 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         (entry) =>
           entry.orgId === orgId &&
           entry.id === id &&
-          // Same derivation as the SQL adapter: the predicate is `WORKFLOW_TRANSITIONS.publish.from`, never a literal.
           PUBLISHABLE_DOCUMENT_STATUSES.includes(entry.status),
       );
       if (!row) return null;
       row.status = "published";
       row.publishedAt = at;
-      return row;
+      return { ...row };
     },
 
-    async listDocumentVersions(orgId, name) {
-      return (
-        definitions
-          .filter((entry) => entry.orgId === orgId && entry.name === name)
-          .sort((a, b) => b.version - a.version)
-          // Copies, and no `document`: the same shape the SQL adapter returns (see the port's comment).
-          .map((entry) => ({
-            id: entry.id,
-            orgId: entry.orgId,
-            name: entry.name,
-            version: entry.version,
-            status: entry.status,
-            publishedAt: entry.publishedAt,
-          }))
-      );
+    async listDocumentVersions(orgId, workflowId) {
+      return definitions
+        .filter((entry) => entry.orgId === orgId && entry.workflowId === workflowId)
+        .sort((a, b) => b.version - a.version)
+        .map((entry) => ({
+          id: entry.id,
+          orgId: entry.orgId,
+          workflowId: entry.workflowId,
+          name: entry.name,
+          version: entry.version,
+          status: entry.status,
+          publishedAt: entry.publishedAt,
+        }));
     },
 
     async markRetired(orgId, id) {
@@ -135,15 +243,14 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
           RETIRABLE_DOCUMENT_STATUSES.includes(entry.status),
       );
       if (!row) return null;
-      // Status only, exactly like the SQL: the document is not touched (RFC-WORKFLOW-005 §D2).
       row.status = "archived";
       return { ...row };
     },
-
     async createRun(input: CreateRunInput) {
       const row: WorkflowRunRow = {
         id: randomUUID(),
         orgId: input.orgId,
+        workflowId: input.workflowId,
         definitionId: input.definitionId,
         name: input.name,
         version: input.version,
@@ -174,7 +281,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         .filter(
           (entry) =>
             entry.orgId === orgId &&
-            (!filter.name || entry.name === filter.name) &&
+            (!filter.workflowId || entry.workflowId === filter.workflowId) &&
             (!filter.status || entry.status === filter.status),
         )
         .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.id.localeCompare(a.id));
@@ -182,6 +289,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         runs: matching.slice(filter.offset, filter.offset + filter.limit).map((entry) => ({
           id: entry.id,
           orgId: entry.orgId,
+          workflowId: entry.workflowId,
           definitionId: entry.definitionId,
           name: entry.name,
           version: entry.version,
@@ -361,7 +469,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return { runs: removable.length, events: removedEvents };
     },
 
-    async listWaitingForEvent(orgId, event, correlationKey, limit, workflow = null) {
+    async listWaitingForEvent(orgId, event, correlationKey, limit, workflowId = null) {
       return runs
         .filter(
           (entry) =>
@@ -369,7 +477,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
             entry.status === "waiting" &&
             entry.awaitedEvent?.event === event &&
             (entry.awaitedEvent?.correlationKey ?? null) === correlationKey &&
-            (workflow === null || entry.name === workflow),
+            (workflowId === null || entry.workflowId === workflowId),
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);

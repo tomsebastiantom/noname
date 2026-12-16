@@ -9,17 +9,19 @@ import {
   runRow,
   runView,
   summaryRow,
+  workflowView,
 } from "../testing/rows";
 import { createWorkflowsRoutes } from "./api";
 import {
   projectBacklog,
-  projectDocument,
-  projectDocuments,
   projectEvent,
+  projectRetireResult,
   projectRun,
   projectRunList,
   projectRunSummary,
   projectRunView,
+  projectWorkflow,
+  projectWorkflows,
 } from "./projection";
 
 const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
@@ -166,8 +168,11 @@ describe("workflow contract routes (P0)", () => {
 
 describe("workflow definitions and runs (P1)", () => {
   const service = {
-    createDraft: vi.fn(async () => ({ ok: true, value: definitionRow() })),
-    publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    listWorkflows: vi.fn(async () => [workflowView()]),
+    getWorkflow: vi.fn(async () => workflowView()),
+    createWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
+    saveDraft: vi.fn(async () => ({ ok: true, value: workflowView() })),
+    publishWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
     retire: vi.fn(async () => ({
       ok: true,
       value: {
@@ -176,7 +181,6 @@ describe("workflow definitions and runs (P1)", () => {
       },
     })),
     getDocument: vi.fn(async () => definitionRow()),
-    listDocuments: vi.fn(async () => [definitionRow()]),
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => runView()),
@@ -200,26 +204,139 @@ describe("workflow definitions and runs (P1)", () => {
     });
   });
 
-  it("creates a draft with the authenticated org and actor", async () => {
-    const response = await app(service).request("/api/workflows/definitions", {
+  it("creates a workflow (with its first draft) under the authenticated org and actor", async () => {
+    const response = await app(service).request("/api/workflows", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ document: validDocument }),
     });
 
     expect(response.status).toBe(200);
-    expect(service.createDraft).toHaveBeenCalledWith(
+    expect(service.createWorkflow).toHaveBeenCalledWith(
       "org-1",
       { kind: "human", id: "admin-1" },
       validDocument,
     );
   });
 
+  it("forwards a seeding identity as the workflow's seedKey, and only when the caller supplies one", async () => {
+    const response = await app(service).request("/api/workflows", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: validDocument, seedKey: "welcome-series" }),
+    });
+    expect(response.status).toBe(200);
+    expect(service.createWorkflow).toHaveBeenCalledWith(
+      "org-1",
+      { kind: "human", id: "admin-1" },
+      validDocument,
+      { seedKey: "welcome-series" },
+    );
+  });
+
+  it("resolves a workflow-step reference against the workspace on /validate", async () => {
+    const knownId = "11111111-1111-4111-8111-111111111111";
+    (service.listWorkflows as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      workflowView({ workflow: { id: knownId } }),
+    ]);
+    const call = (workflowId: string) =>
+      app(service).request("/api/workflows/validate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          document: {
+            name: "caller",
+            trigger: { event: "order.paid" },
+            steps: [{ id: "call", kind: "workflow", params: { workflowId } }],
+          },
+        }),
+      });
+
+    const known = await call(knownId);
+    expect(known.status).toBe(200);
+    expect(((await known.json()) as { data: { valid: boolean } }).data.valid).toBe(true);
+
+    const missing = await call("22222222-2222-4222-8222-222222222222");
+    expect(missing.status).toBe(200);
+    const body = (await missing.json()) as {
+      data: { valid: boolean; issues: { code: string; path: string }[] };
+    };
+    expect(body.data.valid).toBe(false);
+    expect(body.data.issues[0]?.code).toBe("unknown_workflow_reference");
+    expect(body.data.issues[0]?.path).toBe("steps[0].params.workflowId");
+  });
+
+  it("lists one row per workflow with its versions nested, newest first", async () => {
+    const response = await app(service).request("/api/workflows");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { workflows: { id: string; name: string; versions: { version: number }[] }[] };
+    };
+    expect(body.data.workflows[0]?.id).toBe("wf-1");
+    expect(body.data.workflows[0]?.name).toBe("order-thanks");
+    expect(body.data.workflows[0]?.versions.map((version) => version.version)).toEqual([1]);
+    expect(service.listWorkflows).toHaveBeenCalledWith("org-1");
+  });
+
+  it("reads one workflow by id and answers a coded 404 when it is not this tenant's", async () => {
+    const found = await app(service).request("/api/workflows/wf-1");
+    expect(found.status).toBe(200);
+    expect(service.getWorkflow).toHaveBeenCalledWith("org-1", "wf-1");
+
+    (service.getWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    const missing = await app(service).request("/api/workflows/wf-nope");
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { code: string }).code).toBe("NOT_FOUND");
+  });
+
+  it("saves the working draft in place at PUT /:workflowId/draft (S1: no new version)", async () => {
+    const response = await app(service).request("/api/workflows/wf-1/draft", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: validDocument }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(service.saveDraft).toHaveBeenCalledWith(
+      "org-1",
+      { kind: "human", id: "admin-1" },
+      "wf-1",
+      validDocument,
+    );
+    const body = (await response.json()) as { data: { id: string; versions: unknown[] } };
+    expect(body.data.id).toBe("wf-1");
+  });
+
+  it("publishes the working draft at POST /:workflowId/publish", async () => {
+    const response = await app(service).request("/api/workflows/wf-1/publish", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(service.publishWorkflow).toHaveBeenCalledWith(
+      "org-1",
+      { kind: "human", id: "admin-1" },
+      "wf-1",
+    );
+  });
+
+  it("retires a version only through the workflow that owns it", async () => {
+    const response = await app(service).request("/api/workflows/wf-1/versions/def-1/retire", {
+      method: "POST",
+    });
+    expect(response.status).toBe(200);
+    expect(service.getDocument).toHaveBeenCalledWith("org-1", "def-1");
+    expect(service.retire).toHaveBeenCalledWith("org-1", { kind: "human", id: "admin-1" }, "def-1");
+
+    // A version id that belongs to another workflow is not reachable through this path.
+    const other = await app(service).request("/api/workflows/wf-other/versions/def-1/retire", {
+      method: "POST",
+    });
+    expect(other.status).toBe(404);
+  });
+
   it("lists runs with filters and rejects an out-of-range limit", async () => {
-    const list = await app(service).request("/api/workflows/runs?name=order-thanks&limit=10");
+    const list = await app(service).request("/api/workflows/runs?workflowId=wf-1&limit=10");
     expect(list.status).toBe(200);
     expect(service.listRuns).toHaveBeenCalledWith("org-1", {
-      name: "order-thanks",
+      workflowId: "wf-1",
       limit: 10,
       offset: 0,
     });
@@ -232,13 +349,13 @@ describe("workflow definitions and runs (P1)", () => {
     const start = await app(service).request("/api/workflows/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "order-thanks", input: { to: "buyer@example.com" } }),
+      body: JSON.stringify({ workflowId: "wf-1", input: { to: "buyer@example.com" } }),
     });
     expect(start.status).toBe(200);
     expect(service.startRun).toHaveBeenCalledWith(
       "org-1",
       { kind: "human", id: "admin-1" },
-      expect.objectContaining({ name: "order-thanks" }),
+      expect.objectContaining({ workflowId: "wf-1" }),
       // The actor permissions ride onto the run so a later export step can be authorised (SRV-DO-05).
       expect.any(Array),
     );
@@ -261,14 +378,14 @@ describe("workflow definitions and runs (P1)", () => {
     const response = await app(service).request("/api/workflows/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "welcome-series" }),
+      body: JSON.stringify({ workflowId: "wf-2" }),
     });
 
     expect(response.status).toBe(200);
     expect(service.startRun).toHaveBeenCalledWith(
       "org-1",
       { kind: "human", id: "admin-1" },
-      expect.objectContaining({ name: "welcome-series" }),
+      expect.objectContaining({ workflowId: "wf-2" }),
       ["runtime:define", "commerce:orders_view"],
     );
   });
@@ -285,7 +402,7 @@ describe("workflow definitions and runs (P1)", () => {
     const response = await app(service).request("/api/workflows/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "welcome-series" }),
+      body: JSON.stringify({ workflowId: "wf-2" }),
     });
 
     expect(response.status).toBe(403);
@@ -296,18 +413,18 @@ describe("workflow definitions and runs (P1)", () => {
     requireActorPermissionMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
     );
-    const response = await app(service).request("/api/workflows/definitions", {
+    const response = await app(service).request("/api/workflows", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
     });
 
     expect(response.status).toBe(403);
-    expect(service.createDraft).not.toHaveBeenCalled();
+    expect(service.createWorkflow).not.toHaveBeenCalled();
   });
 
   it("returns 503 when the deployment has no runner", async () => {
-    const response = await app().request("/api/workflows/definitions");
+    const response = await app().request("/api/workflows");
     expect(response.status).toBe(503);
   });
 
@@ -335,7 +452,7 @@ describe("workflow definitions and runs (P1)", () => {
         event: "payment.succeeded",
         correlationKey: "cust-1",
         // A session delivery stays tenant-wide: the workflow filter is a scoped credential's narrowing.
-        workflow: null,
+        workflowId: null,
       }),
     );
     // Delivery is the worker's job now, not the request's.
@@ -377,14 +494,14 @@ describe("workflow definitions and runs (P1)", () => {
   });
 
   it("maps a refusal to its status, keeps the issues and names a code", async () => {
-    (service.createDraft as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (service.createWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 422,
       error: "Workflow document is not publishable",
       issues: [{ code: "unknown_step_type", path: "steps[0]", message: "x" }],
     });
 
-    const response = await app(service).request("/api/workflows/definitions", {
+    const response = await app(service).request("/api/workflows", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ document: {} }),
@@ -503,7 +620,7 @@ describe("projections: engine internals never reach the wire", () => {
     const start = await app(service).request("/api/workflows/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "order-thanks" }),
+      body: JSON.stringify({ workflowId: "wf-1" }),
     });
     expect(start.status).toBe(200);
     const body = (await start.json()) as { data: { run: Record<string, unknown> } };
@@ -571,9 +688,18 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
         parkedOnChild: 2,
       }),
     );
-    assertProjectionFits("definitions", projectDocuments([definitionRow()]));
-    assertProjectionFits("createDefinition", projectDocument(definitionRow()));
-    assertProjectionFits("publishDefinition", projectDocument(definitionRow()));
+    assertProjectionFits("workflows", projectWorkflows([workflowView()]));
+    assertProjectionFits("workflow", projectWorkflow(workflowView()));
+    assertProjectionFits("createWorkflow", projectWorkflow(workflowView()));
+    assertProjectionFits("saveWorkflowDraft", projectWorkflow(workflowView()));
+    assertProjectionFits("publishWorkflow", projectWorkflow(workflowView()));
+    assertProjectionFits(
+      "retireDefinition",
+      projectRetireResult({
+        definition: definitionRow({ status: "archived" }),
+        callers: { published: 0, names: [] },
+      }),
+    );
     assertProjectionFits("runs", projectRunList({ runs: [summaryRow()], total: 1 }));
     assertProjectionFits("run", projectRunView(view));
     assertProjectionFits("startRun", projectRunView(view));
@@ -588,7 +714,7 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
     assertProjectionFits("mintToken", {
       id: "tok-1",
       orgId: "org-1",
-      workflow: "order-thanks",
+      workflowId: "wf-1",
       scopes: ["start"],
       token: "nnwf_x.y",
       createdAt: "2026-12-05T10:00:00.000Z",
@@ -597,7 +723,7 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
     assertProjectionFits("revokeToken", {
       id: "tok-1",
       orgId: "org-1",
-      workflow: "order-thanks",
+      workflowId: "wf-1",
       scopes: ["start"],
       createdBy: "admin-1",
       createdAt: "2026-12-05T10:00:00.000Z",

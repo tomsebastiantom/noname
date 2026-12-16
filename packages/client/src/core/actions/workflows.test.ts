@@ -1,8 +1,4 @@
-import type {
-  WorkflowCapabilitiesDto,
-  WorkflowDocumentDto,
-  WorkflowDocumentsDto,
-} from "@noname/contracts/workflows";
+import type { WorkflowDto, WorkflowDto as WorkflowView } from "@noname/contracts/workflows";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../admin-state";
 import * as wire from "../workflows/wire";
@@ -10,15 +6,19 @@ import { workflowActions } from "./workflows";
 
 vi.mock("../workflows/wire", () => ({
   cancelWorkflowRun: vi.fn(),
-  createWorkflowDraft: vi.fn(),
+  createWorkflow: vi.fn(),
+  generateWorkflowDraft: vi.fn(),
   isMissingRoute: vi.fn(() => false),
+  loadWorkflow: vi.fn(),
   loadWorkflowAudiences: vi.fn(),
   loadWorkflowCapabilities: vi.fn(),
-  loadWorkflowDocuments: vi.fn(),
   loadWorkflowRun: vi.fn(),
   loadWorkflowRuns: vi.fn(),
-  publishWorkflowDocument: vi.fn(),
+  loadWorkflows: vi.fn(),
+  publishWorkflow: vi.fn(),
   resumeWorkflowRun: vi.fn(),
+  retireWorkflowVersion: vi.fn(),
+  saveWorkflowDraft: vi.fn(),
   startWorkflowRun: vi.fn(),
   validateWorkflowDraft: vi.fn(),
 }));
@@ -38,11 +38,12 @@ const CAPABILITIES = {
   modifiers: [],
   limits: { maxSteps: 100 },
   notYet: [],
-} as unknown as WorkflowCapabilitiesDto;
+} as never;
 
-const DOCUMENT = {
+const DRAFT_VERSION = {
   id: "def-1",
   orgId: "org-1",
+  workflowId: "wf-1",
   name: "welcome-series",
   version: 1,
   status: "draft",
@@ -51,9 +52,21 @@ const DOCUMENT = {
   createdAt: "2026-12-05T09:00:00.000Z",
   publishedAt: null,
   source: null,
-} as WorkflowDocumentDto;
+} as const;
 
-const DOCUMENTS: WorkflowDocumentsDto = { definitions: [DOCUMENT] };
+const WORKFLOW: WorkflowDto = {
+  id: "wf-1",
+  orgId: "org-1",
+  name: "welcome-series",
+  createdBy: "user-1",
+  createdAt: "2026-12-05T09:00:00.000Z",
+  updatedAt: "2026-12-05T09:00:00.000Z",
+  source: null,
+  versions: [DRAFT_VERSION as never],
+};
+
+// The alias keeps the fixture readable where a type name is used at the top of the file.
+export type _WorkflowView = WorkflowView;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -61,9 +74,9 @@ beforeEach(() => {
 });
 
 describe("workflow admin actions", () => {
-  it("loads capabilities, definitions and audiences on mount", async () => {
+  it("loads capabilities, the workflow list and audiences on mount", async () => {
     vi.mocked(wire.loadWorkflowCapabilities).mockResolvedValue(CAPABILITIES);
-    vi.mocked(wire.loadWorkflowDocuments).mockResolvedValue(DOCUMENTS);
+    vi.mocked(wire.loadWorkflows).mockResolvedValue({ workflows: [WORKFLOW] });
     vi.mocked(wire.loadWorkflowAudiences).mockResolvedValue([
       { key: "repeatBuyer", status: "active", activeVersion: 1 },
     ]);
@@ -72,12 +85,24 @@ describe("workflow admin actions", () => {
     await workflowActions.loadWorkflowsAdmin({}, setState);
 
     expect(state[ADMIN_STATE.workflows.capabilities]).toEqual(CAPABILITIES);
-    expect(state[ADMIN_STATE.workflows.definitions]).toEqual(DOCUMENTS.definitions);
+    expect(state[ADMIN_STATE.workflows.workflows]).toEqual([WORKFLOW]);
     expect(state[ADMIN_STATE.workflows.audiences]).toEqual([
       { key: "repeatBuyer", status: "active", activeVersion: 1 },
     ]);
     expect(state[ADMIN_STATE.workflows.loading]).toBe(false);
     expect(state[ADMIN_STATE.workflows.error]).toBeNull();
+  });
+
+  it("loads one workflow by id for the editor page", async () => {
+    vi.mocked(wire.loadWorkflow).mockResolvedValue(WORKFLOW);
+    vi.mocked(wire.loadWorkflowCapabilities).mockResolvedValue(CAPABILITIES);
+    const { state, setState } = harness();
+
+    await workflowActions.loadWorkflowCurrent({ workflowId: "wf-1" }, setState);
+
+    expect(wire.loadWorkflow).toHaveBeenCalledWith("wf-1");
+    expect(state[ADMIN_STATE.workflows.current]).toEqual(WORKFLOW);
+    expect(state[ADMIN_STATE.workflows.currentLoading]).toBe(false);
   });
 
   it("validates through the server gate and tags the verdict with its revision", async () => {
@@ -91,34 +116,75 @@ describe("workflow admin actions", () => {
 
     await workflowActions.validateWorkflowDraft({ document, revision: 4 }, setState);
 
-    expect(wire.validateWorkflowDraft).toHaveBeenCalledWith(document);
+    expect(wire.validateWorkflowDraft).toHaveBeenCalledWith(document, {});
     expect(state[ADMIN_STATE.workflows.verdict]).toMatchObject({
       revision: 4,
       valid: false,
     });
   });
 
-  it("creates a draft, publishes it when asked, and reloads the definitions", async () => {
-    const published = { ...DOCUMENT, status: "published" as const };
-    vi.mocked(wire.createWorkflowDraft).mockResolvedValue(DOCUMENT);
-    vi.mocked(wire.publishWorkflowDocument).mockResolvedValue(published);
-    vi.mocked(wire.loadWorkflowDocuments).mockResolvedValue(DOCUMENTS);
+  it("tells the validation gate which workflow is asking, so a workflow step cannot call itself", async () => {
+    vi.mocked(wire.validateWorkflowDraft).mockResolvedValue({
+      valid: true,
+      issues: [],
+      document: null,
+    } as never);
+    const { state, setState } = harness();
+    const document = { name: "flow", trigger: { event: "x.y" }, steps: [] };
+
+    await workflowActions.validateWorkflowDraft(
+      { document, revision: 1, workflowId: "wf-9" },
+      setState,
+    );
+
+    expect(wire.validateWorkflowDraft).toHaveBeenCalledWith(document, { workflowId: "wf-9" });
+    expect(state[ADMIN_STATE.workflows.verdict]).toMatchObject({ revision: 1, valid: true });
+  });
+
+  it("creates a workflow under a new id and remembers it for navigation", async () => {
+    vi.mocked(wire.createWorkflow).mockResolvedValue(WORKFLOW);
     const { state, setState } = harness();
     const document = { name: "welcome-series", trigger: { event: "x.y" }, steps: [] };
 
-    await workflowActions.createWorkflowDraft({ document, publish: true }, setState);
+    await workflowActions.createWorkflow({ document }, setState);
 
-    expect(wire.createWorkflowDraft).toHaveBeenCalledWith(document);
-    expect(wire.publishWorkflowDocument).toHaveBeenCalledWith("def-1");
-    expect(state[ADMIN_STATE.workflows.definitions]).toEqual(DOCUMENTS.definitions);
-    expect(state[ADMIN_STATE.workflows.selectedDefinitionId]).toBe("def-1");
+    expect(wire.createWorkflow).toHaveBeenCalledWith(document);
+    expect(state[ADMIN_STATE.workflows.current]).toEqual(WORKFLOW);
+    expect(state[ADMIN_STATE.workflows.createdWorkflowId]).toBe("wf-1");
+  });
+
+  it("saves the one working draft in place (S1: no version is allocated)", async () => {
+    vi.mocked(wire.saveWorkflowDraft).mockResolvedValue(WORKFLOW);
+    const { state, setState } = harness();
+    const document = { name: "welcome-series", trigger: { event: "x.y" }, steps: [] };
+
+    await workflowActions.saveWorkflowDraft({ workflowId: "wf-1", document }, setState);
+
+    expect(wire.saveWorkflowDraft).toHaveBeenCalledWith("wf-1", document);
+    expect(state[ADMIN_STATE.workflows.current]).toEqual(WORKFLOW);
+    expect(state[ADMIN_STATE.workflows.notice]).toEqual({ kind: "savedDraft" });
+  });
+
+  it("publishes by workflow id and records the live version", async () => {
+    vi.mocked(wire.publishWorkflow).mockResolvedValue({
+      ...WORKFLOW,
+      versions: [
+        { ...DRAFT_VERSION, status: "published", publishedAt: "2026-12-05T10:00:00.000Z" } as never,
+      ],
+    });
+    const { state, setState } = harness();
+
+    await workflowActions.publishWorkflow({ workflowId: "wf-1" }, setState);
+
+    expect(wire.publishWorkflow).toHaveBeenCalledWith("wf-1");
     expect(state[ADMIN_STATE.workflows.notice]).toEqual({
-      kind: "savedPublished",
+      kind: "published",
+      name: "welcome-series",
       version: 1,
     });
   });
 
-  it("starts a run with the trimmed recipient and records the started run id", async () => {
+  it("starts a run by workflow id with the trimmed recipient and records the started run id", async () => {
     vi.mocked(wire.startWorkflowRun).mockResolvedValue({
       run: {
         id: "run-1",
@@ -132,11 +198,11 @@ describe("workflow admin actions", () => {
     const { state, setState } = harness();
 
     await workflowActions.startWorkflowRun(
-      { name: "welcome-series", to: " sam@example.com ", userId: " user-42 " },
+      { workflowId: "wf-1", to: " sam@example.com ", userId: " user-42 " },
       setState,
     );
 
-    expect(wire.startWorkflowRun).toHaveBeenCalledWith("welcome-series", {
+    expect(wire.startWorkflowRun).toHaveBeenCalledWith("wf-1", {
       to: "sam@example.com",
       userId: "user-42",
     });

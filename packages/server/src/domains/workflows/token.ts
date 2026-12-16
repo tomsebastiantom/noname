@@ -77,7 +77,7 @@ interface WorkflowTokenEnvelope {
   aud: typeof WORKFLOW_TOKEN_AUDIENCE;
   /** The tenant this credential acts for. */
   o: string;
-  /** The **one** workflow name it may act on. */
+  /** The **one** workflow id it may act on. */
   w: string;
   /** The verbs it holds. */
   s: WorkflowTokenScope[];
@@ -89,7 +89,7 @@ interface WorkflowTokenEnvelope {
 
 export interface WorkflowTokenClaims {
   orgId: string;
-  workflow: string;
+  workflowId: string;
   scopes: WorkflowTokenScope[];
   id: string;
   expiresAt: number;
@@ -149,7 +149,7 @@ function isScope(value: unknown): value is WorkflowTokenScope {
 export function signWorkflowToken(
   input: {
     orgId: string;
-    workflow: string;
+    workflowId: string;
     scopes: readonly WorkflowTokenScope[];
     id?: string;
     expiresAt?: number;
@@ -157,14 +157,15 @@ export function signWorkflowToken(
   now = Date.now(),
 ): { token: string; claims: WorkflowTokenClaims } {
   if (!input.orgId) throw new ValidationError("workflow token", "a credential needs a tenant");
-  if (!input.workflow) throw new ValidationError("workflow token", "a credential needs a workflow");
+  if (!input.workflowId)
+    throw new ValidationError("workflow token", "a credential needs a workflow id");
   if (input.scopes.length === 0)
     throw new ValidationError("workflow token", "a credential needs at least one scope");
   const envelope: WorkflowTokenEnvelope = {
     v: 1,
     aud: WORKFLOW_TOKEN_AUDIENCE,
     o: input.orgId,
-    w: input.workflow,
+    w: input.workflowId,
     s: [...input.scopes],
     j: input.id ?? randomUUID(),
     exp: input.expiresAt ?? now + WORKFLOW_TOKEN_DEFAULT_TTL_MS,
@@ -174,7 +175,7 @@ export function signWorkflowToken(
     token: `${WORKFLOW_TOKEN_PREFIX}${body}.${sign(body)}`,
     claims: {
       orgId: envelope.o,
-      workflow: envelope.w,
+      workflowId: envelope.w,
       scopes: envelope.s,
       id: envelope.j,
       expiresAt: envelope.exp,
@@ -235,7 +236,7 @@ export function verifyWorkflowToken(token: string, now = Date.now()): WorkflowTo
     ok: true,
     claims: {
       orgId: envelope.o,
-      workflow: envelope.w,
+      workflowId: envelope.w,
       scopes: envelope.s,
       id: envelope.j,
       expiresAt: envelope.exp,

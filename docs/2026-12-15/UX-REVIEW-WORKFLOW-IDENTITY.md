@@ -1,9 +1,11 @@
 # UX review — workflow identity (Option A) and admin UX revamp
 
-**Status:** owner selected the **recommended UX package** (U1, L1, G1, E1, V1, C1) on 2026-12-15 and
-Option A is confirmed. The save model is **not confirmed**: S1 is the recommendation and is explained
-below with worked examples; the owner asked which model is best long-term. **No code change yet.**
-**Runtime:** `main @ 5218c440`.
+**Status:** **approved, all decisions closed.** Owner selected the recommended UX package
+(U1, L1, G1, E1, V1, C1) on 2026-12-15, confirmed identity Option A, and on the same day approved
+**S1 — one editable working draft per workflow; Publish freezes the next numbered version and makes it
+live** (the owner's answer to the S1/S2 question). Implementation is in the same round; the S1/S2
+explanation below is kept as the record of why S1 was chosen, not as an open question.
+**Runtime at decision:** `main @ 1f2fcbc7`.
 
 ## Decision recap (owner-approved)
 
@@ -173,7 +175,7 @@ template gallery (blank / templates / AI).
 - Dual code review + DDD review, `pnpm verify`, `pnpm -r build`, live browser walk on the merged SHA,
   evidence in `docs/progress/lead-workflows-ux.md` — same bar as the previous round.
 
-## Down to one decision: what Save does (S1 vs S2)
+## Save model (decided: S1) — what Save does
 
 Everything else is approved. Only the save model is open, and it is the one that decides what the
 Version history tab shows. Two concrete examples using the same workflow.
@@ -226,7 +228,7 @@ been published yet. The list shows `Cart reminder · Draft`.
 | Runs | pin the published version | pin the published version |
 | History noise | low — real snapshots | grows with every save |
 
-### Recommendation
+### Why S1 was recommended
 
 **S1** is the better long-term model and what comparable products do: n8n keeps edits as one draft and
 publishing locks a version; Zapier keeps drafts separate from published versions. It needs owner
@@ -234,10 +236,15 @@ sign-off because it changes today's "every save = a new version" rule. If the ow
 change that rule, **S2** still works with everything else approved — the list just shows one row per
 workflow and History lists every saved version.
 
-## What I need from the owner
+## Owner decision
 
-Pick **S1 or S2**. Everything else is approved (U1, L1, G1, E1, V1, C1) and implementation can start
-right after that answer.
+**S1 approved** on 2026-12-15. There is one editable working draft per workflow. Save updates that draft
+in place; Publish freezes it as the next numbered version and makes it live. Restore copies old content
+into the working draft while the live version is untouched. The accepted trade-off is one shared draft
+per workflow. Identity Option A is implemented with it: a `workflows` table owns the immutable UUID and
+display name; `workflow_documents` rows carry `workflow_id` and are either the mutable working draft
+or an immutable published version; runs pin `workflow_id` + `definition_id` (the version row) and keep
+the frozen version name as history.
 
 ## References
 
@@ -248,3 +255,4 @@ right after that answer.
 - Zapier — [Restore a Zap to a prior version](https://help.zapier.com/hc/en-us/articles/14094586364941-Restore-your-Zap-to-a-prior-version-with-version-rollback):
   drafts and version rollback on the same Zap.
 - Make — [Restore a previous scenario version](https://www.help.make.com/en/help/scenarios/how-to-restore-a-previous-scenario-version).
+

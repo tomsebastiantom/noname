@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiFailureError } from "../../lib/api";
 import {
-  createWorkflowDraft,
+  createWorkflow,
   generateWorkflowDraft,
   isMissingRoute,
+  loadWorkflow,
   loadWorkflowAudiences,
   loadWorkflowCapabilities,
   loadWorkflowRuns,
-  publishWorkflowDocument,
+  loadWorkflows,
+  publishWorkflow,
+  saveWorkflowDraft,
   startWorkflowRun,
   validateWorkflowDraft,
 } from "./wire";
@@ -80,6 +83,7 @@ describe("workflow wire calls", () => {
           {
             id: "run-1",
             orgId: "org-1",
+            workflowId: "wf-1",
             documentId: "def-1",
             name: "welcome-series",
             version: 1,
@@ -97,10 +101,10 @@ describe("workflow wire calls", () => {
         total: 1,
       },
     });
-    const runs = await loadWorkflowRuns({ name: "welcome-series", status: "waiting", limit: 50 });
+    const runs = await loadWorkflowRuns({ workflowId: "wf-1", status: "waiting", limit: 50 });
     expect(runs.runs[0]?.nextStepAt).toBe("2026-12-07T10:00:00.000Z");
     expect(runs.total).toBe(1);
-    expect(calls[0]?.url).toBe("/api/workflows/runs?name=welcome-series&status=waiting&limit=50");
+    expect(calls[0]?.url).toBe("/api/workflows/runs?workflowId=wf-1&status=waiting&limit=50");
   });
 
   it("turns the unmounted run-list route into a named, typed absence", async () => {
@@ -127,30 +131,73 @@ describe("workflow wire calls", () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ document });
   });
 
-  it("creates a draft with the document and publishes by id", async () => {
-    const definition = {
-      id: "def-2",
-      orgId: "org-1",
-      name: "flow",
-      version: 2,
-      status: "draft",
-      document: { name: "flow", trigger: { event: "x.y" }, steps: [] },
-      createdBy: "user-1",
-      createdAt: "2026-12-05T10:00:00.000Z",
-      publishedAt: null,
-      source: null,
-    };
-    respondWith({ data: definition });
-    const created = await createWorkflowDraft(definition.document);
-    expect(created.version).toBe(2);
-    expect(calls[0]?.url).toBe("/api/workflows/definitions");
+  const workflowView = (overrides: Record<string, unknown> = {}) => ({
+    id: "wf-2",
+    orgId: "org-1",
+    name: "flow",
+    createdBy: "user-1",
+    createdAt: "2026-12-05T10:00:00.000Z",
+    updatedAt: "2026-12-05T10:00:00.000Z",
+    source: null,
+    versions: [
+      {
+        id: "def-2",
+        orgId: "org-1",
+        workflowId: "wf-2",
+        name: "flow",
+        version: 2,
+        status: "draft",
+        document: { name: "flow", trigger: { event: "x.y" }, steps: [] },
+        createdBy: "user-1",
+        createdAt: "2026-12-05T10:00:00.000Z",
+        publishedAt: null,
+        source: null,
+      },
+    ],
+    ...overrides,
+  });
+
+  it("lists workflows and reads one by its immutable id", async () => {
+    respondWith({ data: { workflows: [workflowView()] } });
+    const listed = await loadWorkflows();
+    expect(listed.workflows[0]?.id).toBe("wf-2");
+    expect(calls[0]?.url).toBe("/api/workflows");
+
+    respondWith({ data: workflowView() });
+    const one = await loadWorkflow("wf-2");
+    expect(one.versions[0]?.workflowId).toBe("wf-2");
+    expect(calls[1]?.url).toBe("/api/workflows/wf-2");
+  });
+
+  it("creates a workflow, saves its one draft in place and publishes it by id", async () => {
+    respondWith({ data: workflowView({ versions: [workflowView().versions[0]] }) });
+    const created = await createWorkflow({ name: "flow" });
+    expect(created.id).toBe("wf-2");
+    expect(calls[0]?.url).toBe("/api/workflows");
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ document: { name: "flow" } });
+
+    respondWith({ data: workflowView() });
+    const saved = await saveWorkflowDraft("wf-2", { name: "flow" });
+    expect(saved.versions[0]?.status).toBe("draft");
+    expect(calls[1]?.url).toBe("/api/workflows/wf-2/draft");
+    expect(calls[1]?.init?.method).toBe("PUT");
 
     respondWith({
-      data: { ...definition, status: "published", publishedAt: "2026-12-05T10:01:00.000Z" },
+      data: workflowView({
+        versions: [
+          {
+            ...workflowView().versions[0],
+            status: "published",
+            publishedAt: "2026-12-05T10:01:00.000Z",
+          },
+        ],
+      }),
     });
-    const published = await publishWorkflowDocument("def-2");
-    expect(published.status).toBe("published");
-    expect(calls[1]?.url).toBe("/api/workflows/definitions/def-2/publish");
+    const published = await publishWorkflow("wf-2");
+    expect(published.versions[0]?.status).toBe("published");
+    expect(calls[2]?.url).toBe("/api/workflows/wf-2/publish");
+    expect(calls[2]?.init?.method).toBe("POST");
   });
 
   it("starts a run with the exact body and parses the run view", async () => {
@@ -159,6 +206,7 @@ describe("workflow wire calls", () => {
         run: {
           id: "run-9",
           orgId: "org-1",
+          workflowId: "wf-1",
           documentId: "def-1",
           name: "welcome-series",
           version: 1,
@@ -180,11 +228,11 @@ describe("workflow wire calls", () => {
         events: [],
       },
     });
-    const view = await startWorkflowRun("welcome-series", { to: "sam@example.com" });
+    const view = await startWorkflowRun("wf-1", { to: "sam@example.com" });
     expect(view.run.status).toBe("waiting");
     expect(calls[0]?.url).toBe("/api/workflows/runs");
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
-      name: "welcome-series",
+      workflowId: "wf-1",
       input: { to: "sam@example.com" },
     });
   });

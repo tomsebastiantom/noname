@@ -34,14 +34,32 @@ async function publish(
   version = 1,
   source?: WorkflowDocumentRow["source"],
 ): Promise<string> {
-  const row = await store.createDocument({
-    orgId: ORG,
-    name: document.name,
-    version,
-    document,
-    createdBy: "l30-test",
-    ...(source === undefined ? {} : { source }),
+  // One workflow per (machine, event); the version row is the machine version's document.
+  const existing = await store.findWorkflowByOrigin(ORG, {
+    stateMachine: source?.stateMachine ?? "manual",
+    event: source?.event ?? document.name,
   });
+  const owner =
+    existing ??
+    (await store.createWorkflow({
+      orgId: ORG,
+      name: document.name,
+      document,
+      createdBy: "l30-test",
+      ...(source === undefined ? {} : { source }),
+    }));
+  const row =
+    existing || version !== 1
+      ? await store.createDocument({
+          orgId: ORG,
+          workflowId: owner.id,
+          name: document.name,
+          version,
+          document,
+          createdBy: "l30-test",
+          ...(source === undefined ? {} : { source }),
+        })
+      : (await store.listDocumentVersions(ORG, owner.id))[0]!;
   await store.markPublished(ORG, row.id, T0);
   return row.id;
 }
@@ -197,14 +215,14 @@ describe("the document computer executes the translated document", () => {
     if (!document) throw new Error("the cart must translate addToCart");
     // Stored, but a draft: the service would refuse to start it (RFC-005 §D3), so a transition must not execute it either —
     // otherwise the shadow would "prove" documents production can never run.
-    const draft = await store.createDocument({
+    const owner = await store.createWorkflow({
       orgId: ORG,
       name: document.document.name,
-      version: 1,
       document: document.document,
       createdBy: "l30-test",
       source: { stateMachine: "cart", stateMachineVersion: 1, event: document.event },
     });
+    const draft = owner.versions[0]!;
     const resolver = createStateMachineDocumentResolver({
       sources: sourcesOf([{ name: "cart", version: 1, definition: cartStateMachine }]),
       workflowDocuments: store,

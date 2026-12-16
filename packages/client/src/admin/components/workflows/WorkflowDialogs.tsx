@@ -220,7 +220,7 @@ export function AddStepDialog({
   );
 }
 
-function StepEditBody({
+export function StepEditBody({
   draft,
   index,
   capabilities,

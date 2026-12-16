@@ -30,11 +30,14 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
   });
 
   afterAll(async () => {
-    // The org id is unique per run, so a cleanup failure cannot poison another run.
+    // The org id is unique per run, so a cleanup failure cannot poison another run. Workflow rows are FK owners of
+    // both the documents and the runs, so they go last.
     await db.execute(
       `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${ORG}')`,
     );
     await db.execute(`delete from workflow_runs where org_id = '${ORG}'`);
+    await db.execute(`delete from workflow_documents where org_id = '${ORG}'`);
+    await db.execute(`delete from workflows where org_id = '${ORG}'`);
   });
 
   /** A run in the shape a `workflow` step leaves behind: waiting, with whatever park facts the case needs. */
@@ -46,9 +49,24 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
     parentRunId?: string;
     parentStepId?: string;
   }): Promise<WorkflowRunRow> {
+    // Every run belongs to a real workflow row and pins one of its document versions (FKs since 0004). The fixture
+    // authors a one-step workflow per run: the test only cares about the run's state, not about its document body.
+    const owned = await store.createWorkflow({
+      orgId: ORG,
+      name: input.name,
+      document: {
+        name: input.name,
+        trigger: { event: "order.paid" },
+        steps: [{ id: "done", kind: "end", params: {} }],
+      },
+      createdBy: "e2e",
+    });
+    const definition = owned.versions[0];
+    if (!definition) throw new Error("createWorkflow returned no draft");
     const created = await store.createRun({
       orgId: ORG,
-      definitionId: randomUUID(),
+      workflowId: owned.id,
+      definitionId: definition.id,
       name: input.name,
       version: 1,
       driver: "durable",
@@ -179,10 +197,9 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
     const otherOrg = `${ORG}-backlog-${randomUUID()}`;
     try {
       const before = await store.backlog(ORG, T0);
-      const definition = await store.createDocument({
+      const owned = await store.createWorkflow({
         orgId: otherOrg,
         name: "backlog-other",
-        version: 1,
         document: {
           name: "backlog-other",
           trigger: { event: "store.request" },
@@ -190,8 +207,11 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
         },
         createdBy: "e2e",
       });
+      const definition = owned.versions[0];
+      if (!definition) throw new Error("createWorkflow returned no draft");
       const created = await store.createRun({
         orgId: otherOrg,
+        workflowId: owned.id,
         definitionId: definition.id,
         name: "backlog-other",
         version: 1,
@@ -214,6 +234,7 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
       );
       await db.execute(`delete from workflow_runs where org_id = '${otherOrg}'`);
       await db.execute(`delete from workflow_documents where org_id = '${otherOrg}'`);
+      await db.execute(`delete from workflows where org_id = '${otherOrg}'`);
     }
   });
 });
@@ -240,13 +261,31 @@ describe.skipIf(!databaseUrl)("workflow store: scoped event delivery", () => {
       `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${SCOPED_ORG}')`,
     );
     await db.execute(`delete from workflow_runs where org_id = '${SCOPED_ORG}'`);
+    await db.execute(`delete from workflow_documents where org_id = '${SCOPED_ORG}'`);
+    await db.execute(`delete from workflows where org_id = '${SCOPED_ORG}'`);
   });
 
-  /** A run parked on `payment.succeeded` (no correlation key), as the service leaves it. */
-  async function awaitingRun(name: string): Promise<WorkflowRunRow> {
+  /**
+   * A run parked on `payment.succeeded` (no correlation key), as the service leaves it. The workflow id is the scope
+   * the event query filters by now — a display name is a label, never an identity (identity Option A).
+   */
+  async function awaitingRun(name: string): Promise<{ run: WorkflowRunRow; workflowId: string }> {
+    const owned = await store.createWorkflow({
+      orgId: SCOPED_ORG,
+      name,
+      document: {
+        name,
+        trigger: { event: "payment.succeeded" },
+        steps: [{ id: "paid", kind: "end", params: {} }],
+      },
+      createdBy: "e2e",
+    });
+    const definition = owned.versions[0];
+    if (!definition) throw new Error("createWorkflow returned no draft");
     const created = await store.createRun({
       orgId: SCOPED_ORG,
-      definitionId: randomUUID(),
+      workflowId: owned.id,
+      definitionId: definition.id,
       name,
       version: 1,
       driver: "durable",
@@ -267,7 +306,7 @@ describe.skipIf(!databaseUrl)("workflow store: scoped event delivery", () => {
       },
     };
     await store.saveRun(waiting);
-    return waiting;
+    return { run: waiting, workflowId: owned.id };
   }
 
   it("returns only the named workflow's waiting runs, and all of them when no scope is given", async () => {
@@ -275,35 +314,35 @@ describe.skipIf(!databaseUrl)("workflow store: scoped event delivery", () => {
     const other = await awaitingRun("welcome-series");
 
     const all = await store.listWaitingForEvent(SCOPED_ORG, "payment.succeeded", null, 50);
-    expect(all.map((run) => run.id).sort()).toEqual([mine.id, other.id].sort());
+    expect(all.map((run) => run.id).sort()).toEqual([mine.run.id, other.run.id].sort());
 
     const scoped = await store.listWaitingForEvent(
       SCOPED_ORG,
       "payment.succeeded",
       null,
       50,
-      "order-thanks",
+      mine.workflowId,
     );
-    expect(scoped.map((run) => run.id)).toEqual([mine.id]);
+    expect(scoped.map((run) => run.id)).toEqual([mine.run.id]);
 
     const absent = await store.listWaitingForEvent(
       SCOPED_ORG,
       "payment.succeeded",
       null,
       50,
-      "no-such-flow",
+      randomUUID(),
     );
     expect(absent).toEqual([]);
   });
 
-  it("does not cross the tenant boundary even with a matching workflow name", async () => {
-    await awaitingRun("order-thanks");
+  it("does not cross the tenant boundary even when the id is reused from another tenant's call", async () => {
+    const mine = await awaitingRun("order-thanks");
     const otherTenant = await store.listWaitingForEvent(
       `${SCOPED_ORG}-other`,
       "payment.succeeded",
       null,
       50,
-      "order-thanks",
+      mine.workflowId,
     );
     expect(otherTenant).toEqual([]);
   });

@@ -33,14 +33,14 @@ async function minted(
   tokens: WorkflowTokenService,
   input: {
     orgId?: string;
-    workflow?: string;
+    workflowId?: string;
     scopes?: ("start" | "deliver" | "read")[];
     ttlMs?: number;
   } = {},
 ) {
   return tokens.mint({
     orgId: input.orgId ?? "org-1",
-    workflow: input.workflow ?? "order-thanks",
+    workflowId: input.workflowId ?? "order-thanks",
     createdBy: "admin-1",
     ...(input.scopes ? { scopes: input.scopes } : {}),
     ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}),
@@ -59,7 +59,7 @@ describe("workflow token service", () => {
     expect(verdict.ok).toBe(true);
     if (verdict.ok) {
       expect(verdict.claims.orgId).toBe("org-1");
-      expect(verdict.claims.workflow).toBe("order-thanks");
+      expect(verdict.claims.workflowId).toBe("order-thanks");
       expect(verdict.claims.id).toBe(mintedToken.record.id);
     }
     // The same credential is accepted for the other verbs it was minted with.
@@ -180,14 +180,14 @@ describe("workflow token service", () => {
     // check (a run's `name`, a start body's `name`) and is covered in `http/api-token.test.ts` — said here so this
     // test is not read as proving a refusal it cannot see.
     const { tokens } = service();
-    const mintedToken = await minted(tokens, { workflow: "order-thanks" });
+    const mintedToken = await minted(tokens, { workflowId: "order-thanks" });
     const verdict = await tokens.authorize(mintedToken.token, { scope: "start" });
     expect(verdict.ok).toBe(true);
-    if (verdict.ok) expect(verdict.claims.workflow).toBe("order-thanks");
-    const other = await minted(tokens, { workflow: "welcome-series" });
+    if (verdict.ok) expect(verdict.claims.workflowId).toBe("order-thanks");
+    const other = await minted(tokens, { workflowId: "welcome-series" });
     const otherVerdict = await tokens.authorize(other.token, { scope: "start" });
     expect(otherVerdict.ok).toBe(true);
-    if (otherVerdict.ok) expect(otherVerdict.claims.workflow).toBe("welcome-series");
+    if (otherVerdict.ok) expect(otherVerdict.claims.workflowId).toBe("welcome-series");
   });
 
   it("refuses an expired credential from the envelope and from a shortened row", async () => {
@@ -241,10 +241,10 @@ describe("workflow token service", () => {
   it("lists one tenant's credentials without ever returning the secret", async () => {
     const { tokens } = service();
     const first = await minted(tokens);
-    await minted(tokens, { workflow: "welcome-series" });
+    await minted(tokens, { workflowId: "welcome-series" });
 
     const listed = await tokens.list("org-1");
-    expect(listed.map((row) => row.workflow).sort()).toEqual(["order-thanks", "welcome-series"]);
+    expect(listed.map((row) => row.workflowId).sort()).toEqual(["order-thanks", "welcome-series"]);
     for (const row of listed) {
       expect(JSON.stringify(row)).not.toContain(first.token);
     }
@@ -380,7 +380,7 @@ describe("workflow token store (documents row)", () => {
     const mintedToken = await minted(tokens);
     expect(storage.rows.size).toBe(1);
     const row = [...storage.rows.values()][0];
-    expect(row?.data.workflow).toBe("order-thanks");
+    expect(row?.data.workflowId).toBe("order-thanks");
     expect(row?.data.revokedAt).toBeNull();
     // The secret is never in the row: the row is about revocation, not about the credential.
     expect(JSON.stringify(row?.data)).not.toContain(mintedToken.token);

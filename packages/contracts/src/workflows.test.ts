@@ -7,13 +7,14 @@ import {
   workflowCapabilitiesDtoSchema,
   workflowDeliverEventBodySchema,
   workflowDocumentDtoSchema,
-  workflowDocumentsDtoSchema,
+  workflowDtoSchema,
   workflowPath,
   workflowRouteTable,
   workflowRunEventsDtoSchema,
   workflowRunEventsQuerySchema,
   workflowRunsDtoSchema,
   workflowRunViewDtoSchema,
+  workflowsDtoSchema,
   workflowTokenDtoSchema,
   workflowTokenMintBodySchema,
   workflowTokensDtoSchema,
@@ -30,6 +31,7 @@ import {
 const definition = {
   id: "def-1",
   orgId: "org-1",
+  workflowId: "wf-1",
   name: "welcome-series",
   version: 1,
   status: "published" as const,
@@ -54,6 +56,7 @@ const definition = {
 const run = {
   id: "run-1",
   orgId: "org-1",
+  workflowId: "wf-1",
   documentId: "def-1",
   name: "welcome-series",
   version: 1,
@@ -80,15 +83,28 @@ const run = {
 };
 
 describe("workflow wire contract", () => {
-  it("parses a definition list with status and version, and keeps the document opaque", () => {
-    const parsed = workflowDocumentsDtoSchema.parse({ definitions: [definition] });
-    expect(parsed.definitions[0]?.status).toBe("published");
-    expect(parsed.definitions[0]?.version).toBe(1);
-    expect(parsed.definitions[0]?.document).toEqual(definition.document);
+  it("parses a workflow list: one item with its versions newest first, document opaque", () => {
+    const workflow = {
+      id: "wf-1",
+      orgId: "org-1",
+      name: "welcome-series",
+      createdBy: "user-1",
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:01:00.000Z",
+      source: null,
+      versions: [definition],
+    };
+    const parsed = workflowsDtoSchema.parse({ workflows: [workflow] });
+    expect(parsed.workflows[0]?.versions[0]?.status).toBe("published");
+    expect(parsed.workflows[0]?.versions[0]?.version).toBe(1);
+    expect(parsed.workflows[0]?.versions[0]?.document).toEqual(definition.document);
+    expect(workflowDtoSchema.parse(workflow).id).toBe("wf-1");
   });
 
-  it("parses a definition by itself (the create/publish responses)", () => {
-    expect(workflowDocumentDtoSchema.parse(definition).id).toBe("def-1");
+  it("parses a version by itself and requires its workflow id", () => {
+    expect(workflowDocumentDtoSchema.parse(definition).workflowId).toBe("wf-1");
+    const { workflowId: _workflowId, ...legacy } = definition;
+    expect(workflowDocumentDtoSchema.safeParse(legacy).success).toBe(false);
   });
 
   it("parses a parked run with its facts and next_step_at, and strips the lease columns", () => {
@@ -119,6 +135,7 @@ describe("workflow wire contract", () => {
     const summary = {
       id: "run-1",
       orgId: "org-1",
+      workflowId: "wf-1",
       documentId: "def-1",
       name: "welcome-series",
       version: 1,
@@ -198,10 +215,13 @@ describe("workflow wire contract", () => {
     expect(workflowPath(workflowRouteTable.run, { id: "run/1" })).toBe(
       "/api/workflows/runs/run%2F1",
     );
-    expect(workflowPath(workflowRouteTable.publishDefinition, { id: "def-1" })).toBe(
-      "/api/workflows/definitions/def-1/publish",
+    expect(workflowPath(workflowRouteTable.publishWorkflow, { workflowId: "wf-1" })).toBe(
+      "/api/workflows/wf-1/publish",
     );
-    expect(workflowPath(workflowRouteTable.definitions)).toBe("/api/workflows/definitions");
+    expect(workflowPath(workflowRouteTable.saveWorkflowDraft, { workflowId: "wf/1" })).toBe(
+      "/api/workflows/wf%2F1/draft",
+    );
+    expect(workflowPath(workflowRouteTable.createWorkflow)).toBe("/api/workflows");
   });
 });
 
@@ -216,6 +236,7 @@ describe("workflow API contract (A3)", () => {
   const run = {
     id: "run-1",
     orgId: "org-1",
+    workflowId: "wf-1",
     documentId: "def-1",
     name: "order-thanks",
     version: 1,
@@ -329,14 +350,13 @@ describe("workflow API contract (A3)", () => {
   });
 
   it("parses the mint request, its defaults-by-omission, and refuses an empty workflow", () => {
-    const parsed = workflowTokenMintBodySchema.parse({ workflow: "order-thanks" });
-    expect(parsed.workflow).toBe("order-thanks");
+    const parsed = workflowTokenMintBodySchema.parse({ workflowId: "wf-1" });
+    expect(parsed.workflowId).toBe("wf-1");
     // Omitted scopes means the server's default set; the body does not carry a second default list.
     expect(parsed.scopes).toBeUndefined();
-    expect(workflowTokenMintBodySchema.safeParse({ workflow: "" }).success).toBe(false);
+    expect(workflowTokenMintBodySchema.safeParse({ workflowId: "" }).success).toBe(false);
     expect(
-      workflowTokenMintBodySchema.safeParse({ workflow: "order-thanks", scopes: ["publish"] })
-        .success,
+      workflowTokenMintBodySchema.safeParse({ workflowId: "wf-1", scopes: ["publish"] }).success,
     ).toBe(false);
   });
 
@@ -344,7 +364,7 @@ describe("workflow API contract (A3)", () => {
     const minted = workflowTokenDtoSchema.parse({
       id: "tok-1",
       orgId: "org-1",
-      workflow: "order-thanks",
+      workflowId: "wf-1",
       scopes: [...WORKFLOW_TOKEN_SCOPES],
       token: "nnwf_abc.def",
       createdAt: "2026-12-05T10:00:00.000Z",
@@ -357,7 +377,7 @@ describe("workflow API contract (A3)", () => {
         {
           id: "tok-1",
           orgId: "org-1",
-          workflow: "order-thanks",
+          workflowId: "wf-1",
           scopes: ["start"],
           createdBy: "admin-1",
           createdAt: "2026-12-05T10:00:00.000Z",
@@ -385,7 +405,10 @@ describe("workflow API contract (A3)", () => {
     expect(workflowRouteTable.runEvents.query).toBeDefined();
     for (const [operation, route] of Object.entries(workflowRouteTable)) {
       expect(["session", "either"], `${operation} auth`).toContain(route.auth);
-      expect(route.path.startsWith("/api/workflows/"), `${operation} path`).toBe(true);
+      expect(
+        route.path === "/api/workflows" || route.path.startsWith("/api/workflows/"),
+        `${operation} path`,
+      ).toBe(true);
     }
     // The token management surface is session-only: a credential that can mint credentials is not scoped.
     expect(workflowRouteTable.mintToken.auth).toBe("session");

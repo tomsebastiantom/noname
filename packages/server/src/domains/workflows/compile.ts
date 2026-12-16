@@ -610,26 +610,6 @@ export function compileStateMachineDefinition(
     );
   }
 
-  for (const entry of eventNames)
-    checkDocumentName(compiledDocumentName(aggregate.name, entry.aggregate));
-  // Two events can slug to one document name (`a-b` and `a_b` both become `probe-a-b`). A name is the document's
-  // identity in the definitions table, so a collision would silently overwrite one event with another.
-  const byDocumentName = new Map<string, string[]>();
-  for (const entry of eventNames) {
-    const name = compiledDocumentName(aggregate.name, entry.aggregate);
-    byDocumentName.set(name, [...(byDocumentName.get(name) ?? []), entry.aggregate]);
-  }
-  const nameCollisions = [...byDocumentName.entries()]
-    .filter(([, events]) => events.length > 1)
-    .map(([name, events]) => `${name} ← ${events.join(", ")}`);
-  if (nameCollisions.length > 0) {
-    throw new StateMachineCompilationError(
-      "document_name_collision",
-      "two events of this definition produce the same document name, so one would overwrite the other",
-      nameCollisions,
-    );
-  }
-
   const differences: CompilationDifference[] = [
     {
       code: "run_per_transition",
@@ -812,16 +792,6 @@ function readEventNames(events: readonly string[]): EventName[] {
     );
   }
   return entries;
-}
-
-function checkDocumentName(name: string): void {
-  if (!/^[a-z][a-z0-9-]{1,63}$/.test(name)) {
-    throw new StateMachineCompilationError(
-      "invalid_document_name",
-      "the aggregate/event pair does not produce a valid workflow document name",
-      [name],
-    );
-  }
 }
 
 /**

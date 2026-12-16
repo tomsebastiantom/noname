@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowRunnerPorts } from "./ports";
-import { createWorkflowService } from "./service";
+import { createWorkflowTestService } from "./testing/author";
 
 /**
  * A scoped delivery resolves **its workflow's** waits and nobody else's (A3).
@@ -36,13 +36,14 @@ function awaiting(name: string) {
 
 async function setup() {
   const store = createMemoryWorkflowStore();
-  const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
+  const service = createWorkflowTestService({ store, ports: ports(), now: () => T0 });
   for (const name of ["order-thanks", "welcome-series"]) {
-    const draft = await service.createDraft("org-1", ACTOR, awaiting(name));
-    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+    const created = await service.createWorkflow("org-1", ACTOR, awaiting(name));
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    const draft = { ok: true as const, value: created.value.versions[0]! };
     const published = await service.publish("org-1", ACTOR, draft.value.id);
     if (!published.ok) throw new Error(published.error);
-    const run = await service.startRun("org-1", ACTOR, { name }, []);
+    const run = await service.startRun("org-1", ACTOR, { workflowId: created.value.id }, []);
     if (!run.ok) throw new Error(run.error);
   }
   return { store, service };
@@ -58,7 +59,8 @@ describe("workflow-scoped event delivery", () => {
       {},
       null,
       50,
-      "order-thanks",
+      (await service.listWorkflows("org-1")).find((workflow) => workflow.name === "order-thanks")!
+        .id,
     );
     expect(delivered).toEqual({ delivered: 1, failed: 0 });
 
@@ -105,7 +107,8 @@ describe("workflow-scoped event delivery", () => {
       {},
       null,
       50,
-      "order-thanks",
+      (await service.listWorkflows("org-1")).find((workflow) => workflow.name === "order-thanks")!
+        .id,
     );
     expect(delivered).toEqual({ delivered: 0, failed: 0 });
   });

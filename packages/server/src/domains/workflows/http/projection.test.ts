@@ -1,10 +1,11 @@
 import {
-  WORKFLOW_DOCUMENT_NAME_PATTERN,
+  WORKFLOW_DISPLAY_NAME_MAX,
   WORKFLOW_EVENT_NAME_PATTERN,
   WORKFLOW_RESERVED_FACT_KEYS,
+  workflowDisplayNameSchema,
 } from "@noname/contracts/workflows";
 import { describe, expect, it } from "vitest";
-import { DOCUMENT_NAME_PATTERN, EVENT_NAME_PATTERN } from "../document";
+import { DOCUMENT_NAME_MAX, EVENT_NAME_PATTERN } from "../document";
 import { FOREACH_CURSOR_FACT, publicRunFacts, SUBFLOW_LINK_FACT } from "../runner";
 import { runRow } from "../testing/rows";
 import { projectRun } from "./projection";
@@ -74,17 +75,19 @@ describe("event-name grammar: the contract's pattern is the runner's pattern", (
   });
 });
 
-describe("document-name grammar: the contract's pattern is the server's pattern", () => {
-  it("is the same expression and admits the same names", () => {
-    expect(WORKFLOW_DOCUMENT_NAME_PATTERN.source).toBe(DOCUMENT_NAME_PATTERN.source);
-    expect(WORKFLOW_DOCUMENT_NAME_PATTERN.flags).toBe(DOCUMENT_NAME_PATTERN.flags);
-    for (const name of ["welcome-series", "cart-addtocart", "a1"]) {
-      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(DOCUMENT_NAME_PATTERN.test(name));
-      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(true);
+describe("display-name bound: the contract and the server agree", () => {
+  it("is the same maximum and admits the same labels (duplicates are legal, grammar is not a constraint)", () => {
+    expect(WORKFLOW_DISPLAY_NAME_MAX).toBe(DOCUMENT_NAME_MAX);
+    for (const name of ["welcome-series", "Welcome back!", "a", "  padded  ", "x".repeat(80)]) {
+      expect(workflowDisplayNameSchema.safeParse(name).success).toBe(
+        name.trim().length >= 1 && name.trim().length <= DOCUMENT_NAME_MAX,
+      );
     }
-    for (const name of ["", "Welcome", "1flow", "has space", "a"]) {
-      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(DOCUMENT_NAME_PATTERN.test(name));
-      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(false);
+    for (const name of ["", "   ", "x".repeat(81)]) {
+      expect(workflowDisplayNameSchema.safeParse(name).success).toBe(false);
     }
+    // No grammar: two workflows may carry the very same display label.
+    expect(workflowDisplayNameSchema.parse("Welcome back!")).toBe("Welcome back!");
+    expect(workflowDisplayNameSchema.parse("Welcome back!")).toBe("Welcome back!");
   });
 });

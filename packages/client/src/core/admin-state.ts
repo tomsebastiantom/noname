@@ -270,10 +270,14 @@ export const ADMIN_STATE = {
     loading: "/admin/agent-policy/loading",
     error: "/admin/agent-policy/error",
   },
-  /** The workflow authoring panel and its run history (WORKFLOW-BUILD-SEQUENCE P4). */
+  /** The workflow admin surface: list, generated tab, editor page and run history (identity Option A, S1). */
   workflows: {
     capabilities: "/admin/workflows/capabilities",
-    definitions: "/admin/workflows/definitions",
+    /** One row per workflow (id, display label, versions newest first). */
+    workflows: "/admin/workflows/list",
+    /** The workflow the editor page is showing (id-addressed). */
+    current: "/admin/workflows/current",
+    currentLoading: "/admin/workflows/currentLoading",
     audiences: "/admin/workflows/audiences",
     audienceProblem: "/admin/workflows/audienceProblem",
     loading: "/admin/workflows/loading",
@@ -281,7 +285,8 @@ export const ADMIN_STATE = {
     errorCode: "/admin/workflows/errorCode",
     notice: "/admin/workflows/notice",
     verdict: "/admin/workflows/verdict",
-    selectedDefinitionId: "/admin/workflows/selectedDefinitionId",
+    /** Id of a workflow the create action just made: the new-workflow page navigates to its editor and clears it. */
+    createdWorkflowId: "/admin/workflows/createdWorkflowId",
     startedRunId: "/admin/workflows/startedRunId",
     runs: "/admin/workflows/runs",
     runsLoading: "/admin/workflows/runsLoading",

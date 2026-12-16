@@ -1334,6 +1334,14 @@ export const adminComponentSchemas = {
     }),
     description: "Workflow definitions, a step-list builder, and run history with why-skipped",
   },
+  WorkflowEditorAdmin: {
+    // The dedicated editor page (/admin/workflows/:workflowId): same flat label bundle as the list panel.
+    props: z.object({
+      ...panelLabels,
+      ...workflowsAdminLabelsSchema.shape,
+    }),
+    description: "One workflow's editor page: split-pane builder, history tab, draft and publish",
+  },
   SiteDomainForm: {
     props: z.object({
       title: z.string().optional(),

@@ -40,13 +40,62 @@ export function sameSource(
  */
 export type WorkflowDocumentVersion = Pick<
   WorkflowDocumentRow,
-  "id" | "orgId" | "name" | "version" | "status" | "publishedAt"
+  "id" | "orgId" | "workflowId" | "name" | "version" | "status" | "publishedAt"
 >;
+
+/** Where a generated workflow comes from: the machine + event is stable across machine versions (identity Option A). */
+export interface WorkflowOrigin {
+  stateMachine: string;
+  event: string;
+}
+
+/** The workflow item: immutable id, free display name, versions. Identity Option A. */
+export interface WorkflowRow {
+  id: string;
+  orgId: string;
+  /** Display label only: editable, duplicates allowed. */
+  name: string;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+  /** Non-null for state-machine-generated workflows; the machine version is provenance on a version, not a new workflow. */
+  source: WorkflowOrigin | null;
+  /** Stable seeder marker (never a display label); null for an operator-authored workflow. */
+  seedKey: string | null;
+}
+
+/** A workflow and all its version rows, newest version first. */
+export interface WorkflowView extends WorkflowRow {
+  versions: WorkflowDocumentRow[];
+}
+
+export interface CreateWorkflowInput {
+  orgId: string;
+  name: string;
+  document: WorkflowDocument;
+  createdBy: string;
+  /** Full provenance for a generated workflow; null for a hand-authored one. The workflow origin is derived from it. */
+  source?: WorkflowDocumentSource | null;
+  /** Set only by a seeder: makes its own workflow findable again without matching the display name. */
+  seedKey?: string | null;
+}
+
+export interface SaveDraftInput {
+  document: WorkflowDocument;
+  createdBy: string;
+  /** The display name carried by the saved document; it becomes the workflow's name. */
+  name: string;
+  /** Set only by the compile path: the machine version this draft was generated from. Manual saves never set it. */
+  source?: WorkflowDocumentSource;
+}
 
 export interface WorkflowDocumentRow {
   id: string;
   orgId: string;
+  workflowId: string;
   name: string;
+  /** When the row was last written (the working draft's Save moves it; published rows keep their creation time). */
+  updatedAt?: Date;
   version: number;
   status: WorkflowDocumentStatus;
   document: WorkflowDocument;
@@ -72,6 +121,7 @@ export interface AwaitedEvent {
 export interface WorkflowRunRow {
   id: string;
   orgId: string;
+  workflowId: string;
   definitionId: string;
   name: string;
   version: number;
@@ -148,29 +198,15 @@ export interface WorkflowRunEventRow {
  */
 export type CreateDocumentInput = Omit<
   WorkflowDocumentRow,
-  "id" | "status" | "createdAt" | "publishedAt" | "source"
+  "id" | "status" | "createdAt" | "publishedAt" | "updatedAt" | "source"
 > & {
   /** Compiled-document lineage; omitted/null for a hand-authored workflow. */
   source?: WorkflowDocumentSource | null;
 };
 
-/**
- * The service's authoring write: allocate the next version and insert the row **atomically against the family's
- * origin** (DECISION-WORKFLOW-AUTHORING-UX D2: one origin per workflow name). A read-then-insert in the service
- * would let a manual and a compiled create race and land in one family; the store owns the lock instead.
- *
- * `conflict` names the family that already exists: `"compiled"` when a manual create met a compiled family, and
- * `"hand-authored"` when a compiled create met a manual family.
- */
-export type GuardedCreateDocumentResult =
-  | { ok: true; row: WorkflowDocumentRow }
-  | { ok: false; conflict: "compiled" | "hand-authored" };
-
-/** The guarded write allocates the version itself, so the caller supplies everything but `version`. */
-export type GuardedCreateDocumentInput = Omit<CreateDocumentInput, "version">;
-
 export interface CreateRunInput {
   orgId: string;
+  workflowId: string;
   definitionId: string;
   name: string;
   version: number;
@@ -187,6 +223,7 @@ export interface CreateRunInput {
 export interface WorkflowRunSummary {
   id: string;
   orgId: string;
+  workflowId: string;
   definitionId: string;
   name: string;
   version: number;
@@ -203,38 +240,34 @@ export interface WorkflowRunSummary {
 
 export interface WorkflowRunStore {
   /**
-   * Raw fixture seeding with a caller-chosen version. **Still refuses to mix origins within one family** (the same
-   * rule as {@link createDocumentGuarded}); it is the lower-level write, not a bypass.
+   * Raw fixture seeding with a caller-chosen version. The store creates (if needed) the workflow row this version
+   * belongs to from `input.workflowId`; a missing workflow is an error, not an implicit name-keyed family.
    */
   createDocument(input: CreateDocumentInput): Promise<WorkflowDocumentRow>;
-  /** Authoring write: version allocation + the one-origin-per-name check, under one family lock. */
-  createDocumentGuarded(input: GuardedCreateDocumentInput): Promise<GuardedCreateDocumentResult>;
+  /** All workflows of a tenant, newest first. */
+  listWorkflows(orgId: string): Promise<WorkflowRow[]>;
+  getWorkflow(orgId: string, workflowId: string): Promise<WorkflowRow | null>;
+  /** The stable generated-workflow identity: one workflow per (org, state machine, event), across machine versions. */
+  findWorkflowByOrigin(orgId: string, origin: WorkflowOrigin): Promise<WorkflowRow | null>;
+  /** A workflow and every version row (full documents), newest version first. */
+  getWorkflowView(orgId: string, workflowId: string): Promise<WorkflowView | null>;
+  /** Create the workflow with its first working draft (version 1). Repeating a display name is legal. */
+  createWorkflow(input: CreateWorkflowInput): Promise<WorkflowView>;
+  /**
+   * S1: save the one working draft in place. When no draft exists (a live workflow, or one whose draft was retired) a
+   * new working draft row is appended with `max(version)+1`. Published rows are never touched.
+   */
+  saveDraft(orgId: string, workflowId: string, input: SaveDraftInput): Promise<WorkflowView | null>;
   getDocument(orgId: string, id: string): Promise<WorkflowDocumentRow | null>;
   listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
-  /**
-   * **Every** version of one workflow name, newest first, **without its document**.
-   *
-   * A start cannot be decided from "the newest published row" alone: a retired head has to be distinguishable from a
-   * name that was never published (RFC-WORKFLOW-005 §D3), and the fallback to an older published version needs the
-   * whole set. The decision itself is `lifecycle.decideStartTarget` — the store only answers the rows.
-   *
-   * The document is deliberately **not** selected: resolution runs on every start and every `workflow` step, and pulling
-   * every historical version's JSON to pick one is a payload nobody reads. The caller fetches the winner's document by id
-   * afterwards (`getDocument`).
-   */
-  listDocumentVersions(orgId: string, name: string): Promise<WorkflowDocumentVersion[]>;
+  /** Every version of one workflow, newest first, without its document. Start resolution runs on this. */
+  listDocumentVersions(orgId: string, workflowId: string): Promise<WorkflowDocumentVersion[]>;
   markPublished(orgId: string, id: string, at: Date): Promise<WorkflowDocumentRow | null>;
   /**
    * Move a **draft or published** version to `archived` in one statement (retire/withdraw) and return the row; null
-   * when it is missing or already archived. The status predicate is the CAS: two retires cannot both win, and the
-   * published document is never touched.
-   *
-   * Deliberately takes **no timestamp**: retirement writes one column, because the version row is not a log
-   * (RFC-WORKFLOW-005 §D6). When per-transition attribution is needed it arrives as its own event row, not as a
-   * half-populated `retired_at`.
+   * when it is missing or already archived. The status predicate is the CAS.
    */
   markRetired(orgId: string, id: string): Promise<WorkflowDocumentRow | null>;
-
   createRun(input: CreateRunInput): Promise<WorkflowRunRow>;
   /** The child run a `workflow` step already started, if any (newest first). */
   findChildRun(
@@ -246,7 +279,7 @@ export interface WorkflowRunStore {
   /** Operator run list: a summary projection, newest first; `total` is the unpaged count. */
   listRuns(
     orgId: string,
-    filter: { name?: string; status?: WorkflowRunStatus; limit: number; offset: number },
+    filter: { workflowId?: string; status?: WorkflowRunStatus; limit: number; offset: number },
   ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
   saveRun(run: WorkflowRunRow): Promise<void>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
@@ -301,7 +334,7 @@ export interface WorkflowRunStore {
     event: string,
     correlationKey: string | null,
     limit: number,
-    workflow?: string | null,
+    workflowId?: string | null,
   ): Promise<WorkflowRunRow[]>;
   /**
    * Waiting runs parked on a child run that is already terminal — or gone (RFC-004 §7).
@@ -396,7 +429,10 @@ export type WorkflowNotifyChannel = "email" | "sms" | "push" | "in_app";
 /** What a `workflow` step asks the service for — the runner never touches the store for this. */
 interface SubWorkflowBase {
   orgId: string;
-  name: string;
+  /** The callee, by immutable workflow id. */
+  workflowId: string;
+  /** The frozen display name when known (settle); messages only. */
+  name?: string;
   input: Record<string, unknown>;
   parentRunId: string;
   parentStepId: string;
@@ -419,6 +455,8 @@ export type SubWorkflowRequest =
 
 export interface SubWorkflowResult {
   runId: string;
+  /** The frozen name of the callee version that was pinned, for messages. */
+  workflowName?: string;
   status: WorkflowRunStatus;
   facts: Record<string, unknown>;
   error?: string;
@@ -535,7 +573,7 @@ export interface StateMachineRetirementBlastRadius {
 export interface StateMachineRetirementBlastRadiusPort {
   forWorkflowVersion(
     orgId: string,
-    documentName: string,
+    workflowId: string,
     version: number,
   ): Promise<StateMachineRetirementBlastRadius[] | null>;
 }

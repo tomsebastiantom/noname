@@ -88,6 +88,7 @@ function definitionRow(
   return {
     id,
     orgId: "org-1",
+    workflowId: `wf-${source.stateMachine}-${source.event}`,
     name,
     version,
     status,
@@ -150,13 +151,13 @@ describe("the aggregate-type-version map (P1-4)", () => {
       (await buildStateMachineVersionMap("org-1", deps())).entries,
     );
 
-    expect(map.forWorkflowVersion("cart-payment-succeeded", 1)).toHaveLength(1);
-    expect(map.forWorkflowVersion("cart-payment-succeeded", 1)[0]).toMatchObject({
+    expect(map.forWorkflowVersion("wf-cart-PAYMENT_SUCCEEDED", 1)).toHaveLength(1);
+    expect(map.forWorkflowVersion("wf-cart-PAYMENT_SUCCEEDED", 1)[0]).toMatchObject({
       stateMachine: "cart",
       typeVersion: 1,
     });
     // v2's version of the same document is a different workflow version, so it maps to state machine v2.
-    expect(map.forWorkflowVersion("cart-payment-succeeded", 2)[0]).toMatchObject({
+    expect(map.forWorkflowVersion("wf-cart-PAYMENT_SUCCEEDED", 2)[0]).toMatchObject({
       typeVersion: 2,
     });
     // A document that is not a translated aggregate (authored by hand) maps to nothing — an empty answer, not a guess.
@@ -196,15 +197,17 @@ describe("the retirement blast radius port (P1-3)", () => {
       },
     });
 
-    await expect(port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).resolves.toEqual([
-      {
-        stateMachine: "cart",
-        typeVersion: 1,
-        documentName: "cart-payment-succeeded",
-        workflowVersion: 1,
-        instances: 3,
-      },
-    ]);
+    await expect(port.forWorkflowVersion("org-1", "wf-cart-PAYMENT_SUCCEEDED", 1)).resolves.toEqual(
+      [
+        {
+          stateMachine: "cart",
+          typeVersion: 1,
+          documentName: "cart-payment-succeeded",
+          workflowVersion: 1,
+          instances: 3,
+        },
+      ],
+    );
     // "Live" means "will still transition": the definition's final states are excluded by the reader.
     expect(counted).toEqual([
       {
@@ -247,7 +250,7 @@ describe("the retirement blast radius port (P1-3)", () => {
       },
     });
 
-    const first = await port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1);
+    const first = await port.forWorkflowVersion("org-1", "wf-cart-PAYMENT_SUCCEEDED", 1);
     expect(first).toHaveLength(1);
 
     // A new version of the aggregate arrives (the schema is append-only; a migration adds rows while the process runs) and
@@ -265,7 +268,7 @@ describe("the retirement blast radius port (P1-3)", () => {
         translatedEvent(v2Definition, "PAYMENT_SUCCEEDED"),
       ),
     ];
-    const second = await port.forWorkflowVersion("org-1", "cart-payment-succeeded", 2);
+    const second = await port.forWorkflowVersion("org-1", "wf-cart-PAYMENT_SUCCEEDED", 2);
     expect(second).toEqual([
       {
         stateMachine: "cart",
@@ -298,7 +301,9 @@ describe("the retirement blast radius port (P1-3)", () => {
     });
 
     // A truncated estate could hide the very state machine version the document serves; `[]` would claim "nothing affected".
-    await expect(port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).resolves.toBeNull();
+    await expect(
+      port.forWorkflowVersion("org-1", "wf-cart-PAYMENT_SUCCEEDED", 1),
+    ).resolves.toBeNull();
   });
 
   it("answers `null` when a definition in the estate cannot be translated (round 3, P1-2)", async () => {
@@ -335,7 +340,9 @@ describe("the retirement blast radius port (P1-3)", () => {
       },
     });
 
-    await expect(port.forWorkflowVersion("org-1", "cart-payment-succeeded", 1)).resolves.toBeNull();
+    await expect(
+      port.forWorkflowVersion("org-1", "wf-cart-PAYMENT_SUCCEEDED", 1),
+    ).resolves.toBeNull();
   });
   it("answers nothing for a document that serves no state machine version", async () => {
     const port = createStateMachineRetirementBlastRadius({
@@ -346,7 +353,9 @@ describe("the retirement blast radius port (P1-3)", () => {
         },
       },
     });
-    await expect(port.forWorkflowVersion("org-1", "hand-written", 1)).resolves.toEqual([]);
+    await expect(port.forWorkflowVersion("org-1", "hand-written-workflow-id", 1)).resolves.toEqual(
+      [],
+    );
   });
 });
 
@@ -486,15 +495,14 @@ describe("the start answer refreshes inside its TTL", () => {
 
     // 2. Publish the whole v1 estate while the process stays up.
     for (const entry of translated.documents) {
-      const row = await store.createDocument({
+      const created = await store.createWorkflow({
         orgId: "org-1",
         name: entry.document.name,
-        version: 1,
         document: entry.document,
         createdBy: "start-pin-refresh",
         source: { stateMachine: "cart", stateMachineVersion: 1, event: entry.event },
       });
-      await store.markPublished("org-1", row.id, new Date(clock));
+      await store.markPublished("org-1", created.versions[0].id, new Date(clock));
     }
 
     // 3. Inside the miss-refresh spacing the cached answer stands (two starts do not become two rebuilds).
@@ -513,37 +521,32 @@ describe("the start answer refreshes inside its TTL", () => {
 });
 
 /**
- * **A collision is an incomplete estate** (L31 round 3, review P2-4).
- *
- * The plan drops the loser of a document-name collision, so one identity has no document at all. A startability answer built
- * only from "every mapped event has an id" would then read as complete and could pin a version whose collided event can never
- * execute — the same class as pinning an unpublished draft. Collisions therefore make the map incomplete, and an incomplete
- * map refuses the start (`null`), exactly like a truncated read or a refused definition.
+ * Identity Option A: the display label is not the identity. Two source constructs whose generated labels happen to be
+ * the same string are two workflows, both planned, both startable — nothing is dropped or merged.
  */
-describe("a document-name collision is never startable", () => {
-  it("answers null instead of pinning a version whose collided event has no document", async () => {
-    // Two runtime whose `(aggregate, event)` pairs slug to the same document name `a-b-cc`.
-    const first: CompilationSource = {
-      orgId: "org-1",
+describe("a shared display label never merges two generated workflows", () => {
+  const first: CompilationSource = {
+    orgId: "org-1",
+    name: "a",
+    version: 1,
+    definition: {
       name: "a",
-      version: 1,
-      definition: {
-        name: "a",
-        initial: "start",
-        states: { start: { on: { "b-cc": { target: "done" } } }, done: { final: true } },
-      },
-    };
-    const second: CompilationSource = {
-      orgId: "org-1",
+      initial: "start",
+      states: { start: { on: { "b-cc": { target: "done" } } }, done: { final: true } },
+    },
+  };
+  const second: CompilationSource = {
+    orgId: "org-1",
+    name: "a-b",
+    version: 1,
+    definition: {
       name: "a-b",
-      version: 1,
-      definition: {
-        name: "a-b",
-        initial: "start",
-        states: { start: { on: { cc: { target: "done" } } }, done: { final: true } },
-      },
-    };
+      initial: "start",
+      states: { start: { on: { cc: { target: "done" } } }, done: { final: true } },
+    },
+  };
 
+  it("plans both under the shared label with their own origins", async () => {
     const built = await buildStateMachineVersionMap("org-1", {
       sources: {
         async listStateMachineVersions() {
@@ -556,12 +559,21 @@ describe("a document-name collision is never startable", () => {
         },
       },
     });
-    expect(built.collisions).toBe(1);
+    expect(built.collisions).toBe(0);
+    expect(
+      built.entries.map((entry) => [entry.stateMachine, entry.event, entry.documentName]),
+    ).toEqual([
+      ["a", "b-cc", "a-b-cc"],
+      ["a-b", "cc", "a-b-cc"],
+    ]);
+    // Each origin is a separate workflow still to be created.
+    expect(new Set(built.entries.map((entry) => entry.identity)).size).toBe(2);
+  });
 
-    // Even with `a`'s (single) document published, the estate is not complete: refuse the start rather than pick a side.
-    const translated = compileStateMachineDefinition(first.definition);
-    const only = translated.documents[0];
-    if (!only) throw new Error("the fixture must translate");
+  it("makes both startable once both published, each pinned by its own id", async () => {
+    const a = compileStateMachineDefinition(first.definition).documents[0];
+    const b = compileStateMachineDefinition(second.definition).documents[0];
+    if (!a || !b) throw new Error("fixtures must translate");
     const resolver = createStateMachineDocumentResolver({
       sources: {
         async listStateMachineVersions() {
@@ -572,16 +584,20 @@ describe("a document-name collision is never startable", () => {
         async listDocuments() {
           return [
             {
-              id: "definition-a-b-cc",
-              orgId: "org-1",
-              name: only.document.name,
-              version: 1,
-              status: "published" as const,
-              document: only.document,
-              createdBy: "collision",
-              createdAt: new Date("2026-12-08T12:00:00.000Z"),
-              publishedAt: new Date("2026-12-08T12:00:00.000Z"),
-              source: { stateMachine: "a", stateMachineVersion: 1, event: only.event },
+              ...definitionRow(a.document.name, 1, "definition-a", "published", a.document, {
+                stateMachine: "a",
+                stateMachineVersion: 1,
+                event: a.event,
+              }),
+              workflowId: "workflow-a",
+            },
+            {
+              ...definitionRow(b.document.name, 1, "definition-b", "published", b.document, {
+                stateMachine: "a-b",
+                stateMachineVersion: 1,
+                event: b.event,
+              }),
+              workflowId: "workflow-b",
             },
           ];
         },
@@ -589,29 +605,24 @@ describe("a document-name collision is never startable", () => {
       ttlMs: 0,
       missRefreshMs: 0,
     });
-    await expect(
-      resolver.startableVersion({ orgId: "org-1", stateMachine: "a" }),
-    ).resolves.toBeNull();
+    await expect(resolver.startableVersion({ orgId: "org-1", stateMachine: "a" })).resolves.toBe(1);
+    await expect(resolver.startableVersion({ orgId: "org-1", stateMachine: "a-b" })).resolves.toBe(
+      1,
+    );
 
-    const blastRadius = createStateMachineRetirementBlastRadius({
-      sources: {
-        async listStateMachineVersions() {
-          return { rows: [first, second], truncated: false };
-        },
-      },
-      workflowDocuments: {
-        async listDocuments() {
-          return [];
-        },
-      },
-      instances: {
-        async countPinnedTo() {
-          return 0;
-        },
-      },
+    const resolvedA = await resolver.resolve({
+      orgId: "org-1",
+      stateMachine: "a",
+      typeVersion: 1,
+      event: a.event,
     });
-    await expect(
-      blastRadius.forWorkflowVersion("org-1", only.document.name, 1),
-    ).resolves.toBeNull();
+    const resolvedB = await resolver.resolve({
+      orgId: "org-1",
+      stateMachine: "a-b",
+      typeVersion: 1,
+      event: b.event,
+    });
+    expect(resolvedA?.documentId).toBe("definition-a");
+    expect(resolvedB?.documentId).toBe("definition-b");
   });
 });

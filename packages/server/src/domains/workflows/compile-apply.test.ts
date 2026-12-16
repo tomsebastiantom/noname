@@ -16,7 +16,7 @@ import type { CompilationPlan } from "./compile-plan-build";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./compile-test-helpers";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDocumentRow, WorkflowRunStore } from "./ports";
-import { createWorkflowService } from "./service";
+import { createWorkflowTestService } from "./testing/author";
 
 /**
  * RFC-WORKFLOW-006 §7 step 3 — **the apply path**: publish the planned documents, converge, and refuse on any gate failure.
@@ -70,7 +70,7 @@ async function planOf(
 /** A store + the **real definition service** (`createWorkflowService`) — the apply path has no writer of its own. */
 function workspace() {
   const store = createMemoryWorkflowStore();
-  const service = createWorkflowService({ store, ports: {} });
+  const service = createWorkflowTestService({ store, ports: {} });
   return { store, service };
 }
 
@@ -203,12 +203,10 @@ describe("the apply path publishes through the lifecycle", () => {
     // The crash window is a draft the *compile* authored and had not yet published, so it carries the
     // compiler's source (DECISION-WORKFLOW-AUTHORING-UX D2); a hand-authored draft of the same content is not
     // adopted into the compiled family.
-    const drafted = await service.createDraft(ORG, OPERATOR, target.document, {
-      source: {
-        stateMachine: target.stateMachine,
-        stateMachineVersion: target.stateMachineVersion,
-        event: target.event,
-      },
+    const drafted = await service.createGeneratedWorkflow(ORG, OPERATOR, target.document, {
+      stateMachine: target.stateMachine,
+      stateMachineVersion: target.stateMachineVersion,
+      event: target.event,
     });
     expect(drafted.ok).toBe(true);
     if (!drafted.ok) return;
@@ -240,20 +238,79 @@ describe("the apply path publishes through the lifecycle", () => {
 
     // The same content, authored by hand: the planner will not treat it as a compiled document (the provenance differs),
     // so it plans a new compiled version; the guarded write then refuses the family's mixed origin.
-    const drafted = await service.createDraft(ORG, OPERATOR, target.document);
-    expect(drafted.ok).toBe(true);
+    const authored = await service.createWorkflow(ORG, OPERATOR, target.document);
+    expect(authored.ok).toBe(true);
+    if (!authored.ok) return;
 
     const rePlanned = await planOf(store);
     const entry = rePlanned.plan.documents.find(
       (document) => document.documentName === target.documentName,
     );
-    expect(entry?.action).toBe("new-version");
+    expect(entry?.action).toBe("create");
+    // Identity Option A: the hand-authored workflow keeps its own id; a generated workflow of the same label is a
+    // separate item, never an adoption of the manual draft.
+    expect(entry?.workflowId).toBeNull();
 
     const applied = await applyCompilation({ result: rePlanned, service, actor: OPERATOR });
-    expect(applied.ok).toBe(false);
-    if (!applied.ok) expect(applied.reason).toContain("hand-authored");
-    const rows = (await publishedRows(store)).filter((row) => row.name === target.documentName);
-    expect(rows.every((row) => row.status === "draft" && row.source === null)).toBe(true);
+    expect(applied.ok).toBe(true);
+    const generated = (await service.listWorkflows(ORG)).find(
+      (workflow) => workflow.id !== authored.value.id && workflow.name === target.documentName,
+    );
+    const generatedRows = (await publishedRows(store)).filter(
+      (row) =>
+        row.workflowId === generated?.id && row.status === "published" && row.source !== null,
+    );
+    expect(generatedRows).toHaveLength(1);
+    const manual = await store.getWorkflowView(ORG, authored.value.id);
+    expect(manual?.versions[0]?.source).toBeNull();
+    expect(manual?.versions[0]?.status).toBe("draft");
+  });
+
+  it("keeps one generated workflow per event across two machine versions in ONE plan (identity Option A)", async () => {
+    const { store, service } = workspace();
+    const v1 = cartStateMachine;
+    const v2 = { ...cartStateMachine, version: 2 };
+    const plan = await planOf(store, {
+      sources: sourcesOf([
+        { name: v1.name, version: 1, definition: v1 },
+        { name: v2.name, version: 2, definition: v2 },
+      ]),
+    });
+    expect(plan.plan.counts.create).toBe(13);
+    expect(plan.plan.counts["new-version"]).toBe(13);
+
+    const applied = await applyCompilation({ result: plan, service, actor: OPERATOR });
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+    expect(applied.counts.authored).toBe(26);
+    expect(applied.counts.published).toBe(26);
+
+    // One workflow per event (13, not 26), each carrying both machine versions as versions of the same workflow id.
+    const workflows = await service.listWorkflows(ORG);
+    expect(workflows).toHaveLength(13);
+    expect(new Set(workflows.map((workflow) => workflow.id)).size).toBe(13);
+    for (const workflow of workflows) {
+      expect(workflow.versions.map((version) => version.version).sort()).toEqual([1, 2]);
+      expect(workflow.versions.every((version) => version.status === "published")).toBe(true);
+      expect(
+        new Set(workflow.versions.map((version) => version.source?.stateMachineVersion)),
+      ).toEqual(new Set([1, 2]));
+    }
+    // Both rows applied for one event name the same workflow id.
+    const addToCart = applied.applied.filter(
+      (document) => document.documentName === "cart-addtocart",
+    );
+    expect(addToCart).toHaveLength(2);
+    expect(new Set(addToCart.map((document) => document.workflowId)).size).toBe(1);
+
+    // A re-run after the two-version apply converges: every event is reused.
+    const after = await planOf(store, {
+      sources: sourcesOf([
+        { name: v1.name, version: 1, definition: v1 },
+        { name: v2.name, version: 2, definition: v2 },
+      ]),
+    });
+    expect(after.plan.counts.reuse).toBe(26);
   });
 
   it("prints what changed, and what it left alone", async () => {

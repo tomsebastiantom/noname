@@ -9,17 +9,16 @@ import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./li
 import type {
   CreateDocumentInput,
   CreateRunInput,
-  GuardedCreateDocumentInput,
-  GuardedCreateDocumentResult,
   WorkflowDocumentRow,
   WorkflowDocumentStatus,
+  WorkflowRow,
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunStatus,
   WorkflowRunStore,
 } from "./ports";
 import { SUBFLOW_LINK_FACT } from "./runner";
-import { workflowDocuments, workflowRunEvents, workflowRuns } from "./schema";
+import { workflowDocuments, workflowRunEvents, workflowRuns, workflows } from "./schema";
 
 /**
  * Postgres adapter for the run record (RFC-WORKFLOW-002 §2).
@@ -43,36 +42,40 @@ function quotedTerminalStatuses(): string {
 export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
   return {
     async createDocument(input: CreateDocumentInput) {
-      // Fixture seeding with a caller-chosen version, but the family-origin rule still holds: the raw write cannot
-      // mix a manual and a compiled row in one family either (DECISION-WORKFLOW-AUTHORING-UX D2).
       return db.transaction(async (tx) => {
-        await tx.execute(
-          sql`select pg_advisory_xact_lock(hashtext(${input.orgId}), hashtext(${input.name}))`,
-        );
-        const family = await tx
-          .select({ sourceStateMachine: workflowDocuments.sourceStateMachine })
-          .from(workflowDocuments)
-          .where(
-            and(eq(workflowDocuments.orgId, input.orgId), eq(workflowDocuments.name, input.name)),
-          );
-        const compiled = family.some((row) => row.sourceStateMachine !== null);
-        const handAuthored = family.some((row) => row.sourceStateMachine === null);
-        if (input.source && handAuthored) {
+        // The owner and the one-origin rule are the port's contract (memory-store enforces both): the database's FK
+        // covers "owner exists", but only this check refuses a hand-authored version inside a generated workflow (or the
+        // reverse) — an invariant that must hold for every adapter, not just the one unit tests use.
+        const [owner] = await tx
+          .select({
+            id: workflows.id,
+            sourceStateMachine: workflows.sourceStateMachine,
+            sourceEvent: workflows.sourceEvent,
+          })
+          .from(workflows)
+          .where(and(eq(workflows.orgId, input.orgId), eq(workflows.id, input.workflowId)))
+          .limit(1);
+        if (!owner)
+          throw new StorageError("workflow not found for document", {
+            table: "workflow_documents",
+            id: input.workflowId,
+          });
+        const ownerIsGenerated = owner.sourceStateMachine !== null && owner.sourceEvent !== null;
+        if (input.source && !ownerIsGenerated)
           throw new StorageError("workflow family already has a hand-authored version", {
             table: "workflow_documents",
-            name: input.name,
+            id: input.workflowId,
           });
-        }
-        if (!input.source && compiled) {
+        if (!input.source && ownerIsGenerated)
           throw new StorageError("workflow family already has a compiled version", {
             table: "workflow_documents",
-            name: input.name,
+            id: input.workflowId,
           });
-        }
         const [row] = await tx
           .insert(workflowDocuments)
           .values({
             orgId: input.orgId,
+            workflowId: input.workflowId,
             name: input.name,
             version: input.version,
             status: "draft",
@@ -91,36 +94,104 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       });
     },
 
-    async createDocumentGuarded(
-      input: GuardedCreateDocumentInput,
-    ): Promise<GuardedCreateDocumentResult> {
-      // The family check and the next-version read happen under one transaction-scoped lock for this (org, name):
-      // a concurrent manual/compiled create cannot both observe an empty family and then write different origins
-      // (DECISION-WORKFLOW-AUTHORING-UX D2). The unique (org, name, version) index stays the last-resort guard.
+    async listWorkflows(orgId) {
+      const rows = await db
+        .select()
+        .from(workflows)
+        .where(eq(workflows.orgId, orgId))
+        .orderBy(desc(workflows.updatedAt), desc(workflows.id));
+      return rows.map(toWorkflow);
+    },
+
+    async getWorkflow(orgId, workflowId) {
+      const [row] = await db
+        .select()
+        .from(workflows)
+        .where(and(eq(workflows.orgId, orgId), eq(workflows.id, workflowId)))
+        .limit(1);
+      return row ? toWorkflow(row) : null;
+    },
+
+    async findWorkflowByOrigin(orgId, origin) {
+      const [row] = await db
+        .select()
+        .from(workflows)
+        .where(
+          and(
+            eq(workflows.orgId, orgId),
+            eq(workflows.sourceStateMachine, origin.stateMachine),
+            eq(workflows.sourceEvent, origin.event),
+          ),
+        )
+        .limit(1);
+      return row ? toWorkflow(row) : null;
+    },
+
+    async getWorkflowView(orgId, workflowId) {
+      const [workflow] = await db
+        .select()
+        .from(workflows)
+        .where(and(eq(workflows.orgId, orgId), eq(workflows.id, workflowId)))
+        .limit(1);
+      if (!workflow) return null;
+      const versions = await db
+        .select()
+        .from(workflowDocuments)
+        .where(
+          and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.workflowId, workflowId)),
+        )
+        .orderBy(desc(workflowDocuments.version));
+      return { ...toWorkflow(workflow), versions: versions.map(toDefinition) };
+    },
+
+    async createWorkflow(input) {
       return db.transaction(async (tx) => {
-        await tx.execute(
-          sql`select pg_advisory_xact_lock(hashtext(${input.orgId}), hashtext(${input.name}))`,
-        );
-        const family = await tx
-          .select({
-            sourceStateMachine: workflowDocuments.sourceStateMachine,
-            version: workflowDocuments.version,
-          })
-          .from(workflowDocuments)
-          .where(
-            and(eq(workflowDocuments.orgId, input.orgId), eq(workflowDocuments.name, input.name)),
+        // The origin guard is per generated (machine, event) identity, under a lock on that key — never on a name:
+        // display names repeat freely, so a name lock would serialize unrelated workflows and could not guard anything.
+        if (input.source) {
+          // The lock key is posted back to Postgres as a text parameter: NUL is not valid UTF-8 there, so the
+          // composite key is JSON (injective and printable) rather than a \u0000-joined string.
+          const originKey = JSON.stringify([input.source.stateMachine, input.source.event]);
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtext(${input.orgId}), hashtext(${originKey}))`,
           );
-        const compiled = family.some((row) => row.sourceStateMachine !== null);
-        const handAuthored = family.some((row) => row.sourceStateMachine === null);
-        if (input.source && handAuthored) return { ok: false, conflict: "hand-authored" };
-        if (!input.source && compiled) return { ok: false, conflict: "compiled" };
-        const version = family.reduce((max, row) => Math.max(max, row.version), 0) + 1;
-        const [row] = await tx
-          .insert(workflowDocuments)
+          const [existing] = await tx
+            .select({ id: workflows.id })
+            .from(workflows)
+            .where(
+              and(
+                eq(workflows.orgId, input.orgId),
+                eq(workflows.sourceStateMachine, input.source.stateMachine),
+                eq(workflows.sourceEvent, input.source.event),
+              ),
+            )
+            .limit(1);
+          if (existing)
+            throw new StorageError("generated workflow already exists for this origin", {
+              table: "workflows",
+              id: existing.id,
+            });
+        }
+        const [workflow] = await tx
+          .insert(workflows)
           .values({
             orgId: input.orgId,
             name: input.name,
-            version,
+            createdBy: input.createdBy,
+            sourceStateMachine: input.source?.stateMachine ?? null,
+            sourceEvent: input.source?.event ?? null,
+            seedKey: input.seedKey ?? null,
+          })
+          .returning();
+        if (!workflow)
+          throw new StorageError("workflow insert returned no row", { table: "workflows" });
+        const [draft] = await tx
+          .insert(workflowDocuments)
+          .values({
+            orgId: input.orgId,
+            workflowId: workflow.id,
+            name: input.name,
+            version: 1,
             status: "draft",
             document: input.document,
             createdBy: input.createdBy,
@@ -129,12 +200,95 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
             sourceEvent: input.source?.event ?? null,
           })
           .returning();
-        if (!row) {
-          throw new StorageError("workflow definition insert returned no row", {
+        if (!draft)
+          throw new StorageError("workflow draft insert returned no row", {
             table: "workflow_documents",
           });
+        return { ...toWorkflow(workflow), versions: [toDefinition(draft)] };
+      });
+    },
+
+    async saveDraft(orgId, workflowId, input) {
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${workflowId}))`,
+        );
+        const [workflow] = await tx
+          .select()
+          .from(workflows)
+          .where(and(eq(workflows.orgId, orgId), eq(workflows.id, workflowId)))
+          .limit(2);
+        if (!workflow) return null;
+        const nowAt = new Date();
+        const found = await tx
+          .select()
+          .from(workflowDocuments)
+          .where(
+            and(
+              eq(workflowDocuments.orgId, orgId),
+              eq(workflowDocuments.workflowId, workflowId),
+              eq(workflowDocuments.status, "draft"),
+            ),
+          )
+          .limit(1);
+        let draft = found[0];
+        if (draft) {
+          // S1: the single editable row is updated in place. A published row an old run pinned is never touched.
+          const changed = await tx
+            .update(workflowDocuments)
+            .set({
+              document: input.document,
+              name: input.name,
+              updatedAt: nowAt,
+              ...(input.source
+                ? {
+                    sourceStateMachine: input.source.stateMachine,
+                    sourceStateMachineVersion: input.source.stateMachineVersion,
+                    sourceEvent: input.source.event,
+                  }
+                : {}),
+            })
+            .where(and(eq(workflowDocuments.id, draft.id), eq(workflowDocuments.status, "draft")))
+            .returning({ id: workflowDocuments.id });
+          // A concurrent publish froze the draft between the read and this update (it does not take the lock):
+          // zero rows changed. The save is not lost — fall through and allocate a fresh working draft instead.
+          if (changed.length === 0) draft = undefined;
         }
-        return { ok: true, row: toDefinition(row) };
+        if (!draft) {
+          const [max] = await tx
+            .select({ value: sql<number>`coalesce(max(${workflowDocuments.version}), 0)::int` })
+            .from(workflowDocuments)
+            .where(
+              and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.workflowId, workflowId)),
+            );
+          await tx.insert(workflowDocuments).values({
+            orgId,
+            workflowId,
+            name: input.name,
+            version: (max?.value ?? 0) + 1,
+            status: "draft",
+            document: input.document,
+            createdBy: input.createdBy,
+            sourceStateMachine: input.source?.stateMachine ?? null,
+            sourceStateMachineVersion: input.source?.stateMachineVersion ?? null,
+            sourceEvent: input.source?.event ?? null,
+          });
+        }
+        await tx
+          .update(workflows)
+          .set({ name: input.name, updatedAt: nowAt })
+          .where(eq(workflows.id, workflowId));
+        const [updated] = await tx
+          .select()
+          .from(workflows)
+          .where(eq(workflows.id, workflowId))
+          .limit(1);
+        const versions = await tx
+          .select()
+          .from(workflowDocuments)
+          .where(eq(workflowDocuments.workflowId, workflowId))
+          .orderBy(desc(workflowDocuments.version));
+        return updated ? { ...toWorkflow(updated), versions: versions.map(toDefinition) } : null;
       });
     },
 
@@ -152,41 +306,53 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         .select()
         .from(workflowDocuments)
         .where(eq(workflowDocuments.orgId, orgId))
-        .orderBy(desc(workflowDocuments.createdAt));
+        .orderBy(desc(workflowDocuments.updatedAt));
       return rows.map(toDefinition);
     },
 
     async markPublished(orgId, id, at) {
-      const [row] = await db
-        .update(workflowDocuments)
-        .set({ status: "published", publishedAt: at })
-        .where(
-          and(
-            eq(workflowDocuments.orgId, orgId),
-            eq(workflowDocuments.id, id),
-            // Derived, not restated: the states a publish may start from are `WORKFLOW_TRANSITIONS.publish.from`.
-            // `lifecycle.test.ts` pins the derivation and `store-lifecycle.integration.test.ts` pins this statement.
-            inArray(workflowDocuments.status, [...PUBLISHABLE_DOCUMENT_STATUSES]),
-          ),
-        )
-        .returning();
-      return row ? toDefinition(row) : null;
+      return db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ workflowId: workflowDocuments.workflowId })
+          .from(workflowDocuments)
+          .where(and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.id, id)))
+          .limit(1);
+        if (!owner) return null;
+        // The same (org, workflow) lock saveDraft takes: a publish and a save of the same workflow cannot interleave,
+        // so the row frozen is a row a save finished writing, and a save after the freeze starts a new draft.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${owner.workflowId}))`,
+        );
+        const [row] = await tx
+          .update(workflowDocuments)
+          .set({ status: "published", publishedAt: at, updatedAt: at })
+          .where(
+            and(
+              eq(workflowDocuments.orgId, orgId),
+              eq(workflowDocuments.id, id),
+              inArray(workflowDocuments.status, [...PUBLISHABLE_DOCUMENT_STATUSES]),
+            ),
+          )
+          .returning();
+        return row ? toDefinition(row) : null;
+      });
     },
 
-    async listDocumentVersions(orgId, name) {
-      // The document is not selected: resolution needs the state and the version number, and the winner's document is one
-      // `getDocument` away (RFC-WORKFLOW-005 §D3 / the port's comment).
+    async listDocumentVersions(orgId, workflowId) {
       const rows = await db
         .select({
           id: workflowDocuments.id,
           orgId: workflowDocuments.orgId,
+          workflowId: workflowDocuments.workflowId,
           name: workflowDocuments.name,
           version: workflowDocuments.version,
           status: workflowDocuments.status,
           publishedAt: workflowDocuments.publishedAt,
         })
         .from(workflowDocuments)
-        .where(and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.name, name)))
+        .where(
+          and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.workflowId, workflowId)),
+        )
         .orderBy(desc(workflowDocuments.version));
       return rows.map((row) => ({
         ...row,
@@ -195,8 +361,6 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
     },
 
     async markRetired(orgId, id) {
-      // A retire touches the **status only**. The document is not read and not written: a published version's bytes are
-      // immutable (RFC-WORKFLOW-005 §D2), and a statement that never names the column cannot break that by accident.
       const [row] = await db
         .update(workflowDocuments)
         .set({ status: "archived" })
@@ -204,21 +368,18 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           and(
             eq(workflowDocuments.orgId, orgId),
             eq(workflowDocuments.id, id),
-            // Derived from `WORKFLOW_TRANSITIONS.retire.from`: the CAS moves a live (draft or published) version only, so
-            // a second retire is a no-op rather than a silent re-archive. The list lives in `lifecycle.ts` so this
-            // statement cannot disagree with the service's own check.
             inArray(workflowDocuments.status, [...RETIRABLE_DOCUMENT_STATUSES]),
           ),
         )
         .returning();
       return row ? toDefinition(row) : null;
     },
-
     async createRun(input: CreateRunInput) {
       const [row] = await db
         .insert(workflowRuns)
         .values({
           orgId: input.orgId,
+          workflowId: input.workflowId,
           definitionId: input.definitionId,
           name: input.name,
           version: input.version,
@@ -240,7 +401,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
     async listRuns(orgId, filter) {
       const where = and(
         eq(workflowRuns.orgId, orgId),
-        filter.name ? eq(workflowRuns.name, filter.name) : undefined,
+        filter.workflowId ? eq(workflowRuns.workflowId, filter.workflowId) : undefined,
         filter.status ? eq(workflowRuns.status, filter.status) : undefined,
       );
       const [rows, [counted]] = await Promise.all([
@@ -248,6 +409,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           .select({
             id: workflowRuns.id,
             orgId: workflowRuns.orgId,
+            workflowId: workflowRuns.workflowId,
             definitionId: workflowRuns.definitionId,
             name: workflowRuns.name,
             version: workflowRuns.version,
@@ -472,7 +634,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       });
     },
 
-    async listWaitingForEvent(orgId, event, correlationKey, limit, workflow = null) {
+    async listWaitingForEvent(orgId, event, correlationKey, limit, workflowId = null) {
       const rows = await db
         .select()
         .from(workflowRuns)
@@ -485,7 +647,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
               ? sql`(${workflowRuns.awaitedEvent}->>'correlationKey') is null`
               : sql`${workflowRuns.awaitedEvent}->>'correlationKey' = ${correlationKey}`,
             // A scoped token's delivery names one workflow (A3); a session's delivery is tenant-wide (the null arm).
-            workflow === null ? sql`true` : eq(workflowRuns.name, workflow),
+            workflowId === null ? sql`true` : eq(workflowRuns.workflowId, workflowId),
           ),
         )
         .orderBy(asc(workflowRuns.nextStepAt))
@@ -602,6 +764,7 @@ function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
   return {
     id: String(row.id),
     orgId: String(row.org_id),
+    workflowId: String(row.workflow_id),
     definitionId: String(row.definition_id),
     name: String(row.name),
     version: Number(row.version),
@@ -625,6 +788,24 @@ function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
   };
 }
 
+type WorkflowDbRow = typeof workflows.$inferSelect;
+
+/** The workflow item row (display name free, duplicates allowed; id is the identity). */
+function toWorkflow(row: WorkflowDbRow): WorkflowRow {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    source:
+      row.sourceStateMachine !== null && row.sourceEvent !== null
+        ? { stateMachine: row.sourceStateMachine, event: row.sourceEvent }
+        : null,
+    seedKey: row.seedKey ?? null,
+  };
+}
 function toDefinition(row: DefinitionRow): WorkflowDocumentRow {
   // The three source columns are one fact (DECISION-WORKFLOW-AUTHORING-UX): all set, or all null. A row with a
   // partial triple is malformed storage and is not silently turned into "hand-authored" or "compiled".
@@ -646,6 +827,7 @@ function toDefinition(row: DefinitionRow): WorkflowDocumentRow {
   return {
     id: row.id,
     orgId: row.orgId,
+    workflowId: row.workflowId,
     name: row.name,
     version: row.version,
     status: row.status as WorkflowDocumentRow["status"],
@@ -667,6 +849,7 @@ function toRun(row: RunRow): WorkflowRunRow {
   return {
     id: row.id,
     orgId: row.orgId,
+    workflowId: row.workflowId,
     definitionId: row.definitionId,
     name: row.name,
     version: row.version,

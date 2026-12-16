@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createWorkflowExportHandler } from "./export-handler";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDocumentRow, WorkflowRunnerPorts } from "./ports";
-import { createWorkflowService, ENGINE_ACTOR } from "./service";
+import { ENGINE_ACTOR } from "./service";
+import { createWorkflowTestService } from "./testing/author";
 
 /**
  * The two cutover seams RFC-WORKFLOW-006 §7 step 5 names, as behaviour rather than as an intention:
@@ -45,16 +46,16 @@ function setup() {
   const store = createMemoryWorkflowStore();
   const notify = vi.fn(async () => ({ deliveryId: `delivery-${Math.random()}` }));
   const ports: WorkflowRunnerPorts = { notify, audienceMemberships: vi.fn(async () => []) };
-  const service = createWorkflowService({ store, ports, now: () => T0 });
+  const service = createWorkflowTestService({ store, ports, now: () => T0 });
   return { store, service, notify };
 }
 
 type Service = ReturnType<typeof setup>["service"];
 
 async function authorAndPublish(service: Service, document: unknown): Promise<WorkflowDocumentRow> {
-  const draft = await service.createDraft("org-1", HUMAN, document);
-  if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-  const published = await service.publish("org-1", HUMAN, draft.value.id);
+  const created = await service.createWorkflow("org-1", HUMAN, document);
+  if (!created.ok) throw new Error(JSON.stringify(created.issues));
+  const published = await service.publish("org-1", HUMAN, created.value.versions[0]!.id);
   if (!published.ok) throw new Error(published.error);
   return published.value;
 }
@@ -98,7 +99,7 @@ describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
     const rejection = vi.fn(async () => {
       throw new Error("the export gate must refuse before creating a file");
     });
-    const service = createWorkflowService({
+    const service = createWorkflowTestService({
       store,
       ports: {
         notify: vi.fn(async () => ({ deliveryId: "d" })),
@@ -134,11 +135,12 @@ describe("engine-actored internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
 
   it("the engine actor may start but may not author, publish or retire", async () => {
     const { service } = setup();
-    const draft = await service.createDraft("org-1", HUMAN, v1Document);
-    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+    const created = await service.createWorkflow("org-1", HUMAN, v1Document);
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    const draft = { ok: true as const, value: created.value.versions[0]! };
 
     // Each refusal is the *service's* gate, not the HTTP edge's: these calls never cross a route.
-    const authored = await service.createDraft("org-1", ENGINE_ACTOR, v2Document);
+    const authored = await service.createWorkflow("org-1", ENGINE_ACTOR, v2Document);
     const unpublished = await service.publish("org-1", ENGINE_ACTOR, draft.value.id);
     const published = await service.publish("org-1", HUMAN, draft.value.id);
     if (!published.ok) throw new Error(published.error);
@@ -187,7 +189,14 @@ describe("version-pinned internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
   it("keeps a pinned instance on its version after a later publish — proved by the document it executes", async () => {
     const { service, notify } = setup();
     const v1 = await authorAndPublish(service, v1Document);
-    const v2 = await authorAndPublish(service, v2Document);
+    // A later publish is a new working draft of the SAME workflow (S1), not a new workflow with the same label.
+    const saved = await service.saveDraft("org-1", HUMAN, v1.workflowId, v2Document);
+    if (!saved.ok) throw new Error(JSON.stringify(saved.issues));
+    const v2draft = saved.value.versions.find((version) => version.status === "draft");
+    if (!v2draft) throw new Error("expected a new working draft");
+    const v2published = await service.publish("org-1", HUMAN, v2draft.id);
+    if (!v2published.ok) throw new Error(v2published.error);
+    const v2 = v2published.value;
     expect(v2.version).toBe(2);
 
     // A name start resolves the newest published version...
@@ -234,8 +243,9 @@ describe("version-pinned internal start (RFC-WORKFLOW-006 §7 step 5)", () => {
 
   it("refuses a pinned start on a draft, and on a version that does not exist", async () => {
     const { service } = setup();
-    const draft = await service.createDraft("org-1", HUMAN, v1Document);
-    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+    const created = await service.createWorkflow("org-1", HUMAN, v1Document);
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    const draft = { ok: true as const, value: created.value.versions[0]! };
 
     const onDraft = await service.startEngineRun("org-1", { definitionId: draft.value.id });
     expect(onDraft.ok).toBe(false);

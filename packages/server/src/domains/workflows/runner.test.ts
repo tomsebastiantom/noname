@@ -12,6 +12,7 @@ function definition(document: WorkflowDocument): WorkflowDocumentRow {
   return {
     id: "11111111-1111-4111-8111-111111111111",
     orgId: ORG,
+    workflowId: "22222222-2222-4222-8222-222222222222",
     name: document.name,
     version: 1,
     status: "published",
@@ -32,6 +33,7 @@ async function start(
 ): Promise<WorkflowRunRow> {
   return store.createRun({
     orgId: ORG,
+    workflowId: "22222222-2222-4222-8222-222222222222",
     definitionId: "11111111-1111-4111-8111-111111111111",
     name: document.name,
     version: 1,
@@ -670,7 +672,10 @@ describe("workflow runner (P1)", () => {
         {
           id: "child",
           kind: "workflow",
-          params: { name: "order-followup", input: { source: "parent" } },
+          params: {
+            workflowId: "33333333-3333-4333-8333-333333333333",
+            input: { source: "parent" },
+          },
         },
         { id: "done", kind: "end", params: {} },
       ],
@@ -698,7 +703,7 @@ describe("workflow runner (P1)", () => {
     });
     expect(subWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: "order-followup",
+        workflowId: "33333333-3333-4333-8333-333333333333",
         input: { source: "parent" },
         parentRunId: run.id,
         parentStepId: "child",
@@ -812,7 +817,11 @@ describe("workflow runner (P1)", () => {
       name: "parent",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "child", kind: "workflow", params: { name: "parking-child" } },
+        {
+          id: "child",
+          kind: "workflow",
+          params: { workflowId: "33333333-3333-4333-8333-333333333333" },
+        },
         { id: "after", kind: "transform", params: { expr: "'ran'" } },
       ],
     };
@@ -845,7 +854,7 @@ describe("workflow runner (P1)", () => {
     expect(subWorkflow).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "start" }));
     expect(readSubWorkflowLink(parked.facts, "child")).toMatchObject({
       state: "ok",
-      link: { childRunId: "child-run", name: "parking-child" },
+      link: { childRunId: "child-run", workflowId: "33333333-3333-4333-8333-333333333333" },
     });
     const parkedEvent = (await store.listEvents(ORG, parked.id)).find(
       (event) => event.type === "parked",
@@ -853,7 +862,8 @@ describe("workflow runner (P1)", () => {
     // The operator-readable half of the link: the timeline names the child the parent is waiting for.
     expect(parkedEvent?.payload.subWorkflow).toEqual({
       runId: "child-run",
-      name: "parking-child",
+      name: "33333333-3333-4333-8333-333333333333",
+      workflowId: "33333333-3333-4333-8333-333333333333",
     });
     expect(parkedEvent?.payload.nextStepAt).toBeNull();
 

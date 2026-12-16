@@ -1,0 +1,5 @@
+ALTER TABLE "workflows" ADD COLUMN "seed_key" text;--> statement-breakpoint
+ALTER TABLE "workflow_documents" ADD CONSTRAINT "workflow_documents_workflow_id_workflows_id_fk" FOREIGN KEY ("workflow_id") REFERENCES "public"."workflows"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "workflow_runs" ADD CONSTRAINT "workflow_runs_workflow_id_workflows_id_fk" FOREIGN KEY ("workflow_id") REFERENCES "public"."workflows"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "workflow_runs" ADD CONSTRAINT "workflow_runs_definition_id_workflow_documents_id_fk" FOREIGN KEY ("definition_id") REFERENCES "public"."workflow_documents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "workflows_org_seed_key" ON "workflows" USING btree ("org_id","seed_key") WHERE "workflows"."seed_key" IS NOT NULL;

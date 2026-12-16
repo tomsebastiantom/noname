@@ -36,6 +36,7 @@ const NOW = new Date("2026-12-05T10:00:00.000Z");
 const definition: WorkflowDocumentDto = {
   id: "def-1",
   orgId: "org-1",
+  workflowId: "wf-1",
   name: "welcome-series",
   version: 1,
   status: "published",
@@ -84,6 +85,7 @@ function view(overrides: Partial<WorkflowRunViewDto["run"]> = {}): WorkflowRunVi
     run: {
       id: "run-1",
       orgId: "org-1",
+      workflowId: "wf-1",
       documentId: "def-1",
       name: "welcome-series",
       version: 1,

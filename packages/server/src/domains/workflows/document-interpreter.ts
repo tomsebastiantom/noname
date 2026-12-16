@@ -148,6 +148,7 @@ export function createDocumentInterpreter(deps: DocumentInterpreterDeps): Transi
 
       const created = await deps.store.createRun({
         orgId: input.orgId,
+        workflowId: definition.workflowId,
         definitionId: definition.id,
         name: definition.name,
         version: definition.version,

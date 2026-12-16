@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowService } from "../service";
-import { definitionRow, runView, summaryRow } from "../testing/rows";
+import { definitionRow, runView, summaryRow, workflowView } from "../testing/rows";
 import { createWorkflowTokenService, type WorkflowTokenService } from "../token-service";
 import { createMemoryWorkflowTokenStore } from "../token-store";
 import { createWorkflowsRoutes } from "./api";
@@ -39,9 +39,13 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
       value: runView({ run: { status: "cancelled" as const } }),
     })),
     listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
-    // The mint route resolves the workflow name against the tenant's definitions (a credential for a name that
-    // cannot exist is refused at the mint, not discovered at the first start).
-    listDocuments: vi.fn(async () => [definitionRow()]),
+    listWorkflows: vi.fn(async () => [workflowView()]),
+    // The mint route resolves the workflow id against the tenant's workflows (a credential for an id that cannot
+    // exist is refused at the mint, not discovered at the first start).
+    getWorkflow: vi.fn(async () => workflowView()),
+    createWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
+    saveDraft: vi.fn(async () => ({ ok: true, value: workflowView() })),
+    publishWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
     backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null, parkedOnChild: 0 })),
   } as unknown as WorkflowService;
 
@@ -54,18 +58,22 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
   return { routes, service, tokens, store };
 }
 
+/** The workflow id the default fixtures (token and run) agree on. */
+const WF = "wf-1";
+const OTHER_WF = "wf-other";
+
 async function mint(
   tokens: WorkflowTokenService,
   input: Partial<{
     orgId: string;
-    workflow: string;
+    workflowId: string;
     scopes: ("start" | "deliver" | "read")[];
     ttlMs: number;
   }> = {},
 ) {
   return tokens.mint({
     orgId: input.orgId ?? "org-1",
-    workflow: input.workflow ?? "order-thanks",
+    workflowId: input.workflowId ?? WF,
     createdBy: "admin-1",
     ...(input.scopes ? { scopes: input.scopes } : {}),
     ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}),
@@ -99,13 +107,13 @@ describe("scoped workflow token accepted", () => {
     const { routes, service, tokens } = harness();
     const { token, record } = await mint(tokens);
 
-    const response = await post(routes, "/api/workflows/runs", { name: "order-thanks" }, token);
+    const response = await post(routes, "/api/workflows/runs", { workflowId: WF }, token);
 
     expect(response.status).toBe(200);
     expect(service.startRun).toHaveBeenCalledWith(
       "org-1",
       { kind: "workflow-token", id: record.id },
-      expect.objectContaining({ name: "order-thanks" }),
+      expect.objectContaining({ workflowId: WF }),
       // A scoped credential carries no tenant permissions, so a run it starts can never export.
       [],
     );
@@ -136,7 +144,7 @@ describe("scoped workflow token accepted", () => {
     // The scope is applied, not trusted: the filter names the token's workflow even though the caller passed none.
     expect(service.listRuns).toHaveBeenCalledWith(
       "org-1",
-      expect.objectContaining({ name: "order-thanks" }),
+      expect.objectContaining({ workflowId: WF }),
     );
   });
 
@@ -162,7 +170,7 @@ describe("scoped workflow token accepted", () => {
         orgId: "org-1",
         event: "payment.succeeded",
         correlationKey: "cust-1",
-        workflow: "order-thanks",
+        workflowId: WF,
       }),
     );
     enqueue.mockRestore();
@@ -194,12 +202,12 @@ describe("scoped workflow token refused", () => {
 
   it("refuses another workflow's run with the explicit mismatch code", async () => {
     const { routes, tokens } = harness();
-    const { token } = await mint(tokens, { workflow: "order-thanks", scopes: ["read"] });
+    const { token } = await mint(tokens, { workflowId: WF, scopes: ["read"] });
 
     const response = await get(routes, "/api/workflows/runs/run-1", token);
-    // The fixture run is `order-thanks`; make the token a different workflow's and assert the refusal on a run the
+    // The fixture run belongs to WF; make the token a different workflow's and assert the refusal on a run the
     // service returns as another workflow's.
-    const other = await mint(tokens, { workflow: "welcome-series", scopes: ["read"] });
+    const other = await mint(tokens, { workflowId: OTHER_WF, scopes: ["read"] });
     const refused = await get(routes, "/api/workflows/runs/run-1", other.token);
     expect(refused.status).toBe(403);
     const body = (await refused.json()) as { code: string };
@@ -210,9 +218,9 @@ describe("scoped workflow token refused", () => {
 
   it("refuses starting a workflow it is not scoped to", async () => {
     const { routes, service, tokens } = harness();
-    const { token } = await mint(tokens, { workflow: "order-thanks" });
+    const { token } = await mint(tokens, { workflowId: WF });
 
-    const response = await post(routes, "/api/workflows/runs", { name: "welcome-series" }, token);
+    const response = await post(routes, "/api/workflows/runs", { workflowId: OTHER_WF }, token);
     expect(response.status).toBe(403);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_WORKFLOW_MISMATCH");
@@ -221,9 +229,9 @@ describe("scoped workflow token refused", () => {
 
   it("refuses listing another workflow's runs", async () => {
     const { routes, tokens } = harness();
-    const { token } = await mint(tokens, { workflow: "order-thanks", scopes: ["read"] });
+    const { token } = await mint(tokens, { workflowId: WF, scopes: ["read"] });
 
-    const response = await get(routes, "/api/workflows/runs?name=welcome-series", token);
+    const response = await get(routes, `/api/workflows/runs?workflowId=${OTHER_WF}`, token);
     expect(response.status).toBe(403);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_WORKFLOW_MISMATCH");
@@ -234,7 +242,7 @@ describe("scoped workflow token refused", () => {
     const { token } = await mint(tokens, { orgId: "org-2" });
 
     // The route's harness asserts org-1 (the edge's HMAC organisation); the credential is org-2's.
-    const response = await post(routes, "/api/workflows/runs", { name: "order-thanks" }, token);
+    const response = await post(routes, "/api/workflows/runs", { workflowId: WF }, token);
     expect(response.status).toBe(403);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_TENANT_MISMATCH");
@@ -245,7 +253,7 @@ describe("scoped workflow token refused", () => {
     const { token, record } = await mint(tokens);
     await tokens.revoke("org-1", record.id);
 
-    const response = await post(routes, "/api/workflows/runs", { name: "order-thanks" }, token);
+    const response = await post(routes, "/api/workflows/runs", { workflowId: WF }, token);
     expect(response.status).toBe(401);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_TOKEN_REVOKED");
@@ -260,7 +268,7 @@ describe("scoped workflow token refused", () => {
     const { token } = await mint(tokens, { ttlMs: 5 * 60 * 1000 });
 
     now = new Date(NOW.getTime() + 6 * 60 * 1000);
-    const response = await post(routes, "/api/workflows/runs", { name: "order-thanks" }, token);
+    const response = await post(routes, "/api/workflows/runs", { workflowId: WF }, token);
     expect(response.status).toBe(401);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_TOKEN_EXPIRED");
@@ -270,7 +278,7 @@ describe("scoped workflow token refused", () => {
     const { routes, tokens } = harness();
     const { token } = await mint(tokens, { scopes: ["read"] });
 
-    const response = await post(routes, "/api/workflows/runs", { name: "order-thanks" }, token);
+    const response = await post(routes, "/api/workflows/runs", { workflowId: WF }, token);
     expect(response.status).toBe(403);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_SCOPE_DENIED");
@@ -281,7 +289,7 @@ describe("scoped workflow token refused", () => {
     const response = await post(
       routes,
       "/api/workflows/runs",
-      { name: "order-thanks" },
+      { workflowId: WF },
       "nnwf_forged.sig",
     );
     expect(response.status).toBe(401);
@@ -294,8 +302,8 @@ describe("scoped workflow token refused", () => {
     const { token } = await mint(tokens);
 
     const attempts = [
-      await post(routes, "/api/workflows/definitions", {}, token),
-      await post(routes, "/api/workflows/tokens", { workflow: "order-thanks" }, token),
+      await post(routes, "/api/workflows", {}, token),
+      await post(routes, "/api/workflows/tokens", { workflowId: WF }, token),
       await get(routes, "/api/workflows/backlog", token),
       await get(routes, "/api/workflows/tokens", token),
       await routes.request("/api/workflows/tokens/some-id", {
@@ -323,12 +331,7 @@ describe("scoped workflow token refused", () => {
     // No `tokens`: the deployment cannot check revocation, so it must refuse rather than verify a signature only.
     routes.route("/api/workflows", createWorkflowsRoutes(service));
 
-    const response = await post(
-      routes,
-      "/api/workflows/runs",
-      { name: "order-thanks" },
-      "nnwf_abc.def",
-    );
+    const response = await post(routes, "/api/workflows/runs", { workflowId: WF }, "nnwf_abc.def");
     expect(response.status).toBe(503);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("WORKFLOW_TOKEN_STORE_UNAVAILABLE");
@@ -353,16 +356,16 @@ describe("token management routes (session only)", () => {
     const { routes } = harness();
 
     const minted = await post(routes, "/api/workflows/tokens", {
-      workflow: "order-thanks",
+      workflowId: WF,
       scopes: ["start", "read"],
       ttlMinutes: 60,
     });
     expect(minted.status).toBe(200);
     const mintedBody = (await minted.json()) as {
-      data: { token: string; id: string; workflow: string; scopes: string[]; expiresAt: string };
+      data: { token: string; id: string; workflowId: string; scopes: string[]; expiresAt: string };
     };
     expect(mintedBody.data.token.startsWith("nnwf_")).toBe(true);
-    expect(mintedBody.data.workflow).toBe("order-thanks");
+    expect(mintedBody.data.workflowId).toBe(WF);
     expect(mintedBody.data.scopes).toEqual(["start", "read"]);
     expect(mintedBody.data.expiresAt).toBe(new Date(NOW.getTime() + 60 * 60 * 1000).toISOString());
 
@@ -376,7 +379,7 @@ describe("token management routes (session only)", () => {
 
   it("revokes by id and answers not-found for an unknown id", async () => {
     const { routes } = harness();
-    const minted = await post(routes, "/api/workflows/tokens", { workflow: "order-thanks" });
+    const minted = await post(routes, "/api/workflows/tokens", { workflowId: WF });
     const { data } = (await minted.json()) as { data: { id: string } };
 
     const revoked = await routes.request(`/api/workflows/tokens/${data.id}`, { method: "DELETE" });
@@ -390,7 +393,7 @@ describe("token management routes (session only)", () => {
 
   it("rejects a malformed mint request", async () => {
     const { routes } = harness();
-    const response = await post(routes, "/api/workflows/tokens", { workflow: "" });
+    const response = await post(routes, "/api/workflows/tokens", { workflowId: "" });
     expect(response.status).toBe(400);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe("BAD_REQUEST");
@@ -401,12 +404,12 @@ describe("the token surface's refusal codes are the contract's set", () => {
   it("uses only codes the clients know", async () => {
     const { WORKFLOW_TOKEN_ERROR_CODES } = await import("@noname/contracts/workflows");
     const { routes, tokens } = harness();
-    const { token } = await mint(tokens, { workflow: "order-thanks" });
+    const { token } = await mint(tokens, { workflowId: WF });
 
     const responses = [
-      await post(routes, "/api/workflows/runs", { name: "welcome-series" }, token),
-      await post(routes, "/api/workflows/definitions", {}, token),
-      await post(routes, "/api/workflows/runs", { name: "order-thanks" }, "nnwf_nonsense.sig"),
+      await post(routes, "/api/workflows/runs", { workflowId: OTHER_WF }, token),
+      await post(routes, "/api/workflows", {}, token),
+      await post(routes, "/api/workflows/runs", { workflowId: WF }, "nnwf_nonsense.sig"),
     ];
     for (const response of responses) {
       const body = (await response.json()) as { code: string };
@@ -484,7 +487,7 @@ describe("the scope map is structured and enforced", () => {
     };
     const bodyForCall = (operation: string): unknown =>
       operation === "startRun"
-        ? { name: "order-thanks" }
+        ? { workflowId: WF }
         : operation === "deliverEvent"
           ? { event: "payment.succeeded" }
           : {};
@@ -541,13 +544,14 @@ describe("mint refuses a workflow that does not exist", () => {
     });
   });
 
-  it("answers 422 for an unknown name instead of minting an unusable credential", async () => {
-    const { routes } = harness();
-    const response = await post(routes, "/api/workflows/tokens", { workflow: "no-such-flow" });
+  it("answers 422 for an unknown id instead of minting an unusable credential", async () => {
+    const { routes, service } = harness();
+    (service.getWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    const response = await post(routes, "/api/workflows/tokens", { workflowId: "no-such-flow" });
     expect(response.status).toBe(422);
     const body = (await response.json()) as { code: string; error: string };
     expect(body.code).toBe("UNPROCESSABLE");
-    expect(body.error).toContain("no-such-flow");
+    expect(body.error).toContain("No workflow with that id exists");
   });
 
   it("mints for a fully retired name, and says what that credential can still do", async () => {
@@ -556,14 +560,17 @@ describe("mint refuses a workflow that does not exist", () => {
     // retiring one. Its `start` verb is refused by the *service* with WORKFLOW_RETIRED (governance.test.ts), so refusing
     // the mint here would remove a legitimate capability to prevent a refusal that already exists.
     const { routes, service } = harness();
-    (service.listDocuments as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-      definitionRow({ status: "archived" }),
-    ]);
+    (service.getWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      workflowView({
+        workflow: { id: WF, name: "order-thanks" },
+        versions: [definitionRow({ status: "archived" })],
+      }),
+    );
 
-    const response = await post(routes, "/api/workflows/tokens", { workflow: "order-thanks" });
+    const response = await post(routes, "/api/workflows/tokens", { workflowId: WF });
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { data: { workflow: string; scopes: string[] } };
-    expect(body.data.workflow).toBe("order-thanks");
+    const body = (await response.json()) as { data: { workflowId: string; scopes: string[] } };
+    expect(body.data.workflowId).toBe(WF);
     // The mint does not silently narrow the credential: the caller asked for `start`, and the refusal happens where the
     // decision is (the service), with a code the caller can branch on.
     expect(body.data.scopes).toContain("start");

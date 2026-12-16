@@ -114,10 +114,11 @@ export function compilationTargets(
 ): CompilationTarget[] {
   return definitions.map((definition) => ({
     orgId: definition.orgId,
-    name: definition.name,
+    workflowId: definition.workflowId,
     version: definition.version,
     fingerprint: fingerprintOf(definition.document),
     published: definition.status === "published",
+    draft: definition.status === "draft",
     source: definition.source,
   }));
 }
@@ -273,6 +274,8 @@ async function parityForSources(
  */
 export interface StateMachineVersionMappingEntry {
   orgId: string;
+  /** The stable workflow identity this event belongs to (same across machine versions). */
+  workflowId: string | null;
   identity: string;
   stateMachine: string;
   stateMachineVersion: number;
@@ -287,6 +290,7 @@ export function stateMachineVersionMapping(
 ): StateMachineVersionMappingEntry[] {
   return plan.documents.map((document) => ({
     orgId: document.orgId,
+    workflowId: document.workflowId,
     identity: document.identity,
     stateMachine: document.stateMachine,
     stateMachineVersion: document.stateMachineVersion,

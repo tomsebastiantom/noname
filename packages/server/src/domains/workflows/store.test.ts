@@ -13,15 +13,16 @@ async function waitingRun(
   orgId: string,
   dueAt: Date,
 ) {
-  const definition = await store.createDocument({
+  const owner = await store.createWorkflow({
     orgId,
     name: document.name,
-    version: 1,
     document,
     createdBy: "admin",
   });
+  const definition = (await store.listDocumentVersions(orgId, owner.id))[0]!;
   const run = await store.createRun({
     orgId,
+    workflowId: definition.workflowId,
     definitionId: definition.id,
     name: document.name,
     version: 1,

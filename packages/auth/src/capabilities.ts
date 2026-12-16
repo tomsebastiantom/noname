@@ -127,6 +127,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   FormsAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   SiteDomainForm: { all: [PERMISSIONS.TENANT_MANAGE] },
   WorkflowsAdmin: { any: [PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ] },
+  // The editor is the same surface as the list — its capability is the workflow panel's, not a second rule.
+  WorkflowEditorAdmin: { any: [PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ] },
 
   // platform console
   PlatformTenantsAdmin: READ_PLATFORM,

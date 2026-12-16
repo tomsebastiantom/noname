@@ -1,97 +1,58 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
-import type { GeneratedWorkflowDto } from "@noname/contracts/ai";
-import type { WorkflowCapabilitiesDto, WorkflowDocumentDto } from "@noname/contracts/workflows";
-import { useEffect, useRef, useState } from "react";
+import type { WorkflowDto } from "@noname/contracts/workflows";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorkflowNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import {
-  type AudienceOption,
-  type DraftDocument,
-  type DraftVerdict,
-  documentFromDefinition,
-  documentNeedsUserId,
-  emptyDocument,
-  serializeDocument,
-} from "../../../core/workflows/model";
+  forkDocument,
+  forkName,
+  groupGeneratedWorkflows,
+  manualWorkflows,
+  newestVersion,
+  workflowStatus,
+  workflowTime,
+} from "../../../core/workflows/grouping";
+import { navigateApp } from "../../../platform/app-navigation";
 import { RunHistory } from "./RunHistory";
-import { documentStatusTone, STATUS_TONE_CLASS } from "./runs";
-import { WorkflowAiPanel } from "./WorkflowAiPanel";
-import { WorkflowBuilder } from "./WorkflowBuilder";
-import { WorkflowDocumentsList } from "./WorkflowDocumentsList";
+import { ModalDialog } from "./WorkflowDialogs";
 import { fillWorkflowLabel, type WorkflowsAdminLabels } from "./workflows-admin-labels";
 
 /**
- * The workflow admin surface (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15).
+ * The workflow admin list page (identity Option A + UX revamp L1/G1, 2026-12-15).
  *
- * One panel, two tabs. The definitions tab shows compiled state-machine documents grouped under their machine
- * version (read-only, inspectable, copyable into a new hand-written workflow) and hand-authored workflows in their
- * own editable list. Editing is dialog-based; a canvas view draws the step graph; an AI prompt asks the server for a
- * validated proposal to apply to the editor draft. The panel never invents a rule — every write goes through a
- * `core/actions` handler and the server's publish gate is the only judge.
+ * One row per **workflow** (never per version): the display label is a label, the immutable id is the identity. Two
+ * tabs split what the operator owns from what the state machine generated; a third keeps the run history reachable.
+ * Clicking a workflow is a navigation to its own editor page (`/admin/workflows/:workflowId`). Generated workflows are
+ * grouped by state machine, events collapsed, read-only, with View and Copy as workflow.
  */
-
 export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<WorkflowsAdminLabels>>) {
   const { execute } = useActions();
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const { set } = useStateStore();
 
-  const capabilities =
-    useStateValue<WorkflowCapabilitiesDto | null>(ADMIN_STATE.workflows.capabilities) ?? null;
-  const definitions =
-    useStateValue<WorkflowDocumentDto[] | null>(ADMIN_STATE.workflows.definitions) ?? null;
-  const audiences = useStateValue<AudienceOption[]>(ADMIN_STATE.workflows.audiences) ?? [];
-  const audienceProblem =
-    useStateValue<string | null>(ADMIN_STATE.workflows.audienceProblem) ?? null;
+  const workflows = useStateValue<WorkflowDto[] | null>(ADMIN_STATE.workflows.workflows) ?? null;
+  const loading = useStateValue<boolean>(ADMIN_STATE.workflows.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.workflows.error) ?? null;
-  const errorCode = useStateValue<string | null>(ADMIN_STATE.workflows.errorCode) ?? null;
   const notice = useStateValue<WorkflowNotice | null>(ADMIN_STATE.workflows.notice) ?? null;
-  const verdict = useStateValue<DraftVerdict | null>(ADMIN_STATE.workflows.verdict) ?? null;
-  const selectedDefinitionId =
-    useStateValue<string | null>(ADMIN_STATE.workflows.selectedDefinitionId) ?? null;
+  const createdWorkflowId =
+    useStateValue<string | null>(ADMIN_STATE.workflows.createdWorkflowId) ?? null;
   const startedRunId = useStateValue<string | null>(ADMIN_STATE.workflows.startedRunId) ?? null;
-  const aiProposal =
-    useStateValue<GeneratedWorkflowDto | null>(ADMIN_STATE.workflows.aiProposal) ?? null;
-  const aiError = useStateValue<string | null>(ADMIN_STATE.workflows.aiError) ?? null;
-  const aiLoading = useStateValue<boolean>(ADMIN_STATE.workflows.aiLoading) ?? false;
 
-  const [tab, setTab] = useState<"definitions" | "runs">("definitions");
-  const [draft, setDraft] = useState<DraftDocument | null>(null);
-  const [draftReadOnly, setDraftReadOnly] = useState(false);
-  const [selectedStep, setSelectedStep] = useState<number | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [validating, setValidating] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<"mine" | "generated" | "runs">("mine");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [copying, setCopying] = useState<WorkflowDto | null>(null);
+  const [copyName, setCopyName] = useState("");
   const [runToOpen, setRunToOpen] = useState<string | null>(null);
-  const [runTo, setRunTo] = useState("");
-  const [runUser, setRunUser] = useState("");
 
-  // Inline validation: every draft change is judged by the server's publish gate, tagged with the revision it saw.
   useEffect(() => {
-    if (!draft || draftReadOnly) {
-      setValidating(false);
-      return;
-    }
-    const judged = revision;
-    let cancelled = false;
-    setValidating(true);
-    const timer = setTimeout(() => {
-      void executeRef
-        .current({
-          action: "validateWorkflowDraft",
-          params: { document: serializeDocument(draft), revision: judged },
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (!cancelled) setValidating(false);
-        });
-    }, 350);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [draft, draftReadOnly, revision]);
+    if (!createdWorkflowId) return;
+    set(ADMIN_STATE.workflows.createdWorkflowId, null);
+    navigateApp(`/admin/workflows/${createdWorkflowId}`);
+  }, [createdWorkflowId, set]);
 
   useEffect(() => {
     if (!startedRunId) return;
@@ -100,194 +61,30 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
     set(ADMIN_STATE.workflows.startedRunId, null);
   }, [startedRunId, set]);
 
-  const changeDraft = (next: DraftDocument) => {
-    setDraft(next);
-    setRevision((current) => current + 1);
-  };
+  const manual = useMemo(() => (workflows ? manualWorkflows(workflows) : []), [workflows]);
+  const generated = useMemo(
+    () => (workflows ? groupGeneratedWorkflows(workflows) : []),
+    [workflows],
+  );
 
-  const openEditor = (definition: WorkflowDocumentDto) => {
-    if (definition.source !== null) {
-      // A compiled document is never opened as an editable draft: its owner is the state machine, not this form.
-      set(ADMIN_STATE.workflows.error, labels.compiledFamilyError);
-      set(ADMIN_STATE.workflows.errorCode, "WORKFLOW_COMPILED_FAMILY");
-      return;
-    }
-    setDraft(documentFromDefinition(definition.document));
-    setDraftReadOnly(false);
-    set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
-    setSelectedStep(null);
-    set(ADMIN_STATE.workflows.verdict, null);
-    setRevision((current) => current + 1);
-    set(ADMIN_STATE.workflows.notice, null);
-  };
-
-  const viewDefinition = (definition: WorkflowDocumentDto) => {
-    setDraft(documentFromDefinition(definition.document));
-    setDraftReadOnly(true);
-    set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
-    setSelectedStep(null);
-    set(ADMIN_STATE.workflows.verdict, null);
-    set(ADMIN_STATE.workflows.notice, null);
-  };
-
-  const newFlow = () => {
-    setDraft(emptyDocument());
-    setDraftReadOnly(false);
-    set(ADMIN_STATE.workflows.selectedDefinitionId, null);
-    setSelectedStep(null);
-    set(ADMIN_STATE.workflows.verdict, null);
-    setRevision((current) => current + 1);
-    set(ADMIN_STATE.workflows.notice, { kind: "newDraft" } satisfies WorkflowNotice);
-  };
-
-  const save = async (publish: boolean) => {
-    if (!draft || draftReadOnly) return;
-    setSaving(true);
-    try {
-      await executeRef.current({
-        action: "createWorkflowDraft",
-        params: { document: serializeDocument(draft), ...(publish ? { publish: true } : {}) },
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const publishRow = async (definition: WorkflowDocumentDto) => {
-    if (definition.source !== null) {
-      // The server refuses this too; the panel does not present what can only fail.
-      set(ADMIN_STATE.workflows.error, labels.compiledFamilyError);
-      set(ADMIN_STATE.workflows.errorCode, "WORKFLOW_COMPILED_FAMILY");
-      return;
-    }
-    await executeRef.current({
-      action: "publishWorkflowDocument",
-      params: { id: definition.id },
+  const visible = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return manual.filter((workflow) => {
+      const summary = workflowStatus(workflow);
+      if (statusFilter === "live" && summary.liveVersion === null) return false;
+      if (statusFilter === "draft" && summary.liveVersion !== null) return false;
+      if (statusFilter === "retired" && summary.lifecycle !== "retired") return false;
+      if (!needle) return true;
+      const trigger = triggerEvent(workflow);
+      return workflow.name.toLowerCase().includes(needle) || trigger.toLowerCase().includes(needle);
     });
+  }, [manual, search, statusFilter]);
+
+  const openWorkflow = (workflow: WorkflowDto) => {
+    navigateApp(`/admin/workflows/${workflow.id}`);
   };
 
-  const copyAsWorkflow = async (definition: WorkflowDocumentDto, name: string) => {
-    await executeRef.current({
-      action: "createWorkflowDraft",
-      params: {
-        document: { ...(definition.document as Record<string, unknown>), name },
-      },
-    });
-  };
-
-  const generateProposal = async (prompt: string) => {
-    const trimmed = prompt.trim();
-    if (!trimmed) return;
-    await executeRef.current({
-      action: "generateWorkflowProposal",
-      params: {
-        prompt: trimmed,
-        ...(draft ? { base: serializeDocument(draft) } : {}),
-      },
-    });
-  };
-
-  const applyProposal = () => {
-    if (!aiProposal) return;
-    setDraft(documentFromDefinition(aiProposal.proposal.document));
-    setDraftReadOnly(false);
-    set(ADMIN_STATE.workflows.selectedDefinitionId, null);
-    setSelectedStep(null);
-    set(ADMIN_STATE.workflows.verdict, null);
-    setRevision((current) => current + 1);
-    set(ADMIN_STATE.workflows.notice, { kind: "newDraft" } satisfies WorkflowNotice);
-    set(ADMIN_STATE.workflows.aiProposal, null);
-  };
-
-  const fixIssues = () => {
-    if (!draft || !verdict || verdict.valid) return;
-    void generateProposal(
-      fillWorkflowLabel(labels.aiFixIssuesPromptTemplate, {
-        issues: verdict.issues
-          .map((issue) => `${issue.path ? `${issue.path}: ` : ""}${issue.message}`)
-          .join("\n"),
-      }),
-    );
-  };
-
-  const selectedDefinition =
-    definitions?.find((definition) => definition.id === selectedDefinitionId) ?? null;
-  const selectedNeedsUserId = selectedDefinition
-    ? documentNeedsUserId(selectedDefinition.document)
-    : false;
-  // `POST /runs` starts the latest published version by name, so name the version the button will actually run.
-  const latestPublished = selectedDefinition
-    ? ((definitions ?? [])
-        .filter(
-          (definition) =>
-            definition.name === selectedDefinition.name && definition.status === "published",
-        )
-        .sort((left, right) => right.version - left.version)[0] ?? null)
-    : null;
-  const runsOlderVersion =
-    selectedDefinition !== null &&
-    latestPublished !== null &&
-    latestPublished.id !== selectedDefinition.id;
-
-  const startRun = async () => {
-    if (!selectedDefinition || !runTo.trim()) return;
-    await executeRef.current({
-      action: "startWorkflowRun",
-      params: {
-        name: selectedDefinition.name,
-        to: runTo.trim(),
-        ...(runUser.trim() ? { userId: runUser.trim() } : {}),
-      },
-    });
-  };
-
-  const noticeText = (() => {
-    if (!notice) return null;
-    switch (notice.kind) {
-      case "newDraft":
-        return labels.newDraftNotice;
-      case "savedDraft":
-        return fillWorkflowLabel(labels.savedDraftNoticeTemplate, { version: notice.version });
-      case "savedPublished":
-        return fillWorkflowLabel(labels.savedPublishedNoticeTemplate, {
-          version: notice.version,
-        });
-      case "published":
-        return fillWorkflowLabel(labels.publishedNoticeTemplate, {
-          name: notice.name,
-          version: notice.version,
-        });
-      case "runStarted":
-        return fillWorkflowLabel(labels.runStartedNoticeTemplate, {
-          runId: notice.runId,
-          status: notice.status,
-        });
-      case "runFailed":
-        return fillWorkflowLabel(labels.runFailedNoticeTemplate, {
-          runId: notice.runId,
-          error: notice.error ?? labels.noErrorRecordedLabel,
-        });
-    }
-  })();
-
-  const readOnlyNotice =
-    draftReadOnly && selectedDefinition
-      ? selectedDefinition.source
-        ? fillWorkflowLabel(labels.compiledEditHintTemplate, {
-            stateMachine: selectedDefinition.source.stateMachine,
-            version: selectedDefinition.source.stateMachineVersion,
-            event: selectedDefinition.source.event,
-          })
-        : labels.manualViewHint
-      : null;
-
-  // Error sentences are layout-owned; the server's English is shown only for codes the panel does not know.
-  const errorText = (() => {
-    if (!error) return null;
-    if (errorCode === "WORKFLOW_COMPILED_FAMILY") return labels.compiledFamilyError;
-    if (errorCode === "WORKFLOW_HAND_AUTHORED_FAMILY") return labels.handAuthoredFamilyError;
-    return error;
-  })();
+  const noticeText = notice?.kind === "savedDraft" ? labels.draftSavedNotice : null;
 
   return (
     <section className="space-y-5">
@@ -298,13 +95,20 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         ) : null}
       </header>
 
-      <nav className="flex gap-3 border-b border-border text-sm">
+      <nav className="flex flex-wrap gap-3 border-b border-border text-sm">
         <button
           type="button"
-          className={`pb-1 ${tab === "definitions" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
-          onClick={() => setTab("definitions")}
+          className={`pb-1 ${tab === "mine" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
+          onClick={() => setTab("mine")}
         >
-          {labels.definitionsTabLabel}
+          {labels.myWorkflowsTabLabel}
+        </button>
+        <button
+          type="button"
+          className={`pb-1 ${tab === "generated" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
+          onClick={() => setTab("generated")}
+        >
+          {labels.generatedTabLabel}
         </button>
         <button
           type="button"
@@ -315,221 +119,309 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         </button>
       </nav>
 
-      {errorText ? <p className="text-sm text-destructive">{errorText}</p> : null}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {noticeText ? <p className="text-sm text-muted-foreground">{noticeText}</p> : null}
-      {audienceProblem ? (
-        <p className="text-xs text-muted-foreground">
-          {fillWorkflowLabel(labels.audienceLoadProblemTemplate, { error: audienceProblem })}
-        </p>
-      ) : null}
 
       {tab === "runs" ? (
-        <RunHistory definitions={definitions ?? []} openRunId={runToOpen} labels={labels} />
-      ) : draft ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-muted-foreground">
-              {selectedDefinition
-                ? fillWorkflowLabel(labels.editingDefinitionTemplate, {
-                    name: selectedDefinition.name,
-                    version: selectedDefinition.version,
-                  })
-                : labels.editingNewDraftLabel}
-            </p>
-            <button
-              type="button"
-              className="text-xs underline"
-              onClick={() => {
-                setDraft(null);
-                setDraftReadOnly(false);
-                setSelectedStep(null);
-                set(ADMIN_STATE.workflows.verdict, null);
-              }}
-            >
-              {labels.closeEditorLabel}
-            </button>
-          </div>
-          <WorkflowBuilder
-            capabilities={capabilities}
-            draft={draft}
-            selectedStep={selectedStep}
-            verdict={verdict}
-            revision={revision}
-            validating={validating}
-            audiences={audiences}
-            saving={saving}
-            labels={labels}
-            allLabels={labels}
-            onDraftChange={changeDraft}
-            onSelectStep={setSelectedStep}
-            onValidateNow={() => {
-              setValidating(true);
-              set(ADMIN_STATE.workflows.error, null);
-              set(ADMIN_STATE.workflows.errorCode, null);
-              set(ADMIN_STATE.workflows.verdict, null);
-              setRevision((current) => current + 1);
-            }}
-            onSave={(publish) => void save(publish)}
-            onAiFix={verdict && !verdict.valid ? fixIssues : null}
-            validationError={error}
-            readOnly={draftReadOnly}
-            readOnlyNotice={readOnlyNotice}
-          />
-          {!draftReadOnly ? (
-            <WorkflowAiPanel
-              labels={labels}
-              proposal={aiProposal}
-              error={aiError}
-              loading={aiLoading}
-              hasDraft
-              onGenerate={(prompt) => {
-                void generateProposal(prompt);
-              }}
-              onApply={applyProposal}
-            />
-          ) : null}
-        </div>
+        <RunHistory workflows={workflows ?? []} openRunId={runToOpen} labels={labels} />
+      ) : tab === "generated" ? (
+        <GeneratedTab
+          groups={generated}
+          labels={labels}
+          expanded={expanded}
+          onToggle={(key) => setExpanded((current) => ({ ...current, [key]: !current[key] }))}
+          onView={(workflow) => navigateApp(`/admin/workflows/${workflow.id}`)}
+          onCopy={(workflow) => {
+            setCopying(workflow);
+            setCopyName(forkName(workflow.name));
+          }}
+          onRefresh={() => void executeRef.current({ action: "refreshWorkflows" })}
+        />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               className="rounded border border-border px-3 py-1 text-sm"
-              onClick={newFlow}
+              onClick={() => navigateApp("/admin/workflows/new")}
             >
               {labels.newWorkflowLabel}
             </button>
+            <button
+              type="button"
+              className="text-sm underline"
+              onClick={() => void executeRef.current({ action: "refreshWorkflows" })}
+            >
+              {labels.refreshLabel}
+            </button>
           </div>
 
-          <WorkflowAiPanel
-            labels={labels}
-            proposal={aiProposal}
-            error={aiError}
-            loading={aiLoading}
-            hasDraft={draft !== null}
-            onGenerate={(prompt) => {
-              void generateProposal(prompt);
-            }}
-            onApply={applyProposal}
-          />
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{labels.searchLabel}</span>
+              <input
+                className="rounded border border-border px-2 py-1"
+                value={search}
+                placeholder={labels.searchWorkflowPlaceholder}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{labels.statusFilterLabel}</span>
+              <select
+                className="rounded border border-border px-2 py-1"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                <option value="">{labels.statusFilterAnyLabel}</option>
+                <option value="live">{labels.statusFilterLiveLabel}</option>
+                <option value="draft">{labels.statusFilterDraftLabel}</option>
+                <option value="retired">{labels.statusFilterRetiredLabel}</option>
+              </select>
+            </label>
+          </div>
 
-          {definitions === null ? (
-            <p className="text-sm text-muted-foreground">{labels.loadingDefinitionsLabel}</p>
-          ) : definitions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{labels.emptyDefinitionsLabel}</p>
+          {workflows === null ? (
+            <p className="text-sm text-muted-foreground">
+              {loading ? labels.loadingWorkflowsLabel : labels.emptyWorkflowsLabel}
+            </p>
+          ) : manual.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{labels.emptyWorkflowsLabel}</p>
+          ) : visible.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{labels.noMatchingWorkflowsLabel}</p>
           ) : (
-            <WorkflowDocumentsList
-              documents={definitions}
-              labels={labels}
-              onOpen={openEditor}
-              onView={viewDefinition}
-              onPublish={(definition) => void publishRow(definition)}
-              onCopy={(definition, name) => void copyAsWorkflow(definition, name)}
-              onRefresh={() => {
-                void executeRef.current({ action: "refreshWorkflowDocuments" });
-              }}
-            />
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left">
+                  <th className="py-1">{labels.nameColumnHeader}</th>
+                  <th className="py-1">{labels.triggerColumnHeader}</th>
+                  <th className="py-1">{labels.liveVersionColumnHeader}</th>
+                  <th className="py-1">{labels.draftColumnHeader}</th>
+                  <th className="py-1">{labels.lastEditedColumnHeader}</th>
+                  <th className="py-1" />
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((workflow) => {
+                  const summary = workflowStatus(workflow);
+                  return (
+                    <tr key={workflow.id} className="border-t border-border align-top">
+                      <td className="py-1">
+                        <button
+                          type="button"
+                          className="font-medium underline"
+                          onClick={() => openWorkflow(workflow)}
+                        >
+                          {workflow.name}
+                        </button>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {statusPill(workflow, labels)}
+                        </span>
+                      </td>
+                      <td className="py-1 font-mono text-xs">{triggerEvent(workflow) || "—"}</td>
+                      <td className="py-1">
+                        {summary.liveVersion !== null
+                          ? fillWorkflowLabel(labels.liveVersionTemplate, {
+                              version: summary.liveVersion,
+                            })
+                          : labels.noLiveVersionLabel}
+                      </td>
+                      <td className="py-1">
+                        {summary.draftVersion !== null
+                          ? fillWorkflowLabel(labels.versionLabelTemplate, {
+                              version: summary.draftVersion,
+                            })
+                          : labels.noDraftLabel}
+                      </td>
+                      <td className="py-1 text-xs text-muted-foreground">
+                        {workflowTime(workflow.updatedAt)}
+                      </td>
+                      <td className="py-1 text-right text-xs">
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => openWorkflow(workflow)}
+                        >
+                          {labels.openWorkflowLabel}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
-
-          {selectedDefinition ? (
-            <article className="space-y-2 rounded border border-border p-3">
-              <header className="flex flex-wrap items-baseline gap-2">
-                <h2 className="text-base font-semibold">{selectedDefinition.name}</h2>
-                <span className="text-sm text-muted-foreground">
-                  {fillWorkflowLabel(labels.versionLabelTemplate, {
-                    version: selectedDefinition.version,
-                  })}
-                </span>
-                <span
-                  className={`text-sm ${STATUS_TONE_CLASS[documentStatusTone(selectedDefinition.status)]}`}
-                >
-                  {selectedDefinition.status}
-                </span>
-                {selectedDefinition.source ? (
-                  <span className="text-xs text-muted-foreground">
-                    {fillWorkflowLabel(labels.compiledSourceTemplate, {
-                      stateMachine: selectedDefinition.source.stateMachine,
-                      version: selectedDefinition.source.stateMachineVersion,
-                      event: selectedDefinition.source.event,
-                    })}
-                  </span>
-                ) : null}
-              </header>
-              {!selectedDefinition.source ? (
-                <>
-                  <p className="text-xs text-muted-foreground">
-                    {labels.triggerLabel}{" "}
-                    <code>
-                      {(() => {
-                        const trigger = selectedDefinition.document.trigger;
-                        return typeof trigger === "object" &&
-                          trigger !== null &&
-                          typeof (trigger as { event?: unknown }).event === "string"
-                          ? (trigger as { event: string }).event
-                          : labels.noTriggerLabel;
-                      })()}
-                    </code>
-                  </p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="text-xs">
-                      <span className="block text-muted-foreground">{labels.runToLabel}</span>
-                      <input
-                        className="rounded border border-border px-2 py-1 text-sm"
-                        value={runTo}
-                        onChange={(event) => setRunTo(event.target.value)}
-                        placeholder={labels.runToPlaceholder}
-                      />
-                    </label>
-                    <label className="text-xs">
-                      <span className="block text-muted-foreground">
-                        {selectedNeedsUserId
-                          ? labels.runUserIdRequiredLabel
-                          : labels.runUserIdOptionalLabel}
-                      </span>
-                      <input
-                        className="rounded border border-border px-2 py-1 text-sm"
-                        value={runUser}
-                        onChange={(event) => setRunUser(event.target.value)}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="rounded border border-border px-3 py-1 text-sm"
-                      disabled={
-                        selectedDefinition.status !== "published" ||
-                        !runTo.trim() ||
-                        (selectedNeedsUserId && !runUser.trim())
-                      }
-                      onClick={() => void startRun()}
-                    >
-                      {runsOlderVersion
-                        ? fillWorkflowLabel(labels.startLatestPublishedTemplate, {
-                            version: latestPublished?.version ?? "",
-                          })
-                        : labels.startRunLabel}
-                    </button>
-                    {selectedDefinition.status !== "published" ? (
-                      <span className="text-xs text-muted-foreground">
-                        {labels.startRequiresPublishedLabel}
-                      </span>
-                    ) : selectedNeedsUserId && !runUser.trim() ? (
-                      <span className="text-xs text-muted-foreground">
-                        {labels.startUserIdRequiredHint}
-                      </span>
-                    ) : runsOlderVersion ? (
-                      <span className="text-xs text-muted-foreground">
-                        {fillWorkflowLabel(labels.startLatestPublishedHintTemplate, {
-                          version: latestPublished?.version ?? "",
-                        })}
-                      </span>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-            </article>
-          ) : null}
         </div>
       )}
+
+      {copying ? (
+        <ModalDialog
+          title={fillWorkflowLabel(labels.copyDialogTitleTemplate, { name: copying.name })}
+          labels={labels}
+          onClose={() => setCopying(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="rounded border border-border px-3 py-1 text-sm"
+                onClick={() => setCopying(null)}
+              >
+                {labels.dialogCancelLabel}
+              </button>
+              <button
+                type="button"
+                className="rounded border border-border px-3 py-1 text-sm"
+                disabled={!copyName.trim()}
+                onClick={() => {
+                  const source = newestVersion(copying);
+                  if (source) {
+                    void executeRef.current({
+                      action: "createWorkflow",
+                      params: { document: forkDocument(source.document, copyName.trim()) },
+                    });
+                  }
+                  setCopying(null);
+                }}
+              >
+                {labels.copyConfirmLabel}
+              </button>
+            </>
+          }
+        >
+          <p className="mb-2 text-xs text-muted-foreground">{labels.copyDialogHint}</p>
+          <label className="block text-sm">
+            <span className="block text-muted-foreground">{labels.copyNameLabel}</span>
+            <input
+              className="mt-1 w-full rounded border border-border px-2 py-1 text-sm"
+              value={copyName}
+              onChange={(event) => setCopyName(event.target.value)}
+            />
+          </label>
+          <p className="mt-1 text-xs text-muted-foreground">{labels.duplicateNameHint}</p>
+        </ModalDialog>
+      ) : null}
     </section>
+  );
+}
+
+/** The trigger event of a workflow: its newest version's document carries the authored trigger. */
+export function triggerEvent(workflow: WorkflowDto): string {
+  const document = newestVersion(workflow)?.document;
+  const trigger = document?.trigger;
+  return typeof trigger === "object" &&
+    trigger !== null &&
+    typeof (trigger as { event?: unknown }).event === "string"
+    ? (trigger as { event: string }).event
+    : "";
+}
+
+/** The human status of a workflow (not a version): Live v3 · draft v4, Draft, Retired. */
+export function statusPill(workflow: WorkflowDto, labels: WorkflowsAdminLabels): string {
+  const summary = workflowStatus(workflow);
+  if (summary.lifecycle === "live-with-draft") {
+    return fillWorkflowLabel(labels.liveWithDraftTemplate, {
+      live: summary.liveVersion ?? 0,
+      draft: summary.draftVersion ?? 0,
+    });
+  }
+  if (summary.lifecycle === "live" && summary.liveVersion !== null) {
+    return fillWorkflowLabel(labels.liveVersionTemplate, { version: summary.liveVersion });
+  }
+  if (summary.lifecycle === "draft") return labels.draftOnlyLabel;
+  return labels.retiredStatusLabel;
+}
+
+function GeneratedTab({
+  groups,
+  labels,
+  expanded,
+  onToggle,
+  onView,
+  onCopy,
+  onRefresh,
+}: {
+  groups: ReturnType<typeof groupGeneratedWorkflows>;
+  labels: WorkflowsAdminLabels;
+  expanded: Record<string, boolean>;
+  onToggle: (key: string) => void;
+  onView: (workflow: WorkflowDto) => void;
+  onCopy: (workflow: WorkflowDto) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">{labels.generatedGroupsDescription}</p>
+      <button type="button" className="text-sm underline" onClick={onRefresh}>
+        {labels.refreshLabel}
+      </button>
+      {groups.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{labels.generatedGroupEmptyLabel}</p>
+      ) : (
+        <ul className="space-y-2">
+          {groups.map((group) => {
+            const open = expanded[group.stateMachine] ?? false;
+            return (
+              <li key={group.stateMachine} className="rounded border border-border p-2">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    className="font-medium"
+                    onClick={() => onToggle(group.stateMachine)}
+                  >
+                    {fillWorkflowLabel(labels.generatedMachineSummaryTemplate, {
+                      stateMachine: group.stateMachine,
+                      version: group.stateMachineVersion,
+                      count: group.events.length,
+                    })}
+                  </button>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {labels.readonlyLabel}
+                  </span>
+                </div>
+                {open ? (
+                  <ul className="mt-1 space-y-1 text-xs">
+                    {group.events.map((entry) => (
+                      <li
+                        key={entry.workflow.id}
+                        className="flex flex-wrap items-center gap-2 rounded border border-border/60 px-2 py-1"
+                      >
+                        <span className="font-mono">{entry.event}</span>
+                        <span className="text-muted-foreground">{entry.workflow.name}</span>
+                        <span className="text-muted-foreground">
+                          {statusPill(entry.workflow, labels)}
+                        </span>
+                        <span className="ml-auto space-x-2">
+                          <button
+                            type="button"
+                            className="underline"
+                            onClick={() => onView(entry.workflow)}
+                          >
+                            {labels.viewLabel}
+                          </button>
+                          <button
+                            type="button"
+                            className="underline"
+                            onClick={() => onCopy(entry.workflow)}
+                          >
+                            {labels.copyAsWorkflowLabel}
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {fillWorkflowLabel(labels.collapsedEventsTemplate, {
+                      count: group.events.length,
+                    })}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

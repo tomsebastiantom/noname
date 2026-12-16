@@ -1,107 +1,128 @@
-import type { WorkflowDocumentDto } from "@noname/contracts/workflows";
+import type { WorkflowDocumentDto, WorkflowDto } from "@noname/contracts/workflows";
 
 /**
- * Grouping of workflow documents for the admin panel (DECISION-WORKFLOW-AUTHORING-UX D3).
+ * Workflow identity, as the admin panel reads it (identity Option A + S1 one working draft).
  *
- * Publishing a state machine version compiles one document per event, so the raw list shows one row per event.
- * The panel shows one row per **state machine version** with its events underneath, and a separate group for
- * hand-authored flows. `source` is the stored provenance of a compiled document (`null` for a manual one), so the
- * grouping is a pure function of the server's own rows — no name matching, no compiler run on read.
+ * A **workflow** is one item with an immutable id, a display label that may repeat, and its versions newest first. A
+ * version row is either the single editable `draft` or a frozen `published` version (or an `archived` one that was
+ * retired). The list shows one row per workflow, never one row per version; the generated (state-machine) workflows
+ * are grouped by their state machine, with one workflow per event (the same workflow id across machine versions).
  */
 
-export type GroupedDocument = WorkflowDocumentDto;
+export type WorkflowLifecycle = "live" | "live-with-draft" | "draft" | "retired";
 
-export interface CompiledGroup {
-  stateMachine: string;
-  stateMachineVersion: number;
-  /** Newest version first. */
-  documents: GroupedDocument[];
-  publishedCount: number;
-  latestPublishedAt: string | null;
+export interface WorkflowStatusSummary {
+  lifecycle: WorkflowLifecycle;
+  /** Newest published (live) version, if any. */
+  liveVersion: number | null;
+  /** The single working draft version, if any. */
+  draftVersion: number | null;
+  /** Newest version row's status, for sorting. */
+  latestVersion: number;
 }
 
-export interface WorkflowGroups {
-  compiled: CompiledGroup[];
-  manual: GroupedDocument[];
+export function newestVersion(workflow: Pick<WorkflowDto, "versions">): WorkflowDocumentDto | null {
+  return [...workflow.versions].sort((left, right) => right.version - left.version)[0] ?? null;
 }
 
-export function compiledGroupKey(stateMachine: string, stateMachineVersion: number): string {
-  return `${stateMachine}\u0000${stateMachineVersion}`;
+export function draftOf(workflow: Pick<WorkflowDto, "versions">): WorkflowDocumentDto | null {
+  return workflow.versions.find((version) => version.status === "draft") ?? null;
 }
 
-function byVersionDesc(left: GroupedDocument, right: GroupedDocument): number {
-  return right.version - left.version;
+export function liveOf(workflow: Pick<WorkflowDto, "versions">): WorkflowDocumentDto | null {
+  return (
+    workflow.versions
+      .filter((version) => version.status === "published")
+      .sort((left, right) => right.version - left.version)[0] ?? null
+  );
 }
 
-export function groupWorkflowDocuments(documents: readonly GroupedDocument[]): WorkflowGroups {
-  const compiled = new Map<string, CompiledGroup>();
-  const manual: GroupedDocument[] = [];
-  for (const document of documents) {
-    if (document.source === null) {
-      manual.push(document);
-      continue;
-    }
-    const key = compiledGroupKey(document.source.stateMachine, document.source.stateMachineVersion);
-    let group = compiled.get(key);
-    if (!group) {
-      group = {
-        stateMachine: document.source.stateMachine,
-        stateMachineVersion: document.source.stateMachineVersion,
-        documents: [],
-        publishedCount: 0,
-        latestPublishedAt: null,
-      };
-      compiled.set(key, group);
-    }
-    group.documents.push(document);
-    if (document.status === "published") group.publishedCount += 1;
-    if (
-      document.publishedAt !== null &&
-      (group.latestPublishedAt === null || document.publishedAt > group.latestPublishedAt)
-    ) {
-      group.latestPublishedAt = document.publishedAt;
-    }
-  }
-  for (const group of compiled.values()) {
-    // State machine name, then version, then event for a deterministic list.
-    group.documents.sort(
-      (left, right) =>
-        (left.source?.event ?? "").localeCompare(right.source?.event ?? "") ||
-        byVersionDesc(left, right),
-    );
-  }
-  manual.sort((left, right) => left.name.localeCompare(right.name) || byVersionDesc(left, right));
+export function workflowStatus(workflow: Pick<WorkflowDto, "versions">): WorkflowStatusSummary {
+  const live = liveOf(workflow);
+  const draft = draftOf(workflow);
+  const latest = newestVersion(workflow);
+  const lifecycle: WorkflowLifecycle =
+    live && draft ? "live-with-draft" : live ? "live" : draft ? "draft" : "retired";
   return {
-    compiled: [...compiled.values()].sort(
-      (left, right) =>
-        left.stateMachine.localeCompare(right.stateMachine) ||
-        right.stateMachineVersion - left.stateMachineVersion,
-    ),
-    manual,
+    lifecycle,
+    liveVersion: live?.version ?? null,
+    draftVersion: draft?.version ?? null,
+    latestVersion: latest?.version ?? 0,
   };
 }
 
-/**
- * Copy a compiled (or manual) document into a new, independent, hand-authored draft.
- *
- * The copy gets a fresh name in the same family unless one is supplied, so it never lands in a family the
- * compiler owns (the server refuses that with `WORKFLOW_COMPILED_FAMILY`). The document body itself is copied
- * verbatim — the operator edits it in the ordinary builder and saves through the ordinary definitions route.
- */
-export function forkDocument(document: WorkflowDocumentDto, name: string): Record<string, unknown> {
-  const body = document.document as Record<string, unknown>;
-  return { ...body, name };
+/** Manual (hand-authored) workflows: everything the operator owns and may edit. */
+export function manualWorkflows(workflows: readonly WorkflowDto[]): WorkflowDto[] {
+  return workflows.filter((workflow) => workflow.source === null);
 }
 
-/** The default name for a copy: `<name>-copy`, or `-copy-N` when that would collide with a visible name. */
-const DOCUMENT_NAME_MAX = 64;
+export interface GeneratedEvent {
+  workflow: WorkflowDto;
+  event: string;
+  /** The newest state-machine version this event's workflow was generated from, if any. */
+  stateMachineVersion: number | null;
+}
 
-export function forkName(name: string, existingNames: readonly string[]): string {
-  const taken = new Set(existingNames);
-  const suffix = "-copy";
-  const base = `${name.slice(0, DOCUMENT_NAME_MAX - suffix.length).replace(/-+$/, "")}${suffix}`;
-  if (!taken.has(base)) return base;
-  let index = 2;
-  while (taken.has(`${base}-${index}`)) index += 1;
-  return `${base}-${index}`;
+export interface GeneratedGroup {
+  stateMachine: string;
+  /** The highest state-machine version across its events (the header's "cart · v1 · 13 events"). */
+  stateMachineVersion: number;
+  events: GeneratedEvent[];
+}
+
+/**
+ * Group the generated workflows by state machine. One workflow per event, the same workflow id across machine
+ * versions: the state-machine version is provenance on the newest version row, never a second workflow.
+ */
+export function groupGeneratedWorkflows(workflows: readonly WorkflowDto[]): GeneratedGroup[] {
+  const groups = new Map<string, GeneratedGroup>();
+  for (const workflow of workflows) {
+    if (workflow.source === null) continue;
+    const { stateMachine, event } = workflow.source;
+    let group = groups.get(stateMachine);
+    if (!group) {
+      group = { stateMachine, stateMachineVersion: 0, events: [] };
+      groups.set(stateMachine, group);
+    }
+    const newest = newestVersion(workflow);
+    const version = newest?.source?.stateMachineVersion ?? null;
+    group.events.push({ workflow, event, stateMachineVersion: version });
+    if (version !== null && version > group.stateMachineVersion)
+      group.stateMachineVersion = version;
+  }
+  for (const group of groups.values()) {
+    group.events.sort((left, right) => left.event.localeCompare(right.event));
+  }
+  return [...groups.values()].sort((left, right) =>
+    left.stateMachine.localeCompare(right.stateMachine),
+  );
+}
+
+/** A name for a copy of a workflow. Duplicates are legal — the suffix is only a readable default for the operator. */
+export function forkName(name: string): string {
+  return `${name} copy`;
+}
+
+/** A workflow's timestamp for display; an unparseable value falls back to the raw text rather than "Invalid Date". */
+export function workflowTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/**
+ * Copy a document body into a new workflow under a new display label. Copying **creates a new workflow id**; it
+ * never adds a version to the original (identity Option A).
+ */
+export function forkDocument(
+  document: Record<string, unknown>,
+  name: string,
+): Record<string, unknown> {
+  return { ...document, name };
+}
+
+/** Versions newest first, with which one is the live one and which is the working draft. */
+export function versionsNewestFirst(
+  versions: readonly WorkflowDocumentDto[],
+): WorkflowDocumentDto[] {
+  return [...versions].sort((left, right) => right.version - left.version);
 }

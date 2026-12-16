@@ -1,10 +1,11 @@
 import {
   type WorkflowRouteOperation,
-  workflowCreateDefinitionBodySchema,
+  workflowCreateWorkflowBodySchema,
   workflowDeliverEventBodySchema,
   workflowRouteTable,
   workflowRunEventsQuerySchema,
   workflowRunListQuerySchema,
+  workflowSaveDraftBodySchema,
   workflowStartRunBodySchema,
   workflowTokenMintBodySchema,
   workflowValidateBodySchema,
@@ -17,6 +18,7 @@ import { parseWire } from "../../../kernel/http/parsed-response";
 import { currentRequestId } from "../../../kernel/http/request-context";
 import { error, errorCodeForStatus, notFound, ok } from "../../../kernel/http/respond";
 import { logLine } from "../../../platform/logger";
+import { getOrgId } from "../../../platform/org";
 import { bearerToken, requireAuthenticatedUser } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
 import type { WorkflowDocumentAudit } from "../definition-audit";
@@ -35,12 +37,12 @@ import {
 } from "./caller";
 import {
   projectBacklog,
-  projectDocument,
-  projectDocuments,
   projectEvent,
   projectRetireResult,
   projectRunList,
   projectRunView,
+  projectWorkflow,
+  projectWorkflows,
 } from "./projection";
 
 /**
@@ -219,7 +221,7 @@ export function createWorkflowsRoutes(
   ): Promise<WorkflowRunView | Response> {
     const view = await workflowService.getRun(caller.orgId, runId, page);
     if (!view) return notFound(c, "Workflow run not found");
-    if (caller.kind === "token" && view.run.name !== caller.workflow) {
+    if (caller.kind === "token" && view.run.workflowId !== caller.workflowId) {
       return error(
         c,
         "Workflow token is for a different workflow",
@@ -259,8 +261,17 @@ export function createWorkflowsRoutes(
     const parsed = workflowValidateBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid validation request", 400, "BAD_REQUEST");
 
+    // The same reference check the service applies on save/publish: a `workflow` step must name a workflow that exists
+    // in this workspace. Without a mounted service the pure validator answers shape only (as before).
+    const orgId = getOrgId(c);
+    const knownWorkflowIds =
+      service && orgId
+        ? new Set((await service.listWorkflows(orgId)).map((workflow) => workflow.id))
+        : undefined;
     const result = validateWorkflowDocument(parsed.data.document, {
       driver: parsed.data.driver,
+      ...(parsed.data.workflowId ? { selfWorkflowId: parsed.data.workflowId } : {}),
+      ...(knownWorkflowIds ? { knownWorkflowIds } : {}),
     });
     // 200 for an invalid document: validity is the payload, not the status, so a caller may render the issues.
     return answer(c, "validate", {
@@ -270,86 +281,91 @@ export function createWorkflowsRoutes(
     });
   });
 
-  routes.post("/definitions", async (c) => {
+  /**
+   * The operator's workflow list: one row per workflow (id, display name, versions). Versions are nested, never list rows.
+   */
+  routes.get("/", async (c) => {
     if (!service) return unavailable(c);
-    // `writer`: authoring, publishing and retiring are all human acts in the delivered model (RFC-WORKFLOW-005 §D5, §D7).
-    // D7's draft-only widening is recorded as *not delivered* — no agent identity can hold `runtime:define` today, so a
-    // `drafter` mode here would be a branch the real authorization stack can never reach.
+    const caller = await sessionCaller(c, "reader");
+    if (caller instanceof Response) return caller;
+    return answer(c, "workflows", projectWorkflows(await service.listWorkflows(caller.orgId)));
+  });
+
+  routes.post("/", async (c) => {
+    if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
-    // The body is parsed with the route table's own descriptor — the same one the SDK types its call from.
-    const parsed = workflowCreateDefinitionBodySchema.safeParse(
-      await c.req.json().catch(() => null),
+    const parsed = workflowCreateWorkflowBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return error(c, "Invalid workflow request", 400, "BAD_REQUEST");
+    const result = parsed.data.seedKey
+      ? await service.createWorkflow(caller.orgId, caller.actor, parsed.data.document, {
+          seedKey: parsed.data.seedKey,
+        })
+      : await service.createWorkflow(caller.orgId, caller.actor, parsed.data.document);
+    if (!result.ok) return respondFailure(c, result);
+    return answer(c, "createWorkflow", projectWorkflow(result.value));
+  });
+
+  /** S1: update the one working draft in place. No version is allocated and the live version is untouched. */
+  routes.put("/:workflowId/draft", async (c) => {
+    if (!service) return unavailable(c);
+    const caller = await sessionCaller(c, "writer");
+    if (caller instanceof Response) return caller;
+    const parsed = workflowSaveDraftBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return error(c, "Invalid draft request", 400, "BAD_REQUEST");
+    const result = await service.saveDraft(
+      caller.orgId,
+      caller.actor,
+      c.req.param("workflowId"),
+      parsed.data.document,
     );
-    if (!parsed.success) return error(c, "Invalid definition request", 400, "BAD_REQUEST");
-    const result = await service.createDraft(caller.orgId, caller.actor, parsed.data.document);
     if (!result.ok) return respondFailure(c, result);
-    return answer(c, "createDefinition", projectDocument(result.value));
+    return answer(c, "saveWorkflowDraft", projectWorkflow(result.value));
   });
 
-  routes.get("/definitions", async (c) => {
-    if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "reader");
-    if (caller instanceof Response) return caller;
-    return answer(c, "definitions", projectDocuments(await service.listDocuments(caller.orgId)));
-  });
-
-  /**
-   * One version by id.
-   *
-   * The list is not a lookup (it is unordered for the caller and unbounded for a busy tenant), and a caller that just
-   * published or retired holds an id — so the registry needs its own read. Without it the only way to observe a
-   * lifecycle change was to scan `GET /definitions` for the version, which is what made retirement's result
-   * effectively unobservable over HTTP (RFC-WORKFLOW-005 §5).
-   */
-  routes.get("/definitions/:id", async (c) => {
-    if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "reader");
-    if (caller instanceof Response) return caller;
-    const definition = await service.getDocument(caller.orgId, c.req.param("id"));
-    if (!definition) return notFound(c, "Workflow definition not found");
-    return answer(c, "definition", projectDocument(definition));
-  });
-
-  routes.post("/definitions/:id/publish", async (c) => {
+  routes.post("/:workflowId/publish", async (c) => {
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
-    const result = await service.publish(caller.orgId, caller.actor, c.req.param("id"));
+    const result = await service.publishWorkflow(
+      caller.orgId,
+      caller.actor,
+      c.req.param("workflowId"),
+    );
     if (!result.ok) return respondFailure(c, result);
+    const draft = result.value.versions.find((version) => version.publishedAt !== null);
+    // The newest published version is the one this publish made live; history shows its id/version/name.
+    const newestPublished = [...result.value.versions]
+      .filter((version) => version.status === "published")
+      .sort((a, b) => b.version - a.version)[0];
     const requestId = currentRequestId();
-    // The act that changes what every new run executes is recorded with its actor (RFC-WORKFLOW-005 §D6). Isolated:
-    // a successful publish must not be reported as failed because its audit row could not be written.
-    await recordWorkflowDocumentAudit(lifecycleAudit, {
-      orgId: caller.orgId,
-      action: "workflow.definition.published",
-      actorId: caller.actor.id,
-      actorKind: caller.actor.kind,
-      definitionId: result.value.id,
-      workflow: result.value.name,
-      version: result.value.version,
-      ...(requestId ? { requestId } : {}),
-    });
-    return answer(c, "publishDefinition", projectDocument(result.value));
+    if (newestPublished) {
+      await recordWorkflowDocumentAudit(lifecycleAudit, {
+        orgId: caller.orgId,
+        action: "workflow.definition.published",
+        actorId: caller.actor.id,
+        actorKind: caller.actor.kind,
+        workflowId: result.value.id,
+        definitionId: newestPublished.id,
+        workflow: result.value.name,
+        version: newestPublished.version,
+        ...(requestId ? { requestId } : {}),
+      });
+    }
+    void draft;
+    return answer(c, "publishWorkflow", projectWorkflow(result.value));
   });
 
-  /**
-   * Retire a version (RFC-WORKFLOW-005 §4).
-   *
-   * The route exists because *retirement is how a definition stops being startable*: without it the only way to stop a
-   * workflow is to un-publish it (there is no un-publish — publishing is one-way) or to delete rows (there is no
-   * delete), so an operator's only lever was to leave a bad version live.
-   *
-   * It answers the definition **and its blast radius**: the published workflows whose document calls this one by name.
-   * A retirement is legitimate even with callers, but the operator must see which of them will re-resolve (to an older
-   * version via the §D3 fallback, or to a failed step) *before* the next run discovers it.
-   */
-  routes.post("/definitions/:id/retire", async (c) => {
+  routes.post("/:workflowId/versions/:versionId/retire", async (c) => {
     if (!service) return unavailable(c);
-    // Human only: retiring changes what every new run may execute.
     const caller = await sessionCaller(c, "writer");
     if (caller instanceof Response) return caller;
-    const result = await service.retire(caller.orgId, caller.actor, c.req.param("id"));
+    const version = await service.getDocument(caller.orgId, c.req.param("versionId"));
+    // The workflow in the path must own the version: a version id alone must not let a wrong URL retire it.
+    if (!version || version.workflowId !== c.req.param("workflowId")) {
+      return notFound(c, "Workflow version not found");
+    }
+    const result = await service.retire(caller.orgId, caller.actor, version.id);
     if (!result.ok) return respondFailure(c, result);
     const requestId = currentRequestId();
     await recordWorkflowDocumentAudit(lifecycleAudit, {
@@ -357,20 +373,15 @@ export function createWorkflowsRoutes(
       action: "workflow.definition.retired",
       actorId: caller.actor.id,
       actorKind: caller.actor.kind,
+      workflowId: result.value.definition.workflowId,
       definitionId: result.value.definition.id,
       workflow: result.value.definition.name,
       version: result.value.definition.version,
-      // The runtime half of the blast radius (round 2, P1-3): recorded in the evidence chain, where an operator reads a
-      // retirement. The wire projection is unchanged — adding a field to the retire response is a contract/SDK change.
       stateMachineInstances: result.value.stateMachineInstances,
       ...(requestId ? { requestId } : {}),
     });
     return answer(c, "retireDefinition", projectRetireResult(result.value));
   });
-
-  /* -----------------------------------------------------------------------------------------------
-   * Runs
-   * --------------------------------------------------------------------------------------------- */
 
   routes.post("/runs", async (c) => {
     if (!service) return unavailable(c);
@@ -378,7 +389,7 @@ export function createWorkflowsRoutes(
     if (caller instanceof Response) return caller;
     const parsed = workflowStartRunBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid run request", 400, "BAD_REQUEST");
-    if (caller.kind === "token" && caller.workflow !== parsed.data.name) {
+    if (caller.kind === "token" && caller.workflowId !== parsed.data.workflowId) {
       return error(
         c,
         "Workflow token is for a different workflow",
@@ -407,7 +418,7 @@ export function createWorkflowsRoutes(
     const parsed = workflowRunListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) return error(c, "Invalid run query", 400, "BAD_REQUEST");
     if (caller.kind === "token") {
-      if (parsed.data.name && parsed.data.name !== caller.workflow) {
+      if (parsed.data.workflowId && parsed.data.workflowId !== caller.workflowId) {
         return error(
           c,
           "Workflow token is for a different workflow",
@@ -416,7 +427,7 @@ export function createWorkflowsRoutes(
         );
       }
       // Applied, not trusted to the caller: a token's list is its own workflow's, always.
-      parsed.data.name = caller.workflow;
+      parsed.data.workflowId = caller.workflowId;
     }
     return answer(c, "runs", projectRunList(await service.listRuns(caller.orgId, parsed.data)));
   });
@@ -503,7 +514,7 @@ export function createWorkflowsRoutes(
       payload: parsed.data.payload ?? null,
       correlationKey: parsed.data.correlationKey ?? null,
       // A session delivers tenant-wide (unchanged); a token delivers into its own workflow only.
-      workflow: caller.kind === "token" ? caller.workflow : null,
+      workflowId: caller.kind === "token" ? caller.workflowId : null,
     };
     await enqueueWorkflowAdvance(job);
     return answerAccepted(c, "deliverEvent", { accepted: true });
@@ -541,14 +552,9 @@ export function createWorkflowsRoutes(
      * any status counts, because an operator may mint before publishing and publishing later must not invalidate the
      * credential.
      */
-    const definitions = await service.listDocuments(caller.orgId);
-    if (!definitions.some((definition) => definition.name === parsed.data.workflow)) {
-      return error(
-        c,
-        `No workflow named "${parsed.data.workflow}" exists in this tenant`,
-        422,
-        "UNPROCESSABLE",
-      );
+    const workflow = await service.getWorkflow(caller.orgId, parsed.data.workflowId);
+    if (!workflow) {
+      return error(c, "No workflow with that id exists in this tenant", 422, "UNPROCESSABLE");
     }
 
     const ttlMs =
@@ -561,7 +567,7 @@ export function createWorkflowsRoutes(
     const minted = await withTokenStore(c, "mint", () =>
       tokens.mint({
         orgId: caller.orgId,
-        workflow: parsed.data.workflow,
+        workflowId: parsed.data.workflowId,
         createdBy: caller.userId,
         ...(parsed.data.scopes ? { scopes: parsed.data.scopes } : {}),
         ...(ttlMs !== undefined ? { ttlMs } : {}),
@@ -573,7 +579,7 @@ export function createWorkflowsRoutes(
       action: "workflow.token.minted",
       actorId: caller.userId,
       tokenId: minted.record.id,
-      workflow: minted.record.workflow,
+      workflowId: minted.record.workflowId,
       scopes: [...minted.record.scopes],
       expiresAt: minted.record.expiresAt,
       ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
@@ -581,7 +587,7 @@ export function createWorkflowsRoutes(
     return answer(c, "mintToken", {
       id: minted.record.id,
       orgId: minted.record.orgId,
-      workflow: minted.record.workflow,
+      workflowId: minted.record.workflowId,
       scopes: minted.record.scopes,
       token: minted.token,
       createdAt: minted.record.createdAt,
@@ -611,12 +617,25 @@ export function createWorkflowsRoutes(
       action: "workflow.token.revoked",
       actorId: caller.userId,
       tokenId: id,
-      workflow: revoked.workflow,
+      workflowId: revoked.workflowId,
       scopes: [...revoked.scopes],
       ...(revoked.revokedAt ? { expiresAt: revoked.expiresAt } : {}),
       ...(currentRequestId() ? { requestId: currentRequestId() as string } : {}),
     });
     return answer(c, "revokeToken", { ...revoked, id });
+  });
+
+  /**
+   * The one-parameter workflow read is registered **last**: Hono matches in registration order, so declaring it
+   * beside the other authoring routes would shadow every later single-segment GET (`/runs`, `/backlog`, `/tokens`).
+   */
+  routes.get("/:workflowId", async (c) => {
+    if (!service) return unavailable(c);
+    const caller = await sessionCaller(c, "reader");
+    if (caller instanceof Response) return caller;
+    const view = await service.getWorkflow(caller.orgId, c.req.param("workflowId"));
+    if (!view) return notFound(c, "Workflow not found");
+    return answer(c, "workflow", projectWorkflow(view));
   });
 
   return routes;

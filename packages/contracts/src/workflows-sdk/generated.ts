@@ -97,34 +97,40 @@ export const SDK_OPERATIONS = {
     params: [],
     auth: "session",
   },
-  definitions: {
+  workflows: {
     method: "GET",
-    path: "/api/workflows/definitions",
+    path: "/api/workflows",
     params: [],
     auth: "session",
   },
-  createDefinition: {
+  createWorkflow: {
     method: "POST",
-    path: "/api/workflows/definitions",
+    path: "/api/workflows",
     params: [],
     auth: "session",
   },
-  definition: {
+  workflow: {
     method: "GET",
-    path: "/api/workflows/definitions/:id",
-    params: ["id"],
+    path: "/api/workflows/:workflowId",
+    params: ["workflowId"],
     auth: "session",
   },
-  publishDefinition: {
+  saveWorkflowDraft: {
+    method: "PUT",
+    path: "/api/workflows/:workflowId/draft",
+    params: ["workflowId"],
+    auth: "session",
+  },
+  publishWorkflow: {
     method: "POST",
-    path: "/api/workflows/definitions/:id/publish",
-    params: ["id"],
+    path: "/api/workflows/:workflowId/publish",
+    params: ["workflowId"],
     auth: "session",
   },
   retireDefinition: {
     method: "POST",
-    path: "/api/workflows/definitions/:id/retire",
-    params: ["id"],
+    path: "/api/workflows/:workflowId/versions/:versionId/retire",
+    params: ["workflowId", "versionId"],
     auth: "session",
   },
   runs: {
@@ -212,10 +218,11 @@ export type SdkSessionOnlyOperation = {
 export type SdkResponses = {
   capabilities: z.infer<typeof workflowRouteTable.capabilities.response>;
   validate: z.infer<typeof workflowRouteTable.validate.response>;
-  definitions: z.infer<typeof workflowRouteTable.definitions.response>;
-  createDefinition: z.infer<typeof workflowRouteTable.createDefinition.response>;
-  definition: z.infer<typeof workflowRouteTable.definition.response>;
-  publishDefinition: z.infer<typeof workflowRouteTable.publishDefinition.response>;
+  workflows: z.infer<typeof workflowRouteTable.workflows.response>;
+  createWorkflow: z.infer<typeof workflowRouteTable.createWorkflow.response>;
+  workflow: z.infer<typeof workflowRouteTable.workflow.response>;
+  saveWorkflowDraft: z.infer<typeof workflowRouteTable.saveWorkflowDraft.response>;
+  publishWorkflow: z.infer<typeof workflowRouteTable.publishWorkflow.response>;
   retireDefinition: z.infer<typeof workflowRouteTable.retireDefinition.response>;
   runs: z.infer<typeof workflowRouteTable.runs.response>;
   startRun: z.infer<typeof workflowRouteTable.startRun.response>;
@@ -236,10 +243,11 @@ export type SdkResponse<K extends SdkOperation> = SdkResponses[K];
 export const SDK_RESPONSE_SCHEMAS = {
   capabilities: workflowRouteTable.capabilities.response,
   validate: workflowRouteTable.validate.response,
-  definitions: workflowRouteTable.definitions.response,
-  createDefinition: workflowRouteTable.createDefinition.response,
-  definition: workflowRouteTable.definition.response,
-  publishDefinition: workflowRouteTable.publishDefinition.response,
+  workflows: workflowRouteTable.workflows.response,
+  createWorkflow: workflowRouteTable.createWorkflow.response,
+  workflow: workflowRouteTable.workflow.response,
+  saveWorkflowDraft: workflowRouteTable.saveWorkflowDraft.response,
+  publishWorkflow: workflowRouteTable.publishWorkflow.response,
   retireDefinition: workflowRouteTable.retireDefinition.response,
   runs: workflowRouteTable.runs.response,
   startRun: workflowRouteTable.startRun.response,
@@ -261,11 +269,15 @@ export const SDK_RESPONSE_SCHEMAS = {
 export type SdkCallInputMap = {
   capabilities: never;
   validate: { body: z.input<typeof workflowRouteTable.validate.body> };
-  definitions: never;
-  createDefinition: { body: z.input<typeof workflowRouteTable.createDefinition.body> };
-  definition: { params: { id: string } };
-  publishDefinition: { params: { id: string } };
-  retireDefinition: { params: { id: string } };
+  workflows: never;
+  createWorkflow: { body: z.input<typeof workflowRouteTable.createWorkflow.body> };
+  workflow: { params: { workflowId: string } };
+  saveWorkflowDraft: {
+    params: { workflowId: string };
+    body: z.input<typeof workflowRouteTable.saveWorkflowDraft.body>;
+  };
+  publishWorkflow: { params: { workflowId: string } };
+  retireDefinition: { params: { workflowId: string; versionId: string } };
   runs: { query?: z.input<typeof workflowRouteTable.runs.query> };
   startRun: { body: z.input<typeof workflowRouteTable.startRun.body> };
   run: { params: { id: string } };

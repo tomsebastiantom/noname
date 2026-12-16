@@ -121,6 +121,9 @@ export const workflowPublicFactsSchema = jsonObjectSchema.superRefine((facts, ct
 export const workflowDocumentDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
+  /** The workflow this version belongs to: the one identity all references use. */
+  workflowId: z.string(),
+  /** The name frozen on this version row (history); the mutable display name lives on the workflow. */
   name: z.string(),
   version: z.number().int().positive(),
   status: workflowDocumentStatusSchema,
@@ -144,11 +147,33 @@ export const workflowDocumentDtoSchema = z.object({
 
 export type WorkflowDocumentDto = z.infer<typeof workflowDocumentDtoSchema>;
 
-export const workflowDocumentsDtoSchema = z.object({
-  definitions: z.array(workflowDocumentDtoSchema),
+/**
+ * A workflow is the operator-owned item: one immutable UUID, a free display name (not unique, editable), and its
+ * versions. The owner approved identity Option A and save model S1 on 2026-12-15.
+ */
+export const workflowDtoSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  /** Display label only. Duplicates are legal; never an identity or a lookup key. */
+  name: z.string(),
+  createdBy: z.string(),
+  createdAt: isoDateSchema,
+  updatedAt: isoDateSchema,
+  /** Where this workflow was generated from (machine + event), or null for hand-authored. Stable across machine versions. */
+  source: z.object({ stateMachine: z.string(), event: z.string() }).nullable(),
+  /**
+   * A stable, seed-owned key (e.g. "welcome-series"). Never a display label and never set by the editor: the seeder
+   * finds its own workflow by this marker so a user-owned workflow with the same name is never adopted.
+   */
+  seedKey: z.string().nullable().optional(),
+  /** Newest first: published versions (frozen) plus at most one editable working draft. */
+  versions: z.array(z.lazy(() => workflowDocumentDtoSchema)),
 });
 
-export type WorkflowDocumentsDto = z.infer<typeof workflowDocumentsDtoSchema>;
+export type WorkflowDto = z.infer<typeof workflowDtoSchema>;
+
+export const workflowsDtoSchema = z.object({ workflows: z.array(workflowDtoSchema) });
+export type WorkflowsDto = z.infer<typeof workflowsDtoSchema>;
 
 /**
  * A retirement's answer (RFC-WORKFLOW-005 §D3): the retired version and its **blast radius**.
@@ -189,7 +214,9 @@ export type WorkflowAwaitedEventDto = z.infer<typeof workflowAwaitedEventDtoSche
 export const workflowRunDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
+  workflowId: z.string(),
   documentId: z.string(),
+  /** The name frozen on the pinned version; renaming the workflow never rewrites history. */
   name: z.string(),
   version: z.number().int().positive(),
   driver: workflowDriverSchema,
@@ -258,6 +285,7 @@ export type WorkflowRunViewDto = z.infer<typeof workflowRunViewDtoSchema>;
 export const workflowRunSummaryDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
+  workflowId: z.string(),
   documentId: z.string(),
   name: z.string(),
   version: z.number().int().positive(),
@@ -332,7 +360,7 @@ export type WorkflowRunEventsQuery = z.infer<typeof workflowRunEventsQuerySchema
 
 /** Query string of the run list (the panel's filters, as the server parses them). */
 export const workflowRunListQuerySchema = z.object({
-  name: z.string().min(1).max(64).optional(),
+  workflowId: z.string().min(1).optional(),
   status: workflowRunStatusSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -385,14 +413,13 @@ export const WORKFLOW_TOKEN_ERROR_CODES = [
 export type WorkflowTokenErrorCode = (typeof WORKFLOW_TOKEN_ERROR_CODES)[number];
 
 /**
- * The mint request. `workflow` is the document **name** (`order-thanks`), because that is what the start body
- * carries and what a run records; a document id would be a second identity for the same thing.
+ * The mint request. `workflowId` is the immutable workflow id — the same identity the start body carries.
  *
  * `ttlMinutes` is bounded at both ends: a five-minute token cannot complete a start-then-poll cycle, and one
  * longer than thirty days outlives the retention window of the runs it starts.
  */
 export const workflowTokenMintBodySchema = z.strictObject({
-  workflow: z.string().min(1).max(64),
+  workflowId: z.string().min(1),
   scopes: z.array(workflowTokenScopeSchema).min(1).max(WORKFLOW_TOKEN_SCOPES.length).optional(),
   ttlMinutes: z.number().int().min(5).max(43_200).optional(),
 });
@@ -408,7 +435,7 @@ export type WorkflowTokenMintBody = z.infer<typeof workflowTokenMintBodySchema>;
 export const workflowTokenDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
-  workflow: z.string(),
+  workflowId: z.string(),
   scopes: z.array(workflowTokenScopeSchema),
   token: z.string(),
   createdAt: isoDateSchema,
@@ -421,7 +448,7 @@ export type WorkflowTokenDto = z.infer<typeof workflowTokenDtoSchema>;
 export const workflowTokenSummaryDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
-  workflow: z.string(),
+  workflowId: z.string(),
   scopes: z.array(workflowTokenScopeSchema),
   createdBy: z.string(),
   createdAt: isoDateSchema,
@@ -446,10 +473,12 @@ export type WorkflowTokensDto = z.infer<typeof workflowTokensDtoSchema>;
 export const WORKFLOW_EVENT_NAME_PATTERN = /^[a-z][a-z0-9_.-]{1,127}$/;
 
 /**
- * The workflow-document name grammar, mirrored like the event pattern so the copy dialog refuses a name the server
- * would refuse. `projection.test.ts` pins it to the server's `DOCUMENT_NAME_PATTERN`; the server remains the judge.
+ * The workflow display-name grammar. A name is a label, not an identity: duplicates, spaces and punctuation are
+ * legal; only emptiness and length are constrained. The server re-validates the same bound.
  */
-export const WORKFLOW_DOCUMENT_NAME_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
+/** The longest display name the server accepts. Names are labels, not keys: duplicates are allowed. */
+export const WORKFLOW_DISPLAY_NAME_MAX = 80;
+export const workflowDisplayNameSchema = z.string().trim().min(1).max(WORKFLOW_DISPLAY_NAME_MAX);
 
 /** The event intake body (external delivery and the existing server-to-server route share it). */
 export const workflowDeliverEventBodySchema = z.strictObject({
@@ -556,25 +585,36 @@ export type WorkflowValidationDto = z.infer<typeof workflowValidationDtoSchema>;
 export const workflowValidateBodySchema = z.strictObject({
   document: jsonObjectSchema,
   driver: workflowDriverSchema.optional(),
+  /** The workflow this draft belongs to: lets the gate refuse a workflow step that calls itself. */
+  workflowId: z.string().min(1).optional(),
 });
 
 export type WorkflowValidateBody = z.infer<typeof workflowValidateBodySchema>;
 
 /** The exact body of `POST /api/workflows/runs` (kept here so the panel cannot invent a fourth field). */
 export const workflowStartRunBodySchema = z.strictObject({
-  name: z.string().min(1).max(64),
+  workflowId: z.string().min(1),
   input: jsonObjectSchema.optional(),
   driver: workflowDriverSchema.optional(),
 });
 
 export type WorkflowStartRunBody = z.infer<typeof workflowStartRunBodySchema>;
 
-/** The exact body of `POST /api/workflows/definitions` (the draft's document, opaque here — see the file comment). */
-export const workflowCreateDefinitionBodySchema = z.strictObject({
+/** The exact body of `POST /api/workflows` (the first working draft's document, opaque here — see the file comment). */
+export const workflowCreateWorkflowBodySchema = z.strictObject({
+  document: jsonObjectSchema,
+  /** Set only by a seeder (or its API client) that must find its own workflow again without matching the name. */
+  seedKey: z.string().min(1).max(80).optional(),
+});
+
+export type WorkflowCreateWorkflowBody = z.infer<typeof workflowCreateWorkflowBodySchema>;
+
+/** `PUT /api/workflows/:workflowId/draft` — save the one working draft in place (S1). */
+export const workflowSaveDraftBodySchema = z.strictObject({
   document: jsonObjectSchema,
 });
 
-export type WorkflowCreateDefinitionBody = z.infer<typeof workflowCreateDefinitionBodySchema>;
+export type WorkflowSaveDraftBody = z.infer<typeof workflowSaveDraftBodySchema>;
 
 /* -------------------------------------------------------------------------------------------------
  * Routes
@@ -611,41 +651,51 @@ export const workflowRouteTable = {
     body: workflowValidateBodySchema,
     response: workflowValidationDtoSchema,
   },
-  definitions: {
+  /** Every workflow of the tenant, each with its versions (newest first). One row per workflow, never per version. */
+  workflows: {
     method: "GET",
     auth: "session",
-    path: "/api/workflows/definitions",
-    response: workflowDocumentsDtoSchema,
+    path: "/api/workflows",
+    response: workflowsDtoSchema,
   },
-  createDefinition: {
+  /** Create a workflow with its first working draft. A repeated name is allowed and gets a new id. */
+  createWorkflow: {
     method: "POST",
     auth: "session",
-    path: "/api/workflows/definitions",
-    body: workflowCreateDefinitionBodySchema,
-    response: workflowDocumentDtoSchema,
+    path: "/api/workflows",
+    body: workflowCreateWorkflowBodySchema,
+    response: workflowDtoSchema,
   },
-  /** One version by id: the read a caller needs after a publish or a retire (the list is not a lookup). */
-  definition: {
+  workflow: {
     method: "GET",
     auth: "session",
-    path: "/api/workflows/definitions/:id",
-    response: workflowDocumentDtoSchema,
+    path: "/api/workflows/:workflowId",
+    response: workflowDtoSchema,
   },
-  publishDefinition: {
+  /** Save the one working draft in place (S1). No new version is allocated until Publish. */
+  saveWorkflowDraft: {
+    method: "PUT",
+    auth: "session",
+    path: "/api/workflows/:workflowId/draft",
+    body: workflowSaveDraftBodySchema,
+    response: workflowDtoSchema,
+  },
+  /** Freeze the working draft as the next numbered version and make it live. */
+  publishWorkflow: {
     method: "POST",
     auth: "session",
-    path: "/api/workflows/definitions/:id/publish",
-    response: workflowDocumentDtoSchema,
+    path: "/api/workflows/:workflowId/publish",
+    response: workflowDtoSchema,
   },
   /**
-   * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
-   * never be published again. It answers the version (lifecycle state `status: "archived"`, which the client already
-   * renders) **and the blast radius**: the published workflows whose document calls this one by name.
+   * Retire one published version: it stops being startable, keeps serving the runs that pinned it, and can never be
+   * published again. It answers the version and the blast radius: the published workflows whose current version calls
+   * this workflow (by workflow id).
    */
   retireDefinition: {
     method: "POST",
     auth: "session",
-    path: "/api/workflows/definitions/:id/retire",
+    path: "/api/workflows/:workflowId/versions/:versionId/retire",
     response: workflowRetireResultDtoSchema,
   },
   runs: {

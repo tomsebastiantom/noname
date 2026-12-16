@@ -411,15 +411,6 @@ describe("constructs the translation cannot express are refused by name", () => 
       }),
       construct: "foo ← Foo, foo",
     },
-    {
-      name: "an aggregate/event pair whose document name is too long for the grammar",
-      code: "invalid_document_name",
-      definition: definition({
-        name: "a-really-long-aggregate-type-name-that-leaves-no-room-for-an-event-in-the-document-name",
-      }),
-      construct:
-        "a-really-long-aggregate-type-name-that-leaves-no-room-for-an-event-in-the-document-name-go",
-    },
   ];
 
   for (const testCase of cases) {
@@ -499,25 +490,20 @@ describe("constructs the translation cannot express are refused by name", () => 
     expect(error.constructs).toContain("done (final)");
   });
 
-  it("refuses two events that slug to one document name", () => {
-    // `a-b` and `a_b` both become `probe-a-b`: the name is the document's identity in the definitions table, so one
-    // would overwrite the other.
-    const error = errorFrom(() =>
-      compileStateMachineDefinition(
-        definition({
-          states: {
-            a: { on: { "a-b": { target: "c" }, a_b: { target: "c" } } },
-            c: { final: true },
-          },
-        }),
-      ),
+  it("allows two events that slug to the same display name (labels are not identities)", () => {
+    // Identity Option A: `a-b` and `a_b` produce the same label, but they are two workflows with two ids. A shared
+    // display name is legal; nothing is overwritten.
+    const compiled = compileStateMachineDefinition(
+      definition({
+        states: {
+          a: { on: { "a-b": { target: "c" }, a_b: { target: "c" } } },
+          c: { final: true },
+        },
+      }),
     );
-
-    expect(error.code).toBe("document_name_collision");
-    expect(error.constructs.join("; ")).toContain("probe-a-b");
-    expect(error.constructs.join("; ")).toContain("a-b");
+    const names = compiled.documents.map((document) => document.document.name);
+    expect(names.filter((name) => name === "probe-a-b")).toHaveLength(2);
   });
-
   it("refuses a guard equivalence the grammar or the expression parser rejects, naming the guard", () => {
     const guardedStateMachine = definition({
       states: {

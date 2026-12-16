@@ -44,15 +44,19 @@ export interface StepFactRow {
   detail: string | null;
 }
 
-/** The definition a run was started from, by the id the run pins (version is the fallback). */
+/**
+ * The definition a run was started from, by the id the run pins (version is the fallback). The fallback goes through
+ * the immutable workflow id and the version number, never the display label: two workflows may share a label.
+ */
 export function definitionForRun(
   definitions: WorkflowDocumentDto[],
-  run: WorkflowRunDto,
+  run: Pick<WorkflowRunDto, "documentId" | "workflowId" | "version">,
 ): WorkflowDocumentDto | null {
   return (
     definitions.find((definition) => definition.id === run.documentId) ??
     definitions.find(
-      (definition) => definition.name === run.name && definition.version === run.version,
+      (definition) =>
+        definition.workflowId === run.workflowId && definition.version === run.version,
     ) ??
     null
   );

@@ -1,7 +1,8 @@
 # lead — workflow authoring UX (RFC-WORKFLOW-008 follow-up)
 
-**State:** implementation complete; live walk done; final `pnpm verify` and `pnpm -r build` both passed after the last review fixes; committing now.
-**Branch / SHA:** main @ `993b0ccc` (work set below is uncommitted on top of it).
+**State:** Round 2 (Option A + UX revamp + S1) implemented, both review rounds' findings fixed, live walk done, DB
+migrated to 0004 and reseeded. Sections 1–77 are Round 1 (merged `ff481d39`); the current state is **Round 2** below.
+**Branch / SHA:** main @ `1f2fcbc7` (HEAD == origin/main); the Round 2 work set is **uncommitted on top of it**.
 **Owns:** `packages/contracts/src/{workflows,ai}.ts`, `packages/server/src/domains/{workflows,ai-generation}/**`, `packages/server/src/bootstrap.ts`, `packages/server/drizzle/0001_dapper_reptil.sql` + `0002_whole_moon_knight.sql` + meta, `packages/client/src/core/workflows/{grouping,graph,wire}.ts` + tests, `packages/client/src/core/actions/workflows.ts`, `packages/client/src/core/admin-state.ts`, `packages/client/src/admin/components/workflows/**`, `packages/catalog/src/{admin-actions,workflows-admin-labels}.ts`, `packages/layout-defaults/src/labels.ts`, `docs/2026-12-15/DECISION-WORKFLOW-AUTHORING-UX.md`.
 **Updated:** 2026-12-15T19:55-05:00
 
@@ -75,6 +76,188 @@ Final gates after these fixes: `pnpm verify` (exit 0, 885 files / 5985 tests) an
 
 - None for code. Live AI generation cannot be exercised in this environment because the configured OpenRouter model returns 404; the route, validation, mock mode and error path were exercised. The live provider config is environment, not a code change in scope.
 
-## Resume here
+## Round 2 — Option A identity + UX revamp + S1 (implemented, gates green, commit now)
 
-> Branch `main`. Round 1 (workflow authoring UX) is merged and verified: `ff481d39` main feature, `c4c44421` canvas params tweak, `934cfe8c` DDD-review fixes. Per-merge regression after `934cfe8c`: `pnpm -r typecheck`, `pnpm check:contracts`, `pnpm check` all exit 0; live page confirmed serving. **Owner decisions after round 1:** Option A approved — immutable workflow UUID, free repeatable display names, all references by workflow id, **no backfill** (dev DB is reset + reseeded). The UX revamp is **options for approval** in `docs/2026-12-15/UX-REVIEW-WORKFLOW-IDENTITY.md` (U/L/G/E/V/S/C groups with a recommended package: dedicated editor page, clean table, Generated tab, split-pane inline inspector, History tab, one working draft + publish creates versions, template gallery). **No code change until the owner picks the UX options.** Next action: collect the owner's choices, then start from the then-current `main` HEAD, write the implementation plan, and run full gates + dual/DDD review + merged live walk. An exploratory local `groupManualFamilies` change was reverted uncommitted.
+Owner approved **S1** (one editable working draft; Publish freezes the next numbered version) on 2026-12-15 after the
+UX review. `docs/2026-12-15/UX-REVIEW-WORKFLOW-IDENTITY.md` records the approval (status closed). Goal objective
+revised (rev 4) to remove the pending-S1 condition. Branch `main`, starting SHA `1f2fcbc7`.
+
+### Implemented (working tree on top of 1f2fcbc7)
+
+- **Contracts** (`packages/contracts/src/workflows.ts`): `workflowDtoSchema` / `workflowsDtoSchema` — a workflow item
+  is id, name, createdBy, createdAt, updatedAt, source {stateMachine,event}|null, versions[]; `workflowDocumentDtoSchema`
+  gained `workflowId`; run DTOs/summaries gained `workflowId`; start body `{workflowId}`; token mint `{workflowId}`;
+  token DTOs `workflowId`; list query `workflowId`; old `workflowDocumentsDtoSchema`/legacy `/definitions*` route table
+  entries removed. Routes: GET/POST `/api/workflows`, GET `/api/workflows/:workflowId`, PUT `/:workflowId/draft`,
+  POST `/:workflowId/publish`, POST `/:workflowId/versions/:versionId/retire`; `POST /api/workflows/validate` now takes
+  optional `workflowId` (self-call check). Display name: `WORKFLOW_DISPLAY_NAME_MAX=80` +
+  `workflowDisplayNameSchema` (duplicates allowed); old name pattern removed. SDK regenerated
+  (`workflows-sdk/generated.ts`, example, tests).
+- **Starter templates** — `packages/contracts/src/workflow-templates.ts` (`WORKFLOW_STARTER_TEMPLATES`: welcome,
+  abandoned-cart, order-confirmation; ordinary hand-written documents) + package export `./workflow-templates`; the
+  gallery in `/admin/workflows/new` renders them; server test validates all three through `validateWorkflowDocument`.
+  They are **not** seeded into the DB — the gallery is their home (C1 wording "gallery").
+- **Server schema/migration** — `workflows` table (uuid pk, org_id, name non-unique, created_by/at, updated_at,
+  source_state_machine, source_event, unique(org,machine,event), pair check); `workflow_documents` gained
+  `workflow_id` NOT NULL + `updated_at`, unique(workflow_id,version), partial unique index one draft per workflow, old
+  name unique index removed; `workflow_runs` gained `workflow_id`. Migration `packages/server/drizzle/0003_next_roughhouse.sql`
+  (+ meta journal/snapshot). DB dropped/recreated and migrated (fresh DB only, no backfill).
+- **Ports/stores** (`ports.ts`, `store.ts`, `memory-store.ts`): WorkflowRow/WorkflowView/WorkflowOrigin/
+  CreateWorkflowInput/SaveDraftInput; listWorkflows, getWorkflow, findWorkflowByOrigin, getWorkflowView, createWorkflow,
+  saveDraft; guarded-create removed; runs carry workflowId. **Bug fixed live:** `createWorkflow`'s advisory-lock key
+  used a NUL-joined string → Postgres "invalid byte sequence for encoding UTF8: 0x00" (seed publish 500). Now
+  `JSON.stringify([stateMachine, event])`. `saveDraft` updates the one draft row in place, or appends max+1.
+- **Service** (`service.ts`): createWorkflow, saveDraft, createGeneratedWorkflow, saveGeneratedDraft, publishWorkflow,
+  listWorkflows, getWorkflow; publish checks workflow origin matches version origin/source; startRun resolves by
+  workflowId; retire blast radius via workflowId; deliverEvent takes workflowId. Publish re-validation and
+  validate/save paths pass `selfWorkflowId` (self-call parity). `createWorkflow` etc. validate before writing.
+- **Compiler** (`compile-plan-build.ts`, `compile-plan.ts`, `compile-apply.ts`, `state-machine-version-map.ts`,
+  `compile.ts`): plan identity by (org, state machine, event, machineVersion); PlannedDocument carries workflowId|null;
+  targets carry workflowId + draft flag (S1 in-place draft). **Fix:** compile-apply reuses one generated workflow per
+  event across two machine versions in ONE plan (`workflowByOrigin` map, workflowId from document or map); new test.
+- **HTTP/projection/tokens/runner** (http/api.ts, projection.ts, caller.ts, token*.ts, event-queue.ts, event-worker.ts,
+  delivery-callback.ts, definition-audit.ts): new routes; token claim `workflowId`; queue job workflowId; audit events
+  carry workflowId. `workflow` step params now `{workflowId: uuid, input?}`; SubWorkflowLink.workflowId;
+  self-call check via options.selfWorkflowId.
+- **Seeding** (`packages/seeding/src/profiles/platform/workflow-flow.ts` + `index.ts`): workflow-id API
+  (listWorkflows → createWorkflow / saveDraft / publishWorkflow); welcome-series idempotent without minting versions;
+  `workflow-flow.test.ts` rewritten against the REAL service (in-memory store): 12 tests covering grammar, create +
+  publish, re-seed unchanged, draft→publish, key-order equality (jsonb), new version when live differs, operator draft
+  left alone, runWith branches, starter templates.
+- **Client core** — `core/workflows/wire.ts` rewritten to workflow-id routes; `core/actions/workflows.ts` actions
+  (loadWorkflowsAdmin, refreshWorkflows, loadWorkflowCurrent, validateWorkflowDraft {document,revision,workflowId?},
+  createWorkflow, saveWorkflowDraft, publishWorkflow, retireWorkflowVersion, startWorkflowRun, loadWorkflowRuns/Run,
+  resume/cancel, generateWorkflowProposal); `core/admin-state.ts` workflows slice; `core/workflows/grouping.ts`
+  (`workflowTime`, `liveOf`, `draftOf`, `workflowStatus`, `manualWorkflows`, `groupGeneratedWorkflows`,
+  `forkName`/`forkDocument`); `core/workflows/save-command.ts` (new — S1 save-then-publish guard, 3 tests).
+- **Client UI** — new `WorkflowEditorAdmin.tsx` (route `/admin/workflows/:workflowId`; `/new` gallery with Blank,
+  3 templates, Generate with AI), `WorkflowHistory.tsx` (V1 history tab incl. read-only version preview), rewritten
+  `WorkflowsAdmin.tsx` (L1 table, G1 Generated tab grouped by state machine with collapsed events, Run history tab),
+  `WorkflowBuilder.tsx` (E1 split-pane inline inspector — no step dialog), `WorkflowDialogs.tsx`, `RunHistory.tsx`
+  (run list + detail; §8 current workflow name link by workflow id with frozen name beside it), `WorkflowAiPanel.tsx`;
+  `WorkflowDocumentsList.tsx` deleted. Editor header: click-to-rename name, status, Save draft/Publish, Editor/Version
+  history tabs; AI opens on demand. Run start/run history stays reachable inside the editor.
+  Routes/templates: `admin_workflows_editor` catalogue entry re-added (was dropped), auth capability
+  `WorkflowEditorAdmin`, platform routes + matcher.
+- **Labels** — catalog `workflows-admin-labels.ts` + defaults `layout-defaults/src/labels.ts`: new keys for tabs,
+  columns, editor, history, gallery, AI; this pass added `historyPreviousLabel` (older live versions show "previous",
+  not "live"), `historyPreviewStepsLabel`, `historyPreviewEmptyLabel`, `runFrozenNameTemplate`. No hardcoded copy.
+- **Review fixes this pass** — selected step state wired to the inline inspector; draft-only header no longer says
+  "Draft · Draft vN"; Copy as workflow available for any workflow and navigates to the new id; history "live" only for
+  the newest published version; run-history summary no longer duplicates "Details"; shared `workflowTime`; forkName
+  docstring fixed; capabilities typed (no `as never`); self-call validation parity on all three paths; compile-apply
+  one-workflow-per-origin; S1 save→publish failure guard (save refused ⇒ never publish the older stored draft);
+  `/new` AI card wired (generate → proposal → Create workflow, mock disabled); §8 run page current-name link; E1 header
+  click-to-rename; V1 read-only version preview (step list + params, not raw JSON dump); create failure shown on /new.
+
+### Gates actually run (this pass, after the last edits)
+
+| Gate | Command | Result |
+|---|---|---|
+| Full verify (final, after DDD fixes) | `pnpm verify` | **exit 0** — 887 files passed / 21 skipped; **6018 tests passed** / 72 skipped; 10m03s (job `pwsh-9f3b6040a6064a2b`, log `.dsh/scratch/verify-round2-final.txt`) |
+| Full build (final) | `pnpm -r build` | **exit 0** (job `pwsh-6beb97b440794b83`, log `.dsh/scratch/build-round2-final.txt`) |
+| Repo biome (final) | `pnpm exec biome check --write .` | 2441 files, 0 fixes needed, 7 pre-existing warnings |
+| DB-gated workflow integration tests | `DATABASE_URL=…/app pnpm exec vitest run …/{store,store-lifecycle,compile-plan,compile-apply}.integration.test.ts` | **exit 0 — 4 files, 19 tests passed** against the migrated dev Postgres |
+| Full verify (before DDD fixes) | `pnpm verify` | **exit 0** — 887 files passed / 21 skipped; **6014 tests passed** / 70 skipped (job `pwsh-f262ac4687df44df`, log `.dsh/scratch/verify-final.txt`) |
+| Full build (before DDD fixes) | `pnpm -r build` | **exit 0** (job `pwsh-fb5b0e8846644377`, log `.dsh/scratch/build-final.txt`) |
+| Typecheck | `pnpm --filter @noname/{client,catalog,layout-defaults,contracts,server,seeding} typecheck` | exit 0 each |
+| Biome | `pnpm exec biome check --write <changed files>` | 94 files, 0 fixes needed; 2 pre-existing warnings (layout-defaults labels template-curly) |
+| Targeted tests | `pnpm exec vitest run packages/client/src/admin/components/workflows ... packages/contracts/src/workflows.test.ts` | 22 files, 205 tests passed |
+| New save-command tests | `pnpm exec vitest run .../save-command.test.ts .../actions/workflows.test.ts` | 2 files, 12 tests passed |
+| Seed | `pnpm seed:demo:full` | exit 0 — platform + commerce; 18 workflows (welcome-series published; cart v3 13 events; inventory_reservation v3 4) |
+| Contracts/route checks | `pnpm check:contracts` | exit 0 (routes 355) |
+| Repo check | `pnpm check` | exit 0 (7 pre-existing warnings) |
+
+### Live browser walk (Chrome CDP :9333, profile `.dsh/scratch/chrome-e2e`, admin@zitadel.localhost, stack :3300/:8787/:5173)
+
+On the current tree with seeded data (screenshots `.dsh/scratch/walk-*.png`, scripts walk-step*.mjs):
+
+- `/admin/workflows` — My workflows table: one row per workflow (`welcome-series` Live v1); tabs My workflows /
+  Generated / Run history; New workflow, Refresh, search, status filter. Generated: `cart · v3 · 13 events` and
+  `inventory_reservation · v3 · 4 events`, Read-only, collapsed; expanding cart shows 13 event rows with View + Copy as
+  workflow.
+- Editor `/admin/workflows/<id>` — header name click-to-rename turns into an input (focused; Escape restores the stored
+  name, Enter commits); status `Live v1 · Draft v2`; AI / Save draft / Publish; Editor | Version history; trigger +
+  description fields; Step list / Canvas / Edit JSON; Publishable; 7 steps. Clicking a step fills the inline inspector.
+- Save in place: edited description → Save draft → "Live v1 · Draft v2" + "Draft saved."; renamed → saved again → still
+  "Live v1 · Draft v2" (same draft). Publish → "Live v2", notice "welcome series (renamed) v2 published." History tab:
+  v2 live, v1 previous; View on v1 opens the read-only preview (trigger, description, steps with params).
+- `/admin/workflows/new` — name field, Blank workflow card, "Start from a template" 3 cards (Welcome, Abandoned cart,
+  Order confirmation) → Use this template → Create workflow → new id, "Draft v1", 4 steps, Publishable. A duplicate
+  label got its own workflow with its own draft. AI card: prompt textarea + Generate draft; in this environment the
+  configured model answers 404 and the card shows "Generation failed: the OpenAI LLM provider answered 404 Not Found"
+  (environment, as in round 1); the control is wired, API-driven, and mock/sample proposals disable Create.
+- Copy as workflow from a draft-only workflow → new id, name "... copy", navigated to the new editor.
+- Generated workflow view — read-only, no Save/Publish/Edit controls, Copy as workflow present.
+- Run history — a waiting probe workflow `run name probe` (wait-only, no sends) was created via the API and a run
+  started (`POST /api/workflows/runs {workflowId, input:{to:"probe@example.invalid"}}`); the run pins the frozen name
+  "run name probe" v1. After renaming the workflow, the run detail shows the **current** name "run name probe
+  (renamed)" as a link plus "(frozen name: run name probe)"; clicking it opens that workflow's editor (Live v1 · Draft v2).
+  The run list shows the frozen version name (history). No mail was sent; the probe run is still waiting (cleanup: DB
+  reset + reseed after the commit).
+- Run list initial load was empty until Refresh/reload in the walk (action-state timing); a reload shows the run.
+
+### Reviews and findings
+
+- **Standards review** (earlier pass): (1) progress doc was stale → fixed by this rewrite; (2) duplicated code —
+  history live rule via `liveOf`, shared `workflowTime`, `forkName` docstring → fixed; (3) `as never` capability
+  typing → fixed. Earlier false alarm about the publish audit workflowId was withdrawn (result.value is the WorkflowView).
+- **Spec review** (earlier pass): findings fixed — compile-apply two machine versions in one plan; publish
+  re-validation and POST /validate self-call id; C1 `/new` AI entry point (was a heading only) now generates and
+  creates from the proposal; §8 run page current-name link; E1 header click-to-rename; V1 read-only version preview;
+  S1 failed-save→publish safety. Judgement recorded: the third "Run history" tab and the Refresh controls stay (runs must
+  be reachable; there is no separate run page); the editor embeds run start/history + a copy-name block as before.
+- **DDD review** (round 2, `review-ddd`): four findings, all fixed in the same uncommitted round (see addendum).
+  seed name lookup as identity; Postgres adapter invariants (owner existence/origin) not enforced like the memory store;
+  `workflow` step callee not resolved at validation/publish; save/publish race.
+
+### DDD finding fixes (same working tree)
+
+1. **Seed identity is `seedKey`, never the display name.** `workflows.seed_key` (nullable) + partial unique index
+   `workflows_org_seed_key (org_id, seed_key) WHERE seed_key IS NOT NULL`; `WorkflowRow.seedKey`; `CreateWorkflowInput.seedKey`;
+   `createWorkflow(orgId, actor, document, {seedKey?})`; contracts `workflowDtoSchema.seedKey` (nullable optional) and
+   `workflowCreateWorkflowBodySchema.seedKey` (1..80); projection/http/test row. `packages/seeding/.../workflow-flow.ts`
+   finds `w.seedKey === WELCOME_SERIES_NAME` (never `w.name`) and passes the seedKey on create. New seeding test
+   "never adopts an operator workflow that happens to carry the same display name (identity is the seedKey)".
+   Memory store refuses a duplicate seedKey with `StorageError`; Postgres relies on the unique index.
+2. **Postgres adapter invariants** — `createDocument` now runs in a transaction that requires the owning workflow row
+   (else `StorageError "workflow not found for document"`) and refuses mixed origin in the owner's family
+   ("workflow family already has a hand-authored version" / "…compiled version"); migration 0004 adds the FKs
+   `workflow_documents.workflow_id → workflows.id`, `workflow_runs.workflow_id → workflows.id`,
+   `workflow_runs.definition_id → workflow_documents.id`. Proved against the live dev Postgres (below).
+3. **`workflow` step callee resolved at save/publish/validate.** `ValidateWorkflowOptions.knownWorkflowIds`;
+   `WorkflowIssueCode "unknown_workflow_reference"` at `steps[i].params.workflowId`; service `validateInWorkspace` feeds
+   `listWorkflows(orgId)` ids (and `selfWorkflowId`) into create/save/createGenerated/saveGenerated/publish re-validation;
+   `POST /api/workflows/validate` does the same when a service is mounted (pure shape-only without one). Runtime
+   `beginRun`/`runSubWorkflow` still use the pure validator. Tests: service refuses a missing callee at create with the
+   coded issue; api `/validate` resolves a known id (uuid now required by the grammar) and refuses an unknown one;
+   the old "publish a parent with a missing callee then expect a failed run" test was replaced by the authoring refusal
+   (a published parent can no longer carry an unknown callee). Removed the unused `workflowReferences` helper.
+4. **Save/publish race.** `saveDraft`'s in-place update is conditional on the row still being `draft` and `.returning()`;
+   zero rows → fall through to allocate `max(version)+1` (the save is not lost). `markPublished` runs in a transaction,
+   reads the owner `workflow_id`, takes `pg_advisory_xact_lock(hashtext(orgId), hashtext(owner.workflowId))` (same key as
+   saveDraft) before its conditional update.
+
+**Migration 0004** `packages/server/drizzle/0004_tranquil_bulldozer.sql` + meta snapshot/journal generated with
+`db:generate`. Applied by dropping/recreating the dev `app` database (owner-approved fresh DB only, no backfill),
+`pnpm --filter @noname/server db:migrate` → exit 0 ("migrations applied successfully"; 5 migrations recorded),
+`pnpm seed:demo:full` → exit 0. Verified in SQL: exactly one `welcome-series` row with `seed_key='welcome-series'` and
+the commerce workflow rows with `seed_key=null`. A second `seed:demo:full` exit 0 (skipped already-completed profiles).
+
+**Stale DB-gated integration tests repaired** (they had been skipped in every run since the Option A refactor and did not
+compile against the new schema/ports): `compile-plan.integration.test.ts` and `compile-apply.integration.test.ts`
+imported the removed `typeVersions` / `typeVersionMapping` (now `stateMachineVersions` / `stateMachineVersionMapping`;
+parity field `stateMachineVersion`; refused row `stateMachineVersion`); `compile-apply` cleanup deletes documents and
+workflow rows before closing; `store.integration.test.ts` and `store-lifecycle.integration.test.ts` now author a real
+workflow + version per fixture run (FKs), scope events by workflow id, clean up in FK order.
+
+| DB-gated suite (with `DATABASE_URL` pointed at the dev `app` DB) | Result |
+|---|---|
+| `vitest run …/store.integration.test.ts …/store-lifecycle.integration.test.ts …/compile-plan.integration.test.ts …/compile-apply.integration.test.ts` | **exit 0 — 4 files, 19 tests passed** (10 + 3 + 5 + 1) |
+| after adding two lifecycle tests (Postgres owner/origin refusal; seedKey vs label) | **exit 0 — 5 passed** in `store-lifecycle.integration.test.ts` |
+
+### Resume
+
+- Branch `main`; work is committed on top of `1f2fcbc7`. State: all code + DDD fixes + fresh DB migrate/reseed are in the
+  working tree; the full gates are re-run next, then commit/push, then a short merged-SHA live walk. Command to start:
+  `git log --oneline -3` and `git status --short`.

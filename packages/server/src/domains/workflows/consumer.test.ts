@@ -4,7 +4,7 @@ import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDocumentRow, WorkflowRunnerPorts } from "./ports";
 import { advance } from "./runner";
-import { createWorkflowService } from "./service";
+import { createWorkflowTestService } from "./testing/author";
 
 /**
  * A1 — the first consumer (RFC-COMMS-005 phases 1–3): `send` through the real comms gate, the gate's **reason** recorded on
@@ -220,7 +220,7 @@ describe("A1: an await resolves on a provider delivery callback", () => {
   it("resolves the wait keyed by the delivery id the send produced", async () => {
     const store = createMemoryWorkflowStore();
     const notify = vi.fn(async () => ({ deliveryId: "delivery-1" }));
-    const service = createWorkflowService({
+    const service = createWorkflowTestService({
       store,
       ports: ports({ notify }),
       now: () => T0,
@@ -242,8 +242,9 @@ describe("A1: an await resolves on a provider delivery callback", () => {
         { id: "done", kind: "end", params: { reason: "delivered" } },
       ],
     };
-    const draft = await service.createDraft(ORG, ACTOR, document);
-    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+    const workflow = await service.createWorkflow(ORG, ACTOR, document);
+    if (!workflow.ok) throw new Error(JSON.stringify(workflow.issues));
+    const draft = { ok: true as const, value: workflow.value.versions[0]! };
     await service.publish(ORG, ACTOR, draft.value.id);
 
     const started = await service.startRun(ORG, ACTOR, {
@@ -287,7 +288,7 @@ describe("A1: an await resolves on a provider delivery callback", () => {
         event: "comms.delivery.delivered",
         correlationKey: "delivery-1",
         payload: expect.objectContaining({ deliveryId: "delivery-1", event: "delivered" }),
-        workflow: null,
+        workflowId: null,
       },
     ]);
     // The worker then drives the same `deliverEvent` the HTTP intake uses; the run leaves the wait.
@@ -305,7 +306,7 @@ describe("A1: an await resolves on a provider delivery callback", () => {
 
   it("does not resolve a wait parked on another delivery (the correlation key is the guard)", async () => {
     const store = createMemoryWorkflowStore();
-    const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
+    const service = createWorkflowTestService({ store, ports: ports(), now: () => T0 });
     const document: WorkflowDocument = {
       name: "other-delivery",
       trigger: { event: "order.paid" },
@@ -323,8 +324,9 @@ describe("A1: an await resolves on a provider delivery callback", () => {
         { id: "done", kind: "end", params: {} },
       ],
     };
-    const draft = await service.createDraft(ORG, ACTOR, document);
-    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
+    const workflow = await service.createWorkflow(ORG, ACTOR, document);
+    if (!workflow.ok) throw new Error(JSON.stringify(workflow.issues));
+    const draft = { ok: true as const, value: workflow.value.versions[0]! };
     await service.publish(ORG, ACTOR, draft.value.id);
     const started = await service.startRun(ORG, ACTOR, {
       name: document.name,

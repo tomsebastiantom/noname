@@ -6,10 +6,11 @@ import {
 } from "@noname/contracts/ai";
 import {
   type WorkflowCapabilitiesDto,
-  type WorkflowDocumentDto,
-  type WorkflowDocumentsDto,
+  type WorkflowDto,
+  type WorkflowRetireResultDto,
   type WorkflowRunsDto,
   type WorkflowRunViewDto,
+  type WorkflowsDto,
   type WorkflowValidationDto,
   workflowPath,
   workflowRouteTable,
@@ -26,9 +27,9 @@ import type { AudienceOption } from "./model";
  * route table (`workflowPath`) — no client module spells `/api/...` itself, which is what the path-literal ratchet
  * counts and what stops a server rename from becoming a runtime 404.
  *
- * `loadWorkflowRuns` calls the one route the server does not mount at this revision (`GET /api/workflows/runs`, a
- * declared handoff). Its failure is a typed 404 so the panel can say "this endpoint is not deployed" instead of
- * printing "HTTP 404" as if every run list were broken.
+ * Identity is the immutable workflow id (identity Option A): every write addresses `/api/workflows/:workflowId`, the
+ * display name is only a label inside the document, and the version row is picked by the server's save rule (S1: one
+ * editable working draft, publish freezes a numbered version).
  */
 
 const jsonHeaders = { "Content-Type": "application/json" };
@@ -45,10 +46,64 @@ export function loadWorkflowCapabilities(): Promise<WorkflowCapabilitiesDto> {
   );
 }
 
-export function loadWorkflowDocuments(): Promise<WorkflowDocumentsDto> {
+/** Every workflow of the tenant, each with its versions newest first. One row per workflow, never per version. */
+export function loadWorkflows(): Promise<WorkflowsDto> {
   return apiFetchDataParsed(
-    workflowRouteTable.definitions.path,
-    workflowRouteTable.definitions.response,
+    workflowRouteTable.workflows.path,
+    workflowRouteTable.workflows.response,
+  );
+}
+
+export function loadWorkflow(workflowId: string): Promise<WorkflowDto> {
+  return apiFetchDataParsed(
+    workflowPath(workflowRouteTable.workflow, { workflowId }),
+    workflowRouteTable.workflow.response,
+  );
+}
+
+/** Create a workflow with its first working draft. A repeated display name is legal and gets a new id. */
+export function createWorkflow(document: Record<string, unknown>): Promise<WorkflowDto> {
+  return apiFetchDataParsed(
+    workflowRouteTable.createWorkflow.path,
+    workflowRouteTable.createWorkflow.response,
+    {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ document }),
+    },
+  );
+}
+
+/** S1: save the one working draft in place — no version is allocated, the live version stays untouched. */
+export function saveWorkflowDraft(
+  workflowId: string,
+  document: Record<string, unknown>,
+): Promise<WorkflowDto> {
+  return apiFetchDataParsed(
+    workflowPath(workflowRouteTable.saveWorkflowDraft, { workflowId }),
+    workflowRouteTable.saveWorkflowDraft.response,
+    { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ document }) },
+  );
+}
+
+/** Publish the working draft: freeze it as the next numbered version and make it live. */
+export function publishWorkflow(workflowId: string): Promise<WorkflowDto> {
+  return apiFetchDataParsed(
+    workflowPath(workflowRouteTable.publishWorkflow, { workflowId }),
+    workflowRouteTable.publishWorkflow.response,
+    { method: "POST" },
+  );
+}
+
+/** Retire one published version of a workflow; the answer carries the blast radius. */
+export function retireWorkflowVersion(
+  workflowId: string,
+  versionId: string,
+): Promise<WorkflowRetireResultDto> {
+  return apiFetchDataParsed(
+    workflowPath(workflowRouteTable.retireDefinition, { workflowId, versionId }),
+    workflowRouteTable.retireDefinition.response,
+    { method: "POST" },
   );
 }
 
@@ -71,16 +126,17 @@ export async function loadWorkflowAudiences(): Promise<AudienceOption[]> {
 }
 
 /**
- * Ask the publish gate (a query, not a write): the same validator `POST /api/workflows/definitions/:id/publish`
- * runs on the stored document. An invalid document is a 200 with `valid: false` and the issues.
+ * Ask the publish gate (a query, not a write): the same validator a publish runs on the stored document. An invalid
+ * document is a 200 with `valid: false` and the issues.
  */
 export function validateWorkflowDraft(
   document: Record<string, unknown>,
-  driver?: "inline" | "durable",
+  options: { driver?: "inline" | "durable"; workflowId?: string } = {},
 ): Promise<WorkflowValidationDto> {
   const body = workflowValidateBodySchema.parse({
     document,
-    ...(driver ? { driver } : {}),
+    ...(options.driver ? { driver: options.driver } : {}),
+    ...(options.workflowId ? { workflowId: options.workflowId } : {}),
   });
   return apiFetchDataParsed(
     workflowRouteTable.validate.path,
@@ -89,45 +145,19 @@ export function validateWorkflowDraft(
   );
 }
 
-/** Create the next draft version. The service validates the document with the same gate. */
-export function createWorkflowDraft(
-  document: Record<string, unknown>,
-): Promise<WorkflowDocumentDto> {
-  return apiFetchDataParsed(
-    workflowRouteTable.createDefinition.path,
-    workflowRouteTable.createDefinition.response,
-    {
-      method: "POST",
-      headers: jsonHeaders,
-      body: JSON.stringify({ document }),
-    },
-  );
-}
-
-/** Publish a stored draft version; the server re-validates the pinned document. */
-export function publishWorkflowDocument(id: string): Promise<WorkflowDocumentDto> {
-  return apiFetchDataParsed(
-    workflowPath(workflowRouteTable.publishDefinition, { id }),
-    workflowRouteTable.publishDefinition.response,
-    { method: "POST" },
-  );
-}
-
 export interface RunListQuery {
-  name?: string;
+  workflowId?: string;
   status?: string;
   limit?: number;
   offset?: number;
 }
 
 /**
- * The run list (declared handoff — `GET /api/workflows/runs` in the contract, not mounted at `13b0ca44`).
- *
- * `limit` defaults to 50 on the server; the panel passes it explicitly so "showing 50 of N" is honest.
+ * The run list. `limit` defaults to 50 on the server; the panel passes it explicitly so "showing 50 of N" is honest.
  */
 export function loadWorkflowRuns(query: RunListQuery = {}): Promise<WorkflowRunsDto> {
   const params = new URLSearchParams();
-  if (query.name) params.set("name", query.name);
+  if (query.workflowId) params.set("workflowId", query.workflowId);
   if (query.status) params.set("status", query.status);
   if (query.limit) params.set("limit", String(query.limit));
   if (query.offset) params.set("offset", String(query.offset));
@@ -139,16 +169,16 @@ export function loadWorkflowRuns(query: RunListQuery = {}): Promise<WorkflowRuns
 }
 
 /**
- * Start a published workflow. The server authorises a run as a **write** (a `send` step calls the comms gate), so this
- * is the same permission as authoring, not a read.
+ * Start a published workflow by its id (never by display name). The server authorises a run as a **write** (a `send`
+ * step calls the comms gate), so this is the same permission as authoring, not a read.
  */
 export function startWorkflowRun(
-  name: string,
+  workflowId: string,
   input?: Record<string, unknown>,
   driver?: "inline" | "durable",
 ): Promise<WorkflowRunViewDto> {
   const body = workflowStartRunBodySchema.parse({
-    name,
+    workflowId,
     ...(input ? { input } : {}),
     ...(driver ? { driver } : {}),
   });
@@ -185,7 +215,7 @@ export function cancelWorkflowRun(id: string): Promise<WorkflowRunViewDto> {
 /**
  * Ask the server for a workflow-document proposal (DECISION-WORKFLOW-AUTHORING-UX D7). The response is contract-
  * parsed like every other wire read; nothing is saved here — the operator applies the proposal to the editor draft
- * and saves through the ordinary definitions route.
+ * and saves through the ordinary save-draft route.
  */
 export function generateWorkflowDraft(
   prompt: string,

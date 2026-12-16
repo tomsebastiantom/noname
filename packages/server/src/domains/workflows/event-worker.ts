@@ -27,7 +27,7 @@ export function startWorkflowEventWorker(
         // No `limit`: the service's default applies. The workflow scope **is** passed: a job enqueued by a scoped
         // token may only advance that workflow's waits (A3).
         undefined,
-        job.data.workflow ?? null,
+        job.data.workflowId ?? null,
       );
     },
     {

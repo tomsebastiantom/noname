@@ -1,6 +1,7 @@
 import type { StateMachineDefinition } from "@noname/contracts";
 import type { CommerceStaticContribution } from "@noname/verticals/commerce";
 import { createCommerceStaticContribution } from "@noname/verticals/commerce";
+import { DomainError } from "../../kernel/errors/domain-error";
 import { compileStateMachineDefinition } from "../workflows/compile";
 import { COMMERCE_GUARD_TRANSLATIONS } from "../workflows/compile-test-helpers";
 import { createDocumentInterpreter } from "../workflows/document-interpreter";
@@ -81,25 +82,66 @@ export async function createCutoverTestStack(
       guards: COMMERCE_GUARD_TRANSLATIONS,
     });
     const version = definition.version ?? 1;
+    const versionPublished =
+      publish &&
+      (options.publishVersions === undefined || options.publishVersions.includes(version));
     for (const entry of translated.documents) {
-      const row = await workflowStore.createDocument({
-        orgId: options.orgId,
-        name: entry.document.name,
-        version,
-        document: entry.document,
-        createdBy: "l31-cutover-harness",
-        source: {
-          stateMachine: definition.name,
-          stateMachineVersion: version,
-          event: entry.event,
-        },
+      // The workflow item is one per (machine, event) across versions; the version row is per machine version. The
+      // harness publishes the translated version directly so a "half-published estate" is constructible per version.
+      const existing = await workflowStore.findWorkflowByOrigin(options.orgId, {
+        stateMachine: definition.name,
+        event: entry.event,
       });
-      const versionPublished =
-        publish &&
-        (options.publishVersions === undefined || options.publishVersions.includes(version));
+      let owner = existing;
+      if (!owner) {
+        const created = await workflowStore.createWorkflow({
+          orgId: options.orgId,
+          name: entry.document.name,
+          document: entry.document,
+          createdBy: "l31-cutover-harness",
+          source: {
+            stateMachine: definition.name,
+            stateMachineVersion: version,
+            event: entry.event,
+          },
+        });
+        owner = await workflowStore.getWorkflow(options.orgId, created.id);
+      }
+      if (!owner) throw new DomainError("harness workflow was not created", "TEST_FIXTURE", 500);
+      const hasRow = (await workflowStore.listDocumentVersions(options.orgId, owner.id)).some(
+        (candidate) => candidate.version === version,
+      );
+      let rowId: string;
+      if (hasRow) {
+        // The createWorkflow already wrote v1 as a draft; source its row id.
+        const row = (await workflowStore.listDocumentVersions(options.orgId, owner.id)).find(
+          (candidate) => candidate.version === version,
+        );
+        if (!row) throw new DomainError("harness draft row missing", "TEST_FIXTURE", 500);
+        rowId = row.id;
+      } else {
+        // A new machine version over an already-generated workflow: keep the same workflow id. The store's S1 save
+        // would write the working draft; this harness only needs the row, so create it directly on that workflow.
+        const last = await workflowStore.listDocumentVersions(options.orgId, owner.id);
+        const newest = last.reduce((max, candidate) => Math.max(max, candidate.version), 0);
+        const row = await workflowStore.createDocument({
+          orgId: options.orgId,
+          workflowId: owner.id,
+          name: entry.document.name,
+          version: newest + 1,
+          document: entry.document,
+          createdBy: "l31-cutover-harness",
+          source: {
+            stateMachine: definition.name,
+            stateMachineVersion: version,
+            event: entry.event,
+          },
+        });
+        rowId = row.id;
+      }
       if (versionPublished) {
-        await workflowStore.markPublished(options.orgId, row.id, now());
-        documents.set(`${entry.document.name}\u0000${version}`, row.id);
+        await workflowStore.markPublished(options.orgId, rowId, now());
+        documents.set(`${entry.document.name}\u0000${version}`, rowId);
       }
     }
   }

@@ -1,4 +1,4 @@
-import { commerceStateMachines } from "@noname/verticals/commerce/aggregate-types";
+﻿import { commerceStateMachines } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { compileStateMachineDefinition } from "./compile";
 import {
@@ -40,10 +40,11 @@ function sources(version = 1): CompilationSource[] {
 function targetOf(document: PlannedDocument, published: boolean): CompilationTarget {
   return {
     orgId: document.orgId,
-    name: document.documentName,
+    workflowId: document.workflowId ?? `workflow-${document.stateMachine}-${document.event}`,
     version: document.version,
     fingerprint: document.fingerprint,
     published,
+    draft: !published,
     source: document.source,
   };
 }
@@ -93,6 +94,8 @@ describe("planning the aggregate → workflow backfill", () => {
 
   it("does not reuse identical content that carries another source version's provenance", () => {
     const first = buildCompilationPlan(sources(), [], { guards: COMMERCE_GUARDS });
+    const firstDocument = first.documents[0];
+    if (!firstDocument) throw new Error("the fixture must plan at least one document");
     const stored = first.documents.map((document) => targetOf(document, true));
     const [firstTarget] = stored;
     if (!firstTarget?.source) throw new Error("the fixture must carry provenance");
@@ -103,7 +106,11 @@ describe("planning the aggregate → workflow backfill", () => {
     const second = buildCompilationPlan(sources(), stored, { guards: COMMERCE_GUARDS });
     expect(second.counts.reuse).toBe(first.documents.length - 1);
     expect(second.counts["new-version"]).toBe(1);
-    const revised = second.documents.find((document) => document.documentName === firstTarget.name);
+    const revised = second.documents.find(
+      (document) =>
+        document.stateMachine === firstDocument.stateMachine &&
+        document.event === firstDocument.event,
+    );
     expect(revised?.action).toBe("new-version");
     expect(revised?.source.stateMachineVersion).toBe(1);
   });
@@ -181,11 +188,17 @@ describe("planning the aggregate → workflow backfill", () => {
     const published: CompilationTarget[] = [
       {
         orgId: "org-1",
-        name: "cart-addtocart",
+        workflowId: "workflow-cart-addtocart",
         version: 2,
         fingerprint: "stale",
         published: true,
-        source: null,
+        draft: false,
+        // Generated workflows are matched by their event origin (identity Option A), not by the display label.
+        source: {
+          stateMachine: "cart",
+          stateMachineVersion: 1,
+          event: "addToCart",
+        },
       },
     ];
     const plan = buildCompilationPlan(sources(), published, { guards: COMMERCE_GUARDS });
@@ -215,8 +228,9 @@ describe("planning the aggregate → workflow backfill", () => {
     expect(formatCompilationPlan(plan)).toContain("never skipped");
   });
 
-  it("reports two source constructs that would claim one document name, and plans only the first", () => {
-    // `a` + event `b-cc` and `a-b` + event `cc` both slug to the document name `a-b-cc`.
+  it("plans two constructs with one display label as two workflows (labels are not identities)", () => {
+    // `a` + event `b-cc` and `a-b` + event `cc` both slug to the label `a-b-cc`. Under identity Option A a shared label
+    // is legal: each is its own generated workflow (different machine/event origin) and nothing is overwritten.
     const first: CompilationSource = {
       orgId: "org-1",
       name: "a",
@@ -240,15 +254,11 @@ describe("planning the aggregate → workflow backfill", () => {
 
     const plan = buildCompilationPlan([second, first], []);
 
-    expect(plan.collisions).toHaveLength(1);
-    expect(plan.collisions[0]).toMatchObject({ orgId: "org-1", documentName: "a-b-cc" });
-    expect(plan.collisions[0]?.identities).toEqual(["a-b/cc", "a/b-cc"]);
-    expect(plan.counts.collision).toBe(1);
-    // Deterministic order means the same source wins on every run.
+    expect(plan.collisions).toEqual([]);
+    expect(plan.counts.collision).toBe(0);
     const planned = plan.documents.filter((document) => document.documentName === "a-b-cc");
-    expect(planned).toHaveLength(1);
-    expect(planned[0]?.stateMachine).toBe("a");
-    expect(formatCompilationPlan(plan)).toContain("Collisions");
+    expect(planned).toHaveLength(2);
+    expect(planned.map((document) => document.identity).sort()).toEqual(["a-b/v1/cc", "a/v1/b-cc"]);
   });
 
   it("carries the declared model differences once, by code and detail", () => {
@@ -272,6 +282,7 @@ describe("planning the aggregate → workflow backfill", () => {
       "Compilation plan v2 (dry run): 2 definition versions → 17 workflow documents",
     );
     expect(text).toContain("| create | cart-addtocart | v1 | cart/v1/addToCart |");
+    expect(text).toContain("17 workflow documents");
   });
 
   it("agrees with a direct translation, event for event", () => {

@@ -4,6 +4,7 @@ import type {
   WorkflowRunEventRow,
   WorkflowRunRow,
   WorkflowRunSummary,
+  WorkflowView,
 } from "../ports";
 
 /**
@@ -23,6 +24,7 @@ export function definitionRow(overrides: Partial<WorkflowDocumentRow> = {}): Wor
   return {
     id: "def-1",
     orgId: "org-1",
+    workflowId: "wf-1",
     name: "order-thanks",
     version: 1,
     status: "published",
@@ -42,10 +44,34 @@ export function definitionRow(overrides: Partial<WorkflowDocumentRow> = {}): Wor
   };
 }
 
+/** A workflow item view: its versions (newest first) and the identity a request addresses. */
+export function workflowView(
+  overrides: {
+    workflow?: Partial<Omit<WorkflowView, "versions">>;
+    versions?: WorkflowDocumentRow[];
+  } = {},
+): WorkflowView {
+  const versions = overrides.versions ?? [definitionRow()];
+  return {
+    id: "wf-1",
+    orgId: "org-1",
+    name: "order-thanks",
+    createdBy: "user-1",
+    createdAt: new Date("2026-12-05T10:00:00.000Z"),
+    updatedAt: new Date("2026-12-05T10:01:00.000Z"),
+    source: null,
+    seedKey: null,
+    ...overrides.workflow,
+    versions,
+  };
+}
+
+/** A workflow view as the service returns it: the identity, its display label and every version newest first. */
 export function runRow(overrides: Partial<WorkflowRunRow> = {}): WorkflowRunRow {
   return {
     id: "run-1",
     orgId: "org-1",
+    workflowId: "wf-1",
     definitionId: "def-1",
     name: "order-thanks",
     version: 1,
@@ -76,6 +102,7 @@ export function summaryRow(overrides: Partial<WorkflowRunSummary> = {}): Workflo
   return {
     id: run.id,
     orgId: run.orgId,
+    workflowId: run.workflowId,
     definitionId: run.definitionId,
     name: run.name,
     version: run.version,
@@ -88,6 +115,23 @@ export function summaryRow(overrides: Partial<WorkflowRunSummary> = {}): Workflo
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     error: run.error,
+    ...overrides,
+  };
+}
+
+/** A raw version row for a workflow that already exists (store-level tests only). */
+export function documentRowInput(
+  workflowId: string,
+  document: WorkflowDocumentRow["document"],
+  overrides: Partial<import("../ports").CreateDocumentInput> = {},
+): import("../ports").CreateDocumentInput {
+  return {
+    orgId: "org-1",
+    workflowId,
+    name: document.name,
+    version: 1,
+    document,
+    createdBy: "user-1",
     ...overrides,
   };
 }

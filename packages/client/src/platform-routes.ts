@@ -40,6 +40,26 @@ export const ROUTE_TABLE: readonly PlatformRouteEntry[] = LAYOUT_CATALOGUE.flatM
 
 const SORTED_ROUTES = [...ROUTE_TABLE].sort((a, b) => b.path.length - a.path.length);
 
+/**
+ * A declared path with one `:name` segment matches that one URL segment (e.g. `/admin/workflows/:workflowId`).
+ * A literal path matches exactly, as before.
+ */
+function pathPattern(path: string): RegExp {
+  const source = path
+    .split("/")
+    .map((segment) =>
+      segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    )
+    .join("/");
+  return new RegExp(`^${source}$`);
+}
+
+const SEGMENT_PATTERNS = new Map(
+  SORTED_ROUTES.filter((entry) => entry.path.includes(":")).map(
+    (entry) => [entry, pathPattern(entry.path)] as const,
+  ),
+);
+
 function matchRoute(pathname: string): PlatformRouteEntry | null {
   for (const entry of SORTED_ROUTES) {
     if (entry.prefix) {
@@ -47,6 +67,8 @@ function matchRoute(pathname: string): PlatformRouteEntry | null {
       // Preserve legacy startsWith semantics for prefix entries (e.g. /admin/*).
       if (entry.path === "/admin" && pathname.startsWith("/admin")) return entry;
       if (entry.path === "/account" && pathname.startsWith("/account")) return entry;
+    } else if (entry.path.includes(":")) {
+      if (SEGMENT_PATTERNS.get(entry)?.test(pathname)) return entry;
     } else if (pathname === entry.path) {
       return entry;
     }

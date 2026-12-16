@@ -53,7 +53,7 @@ export type WorkflowCaller =
       kind: "token";
       orgId: string;
       /** The single workflow this credential may act on. */
-      workflow: string;
+      workflowId: string;
       tokenId: string;
       scopes: WorkflowTokenScope[];
       /** A token is a credential, not a person: the domain's transitions see `kind: "workflow-token"`. */
@@ -168,7 +168,7 @@ async function resolveTokenCaller(
   return {
     kind: "token",
     orgId: authorized.claims.orgId,
-    workflow: authorized.claims.workflow,
+    workflowId: authorized.claims.workflowId,
     tokenId: authorized.claims.id,
     scopes: authorized.claims.scopes,
     actor: { kind: "workflow-token", id: authorized.claims.id },

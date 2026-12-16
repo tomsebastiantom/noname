@@ -30,6 +30,9 @@ export type WorkflowDocumentAuditEvent = {
   actorKind: WorkflowActorKind;
   /** The version's stable id: the subject of the event. */
   definitionId: string;
+  /** The workflow item id: the identity every reference uses. */
+  workflowId?: string;
+  /** The frozen display name of the version (label only). */
   workflow: string;
   version: number;
   /** The request, so the audit row joins the trace that made it. */

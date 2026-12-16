@@ -3,7 +3,7 @@ import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
 import { advance, readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
-import { createWorkflowService, type WorkflowService } from "./service";
+import { createWorkflowTestService, type WorkflowService } from "./testing/author";
 
 /**
  * A4 (`subworkflow-park`, RFC-WORKFLOW-004 §7's second recorded gap).
@@ -44,7 +44,7 @@ function setup(): Harness {
   let now = T0;
   const store = createMemoryWorkflowStore();
   const runnerPorts = ports();
-  const service = createWorkflowService({ store, ports: runnerPorts, now: () => now });
+  const service = createWorkflowTestService({ store, ports: runnerPorts, now: () => now });
   return {
     store,
     service,
@@ -57,9 +57,11 @@ function setup(): Harness {
 }
 
 async function publish(service: WorkflowService, document: WorkflowDocument) {
-  const draft = await service.createDraft(ORG, ACTOR, document);
-  if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-  const published = await service.publish(ORG, ACTOR, draft.value.id);
+  const created = await service.createWorkflow(ORG, ACTOR, document);
+  if (!created.ok) throw new Error(JSON.stringify(created.issues));
+  const draft = created.value.versions.find((version) => version.status === "draft");
+  if (!draft) throw new Error("created workflow has no working draft");
+  const published = await service.publish(ORG, ACTOR, draft.id);
   if (!published.ok) throw new Error(published.error);
   return published.value;
 }
@@ -152,7 +154,12 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     expect(child?.driver).toBe("durable");
 
     const parked = started.value.events.find((event) => event.type === "parked");
-    expect(parked?.payload.subWorkflow).toEqual({ runId: child?.id, name: "child-await" });
+    // The timeline names the child AND the callee workflow id (the journal keeps the identity, not only the label).
+    expect(parked?.payload.subWorkflow).toEqual({
+      runId: child?.id,
+      name: "child-await",
+      workflowId: childDefinition.workflowId,
+    });
     expect(parked?.payload.nextStepAt).toBeNull();
 
     // The runner's bookkeeping is not a fact an operator recorded.
@@ -313,10 +320,17 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
 
   it("still refuses a self-call at publish", async () => {
     const harness = setup();
-    const result = await harness.service.createDraft(ORG, ACTOR, {
+    const created = await harness.service.createWorkflow(ORG, ACTOR, {
       name: "self-call",
       trigger: { event: "order.paid" },
-      steps: [{ id: "call", kind: "workflow", params: { name: "self-call" } }],
+      steps: [{ id: "done", kind: "end", params: {} }],
+    });
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    // The caller can only name its own id once the workflow exists: saving a step that targets itself is refused.
+    const result = await harness.service.saveDraft(ORG, ACTOR, created.value.id, {
+      name: "self-call",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "call", kind: "workflow", params: { workflowId: created.value.id } }],
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -326,7 +340,8 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
   it("still refuses the depth-5 limit (the seventh run in a chain)", async () => {
     const harness = setup();
     // w0 → w1 → … → w6: the sixth nested call is the one the cap refuses.
-    for (let index = 0; index <= 6; index += 1) {
+    // Reverse order: each callee exists before the caller that names it (a step references a workflow id).
+    for (let index = 6; index >= 0; index -= 1) {
       const document: WorkflowDocument =
         index === 6
           ? {
@@ -468,7 +483,11 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
       ...stored,
       facts: {
         [SUBFLOW_LINK_FACT]: {
-          call: { childRunId: "00000000-0000-4000-8000-000000000000", name: "child-await" },
+          call: {
+            childRunId: "00000000-0000-4000-8000-000000000000",
+            name: "child-await",
+            workflowId: stored.workflowId,
+          },
         },
       },
     });
@@ -605,7 +624,11 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
       ...stored,
       facts: {
         [SUBFLOW_LINK_FACT]: {
-          call: { childRunId: second.child.id, name: "child-await" },
+          call: {
+            childRunId: second.child.id,
+            name: "child-await",
+            workflowId: second.parent.workflowId,
+          },
         },
       },
     });
@@ -655,7 +678,9 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     await harness.store.saveRun({
       ...stored,
       facts: {
-        [SUBFLOW_LINK_FACT]: { other: { childRunId: stored.id, name: "child-await" } },
+        [SUBFLOW_LINK_FACT]: {
+          other: { childRunId: stored.id, name: "child-await", workflowId: stored.workflowId },
+        },
       },
     });
 
@@ -758,16 +783,18 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     const harness = setup();
     await publish(harness.service, childAwaiting);
     await publish(harness.service, parentCalling("child-await"));
-    const parentDefinition = (await harness.store.listDocumentVersions(ORG, "parent-flow")).find(
-      (definition) => definition.status === "published",
+    const allVersions = await harness.store.listDocuments(ORG);
+    const parentDefinition = allVersions.find(
+      (definition) => definition.name === "parent-flow" && definition.status === "published",
     );
-    const childDefinition = (await harness.store.listDocumentVersions(ORG, "child-await")).find(
-      (definition) => definition.status === "published",
+    const childDefinition = allVersions.find(
+      (definition) => definition.name === "child-await" && definition.status === "published",
     );
     if (!parentDefinition || !childDefinition) throw new Error("expected both definitions");
 
     const parent = await harness.store.createRun({
       orgId: ORG,
+      workflowId: parentDefinition.workflowId,
       definitionId: parentDefinition.id,
       name: parentDefinition.name,
       version: parentDefinition.version,
@@ -779,6 +806,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     if (!parentClaim) throw new Error("expected the parent claim");
     const child = await harness.store.createRun({
       orgId: ORG,
+      workflowId: childDefinition.workflowId,
       definitionId: childDefinition.id,
       name: childDefinition.name,
       version: childDefinition.version,
@@ -806,7 +834,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     expect(childAfter?.status).toBe("waiting");
     expect(readSubWorkflowLink(parentAfter?.facts ?? {}, "call")).toMatchObject({
       state: "ok",
-      link: { childRunId: child.id },
+      link: { childRunId: child.id, name: child.name, workflowId: child.workflowId },
     });
     // One child, and it is the same one: the recovery did not fork the call.
     expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);

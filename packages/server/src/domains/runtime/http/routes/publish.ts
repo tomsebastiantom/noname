@@ -50,7 +50,7 @@ export interface RuntimePublishDeps {
   /** The tenant's existing workflow documents, read for the plan: the same store the runtime's document map uses. */
   documents: Pick<WorkflowRunStore, "listDocuments">;
   /** The RFC-005 lifecycle. `createWorkflowService({ store, ports: {} })` — the normal service, not a writer beside it. */
-  service: Pick<WorkflowService, "createDraft" | "publish">;
+  service: Pick<WorkflowService, "publish" | "createGeneratedWorkflow" | "saveGeneratedDraft">;
   /** The declared guard equivalences the translation needs (the cart's, from `verticals/commerce`). */
   guards?: readonly GuardTranslation[];
 }

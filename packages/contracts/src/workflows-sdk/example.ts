@@ -12,7 +12,7 @@ import type { WorkflowClient } from "./index";
  * What a caller must supply:
  *
  * - a **scoped workflow token** for `order-thanks` (minted once with a human session —
- *   `POST /api/workflows/tokens { workflow: "order-thanks" }`; the token is returned by that call and by nothing
+ *   `POST /api/workflows/tokens { workflowId: "<the workflow's UUID>" }`; the token is returned by that call and by nothing
  *   else);
  * - the API origin.
  *
@@ -69,6 +69,9 @@ export function buildOrderThanksDocument(customer: string): {
   };
 }
 
+/** The workflow the sample runs: its immutable id (the one identity a start names), not its display label. */
+export const ORDER_THANKS_WORKFLOW_ID = "00000000-0000-4000-8000-000000000001";
+
 /** The audience of the sample: the buyer whose payment the run is waiting for. */
 export interface OrderThanksAudience {
   customer: string;
@@ -85,9 +88,10 @@ export async function runOrderThanksIntegration(
   audience: OrderThanksAudience = { customer: "sam@example.com" },
 ): Promise<{ runId: string; finalStatus: string; steps: string[] }> {
   const { driver } = buildOrderThanksDocument(audience.customer);
+  // Identity is the workflow's immutable UUID; the display label "order-thanks" is never an identity or a lookup key.
   const started = await client.startRun({
     body: {
-      name: "order-thanks",
+      workflowId: ORDER_THANKS_WORKFLOW_ID,
       input: { customer: audience.customer, to: audience.customer },
       driver,
     },

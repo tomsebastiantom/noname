@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as EventQueue from "../event-queue";
 import type { WorkflowService } from "../service";
-import { definitionRow, runView } from "../testing/rows";
+import { definitionRow, runView, workflowView } from "../testing/rows";
 import { createWorkflowTokenService } from "../token-service";
 import { createMemoryWorkflowTokenStore } from "../token-store";
 import { createWorkflowsRoutes } from "./api";
@@ -34,8 +34,11 @@ function harness() {
     now: () => new Date("2026-12-05T10:00:00.000Z"),
   });
   const service = {
-    createDraft: vi.fn(async () => ({ ok: true, value: definitionRow() })),
-    publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    listWorkflows: vi.fn(async () => [workflowView()]),
+    getWorkflow: vi.fn(async () => workflowView()),
+    createWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
+    saveDraft: vi.fn(async () => ({ ok: true, value: workflowView() })),
+    publishWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
     retire: vi.fn(async () => ({
       ok: true,
       value: {
@@ -85,12 +88,24 @@ describe("every route-table entry is mounted and answers", () => {
     // A real token id, so the DELETE route answers its own not-found rather than a router 404.
     const minted = await tokens.mint({
       orgId: "org-1",
-      workflow: "order-thanks",
+      workflowId: "wf-1",
       createdBy: "admin-1",
     });
 
-    const paramsFor = (operation: string): Record<string, string> =>
-      operation === "revokeToken" ? { id: minted.record.id } : { id: "run-1" };
+    const paramsFor = (operation: string): Record<string, string> => {
+      switch (operation) {
+        case "revokeToken":
+          return { id: minted.record.id };
+        case "workflow":
+        case "saveWorkflowDraft":
+        case "publishWorkflow":
+          return { workflowId: "wf-1" };
+        case "retireDefinition":
+          return { workflowId: "wf-1", versionId: "def-1" };
+        default:
+          return { id: "run-1" };
+      }
+    };
 
     for (const [operation, route] of Object.entries(workflowRouteTable) as Array<
       [string, { method: string; path: string; body?: unknown }]
@@ -118,15 +133,18 @@ describe("every route-table entry is mounted and answers", () => {
 
   it("mounts no workflow route the table does not describe", () => {
     const { router } = harness();
+    // The collection route is mounted at "/" under the base and described as the bare base path: both normalise to "/".
+    const relative = (path: string) => {
+      const trimmed = path.replace(/^\/api\/workflows/, "");
+      return trimmed === "" ? "/" : trimmed;
+    };
     const mounted = new Set(
       router.routes
         .filter((route) => route.method !== "HEAD")
-        .map((route) => `${route.method} ${route.path.replace(/^\/api\/workflows/, "")}`),
+        .map((route) => `${route.method} ${relative(route.path)}`),
     );
     const described = new Set(
-      Object.values(workflowRouteTable).map(
-        (route) => `${route.method} ${route.path.replace(/^\/api\/workflows/, "")}`,
-      ),
+      Object.values(workflowRouteTable).map((route) => `${route.method} ${relative(route.path)}`),
     );
 
     const undescribed = [...mounted].filter((route) => !described.has(route)).sort();
@@ -142,14 +160,15 @@ function bodyFor(operation: string): unknown {
   switch (operation) {
     case "validate":
       return { document: { name: "order-thanks", trigger: { event: "order.paid" }, steps: [] } };
-    case "createDefinition":
+    case "createWorkflow":
+    case "saveWorkflowDraft":
       return { document: { name: "order-thanks", trigger: { event: "order.paid" }, steps: [] } };
     case "startRun":
-      return { name: "order-thanks" };
+      return { workflowId: "wf-1" };
     case "deliverEvent":
       return { event: "payment.succeeded" };
     case "mintToken":
-      return { workflow: "order-thanks" };
+      return { workflowId: "wf-1" };
     default:
       return {};
   }

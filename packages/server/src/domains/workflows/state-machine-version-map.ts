@@ -41,8 +41,10 @@ import type {
 
 /** One source construct's resolution: a state machine version + event, and the workflow document that serves it. */
 export interface StateMachineVersionMapping {
-  /** `<stateMachine>/v<typeVersion>/<event>` — the plan's stable identity. */
+  /** `<stateMachine>/v<typeVersion>/<event>` — the plan's identity for this source version. */
   identity: string;
+  /** The stable workflow item id for this event (one across machine versions), or null before it is authored. */
+  workflowId: string | null;
   stateMachine: string;
   typeVersion: number;
   event: string;
@@ -94,10 +96,11 @@ export async function buildStateMachineVersionMap(
     rows,
     definitions.map((definition) => ({
       orgId: definition.orgId,
-      name: definition.name,
+      workflowId: definition.workflowId,
       version: definition.version,
       fingerprint: fingerprintOf(definition.document),
       published: definition.status === "published",
+      draft: definition.status === "draft",
       source: definition.source,
     })),
     deps.guards ? { guards: deps.guards } : {},
@@ -110,18 +113,21 @@ export async function buildStateMachineVersionMap(
   const idByVersion = new Map<string, string>();
   for (const definition of definitions) {
     if (definition.status !== "published") continue;
-    idByVersion.set(`${definition.name}\u0000${definition.version}`, definition.id);
+    idByVersion.set(`${definition.workflowId}\u0000${definition.version}`, definition.id);
   }
 
   return {
     entries: plan.documents.map((document) => ({
       identity: document.identity,
+      workflowId: document.workflowId,
       stateMachine: document.stateMachine,
       typeVersion: document.stateMachineVersion,
       event: document.event,
       documentName: document.documentName,
       workflowVersion: document.version,
-      documentId: idByVersion.get(`${document.documentName}\u0000${document.version}`) ?? null,
+      documentId: document.workflowId
+        ? (idByVersion.get(`${document.workflowId}\u0000${document.version}`) ?? null)
+        : null,
       action: document.action,
     })),
     truncated,
@@ -136,7 +142,7 @@ export interface StateMachineVersionMap {
   /** Every event of one aggregate version. Empty when the version is not planned (refused, or not read). */
   forStateMachineVersion(aggregate: string, version: number): StateMachineVersionMapping[];
   /** The aggregate identities a workflow version serves. Empty when the document is not a translated aggregate. */
-  forWorkflowVersion(documentName: string, version: number): StateMachineVersionMapping[];
+  forWorkflowVersion(workflowId: string, version: number): StateMachineVersionMapping[];
 }
 
 export function indexStateMachineVersionMap(
@@ -146,7 +152,7 @@ export function indexStateMachineVersionMap(
   const byDocument = new Map<string, StateMachineVersionMapping[]>();
   for (const entry of entries) {
     const stateMachineKey = `${entry.stateMachine}\u0000${entry.typeVersion}`;
-    const documentKey = `${entry.documentName}\u0000${entry.workflowVersion}`;
+    const documentKey = `${entry.workflowId ?? entry.identity}\u0000${entry.workflowVersion}`;
     byStateMachine.set(stateMachineKey, [...(byStateMachine.get(stateMachineKey) ?? []), entry]);
     byDocument.set(documentKey, [...(byDocument.get(documentKey) ?? []), entry]);
   }
@@ -155,8 +161,8 @@ export function indexStateMachineVersionMap(
     forStateMachineVersion(aggregate, version) {
       return byStateMachine.get(`${aggregate}\u0000${version}`) ?? [];
     },
-    forWorkflowVersion(documentName, version) {
-      return byDocument.get(`${documentName}\u0000${version}`) ?? [];
+    forWorkflowVersion(workflowId, version) {
+      return byDocument.get(`${workflowId}\u0000${version}`) ?? [];
     },
   };
 }
@@ -189,10 +195,10 @@ export function createStateMachineRetirementBlastRadius(
      * Truncation and refusals are first-class: the map cannot be complete over a bounded read or over a definition the
      * translator cannot express, so the answer is `null` — "not measured" — rather than a partial list (round 3, P1-2).
      */
-    async forWorkflowVersion(orgId, documentName, version) {
+    async forWorkflowVersion(orgId, workflowId, version) {
       const index = await buildIndex(orgId, deps);
       if (index.truncated || index.refused > 0 || index.collisions > 0) return null;
-      const entries = index.map.forWorkflowVersion(documentName, version);
+      const entries = index.map.forWorkflowVersion(workflowId, version);
       return Promise.all(
         entries.map(
           async (entry): Promise<StateMachineRetirementBlastRadius> => ({

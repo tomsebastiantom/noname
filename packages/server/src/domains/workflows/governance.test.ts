@@ -3,7 +3,7 @@ import type { WorkflowDocument } from "./document";
 import { WORKFLOW_LIFECYCLE_CODES } from "./lifecycle";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowRunnerPorts } from "./ports";
-import { createWorkflowService, type WorkflowService } from "./service";
+import { createWorkflowTestService, type WorkflowService } from "./testing/author";
 
 /**
  * RFC-WORKFLOW-005 — the lifecycle as the **service** enforces it.
@@ -37,7 +37,7 @@ interface Harness {
 function setup(): Harness {
   let now = T0;
   const store = createMemoryWorkflowStore();
-  const service = createWorkflowService({ store, ports: ports(), now: () => now });
+  const service = createWorkflowTestService({ store, ports: ports(), now: () => now });
   return {
     store,
     service,
@@ -48,14 +48,31 @@ function setup(): Harness {
 }
 
 async function draft(service: WorkflowService, document: unknown) {
-  const created = await service.createDraft(ORG, ACTOR, document);
+  const created = await service.createWorkflow(ORG, ACTOR, document);
   if (!created.ok) throw new Error(JSON.stringify(created.issues));
-  return created.value;
+  const draft = created.value.versions.find((version) => version.status === "draft");
+  if (!draft) throw new Error("created workflow has no working draft");
+  return draft;
 }
 
 async function publish(service: WorkflowService, document: unknown) {
   const created = await draft(service, document);
   const published = await service.publish(ORG, ACTOR, created.id);
+  if (!published.ok) throw new Error(published.error);
+  return published.value;
+}
+
+/** S1: save a new working draft on the workflow that owns the version and publish it as the next version. */
+async function publishNext(
+  service: WorkflowService,
+  previous: { workflowId: string },
+  document: unknown,
+) {
+  const saved = await service.saveDraft(ORG, ACTOR, previous.workflowId, document);
+  if (!saved.ok) throw new Error(JSON.stringify(saved.issues));
+  const draft = saved.value.versions.find((version) => version.status === "draft");
+  if (!draft) throw new Error("publishNext: no working draft");
+  const published = await service.publish(ORG, ACTOR, draft.id);
   if (!published.ok) throw new Error(published.error);
   return published.value;
 }
@@ -95,13 +112,14 @@ describe("the store CAS moves exactly the states the transition table allows", (
       { status: "archived", publishes: false, retires: false },
     ];
     for (const entry of cases) {
-      const row = await store.createDocument({
+      const owner = await store.createWorkflow({
         orgId: ORG,
         name: `cas-${entry.status}`,
-        version: 1,
         document: finishing(`cas-${entry.status}`, "one"),
         createdBy: ACTOR.id,
       });
+      // createWorkflow already wrote version 1 as the working draft: use that row.
+      const row = (await store.listDocumentVersions(ORG, owner.id))[0]!;
       if (entry.status === "published") await store.markPublished(ORG, row.id, T0);
       if (entry.status === "archived") {
         await store.markPublished(ORG, row.id, T0);
@@ -144,7 +162,7 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
 
     // Author: the transition table says human (D7's draft-only widening is not delivered — no agent can hold the
     // capability, so a rule that admitted one would be unreachable policy).
-    const authored = await service.createDraft(ORG, AGENT, finishing("actors", "two"));
+    const authored = await service.createWorkflow(ORG, AGENT, finishing("actors", "two"));
     expect(authored).toMatchObject({ ok: false, status: 403 });
     if (!authored.ok) expect(authored.code).toBe(WORKFLOW_LIFECYCLE_CODES.forbidden);
 
@@ -225,7 +243,15 @@ describe("publish freezes a version", () => {
     const before = structuredClone(await store.getDocument(ORG, created.id));
 
     // The "edit": a save of the same name with a different body. It cannot touch v1 — it is a new row.
-    const v2 = await draft(service, finishing("immutable", "two"));
+    const saved = await service.saveDraft(
+      ORG,
+      ACTOR,
+      published.value.workflowId,
+      finishing("immutable", "two"),
+    );
+    if (!saved.ok) throw new Error(JSON.stringify(saved.issues));
+    const v2 = saved.value.versions.find((version) => version.status === "draft");
+    if (!v2) throw new Error("expected the working draft");
     expect(v2.version).toBe(2);
     expect(v2.status).toBe("draft");
 
@@ -291,9 +317,10 @@ describe("a start pins the version it resolved", () => {
     const { service } = setup();
     const v1 = await publish(service, finishing("pin", "one"));
     // A newer draft exists; the start must still run the published head.
-    await draft(service, finishing("pin", "two"));
+    const saved = await service.saveDraft(ORG, ACTOR, v1.workflowId, finishing("pin", "two"));
+    if (!saved.ok) throw new Error(JSON.stringify(saved.issues));
 
-    const started = await service.startRun(ORG, ACTOR, { name: "pin" }, []);
+    const started = await service.startRun(ORG, ACTOR, { workflowId: v1.workflowId }, []);
     expect(started.ok).toBe(true);
     if (!started.ok) return;
     expect(started.value.run.definitionId).toBe(v1.id);
@@ -302,15 +329,16 @@ describe("a start pins the version it resolved", () => {
 
   it("keeps a run on the version it pinned after a newer version is published", async () => {
     const { service, advanceTo } = setup();
-    await publish(service, parking("compat", "v1"));
-    const started = await service.startRun(ORG, ACTOR, { name: "compat" }, []);
+    const v1Compat = await publish(service, parking("compat", "v1"));
+    const started = await service.startRun(ORG, ACTOR, { workflowId: v1Compat.workflowId }, []);
     if (!started.ok) throw new Error(started.error);
     expect(started.value.run.status).toBe("waiting");
     expect(started.value.run.version).toBe(1);
 
     // v2 has a different step list; the parked run must follow v1's, or the pin means nothing.
-    const v2 = await publish(service, finishing("compat", "v2-only"));
+    const v2 = await publishNext(service, v1Compat, finishing("compat", "v2-only"));
     expect(v2.version).toBe(2);
+    expect(v2.workflowId).toBe(v1Compat.workflowId);
 
     advanceTo(new Date(T0.getTime() + 2 * HOUR));
     const resumed = await service.resumeRun(ORG, started.value.run.id);
@@ -366,8 +394,9 @@ describe("retirement", () => {
   it("falls back to the previous published version when the head is retired — and records it", async () => {
     const { service } = setup();
     const v1 = await publish(service, finishing("rollback", "one"));
-    const v2 = await publish(service, finishing("rollback", "two"));
+    const v2 = await publishNext(service, v1, finishing("rollback", "two"));
     expect(v2.version).toBe(2);
+    expect(v2.workflowId).toBe(v1.workflowId);
 
     await service.retire(ORG, ACTOR, v2.id);
     const start = await service.startRun(ORG, ACTOR, { name: "rollback" }, []);
@@ -394,7 +423,7 @@ describe("retirement", () => {
       name: "blast-caller",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "call", kind: "workflow", params: { name: "blast" } },
+        { id: "call", kind: "workflow", params: { workflowId: callee.workflowId } },
         { id: "done", kind: "end", params: {} },
       ],
     });
@@ -403,7 +432,7 @@ describe("retirement", () => {
       name: "blast-draft-caller",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "call", kind: "workflow", params: { name: "blast" } },
+        { id: "call", kind: "workflow", params: { workflowId: callee.workflowId } },
         { id: "done", kind: "end", params: {} },
       ],
     });
@@ -416,12 +445,12 @@ describe("retirement", () => {
   it("records the callee fallback on the child when a caller resolves an older version", async () => {
     const { service } = setup();
     const calleeV1 = await publish(service, finishing("callee-fallback", "one"));
-    const calleeV2 = await publish(service, finishing("callee-fallback", "two"));
+    const calleeV2 = await publishNext(service, calleeV1, finishing("callee-fallback", "two"));
     await publish(service, {
       name: "caller-fallback",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "call", kind: "workflow", params: { name: "callee-fallback" } },
+        { id: "call", kind: "workflow", params: { workflowId: calleeV1.workflowId } },
         { id: "done", kind: "end", params: {} },
       ],
     });
@@ -444,12 +473,15 @@ describe("retirement", () => {
     // A callee that was only ever a draft, then withdrawn: the parent must be told it was withdrawn, not retired.
     const withdrawn = await draft(service, finishing("callee-withdrawn", "mark"));
     const retired = await publish(service, finishing("callee-retired", "mark"));
-    for (const name of ["callee-withdrawn", "callee-retired"]) {
+    for (const [name, target] of [
+      ["callee-withdrawn", withdrawn],
+      ["callee-retired", retired],
+    ] as const) {
       await publish(service, {
         name: `caller-${name}`,
         trigger: { event: "order.paid" },
         steps: [
-          { id: "call", kind: "workflow", params: { name } },
+          { id: "call", kind: "workflow", params: { workflowId: target.workflowId } },
           { id: "done", kind: "end", params: {} },
         ],
       });
@@ -479,7 +511,7 @@ describe("retirement", () => {
       name: "caller",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "call", kind: "workflow", params: { name: "callee" } },
+        { id: "call", kind: "workflow", params: { workflowId: callee.workflowId } },
         { id: "done", kind: "end", params: {} },
       ],
     });

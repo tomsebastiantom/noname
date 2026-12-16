@@ -49,7 +49,7 @@ export interface WorkflowTokenService {
   /** Mint a credential and write the row that makes it revocable. The token is returned once, here. */
   mint(input: {
     orgId: string;
-    workflow: string;
+    workflowId: string;
     createdBy: string;
     scopes?: readonly WorkflowTokenScope[];
     ttlMs?: number;
@@ -121,7 +121,7 @@ export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): Work
       const { token } = signWorkflowToken(
         {
           orgId: input.orgId,
-          workflow: input.workflow,
+          workflowId: input.workflowId,
           scopes,
           id,
           expiresAt: new Date(expiresAt).getTime(),
@@ -131,7 +131,7 @@ export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): Work
       const record: WorkflowTokenRecord = {
         version: 1,
         orgId: input.orgId,
-        workflow: input.workflow,
+        workflowId: input.workflowId,
         scopes,
         createdBy: input.createdBy,
         createdAt: at.toISOString(),
@@ -196,7 +196,7 @@ export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): Work
       }
       // Identity comes from the signature; a row that disagrees was edited under a valid envelope, so refuse rather
       // than pick a winner.
-      if (row.orgId !== claims.orgId || row.workflow !== claims.workflow) {
+      if (row.orgId !== claims.orgId || row.workflowId !== claims.workflowId) {
         return INVALID;
       }
       // Scopes: a row may narrow a credential, never widen it.

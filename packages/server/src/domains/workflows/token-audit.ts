@@ -21,7 +21,7 @@ export type WorkflowTokenAuditEvent = {
   /** The human who minted or revoked it (the only actor this surface accepts). */
   actorId: string;
   tokenId: string;
-  workflow: string;
+  workflowId: string;
   scopes: string[];
   /** Mint only: the instant the credential stops working. */
   expiresAt?: string;
@@ -80,7 +80,7 @@ export function createEvidenceWorkflowTokenAudit(
       subjectType: "workflow_token",
       subjectId: event.tokenId,
       metadata: {
-        workflow: event.workflow,
+        workflowId: event.workflowId,
         scopes: event.scopes,
         ...(event.expiresAt ? { expiresAt: event.expiresAt } : {}),
       },

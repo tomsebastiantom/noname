@@ -22,6 +22,20 @@
       "when": 1797378208382,
       "tag": "0002_whole_moon_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797391091074,
+      "tag": "0003_next_roughhouse",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797410435646,
+      "tag": "0004_tranquil_bulldozer",
+      "breakpoints": true
     }
   ]
 }

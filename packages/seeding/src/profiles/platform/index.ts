@@ -652,7 +652,7 @@ export { runPlatformSeed };
 
 /**
  * A1's demonstrable flow (RFC-COMMS-005 §2): `send → wait → switch on an audience`, seeded through the same API an
- * operator uses — create a definition, then publish it. The document and the idempotency rule live in `workflow-flow.ts`
+ * operator uses — create a workflow, save its draft, then publish it. The document and the idempotency rule live in `workflow-flow.ts`
  * so they can be tested without a server.
  *
  * The printed start command names the demo admin's subject: the `resolve` step reads audience memberships for
@@ -660,32 +660,42 @@ export { runPlatformSeed };
  */
 async function ensureWorkflowFlow(): Promise<void> {
   const outcome = await seedWelcomeSeries({
-    listDefinitions: async () => {
-      const { data } = await api<{ data: { definitions: SeededWorkflowDocument[] } }>(
+    listWorkflows: async () => {
+      const { data } = await api<{ data: { workflows: SeededWorkflowDocument[] } }>(
         "GET",
-        "/api/workflows/definitions",
+        "/api/workflows",
       );
-      return data.definitions;
+      return data.workflows;
     },
-    createDefinition: async (document) => {
-      const { data } = await api<{ data: { id: string; version: number } }>(
-        "POST",
-        "/api/workflows/definitions",
+    createWorkflow: async (document, seedKey) => {
+      const { data } = await api<{ data: SeededWorkflowDocument }>("POST", "/api/workflows", {
+        document,
+        ...(seedKey ? { seedKey } : {}),
+      });
+      return data;
+    },
+    saveDraft: async (workflowId, document) => {
+      const { data } = await api<{ data: SeededWorkflowDocument }>(
+        "PUT",
+        `/api/workflows/${workflowId}/draft`,
         { document },
       );
       return data;
     },
-    publishDefinition: async (id) => {
-      await api("POST", `/api/workflows/definitions/${id}/publish`);
+    publishWorkflow: async (workflowId) => {
+      const { data } = await api<{ data: SeededWorkflowDocument }>(
+        "POST",
+        `/api/workflows/${workflowId}/publish`,
+      );
+      return data;
     },
     log: (message) => console.log(message),
   });
-
   const sub = seedAdminToken ? subFromAccessToken(seedAdminToken) : null;
   const input = { to: "admin@zitadel.localhost", ...(sub ? { userId: sub } : {}) };
   console.log(`  Workflow: ${WELCOME_SERIES_NAME} v${outcome.version} (${outcome.action})`);
   console.log(
-    `  Start:    POST /api/workflows/runs ${JSON.stringify({ name: WELCOME_SERIES_NAME, input })}`,
+    `  Start:    POST /api/workflows/runs ${JSON.stringify({ workflowId: outcome.workflowId, input })}`,
   );
 }
 

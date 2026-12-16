@@ -7,9 +7,14 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowDocumentAuditEvent } from "../definition-audit";
 import type { WorkflowService } from "../service";
-import { definitionRow, runView } from "../testing/rows";
+import { definitionRow, runView, workflowView } from "../testing/rows";
 import { createWorkflowsRoutes } from "./api";
-import { projectDocument, projectDocuments, projectRetireResult } from "./projection";
+import {
+  projectDocument,
+  projectRetireResult,
+  projectWorkflow,
+  projectWorkflows,
+} from "./projection";
 
 /**
  * RFC-WORKFLOW-005 on the wire: the governance routes, **who** may call them, what a refusal says, and what the platform
@@ -64,13 +69,20 @@ const validDocument = {
   ],
 };
 
+/** The working-draft view a save/publish answers with. */
+function draftView() {
+  return workflowView({
+    versions: [definitionRow({ status: "draft", publishedAt: null })],
+  });
+}
+
 function service(): WorkflowService {
   return {
-    createDraft: vi.fn(async () => ({
-      ok: true,
-      value: definitionRow({ status: "draft", publishedAt: null }),
-    })),
-    publish: vi.fn(async () => ({ ok: true, value: definitionRow() })),
+    listWorkflows: vi.fn(async () => [workflowView()]),
+    getWorkflow: vi.fn(async () => workflowView()),
+    createWorkflow: vi.fn(async () => ({ ok: true, value: draftView() })),
+    saveDraft: vi.fn(async () => ({ ok: true, value: draftView() })),
+    publishWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
     retire: vi.fn(async () => ({
       ok: true,
       value: {
@@ -123,7 +135,7 @@ describe("the governance routes", () => {
 
   it("retires a version and answers it with the archived lifecycle state and the blast radius", async () => {
     const instance = service();
-    const response = await app(instance).request("/api/workflows/definitions/def-1/retire", {
+    const response = await app(instance).request("/api/workflows/wf-1/versions/def-1/retire", {
       method: "POST",
     });
 
@@ -154,11 +166,12 @@ describe("the governance routes", () => {
       recorded.push(event);
     });
 
+    expect((await client.request("/api/workflows/wf-1/publish", { method: "POST" })).status).toBe(
+      200,
+    );
     expect(
-      (await client.request("/api/workflows/definitions/def-1/publish", { method: "POST" })).status,
-    ).toBe(200);
-    expect(
-      (await client.request("/api/workflows/definitions/def-1/retire", { method: "POST" })).status,
+      (await client.request("/api/workflows/wf-1/versions/def-1/retire", { method: "POST" }))
+        .status,
     ).toBe(200);
 
     expect(recorded).toHaveLength(2);
@@ -167,11 +180,13 @@ describe("the governance routes", () => {
       action: "workflow.definition.published",
       actorId: "admin-1",
       actorKind: "human",
+      workflowId: "wf-1",
       definitionId: "def-1",
       workflow: "order-thanks",
       version: 1,
     });
     expect(recorded[1]).toMatchObject({
+      workflowId: "wf-1",
       action: "workflow.definition.retired",
       actorKind: "human",
       definitionId: "def-1",
@@ -183,7 +198,7 @@ describe("the governance routes", () => {
     const instance = service();
     const response = await app(instance, () => {
       throw new Error("evidence service unavailable");
-    }).request("/api/workflows/definitions/def-1/publish", { method: "POST" });
+    }).request("/api/workflows/wf-1/publish", { method: "POST" });
     // A publish that succeeded must not be reported as failed because its audit row could not be written.
     expect(response.status).toBe(200);
   });
@@ -194,21 +209,21 @@ describe("the governance routes", () => {
     actor("agent");
     const instance = service();
 
-    const authored = await app(instance).request("/api/workflows/definitions", {
+    const authored = await app(instance).request("/api/workflows", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ document: validDocument }),
     });
     expect(authored.status).toBe(403);
-    expect(instance.createDraft).not.toHaveBeenCalled();
+    expect(instance.createWorkflow).not.toHaveBeenCalled();
 
-    const publish = await app(instance).request("/api/workflows/definitions/def-1/publish", {
+    const publish = await app(instance).request("/api/workflows/wf-1/publish", {
       method: "POST",
     });
     expect(publish.status).toBe(403);
-    expect(instance.publish).not.toHaveBeenCalled();
+    expect(instance.publishWorkflow).not.toHaveBeenCalled();
 
-    const retire = await app(instance).request("/api/workflows/definitions/def-1/retire", {
+    const retire = await app(instance).request("/api/workflows/wf-1/versions/def-1/retire", {
       method: "POST",
     });
     expect(retire.status).toBe(403);
@@ -220,7 +235,7 @@ describe("the governance routes", () => {
       new Response(JSON.stringify({ error: "Forbidden", code: "FORBIDDEN" }), { status: 403 }),
     );
     const instance = service();
-    const response = await app(instance).request("/api/workflows/definitions/def-1/retire", {
+    const response = await app(instance).request("/api/workflows/wf-1/versions/def-1/retire", {
       method: "POST",
     });
 
@@ -237,7 +252,7 @@ describe("the governance routes", () => {
       error: 'Version 1 of "order-thanks" is already retired',
     });
 
-    const response = await app(instance).request("/api/workflows/definitions/def-1/retire", {
+    const response = await app(instance).request("/api/workflows/wf-1/versions/def-1/retire", {
       method: "POST",
     });
     expect(response.status).toBe(409);
@@ -248,14 +263,14 @@ describe("the governance routes", () => {
 
   it("keeps a publish refusal's code through the shared failure responder", async () => {
     const instance = service();
-    (instance.publish as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (instance.publishWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 409,
       code: WORKFLOW_DOCUMENT_ERROR_CODES.alreadyPublished,
       error: 'Version 1 of "order-thanks" is already published',
     });
 
-    const response = await app(instance).request("/api/workflows/definitions/def-1/publish", {
+    const response = await app(instance).request("/api/workflows/wf-1/publish", {
       method: "POST",
     });
     expect(response.status).toBe(409);
@@ -275,50 +290,56 @@ describe("the governance routes", () => {
     const response = await app(instance).request("/api/workflows/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "order-thanks" }),
+      body: JSON.stringify({ workflowId: "wf-1" }),
     });
     expect(response.status).toBe(409);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe(WORKFLOW_DOCUMENT_ERROR_CODES.retired);
   });
 
-  it("reads one version by id — the observable answer to a lifecycle change", async () => {
+  it("reads one workflow by id — the observable answer to a lifecycle change", async () => {
     const instance = service();
-    (instance.getDocument as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
-      definitionRow({ status: "archived" }),
-    );
-    const response = await app(instance).request("/api/workflows/definitions/def-1");
+    const view = workflowView({
+      versions: [definitionRow(), definitionRow({ id: "def-2", version: 2, status: "archived" })],
+    });
+    (instance.getWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(view);
+    const response = await app(instance).request("/api/workflows/wf-1");
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { data: { status: string } };
-    expect(workflowDocumentDtoSchema.parse(body.data).status).toBe("archived");
-    expect(instance.getDocument).toHaveBeenCalledWith("org-1", "def-1");
+    const body = (await response.json()) as {
+      data: { id: string; versions: { status: string }[] };
+    };
+    expect(body.data.id).toBe("wf-1");
+    expect(body.data.versions.map((version) => version.status)).toEqual(["published", "archived"]);
+    expect(instance.getWorkflow).toHaveBeenCalledWith("org-1", "wf-1");
 
     // Unknown id is the route's own 404, in the coded envelope.
-    (instance.getDocument as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
-    const missing = await app(instance).request("/api/workflows/definitions/nope");
+    (instance.getWorkflow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    const missing = await app(instance).request("/api/workflows/nope");
     expect(missing.status).toBe(404);
     expect(((await missing.json()) as { code: string }).code).toBe("NOT_FOUND");
   });
 
-  it("publishes the lifecycle state on the definition read, and nothing beyond the DTO", async () => {
+  it("publishes the lifecycle state on the workflow read, and nothing beyond the DTO", async () => {
     const instance = service();
-    const response = await app(instance).request("/api/workflows/definitions");
+    const response = await app(instance).request("/api/workflows");
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      data: { definitions: { status: string }[] };
+      data: { workflows: { versions: { status: string }[] }[] };
     };
-    expect(body.data.definitions.map((definition) => definition.status)).toEqual([
+    expect(body.data.workflows[0]?.versions.map((version) => version.status)).toEqual([
       "published",
-      "archived",
     ]);
 
     // "Without engine internals" is checked as a key set, not by eye: the projection's keys are exactly the contract's.
     const projected = projectDocument(definitionRow({ status: "archived" }));
     const dtoKeys = Object.keys(workflowDocumentDtoSchema.shape).sort();
     expect(Object.keys(projected).sort()).toEqual(dtoKeys);
-    expect(Object.keys(projectDocuments([definitionRow()]).definitions[0] ?? {}).sort()).toEqual(
-      dtoKeys,
+    expect(Object.keys(projectWorkflows([workflowView()]).workflows[0] ?? {}).sort()).toEqual(
+      Object.keys(workflowView()).sort(),
+    );
+    expect(Object.keys(projectWorkflow(workflowView())).sort()).toEqual(
+      Object.keys(workflowView()).sort(),
     );
     // And the retirement result has no extra surface beyond its own DTO.
     const retire = projectRetireResult({

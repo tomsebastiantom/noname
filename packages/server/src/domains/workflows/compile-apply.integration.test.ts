@@ -18,13 +18,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
 import { createStateMachineVersionReader } from "../runtime/adapters/postgres";
-import { typeVersions } from "../runtime/schema";
+import { stateMachineVersions } from "../runtime/schema";
 import { compileStateMachineDefinition } from "./compile";
 import { applyCompilation } from "./compile-apply";
 import { planCompilation } from "./compile-plan";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./compile-test-helpers";
-import { createWorkflowService } from "./service";
+import { workflowDocuments, workflows } from "./schema";
 import { createWorkflowPostgresStore } from "./store";
+import { createWorkflowTestService } from "./testing/author";
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-apply-${randomUUID()}`;
@@ -36,7 +37,7 @@ describe.skipIf(!databaseUrl)("the apply path over the real store", () => {
   beforeAll(async () => {
     db = createDatabase(databaseUrl as string);
     // One stored aggregate definition version — what the reader the operator's command uses reads.
-    await db.insert(typeVersions).values({
+    await db.insert(stateMachineVersions).values({
       orgId: ORG,
       type: cartStateMachine.name,
       version: cartStateMachine.version ?? 1,
@@ -50,7 +51,10 @@ describe.skipIf(!databaseUrl)("the apply path over the real store", () => {
 
   afterAll(async () => {
     if (!db) return;
-    await db.delete(typeVersions).where(eq(typeVersions.orgId, ORG));
+    // FK order: versions → owning workflows (no runs were started by this test).
+    await db.delete(workflowDocuments).where(eq(workflowDocuments.orgId, ORG));
+    await db.delete(workflows).where(eq(workflows.orgId, ORG));
+    await db.delete(stateMachineVersions).where(eq(stateMachineVersions.orgId, ORG));
     await db.$client.end({ timeout: 5 });
   });
 
@@ -72,7 +76,7 @@ describe.skipIf(!databaseUrl)("the apply path over the real store", () => {
     expect(documents).toBeGreaterThan(0);
     expect(before.plan.counts.create).toBe(documents);
 
-    const service = createWorkflowService({ store: target, ports: {} });
+    const service = createWorkflowTestService({ store: target, ports: {} });
     const applied = await applyCompilation({ result: before, service, actor: OPERATOR });
     expect(applied.ok).toBe(true);
     if (!applied.ok) return;

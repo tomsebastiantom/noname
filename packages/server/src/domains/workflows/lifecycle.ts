@@ -369,28 +369,34 @@ export interface PublishedCallers {
  */
 export function publishedCallersOf(
   definitions: readonly WorkflowDocumentRow[],
-  callee: string,
+  calleeWorkflowId: string,
 ): PublishedCallers {
   // Grouped by name because a caller runs its **newest startable** version, not "any published version": counting a
   // name because an older published version called the callee would over-report (v1 called it, v2 dropped the call —
   // the runs execute v2). The winner is resolved by the same function a start uses, so the answer cannot disagree.
-  const byName = new Map<string, WorkflowDocumentRow[]>();
+  const byWorkflow = new Map<string, WorkflowDocumentRow[]>();
   for (const definition of definitions) {
     // A workflow that calls itself is refused by the grammar, so self-edges are not a blast radius.
-    if (definition.name === callee) continue;
-    const rows = byName.get(definition.name);
+    if (definition.workflowId === calleeWorkflowId) continue;
+    const rows = byWorkflow.get(definition.workflowId);
     if (rows) rows.push(definition);
-    else byName.set(definition.name, [definition]);
+    else byWorkflow.set(definition.workflowId, [definition]);
   }
-  const names = new Set<string>();
-  for (const [name, rows] of byName) {
+  const callerIds = new Set<string>();
+  for (const [workflowId, rows] of byWorkflow) {
     const target = decideStartTarget(rows);
     if (target.kind !== "startable") continue;
-    // `decideStartTarget` answers a light row; the document comes from the matching full row.
     const winner = rows.find((row) => row.id === target.definition.id);
-    if (winner && documentCalls(winner.document, callee)) names.add(name);
+    if (winner && documentCalls(winner.document, calleeWorkflowId)) callerIds.add(workflowId);
   }
-  return { published: names.size, names: [...names].sort() };
+  const winnerNames = [...callerIds]
+    .map((workflowId) => {
+      const rows = byWorkflow.get(workflowId) ?? [];
+      const target = decideStartTarget(rows);
+      return target.kind === "startable" ? target.definition.name : workflowId;
+    })
+    .sort();
+  return { published: callerIds.size, names: winnerNames };
 }
 
 /**
@@ -401,6 +407,8 @@ export function publishedCallersOf(
  * call cannot be nested today. The day the tier gains one, this scan must grow with it — which is why the tier is the
  * thing to change, not this function's reach.
  */
-function documentCalls(document: WorkflowDocument, callee: string): boolean {
-  return document.steps.some((step) => step.kind === "workflow" && step.params.name === callee);
+function documentCalls(document: WorkflowDocument, calleeWorkflowId: string): boolean {
+  return document.steps.some(
+    (step) => step.kind === "workflow" && step.params.workflowId === calleeWorkflowId,
+  );
 }

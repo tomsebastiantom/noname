@@ -31,6 +31,8 @@ export type CompilationApplyAction = CompilationAction | "unchanged";
 
 export interface CompiledDocument {
   orgId: string;
+  /** The stable workflow item (one per state-machine event). */
+  workflowId: string | null;
   identity: string;
   documentName: string;
   /** The workflow version the document ended at. */
@@ -59,7 +61,7 @@ export interface CompilationApplyDeps {
   /** The read + plan the operator just reviewed. An apply is always **after** a dry run, never instead of one. */
   result: CompilationPlanResult;
   /** The definition service — the same one the HTTP surface calls (RFC-005's lifecycle, not a writer beside it). */
-  service: Pick<WorkflowService, "createDraft" | "publish">;
+  service: Pick<WorkflowService, "publish" | "createGeneratedWorkflow" | "saveGeneratedDraft">;
   /** The named human operator. `publish` stays human-only; this is refused, not coerced, for any other kind. */
   actor: WorkflowActor;
   log?: (line: string) => void;
@@ -110,13 +112,15 @@ export async function applyCompilation(
   const byIdentity = new Map<string, WorkflowDocumentRow>();
   for (const definition of deps.result.definitions) {
     byIdentity.set(
-      `${definition.orgId}\u0000${definition.name}\u0000${definition.version}`,
+      `${definition.orgId}\u0000${definition.workflowId}\u0000${definition.version}`,
       definition,
     );
   }
+  // A workflow the apply just created: another machine version of the same event targets the same workflow.
+  const workflowByOrigin = new Map<string, string>();
 
   for (const document of deps.result.plan.documents) {
-    const step = await applyOne(document, deps, byIdentity, counts);
+    const step = await applyOne(document, deps, byIdentity, workflowByOrigin, counts);
     if (!step.ok) {
       return { ok: false, reason: step.reason, applied, counts };
     }
@@ -131,10 +135,17 @@ async function applyOne(
   document: PlannedDocument,
   deps: CompilationApplyDeps,
   byIdentity: Map<string, WorkflowDocumentRow>,
+  workflowByOrigin: Map<string, string>,
   counts: { authored: number; published: number; unchanged: number },
 ): Promise<{ ok: true; value: CompiledDocument | null } | { ok: false; reason: string }> {
+  // A workflow this apply already created for the same state-machine event (an earlier machine version in the
+  // same plan): identity Option A says every machine version of an event is a version of the one workflow, not a new
+  // workflow item. The plan cannot know the id of a workflow that does not exist yet, so the apply remembers it.
+  const originKey = `${document.orgId}\u0000${document.stateMachine}\u0000${document.event}`;
+  const workflowId = document.workflowId ?? workflowByOrigin.get(originKey) ?? null;
   const base = {
     orgId: document.orgId,
+    workflowId,
     identity: document.identity,
     documentName: document.documentName,
     version: document.version,
@@ -144,7 +155,7 @@ async function applyOne(
     // Nothing to write: a published version already carries this exact document. Counted so a re-run reads as "converged",
     // not as "did nothing".
     const existing = byIdentity.get(
-      `${document.orgId}\u0000${document.documentName}\u0000${document.version}`,
+      `${document.orgId}\u0000${document.workflowId ?? ""}\u0000${document.version}`,
     );
     if (!existing || !carriesSource(existing, document)) {
       return {
@@ -163,7 +174,7 @@ async function applyOne(
     // The crash window: the content is already stored at this version, only its lifecycle is missing. Publishing it is the
     // converging move — authoring a new version would mint v(next) for content already at v(n) on every re-run.
     const existing = byIdentity.get(
-      `${document.orgId}\u0000${document.documentName}\u0000${document.version}`,
+      `${document.orgId}\u0000${document.workflowId ?? ""}\u0000${document.version}`,
     );
     if (!existing) {
       return {
@@ -204,30 +215,79 @@ async function applyOne(
       reason: `the plan says to author ${document.documentName} v${document.version} (${document.identity}) but carries no document; the plan is inconsistent`,
     };
   }
-  const drafted = await deps.service.createDraft(document.orgId, deps.actor, document.document, {
-    source: {
-      stateMachine: document.stateMachine,
-      stateMachineVersion: document.stateMachineVersion,
-      event: document.event,
-    },
-  });
-  if (!drafted.ok) {
+  const source = {
+    stateMachine: document.stateMachine,
+    stateMachineVersion: document.stateMachineVersion,
+    event: document.event,
+  };
+  // One workflow per state-machine event, across machine versions (identity Option A). A machine version is
+  // provenance on the version row, never a new workflow item. `workflowId` above is the planned owner or the one this
+  // apply just created for an earlier machine version of the same event.
+  if (!workflowId) {
+    const created = await deps.service.createGeneratedWorkflow(
+      document.orgId,
+      deps.actor,
+      document.document,
+      source,
+    );
+    if (!created.ok) {
+      return {
+        ok: false,
+        reason: `authoring ${document.documentName} v${document.version} failed (${created.status}): ${created.error}`,
+      };
+    }
+    workflowByOrigin.set(originKey, created.value.id);
+    const draft = created.value.versions.find((version) => version.status === "draft");
+    if (!draft) {
+      return { ok: false, reason: "authoring a generated workflow produced no working draft" };
+    }
+    counts.authored += 1;
+    const firstPublished = await deps.service.publish(document.orgId, deps.actor, draft.id, {
+      source,
+    });
+    if (!firstPublished.ok) return { ok: false, reason: publishRefusal(firstPublished, document) };
+    counts.published += 1;
     return {
-      ok: false,
-      reason: `authoring ${document.documentName} v${document.version} failed (${drafted.status}): ${drafted.error}`,
+      ok: true,
+      value: {
+        ...base,
+        workflowId: created.value.id,
+        action: document.action,
+        documentId: firstPublished.value.id,
+      },
     };
   }
-  if (drafted.value.name !== document.documentName || drafted.value.version !== document.version) {
+
+  // S1: the generated edit is the workflow's one working draft, updated in place (or a new draft at max(version)+1
+  // when the workflow is live and has no draft). Publishing then freezes exactly that row.
+  const saved = await deps.service.saveGeneratedDraft(
+    document.orgId,
+    deps.actor,
+    workflowId,
+    document.document,
+    source,
+  );
+  if (!saved.ok) {
+    return {
+      ok: false,
+      reason: `authoring ${document.documentName} v${document.version} failed (${saved.status}): ${saved.error}`,
+    };
+  }
+  const draft = saved.value.versions.find((version) => version.status === "draft");
+  if (!draft) {
+    return { ok: false, reason: "saving a generated draft produced no working draft" };
+  }
+  if (draft.version !== document.version) {
     return {
       ok: false,
       reason:
-        `authoring ${document.documentName} v${document.version} produced ${drafted.value.name} ` +
-        `v${drafted.value.version}; something else wrote between the plan and the apply — re-run the plan`,
+        `authoring ${document.documentName} v${document.version} produced v${draft.version}; ` +
+        "something else wrote between the plan and the apply — re-run the plan",
     };
   }
   counts.authored += 1;
 
-  const published = await deps.service.publish(document.orgId, deps.actor, drafted.value.id, {
+  const published = await deps.service.publish(document.orgId, deps.actor, draft.id, {
     source: {
       stateMachine: document.stateMachine,
       stateMachineVersion: document.stateMachineVersion,

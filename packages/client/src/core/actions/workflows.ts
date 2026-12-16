@@ -3,17 +3,20 @@ import { ADMIN_STATE } from "../admin-state";
 import { verdictFor } from "../workflows/model";
 import {
   cancelWorkflowRun,
-  createWorkflowDraft,
+  createWorkflow,
   generateWorkflowDraft,
   isMissingRoute,
+  loadWorkflow,
   loadWorkflowAudiences,
   loadWorkflowCapabilities,
-  loadWorkflowDocuments,
   loadWorkflowRun,
   loadWorkflowRuns,
-  publishWorkflowDocument,
+  loadWorkflows,
+  publishWorkflow,
   type RunListQuery,
   resumeWorkflowRun,
+  retireWorkflowVersion,
+  saveWorkflowDraft,
   startWorkflowRun,
   validateWorkflowDraft,
 } from "../workflows/wire";
@@ -22,9 +25,12 @@ import type { CatalogActionHandler } from "./types";
 /**
  * Workflow admin actions — the panel family's only way to the API (no `fetch` in a catalog component).
  *
- * Every read writes `$state` the components read; every write re-reads the definitions (or run detail) so the
+ * Every read writes `$state` the components read; every write re-reads the workflow it changed (and the list) so the
  * operator sees the server's answer. Notices are structured (`WorkflowNotice` / `WorkflowRunNotice`) and mapped to
  * layout-owned copy in the component, so the handler never owns a sentence.
+ *
+ * Identity (Option A) is the immutable workflow id: every write names `workflowId`, never the display label. S1 has one
+ * working draft: `saveWorkflowDraft` updates it in place, `publishWorkflow` freezes it as the next numbered version.
  */
 const STATE = ADMIN_STATE.workflows;
 
@@ -34,16 +40,16 @@ function refusalCode(cause: unknown): string | null {
 }
 
 export type WorkflowNotice =
-  | { kind: "newDraft" }
-  | { kind: "savedDraft"; version: number }
-  | { kind: "savedPublished"; version: number }
+  | { kind: "savedDraft" }
   | { kind: "published"; name: string; version: number }
+  | { kind: "retired"; version: number }
   | { kind: "runStarted"; runId: string; status: string }
   | { kind: "runFailed"; runId: string; error: string | null };
 
 export type WorkflowRunNotice = "resumed" | "cancelled";
 
 export const workflowActions = {
+  /** The list page: capabilities, one row per workflow, and the audiences the builder's picker offers. */
   loadWorkflowsAdmin: (async (_params, setState) => {
     setState(STATE.loading, true);
     setState(STATE.error, null);
@@ -52,12 +58,12 @@ export const workflowActions = {
     await Promise.all([
       (async () => {
         try {
-          const [capabilities, definitions] = await Promise.all([
+          const [capabilities, workflows] = await Promise.all([
             loadWorkflowCapabilities(),
-            loadWorkflowDocuments(),
+            loadWorkflows(),
           ]);
           setState(STATE.capabilities, capabilities);
-          setState(STATE.definitions, definitions.definitions);
+          setState(STATE.workflows, workflows.workflows);
         } catch (cause) {
           setState(STATE.error, formatApiError(cause));
         }
@@ -74,27 +80,48 @@ export const workflowActions = {
     setState(STATE.loading, false);
   }) satisfies CatalogActionHandler,
 
-  refreshWorkflowDocuments: (async (_params, setState) => {
+  refreshWorkflows: (async (_params, setState) => {
     setState(STATE.error, null);
     try {
-      const definitions = await loadWorkflowDocuments();
-      setState(STATE.definitions, definitions.definitions);
+      const workflows = await loadWorkflows();
+      setState(STATE.workflows, workflows.workflows);
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
       setState(STATE.errorCode, refusalCode(cause));
     }
   }) satisfies CatalogActionHandler,
 
+  /** The dedicated editor page: one workflow by id, its versions nested. */
+  loadWorkflowCurrent: (async (params, setState) => {
+    const { workflowId } = (params ?? {}) as { workflowId?: string };
+    if (!workflowId) return;
+    setState(STATE.currentLoading, true);
+    setState(STATE.error, null);
+    setState(STATE.errorCode, null);
+    try {
+      setState(STATE.current, await loadWorkflow(workflowId));
+      const capabilities = await loadWorkflowCapabilities();
+      setState(STATE.capabilities, capabilities);
+    } catch (cause) {
+      setState(STATE.current, null);
+      setState(STATE.error, formatApiError(cause));
+      setState(STATE.errorCode, refusalCode(cause));
+    } finally {
+      setState(STATE.currentLoading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
   validateWorkflowDraft: (async (params, setState) => {
-    const { document, revision } = (params ?? {}) as {
+    const { document, revision, workflowId } = (params ?? {}) as {
       document?: Record<string, unknown>;
       revision?: number;
+      workflowId?: string;
     };
     if (!document) return;
     setState(STATE.error, null);
     setState(STATE.errorCode, null);
     try {
-      const result = await validateWorkflowDraft(document);
+      const result = await validateWorkflowDraft(document, workflowId ? { workflowId } : {});
       setState(STATE.verdict, verdictFor(revision ?? 0, result));
     } catch (cause) {
       setState(STATE.verdict, null);
@@ -102,48 +129,84 @@ export const workflowActions = {
     }
   }) satisfies CatalogActionHandler,
 
-  createWorkflowDraft: (async (params, setState) => {
-    const { document, publish } = (params ?? {}) as {
-      document?: Record<string, unknown>;
-      publish?: boolean;
-    };
+  /** Create a workflow with its first working draft (new id, duplicates allowed), then open its editor page. */
+  createWorkflow: (async (params, setState) => {
+    const { document } = (params ?? {}) as { document?: Record<string, unknown> };
     if (!document) return;
     setState(STATE.error, null);
     setState(STATE.errorCode, null);
     setState(STATE.notice, null);
     try {
-      const created = await createWorkflowDraft(document);
-      const final = publish ? await publishWorkflowDocument(created.id) : created;
-      const definitions = await loadWorkflowDocuments();
-      setState(STATE.definitions, definitions.definitions);
-      setState(STATE.selectedDefinitionId, final.id);
-      setState(
-        STATE.notice,
-        publish
-          ? { kind: "savedPublished", version: created.version }
-          : { kind: "savedDraft", version: created.version },
-      );
+      const created = await createWorkflow(document);
+      setState(STATE.current, created);
+      setState(STATE.createdWorkflowId, created.id);
+      setState(STATE.notice, { kind: "savedDraft" } satisfies WorkflowNotice);
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
       setState(STATE.errorCode, refusalCode(cause));
     }
   }) satisfies CatalogActionHandler,
 
-  publishWorkflowDocument: (async (params, setState) => {
-    const { id } = (params ?? {}) as { id?: string };
-    if (!id) return;
+  /** S1: save the one working draft in place. No version is allocated; the live version stays untouched. */
+  saveWorkflowDraft: (async (params, setState) => {
+    const { workflowId, document } = (params ?? {}) as {
+      workflowId?: string;
+      document?: Record<string, unknown>;
+    };
+    if (!workflowId || !document) return;
     setState(STATE.error, null);
     setState(STATE.errorCode, null);
     setState(STATE.notice, null);
     try {
-      const published = await publishWorkflowDocument(id);
-      const definitions = await loadWorkflowDocuments();
-      setState(STATE.definitions, definitions.definitions);
+      const saved = await saveWorkflowDraft(workflowId, document);
+      setState(STATE.current, saved);
+      setState(STATE.notice, { kind: "savedDraft" } satisfies WorkflowNotice);
+    } catch (cause) {
+      setState(STATE.error, formatApiError(cause));
+      setState(STATE.errorCode, refusalCode(cause));
+    }
+  }) satisfies CatalogActionHandler,
+
+  /** Publish the working draft: freeze it as the next numbered version and make it live. */
+  publishWorkflow: (async (params, setState) => {
+    const { workflowId } = (params ?? {}) as { workflowId?: string };
+    if (!workflowId) return;
+    setState(STATE.error, null);
+    setState(STATE.errorCode, null);
+    setState(STATE.notice, null);
+    try {
+      const published = await publishWorkflow(workflowId);
+      setState(STATE.current, published);
+      const live = published.versions
+        .filter((version) => version.status === "published")
+        .sort((left, right) => right.version - left.version)[0];
       setState(STATE.notice, {
         kind: "published",
         name: published.name,
-        version: published.version,
-      });
+        version: live?.version ?? 0,
+      } satisfies WorkflowNotice);
+    } catch (cause) {
+      setState(STATE.error, formatApiError(cause));
+      setState(STATE.errorCode, refusalCode(cause));
+    }
+  }) satisfies CatalogActionHandler,
+
+  retireWorkflowVersion: (async (params, setState) => {
+    const { workflowId, versionId } = (params ?? {}) as {
+      workflowId?: string;
+      versionId?: string;
+    };
+    if (!workflowId || !versionId) return;
+    setState(STATE.error, null);
+    setState(STATE.errorCode, null);
+    try {
+      const result = await retireWorkflowVersion(workflowId, versionId);
+      const current = await loadWorkflow(workflowId);
+      setState(STATE.current, current);
+      setState(STATE.notice, {
+        kind: "retired",
+        version: result.definition.version,
+      } satisfies WorkflowNotice);
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
       setState(STATE.errorCode, refusalCode(cause));
@@ -151,16 +214,16 @@ export const workflowActions = {
   }) satisfies CatalogActionHandler,
 
   startWorkflowRun: (async (params, setState) => {
-    const { name, to, userId } = (params ?? {}) as {
-      name?: string;
+    const { workflowId, to, userId } = (params ?? {}) as {
+      workflowId?: string;
       to?: string;
       userId?: string;
     };
-    if (!name || !to?.trim()) return;
+    if (!workflowId || !to?.trim()) return;
     setState(STATE.error, null);
     setState(STATE.notice, null);
     try {
-      const view = await startWorkflowRun(name, {
+      const view = await startWorkflowRun(workflowId, {
         to: to.trim(),
         ...(userId?.trim() ? { userId: userId.trim() } : {}),
       });

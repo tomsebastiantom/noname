@@ -17,7 +17,7 @@ import {
 
 const base = {
   orgId: "org-1",
-  workflow: "order-thanks",
+  workflowId: "order-thanks",
   scopes: ["start", "deliver", "read"] as const,
 };
 
@@ -35,7 +35,7 @@ describe("workflow token envelope", () => {
     expect(token.startsWith(WORKFLOW_TOKEN_PREFIX)).toBe(true);
     expect(isWorkflowToken(token)).toBe(true);
     expect(claims.orgId).toBe("org-1");
-    expect(claims.workflow).toBe("order-thanks");
+    expect(claims.workflowId).toBe("order-thanks");
     expect(claims.scopes).toEqual(["start", "deliver", "read"]);
     expect(claims.expiresAt).toBe(now + WORKFLOW_TOKEN_DEFAULT_TTL_MS);
 
@@ -43,7 +43,7 @@ describe("workflow token envelope", () => {
     expect(verified.ok).toBe(true);
     if (verified.ok) {
       expect(verified.claims.id).toBe(claims.id);
-      expect(verified.claims.workflow).toBe("order-thanks");
+      expect(verified.claims.workflowId).toBe("order-thanks");
     }
   });
 
@@ -143,7 +143,7 @@ describe("workflow token envelope", () => {
 
   it("refuses to mint a credential with no tenant, no workflow or no verb", () => {
     expect(() => signWorkflowToken({ ...base, orgId: "" })).toThrow(/tenant/);
-    expect(() => signWorkflowToken({ ...base, workflow: "" })).toThrow(/workflow/);
+    expect(() => signWorkflowToken({ ...base, workflowId: "" })).toThrow(/workflow/);
     expect(() => signWorkflowToken({ ...base, scopes: [] })).toThrow(/scope/);
   });
 

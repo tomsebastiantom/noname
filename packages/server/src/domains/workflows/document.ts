@@ -60,9 +60,12 @@ export const END_TARGET = "end";
 /** Shared by the grammar and the generator prompt's schema sketch: one pattern, one id rule. */
 export const STEP_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const STEP_ID_RE = STEP_ID_PATTERN;
-/** Shared by the grammar and the contract's mirrored copy: one pattern, one name rule. */
-export const DOCUMENT_NAME_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
-const DOC_NAME_RE = DOCUMENT_NAME_PATTERN;
+/**
+ * A workflow name is a free display label (identity Option A, 2026-12-15): duplicates, spaces and punctuation are
+ * legal; it is never an identity. Only the length is bounded.
+ */
+export const DOCUMENT_NAME_MAX = 80;
+const documentNameSchema = z.string().trim().min(1).max(DOCUMENT_NAME_MAX);
 /** Shared by the grammar and the event-intake route: one contract, one pattern. */
 export const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_.-]{1,127}$/;
 const EVENT_NAME_RE = EVENT_NAME_PATTERN;
@@ -247,7 +250,8 @@ const foreachParameters = z.strictObject({
  * therefore refuses a parking callee at call time, where the callee is known.
  */
 const workflowParameters = z.strictObject({
-  name: z.string().regex(DOC_NAME_RE),
+  /** The callee by immutable workflow id. A display name is never an identity. */
+  workflowId: z.string().uuid(),
   /** Static input for the callee; it receives nothing else from the parent's facts in v1. */
   input: z.record(z.string().min(1).max(128), z.unknown()).optional(),
 });
@@ -452,7 +456,8 @@ export const workflowStepSchema = z.discriminatedUnion(
 );
 
 export const workflowDocumentSchema = z.strictObject({
-  name: z.string().regex(DOC_NAME_RE),
+  /** Display label only (free-form, duplicates allowed). */
+  name: documentNameSchema,
   description: z.string().max(WORKFLOW_LIMITS.maxDescriptionLength).optional(),
   trigger: z.strictObject({ event: z.string().regex(EVENT_NAME_RE) }),
   steps: z.array(workflowStepSchema).min(1).max(WORKFLOW_LIMITS.maxSteps),
@@ -491,7 +496,9 @@ export type WorkflowIssueCode =
   | "unreachable_step"
   | "limit_exceeded"
   | "feature_not_yet"
-  | "inline_driver_cannot_block";
+  | "inline_driver_cannot_block"
+  /** A `workflow` step names a workflow id that does not exist in this workspace. */
+  | "unknown_workflow_reference";
 
 export interface WorkflowIssue {
   code: WorkflowIssueCode;
@@ -509,6 +516,14 @@ export type WorkflowValidationResult =
 export interface ValidateWorkflowOptions {
   /** Defaults to durable. Inline runs cannot park, so wait/await are rejected up front. */
   driver?: WorkflowDriver;
+  /** The workflow being authored: a `workflow` step that targets this id would recurse, so it is refused. */
+  selfWorkflowId?: string;
+  /**
+   * The workflow ids that exist in the caller's tenant. When the caller supplies this (the service looks them up), a
+   * `workflow` step naming anything else is refused at validation/publish time instead of failing at run time. Pure
+   * grammar callers leave it unset: the validator itself never reads storage.
+   */
+  knownWorkflowIds?: ReadonlySet<string>;
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -858,11 +873,20 @@ export function validateWorkflowDocument(
     }
 
     if (step.kind === "workflow") {
-      if (step.params.name === document.name) {
+      if (options.selfWorkflowId && step.params.workflowId === options.selfWorkflowId) {
         issues.push({
           code: "invalid_value",
-          path: `steps[${index}].params.name`,
-          message: `A workflow cannot call itself ("${document.name}"); there is no recursion guard in grammar, so it is refused here.`,
+          path: `steps[${index}].params.workflowId`,
+          message: "A workflow cannot call itself; choose another workflow.",
+        });
+      } else if (
+        options.knownWorkflowIds &&
+        !options.knownWorkflowIds.has(step.params.workflowId)
+      ) {
+        issues.push({
+          code: "unknown_workflow_reference",
+          path: `steps[${index}].params.workflowId`,
+          message: `No workflow with id "${step.params.workflowId}" exists in this workspace; pick an existing workflow.`,
         });
       }
     }

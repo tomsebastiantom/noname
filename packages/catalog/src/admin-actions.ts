@@ -928,10 +928,14 @@ export const adminActionSchemas = {
     description: "Apply a regeneration to the draft it was derived from and save it",
   },
   loadWorkflowsAdmin: {
-    description: "Load workflow capabilities, definitions and the audience list",
+    description: "Load workflow capabilities, the workflow list and the audience list",
   },
-  refreshWorkflowDocuments: {
-    description: "Reload the workflow definitions list",
+  refreshWorkflows: {
+    description: "Reload the workflow list",
+  },
+  loadWorkflowCurrent: {
+    params: z.object({ workflowId: z.string().min(1) }),
+    description: "Load one workflow (by id) for its editor page, plus the capability manifest",
   },
   validateWorkflowDraft: {
     params: z.object({
@@ -940,29 +944,37 @@ export const adminActionSchemas = {
     }),
     description: "Ask the server's publish gate about a draft, tagged with the revision it judged",
   },
-  createWorkflowDraft: {
-    params: z.object({
-      document: z.record(z.string(), z.unknown()),
-      publish: z.boolean().optional(),
-    }),
-    description: "Create the next workflow draft version, optionally publishing it",
+  createWorkflow: {
+    params: z.object({ document: z.record(z.string(), z.unknown()) }),
+    description: "Create a workflow with its first working draft under a new id",
   },
-  publishWorkflowDocument: {
-    params: z.object({ id: z.string().min(1) }),
-    description: "Publish a stored workflow draft version",
+  saveWorkflowDraft: {
+    params: z.object({
+      workflowId: z.string().min(1),
+      document: z.record(z.string(), z.unknown()),
+    }),
+    description: "Save the one working draft in place (S1: no version is allocated)",
+  },
+  publishWorkflow: {
+    params: z.object({ workflowId: z.string().min(1) }),
+    description: "Publish the working draft: freeze the next numbered version and make it live",
+  },
+  retireWorkflowVersion: {
+    params: z.object({ workflowId: z.string().min(1), versionId: z.string().min(1) }),
+    description: "Retire one published version of a workflow",
   },
   startWorkflowRun: {
     params: z.object({
-      name: z.string().min(1),
+      workflowId: z.string().min(1),
       to: z.string().min(1),
       userId: z.string().optional(),
     }),
-    description: "Start the latest published workflow version by name",
+    description: "Start the newest published version of a workflow, by id",
   },
   loadWorkflowRuns: {
     params: z
       .object({
-        name: z.string().optional(),
+        workflowId: z.string().optional(),
         status: z.string().optional(),
         limit: z.number().int().positive().optional(),
         offset: z.number().int().nonnegative().optional(),

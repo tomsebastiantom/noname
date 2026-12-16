@@ -67,7 +67,7 @@ describe("workflow event worker", () => {
       { amount: 42 },
       "cust-1",
       undefined,
-      "order-thanks",
+      null,
     );
   });
 });

@@ -24,18 +24,70 @@ import type { WorkflowRunStatus } from "./ports";
  * - `workflow_run_events` is append-only and is the explanation: which step, since when, which facts,
  *   which branch, why a send was skipped. No other table needs to be read to answer those.
  */
+/**
+ * The operator-owned workflow (identity Option A, 2026-12-15): immutable UUID id, free display name (duplicates
+ * legal — never a key), one origin for generated workflows. Versions live inside it.
+ */
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id").notNull(),
+    /** A display label. Not unique by design. */
+    name: text("name").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Stable generated identity: one workflow per (org, state machine, event), across machine versions. */
+    sourceStateMachine: text("source_state_machine"),
+    sourceEvent: text("source_event"),
+    /**
+     * A stable, seed-owned key for idempotent re-seeding ("welcome-series"). Never a display label: a user may rename
+     * or repeat any name, so the seeder must not find its own workflow by `name`. Null for operator-authored rows.
+     */
+    seedKey: text("seed_key"),
+  },
+  (table) => [
+    index("workflows_org").on(table.orgId),
+    // One generated workflow per event, ever: the machine version is provenance on a version, not a new workflow.
+    uniqueIndex("workflows_org_source").on(
+      table.orgId,
+      table.sourceStateMachine,
+      table.sourceEvent,
+    ),
+    check(
+      "workflows_source_pair_check",
+      sql`(${table.sourceStateMachine} IS NULL AND ${table.sourceEvent} IS NULL) OR (${table.sourceStateMachine} IS NOT NULL AND ${table.sourceEvent} IS NOT NULL)`,
+    ),
+    uniqueIndex("workflows_org_seed_key")
+      .on(table.orgId, table.seedKey)
+      .where(sql`${table.seedKey} IS NOT NULL`),
+  ],
+);
+
 export const workflowDocuments = pgTable(
   "workflow_documents",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     orgId: text("org_id").notNull(),
+    /** The immutable owning workflow. Every read, start, call and audit uses this id, never the display name. */
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    /** The name frozen on this version row: what a run pinned and history shows. */
     name: text("name").notNull(),
+    /**
+     * S1: a working draft is edited in place (one per workflow), so its version number is allocated when the draft is
+     * created and Publish freezes exactly that row. Published rows are immutable: every new draft is a new row with
+     * `max(version)+1`.
+     */
     version: integer("version").notNull(),
     /** draft | published | archived */
     status: text("status").notNull().default("draft"),
     document: jsonb("document").notNull(),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     /**
      * Provenance of a compiled document (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15): all three are set by the
@@ -46,28 +98,36 @@ export const workflowDocuments = pgTable(
     sourceEvent: text("source_event"),
   },
   (table) => [
-    uniqueIndex("workflow_documents_org_name_version").on(table.orgId, table.name, table.version),
-    index("workflow_documents_org_name_status").on(table.orgId, table.name, table.status),
+    uniqueIndex("workflow_documents_workflow_version").on(table.workflowId, table.version),
+    index("workflow_documents_org_workflow_status").on(table.orgId, table.workflowId, table.status),
     index("workflow_documents_org_source").on(
       table.orgId,
       table.sourceStateMachine,
       table.sourceStateMachineVersion,
     ),
-    // Provenance is one fact: all three columns set (compiled) or all three null (hand-authored). The read path
-    // refuses a partial triple, and this keeps one from ever being stored.
+    // Provenance is one fact: all three columns set (compiled) or all three null (hand-authored).
     check(
       "workflow_documents_source_triple_check",
       sql`(${table.sourceStateMachine} IS NULL AND ${table.sourceStateMachineVersion} IS NULL AND ${table.sourceEvent} IS NULL) OR (${table.sourceStateMachine} IS NOT NULL AND ${table.sourceStateMachineVersion} IS NOT NULL AND ${table.sourceEvent} IS NOT NULL)`,
     ),
+    // At most one working draft per workflow, enforced by the database (S1).
+    uniqueIndex("workflow_documents_one_draft")
+      .on(table.workflowId)
+      .where(sql`${table.status} = 'draft'`),
   ],
 );
-
 export const workflowRuns = pgTable(
   "workflow_runs",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     orgId: text("org_id").notNull(),
-    definitionId: uuid("definition_id").notNull(),
+    /** The workflow this run belongs to; its current display name is on the workflow row. */
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    definitionId: uuid("definition_id")
+      .notNull()
+      .references(() => workflowDocuments.id),
     name: text("name").notNull(),
     version: integer("version").notNull(),
     /** inline | durable */
@@ -103,6 +163,7 @@ export const workflowRuns = pgTable(
   },
   (table) => [
     index("workflow_runs_org_status").on(table.orgId, table.status),
+    index("workflow_runs_org_workflow").on(table.orgId, table.workflowId),
     index("workflow_runs_due").on(table.status, table.nextStepAt),
     index("workflow_runs_lease").on(table.status, table.leaseExpiresAt),
     index("workflow_runs_parent").on(table.parentRunId),

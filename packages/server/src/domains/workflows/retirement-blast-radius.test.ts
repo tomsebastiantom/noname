@@ -9,7 +9,7 @@ import type {
   StateMachineRetirementBlastRadiusPort,
   WorkflowRunnerPorts,
 } from "./ports";
-import { createWorkflowService } from "./service";
+import { createWorkflowTestService } from "./testing/author";
 
 /**
  * Round 2, **P1-3** — a retirement must answer what it strands, not only what calls it.
@@ -58,9 +58,9 @@ function blastRadius(
 }
 
 async function published(service: ReturnType<typeof createWorkflowService>) {
-  const draft = await service.createDraft(ORG, ACTOR, document);
-  if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-  const publish = await service.publish(ORG, ACTOR, draft.value.id);
+  const created = await service.createWorkflow(ORG, ACTOR, document);
+  if (!created.ok) throw new Error(JSON.stringify(created.issues));
+  const publish = await service.publish(ORG, ACTOR, created.value.versions[0]!.id);
   if (!publish.ok) throw new Error(publish.error);
   return publish.value;
 }
@@ -77,7 +77,7 @@ describe("a retirement answers its aggregate-instance blast radius (P1-3)", () =
         instances: 42,
       },
     ]);
-    const service = createWorkflowService({
+    const service = createWorkflowTestService({
       store,
       ports: ports(),
       now: () => T0,
@@ -90,7 +90,8 @@ describe("a retirement answers its aggregate-instance blast radius (P1-3)", () =
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // The count is asked for the *published* version's document, so the mapping is the one that will actually run.
-    expect(port.calls).toEqual([[ORG, "cart-paid", version.version]]);
+    // The blast radius is looked up by workflow id (the document name is no longer an identity).
+    expect(port.calls).toEqual([[ORG, version.workflowId, version.version]]);
     expect(result.value.stateMachineInstances).toEqual([
       {
         stateMachine: "cart",
@@ -104,7 +105,7 @@ describe("a retirement answers its aggregate-instance blast radius (P1-3)", () =
 
   it("says `null` — not `[]` — when composition did not wire the runtime port", async () => {
     const store = createMemoryWorkflowStore();
-    const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
+    const service = createWorkflowTestService({ store, ports: ports(), now: () => T0 });
     const version = await published(service);
 
     const result = await service.retire(ORG, ACTOR, version.id);
@@ -117,7 +118,7 @@ describe("a retirement answers its aggregate-instance blast radius (P1-3)", () =
 
   it("still retires when the blast-radius read fails — another domain's read has no veto (round 3, P1-1)", async () => {
     const store = createMemoryWorkflowStore();
-    const service = createWorkflowService({
+    const service = createWorkflowTestService({
       store,
       ports: ports(),
       now: () => T0,
@@ -141,7 +142,7 @@ describe("a retirement answers its aggregate-instance blast radius (P1-3)", () =
 
   it("answers `null` when the port reports its own measurement as partial (round 3, P1-2)", async () => {
     const store = createMemoryWorkflowStore();
-    const service = createWorkflowService({
+    const service = createWorkflowTestService({
       store,
       ports: ports(),
       now: () => T0,
@@ -164,11 +165,11 @@ describe("a retirement answers its aggregate-instance blast radius (P1-3)", () =
 
   it("keeps the veto where it belongs: the workflow store's own reads still refuse before the CAS", async () => {
     const store = createMemoryWorkflowStore();
-    const service = createWorkflowService({ store, ports: ports(), now: () => T0 });
+    const service = createWorkflowTestService({ store, ports: ports(), now: () => T0 });
     const version = await published(service);
     // The retirement's *subject* is this domain's data; a failed read there means no unanswered retirement (the round-1
     // comment on `callers`), so it keeps the veto the runtime read lost.
-    const failing = createWorkflowService({
+    const failing = createWorkflowTestService({
       store: {
         ...store,
         async listDocuments() {

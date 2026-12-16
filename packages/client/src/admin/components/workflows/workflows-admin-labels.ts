@@ -134,7 +134,8 @@ type WorkflowBuilderLabelKey =
   | "publishingLabel"
   | "saveAndPublishLabel"
   | "fixIssuesHint"
-  | "notAvailableTemplate";
+  | "notAvailableTemplate"
+  | "detailsDrawerLabel";
 
 export type WorkflowBuilderLabels = Pick<WorkflowsAdminLabels, WorkflowBuilderLabelKey> &
   ParamEditorLabels &
@@ -142,6 +143,8 @@ export type WorkflowBuilderLabels = Pick<WorkflowsAdminLabels, WorkflowBuilderLa
 
 type RunHistoryLabelKey =
   | "runHistoryTitle"
+  | "runFrozenNameTemplate"
+  | "anyWorkflowOptionLabel"
   | "runHistoryDescription"
   | "workflowFilterLabel"
   | "workflowFilterPlaceholder"

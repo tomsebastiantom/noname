@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { WORKFLOW_STARTER_TEMPLATES } from "../../../../contracts/src/workflow-templates";
 import { validateWorkflowDocument } from "../../../../server/src/domains/workflows/document";
-import { createMemoryWorkflowStore } from "../../../../server/src/domains/workflows/memory-store";
-import { createWorkflowService } from "../../../../server/src/domains/workflows/service";
 import {
-  type SeededWorkflowDocument,
-  seedWelcomeSeries,
-  WELCOME_SERIES_DOCUMENT,
-  WELCOME_SERIES_NAME,
-} from "./workflow-flow";
+  createMemoryWorkflowStore,
+  createMemoryWorkflowStore as createTemplateStore,
+} from "../../../../server/src/domains/workflows/memory-store";
+import {
+  createWorkflowService as createTemplateService,
+  createWorkflowService,
+} from "../../../../server/src/domains/workflows/service";
+import type { WorkflowSeedApi } from "./workflow-flow";
+import { seedWelcomeSeries, WELCOME_SERIES_DOCUMENT, WELCOME_SERIES_NAME } from "./workflow-flow";
 
 /**
  * The seeded flow is the *demonstrable* part of A1 (RFC-COMMS-005 §2). It is validated with the server's own publish gate,
@@ -46,63 +49,88 @@ describe("the seeded welcome-series flow", () => {
   });
 });
 
-function fakeApi(definitions: SeededWorkflowDocument[] = []) {
-  const created = vi.fn(async (_document: unknown) => ({ id: "def-new", version: 3 }));
-  const published = vi.fn(async () => undefined);
-  const api = {
-    listDefinitions: vi.fn(async () => definitions),
-    createDefinition: created,
-    publishDefinition: published,
-    log: vi.fn(),
+/**
+ * A real, in-memory workflow service behind the seeder's narrow API. Using the service (not a hand-written double)
+ * proves the seed's workflow-id calls against the same rules an operator's HTTP calls run through.
+ */
+function serviceApi() {
+  const store = createMemoryWorkflowStore();
+  const service = createWorkflowService({ store, ports: {} });
+  const ORG = "org-1";
+  const ACTOR = { kind: "human" as const, id: "seed" };
+  const fail = (result: { ok: false; error: string }): never => {
+    throw new Error(result.error);
   };
-  return { api, created, published };
+  const api: WorkflowSeedApi = {
+    listWorkflows: async () => service.listWorkflows(ORG),
+    createWorkflow: async (document, seedKey) => {
+      const created = await service.createWorkflow(
+        ORG,
+        ACTOR,
+        document,
+        seedKey ? { seedKey } : undefined,
+      );
+      return created.ok ? created.value : fail(created);
+    },
+    saveDraft: async (workflowId, document) => {
+      const saved = await service.saveDraft(ORG, ACTOR, workflowId, document);
+      return saved.ok ? saved.value : fail(saved);
+    },
+    publishWorkflow: async (workflowId) => {
+      const published = await service.publishWorkflow(ORG, ACTOR, workflowId);
+      return published.ok ? published.value : fail(published);
+    },
+    log: () => undefined,
+  };
+  return { api, service, ORG };
+}
+
+function versionsOf(workflow: { versions: { status: string }[] }) {
+  return workflow.versions.map((version) => version.status);
 }
 
 describe("seeding the flow is idempotent", () => {
-  it("creates and publishes when the tenant has no such definition", async () => {
-    const { api, created, published } = fakeApi();
+  it("creates and publishes when the tenant has no such workflow", async () => {
+    const { api, service } = serviceApi();
 
     const outcome = await seedWelcomeSeries(api);
 
-    expect(outcome).toEqual({ action: "created", documentId: "def-new", version: 3 });
-    expect(created).toHaveBeenCalledWith(WELCOME_SERIES_DOCUMENT);
-    expect(published).toHaveBeenCalledWith("def-new");
+    expect(outcome.action).toBe("created");
+    expect(outcome.version).toBe(1);
+    const [workflow] = await service.listWorkflows("org-1");
+    expect(workflow?.id).toBe(outcome.workflowId);
+    expect(workflow?.name).toBe(WELCOME_SERIES_NAME);
+    expect(versionsOf(workflow)).toEqual(["published"]);
   });
 
   it("leaves an identical published version alone (a re-seed must not mint a version)", async () => {
-    const { api, created, published } = fakeApi([
-      {
-        id: "def-1",
-        name: WELCOME_SERIES_NAME,
-        version: 1,
-        status: "published",
-        document: WELCOME_SERIES_DOCUMENT,
-      },
-    ]);
+    const { api, service } = serviceApi();
+    const first = await seedWelcomeSeries(api);
 
-    const outcome = await seedWelcomeSeries(api);
+    const again = await seedWelcomeSeries(api);
 
-    expect(outcome).toMatchObject({ action: "unchanged", version: 1 });
-    expect(created).not.toHaveBeenCalled();
-    expect(published).not.toHaveBeenCalled();
+    expect(again).toEqual({ action: "unchanged", workflowId: first.workflowId, version: 1 });
+    const workflows = await service.listWorkflows("org-1");
+    expect(workflows).toHaveLength(1);
+    expect(versionsOf(workflows[0])).toEqual(["published"]);
   });
 
-  it("publishes an identical draft instead of creating a duplicate", async () => {
-    const { api, created, published } = fakeApi([
-      {
-        id: "def-draft",
-        name: WELCOME_SERIES_NAME,
-        version: 2,
-        status: "draft",
-        document: WELCOME_SERIES_DOCUMENT,
-      },
-    ]);
+  it("publishes an identical working draft instead of creating a duplicate workflow", async () => {
+    const { api, service } = serviceApi();
+    const created = await service.createWorkflow(
+      "org-1",
+      { kind: "human", id: "seed" },
+      WELCOME_SERIES_DOCUMENT,
+      { seedKey: WELCOME_SERIES_NAME },
+    );
+    if (!created.ok) throw new Error(created.error);
 
     const outcome = await seedWelcomeSeries(api);
 
-    expect(outcome).toMatchObject({ action: "published", documentId: "def-draft" });
-    expect(published).toHaveBeenCalledWith("def-draft");
-    expect(created).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ action: "published", workflowId: created.value.id, version: 1 });
+    const workflows = await service.listWorkflows("org-1");
+    expect(workflows).toHaveLength(1);
+    expect(versionsOf(workflows[0])).toEqual(["published"]);
   });
 
   it("treats a stored document with a different key order as the same flow", async () => {
@@ -119,41 +147,141 @@ describe("seeding the flow is idempotent", () => {
           .map((key) => [key, reordered(record[key])]),
       ) as T;
     };
-    const { api, created, published } = fakeApi([
-      {
-        id: "def-1",
-        name: WELCOME_SERIES_NAME,
-        version: 1,
-        status: "published",
-        document: reordered(WELCOME_SERIES_DOCUMENT),
-      },
-    ]);
+    const { api, service } = serviceApi();
+    const created = await service.createWorkflow(
+      "org-1",
+      { kind: "human", id: "seed" },
+      reordered(WELCOME_SERIES_DOCUMENT),
+      { seedKey: WELCOME_SERIES_NAME },
+    );
+    if (!created.ok) throw new Error(created.error);
+    const published = await service.publishWorkflow(
+      "org-1",
+      { kind: "human", id: "seed" },
+      created.value.id,
+    );
+    if (!published.ok) throw new Error(published.error);
 
     const outcome = await seedWelcomeSeries(api);
 
-    expect(outcome).toMatchObject({ action: "unchanged", version: 1 });
-    expect(created).not.toHaveBeenCalled();
-    expect(published).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      action: "unchanged",
+      version: 1,
+      workflowId: created.value.id,
+    });
+    expect(versionsOf((await service.listWorkflows("org-1"))[0])).toEqual(["published"]);
   });
 
-  it("creates a new version when the published one has different content", async () => {
-    const { api, created } = fakeApi([
-      {
-        id: "def-old",
-        name: WELCOME_SERIES_NAME,
-        version: 1,
-        status: "published",
-        document: { ...WELCOME_SERIES_DOCUMENT, description: "an older flow" },
-      },
-    ]);
+  it("publishes a new numbered version of the same workflow when the live content differs", async () => {
+    const { api, service } = serviceApi();
+    const created = await service.createWorkflow(
+      "org-1",
+      { kind: "human", id: "seed" },
+      { ...WELCOME_SERIES_DOCUMENT, description: "an older flow" },
+      { seedKey: WELCOME_SERIES_NAME },
+    );
+    if (!created.ok) throw new Error(created.error);
+    const published = await service.publishWorkflow(
+      "org-1",
+      { kind: "human", id: "seed" },
+      created.value.id,
+    );
+    if (!published.ok) throw new Error(published.error);
 
     const outcome = await seedWelcomeSeries(api);
 
-    expect(outcome.action).toBe("created");
-    expect(created).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({ action: "published", workflowId: created.value.id, version: 2 });
+    const workflows = await service.listWorkflows("org-1");
+    expect(workflows).toHaveLength(1);
+    expect(versionsOf(workflows[0]).sort()).toEqual(["published", "published"]);
+  });
+
+  it("leaves an identical live version alone even when the operator has an unpublished edit (S1)", async () => {
+    const { api, service } = serviceApi();
+    const first = await seedWelcomeSeries(api);
+    // The operator saves a different working draft after the seed; the seed sees its own content is already live and
+    // must not overwrite or publish the operator's draft. There is still only one draft (the S1 invariant).
+    const saved = await service.saveDraft(
+      "org-1",
+      { kind: "human", id: "operator" },
+      first.workflowId,
+      {
+        ...WELCOME_SERIES_DOCUMENT,
+        description: "operator edit",
+      },
+    );
+    if (!saved.ok) throw new Error(saved.error);
+    expect(versionsOf(saved.value).sort()).toEqual(["draft", "published"]);
+
+    const outcome = await seedWelcomeSeries(api);
+
+    expect(outcome).toEqual({ action: "unchanged", workflowId: first.workflowId, version: 1 });
+    const workflows = await service.listWorkflows("org-1");
+    expect(workflows).toHaveLength(1);
+    const drafts = workflows[0].versions.filter((version) => version.status === "draft");
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.document.description).toBe("operator edit");
+  });
+
+  it("never adopts an operator workflow that happens to carry the same display name (identity is the seedKey)", async () => {
+    const { api, service } = serviceApi();
+    const operator = await service.createWorkflow(
+      "org-1",
+      { kind: "human", id: "operator" },
+      { ...WELCOME_SERIES_DOCUMENT, description: "the operator's own workflow" },
+    );
+    if (!operator.ok) throw new Error(operator.error);
+
+    const seeded = await seedWelcomeSeries(api);
+
+    expect(seeded.action).toBe("created");
+    expect(seeded.workflowId).not.toBe(operator.value.id);
+    const workflows = await service.listWorkflows("org-1");
+    expect(workflows).toHaveLength(2);
+    const untouched = workflows.find((workflow) => workflow.id === operator.value.id);
+    expect(untouched?.name).toBe(WELCOME_SERIES_NAME);
+    expect(untouched?.versions.map((version) => version.status)).toEqual(["draft"]);
+    expect(untouched?.versions[0]?.document.description).toBe("the operator's own workflow");
+    // The seeded item is found again by its own marker, not by its name.
+    expect(workflows.find((workflow) => workflow.id === seeded.workflowId)?.seedKey).toBe(
+      WELCOME_SERIES_NAME,
+    );
+    expect((await seedWelcomeSeries(api)).action).toBe("unchanged");
   });
 });
 
+/**
+ * The C1 gallery starter templates are ordinary hand-written documents — each must pass the same publish gate an
+ * operator's document passes, or the gallery would offer a dead end.
+ */
+describe("the starter workflow templates", () => {
+  it("ships three distinct templates that all pass the real publish grammar", () => {
+    expect(WORKFLOW_STARTER_TEMPLATES).toHaveLength(3);
+    expect(new Set(WORKFLOW_STARTER_TEMPLATES.map((template) => template.id)).size).toBe(3);
+    expect(new Set(WORKFLOW_STARTER_TEMPLATES.map((template) => template.name)).size).toBe(3);
+    for (const template of WORKFLOW_STARTER_TEMPLATES) {
+      const result = validateWorkflowDocument(template.document, { driver: "durable" });
+      expect(result.issues, template.id).toEqual([]);
+      expect(result.valid, template.id).toBe(true);
+    }
+  });
+
+  it("creates each template as a new unpublished workflow with its own id (ordinary draft, no shared row)", async () => {
+    const store = createTemplateStore();
+    const service = createTemplateService({ store, ports: {} });
+    const actor = { kind: "human" as const, id: "operator" };
+    const ids: string[] = [];
+    for (const template of WORKFLOW_STARTER_TEMPLATES) {
+      const created = await service.createWorkflow("org-1", actor, template.document);
+      if (!created.ok) throw new Error(JSON.stringify(created.issues));
+      ids.push(created.value.id);
+      expect(created.value.source).toBeNull();
+      expect(created.value.versions.map((version) => version.status)).toEqual(["draft"]);
+    }
+    expect(new Set(ids).size).toBe(3);
+    expect(await service.listWorkflows("org-1")).toHaveLength(3);
+  });
+});
 /**
  * "Seeded and runnable" is one claim, so it is tested as one: the *seeded literal* is published and run through the real
  * service. This is not a live walk (a lane never starts a server); it is the execution proof the walk then confirms.
@@ -170,19 +298,24 @@ describe("the seeded flow runs: send → wait → switch on a live audience", ()
       ports: { notify, audienceMemberships: vi.fn(async () => memberships) },
       now: () => now,
     });
-    const draft = await service.createDraft(
+    const created = await service.createWorkflow(
       "org-1",
       { kind: "human", id: "admin" },
       WELCOME_SERIES_DOCUMENT,
     );
-    if (!draft.ok) throw new Error(JSON.stringify(draft.issues));
-    await service.publish("org-1", { kind: "human", id: "admin" }, draft.value.id);
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    const published = await service.publishWorkflow(
+      "org-1",
+      { kind: "human", id: "admin" },
+      created.value.id,
+    );
+    if (!published.ok) throw new Error(published.error);
 
     const started = await service.startRun(
       "org-1",
       { kind: "human", id: "admin" },
       {
-        name: WELCOME_SERIES_NAME,
+        workflowId: created.value.id,
         input: { to: "buyer@example.com", userId: "user-1" },
       },
       // The demo admin's real grant: the kernel definition permission plus the commerce vertical key the manifest projects.

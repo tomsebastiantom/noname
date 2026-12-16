@@ -243,7 +243,10 @@ export const SUBFLOW_LINK_FACT = "__subWorkflow";
 
 export interface SubWorkflowLink {
   childRunId: string;
+  /** The callee's display name frozen when the call parked (for messages only). */
   name: string;
+  /** The callee's immutable workflow id, so a parked parent still targets the same workflow after a rename. */
+  workflowId: string;
 }
 
 /**
@@ -266,11 +269,16 @@ export function readSubWorkflowLink(facts: Record<string, unknown>, stepId: stri
     typeof value.childRunId !== "string" ||
     value.childRunId === "" ||
     typeof value.name !== "string" ||
-    value.name === ""
+    value.name === "" ||
+    typeof value.workflowId !== "string" ||
+    value.workflowId === ""
   ) {
     return { state: "corrupt", raw: link };
   }
-  return { state: "ok", link: { childRunId: value.childRunId, name: value.name } };
+  return {
+    state: "ok",
+    link: { childRunId: value.childRunId, name: value.name, workflowId: value.workflowId },
+  };
 }
 
 /** Every readable child link a run holds — normally one (the step it is parked on). */
@@ -632,7 +640,13 @@ export async function advance(
             : {}),
           // The explicit link an operator (and the child's own terminal transition) uses to find the child run.
           ...(result.link
-            ? { subWorkflow: { runId: result.link.childRunId, name: result.link.name } }
+            ? {
+                subWorkflow: {
+                  runId: result.link.childRunId,
+                  name: result.link.name,
+                  workflowId: result.link.workflowId,
+                },
+              }
             : {}),
         },
       });
@@ -792,7 +806,8 @@ const EXECUTORS = {
           ? {
               mode: "settle" as const,
               orgId: context.orgId,
-              name: step.params.name,
+              workflowId: saved.link.workflowId,
+              name: saved.link.name,
               input: step.params.input ?? {},
               parentRunId: context.runId,
               parentStepId: step.id,
@@ -801,7 +816,7 @@ const EXECUTORS = {
           : {
               mode: "start" as const,
               orgId: context.orgId,
-              name: step.params.name,
+              workflowId: step.params.workflowId,
               input: step.params.input ?? {},
               parentRunId: context.runId,
               parentStepId: step.id,
@@ -821,13 +836,13 @@ const EXECUTORS = {
         // The child's own reason is the parent's failure: a parent cannot claim a different explanation for a callee.
         return {
           kind: "fail",
-          error: `workflow: "${step.params.name}" failed${result.error ? `: ${result.error}` : ""}`,
+          error: `workflow: "${saved.state === "ok" ? (saved.link.name ?? result.workflowName ?? step.params.workflowId) : (result.workflowName ?? step.params.workflowId)}" failed${result.error ? `: ${result.error}` : ""}`,
         };
       }
       if (result.status === "cancelled") {
         return {
           kind: "cancel",
-          reason: `sub-workflow "${step.params.name}" was cancelled`,
+          reason: `sub-workflow "${saved.state === "ok" ? (saved.link.name ?? result.workflowName ?? step.params.workflowId) : (result.workflowName ?? step.params.workflowId)}" was cancelled`,
           childRunId: result.runId,
         };
       }
@@ -839,7 +854,12 @@ const EXECUTORS = {
         awaitedEvent: null,
         nextStepId: null,
         holdStep: true,
-        link: { childRunId: result.runId, name: step.params.name },
+        link: {
+          childRunId: result.runId,
+          // The callee's frozen version name, when the result carries it; the id is a safe fallback label.
+          name: result.workflowName ?? step.params.workflowId,
+          workflowId: step.params.workflowId,
+        },
       };
     } catch (cause) {
       return { kind: "fail", error: `workflow: ${messageOf(cause)}` };

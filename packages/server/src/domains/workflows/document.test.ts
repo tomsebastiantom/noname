@@ -52,7 +52,7 @@ const cartRecovery = {
     {
       id: "followup",
       kind: "workflow",
-      params: { name: "order-followup", input: { source: "cart" } },
+      params: { workflowId: "44444444-4444-4444-8444-444444444444", input: { source: "cart" } },
     },
     {
       id: "pay",
@@ -373,18 +373,30 @@ describe("workflow document grammar (P0)", () => {
         {
           id: "child",
           kind: "workflow",
-          params: { name: "order-followup", input: { source: "parent" } },
+          params: {
+            workflowId: "44444444-4444-4444-8444-444444444444",
+            input: { source: "parent" },
+          },
         },
         { id: "done", kind: "end", params: {} },
       ],
     });
     expect(valid.valid).toBe(true);
 
-    const recursive = validateWorkflowDocument({
-      name: "parent",
-      trigger: { event: "order.paid" },
-      steps: [{ id: "self", kind: "workflow", params: { name: "parent" } }],
-    });
+    const recursive = validateWorkflowDocument(
+      {
+        name: "parent",
+        trigger: { event: "order.paid" },
+        steps: [
+          {
+            id: "self",
+            kind: "workflow",
+            params: { workflowId: "55555555-5555-4555-8555-555555555555" },
+          },
+        ],
+      },
+      { selfWorkflowId: "55555555-5555-4555-8555-555555555555" },
+    );
     expect(recursive.valid).toBe(false);
     expect(
       issuesOf(recursive)

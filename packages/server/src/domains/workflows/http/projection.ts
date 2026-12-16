@@ -32,6 +32,7 @@ export function projectDocument(row: WorkflowDocumentRow) {
   return {
     id: row.id,
     orgId: row.orgId,
+    workflowId: row.workflowId,
     name: row.name,
     version: row.version,
     status: row.status,
@@ -43,9 +44,23 @@ export function projectDocument(row: WorkflowDocumentRow) {
   };
 }
 
-/** The wire key stays `definitions` (`workflowDocumentsDtoSchema`); the rows it carries are workflow documents. */
-export function projectDocuments(rows: readonly WorkflowDocumentRow[]) {
-  return { definitions: rows.map(projectDocument) };
+/** One workflow item, one row: the identity and display label plus every version newest first. */
+export function projectWorkflow(view: import("../ports").WorkflowView) {
+  return {
+    id: view.id,
+    orgId: view.orgId,
+    name: view.name,
+    createdBy: view.createdBy,
+    createdAt: view.createdAt,
+    updatedAt: view.updatedAt,
+    source: view.source,
+    seedKey: view.seedKey,
+    versions: view.versions.map(projectDocument),
+  };
+}
+
+export function projectWorkflows(views: readonly import("../ports").WorkflowView[]) {
+  return { workflows: views.map(projectWorkflow) };
 }
 
 /**
@@ -77,6 +92,7 @@ export function projectRun(row: WorkflowRunRow) {
   return {
     id: row.id,
     orgId: row.orgId,
+    workflowId: row.workflowId,
     documentId: row.definitionId,
     name: row.name,
     version: row.version,
@@ -122,6 +138,7 @@ export function projectRunSummary(row: WorkflowRunSummary) {
   return {
     id: row.id,
     orgId: row.orgId,
+    workflowId: row.workflowId,
     documentId: row.definitionId,
     name: row.name,
     version: row.version,

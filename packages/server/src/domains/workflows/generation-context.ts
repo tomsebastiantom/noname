@@ -1,6 +1,6 @@
 import { workflowCapabilities } from "./capabilities";
 import {
-  DOCUMENT_NAME_PATTERN,
+  DOCUMENT_NAME_MAX,
   EVENT_NAME_PATTERN,
   STEP_ID_PATTERN,
   validateWorkflowDocument,
@@ -24,7 +24,7 @@ export function workflowGenerationContext() {
     .join("\n");
   const systemPrompt = [
     "You are a JSON generator for a platform called noname. Generate one workflow document as JSON and respond with the JSON object only — no commentary, no markdown fence.",
-    `Shape: { name (string matching ${DOCUMENT_NAME_PATTERN.source}), description? (string), trigger: { event (string matching ${EVENT_NAME_PATTERN.source}) }, steps: non-empty array }.`,
+    `Shape: { name (display label, 1-${DOCUMENT_NAME_MAX} characters), description? (string), trigger: { event (string matching ${EVENT_NAME_PATTERN.source}) }, steps: non-empty array }.`,
     `Each step: { id (${STEP_ID_PATTERN.source}, unique), kind, params, optional next (another step id or "end"), optional catch (step id), optional retry ({ attempts: 1..5 }) }.`,
     `Limits: ${JSON.stringify(manifest.limits)}.`,
     "Supported step kinds and their contracts:",

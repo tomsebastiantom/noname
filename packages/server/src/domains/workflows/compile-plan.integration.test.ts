@@ -22,8 +22,8 @@ import {
   createStateMachineInstancePinnedCounter,
   createStateMachineVersionReader,
 } from "../runtime/adapters/postgres";
-import { stateMachineInstances, typeVersions } from "../runtime/schema";
-import { planCompilation, typeVersionMapping } from "./compile-plan";
+import { stateMachineInstances, stateMachineVersions } from "../runtime/schema";
+import { planCompilation, stateMachineVersionMapping } from "./compile-plan";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./compile-test-helpers";
 import { createMemoryWorkflowStore } from "./memory-store";
 
@@ -69,7 +69,7 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
 
   beforeAll(async () => {
     db = createDatabase(databaseUrl as string);
-    await db.insert(typeVersions).values([
+    await db.insert(stateMachineVersions).values([
       {
         orgId: ORG,
         type: "cart",
@@ -88,8 +88,8 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
 
   afterAll(async () => {
     // The org ids are unique per run, so a cleanup failure cannot poison another run.
-    await db.delete(typeVersions).where(eq(typeVersions.orgId, ORG));
-    await db.delete(typeVersions).where(eq(typeVersions.orgId, ORG_REFUSED));
+    await db.delete(stateMachineVersions).where(eq(stateMachineVersions.orgId, ORG));
+    await db.delete(stateMachineVersions).where(eq(stateMachineVersions.orgId, ORG_REFUSED));
   });
 
   it("reads every version of an aggregate, ordered, with each pinned definition intact", async () => {
@@ -142,24 +142,24 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
       ok: true,
     });
     // The parity harness judged both versions, not just the head.
-    expect(result.parity.map((row) => [row.typeVersion, row.ok, row.translated])).toEqual([
+    expect(result.parity.map((row) => [row.stateMachineVersion, row.ok, row.translated])).toEqual([
       [1, true, true],
       [2, true, true],
     ]);
     expect(result.parity.every((row) => row.assertions > 0)).toBe(true);
 
-    const mapping = typeVersionMapping(result.plan);
+    const mapping = stateMachineVersionMapping(result.plan);
     expect(
       mapping
-        .filter((entry) => entry.typeVersion === 1)
+        .filter((entry) => entry.stateMachineVersion === 1)
         .every((entry) => entry.action === "create" && entry.workflowVersion === 1),
     ).toBe(true);
     expect(
-      mapping.filter((entry) => entry.typeVersion === 2 && entry.event !== "ARCHIVE_ORDER"),
+      mapping.filter((entry) => entry.stateMachineVersion === 2 && entry.event !== "ARCHIVE_ORDER"),
     ).not.toHaveLength(0);
     expect(
       mapping
-        .filter((entry) => entry.typeVersion === 2 && entry.event !== "ARCHIVE_ORDER")
+        .filter((entry) => entry.stateMachineVersion === 2 && entry.event !== "ARCHIVE_ORDER")
         .every((entry) => entry.action === "new-version" && entry.workflowVersion === 2),
     ).toBe(true);
   });
@@ -175,7 +175,10 @@ describe.skipIf(!databaseUrl)("backfill: the plan over a real definition-version
     );
 
     expect(result.plan.refused).toHaveLength(1);
-    expect(result.plan.refused[0]).toMatchObject({ stateMachine: "has-actions", typeVersion: 1 });
+    expect(result.plan.refused[0]).toMatchObject({
+      stateMachine: "has-actions",
+      stateMachineVersion: 1,
+    });
     expect(result.gates.refusedEmpty).toBe(false);
     expect(result.gates.ok).toBe(false);
   });

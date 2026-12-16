@@ -33,6 +33,7 @@ import {
   type WorkflowRunStatus,
   type WorkflowRunStore,
   type WorkflowRunSummary,
+  type WorkflowView,
 } from "./ports";
 import { advance, publicRunFacts, readSubWorkflowLink, subWorkflowLinks } from "./runner";
 
@@ -79,7 +80,8 @@ export interface WorkflowRunView {
 }
 
 export interface StartRunInput {
-  name: string;
+  /** The workflow to start, by immutable id. Its newest startable published version is pinned. */
+  workflowId: string;
   input?: Record<string, unknown>;
   driver?: WorkflowDriver;
 }
@@ -138,74 +140,94 @@ export interface RetireResult {
  * only one.
  */
 export interface WorkflowService {
-  createDraft(
+  /**
+   * The service's transitions take an **actor**, not an id (RFC-WORKFLOW-005 §D5): the rule is enforced here, not only
+   * at the HTTP edge.
+   */
+  /** Create a hand-authored workflow with its first working draft (version 1). A repeated display name is allowed. */
+  createWorkflow(
     orgId: string,
     actor: WorkflowActor,
     document: unknown,
-    /**
-     * Present only when the publish-compile path authors a document: the compiler's provenance for this
-     * document. Manual authoring omits it (and gets `null`), and the service refuses a manual create in a family
-     * that has compiled versions, and a compiled create in a family that has hand-authored versions
-     * (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15).
-     */
-    origin?: { source: WorkflowDocumentSource },
-  ): Promise<WorkflowOperation<WorkflowDocumentRow>>;
+    /** Set only by a seeder: a stable owned marker, so re-seeding never has to match the display name. */
+    options?: { seedKey?: string },
+  ): Promise<WorkflowOperation<WorkflowView>>;
+  /**
+   * S1: save the one editable working draft in place. When the workflow has no draft (it is live, or the previous
+   * draft was withdrawn) a new working draft row is appended at `max(version)+1`. Published rows are never modified.
+   */
+  saveDraft(
+    orgId: string,
+    actor: WorkflowActor,
+    workflowId: string,
+    document: unknown,
+  ): Promise<WorkflowOperation<WorkflowView>>;
+  /** Compiled-workflow authoring: create the workflow for a generated origin (machine + event, stable across versions). */
+  createGeneratedWorkflow(
+    orgId: string,
+    actor: WorkflowActor,
+    document: unknown,
+    source: WorkflowDocumentSource,
+  ): Promise<WorkflowOperation<WorkflowView>>;
+  /**
+   * Compiled-workflow authoring: write the candidate version of an existing generated workflow. Machine version is
+   * provenance on the version, never a new workflow.
+   */
+  saveGeneratedDraft(
+    orgId: string,
+    actor: WorkflowActor,
+    workflowId: string,
+    document: unknown,
+    source: WorkflowDocumentSource,
+  ): Promise<WorkflowOperation<WorkflowView>>;
+  /**
+   * Publish one draft version row. The manual route uses the workflow-id form below; the compile path publishes
+   * exactly the version row its plan named.
+   */
   publish(
     orgId: string,
     actor: WorkflowActor,
     definitionId: string,
-    /**
-     * Present only for the publish-compile path, and it must name the stored document's source. A manual publish
-     * omits it and is refused for a compiled document (DECISION-WORKFLOW-AUTHORING-UX D2/D4): the HTTP route cannot
-     * hand-publish what the machine owns, while the compile path still goes through this same lifecycle.
-     */
     origin?: { source: WorkflowDocumentSource },
   ): Promise<WorkflowOperation<WorkflowDocumentRow>>;
+  /** Publish the working draft of this workflow: freeze it as the next numbered version and make it live. */
+  publishWorkflow(
+    orgId: string,
+    actor: WorkflowActor,
+    workflowId: string,
+  ): Promise<WorkflowOperation<WorkflowView>>;
   /**
-   * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
-   * never be published again. A draft is retired by withdrawal — the same state, the same rule. `callers` is the
-   * blast radius: published workflows whose document calls this one by name.
+   * Retire a version: it stops being startable, keeps serving the runs that pinned it, and can never be published
+   * again. `callers` is the blast radius: published workflows whose current version calls this workflow (by id).
    */
   retire(
     orgId: string,
     actor: WorkflowActor,
     definitionId: string,
   ): Promise<WorkflowOperation<RetireResult>>;
+  /** Every workflow of the tenant with its versions (newest first): one row per workflow, never per version. */
+  listWorkflows(orgId: string): Promise<WorkflowView[]>;
+  /** One workflow (id is the identity; display names repeat). */
+  getWorkflow(orgId: string, workflowId: string): Promise<WorkflowView | null>;
   listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
-  /** One version by id — the read a caller uses after a publish/retire (the list is not a lookup). */
+  /** One version by id (history/compile pin). */
   getDocument(orgId: string, definitionId: string): Promise<WorkflowDocumentRow | null>;
   /** Operator run list (the A2 history half): a summary projection, newest first. */
   listRuns(
     orgId: string,
-    filter: { name?: string; status?: WorkflowRunStatus; limit: number; offset: number },
+    filter: { workflowId?: string; status?: WorkflowRunStatus; limit: number; offset: number },
   ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
   startRun(
     orgId: string,
     actor: WorkflowActor,
     input: StartRunInput,
-    /**
-     * The actor's permissions, recorded on the run so a later `export` step can be authorised (SRV-DO-05). Required: a run started
-     * without them can never export, so forgetting one is a caller bug rather than a silent default.
-     */
     actorPermissions: readonly PermissionName[],
   ): Promise<WorkflowOperation<WorkflowRunView>>;
-  /**
-   * **The engine seam** (RFC-WORKFLOW-006 §7 step 5): an internal start that names the exact definition version and
-   * records the platform as the actor, with no `runtime:define` grant and no name resolution.
-   *
-   * It is the same `start` rule as `startRun` — `WORKFLOW_TRANSITIONS.start.actors` lists `engine` beside `human` and
-   * `workflow-token` — reached with a descriptor only an in-process caller can construct. The run carries no user
-   * permissions (so an `export` step inside it refuses, which is the correct authority boundary: the platform is not a
-   * tenant user). Retirement still applies: a pinned start on an archived version is refused exactly like a name start.
-   */
+  /** Engine seam: start an exact pinned version row (no resolution, no user permissions). */
   startEngineRun(
     orgId: string,
     input: EngineStartRunInput,
   ): Promise<WorkflowOperation<WorkflowRunView>>;
-  /**
-   * One run and a page of its timeline. `afterSeq`/`limit` page the events (the timeline route's poll); the run
-   * itself is always the same read. `hasMoreEvents` says whether the timeline continues past the page.
-   */
   getRun(
     orgId: string,
     runId: string,
@@ -213,26 +235,19 @@ export interface WorkflowService {
   ): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
   resumeDue(limit?: number, concurrency?: number): Promise<{ resumed: number; failed: number }>;
-  /**
-   * Resolve every waiting run parked on this event (event intake; bounded per call).
-   *
-   * `workflow` narrows the delivery to one definition name — the scoped-token path (A3). A session's delivery leaves
-   * it null and stays tenant-wide, which is the pre-existing behaviour.
-   */
+  /** Resolve waiting runs parked on this event; `workflowId` narrows to one workflow (scoped token delivery). */
   deliverEvent(
     orgId: string,
     event: string,
     payload: unknown,
     correlationKey?: string | null,
     limit?: number,
-    workflow?: string | null,
+    workflowId?: string | null,
   ): Promise<{ delivered: number; failed: number }>;
-  /** Delete terminal runs (and their timeline) older than `olderThanDays`. Bounded per call. */
   purgeHistory(
     olderThanDays?: number,
     limit?: number,
   ): Promise<{ runs: number; events: number; cutoff: string }>;
-  /** Waiting-run backlog: waiting count, due count, the oldest deadline, and how many are parked on a child (no deadline). */
   backlog(orgId: string): Promise<{
     waiting: number;
     due: number;
@@ -245,7 +260,6 @@ export interface WorkflowService {
     runId: string,
   ): Promise<WorkflowOperation<WorkflowRunView>>;
 }
-
 export interface WorkflowServiceDeps {
   store: WorkflowRunStore;
   ports: WorkflowRunnerPorts;
@@ -375,6 +389,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   function childResult(run: WorkflowRunRow): SubWorkflowResult {
     return {
       runId: run.id,
+      workflowName: run.name,
       status: run.status,
       facts: publicRunFacts(run.facts),
       ...(run.error ? { error: run.error } : {}),
@@ -423,21 +438,25 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     }
 
     const calleeTarget = decideStartTarget(
-      await deps.store.listDocumentVersions(request.orgId, request.name),
+      await deps.store.listDocumentVersions(request.orgId, request.workflowId),
     );
     // A retired callee is not a missing one: the step is refused with the reason, which lands on the run's timeline.
     if (calleeTarget.kind === "retired") {
       throw new ValidationError(
         "workflow",
-        retiredCalleeMessage(request.name, calleeTarget.version, calleeTarget.withdrawn),
+        retiredCalleeMessage(
+          request.name ?? request.workflowId,
+          calleeTarget.version,
+          calleeTarget.withdrawn,
+        ),
       );
     }
     if (calleeTarget.kind !== "startable") {
-      throw new NotFoundError("Published workflow", request.name);
+      throw new NotFoundError("Published workflow", request.workflowId);
     }
     // Resolved on the light row; the document is fetched once, for the winner.
     const callee = await deps.store.getDocument(request.orgId, calleeTarget.definition.id);
-    if (!callee) throw new NotFoundError("Published workflow", request.name);
+    if (!callee) throw new NotFoundError("Published workflow", request.workflowId);
 
     // A child of an **inline** parent must finish inside the parent's tick, so it refuses a parking callee at call time.
     // A durable parent's child may park and is then resumed by the same mechanism as any other durable run.
@@ -448,11 +467,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       const first = validated.issues[0];
       throw new ValidationError(
         "workflow",
-        `"${request.name}" cannot run as a sub-workflow: ${first?.message ?? "invalid definition"}`,
+        `"${callee.name}" cannot run as a sub-workflow: ${first?.message ?? "invalid definition"}`,
       );
     }
     const first = validated.document.steps[0];
-    if (!first) throw new ValidationError("workflow", `"${request.name}" has no steps`);
+    if (!first) throw new ValidationError("workflow", `"${callee.name}" has no steps`);
 
     const existing = await deps.store.findChildRun(
       request.orgId,
@@ -483,6 +502,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
 
     const created = await deps.store.createRun({
       orgId: request.orgId,
+      workflowId: callee.workflowId,
       definitionId: callee.id,
       name: callee.name,
       version: callee.version,
@@ -702,6 +722,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     const created = await deps.store.createRun({
       orgId,
       actorPermissions,
+      workflowId: definition.workflowId,
       definitionId: definition.id,
       name: definition.name,
       version: definition.version,
@@ -715,11 +736,29 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     return { ok: true, value: await advanceAndView(orgId, run, { start }) };
   }
 
+  /**
+   * The authoring gate, with the tenant's workflow ids supplied to the pure validator: a `workflow` step that names a
+   * workflow which does not exist (or belongs to another tenant) is refused here, at save/publish time, instead of
+   * failing the run later. `validateWorkflowDocument` itself never reads storage.
+   */
+  async function validateInWorkspace(
+    orgId: string,
+    document: unknown,
+    selfWorkflowId?: string,
+  ): Promise<ReturnType<typeof validateWorkflowDocument>> {
+    const workflows = await deps.store.listWorkflows(orgId);
+    return validateWorkflowDocument(document, {
+      driver: "durable",
+      knownWorkflowIds: new Set(workflows.map((workflow) => workflow.id)),
+      ...(selfWorkflowId ? { selfWorkflowId } : {}),
+    });
+  }
+
   return {
-    async createDraft(orgId, actor, document, origin) {
+    async createWorkflow(orgId, actor, document, options) {
       const refused = transitionRefusal("author", actor, "author a workflow draft");
       if (refused) return refused;
-      const validated = validateWorkflowDocument(document, { driver: "durable" });
+      const validated = await validateInWorkspace(orgId, document);
       if (!validated.valid) {
         return {
           ok: false,
@@ -728,44 +767,160 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           issues: validated.issues,
         };
       }
-      const name = validated.document.name;
-      // **Every save is a new version.** There is no in-place edit anywhere in this service, which is how "a persisted
-      // version is immutable" is true by construction rather than by a check someone could forget (RFC-WORKFLOW-005 §D2).
-      // Because `nextVersion` counts versions of the name — not of the draft — the save after a publish lands on
-      // `published.version + 1`, so "edit after publish creates a new draft" is the only thing this can do.
-      // One origin per workflow name (DECISION-WORKFLOW-AUTHORING-UX D2): the store allocates the version and checks
-      // the family's existing rows under one lock, so a manual/compiled race cannot mix origins.
-      const created = await deps.store.createDocumentGuarded({
+      // Identity Option A: the workflow is a new item with a fresh UUID. Its display name is a label; the same name may
+      // already exist and gets its own workflow, never a version of someone else's.
+      const created = await deps.store.createWorkflow({
         orgId,
-        name,
+        name: validated.document.name.trim(),
         document: validated.document,
         createdBy: actor.id,
-        source: origin?.source ?? null,
+        ...(options?.seedKey ? { seedKey: options.seedKey } : {}),
       });
-      if (!created.ok) {
-        return created.conflict === "compiled"
-          ? {
-              ok: false,
-              status: 409,
-              code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
-              error: `"${name}" is generated from a state machine and cannot be edited by hand; copy it as a new workflow instead`,
-            }
-          : {
-              ok: false,
-              status: 409,
-              code: WORKFLOW_LIFECYCLE_CODES.handAuthoredFamily,
-              error: `"${name}" already has a hand-authored version; a compiled document cannot be published into that family`,
-            };
-      }
-      return { ok: true, value: created.row };
+      return { ok: true, value: created };
     },
 
+    async saveDraft(orgId, actor, workflowId, document) {
+      const refused = transitionRefusal("author", actor, "save a workflow draft");
+      if (refused) return refused;
+      const workflow = await deps.store.getWorkflow(orgId, workflowId);
+      if (!workflow) return { ok: false, status: 404, error: "Workflow not found" };
+      // A `workflow` step that targets this workflow's own id would recurse: refused with the draft's issue list.
+      const validated = await validateInWorkspace(orgId, document, workflowId);
+      if (!validated.valid) {
+        return {
+          ok: false,
+          status: 422,
+          error: "Workflow document is not publishable",
+          issues: validated.issues,
+        };
+      }
+      if (workflow.source !== null) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
+          error:
+            "This workflow is generated from a state machine and cannot be edited by hand; copy it as a new workflow instead",
+        };
+      }
+      const saved = await deps.store.saveDraft(orgId, workflowId, {
+        document: validated.document,
+        createdBy: actor.id,
+        name: validated.document.name.trim(),
+      });
+      if (!saved) return { ok: false, status: 404, error: "Workflow not found" };
+      return { ok: true, value: saved };
+    },
+
+    async createGeneratedWorkflow(orgId, actor, document, source) {
+      const refused = transitionRefusal("author", actor, "author a workflow draft");
+      if (refused) return refused;
+      const validated = await validateInWorkspace(orgId, document);
+      if (!validated.valid) {
+        return {
+          ok: false,
+          status: 422,
+          error: "Workflow document is not publishable",
+          issues: validated.issues,
+        };
+      }
+      const existing = await deps.store.findWorkflowByOrigin(orgId, {
+        stateMachine: source.stateMachine,
+        event: source.event,
+      });
+      if (existing) {
+        return {
+          ok: false,
+          status: 409,
+          error: `Workflow ${existing.id} already exists for ${source.stateMachine}/${source.event}; save a draft into it instead`,
+        };
+      }
+      const created = await deps.store.createWorkflow({
+        orgId,
+        name: validated.document.name.trim(),
+        document: validated.document,
+        createdBy: actor.id,
+        source,
+      });
+      return { ok: true, value: created };
+    },
+
+    async saveGeneratedDraft(orgId, actor, workflowId, document, source) {
+      const refused = transitionRefusal("author", actor, "author a workflow draft");
+      if (refused) return refused;
+      const workflow = await deps.store.getWorkflow(orgId, workflowId);
+      if (!workflow) return { ok: false, status: 404, error: "Workflow not found" };
+      const validated = await validateInWorkspace(orgId, document, workflowId);
+      if (!validated.valid) {
+        return {
+          ok: false,
+          status: 422,
+          error: "Workflow document is not publishable",
+          issues: validated.issues,
+        };
+      }
+      if (
+        workflow.source === null ||
+        workflow.source.stateMachine !== source.stateMachine ||
+        workflow.source.event !== source.event
+      ) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.handAuthoredFamily,
+          error:
+            "This workflow does not belong to that state-machine event; a generated draft cannot adopt it",
+        };
+      }
+      const saved = await deps.store.saveDraft(orgId, workflowId, {
+        document: validated.document,
+        createdBy: actor.id,
+        name: validated.document.name.trim(),
+        source,
+      });
+      if (!saved) return { ok: false, status: 404, error: "Workflow not found" };
+      return { ok: true, value: saved };
+    },
+
+    async publishWorkflow(orgId, actor, workflowId) {
+      const refused = transitionRefusal("publish", actor, "publish a workflow version");
+      if (refused) return refused;
+      const workflow = await deps.store.getWorkflow(orgId, workflowId);
+      if (!workflow) return { ok: false, status: 404, error: "Workflow not found" };
+      if (workflow.source !== null) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
+          error:
+            "This workflow is generated from a state machine; it is published by the state-machine compile, not by hand",
+        };
+      }
+      const draft = (await deps.store.listDocumentVersions(orgId, workflowId)).find(
+        (row) => row.status === "draft",
+      );
+      if (!draft) {
+        return {
+          ok: false,
+          status: 409,
+          error: "Workflow has no working draft to publish; save a draft first",
+        };
+      }
+      // The same lifecycle method (and the same validation) as a direct publish of this draft row.
+      const published = await this.publish(orgId, actor, draft.id);
+      if (!published.ok) return published;
+      const view = await deps.store.getWorkflowView(orgId, workflowId);
+      if (!view) return { ok: false, status: 404, error: "Workflow not found" };
+      return { ok: true, value: view };
+    },
     async publish(orgId, actor, definitionId, origin) {
       // The gate runs **before** the read: an actor that may not publish learns nothing about which version it targeted.
       const refused = transitionRefusal("publish", actor, "publish a workflow version");
       if (refused) return refused;
       const definition = await deps.store.getDocument(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
+      const owner = await deps.store.getWorkflow(orgId, definition.workflowId);
+      if (!owner) return { ok: false, status: 404, error: "Workflow definition not found" };
       if (definition.source !== null) {
         if (!origin || !sameSource(origin.source, definition.source)) {
           return {
@@ -781,6 +936,35 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           status: 409,
           code: WORKFLOW_LIFECYCLE_CODES.handAuthoredFamily,
           error: `Version ${definition.version} of "${definition.name}" is hand-authored; the state-machine compile cannot adopt it`,
+        };
+      }
+      if (owner.source === null && definition.source !== null) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.handAuthoredFamily,
+          error: "A generated version cannot be published into a hand-authored workflow",
+        };
+      }
+      if (owner.source !== null && definition.source === null) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
+          error: "A hand-authored version cannot be published into a generated workflow",
+        };
+      }
+      if (
+        origin &&
+        owner.source !== null &&
+        (owner.source.stateMachine !== origin.source.stateMachine ||
+          owner.source.event !== origin.source.event)
+      ) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
+          error: "The compiled version belongs to another state-machine event than its workflow",
         };
       }
       // Publishing is one-way and only out of a draft: the transition table is the judge (`lifecycle.ts`), so a new
@@ -799,11 +983,16 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
               ok: false,
               status: 409,
               code: WORKFLOW_LIFECYCLE_CODES.alreadyPublished,
-              error: `Version ${definition.version} of "${definition.name}" is already published; save the edit as a new draft instead`,
+              error: `Version ${definition.version} of "${definition.name}" is already published; save your edit as a new working draft instead`,
             };
       }
-      // Re-validate the pinned document: this is the same gate as `POST /validate`, not a second one.
-      const validated = validateWorkflowDocument(definition.document, { driver: "durable" });
+      // Re-validate the pinned document: this is the same gate as `POST /validate`, not a second one. The workspace's
+      // workflow references are resolved here too (the service has the store; the pure validator does not).
+      const validated = await validateInWorkspace(
+        orgId,
+        definition.document,
+        definition.workflowId,
+      );
       if (!validated.valid) {
         return {
           ok: false,
@@ -860,7 +1049,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // retry says "already retired". Nothing has changed yet when this read fails, so failing here is safe and
       // retryable. The self-name exclusion makes the pre-image count the post-image count: the version being retired
       // is never its own caller.
-      const callers = publishedCallersOf(await deps.store.listDocuments(orgId), definition.name);
+      const callers = publishedCallersOf(
+        await deps.store.listDocuments(orgId),
+        definition.workflowId,
+      );
       // The other half of the blast radius (round 2, P1-3): which aggregate versions this document serves and how many live
       // instances are pinned to each.
       //
@@ -875,7 +1067,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         ? await measureStateMachineBlastRadius(
             deps.stateMachineInstances,
             orgId,
-            definition.name,
+            definition.workflowId,
             definition.version,
           )
         : null;
@@ -893,6 +1085,21 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { ok: true, value: { definition: retired, callers, stateMachineInstances } };
     },
 
+    listWorkflows(orgId) {
+      return deps.store.listWorkflows(orgId).then(async (rows) => {
+        const views: WorkflowView[] = [];
+        for (const row of rows) {
+          const view = await deps.store.getWorkflowView(orgId, row.id);
+          if (view) views.push(view);
+        }
+        return views;
+      });
+    },
+
+    getWorkflow(orgId, workflowId) {
+      return deps.store.getWorkflowView(orgId, workflowId);
+    },
+
     listDocuments(orgId) {
       return deps.store.listDocuments(orgId);
     },
@@ -908,43 +1115,45 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     async startRun(orgId, actor, input, actorPermissions) {
       const refused = transitionRefusal("start", actor, "start a workflow run");
       if (refused) return refused;
-      const target = decideStartTarget(await deps.store.listDocumentVersions(orgId, input.name));
-      // The refusal that matters: a retired workflow is **not** a 404. "It existed and you retired it" sends an operator
-      // to the retirement; "no such workflow" sends them to the name (RFC-WORKFLOW-005 §D3).
+      // By immutable workflow id, never by display name (two workflows may share a label).
+      if (!DEFINITION_ID_SHAPE.test(input.workflowId)) {
+        return { ok: false, status: 404, error: "Workflow not found" };
+      }
+      const workflow = await deps.store.getWorkflow(orgId, input.workflowId);
+      if (!workflow) return { ok: false, status: 404, error: "Workflow not found" };
+      const target = decideStartTarget(
+        await deps.store.listDocumentVersions(orgId, input.workflowId),
+      );
+      // A retired workflow is not a 404: it existed and was retired (RFC-WORKFLOW-005 §D3).
       if (target.kind === "retired") {
         return {
           ok: false,
           status: 409,
           code: WORKFLOW_LIFECYCLE_CODES.retired,
-          error: retiredRefusalMessage(input.name, target.version, target.withdrawn),
+          error: retiredRefusalMessage(workflow.name, target.version, target.withdrawn),
         };
       }
       if (target.kind !== "startable") {
-        return { ok: false, status: 404, error: `No published workflow named "${input.name}"` };
+        return {
+          ok: false,
+          status: 404,
+          error: `Workflow "${workflow.name}" has no published version to start`,
+        };
       }
-      // The pin, taken from the resolved target: id **and** version are copied onto the run (below), which is what makes
-      // a later publish or retirement unable to change this run. The document is fetched once, for the winner only.
+      // The pin: the exact version row resolved now is copied onto the run; later publishes cannot move it.
       const definition = await deps.store.getDocument(orgId, target.definition.id);
       if (!definition) {
         return {
           ok: false,
           status: 409,
           code: WORKFLOW_LIFECYCLE_CODES.retired,
-          error: `Version ${target.definition.version} of "${input.name}" changed while it was being resolved; retry`,
+          error: `Version ${target.definition.version} of "${workflow.name}" changed while it was being resolved; retry`,
         };
       }
       return beginRun(orgId, definition, input, actorPermissions, {
         ...(target.fallbackFrom !== undefined ? { fallbackFrom: target.fallbackFrom } : {}),
       });
     },
-
-    /**
-     * The engine seam (RFC-WORKFLOW-006 §7 step 5). See {@link WorkflowService.startEngineRun}.
-     *
-     * Two things it deliberately does **not** do: resolve a name (a pinned instance must keep its version after a later
-     * publish, so the version is named, never discovered), and borrow a person's permissions (an engine-started run
-     * carries `[]`, so an `export` step inside it refuses — the platform is not a tenant user).
-     */
     async startEngineRun(orgId, input) {
       const refused = transitionRefusal("start", ENGINE_ACTOR, "start a workflow run");
       if (refused) return refused;
@@ -1137,7 +1346,14 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { resumed, failed };
     },
 
-    async deliverEvent(orgId, event, payload, correlationKey = null, limit = 50, workflow = null) {
+    async deliverEvent(
+      orgId,
+      event,
+      payload,
+      correlationKey = null,
+      limit = 50,
+      workflowId = null,
+    ) {
       // A keyed wait is never resolved by an unkeyed event, and vice versa: that is the difference
       // between "this customer paid" and "someone paid". `workflow` is the scoped credential's narrowing (A3).
       const waiting = await deps.store.listWaitingForEvent(
@@ -1145,7 +1361,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         event,
         correlationKey,
         limit,
-        workflow,
+        workflowId,
       );
       let delivered = 0;
       let failed = 0;

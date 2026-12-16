@@ -43,6 +43,7 @@ import {
   adminSiteDomainSpec,
   adminTracesSpec,
   adminUsersSpec,
+  adminWorkflowsEditorSpec,
   adminWorkflowsSpec,
   formPageSpec,
   homeDefaultSpec,
@@ -254,6 +255,17 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/workflows", requiresAuth: true, adminRouteId: "workflows" }],
+  },
+  {
+    key: "admin_workflows_editor",
+    owner: "product",
+    spec: adminWorkflowsEditorSpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    paths: [
+      { path: "/admin/workflows/:workflowId", requiresAuth: true, adminRouteId: "workflows" },
+    ],
   },
   {
     key: "admin_audiences",

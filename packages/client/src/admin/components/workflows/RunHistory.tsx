@@ -2,6 +2,7 @@ import { useActions, useStateValue } from "@json-render/react";
 import {
   WORKFLOW_RUN_STATUSES,
   type WorkflowDocumentDto,
+  type WorkflowDto,
   type WorkflowRunDto,
   type WorkflowRunsDto,
   type WorkflowRunViewDto,
@@ -10,6 +11,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorkflowRunNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
+import { workflowTime } from "../../../core/workflows/grouping";
+import { navigateApp } from "../../../platform/app-navigation";
 import {
   definitionForRun,
   describeExportExpiry,
@@ -35,16 +38,20 @@ import { fillWorkflowLabel, type RunHistoryLabels } from "./workflows-admin-labe
  */
 
 export interface RunHistoryProps {
-  definitions: WorkflowDocumentDto[];
-  /** A run to open (e.g. one the definitions panel just started). */
+  /** One row per workflow (id, label, versions newest first): the filter is by id, never by label. */
+  workflows: WorkflowDto[];
+  /** A run to open (e.g. one the workflow editor just started). */
   openRunId?: string | null;
   labels: RunHistoryLabels;
 }
 
+/** Every version row of every workflow, for the pinned-definition lookup (a run pins a version row's id). */
+export function versionRowsOf(workflows: WorkflowDto[]): WorkflowDocumentDto[] {
+  return workflows.flatMap((workflow) => workflow.versions);
+}
+
 function localTime(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+  return iso ? workflowTime(iso) : "—";
 }
 
 function RunStatus({ run }: Readonly<{ run: WorkflowRunDto }>) {
@@ -57,7 +64,8 @@ function RunStatus({ run }: Readonly<{ run: WorkflowRunDto }>) {
 
 const PAGE_SIZE = 50;
 
-export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHistoryProps>) {
+export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistoryProps>) {
+  const definitions = versionRowsOf(workflows);
   const { execute } = useActions();
   const executeRef = useRef(execute);
   executeRef.current = execute;
@@ -70,8 +78,8 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
   const detailLoading = useStateValue<boolean>(ADMIN_STATE.workflows.runDetailLoading) ?? false;
   const runNotice =
     useStateValue<WorkflowRunNotice | null>(ADMIN_STATE.workflows.runNotice) ?? null;
-  const [name, setName] = useState("");
-  const [nameFilter, setNameFilter] = useState("");
+  const [workflowId, setWorkflowId] = useState("");
+  const [workflowIdFilter, setWorkflowIdFilter] = useState("");
   const [status, setStatus] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(0);
@@ -79,12 +87,12 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
 
   const query = useMemo(
     () => ({
-      ...(nameFilter.trim() ? { name: nameFilter.trim() } : {}),
+      ...(workflowIdFilter ? { workflowId: workflowIdFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
     }),
-    [nameFilter, statusFilter, page],
+    [workflowIdFilter, statusFilter, page],
   );
   useMountAction("loadWorkflowRuns", query);
 
@@ -109,6 +117,10 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
 
   const now = new Date();
   const selectedDefinition = detail ? definitionForRun(definitions, detail.run) : null;
+  // §8: a run keeps the name frozen on its pinned version, but the operator follows the workflow it belongs to by id.
+  const currentWorkflow = detail
+    ? (workflows.find((workflow) => workflow.id === detail.run.workflowId) ?? null)
+    : null;
   const factRows = detail
     ? stepFactRows(selectedDefinition, detail.run, labels, detail.events)
     : [];
@@ -125,19 +137,25 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          setNameFilter(name);
+          setWorkflowIdFilter(workflowId);
           setStatusFilter(status);
           setPage(0);
         }}
       >
         <label className="text-sm">
           <span className="block text-muted-foreground">{labels.workflowFilterLabel}</span>
-          <input
+          <select
             className="rounded border border-border px-2 py-1"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder={labels.workflowFilterPlaceholder}
-          />
+            value={workflowId}
+            onChange={(event) => setWorkflowId(event.target.value)}
+          >
+            <option value="">{labels.anyWorkflowOptionLabel}</option>
+            {workflows.map((workflow) => (
+              <option key={workflow.id} value={workflow.id}>
+                {workflow.name}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="text-sm">
           <span className="block text-muted-foreground">{labels.statusFilterLabel}</span>
@@ -281,7 +299,23 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
           <header className="flex flex-wrap items-baseline gap-2">
             <h3 className="font-mono text-sm">{detail.run.id}</h3>
             <span className="text-sm">
-              {detail.run.name} <span className="text-muted-foreground">v{detail.run.version}</span>
+              {currentWorkflow ? (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => navigateApp(`/admin/workflows/${detail.run.workflowId}`)}
+                >
+                  {currentWorkflow.name}
+                </button>
+              ) : (
+                detail.run.name
+              )}{" "}
+              <span className="text-muted-foreground">v{detail.run.version}</span>
+              {currentWorkflow && currentWorkflow.name !== detail.run.name ? (
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {fillWorkflowLabel(labels.runFrozenNameTemplate, { name: detail.run.name })}
+                </span>
+              ) : null}
             </span>
             <RunStatus run={detail.run} />
             <span className="text-xs text-muted-foreground">{detail.run.driver}</span>

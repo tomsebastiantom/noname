@@ -50,7 +50,8 @@ const WORKFLOW_TOKEN_SEGMENT = "default";
 export const workflowTokenRecordSchema = z.object({
   version: z.literal(1),
   orgId: z.string().min(1),
-  workflow: z.string().min(1),
+  /** The workflow ID (immutable), never its display name. */
+  workflowId: z.string().min(1),
   scopes: z.array(z.enum(WORKFLOW_TOKEN_SCOPES)).min(1),
   createdBy: z.string(),
   createdAt: z.iso.datetime(),

@@ -45,11 +45,14 @@ export interface CompilationSource {
 /** The minimum an existing workflow definition version must expose. */
 export interface CompilationTarget {
   orgId: string;
-  name: string;
+  /** The owning workflow item. Generated workflows keep one id across machine versions (identity Option A). */
+  workflowId: string;
   version: number;
   /** `fingerprintOf(document)` of the version already stored. */
   fingerprint: string;
   published: boolean;
+  /** True only for the workflow's single editable working draft (S1). */
+  draft: boolean;
   /** The stored row's provenance. A content match from another source version is not this document. */
   source: WorkflowDocumentSource | null;
 }
@@ -58,10 +61,13 @@ export type CompilationAction = "create" | "new-version" | "publish" | "reuse";
 
 export interface PlannedDocument {
   orgId: string;
+  /** The existing generated workflow this plan writes into; null when the plan creates a new workflow. */
+  workflowId: string | null;
   stateMachine: string;
   stateMachineVersion: number;
   event: string;
   workflowEvent: string;
+  /** The display label of the generated document. Labels repeat freely; it is not an identity. */
   documentName: string;
   /** The workflow version this plan would leave in place: authored (`create`/`new-version`) or published. */
   version: number;
@@ -112,12 +118,9 @@ export interface PlanOptions {
   guards?: readonly GuardTranslation[];
 }
 
-function planKey(orgId: string, documentName: string): string {
-  return `${orgId}\u0000${documentName}`;
-}
-
-function identityBase(stateMachine: string, event: string): string {
-  return `${stateMachine}\u0000${event}`;
+/** The stable workflow identity of a generated construct: one workflow per (tenant, state machine, event). */
+function planKey(orgId: string, stateMachine: string, event: string): string {
+  return `${orgId}\u0000${stateMachine}\u0000${event}`;
 }
 
 /**
@@ -141,11 +144,9 @@ export function buildCompilationPlan(
 
   const documents: PlannedDocument[] = [];
   const refused: RefusedDefinition[] = [];
-  const collisions: CompilationCollision[] = [];
   const declared: CompilationDifference[] = [];
   /** What the plan has already decided, per (orgId, documentName) — the ledger that makes a re-run converge. */
   const planned = new Map<string, PlannedDocument[]>();
-  const collided = new Set<string>();
 
   for (const source of ordered) {
     let translated: CompiledStateMachine;
@@ -177,39 +178,34 @@ export function buildCompilationPlan(
     }
 
     for (const entry of translated.documents) {
-      const key = planKey(source.orgId, entry.document.name);
+      // Identity is (org, state machine, event) — never the display name. Machine version is provenance on a version.
+      const key = planKey(source.orgId, source.name, entry.event);
       const plannedSame = planned.get(key) ?? [];
       const stored = targets
-        .filter((target) => target.orgId === source.orgId && target.name === entry.document.name)
+        .filter(
+          (target) =>
+            target.orgId === source.orgId &&
+            target.source !== null &&
+            target.source.stateMachine === source.name &&
+            target.source.event === entry.event,
+        )
         .sort((left, right) => left.version - right.version);
+      const workflowId = stored[0]?.workflowId ?? null;
 
-      // A different construct (state machine or event) claiming this document name would overwrite the other. The plan is
-      // ordered (name, then version), so the **first** identity is planned and every later one is refused with a
-      // collision record: a deterministic winner is what makes a re-run converge, and the collision count is what gates
-      // the migration (a non-zero count means two definitions cannot both be translated).
-      const base = identityBase(source.name, entry.event);
-      const otherBase = plannedSame.find(
-        (existing) => identityBase(existing.stateMachine, existing.event) !== base,
-      );
-      if (otherBase) {
-        if (!collided.has(key)) {
-          collided.add(key);
-          collisions.push({
-            orgId: source.orgId,
-            documentName: entry.document.name,
-            identities: [...new Set([base, identityBase(otherBase.stateMachine, otherBase.event)])]
-              .map((identity) => identity.replace("\u0000", "/"))
-              .sort(compareCodepoints),
-          });
-        }
-        continue;
-      }
-
+      // S1: a working draft is edited in place, so a candidate for a workflow that already has a draft lands on the
+      // draft's allocated version. Only a workflow with no draft (new, or live with no unpublished edit) gets the next
+      // free number. The planned version is what apply verifies, so this must match the store's save rule exactly.
+      const draftVersion = stored
+        .filter((target) => target.draft)
+        .reduce((max, target) => Math.max(max, target.version), 0);
       const knownVersions = [
         ...stored.map((target) => target.version),
         ...plannedSame.map((document) => document.version),
       ];
-      const nextVersion = (knownVersions.length > 0 ? Math.max(...knownVersions) : 0) + 1;
+      const nextVersion =
+        draftVersion > 0
+          ? draftVersion
+          : (knownVersions.length > 0 ? Math.max(...knownVersions) : 0) + 1;
       const plannedSource: WorkflowDocumentSource = {
         stateMachine: source.name,
         stateMachineVersion: source.version,
@@ -232,6 +228,7 @@ export function buildCompilationPlan(
 
       const plan: PlannedDocument = {
         orgId: source.orgId,
+        workflowId,
         stateMachine: source.name,
         stateMachineVersion: source.version,
         event: entry.event,
@@ -256,7 +253,7 @@ export function buildCompilationPlan(
     publish: 0,
     reuse: 0,
     refused: refused.length,
-    collision: collisions.length,
+    collision: 0,
   };
   for (const document of documents) counts[document.action] += 1;
 
@@ -266,7 +263,7 @@ export function buildCompilationPlan(
     sources: sources.length,
     documents,
     refused,
-    collisions,
+    collisions: [],
     counts,
     declaredDifferences: declared,
   };

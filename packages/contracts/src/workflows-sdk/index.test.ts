@@ -21,6 +21,7 @@ const runViewBody = {
   run: {
     id: "run-1",
     orgId: "org-1",
+    workflowId: "wf-1",
     documentId: "def-1",
     name: "order-thanks",
     version: 1,
@@ -77,7 +78,7 @@ describe("generated operations", () => {
     expect(canCallWithWorkflowToken("startRun")).toBe(true);
     expect(canCallWithWorkflowToken("deliverEvent")).toBe(true);
     expect(canCallWithWorkflowToken("runs")).toBe(true);
-    expect(canCallWithWorkflowToken("publishDefinition")).toBe(false);
+    expect(canCallWithWorkflowToken("publishWorkflow")).toBe(false);
     expect(canCallWithWorkflowToken("mintToken")).toBe(false);
     expect(canCallWithWorkflowToken("tokens")).toBe(false);
   });
@@ -86,7 +87,7 @@ describe("generated operations", () => {
     const { fetch, calls } = transport({ body: { data: {} } });
     const api = client({ fetch });
 
-    await expect(api.mintToken({ body: { workflow: "order-thanks" } })).rejects.toMatchObject({
+    await expect(api.mintToken({ body: { workflowId: "wf-1" } })).rejects.toMatchObject({
       code: "FORBIDDEN",
       status: 403,
     });
@@ -100,7 +101,7 @@ describe("calls the routes the table names", () => {
     const api = client({ fetch });
 
     const view = await api.startRun({
-      body: { name: "order-thanks", input: { to: "sam@example.com" } },
+      body: { workflowId: "wf-1", input: { to: "sam@example.com" } },
     });
 
     expect(view.run.id).toBe("run-1");
@@ -111,7 +112,7 @@ describe("calls the routes the table names", () => {
     // A token credential must not claim a tenant with a header: the credential is the tenant.
     expect(calls[0]?.headers["x-org-id"]).toBeUndefined();
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
-      name: "order-thanks",
+      workflowId: "wf-1",
       input: { to: "sam@example.com" },
     });
   });
@@ -166,7 +167,7 @@ describe("refusals are codes, not messages", () => {
     });
     const api = client({ fetch });
 
-    const failure = api.startRun({ body: { name: "order-thanks" } });
+    const failure = api.startRun({ body: { workflowId: "wf-1" } });
     await expect(failure).rejects.toBeInstanceOf(WorkflowApiError);
     await expect(failure).rejects.toMatchObject({
       status: 401,
@@ -293,7 +294,7 @@ describe("the client reports protocol and usage failures as typed errors", () =>
       fetch,
     });
 
-    const failure = api.createDefinition({ body: { document: {} } });
+    const failure = api.createWorkflow({ body: { document: {} } });
     await expect(failure).rejects.toMatchObject({ code: "UNPROCESSABLE", status: 422 });
     await expect(failure).rejects.toSatisfy(
       (error: unknown) =>
