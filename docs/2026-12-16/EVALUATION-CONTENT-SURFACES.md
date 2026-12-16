@@ -96,6 +96,43 @@ All three list views also repeat at least some title/description chrome that the
 3. **Then present one coherent Content-area UX with Entries, Routes, Layouts and URL mapping as distinct workspaces sharing the same primitives.**
 4. **Run a dedicated UX review for Routes/Layouts** if the owner wants their visual redesign included; this document is only an evaluation and does not approve implementation or expand the current RFCs automatically.
 
+## Why this is the long-term recommendation
+
+### Why the collision existed
+
+`documents` is a deliberately polymorphic store: one table and shared version/status/event plumbing hold layouts, platform settings, content entries, assets and other document kinds (`docs/2026-11-28/AUDIT-190-RECONCILIATION.md`, SRV-CX-02 notes content, layouts, pages, assets and forms all write through the shared row). That was useful early: one persistence/versioning path avoided a table per feature. Routing pages were modelled as platform documents of type `page` before/alongside tenant content types, and a later registered content type also called `page` reused the same `type` value. The HTTP path collision was fixed in L56 by moving route writes to `/routing/pages/:pageKey`, but the underlying rows remained the same kind.
+
+The problem is therefore not “polymorphic tables are bad”. It is that **one discriminator value maps to two incompatible shapes, owners and write rules**. A discriminator must identify one invariant, not two concepts that happen to share an English word.
+
+### Why separating routing rows is best for long-term scalability
+
+- **Search quality and cost:** the Content search projection can index every row whose type is a registered content type. Routing bindings are neither content fields nor searchable copy. Keeping them in type `page` requires an exclusion rule (`layoutRef` absence/presence) that every query must remember and that can silently pollute results, ranking, counts and indexes.
+- **Correct writes and permissions:** content entries use schema validation and draft/publish workflows; routing bindings currently use a different write scope and an overwrite/auto-publish path. Separate document kinds let each handler own its data, validators, audit, events and cache invalidation. Generic content updates cannot target a routing row just because its key matches.
+- **Truthful APIs and pagination:** a Content list can promise that every row belongs to its content type and has a label. A route list can have its own stable row (`route key/path -> layout -> content -> status -> updated`) with route-specific filters and keyset indexes. Separate types mean the shared pagination/client machinery is actually shared; the domain contract is not bent to fit two shapes.
+- **Lower long-term complexity:** one conditional filter is cheap today, but every future consumer (search, webhooks, bulk actions, references, usage reports, exports, permissions, AI tools) must know the hidden rule. Making the type boundary correct once removes that cross-cutting special case. Indexes/partitions can also target the high-volume content kinds independently from the small routing set.
+- **Cost now versus later:** this is pre-release, and the owner has ruled out compatibility layers/backfill. A direct new kind or a dedicated table with dev reset/reseed is much cheaper now than after external clients, saved URLs, search indexes or integrations depend on the overloaded type. This is a correctness prerequisite to the new Content backend, not a scalability micro-optimisation.
+
+**Scope of the split:** keep the shared `documents` table and its proven machinery if it fits. “Split” first means a reserved document kind such as `page_route` (or an explicitly named routing/pages resource) with its own validated data shape; a separate relational table is warranted only if route bindings acquire enough relational constraints/query needs to justify leaving the document plumbing. We do not recommend a new service, database or microservice.
+
+**Guardrail to prevent a repeat:** platform-owned document kinds and tenant-defined content type names must occupy separate namespaces, or content-type registration must reject reserved names. A new reserved route type still collides if a tenant can later register a type with the same string. The long-term invariant is “a document type name has one owner” enforced at registration/migration, not a list of hard-coded exclusions in UI code.
+
+### Why the UI grouping is a separate, lower-risk decision
+
+Sharing navigation and interaction patterns is an information-architecture choice, not required for database correctness. One Content-style area with **Entries / Routes / Layouts** reduces discovery cost and gives editors consistent behaviours, which is good for a growing product. But if user testing shows these are different jobs owned by different roles, keeping Routes/Layouts as adjacent top-level areas with the same design system is also valid. The durable rule is: **share the shell, table/pager primitives and language; do not share a record list or force common columns.**
+
+### Alternatives and confidence
+
+| Alternative | Why it loses or when it wins |
+|---|---|
+| Keep both shapes under type `page`, rely on every caller filtering `layoutRef` | Cheapest diff, but preserves the ambiguity in content APIs, search, indexes and future consumers. Reject as long-term state. |
+| Add an internal `kind` discriminator and keep the same public type | Better than implicit shape checks, but all generic content paths must still know to filter and validate; it is mostly relabelling the same collision. Only consider as an interim step if a typed route document kind is somehow blocked. |
+| Separate reserved document kind (recommended starting point) | Clears type ownership while retaining document version/status/event infrastructure and minimal migration. Best balance now. |
+| Dedicated relational table for routes | Strongest typed columns/FKs/queries; more plumbing and may duplicate version/event work. Choose it if route modelling becomes relationally rich, not merely for aesthetics. |
+| Model routes as ordinary content-type entries | Reuses authoring but gives structural runtime bindings the wrong schema/lifecycle and lets content editors change routing fields freely. Reject. |
+| Merge all records in one UX/API | Mixes unrelated invariants; see Options A–D above. Reject. |
+
+**Confidence:** high that routing bindings must not remain indistinguishable from schema-defined `page` content, and high that separating them before a search projection is cheaper and safer. Medium on the exact persistence shape (`page_route` document kind first, dedicated table only if justified) and on the exact navigation grouping/name. Those are refinable after approval; the ownership boundary is the important long-term decision.
+
 ## Evidence and limits
 
 - Static inspection at clean `main @ a6542179` (`packages/client/src/admin/components/{pages/PageEntryAdmin.tsx,pages/PageTreeAdmin.tsx,layout/LayoutEntryAdmin.tsx}`, their actions/data clients, labels/specs; `packages/server/src/domains/documents/services/pages.service.ts`, routes/pages.ts, content routes; seeds in `packages/seeding/src/profiles/{platform,commerce}/index.ts`; contracts/documents.ts).
