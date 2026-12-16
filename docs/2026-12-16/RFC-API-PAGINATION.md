@@ -4,6 +4,8 @@
 **Baseline:** `main @ dee1a086`, reviewed 2026-12-16. The working tree also contains another writer's uncommitted workflow UI edits; they were not touched.
 **Related:** [Content entries UX review](./UX-REVIEW-CONTENT-ENTRIES.md) — D4 specified the content list's cursor requirement; this RFC generalises it into one backend pattern and examines whether the existing workflow implementation should follow it.
 
+**Owner direction — pre-release, direct replacement:** We are developing a pre-release product and do not need backward compatibility for pagination. Do not plan or build backward-compatible API versions, old/new API coexistence, compatibility methods or facades, old method names/aliases, deprecation windows, release rollover paths, dual read/write modes, fallback paths or data backfill. Change the pagination contract, implementations, callers and tests directly; a development database may be reset/recreated and seeded where a schema change needs it. This is a design constraint on the proposal only — it is not approval to implement.
+
 ## Short answer
 
 Yes — use **one server-side cursor (keyset) pagination contract for every growing collection API**. The browser sends a page size and an opaque continuation cursor; the server applies permissions, filters, ordering and the keyset position in the store, returns at most one page plus the next cursor, and never returns the whole collection for the client to slice.
@@ -50,7 +52,7 @@ The audit confirms the problem is architectural: some routes use the kernel nume
 
 ## 2. What good pagination guidance says
 
-- **Google AIP-158, Pagination** recommends paginating collections from the outset (adding it later breaks clients), a bounded optional page size, an opaque page token, all other query arguments matching the token, and the continuation token as the way to know another page exists. It allows a total only as optional, potentially estimated data. It also stresses page tokens are not authorization and in-memory slicing of the entire collection is only a temporary/bounded initial measure ([AIP-158](https://google.aip.dev/158)).
+- **Google AIP-158, Pagination** recommends paginating collections from the outset (adding it later breaks clients), a bounded optional page size, an opaque page token, all other query arguments matching the token, and the continuation token as the way to know another page exists. It allows a total only as optional, potentially estimated data. It also stresses page tokens are not authorization and in-memory slicing of the entire collection is only a temporary/bounded initial measure ([AIP-158](https://google.aip.dev/158)). AIP's warning about breaking published clients is why we do the direct breaking change now, while pre-release and before external consumers depend on pagination; we do not need a compatibility-release path.
 - **PostgreSQL's LIMIT/OFFSET documentation** explicitly says large offsets can be inefficient because skipped rows still have to be computed, and that a unique `ORDER BY` is necessary for predictable paging. Without it query-plan differences can return inconsistent subsets ([PostgreSQL LIMIT and OFFSET](https://www.postgresql.org/docs/current/queries-limit.html)).
 - **Contentful** recommends cursor pagination for large or exhaustive collections and offset only for bounded random access. Its cursor locks all query parameters apart from `limit`, optional plus/minus links are tied to the query, and it deliberately omits a total to avoid costly counts ([Contentful collection guidance](https://www.contentful.com/developers/docs/references/content-delivery-api/)).
 
@@ -136,7 +138,7 @@ Suggested execution order after approval:
 3. **Correctness and fake-pagination sweep:** forms submissions composite cursor; runtime instances/definitions moved into database query (plus commerce order cursor uses shared composite position); notifications inbox/deliveries/contacts; document ops/assets/snapshots; webhooks/agent/evidence lists that can grow; analytics events; storefront content. Replay becomes a standard-envelope adapter over its good composite keyset.
 4. **Management lists and remaining routes:** workflow definitions/tokens, schedules/runs, other small-but-unbounded lists. Every omit/exemption is recorded with a hard bound; a bit of UI copy saying “bounded” is not enough.
 
-No conversion keeps both old and new APIs, old and new cursor fields, or an `offset` compatibility parameter. This is pre-release: the contract and its callers change together, old tests are rewritten to the new contract, and unused old pagination helpers are deleted. The owner's 2026-12-16 direction permits disruptive new versions; no old data migration is needed merely to change pagination because a cursor is derived from the current indexed data.
+**Direct replacement — no compatibility release path.** No conversion keeps both old and new APIs, old and new cursor fields, or an `offset` compatibility parameter. There are no versioned/legacy endpoints to run in parallel, no compatibility methods or old method aliases, no deprecation window, no dual-run/fallback mode and no backfill. This is pre-release development: the contract and all callers change together, old tests are rewritten to the new contract, and unused old pagination helpers and methods are deleted. A schema change may need a forward migration and a reset/recreate plus seed in development; that is a clean new version, not a compatibility path. A cursor is derived from the current indexed data, so no data migration is needed merely to change pagination.
 
 ## 8. Alternatives considered
 
@@ -172,7 +174,7 @@ No conversion keeps both old and new APIs, old and new cursor fields, or an `off
 - No bi-directional server cursors in v1; the shared client helper supplies Previous from its saved cursor stack. A server `prevCursor` can be added compatibly later if a real consumer needs deep-link backward paging without local history.
 - No search-engine choice here; it follows the content UX RFC's Postgres-first position. Pagination stays correct whichever index supplies ordering.
 - No offline export, frozen snapshot browsing, infinite-scroll UI redesign, or streaming transport in this RFC. Existing `afterSeq` live-tail behavior is retained as a specialized feed.
-- No compatibility shims, dual read modes or backfill. No product code is included in this proposal; all sizes and index suggestions above are design proposals, not measured results.
+- No backward-compatible API versions, compatibility shims or methods, old method aliases, deprecation/release rollover paths, dual read/write modes, fallback paths or backfill. No product code is included in this proposal; all sizes and index suggestions above are design proposals, not measured results.
 
 ## 10. Approval checklist
 
