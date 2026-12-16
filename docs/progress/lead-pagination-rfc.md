@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `0fbf2568` (canonical three-word vocabulary; previous route clarification `bbc1bbbf`; original surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
+**Branch / SHA:** main @ `9625b8a1` (per-route scalability/flexibility evaluation; prior vocabulary `0fbf2568`; original surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
 **Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T10:58:59-05:00
+**Updated:** 2026-12-16T11:03:36-05:00
 
 ## Done
 
@@ -22,6 +22,7 @@
 - Commit `302f33c9` clarifies the preferred model: keep the shared `documents` table/infrastructure; give each document family a dedicated `type` with one owner/contract. `page_route` is a new reserved value in the existing `type` discriminator, not a new storage layer/table/service. The separate-table option is explicitly secondary/future-only if justified. This aligns with the original polymorphic-document architecture; the defect was reusing `page` for two semantic families. Still evaluation-only, no code changed.
 - Commit `bbc1bbbf` refines operator terminology after owner question: **Route** is the URL mapping (path + locale -> page target), currently stored as `page_tree/main` / shown as “URL tree”. The binding-only record (`layoutRef`, `contentRef`) is a **page target**, not the whole route. A route row should present path, target, layout, content, status; binding-only UI becomes page targets (secondary/shared). Notes that naming alone doesn't make the single-document array independently paged: for scale, individually addressable route records in the shared document store are the clean target when justified. Evaluation-only, no code changed.
 - Commit `0fbf2568` simplifies the vocabulary after owner found “page target” confusing. Canonical operator terms are now only **Content entry**, **Layout**, **Route**. Route is the complete path+locale -> Layout + optional Content concept. Retire “URL tree”, “routing page”, “page target”, “page binding” from the UI; do not add a page-target tab. Target storage: one reserved `route` document type in the shared documents store per route, replacing both binding-shaped `type:"page"` rows and the single `page_tree/main` array; shared binding reuse may stay internal only if later needed. Historical evaluation sections were aligned to this target vocabulary. Still evaluation only, no code changed.
+- Commit `9625b8a1` adds scalability/flexibility check for one Route record per path/locale: more flexible than one page_tree array for concurrent edits, indexed path lookup, per-route lifecycle/history/keyset lists, advanced routing attributes later. Conditions: normalised unique path index, explicit per-route vs atomic batch publishing, refs validation, route read caching only on measured need; no microservice/DB unless measured. No product code changed.
 
 ## In flight
 
@@ -48,7 +49,7 @@
 |---|---|---|---|
 | RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 208 lines after client-scope addition; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
 | Sequencing document formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 109 lines after surface-prereq note; 0 trailing whitespace; 0 replacement characters |
-| Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 169 lines after simplified vocabulary; 0 trailing whitespace; 0 replacement characters |
+| Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 184 lines after scalability/flexibility check; 0 trailing whitespace; 0 replacement characters |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -70,4 +71,4 @@
 
 ## Resume here
 
-> Start from `0fbf2568` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. Canonical terms: Content entries (authored schema data), Routes (public path/locale with Layout + optional content), Layouts. A reserved `route` document in the shared documents store replaces the overloaded `page` binding + `page_tree` array; no page-target UI concept. If approved, resolve the page/content collision before Stage 2A search projection and treat Routes/Layouts UX as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
+> Start from `9625b8a1` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. Canonical terms: Content entries, Routes (path/locale + Layout + optional content), Layouts. Reserved `route` records in the shared documents store replace the overloaded `page` binding + `page_tree` array; index path/locale uniqueness and decide publish semantics when implementing. If approved, resolve the page/content collision before Stage 2A search projection and treat Routes/Layouts UX as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
