@@ -1,7 +1,7 @@
 # lead — platform upgrade implementation
 
-**State:** implementing (owner approved 2026-12-16T11:51:23-05:00); Wave 1 + workflow-runs committed; localization + forms/comms lanes running
-**Baseline:** main @ `75d78c45` (workflow-runs pushed; Wave 1 `068c36ca`; parent `d756af54`)
+**State:** implementing (owner approved 2026-12-16T11:51:23-05:00); Waves 1–2 backend slices committed; search and runtime/orders lanes running
+**Baseline:** main @ `1a6ebbfc` (localized publication + forms/comms pagination pushed; workflow `75d78c45`; Wave 1 `068c36ca`; parent `d756af54`)
 **Plan:** `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` (decisions A–G approved with the implementation request)
 **Owned scope:** all approved plan workstreams; lanes write their own progress files.
 
@@ -13,20 +13,23 @@
 - Wave 1 integrated/committed/pushed at `068c36ca`: shared pagination contracts/server codec/page builder/client CursorPager with 40 focused tests passing; reserved `route` document model/API/repository/namespace guard/migration/seeds/edge resolver; old page-binding/page_tree backend removed. Individual lane checks passed: client typecheck after test typing fix; server/catalog/layout-defaults/seeding/contracts typecheck reported by route lane; route tests 19 passed, contracts docs tests 13, edge 18; not yet full tree gates.
 - Dispatched workflow-runs lane against foundation; its uncommitted edits include workflows contract/store/service/countRuns tests. Dispatched `localized-publishing` L3 against merged Wave 1; both are running.
 - Workflow-runs lane completed and integrated at `75d78c45`: 13 focused files/159 tests pass; contracts/client typecheck clean; server typecheck errors then were only in concurrent localization WIP. Requires PAGINATION_CURSOR_KEYS in runtime env; migration 0006 not applied. Dispatched `sweep-forms-comms` after this commit.
+- Localized publishing backend and forms/comms sweep integrated at `1a6ebbfc` (99 files): draft `documents.data`/revision + `document_publications` shared/per-locale published slices migration 0007; storefront reads published-only; scope-aware publish API with `{locales?|all?, expectedRevision}`, per-locale validation/status metadata; seeds/client wire/editor save-then-publish updated; temporary admin publish all locales until L11.
+- Forms submissions fixed to composite `(createdAt DESC,id DESC)` keyset including exact microseconds; notifications deliveries/inbox/contacts/scheduled standard cursor pages; clients updated; migration 0008 with 9 keyset indexes. Focused tests passed per lanes (localization ~many suites, sweep 10 files/156 tests after fixes); full `pnpm -r typecheck` executed by coordinator exit 0 before commit. Residuals: GET /api/forms list/export presets still unpaged; UI localization tabs/publish dialog not built; search/admin list API not built; benchmark/live walks/full tests/build/reviews pending.
+- Dispatched `content-search-api` (L10 Postgres admin search/read-model + list API) and `sweep-runtime-orders` (runtime instances/definitions + commerce orders cursor) after 1a6ebbfc; both running in shared main on disjoint files. Other domain sweeps and Routes/Layouts UI/Content UX remain not started.
 
 ## In flight
 
-- localized-publishing: persistent draft/publication model per locale + public read + tests; in progress.
-- sweep-forms-comms: forms submissions corrected composite cursor + notifications lists/client; in progress.
+- content-search-api: Postgres-backed admin/search list + client wire; in progress, uncommitted.
+- sweep-runtime-orders: runtime/orders cursor conversion + client; in progress, uncommitted.
 
 ## Next
 
-1. Collect workflow-runs and localized-publishing results; inspect, integrate, review.
-2. Then dispatch SWEEP domain groups and Content UX/search after LOCALE. Full gates/live walks required.
+1. Collect/integrate `content-search-api` and `sweep-runtime-orders` after scoped checks; inspect for conflicts/residuals.
+2. Then remaining domain sweeps, Routes/Layouts UI, Content UX with locale tabs/publish-scope dialog. Full gates, review, migration reset/reseed, benchmark and live walks required before completion.
 
 ## Gates / evidence
 
-- Wave 1 lane scoped checks passed as reported above; full-tree gates, benchmark, code review and live browser walks remain outstanding. No completion claim.
+- Wave 1 lane scoped checks plus full workspace `pnpm -r typecheck` exit 0 after Wave 2 merges. No full test/build, DB migration/reset/seed, benchmark, dual code review or live browser walks yet. No completion claim.
 - Heavy-work budget: max two scoped CPU-heavy commands globally; full-tree/benchmark/browser exclusive to coordinator.
 
 ## Resume
