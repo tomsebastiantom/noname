@@ -15,35 +15,46 @@ Do Layout templates and Pages have the same problem as Content entries? Are they
 
 There is, however, a real underlying model collision today: **routing Pages and CMS `page` content entries are both stored as documents with type `page`**. That ambiguity should be removed before building a unified content search index or a polished entries list. The right direction is:
 
-> **Keep one shared `documents` store, but give each document family its own dedicated `type` and owning contract. Routing pages become a distinct reserved type in that same store, not another table or service. Then present separate Entries, Routes and Layouts workspaces that share the shell, patterns and primitives — not one heterogeneous row list. An operator-facing Route is the URL mapping (path + locale → page target), not the binding alone.**
+> **Keep one shared `documents` store, but give each document family its own dedicated `type` and owning contract. Present separate Entries, Routes and Layouts workspaces that share the shell, patterns and primitives — not one heterogeneous row list. The operator vocabulary is three words: a Content entry is authored data, a Layout is presentation, and a Route is a public path + locale that renders through them.**
+
+## Canonical naming — simpler than the earlier draft
+
+The earlier “page target” wording put an internal implementation split into the operator model. That was too confusing. Moving forward, use one clear vocabulary:
+
+| Term | Plain meaning | What it is not |
+|---|---|---|
+| **Content entry** (or **Entry** in the Content workspace) | One authored record validated by a content type schema. `Page` is one content type inside Entries. | It is not a URL and not a layout. |
+| **Layout** | One presentation template/spec, versioned and published. | It is not authored content or a route. |
+| **Route** | One public path in a locale, with what renders there: a Layout and optional Content entry. | It is not a separate content type, not a second “Pages” panel and not a raw tree node. |
+
+**The product should not show “URL tree”, “routing page”, “page target” or “page binding” as separate destinations.** Those are implementation words describing how the current two-layer storage is wired. The operator sees **Routes**: for example, `/products/demo-sneakers` in `en-US` uses the `product-detail` Layout and the Blue Sneakers Content entry. A page key can remain an internal identifier; it is not something an editor should have to type or understand.
+
+**Storage still uses the shared document model.** A Route should be a platform-owned reserved document type (for example, a `route` record) with its path/locale and layout/content references. The existing `page_tree/main` array and the binding-shaped `type:"page"` rows are legacy shapes to replace in the clean cutover, not concepts to expose in the new UI. If multiple paths need to share one binding, that can remain an internal optimisation; it must not add a “page targets” workspace or another term to the main navigation unless a real product need proves it. Tenant content types still get separate reserved-name protection.
 
 ## Shared store, dedicated type — what “split” means
 
 The original polymorphic-document idea is the right long-term foundation: **one document envelope/infrastructure, with each `type` identifying one clearly owned shape**. We do not need a new database, a new document subsystem, or a table per content type. For this product the best default is:
 
 - keep the existing shared `documents` row and its shared identity/org/version/status/placement machinery;
-- use distinct type names for distinct document families — for example schema-driven content `page` / `product`, presentation `layout`, route binding `page_route`, mapping document `page_tree`, and so on;
+- use distinct type names for distinct document families — for example schema-driven content `page` / `product`, presentation `layout`, and a platform-owned `route` carrying its path/locale and layout/content references;
 - let each type have one owning service/validator/read DTO/editor; only that owner writes its `data`;
-- reserve platform-owned type names so a tenant content type registration can never claim `page_route`, `layout`, `page_tree` or another system type.
+- reserve platform-owned type names so a tenant content type registration can never claim `route`, `layout`, or another system type.
 
-In this vocabulary, `page_route` is **not a new infrastructure “document type layer”**; it is one new reserved value in the existing `documents.type` discriminator, with its own small definition and owner. The split we recommend is therefore about **semantic ownership**, not physical separation. A dedicated relational table is an optional future choice only if routing gains enough relational constraints to justify it; it is not required for the long-term model. The earlier “or its own first-class table” wording was an option, not the recommendation.
+In this vocabulary, `route` is **not a new infrastructure “document type layer”**; it is one reserved value in the existing `documents.type` discriminator, with its own small definition and owner. The split we recommend is therefore about **semantic ownership**, not physical separation. A dedicated relational table is an optional future choice only if routing gains enough relational constraints to justify it; it is not required for the long-term model. The earlier “or its own first-class table” wording was an option, not the recommendation.
 
 ## What the four things actually are
 
 | Operator surface | What it really represents | Shape / expected scale | Editing job |
 |---|---|---|---|
 | **Content entries** (`/admin/content`) | Authorable content records whose fields come from a content type schema (`page`, `product`, `auth_provider`, etc.) | Many types and potentially millions of rows | Find, create, edit, publish arbitrary schema-driven fields |
-| **Page targets** (the binding half of the current **Pages** panel at `/admin/pages`) | Routing bindings: a target key that points at a layout (`layoutRef`) and optional content (`contentRef`) | One binding per reusable page target; moderate, growing with site structure | Decide what a target renders; reusable by one or more URLs |
 | **Layout templates** (`/admin/layout`) | Presentation documents with a json-render `spec`, optional content reference, segment/version and draft/publish state | Usually a smaller set of templates/variants, but still an unbounded API list | Edit a layout spec and publish it |
-| **Routes** (stored today as the **URL tree** at `/admin/pages/tree`) | One `page_tree/main` document containing an array of mappings from storefront path + locale to a page-target key | The operator-facing route set; each mapping is a route, although today they share one document | Define which URL serves which page target |
+| **Routes** (currently split across **Pages** `/admin/pages` and **URL tree** `/admin/pages/tree`) | In the target vocabulary: public path + locale, its Layout and optional Content entry. Today implemented as one `page_tree/main` array mapping paths to binding rows keyed by an internal page key. | Define what renders at which URL, and open its Layout or Content entry. |
 
-A storefront URL resolves through the layers: **path → URL tree → routing page → layoutRef + contentRef**. A content entry is the data those pieces may reference; a layout is the presentation; a routing page is the binding between them. They are related resources, not rows of one content type.
+A storefront URL resolves today through **path → URL tree entry → binding row → layoutRef + contentRef**. Those two middle hops are internal storage. The target user model collapses them into one **Route**: path + locale, with a Layout and optional Content entry. They are related resources, not rows of one content type.
 
 ### A Route is the URL mapping
 
-The clearest operator name for the current `page_tree` mapping is **Routes**: one route is a path and locale that resolves to a page target. A complete route row can show the path, target key, target layout, referenced content, status and updated time. Example: `/products/demo-sneakers` (`en-US`) is a route whose target is `product-demo`, whose binding selects the product-detail layout and the product content ref. Calling that whole visible entry “a routing page” or “URL tree node” is less clear than calling it a route.
-
-Keep the two underlying responsibilities explicit: **Route** is the URL mapping; **page target** (or page binding/composition) is the thing the route resolves to. If multiple URLs/localizations share one target, Routes can group those paths or show one row per path with a shared target; the user edits the route and reaches the target without being taught raw `{pageId, slug, id}` fields. Do not use the name **Routes** for the binding-only panel while leaving the real URL mappings in a separate “URL tree”.
+**A Route is the complete operator concept.** A complete row shows Path, Locale, Layout, optional Content entry, Status and Updated. Example: `/products/demo-sneakers` (`en-US`) is a Route using the product-detail Layout and the Blue Sneakers Content entry. Internally it may resolve via a page key, but the key is not a user-facing column or form field. Do not split the visible model into “Routes” plus “page targets”.
 
 ## Important finding: the current storage model conflates two of them
 
@@ -59,8 +70,8 @@ This is static-code evidence, not just naming:
 
 ### Recommendation: split the model first, not the UI only
 
-- Make a routing page its own reserved document kind in the existing shared `documents` store — for example `page_route` — with `pageKey`, `layoutRef`, `contentRef`, status/ownership as appropriate. Reserve content type `page` for actual schema-defined page content entries. Do not create a parallel table/service unless a later requirement justifies it.
-- Make the URL tree and layouts continue to refer to that routing resource by stable identity; update resolver, content save/list endpoints, seeds, contracts and tests together. Remove the old path. The owner has already ruled out compatibility shims or backfill for this pre-release dev work: a forward migration with deliberate dev reset/recreate and seed is acceptable.
+- Make a Route its own reserved platform document kind in the existing shared `documents` store — for example `route` — carrying the URL path/locale, `layoutRef`, optional content reference and status/ownership. Replace both the current `page` binding rows and the single `page_tree/main` array; reserve content type `page` strictly for authored Page entries. Do not create a parallel table/service unless a later requirement justifies it.
+- Update the storefront path resolver, route/layout/content APIs, seeds, contracts and tests together. Remove the old shapes. The owner has already ruled out compatibility shims or backfill for this pre-release dev work: a forward migration with deliberate dev reset/recreate and seed is acceptable.
 - Build the Content search projection after this split, so it indexes only real content entries. Do not special-case away routing rows inside the search query; fix the ownership.
 - A later route editor should use layout/content pickers instead of a raw text `layoutRef`/`contentRef` input. That is a separate UX improvement, not required to establish the model boundary.
 
@@ -91,9 +102,9 @@ All three list views also repeat at least some title/description chrome that the
 **Navigation area:** group these under one Content-oriented area with distinct subviews/tabs: **Entries**, **Routes**, **Layouts**. The exact top-level label can be settled in a small naming pass; `Content` is the natural umbrella for editors.
 
 1. **Entries** — the full-width searchable cursor-paged master list from the Content UX review. `page` content is one type here; routing rows are not content entries and must not appear here.
-2. **Routes** — replace the operator-facing name **URL tree** with **Routes**. A route row is a path/locale mapping shown with its target key, target layout, optional content entry, status and last updated. Search path/key/layout/content and filter status/layout; apply the shared cursor pager if the list grows. Opening a route gives a full-width editor for path/locale and target selection. The existing binding-only **Pages** screen is then understood as **Page targets** (advanced/secondary if targets are shared), not a second independent “Routes” concept.
+2. **Routes** — replace both the operator-facing **URL tree** and the binding-only **Pages** screen. A route row shows Path, Locale, Layout, optional Content entry, Status and Updated. Search path/layout/content and filter status/layout; apply the shared cursor pager when the list grows. Opening a route gives a full-width editor for path/locale, Layout and optional Content entry using selectors, not a raw key. There is no separate page-target navigation item.
 3. **Layouts** — keep separate from content search. Use the shared page shell and table conventions, with a real list DTO/page contract when it grows, but do not add content-only filters merely for symmetry. Template name, segment, status, used-by-route count, updated are more useful columns than the current yes/no “Content ref”. Raw JSON authoring is a separate design track.
-4. **Do not present the path map as an entry table.** A route list is a directory over path-to-target mappings, not a Content entries table. It must not paginate a single `page_tree/main` document as though each row were independently stored and saved. For long-term scale, individually addressable route records (reserved type in the shared document store) are the clean target: they can have unique path constraints, per-route ownership/status, cursor indexes and safe concurrent edits. If the route count remains small, the current single-document save may be an accepted interim implementation limitation — but calling it Routes does not change that data shape.
+4. **Do not present the path map as an entry table.** A Route list is not a Content entries table. It must not paginate a single `page_tree/main` document as though each row were independently stored and saved. For long-term scale, one individually addressable Route record per route is the clean target: it can have a unique path constraint, per-route ownership/status, cursor indexes and safe concurrent edits. If the route count remains small, the current single-document save may be an accepted interim implementation limitation — but calling it Routes does not change that data shape.
 
 **Cross-links:** From a route, open its layout and referenced content entry; from a layout or entry, show where it is used (or a simple “Used by routes” link). This is more useful than flattening the models because it preserves the relationship the editor is actually trying to understand.
 
@@ -108,9 +119,9 @@ All three list views also repeat at least some title/description chrome that the
 
 ## Suggested decision
 
-1. **Do not merge the records into one table.** Answer to “are they the same content?”: only content entries are schema-driven content; routing pages are bindings, layout templates are presentation specs and URL tree is one mapping document.
+1. **Do not merge the records into one table.** Only Content entries are schema-driven content; Routes are URL bindings, Layouts are presentation specs.
 2. **First fix the model collision** between content `page` and routing `Pages`, direct clean migration/reset, no shim.
-3. **Then present one coherent Content-area UX with Entries, Routes (the URL mappings), Layouts and — only as needed — Page targets as distinct workspaces sharing the same primitives.**
+3. **Then present one coherent Content-area UX with Entries, Routes and Layouts as three distinct workspaces sharing the same primitives. Do not expose page targets or URL tree as additional concepts.**
 4. **Run a dedicated UX review for Routes/Layouts** if the owner wants their visual redesign included; this document is only an evaluation and does not approve implementation or expand the current RFCs automatically.
 
 ## Why this is the long-term recommendation
@@ -129,7 +140,7 @@ The problem is therefore not “polymorphic tables are bad”. It is that **one 
 - **Lower long-term complexity:** one conditional filter is cheap today, but every future consumer (search, webhooks, bulk actions, references, usage reports, exports, permissions, AI tools) must know the hidden rule. Making the type boundary correct once removes that cross-cutting special case. Indexes/partitions can also target the high-volume content kinds independently from the small routing set.
 - **Cost now versus later:** this is pre-release, and the owner has ruled out compatibility layers/backfill. A direct new kind or a dedicated table with dev reset/reseed is much cheaper now than after external clients, saved URLs, search indexes or integrations depend on the overloaded type. This is a correctness prerequisite to the new Content backend, not a scalability micro-optimisation.
 
-**Scope of the split:** keep the shared `documents` table and its proven machinery if it fits. “Split” first means a reserved document kind such as `page_route` (or an explicitly named routing/pages resource) with its own validated data shape; a separate relational table is warranted only if route bindings acquire enough relational constraints/query needs to justify leaving the document plumbing. We do not recommend a new service, database or microservice.
+**Scope of the split:** keep the shared `documents` table and its proven machinery if it fits. “Split” first means a reserved `route` document kind with its own validated data shape; a separate relational table is warranted only if routes acquire enough relational constraints/query needs to justify leaving the document plumbing. We do not recommend a new service, database or microservice.
 
 **Guardrail to prevent a repeat:** platform-owned document kinds and tenant-defined content type names must occupy separate namespaces, or content-type registration must reject reserved names. A new reserved route type still collides if a tenant can later register a type with the same string. The long-term invariant is “a document type name has one owner” enforced at registration/migration, not a list of hard-coded exclusions in UI code.
 
@@ -148,7 +159,7 @@ Sharing navigation and interaction patterns is an information-architecture choic
 | Model routes as ordinary content-type entries | Reuses authoring but gives structural runtime bindings the wrong schema/lifecycle and lets content editors change routing fields freely. Reject. |
 | Merge all records in one UX/API | Mixes unrelated invariants; see Options A–D above. Reject. |
 
-**Confidence:** high that routing bindings must not remain indistinguishable from schema-defined `page` content, and high that separating them before a search projection is cheaper and safer. Medium on the exact persistence shape (`page_route` document kind first, dedicated table only if justified) and on the exact navigation grouping/name. Those are refinable after approval; the ownership boundary is the important long-term decision.
+**Confidence:** high that route records must not remain indistinguishable from schema-defined `page` content, and high that separating them before a search projection is cheaper and safer. Medium on the exact persistence shape (`route` document kind first, dedicated table only if justified) and on the exact navigation grouping/name. Those are refinable after approval; the ownership boundary is the important long-term decision.
 
 ## Evidence and limits
 
