@@ -1,8 +1,19 @@
 import { PERMISSIONS } from "@noname/auth";
-import { releaseRouteTable } from "@noname/contracts";
+import {
+  releaseChannelListQuerySchema,
+  releaseEnvironmentListQuerySchema,
+  releaseListQuerySchema,
+  releaseRouteTable,
+} from "@noname/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { ConflictError } from "../../../kernel/errors/domain-error";
+import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
@@ -15,6 +26,18 @@ import {
 import type { DifferentialEvidence } from "../differential";
 import type { ReleaseGateService } from "../gate-service";
 import { assertMigrationsPromotable } from "../migration-policy";
+import {
+  assertReleaseChannelCursorPosition,
+  assertReleaseCursorPosition,
+  assertReleaseEnvironmentCursorPosition,
+  RELEASE_CHANNELS_CURSOR_KIND,
+  RELEASE_ENVIRONMENTS_CURSOR_KIND,
+  RELEASES_CURSOR_KIND,
+  releaseChannelListFingerprint,
+  releaseCursorCodec,
+  releaseEnvironmentListFingerprint,
+  releaseListFingerprint,
+} from "../pagination";
 import type {
   ChannelService,
   EnvironmentService,
@@ -111,6 +134,7 @@ export function createReleaseRoutes(
   retention: ReleaseRetention,
   gate: ReleaseGateService,
   options: {
+    cursorCodec?: CursorCodec;
     selectability?: (orgId: string) => Promise<
       | { selectable: true }
       | {
@@ -132,6 +156,22 @@ export function createReleaseRoutes(
   } = {},
 ) {
   const routes = new Hono();
+  const cursorCodec = () => options.cursorCodec ?? releaseCursorCodec();
+  const listPage = { defaultLimit: 50, maxLimit: 200 } as const;
+  const rejectQuery = (
+    c: Context,
+    issues: readonly { path: PropertyKey[]; message: string }[],
+    label: string,
+  ): never => {
+    if (issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")) {
+      parsePageQuery(c, listPage);
+    }
+    const issue = issues[0];
+    throw new ValidationError(
+      issue?.path.join(".") || label,
+      issue?.message ?? `Invalid ${label}`,
+    );
+  };
 
   routes.post("/", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
@@ -153,10 +193,19 @@ export function createReleaseRoutes(
   routes.get("/", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
-    return ok(
-      c,
-      parseWire(releaseRouteTable.list.response, await service.list(getOrgId(c)), "releases"),
-    );
+    const parsed = releaseListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "releases query");
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: RELEASES_CURSOR_KIND,
+      fingerprint: releaseListFingerprint(),
+      ...listPage,
+    });
+    const page = await service.listPage(getOrgId(c), {
+      limit: request.limit,
+      position: request.position === null ? null : assertReleaseCursorPosition(request.position),
+    });
+    return ok(c, parseWire(releaseRouteTable.list.response, page, "releases"));
   });
 
   routes.post("/prune", async (c) => {
@@ -372,11 +421,26 @@ export function createReleaseRoutes(
   routes.get("/channels", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
+    const parsed = releaseChannelListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "release channels query");
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: RELEASE_CHANNELS_CURSOR_KIND,
+      fingerprint: releaseChannelListFingerprint(),
+      ...listPage,
+    });
+    const page = await channels.listPage(getOrgId(c), {
+      limit: request.limit,
+      position:
+        request.position === null
+          ? null
+          : assertReleaseChannelCursorPosition(request.position),
+    });
     return ok(
       c,
       parseWire(
         releaseRouteTable.channels.response,
-        await channels.list(getOrgId(c)),
+        page,
         "release channels",
       ),
     );
@@ -422,11 +486,26 @@ export function createReleaseRoutes(
   routes.get("/environments", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
+    const parsed = releaseEnvironmentListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "release environments query");
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: RELEASE_ENVIRONMENTS_CURSOR_KIND,
+      fingerprint: releaseEnvironmentListFingerprint(),
+      ...listPage,
+    });
+    const page = await environments.listPage(getOrgId(c), {
+      limit: request.limit,
+      position:
+        request.position === null
+          ? null
+          : assertReleaseEnvironmentCursorPosition(request.position),
+    });
     return ok(
       c,
       parseWire(
         releaseRouteTable.environments.response,
-        await environments.list(getOrgId(c)),
+        page,
         "release environments",
       ),
     );

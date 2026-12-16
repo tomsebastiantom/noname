@@ -1,4 +1,4 @@
-import { flagDtoSchema, publicFlagsSchema } from "@noname/contracts";
+import { flagDtoSchema, publicFlagsPageSchema } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import type { FlagDTO, FlagStorage } from "./ports";
 import { createFlagService } from "./service";
@@ -67,7 +67,12 @@ describe("flags wire contract", () => {
       variantId: row.variantId,
     }));
 
-    expect(publicFlagsSchema.safeParse(JSON.parse(JSON.stringify(projected))).success).toBe(true);
+    expect(
+      publicFlagsPageSchema.safeParse({
+        items: JSON.parse(JSON.stringify(projected)),
+        nextCursor: null,
+      }).success,
+    ).toBe(true);
   });
 
   it("rejects a row whose status the client would render as empty", async () => {

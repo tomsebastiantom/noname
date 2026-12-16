@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask } from "../../auth/agents";
 import { ADMIN_STATE } from "../admin-state";
-import { agentReviewActions } from "./agent-review";
+import { agentReviewActions, resetAgentReviewPagersForTests } from "./agent-review";
 
 /**
  * DEF-WALKH-3 — the parked-run queue must not vanish while the run is being resumed.
@@ -135,6 +135,7 @@ function harness(): Harness {
 }
 
 beforeEach(() => {
+  resetAgentReviewPagersForTests();
   vi.stubGlobal("document", { cookie: "" });
   vi.stubGlobal("sessionStorage", {
     getItem: () => null,
@@ -155,6 +156,10 @@ describe("recordAgentToolApproval re-reads the queue after the run settles", () 
       approvals: ["generateLayoutDraft", "generateContentDraft"],
     });
     const { state, queueSets, setState } = harness();
+    // The panel has loaded the queue before the operator can decide a tool; the pager holds that page.
+    await agentReviewActions.loadAgentApprovalQueue({}, setState);
+    const setsBeforeDecision = queueSets.length;
+    expect(queueSets.at(-1)).toHaveLength(1);
 
     await agentReviewActions.recordAgentToolApproval(
       { taskId: TASK_ID, tool: "generateLayoutDraft", decision: "approved" },
@@ -164,7 +169,10 @@ describe("recordAgentToolApproval re-reads the queue after the run settles", () 
     // One decision, one settled read of the run, then the queue: the card can no longer be emptied inside the window.
     expect(calls.filter((call) => call === `PUT ${DECISION_PATH}`)).toHaveLength(1);
     expect(calls.filter((call) => call === `GET ${TASK_PATH}`)).toHaveLength(2);
-    expect(queueSets).toHaveLength(1);
+    // Every queue refresh after the decision keeps the card while the run re-parks; none paints empty.
+    const afterDecision = queueSets.slice(setsBeforeDecision);
+    expect(afterDecision.length).toBeGreaterThan(0);
+    for (const snapshot of afterDecision) expect(snapshot).toHaveLength(1);
     const queue = state[ADMIN_STATE.agentReview.approvalQueue] as AgentTask[];
     expect(queue).toHaveLength(1);
     expect(queue[0]?.error).toBe("Awaiting approval for: generateContentDraft");

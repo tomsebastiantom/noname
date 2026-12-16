@@ -404,6 +404,12 @@ export const adminActionSchemas = {
   listFlags: {
     description: "List feature flags for this org",
   },
+  nextFlagsPage: {
+    description: "Load the next cursor page of feature flags",
+  },
+  previousFlagsPage: {
+    description: "Return to the previous cursor page of feature flags",
+  },
   toggleBooleanFlag: {
     params: z.object({
       flagId: z.string().min(1),
@@ -413,6 +419,12 @@ export const adminActionSchemas = {
   },
   loadAudiencesAdmin: {
     description: "Load registered audience activities and tenant definitions",
+  },
+  nextAudienceDefinitionsPage: {
+    description: "Load the next cursor page of audience definitions",
+  },
+  previousAudienceDefinitionsPage: {
+    description: "Return to the previous cursor page of audience definitions",
   },
   loadAudienceBindings: {
     params: z.object({ audienceKey: z.string().min(1) }),
@@ -492,19 +504,38 @@ export const adminActionSchemas = {
       .object({
         status: z.string().optional(),
         limit: z.number().int().positive().optional(),
-        cursor: z.string().optional(),
       })
       .optional(),
     description: "Load recent email delivery log for this org",
+  },
+  nextCommsDeliveriesPage: {
+    description: "Load the next email delivery page through the shared cursor pager",
+  },
+  previousCommsDeliveriesPage: {
+    description: "Return to the previous email delivery page",
+  },
+  reloadCommsDeliveries: {
+    params: z
+      .object({
+        status: z.string().optional(),
+        limit: z.number().int().positive().optional(),
+      })
+      .optional(),
+    description: "Reload the current email delivery page",
   },
   loadCommsContacts: {
     params: z
       .object({
         limit: z.number().int().min(1).max(200).optional(),
-        cursor: z.string().optional(),
       })
       .optional(),
     description: "Load people this org can message, with consent and suppression state",
+  },
+  nextCommsContactsPage: { description: "Load the next comms contact page" },
+  previousCommsContactsPage: { description: "Return to the previous comms contact page" },
+  reloadCommsContacts: {
+    params: z.object({ limit: z.number().int().min(1).max(200).optional() }).optional(),
+    description: "Reload the current comms contact page",
   },
   loadCommsObserveReport: {
     description: "Load what observe mode would have blocked, grouped by reason",
@@ -530,10 +561,17 @@ export const adminActionSchemas = {
       .object({
         unreadOnly: z.boolean().optional(),
         limit: z.number().int().positive().optional(),
-        cursor: z.string().optional(),
       })
       .optional(),
     description: "Load in-app notification inbox for the signed-in admin user",
+  },
+  nextCommsInboxPage: { description: "Load the next admin inbox page" },
+  previousCommsInboxPage: { description: "Return to the previous admin inbox page" },
+  reloadCommsInbox: {
+    params: z
+      .object({ unreadOnly: z.boolean().optional(), limit: z.number().int().positive().optional() })
+      .optional(),
+    description: "Reload the current admin inbox page",
   },
   markCommsInboxRead: {
     params: z.object({
@@ -542,22 +580,22 @@ export const adminActionSchemas = {
     description: "Mark an in-app inbox item as read",
   },
   loadWebhookSubscriptions: {
-    params: z
-      .object({
-        cursor: z.string().min(1).max(2048).nullable().optional(),
-        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-      })
-      .optional(),
     description: "Load outbound webhook subscriptions for this org",
   },
+  nextWebhookSubscriptionsPage: { description: "Load the next webhook subscription page" },
+  previousWebhookSubscriptionsPage: {
+    description: "Return to the previous webhook subscription page",
+  },
+  reloadWebhookSubscriptions: { description: "Reload the current webhook subscription page" },
   loadWebhookOutboundDeliveries: {
-    params: z
-      .object({
-        cursor: z.string().min(1).max(2048).nullable().optional(),
-        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-      })
-      .optional(),
     description: "Load outbound webhook delivery log for this org",
+  },
+  nextWebhookDeliveriesPage: { description: "Load the next outbound webhook delivery page" },
+  previousWebhookDeliveriesPage: {
+    description: "Return to the previous outbound webhook delivery page",
+  },
+  reloadWebhookOutboundDeliveries: {
+    description: "Reload the current outbound webhook delivery page",
   },
   createWebhookSubscription: {
     params: z.object({
@@ -603,14 +641,12 @@ export const adminActionSchemas = {
     description: "Load teams, tags and access bindings for this org",
   },
   loadAgentsAdmin: {
-    params: z
-      .object({
-        cursor: z.string().min(1).max(2048).nullable().optional(),
-        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-      })
-      .optional(),
     description: "Load registered agents and their access grants",
   },
+  nextAgentTasksPage: { description: "Load the next agent task page" },
+  previousAgentTasksPage: { description: "Return to the previous agent task page" },
+  nextAgentRegistryPage: { description: "Load the next registered agent page" },
+  previousAgentRegistryPage: { description: "Return to the previous registered agent page" },
   loadAgentBudget: {
     description: "Load the org's agent spend status and policy",
   },
@@ -629,6 +665,10 @@ export const adminActionSchemas = {
     params: z.object({ taskId: z.string().min(1) }),
     description: "Load the tool decisions recorded for one agent task",
   },
+  nextAgentTaskApprovalsPage: { description: "Load the next tool-approvals page for the task" },
+  previousAgentTaskApprovalsPage: {
+    description: "Return to the previous tool-approvals page for the task",
+  },
   recordAgentTaskToolApproval: {
     params: z.object({
       taskId: z.string().min(1),
@@ -641,22 +681,16 @@ export const adminActionSchemas = {
   // F4 G7 (L37): the review and policy panels' vocabulary. Drafts go through the existing lifecycle routes; policy
   // through the existing settings route and switches through the existing kill-switch route — no new endpoint.
   loadAgentReview: {
-    params: z
-      .object({
-        cursor: z.string().min(1).max(2048).nullable().optional(),
-        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-      })
-      .optional(),
     description: "Load the pending agent drafts the reviewer still has to act on",
   },
+  nextAgentDraftsPage: { description: "Load the next agent draft page" },
+  previousAgentDraftsPage: { description: "Return to the previous agent draft page" },
   loadAgentApprovalQueue: {
-    params: z
-      .object({
-        cursor: z.string().min(1).max(2048).nullable().optional(),
-        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-      })
-      .optional(),
     description: "Load parked agent runs and the per-tool decisions already recorded for them",
+  },
+  nextAgentApprovalQueuePage: { description: "Load the next parked-run approval page" },
+  previousAgentApprovalQueuePage: {
+    description: "Return to the previous parked-run approval page",
   },
   selectAgentDraft: {
     params: z.object({ draftId: z.string().min(1).nullable() }),
@@ -692,6 +726,8 @@ export const adminActionSchemas = {
     description:
       "Load the effective per-agent policy, the stored overrides and the kill-switch state",
   },
+  nextAgentKillSwitchesPage: { description: "Load the next kill-switch page" },
+  previousAgentKillSwitchesPage: { description: "Return to the previous kill-switch page" },
   saveAgentPolicy: {
     params: z.object({
       agentType: z.string().min(1),
@@ -726,12 +762,10 @@ export const adminActionSchemas = {
     description: "Enable or clear the tenant or a single agent's kill switch",
   },
   loadFormsAdmin: {
-    params: z.object({
-      cursor: z.string().min(1).max(2048).nullable().optional(),
-      cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-    }),
     description: "Load this org's forms (draft/published revision, slug)",
   },
+  nextFormsPage: { description: "Load the next forms page" },
+  previousFormsPage: { description: "Return to the previous forms page" },
   createFormAdmin: {
     params: z.object({
       title: z.string().trim().min(1).max(200),
@@ -772,10 +806,11 @@ export const adminActionSchemas = {
       to: z.string().optional(),
       tag: z.string().optional(),
       limit: z.number().int().positive().optional(),
-      cursor: z.string().optional(),
     }),
     description: "Load submissions for one form",
   },
+  nextFormSubmissionsPage: { description: "Load the next submissions page" },
+  previousFormSubmissionsPage: { description: "Return to the previous submissions page" },
   deleteFormSubmissionAdmin: {
     params: z.object({
       formId: z.string().uuid(),
@@ -930,14 +965,10 @@ export const adminActionSchemas = {
     description: "Apply a regeneration to the draft it was derived from and save it",
   },
   loadWorkflowsAdmin: {
-    params: z
-      .object({
-        cursor: z.string().min(1).max(2048).nullable().optional(),
-        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
-      })
-      .optional(),
     description: "Load workflow capabilities, the workflow list and the audience list",
   },
+  nextWorkflowsPage: { description: "Load the next workflow list page" },
+  previousWorkflowsPage: { description: "Return to the previous workflow list page" },
   refreshWorkflows: {
     description: "Reload the workflow list",
   },

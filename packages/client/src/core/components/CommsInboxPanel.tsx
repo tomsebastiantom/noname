@@ -37,6 +37,7 @@ export type CommsInboxPanelLabels = {
 
 type InboxStatePaths = {
   loaded: string;
+  cursors: string;
   loading: string;
   error: string;
 };
@@ -70,9 +71,19 @@ export function CommsInboxPanel({
   markReadAction = "markCommsInboxRead",
 }: CommsInboxPanelProps) {
   const [unreadOnly, setUnreadOnly] = useState(false);
-  // The server returns a forward cursor only. Previous replays a cursor saved when Next succeeded.
-  const [cursors, setCursors] = useState<Array<string | null>>([null]);
-  const currentCursor = cursors[cursors.length - 1] ?? null;
+  const cursors = (useStateValue(statePaths.cursors) as Array<string | null> | undefined) ?? [null];
+  const pagerActions =
+    loadAction === "loadAccountInbox"
+      ? ({
+          reload: "reloadAccountInbox",
+          next: "nextAccountInboxPage",
+          previous: "previousAccountInboxPage",
+        } as const)
+      : ({
+          reload: "reloadCommsInbox",
+          next: "nextCommsInboxPage",
+          previous: "previousCommsInboxPage",
+        } as const);
 
   const page = useStateValue(statePaths.loaded) as CommsInboxPage | null | undefined;
   const rows = page?.items ?? [];
@@ -80,39 +91,25 @@ export function CommsInboxPanel({
   const loadError = useStateValue(statePaths.error) as string | null | undefined;
 
   useCommsInboxStream(() => {
-    void executeAction(loadAction, {
-      unreadOnly,
-      ...(currentCursor ? { cursor: currentCursor } : {}),
-    });
+    void executeAction(pagerActions.reload, { unreadOnly });
   }, enabled);
 
   const displayError = mergeCatalogError(error, loadError);
 
   function loadFirst(unread: boolean) {
     setUnreadOnly(unread);
-    setCursors([null]);
     clearError();
     void executeAction(loadAction, { unreadOnly: unread });
   }
 
   function goNext() {
     if (!page?.nextCursor) return;
-    const target = page.nextCursor;
-    setCursors((history) => [...history, target]);
-    void executeAction(loadAction, {
-      unreadOnly,
-      cursor: target,
-    });
+    void executeAction(pagerActions.next, {});
   }
 
   function goPrevious() {
     if (cursors.length <= 1) return;
-    const target = cursors[cursors.length - 2] ?? null;
-    setCursors((history) => history.slice(0, -1));
-    void executeAction(loadAction, {
-      unreadOnly,
-      ...(target ? { cursor: target } : {}),
-    });
+    void executeAction(pagerActions.previous, {});
   }
 
   return (
@@ -156,10 +153,7 @@ export function CommsInboxPanel({
             disabled={loading}
             onClick={() => {
               clearError();
-              void executeAction(loadAction, {
-                unreadOnly,
-                ...(currentCursor ? { cursor: currentCursor } : {}),
-              });
+              void executeAction(pagerActions.reload, { unreadOnly });
             }}
           >
             {labels.refreshLabel}
@@ -207,7 +201,6 @@ export function CommsInboxPanel({
                             void executeAction(markReadAction, {
                               itemId: row.id,
                               unreadOnly,
-                              ...(currentCursor ? { cursor: currentCursor } : {}),
                             });
                           }}
                         >

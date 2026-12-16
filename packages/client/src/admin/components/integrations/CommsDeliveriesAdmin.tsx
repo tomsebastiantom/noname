@@ -158,36 +158,25 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
     | string
     | null
     | undefined;
+  const cursors = (useStateValue(ADMIN_STATE.integrations.commsDeliveries.cursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   const [statusFilter, setStatusFilter] = useState<string>("");
-  // The server returns a forward cursor only. Previous replays a cursor saved when Next succeeded.
-  const [cursors, setCursors] = useState<Array<string | null>>([null]);
-  const currentCursor = cursors[cursors.length - 1] ?? null;
 
   function reload() {
-    void executeAction("loadCommsDeliveries", {
+    void executeAction("reloadCommsDeliveries", {
       status: statusFilter || undefined,
-      ...(currentCursor ? { cursor: currentCursor } : {}),
     });
   }
 
   function goNext() {
     if (!page?.nextCursor) return;
-    const target = page.nextCursor;
-    setCursors((history) => [...history, target]);
-    void executeAction("loadCommsDeliveries", {
-      status: statusFilter || undefined,
-      cursor: target,
-    });
+    void executeAction("nextCommsDeliveriesPage", {});
   }
 
   function goPrevious() {
     if (cursors.length <= 1) return;
-    const target = cursors[cursors.length - 2] ?? null;
-    setCursors((history) => history.slice(0, -1));
-    void executeAction("loadCommsDeliveries", {
-      status: statusFilter || undefined,
-      ...(target ? { cursor: target } : {}),
-    });
+    void executeAction("previousCommsDeliveriesPage", {});
   }
 
   return (
@@ -218,7 +207,6 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
-              setCursors([null]);
               void executeAction("loadCommsDeliveries", {
                 status: e.target.value || undefined,
               });

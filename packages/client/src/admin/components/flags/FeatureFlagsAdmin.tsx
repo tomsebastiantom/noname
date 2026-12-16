@@ -1,4 +1,4 @@
-import { useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
 import { type ReactNode, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -56,6 +56,8 @@ type FeatureFlagsLabels = {
   offLabel: string;
   togglingLabel: string;
   forbiddenLabel: string;
+  previousLabel: string;
+  nextLabel: string;
 };
 
 export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
@@ -64,9 +66,15 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
   const write = useAdminRouteState("flags");
   const catalog = useCatalogSubmit();
   const { submit, error } = catalog;
+  const { execute } = useActions();
 
   const flags = (useStateValue(ADMIN_STATE.flags.flags) as FlagRow[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.flags.loading) as boolean | undefined) ?? true;
+  const nextCursor = useStateValue(ADMIN_STATE.flags.nextCursor) as string | null | undefined;
+  const pageCursors = useStateValue(ADMIN_STATE.flags.pageCursors) as
+    | Array<string | null>
+    | undefined;
+  const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   const loadError = useStateValue(ADMIN_STATE.flags.error) as string | null | undefined;
   const [toggling, setToggling] = useState<string | null>(null);
 
@@ -90,6 +98,24 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
           {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || !hasPreviousPage}
+              onClick={() => void execute({ action: "previousFlagsPage" })}
+            >
+              {labels.previousLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || !nextCursor}
+              onClick={() => void execute({ action: "nextFlagsPage" })}
+            >
+              {labels.nextLabel}
+            </Button>
+          </div>
           {displayError ? (
             <Alert variant="destructive">
               <AlertDescription>{displayError}</AlertDescription>

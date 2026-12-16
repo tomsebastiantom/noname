@@ -1,3 +1,4 @@
+import type { WorkflowDto } from "@noname/contracts/workflows";
 import { ApiFailureError, formatApiError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { verdictFor } from "../workflows/model";
@@ -20,6 +21,14 @@ import {
   startWorkflowRun,
   validateWorkflowDraft,
 } from "../workflows/wire";
+import {
+  ActionPager,
+  applyPagerQuery,
+  nextPagerPage,
+  pageCursors,
+  previousPagerPage,
+  reloadOrFirst,
+} from "./action-pager";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -48,56 +57,105 @@ export type WorkflowNotice =
 
 export type WorkflowRunNotice = "resumed" | "cancelled";
 
+type WorkflowListQuery = { limit?: number };
+
+/**
+ * The workflow-list pager: `CursorPager` owns the cursor stack, the generation/abort guard and the
+ * preserve-on-failure state. Capabilities and audiences stay outside this page (they are bounded reads).
+ */
+const workflowListPager = new ActionPager<WorkflowDto, WorkflowListQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await loadWorkflows(
+      {
+        ...(limit !== undefined ? { limit } : {}),
+        ...(cursor !== null ? { cursor } : {}),
+      },
+      signal ? { signal } : {},
+    );
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(STATE.workflows, state.loading && state.items.length === 0 ? null : [...state.items]);
+    setState(STATE.listNextCursor, state.nextCursor);
+    setState(STATE.listCursors, pageCursors(state));
+    setState(STATE.error, state.error ? formatApiError(state.error) : null);
+    setState(STATE.errorCode, refusalCode(state.error));
+  },
+);
+
+/** Test-only reset of the module-scoped pager between action tests. */
+export function resetWorkflowPagerForTests(): void {
+  workflowListPager.reset();
+}
+
 export const workflowActions = {
   /** The list page: capabilities, one row per workflow, and the audiences the builder's picker offers. */
   loadWorkflowsAdmin: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    const history = Array.isArray(cursors) && cursors.length > 0 ? cursors : [null];
+    void params;
     setState(STATE.loading, true);
     setState(STATE.error, null);
     setState(STATE.errorCode, null);
     setState(STATE.audienceProblem, null);
-    await Promise.all([
-      (async () => {
-        try {
-          const [capabilities, workflows] = await Promise.all([
-            loadWorkflowCapabilities(),
-            loadWorkflows(cursor !== undefined ? { cursor } : {}),
-          ]);
-          setState(STATE.capabilities, capabilities);
-          setState(STATE.workflows, workflows.items);
-          setState(STATE.listNextCursor, workflows.nextCursor);
-          setState(STATE.listCursors, history);
-        } catch (cause) {
-          setState(STATE.error, formatApiError(cause));
-        }
-      })(),
-      (async () => {
-        try {
-          setState(STATE.audiences, await loadWorkflowAudiences());
-        } catch (cause) {
-          setState(STATE.audiences, []);
-          setState(STATE.audienceProblem, formatApiError(cause));
-        }
-      })(),
-    ]);
-    setState(STATE.loading, false);
+    const pager = workflowListPager.attach(setState, {});
+    try {
+      const [list, capabilities, audiences] = await Promise.allSettled([
+        applyPagerQuery(pager, {}),
+        loadWorkflowCapabilities(),
+        loadWorkflowAudiences(),
+      ]);
+      void list;
+      if (capabilities.status === "fulfilled") {
+        setState(STATE.capabilities, capabilities.value);
+      }
+      if (audiences.status === "fulfilled") {
+        setState(STATE.audiences, audiences.value);
+      } else {
+        setState(STATE.audiences, []);
+        setState(STATE.audienceProblem, formatApiError(audiences.reason));
+      }
+      // The list mirror owns its own error; a capability refusal is reported beside it without
+      // discarding the current page or its cursor history.
+      const listError = pager.getState().error;
+      const capabilityError = capabilities.status === "rejected" ? capabilities.reason : null;
+      setState(
+        STATE.error,
+        listError
+          ? formatApiError(listError)
+          : capabilityError
+            ? formatApiError(capabilityError)
+            : null,
+      );
+      setState(
+        STATE.errorCode,
+        refusalCode(listError) ?? (capabilityError ? refusalCode(capabilityError) : null),
+      );
+    } finally {
+      setState(STATE.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  nextWorkflowsPage: (async (_params, setState) => {
+    setState(STATE.loading, true);
+    try {
+      await nextPagerPage(workflowListPager, setState);
+    } finally {
+      setState(STATE.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  previousWorkflowsPage: (async (_params, setState) => {
+    setState(STATE.loading, true);
+    try {
+      await previousPagerPage(workflowListPager, setState);
+    } finally {
+      setState(STATE.loading, false);
+    }
   }) satisfies CatalogActionHandler,
 
   refreshWorkflows: (async (_params, setState) => {
     setState(STATE.error, null);
-    try {
-      const workflows = await loadWorkflows();
-      setState(STATE.workflows, workflows.items);
-      setState(STATE.listNextCursor, workflows.nextCursor);
-      setState(STATE.listCursors, [null]);
-    } catch (cause) {
-      setState(STATE.error, formatApiError(cause));
-      setState(STATE.errorCode, refusalCode(cause));
-    }
+    setState(STATE.errorCode, null);
+    await reloadOrFirst(workflowListPager, setState, {});
   }) satisfies CatalogActionHandler,
 
   /** The dedicated editor page: one workflow by id, its versions nested. */

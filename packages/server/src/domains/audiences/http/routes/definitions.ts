@@ -1,13 +1,20 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   audienceRouteTable,
+  audienceDefinitionListQuerySchema,
   audienceVersionValidationInputSchema,
   createAudienceDefinitionInputSchema,
   createAudienceVersionInputSchema,
   experienceBindingInputSchema,
 } from "@noname/contracts";
 import { Hono } from "hono";
-import { DomainError } from "../../../../kernel/errors/domain-error";
+import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, error, ok } from "../../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../../platform/org";
@@ -15,11 +22,22 @@ import { parseBody } from "../../../../platform/parse-body";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AudienceRuleService } from "../../activity-rules";
 import type { AudienceExperienceBindingService } from "../../experience-attribution";
+import {
+  assertAudienceDefinitionCursorPosition,
+  AUDIENCE_DEFINITIONS_CURSOR_KIND,
+  audienceCursorCodec,
+  audienceDefinitionListFingerprint,
+} from "../../pagination";
 
 type AudienceDefinitionRoutesService = AudienceRuleService & AudienceExperienceBindingService;
 
-export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutesService): Hono {
+export function createAudienceDefinitionRoutes(
+  service: AudienceDefinitionRoutesService,
+  options: { cursorCodec?: CursorCodec } = {},
+): Hono {
   const routes = new Hono();
+  const cursorCodec = () => options.cursorCodec ?? audienceCursorCodec();
+  const listPage = { defaultLimit: 50, maxLimit: 200 } as const;
   const protect = async (c: Parameters<typeof denyUnless>[0]) =>
     denyUnless(c, PERMISSIONS.TENANT_MANAGE);
   const badRequest = (c: Parameters<typeof error>[0], e: unknown) => {
@@ -43,11 +61,39 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
   routes.get("/definitions", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
+    const parsed = audienceDefinitionListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some(
+          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
+        )
+      ) {
+        parsePageQuery(c, listPage);
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "audience definitions query",
+        issue?.message ?? "Invalid audience definitions query",
+      );
+    }
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: AUDIENCE_DEFINITIONS_CURSOR_KIND,
+      fingerprint: audienceDefinitionListFingerprint(),
+      ...listPage,
+    });
+    const page = await service.listDefinitions(getOrgId(c), {
+      limit: request.limit,
+      position:
+        request.position === null
+          ? null
+          : assertAudienceDefinitionCursorPosition(request.position),
+    });
     return ok(
       c,
       parseWire(
         audienceRouteTable.list.response,
-        await service.listDefinitions(getOrgId(c)),
+        page,
         "audience definitions",
       ),
     );

@@ -50,6 +50,8 @@ type AudiencesLabels = AudienceAuthoringLabels & {
   loadingLabel: string;
   emptyLabel: string;
   forbiddenLabel: string;
+  previousLabel: string;
+  nextLabel: string;
   createTitle: string;
   keyLabel: string;
   keyPlaceholder: string;
@@ -230,6 +232,11 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     | null
     | undefined;
   const loading = (useStateValue(ADMIN_STATE.audiences.loading) as boolean | undefined) ?? true;
+  const nextCursor = useStateValue(ADMIN_STATE.audiences.nextCursor) as string | null | undefined;
+  const pageCursors = useStateValue(ADMIN_STATE.audiences.pageCursors) as
+    | Array<string | null>
+    | undefined;
+  const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   const loadError = useStateValue(ADMIN_STATE.audiences.error) as string | null | undefined;
   const validation = useStateValue(ADMIN_STATE.audiences.validation) as
     | { valid: boolean; audienceKey?: string; version?: number }
@@ -392,6 +399,24 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
           {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
         </CardHeader>
         <CardContent className="space-y-5">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || !hasPreviousPage}
+              onClick={() => void execute({ action: "previousAudienceDefinitionsPage" })}
+            >
+              {labels.previousLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || !nextCursor}
+              onClick={() => void execute({ action: "nextAudienceDefinitionsPage" })}
+            >
+              {labels.nextLabel}
+            </Button>
+          </div>
           <form
             className="flex flex-wrap items-end gap-3"
             onSubmit={(event) => void handleCreateAudience(event)}

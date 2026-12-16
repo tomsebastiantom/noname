@@ -1,5 +1,6 @@
 import {
   type AgentBudgetStatus,
+  type AgentTask,
   approveAgentTask,
   createAgentTask,
   deleteRegisteredAgent,
@@ -11,90 +12,146 @@ import {
   grantAgentCollectionEditor,
   mintAgentToken,
   saveAgentBudget as putAgentBudget,
+  type RegisteredAgent,
   recordToolApproval,
   registerAgent,
   rejectAgentTask,
+  type ToolApproval,
 } from "../../auth/agents";
 import { ADMIN_STATE } from "../admin-state";
+import {
+  ActionPager,
+  applyPagerQuery,
+  nextPagerPage,
+  pageCursors,
+  previousPagerPage,
+  reloadOrFirst,
+} from "./action-pager";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
-async function loadAgentsPage(
-  setState: (path: string, value: unknown) => void,
-  taskCursor: string | null = null,
-  taskCursors: Array<string | null> = [null],
-  registryCursor: string | null = null,
-  registryCursors: Array<string | null> = [null],
-): Promise<void> {
-  const [registryPage, page, minePage] = await Promise.all([
-    fetchRegisteredAgents(undefined, registryCursor),
-    fetchAgentTasks(undefined, undefined, taskCursor),
-    // Non-admin writers may create/review only their own agents' runs. The registry is paged now,
-    // so "do I own any agent?" is a one-row server-scoped query, not a derivation from one page.
-    fetchRegisteredAgents(1, null, { mine: true }),
-  ]);
-  setState(ADMIN_STATE.agents.registry, registryPage.items);
-  setState(ADMIN_STATE.agents.registryNextCursor, registryPage.nextCursor);
-  setState(ADMIN_STATE.agents.registryCursors, registryCursors);
-  setState(ADMIN_STATE.agents.hasOwnedAgents, minePage.items.length > 0);
-  setState(ADMIN_STATE.agents.tasks, page.items);
-  setState(ADMIN_STATE.agents.tasksNextCursor, page.nextCursor);
-  setState(ADMIN_STATE.agents.tasksCursors, taskCursors);
+const AGENTS = ADMIN_STATE.agents;
+
+type AgentListQuery = Record<string, never>;
+type TaskApprovalsQuery = { taskId: string };
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-/** After a write the table reloads its first page and drops the old cursor history. */
-async function refreshAgents(setState: (path: string, value: unknown) => void): Promise<void> {
-  await loadAgentsPage(setState);
+/** Registry list: the pager owns the cursor stack, reset on refresh and preserve-on-failure. */
+const agentRegistryPager = new ActionPager<RegisteredAgent, AgentListQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await fetchRegisteredAgents(limit, cursor, {}, { ...(signal ? { signal } : {}) });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(AGENTS.registry, [...state.items]);
+    setState(AGENTS.registryNextCursor, state.nextCursor);
+    setState(AGENTS.registryCursors, pageCursors(state));
+    setState(AGENTS.registryLoading, state.loading);
+    setState(AGENTS.registryError, state.error ? messageOf(state.error) : null);
+  },
+);
+
+/** Task list: same shared state machine, independent of the registry page. */
+const agentTasksPager = new ActionPager<AgentTask, AgentListQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await fetchAgentTasks(undefined, limit, cursor, {
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(AGENTS.tasks, [...state.items]);
+    setState(AGENTS.tasksNextCursor, state.nextCursor);
+    setState(AGENTS.tasksCursors, pageCursors(state));
+    setState(AGENTS.tasksLoading, state.loading);
+    setState(AGENTS.tasksError, state.error ? messageOf(state.error) : null);
+  },
+);
+
+/** Per-task tool approvals: the query carries the task id, so switching task resets to page one. */
+const agentTaskApprovalsPager = new ActionPager<ToolApproval, TaskApprovalsQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const page = await fetchToolApprovals(query.taskId, limit, cursor, {
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(AGENTS.taskApprovals, [...state.items]);
+    setState(AGENTS.taskApprovalsNextCursor, state.nextCursor);
+    setState(AGENTS.taskApprovalsCursors, pageCursors(state));
+    setState(AGENTS.taskApprovalsLoading, state.loading);
+    setState(AGENTS.taskApprovalsError, state.error ? messageOf(state.error) : null);
+  },
+);
+
+/** Test-only reset of the module-scoped pagers between action tests. */
+export function resetAgentsPagersForTests(): void {
+  agentRegistryPager.reset();
+  agentTasksPager.reset();
+  agentTaskApprovalsPager.reset();
 }
 
-async function refreshTaskApprovals(
-  setState: CatalogSetState,
-  taskId: string,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
-): Promise<void> {
+/**
+ * Non-admin writers may create/review only their own agents' runs. The registry is paged, so
+ * "do I own any agent?" is a one-row server-scoped probe, never a derivation from one page.
+ */
+async function refreshOwnedAgentsProbe(setState: CatalogSetState): Promise<void> {
   try {
-    const page = await fetchToolApprovals(taskId, undefined, cursor);
-    setState(ADMIN_STATE.agents.taskApprovals, page.items);
-    setState(ADMIN_STATE.agents.taskApprovalsNextCursor, page.nextCursor);
-    setState(ADMIN_STATE.agents.taskApprovalsCursors, cursors);
-  } catch {
-    // A run with no decisions answers with an empty list; a real failure leaves the surface empty rather than blocking the panel.
-    setState(ADMIN_STATE.agents.taskApprovals, []);
-    setState(ADMIN_STATE.agents.taskApprovalsNextCursor, null);
-    setState(ADMIN_STATE.agents.taskApprovalsCursors, [null]);
+    const minePage = await fetchRegisteredAgents(1, null, { mine: true });
+    setState(AGENTS.hasOwnedAgents, minePage.items.length > 0);
+  } catch (error) {
+    setState(AGENTS.error, messageOf(error));
   }
+}
+
+/** After a write both tables reload the page they are showing (a failure keeps it). */
+async function refreshAgents(setState: CatalogSetState): Promise<void> {
+  await Promise.all([
+    agentRegistryPager.attach(setState, {}).reload(),
+    agentTasksPager.attach(setState, {}).reload(),
+    refreshOwnedAgentsProbe(setState),
+  ]);
+}
+
+async function reloadTaskApprovals(setState: CatalogSetState, taskId: string): Promise<void> {
+  await reloadOrFirst(agentTaskApprovalsPager, setState, { taskId });
 }
 
 export const agentActions = {
   loadAgentsAdmin: (async (params, setState) => {
-    const { cursor, cursors, registryCursor, registryCursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-      registryCursor?: string | null;
-      registryCursors?: Array<string | null>;
-    };
+    void params;
     setState(ADMIN_STATE.agents.loading, true);
     setState(ADMIN_STATE.agents.error, null);
     try {
-      await loadAgentsPage(
-        setState,
-        cursor ?? null,
-        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-        registryCursor ?? null,
-        Array.isArray(registryCursors) && registryCursors.length > 0 ? registryCursors : [null],
-      );
-    } catch (err) {
-      setState(ADMIN_STATE.agents.error, err instanceof Error ? err.message : String(err));
-      setState(ADMIN_STATE.agents.tasks, []);
-      setState(ADMIN_STATE.agents.tasksNextCursor, null);
-      setState(ADMIN_STATE.agents.tasksCursors, [null]);
-      setState(ADMIN_STATE.agents.registry, []);
-      setState(ADMIN_STATE.agents.registryNextCursor, null);
-      setState(ADMIN_STATE.agents.registryCursors, [null]);
-      setState(ADMIN_STATE.agents.hasOwnedAgents, false);
+      const registry = agentRegistryPager.attach(setState, {});
+      const tasks = agentTasksPager.attach(setState, {});
+      await Promise.all([
+        applyPagerQuery(registry, {}),
+        applyPagerQuery(tasks, {}),
+        refreshOwnedAgentsProbe(setState),
+      ]);
     } finally {
       setState(ADMIN_STATE.agents.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  nextAgentTasksPage: (async (_params, setState) => {
+    await nextPagerPage(agentTasksPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentTasksPage: (async (_params, setState) => {
+    await previousPagerPage(agentTasksPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  nextAgentRegistryPage: (async (_params, setState) => {
+    await nextPagerPage(agentRegistryPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentRegistryPage: (async (_params, setState) => {
+    await previousPagerPage(agentRegistryPager, setState);
   }) satisfies CatalogActionHandler,
 
   registerAgent: (async (params, setState) => {
@@ -154,17 +211,18 @@ export const agentActions = {
   }) satisfies CatalogActionHandler,
 
   loadAgentTaskApprovals: (async (params, setState) => {
-    const { taskId, cursor, cursors } = params as {
-      taskId: string;
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    await refreshTaskApprovals(
-      setState,
-      taskId,
-      cursor ?? null,
-      Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-    );
+    const { taskId } = params as { taskId: string };
+    const query = { taskId };
+    const pager = agentTaskApprovalsPager.attach(setState, query);
+    await applyPagerQuery(pager, query);
+  }) satisfies CatalogActionHandler,
+
+  nextAgentTaskApprovalsPage: (async (_params, setState) => {
+    await nextPagerPage(agentTaskApprovalsPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentTaskApprovalsPage: (async (_params, setState) => {
+    await previousPagerPage(agentTaskApprovalsPager, setState);
   }) satisfies CatalogActionHandler,
 
   recordAgentTaskToolApproval: (async (params, setState) => {
@@ -175,7 +233,7 @@ export const agentActions = {
       reason?: string;
     };
     await recordToolApproval(taskId, { tool, decision, ...(reason ? { reason } : {}) });
-    await refreshTaskApprovals(setState, taskId);
+    await reloadTaskApprovals(setState, taskId);
   }) satisfies CatalogActionHandler,
 
   createAgentTask: (async (params, setState) => {

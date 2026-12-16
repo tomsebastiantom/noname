@@ -17,7 +17,7 @@ export type WebhookOutboundDeliveryRow = import("zod").infer<
 >;
 
 export async function loadWebhookSubscriptions(
-  query: { limit?: number; cursor?: string | null } = {},
+  query: { limit?: number; cursor?: string | null; signal?: AbortSignal } = {},
 ): Promise<CursorPage<WebhookSubscriptionRow>> {
   // Parsed through the contract; the `?? []` fallback went with the cast.
   return apiFetchDataParsed(
@@ -27,6 +27,7 @@ export async function loadWebhookSubscriptions(
       {},
     ),
     webhookSubscriptionsPageSchema,
+    query.signal ? { signal: query.signal } : {},
   );
 }
 
@@ -76,7 +77,7 @@ export async function deleteWebhookSubscription(subscriptionId: string): Promise
 }
 
 export async function loadWebhookOutboundDeliveries(
-  query: { limit?: number; cursor?: string | null } = {},
+  query: { limit?: number; cursor?: string | null; signal?: AbortSignal } = {},
 ): Promise<CursorPage<WebhookOutboundDeliveryRow>> {
   return apiFetchDataParsed(
     buildPageUrl(
@@ -85,6 +86,7 @@ export async function loadWebhookOutboundDeliveries(
       {},
     ),
     webhookOutboundDeliveriesPageSchema,
+    query.signal ? { signal: query.signal } : {},
   );
 }
 

@@ -56,33 +56,55 @@ afterEach(() => {
 
 describe("listAudiences parses its contract", () => {
   it("returns parsed definitions", async () => {
-    respondWith([DEFINITION]);
+    respondWith({ items: [DEFINITION], nextCursor: "next-audiences" });
 
-    await expect(listAudiences()).resolves.toEqual([DEFINITION]);
+    await expect(listAudiences()).resolves.toEqual({
+      items: [DEFINITION],
+      nextCursor: "next-audiences",
+    });
   });
 
   it("rejects a definition whose status the server does not declare", async () => {
-    respondWith([{ ...DEFINITION, status: "paused" }]);
+    respondWith({ items: [{ ...DEFINITION, status: "paused" }], nextCursor: null });
 
     await expect(listAudiences()).rejects.toThrow(/status/);
   });
 
   it("rejects a drifted nested condition instead of rendering it", async () => {
-    respondWith([
-      {
-        ...DEFINITION,
-        versions: [
-          {
-            ...DEFINITION.versions[0],
-            condition: { any: [{ field: "orderCount", operator: "gteOrMore", value: 1 }] },
-          },
-        ],
-      },
-    ]);
+    respondWith({
+      items: [
+        {
+          ...DEFINITION,
+          versions: [
+            {
+              ...DEFINITION.versions[0],
+              condition: { any: [{ field: "orderCount", operator: "gteOrMore", value: 1 }] },
+            },
+          ],
+        },
+      ],
+      nextCursor: null,
+    });
 
     // zod reports the union path (`0.versions.0.condition`) rather than the leaf operator, so assert the path the boundary
     // actually renders.
     await expect(listAudiences()).rejects.toThrow(/versions\.0\.condition/);
+  });
+
+  it("encodes the page cursor instead of an offset", async () => {
+    const fetchMock = vi.fn(async (..._args: unknown[]) =>
+      new Response(JSON.stringify({ data: { items: [DEFINITION], nextCursor: null } }), {
+        status: 200,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await listAudiences({ limit: 25, cursor: "pc1.k1.opaque" });
+
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain("limit=25");
+    expect(url).toContain("cursor=pc1.k1.opaque");
+    expect(url).not.toContain("offset=");
   });
 });
 

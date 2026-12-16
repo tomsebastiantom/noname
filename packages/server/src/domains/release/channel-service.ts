@@ -1,10 +1,16 @@
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import { currentRequestId } from "../../kernel/http/request-context";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
 import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
 import type { ApprovalHook } from "./pointer-service";
+import {
+  RELEASE_CHANNELS_CURSOR_KIND,
+  releaseChannelListFingerprint,
+  releaseCursorCodec,
+} from "./pagination";
 import type { ChannelService, ChannelStore, ReleaseChannelDTO, ReleaseService } from "./ports";
 
 /**
@@ -19,6 +25,7 @@ export function createChannelService(
   evidence?: EvidenceService,
   approve?: ApprovalHook,
   promotionGate?: ReleasePromotionGate,
+  cursorCodec?: CursorCodec,
 ): ChannelService {
   const get = async (orgId: string, channel: string): Promise<ReleaseChannelDTO> => {
     const existing = await store.get(orgId, channel);
@@ -28,6 +35,14 @@ export function createChannelService(
 
   return {
     list: (orgId) => store.list(orgId),
+    async listPage(orgId, page) {
+      const rows = await store.listPage(orgId, page);
+      return pageFromRows(rows, page.limit, (row) => [row.channel, row.id] as const, {
+        codec: cursorCodec ?? releaseCursorCodec(),
+        kind: RELEASE_CHANNELS_CURSOR_KIND,
+        fingerprint: releaseChannelListFingerprint(),
+      });
+    },
     get,
 
     async activate(orgId, channel, releaseId, actor) {

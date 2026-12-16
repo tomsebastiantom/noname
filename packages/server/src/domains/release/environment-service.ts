@@ -1,9 +1,15 @@
 import { ConflictError } from "../../kernel/errors/domain-error";
 import { currentRequestId } from "../../kernel/http/request-context";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
 import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
+import {
+  RELEASE_ENVIRONMENTS_CURSOR_KIND,
+  releaseCursorCodec,
+  releaseEnvironmentListFingerprint,
+} from "./pagination";
 import type {
   EnvironmentService,
   EnvironmentStore,
@@ -20,6 +26,7 @@ export function createEnvironmentService(
   releases: ReleaseService,
   evidence?: EvidenceService,
   promotionGate?: ReleasePromotionGate,
+  cursorCodec?: CursorCodec,
 ): EnvironmentService {
   const switchTo = async (
     orgId: string,
@@ -106,6 +113,14 @@ export function createEnvironmentService(
     },
 
     list: (orgId) => store.list(orgId),
+    async listPage(orgId, page) {
+      const rows = await store.listPage(orgId, page);
+      return pageFromRows(rows, page.limit, (row) => [row.name, row.id] as const, {
+        codec: cursorCodec ?? releaseCursorCodec(),
+        kind: RELEASE_ENVIRONMENTS_CURSOR_KIND,
+        fingerprint: releaseEnvironmentListFingerprint(),
+      });
+    },
   };
 }
 

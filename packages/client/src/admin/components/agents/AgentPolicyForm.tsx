@@ -67,14 +67,15 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
     | string
     | null
     | undefined;
-  const killSwitchesCursors =
-    (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesCursors) as
-      | Array<string | null>
-      | undefined) ?? [null];
+  const killSwitchesCursors = (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesCursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   const killSwitchesError = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesError) as
     | string
     | null
     | undefined;
+  const killSwitchesLoading =
+    (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesLoading) as boolean | undefined) ?? false;
   const registry =
     (useStateValue(ADMIN_STATE.agentPolicy.registry) as RegisteredAgent[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.agentPolicy.loading) as boolean | undefined) ?? true;
@@ -225,22 +226,12 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
 
   function nextSwitchesPage(): void {
     if (!killSwitchesNextCursor) return;
-    void execute({
-      action: "loadAgentPolicyKillSwitches",
-      params: {
-        cursor: killSwitchesNextCursor,
-        cursors: [...killSwitchesCursors, killSwitchesNextCursor],
-      },
-    });
+    void execute({ action: "nextAgentKillSwitchesPage" });
   }
 
   function previousSwitchesPage(): void {
     if (killSwitchesCursors.length <= 1) return;
-    const history = killSwitchesCursors.slice(0, -1);
-    void execute({
-      action: "loadAgentPolicyKillSwitches",
-      params: { cursor: history[history.length - 1] ?? null, cursors: history },
-    });
+    void execute({ action: "previousAgentKillSwitchesPage" });
   }
 
   return (
@@ -513,7 +504,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={killSwitchesCursors.length <= 1}
+                disabled={killSwitchesLoading || killSwitchesCursors.length <= 1}
                 onClick={previousSwitchesPage}
               >
                 {labels.previousLabel}
@@ -522,7 +513,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!killSwitchesNextCursor}
+                disabled={killSwitchesLoading || !killSwitchesNextCursor}
                 onClick={nextSwitchesPage}
               >
                 {labels.nextLabel}

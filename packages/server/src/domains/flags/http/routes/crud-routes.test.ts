@@ -61,7 +61,9 @@ beforeEach(() => {
 
 describe("flags CRUD routes satisfy their descriptors", () => {
   it("answers the list with a payload the descriptor accepts", async () => {
-    const routes = app({ list: vi.fn(async () => [flag()]) });
+    const routes = app({
+      listPage: vi.fn(async () => ({ items: [flag()], nextCursor: null })),
+    });
 
     const response = await routes.request("/");
     const payload = await body(response);
@@ -98,7 +100,12 @@ describe("flags CRUD routes satisfy their descriptors", () => {
   });
 
   it("fails with a coded error when the service returns an undeclared status", async () => {
-    const routes = app({ list: vi.fn(async () => [flag({ status: "paused" as never })]) });
+    const routes = app({
+      listPage: vi.fn(async () => ({
+        items: [flag({ status: "paused" as never })],
+        nextCursor: null,
+      })),
+    });
 
     const response = await routes.request("/");
     const payload = (await body(response)) as { code?: string; error?: string };
@@ -110,20 +117,23 @@ describe("flags CRUD routes satisfy their descriptors", () => {
 
   it("answers evaluation history with records the contract accepts", async () => {
     const routes = app({
-      listEvaluations: vi.fn(async () => [
-        {
-          id: "eval-1",
-          flagId: "flag-1",
-          orgId: "org-1",
-          subjectKind: "account",
-          value: true,
-          matchedRule: 0,
-          reason: "targeting_match",
-          schemaId: null,
-          variantId: null,
-          evaluatedAt: new Date("2026-11-30T10:00:00.000Z"),
-        },
-      ]),
+      listEvaluationsPage: vi.fn(async () => ({
+        items: [
+          {
+            id: "eval-1",
+            flagId: "flag-1",
+            orgId: "org-1",
+            subjectKind: "account",
+            value: true,
+            matchedRule: 0,
+            reason: "targeting_match",
+            schemaId: null,
+            variantId: null,
+            evaluatedAt: new Date("2026-11-30T10:00:00.000Z"),
+          },
+        ],
+        nextCursor: null,
+      })),
     });
 
     const response = await routes.request("/flag-1/evaluations");
@@ -136,20 +146,23 @@ describe("flags CRUD routes satisfy their descriptors", () => {
   it("rejects an evaluation record whose subject kind the contract does not declare", async () => {
     // The descriptor used to be `z.array(z.unknown())`, so this passed through unvalidated.
     const routes = app({
-      listEvaluations: vi.fn(async () => [
-        {
-          id: "eval-1",
-          flagId: "flag-1",
-          orgId: "org-1",
-          subjectKind: "device",
-          value: true,
-          matchedRule: 0,
-          reason: "targeting_match",
-          schemaId: null,
-          variantId: null,
-          evaluatedAt: new Date("2026-11-30T10:00:00.000Z"),
-        },
-      ]),
+      listEvaluationsPage: vi.fn(async () => ({
+        items: [
+          {
+            id: "eval-1",
+            flagId: "flag-1",
+            orgId: "org-1",
+            subjectKind: "device",
+            value: true,
+            matchedRule: 0,
+            reason: "targeting_match",
+            schemaId: null,
+            variantId: null,
+            evaluatedAt: new Date("2026-11-30T10:00:00.000Z"),
+          },
+        ],
+        nextCursor: null,
+      })),
     });
 
     const response = await routes.request("/flag-1/evaluations");

@@ -83,25 +83,43 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
         );
       return { ...mapDefinition(row), versions: versions.map(mapVersion) };
     },
-    async listDefinitions(orgId) {
+    async listDefinitions(orgId, page) {
+      const conditions = [eq(audienceDefinitions.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${audienceDefinitions.key}, ${audienceDefinitions.id}) > (${page.position[0]}::text, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
         .select()
         .from(audienceDefinitions)
-        .where(eq(audienceDefinitions.orgId, orgId));
-      return Promise.all(
-        rows.map(async (row) => {
-          const versions = await db
-            .select()
-            .from(audienceDefinitionVersions)
-            .where(
-              and(
-                eq(audienceDefinitionVersions.orgId, orgId),
-                eq(audienceDefinitionVersions.audienceKey, row.key),
-              ),
-            );
-          return { ...mapDefinition(row), versions: versions.map(mapVersion) };
-        }),
-      );
+        .where(and(...conditions))
+        .orderBy(audienceDefinitions.key, audienceDefinitions.id)
+        .limit(page.limit + 1);
+      if (rows.length === 0) return [];
+      const versions = await db
+        .select()
+        .from(audienceDefinitionVersions)
+        .where(
+          and(
+            eq(audienceDefinitionVersions.orgId, orgId),
+            inArray(
+              audienceDefinitionVersions.audienceKey,
+              rows.map((row) => row.key),
+            ),
+          ),
+        )
+        .orderBy(audienceDefinitionVersions.audienceKey, audienceDefinitionVersions.version);
+      const byKey = new Map<string, typeof versions>();
+      for (const version of versions) {
+        const list = byKey.get(version.audienceKey) ?? [];
+        list.push(version);
+        byKey.set(version.audienceKey, list);
+      }
+      return rows.map((row) => ({
+        ...mapDefinition(row),
+        versions: (byKey.get(row.key) ?? []).map(mapVersion),
+      }));
     },
     async createVersion(input) {
       const [row] = await db

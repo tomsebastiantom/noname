@@ -41,6 +41,8 @@ export type AccountNotificationPrefsState = NotificationPreferences & {
 /** json-render $state paths for /account/notifications. */
 export const ACCOUNT_INBOX_STATE = {
   loaded: "/account/inbox/loaded",
+  /** Cursor history from the shared CursorPager (`[null]` is page one). */
+  cursors: "/account/inbox/cursors",
   loading: "/account/inbox/loading",
   error: "/account/inbox/error",
 } as const;

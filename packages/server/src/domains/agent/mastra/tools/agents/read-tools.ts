@@ -433,11 +433,12 @@ export function createReadFeatureFlagsTool(deps: AgentToolDeps, scope: AgentTool
       const flags = deps.reads?.flags;
       if (!flags) return refuse("read_port_unavailable", { port: "flags" });
 
-      const rows = await flags.list(orgId, {
-        limit: clampReadLimit(limit),
+      const rows = (
+        await flags.list(orgId, {
         ...(status ? { status } : {}),
         ...(type ? { type: type as never } : {}),
-      });
+        })
+      ).slice(0, clampReadLimit(limit));
       return {
         count: rows.length,
         flags: rows.map((flag) => ({

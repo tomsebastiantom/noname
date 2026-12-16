@@ -64,9 +64,9 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
     | string
     | null
     | undefined;
-  const draftsCursors =
-    (useStateValue(ADMIN_STATE.agentReview.draftsCursors) as Array<string | null> | undefined) ??
-    [null];
+  const draftsCursors = (useStateValue(ADMIN_STATE.agentReview.draftsCursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   const selectedDraftId = useStateValue(ADMIN_STATE.agentReview.selectedDraftId) as
     | string
     | null
@@ -80,13 +80,13 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
 
   const approvalQueue =
     (useStateValue(ADMIN_STATE.agentReview.approvalQueue) as AgentTask[] | undefined) ?? [];
-  const approvalQueueNextCursor = useStateValue(
-    ADMIN_STATE.agentReview.approvalQueueNextCursor,
-  ) as string | null | undefined;
-  const approvalQueueCursors =
-    (useStateValue(ADMIN_STATE.agentReview.approvalQueueCursors) as
-      | Array<string | null>
-      | undefined) ?? [null];
+  const approvalQueueNextCursor = useStateValue(ADMIN_STATE.agentReview.approvalQueueNextCursor) as
+    | string
+    | null
+    | undefined;
+  const approvalQueueCursors = (useStateValue(ADMIN_STATE.agentReview.approvalQueueCursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   const approvals =
     (useStateValue(ADMIN_STATE.agentReview.approvals) as
       | Record<string, ToolApproval[]>
@@ -158,39 +158,22 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
 
   function nextDraftsPage(): void {
     if (!draftsNextCursor) return;
-    void execute({
-      action: "loadAgentReview",
-      params: { cursor: draftsNextCursor, cursors: [...draftsCursors, draftsNextCursor] },
-    });
+    void execute({ action: "nextAgentDraftsPage" });
   }
 
   function previousDraftsPage(): void {
     if (draftsCursors.length <= 1) return;
-    const history = draftsCursors.slice(0, -1);
-    void execute({
-      action: "loadAgentReview",
-      params: { cursor: history[history.length - 1] ?? null, cursors: history },
-    });
+    void execute({ action: "previousAgentDraftsPage" });
   }
 
   function nextApprovalQueuePage(): void {
     if (!approvalQueueNextCursor) return;
-    void execute({
-      action: "loadAgentApprovalQueue",
-      params: {
-        cursor: approvalQueueNextCursor,
-        cursors: [...approvalQueueCursors, approvalQueueNextCursor],
-      },
-    });
+    void execute({ action: "nextAgentApprovalQueuePage" });
   }
 
   function previousApprovalQueuePage(): void {
     if (approvalQueueCursors.length <= 1) return;
-    const history = approvalQueueCursors.slice(0, -1);
-    void execute({
-      action: "loadAgentApprovalQueue",
-      params: { cursor: history[history.length - 1] ?? null, cursors: history },
-    });
+    void execute({ action: "previousAgentApprovalQueuePage" });
   }
 
   if (loading) {

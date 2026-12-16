@@ -1,5 +1,8 @@
+import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { FlagService } from "../../ports";
 
 export interface FlagRouteDeps {
   service: FlagService;
+  /** Fixed-key codec for tests; the route resolves the deployment codec when absent. */
+  cursorCodec?: CursorCodec;
 }

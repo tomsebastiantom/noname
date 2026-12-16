@@ -1009,6 +1009,8 @@ export const featureFlagsAdminLabels = {
   offLabel: "Off",
   togglingLabel: "Saving…",
   forbiddenLabel: "Feature flags require the flags manager or store admin role.",
+  previousLabel: "Previous",
+  nextLabel: "Next",
 };
 
 export const audiencesAdminLabels = {
@@ -1018,6 +1020,8 @@ export const audiencesAdminLabels = {
   loadingLabel: "Loading audience configuration…",
   emptyLabel: "No audiences yet. Create a stable audience key to author your first rule.",
   forbiddenLabel: "Audience management requires tenant management access.",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   createTitle: "Audience definition",
   keyLabel: "Stable audience key",
   keyPlaceholder: "recent_buyer",

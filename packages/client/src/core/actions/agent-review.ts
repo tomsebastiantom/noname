@@ -2,6 +2,8 @@ import type { AgentPolicy } from "@noname/contracts";
 import { isTerminalRunStatus, mapAgentTaskStatus } from "@noname/contracts";
 import {
   type AgentDraft,
+  type AgentKillSwitch,
+  type AgentTask,
   applyAgentDraft,
   approveAgentDraft,
   fetchAgentDraft,
@@ -17,29 +19,49 @@ import {
   recordToolApproval,
   rejectAgentDraft,
   saveAgentPolicies,
+  type ToolApproval,
 } from "../../auth/agents";
 import { ADMIN_STATE } from "../admin-state";
+import {
+  ActionPager,
+  applyPagerQuery,
+  nextPagerPage,
+  pageCursors,
+  previousPagerPage,
+  reloadOrFirst,
+} from "./action-pager";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const REVIEW = ADMIN_STATE.agentReview;
+
+type AgentReviewListQuery = Record<string, never>;
+
 /**
  * The draft queue is one server page, newest first. It deliberately lists every lifecycle status:
  * the server cannot merge two per-status pages while keeping a single deterministic order, and
- * the row's status badge tells the reviewer what is still actionable. Writes reset to page one.
+ * the row's status badge tells the reviewer what is still actionable.
  */
-async function refreshDrafts(
-  setState: CatalogSetState,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
-): Promise<void> {
-  const page = await fetchAgentDrafts({ cursor });
-  setState(ADMIN_STATE.agentReview.drafts, page.items);
-  setState(ADMIN_STATE.agentReview.draftsNextCursor, page.nextCursor);
-  setState(ADMIN_STATE.agentReview.draftsCursors, cursors);
-}
+const agentDraftsPager = new ActionPager<AgentDraft, AgentReviewListQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await fetchAgentDrafts({
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== null ? { cursor } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(REVIEW.drafts, [...state.items]);
+    setState(REVIEW.draftsNextCursor, state.nextCursor);
+    setState(REVIEW.draftsCursors, pageCursors(state));
+    setState(REVIEW.loading, state.loading);
+    setState(REVIEW.error, state.error ? message(state.error) : null);
+  },
+);
 
 /**
  * The parked-run queue and, per run, the decisions already recorded (SRV-EX-08).
@@ -47,23 +69,72 @@ async function refreshDrafts(
  * One read per parked run is what makes the surface actionable: the approval row is per `(task, tool)`, so a run's
  * pending tools cannot be derived from the run alone.
  */
-async function refreshApprovalQueue(
-  setState: CatalogSetState,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
-): Promise<void> {
-  const page = await fetchAgentTasks("awaiting_approval", undefined, cursor);
-  const tasks = page.items;
-  const decisions = await Promise.all(
-    tasks.map(
-      async (task) =>
-        [task.id, (await fetchToolApprovals(task.id, 100)).items] as const,
-    ),
-  );
-  setState(ADMIN_STATE.agentReview.approvalQueue, tasks);
-  setState(ADMIN_STATE.agentReview.approvalQueueNextCursor, page.nextCursor);
-  setState(ADMIN_STATE.agentReview.approvalQueueCursors, cursors);
-  setState(ADMIN_STATE.agentReview.approvals, Object.fromEntries(decisions));
+let approvalQueueDecisions: Record<string, ToolApproval[]> = {};
+
+const agentApprovalQueuePager = new ActionPager<AgentTask, AgentReviewListQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await fetchAgentTasks(
+      "awaiting_approval",
+      limit,
+      cursor,
+      signal ? { signal } : {},
+    );
+    const tasks = page.items;
+    const decisions = await Promise.all(
+      tasks.map(
+        async (task) =>
+          [
+            task.id,
+            (await fetchToolApprovals(task.id, 100, undefined, signal ? { signal } : {})).items,
+          ] as const,
+      ),
+    );
+    approvalQueueDecisions = Object.fromEntries(decisions);
+    return { items: tasks, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(REVIEW.approvalQueue, [...state.items]);
+    setState(REVIEW.approvalQueueNextCursor, state.nextCursor);
+    setState(REVIEW.approvalQueueCursors, pageCursors(state));
+    setState(REVIEW.approvals, approvalQueueDecisions);
+    setState(REVIEW.approvalsLoading, state.loading);
+    setState(REVIEW.approvalsError, state.error ? message(state.error) : null);
+  },
+);
+
+/** Tenant-wide first, then per-agent switches; page size 100 is the endpoint cap. */
+const agentKillSwitchesPager = new ActionPager<AgentKillSwitch, AgentReviewListQuery>(
+  async ({ cursor, signal }) => {
+    const page = await fetchAgentKillSwitches(100, cursor, {
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(ADMIN_STATE.agentPolicy.killSwitches, [...state.items]);
+    setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, state.nextCursor);
+    setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, pageCursors(state));
+    setState(ADMIN_STATE.agentPolicy.killSwitchesLoading, state.loading);
+    setState(ADMIN_STATE.agentPolicy.killSwitchesError, state.error ? message(state.error) : null);
+  },
+);
+
+/** Test-only reset of the module-scoped pagers between action tests. */
+export function resetAgentReviewPagersForTests(): void {
+  agentDraftsPager.reset();
+  agentApprovalQueuePager.reset();
+  agentKillSwitchesPager.reset();
+  approvalQueueDecisions = {};
+}
+
+/** Reload the current drafts page after a decision; a failure keeps the page and shows the error. */
+async function refreshDrafts(setState: CatalogSetState): Promise<void> {
+  await reloadOrFirst(agentDraftsPager, setState, {});
+}
+
+/** Reload the current parked-run page after a decision; a failure keeps the page and shows the error. */
+async function refreshApprovalQueue(setState: CatalogSetState): Promise<void> {
+  await reloadOrFirst(agentApprovalQueuePager, setState, {});
 }
 
 /** The bound and interval of the post-decision settle read; the resume normally re-parks in ~200 ms. */
@@ -159,26 +230,17 @@ async function refreshPolicy(setState: CatalogSetState): Promise<void> {
 
 export const agentReviewActions = {
   loadAgentReview: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    setState(ADMIN_STATE.agentReview.loading, true);
-    setState(ADMIN_STATE.agentReview.error, null);
-    try {
-      await refreshDrafts(
-        setState,
-        cursor ?? null,
-        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-      );
-    } catch (error) {
-      setState(ADMIN_STATE.agentReview.drafts, []);
-      setState(ADMIN_STATE.agentReview.draftsNextCursor, null);
-      setState(ADMIN_STATE.agentReview.draftsCursors, [null]);
-      setState(ADMIN_STATE.agentReview.error, message(error));
-    } finally {
-      setState(ADMIN_STATE.agentReview.loading, false);
-    }
+    void params;
+    const pager = agentDraftsPager.attach(setState, {});
+    await applyPagerQuery(pager, {});
+  }) satisfies CatalogActionHandler,
+
+  nextAgentDraftsPage: (async (_params, setState) => {
+    await nextPagerPage(agentDraftsPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentDraftsPage: (async (_params, setState) => {
+    await previousPagerPage(agentDraftsPager, setState);
   }) satisfies CatalogActionHandler,
 
   /**
@@ -187,27 +249,17 @@ export const agentReviewActions = {
    * still get the drafts surface, so a refusal here degrades one section instead of blanking the panel.
    */
   loadAgentApprovalQueue: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    setState(ADMIN_STATE.agentReview.approvalsLoading, true);
-    setState(ADMIN_STATE.agentReview.approvalsError, null);
-    try {
-      await refreshApprovalQueue(
-        setState,
-        cursor ?? null,
-        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-      );
-    } catch (error) {
-      setState(ADMIN_STATE.agentReview.approvalQueue, []);
-      setState(ADMIN_STATE.agentReview.approvalQueueNextCursor, null);
-      setState(ADMIN_STATE.agentReview.approvalQueueCursors, [null]);
-      setState(ADMIN_STATE.agentReview.approvals, {});
-      setState(ADMIN_STATE.agentReview.approvalsError, message(error));
-    } finally {
-      setState(ADMIN_STATE.agentReview.approvalsLoading, false);
-    }
+    void params;
+    const pager = agentApprovalQueuePager.attach(setState, {});
+    await applyPagerQuery(pager, {});
+  }) satisfies CatalogActionHandler,
+
+  nextAgentApprovalQueuePage: (async (_params, setState) => {
+    await nextPagerPage(agentApprovalQueuePager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentApprovalQueuePage: (async (_params, setState) => {
+    await previousPagerPage(agentApprovalQueuePager, setState);
   }) satisfies CatalogActionHandler,
 
   selectAgentDraft: (async (params, setState) => {
@@ -267,11 +319,12 @@ export const agentReviewActions = {
     setState(ADMIN_STATE.agentPolicy.loading, true);
     setState(ADMIN_STATE.agentPolicy.error, null);
     setState(ADMIN_STATE.agentPolicy.killSwitchesError, null);
+    const killSwitchesPager = agentKillSwitchesPager.attach(setState, {});
     try {
       const [budget, stored, switches, registry] = await Promise.allSettled([
         loadAgentBudget(),
         fetchAgentPolicies(),
-        fetchAgentKillSwitches(100),
+        applyPagerQuery(killSwitchesPager, {}),
         fetchRegisteredAgents(100),
       ]);
       if (budget.status === "fulfilled") {
@@ -284,16 +337,9 @@ export const agentReviewActions = {
         ADMIN_STATE.agentPolicy.storedPolicies,
         stored.status === "fulfilled" ? stored.value : {},
       );
-      if (switches.status === "fulfilled") {
-        setState(ADMIN_STATE.agentPolicy.killSwitches, switches.value.items);
-        setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, switches.value.nextCursor);
-        setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
-      } else {
-        setState(ADMIN_STATE.agentPolicy.killSwitches, []);
-        setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, null);
-        setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
-        setState(ADMIN_STATE.agentPolicy.killSwitchesError, message(switches.reason));
-      }
+      // The switch page mirrors itself through `agentKillSwitchesPager` (items, history, loading, error);
+      // a refusal or navigation failure keeps the current rows and exposes its own recoverable error.
+      void switches;
       // The registry is a label source (agent id → name) and the per-agent `paused` flag; a refusal degrades labels,
       // never the numbers.
       setState(
@@ -307,23 +353,17 @@ export const agentReviewActions = {
 
   /** Page the kill-switch table (tenant row first, then per-agent switches). */
   loadAgentPolicyKillSwitches: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    const history = Array.isArray(cursors) && cursors.length > 0 ? cursors : [null];
-    setState(ADMIN_STATE.agentPolicy.killSwitchesError, null);
-    try {
-      const page = await fetchAgentKillSwitches(100, cursor ?? null);
-      setState(ADMIN_STATE.agentPolicy.killSwitches, page.items);
-      setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, page.nextCursor);
-      setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, history);
-    } catch (error) {
-      setState(ADMIN_STATE.agentPolicy.killSwitches, []);
-      setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, null);
-      setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
-      setState(ADMIN_STATE.agentPolicy.killSwitchesError, message(error));
-    }
+    void params;
+    const pager = agentKillSwitchesPager.attach(setState, {});
+    await applyPagerQuery(pager, {});
+  }) satisfies CatalogActionHandler,
+
+  nextAgentKillSwitchesPage: (async (_params, setState) => {
+    await nextPagerPage(agentKillSwitchesPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentKillSwitchesPage: (async (_params, setState) => {
+    await previousPagerPage(agentKillSwitchesPager, setState);
   }) satisfies CatalogActionHandler,
 
   saveAgentPolicy: (async (params, setState) => {
@@ -361,9 +401,6 @@ export const agentReviewActions = {
       ...(agentId ? { agentId } : {}),
       ...(reason ? { reason } : {}),
     });
-    const page = await fetchAgentKillSwitches(100);
-    setState(ADMIN_STATE.agentPolicy.killSwitches, page.items);
-    setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, page.nextCursor);
-    setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
+    await reloadOrFirst(agentKillSwitchesPager, setState, {});
   }) satisfies CatalogActionHandler,
 };

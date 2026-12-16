@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, lt, lte, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
@@ -63,12 +63,36 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
             : eq(flags.schemaId, filters.schemaId),
         );
       }
-      const limit = Math.min(Math.max(filters.limit ?? FLAG_LIST_LIMIT, 1), 1000);
       const rows = await db
         .select()
         .from(flags)
         .where(and(...conditions))
-        .limit(limit);
+        .limit(FLAG_LIST_LIMIT);
+      return rows.map(mapFlag);
+    },
+
+    async listPage(orgId, filters, page) {
+      const conditions = [eq(flags.orgId, orgId)];
+      if (filters.status) conditions.push(eq(flags.status, filters.status));
+      if (filters.type) conditions.push(eq(flags.type, filters.type));
+      if (filters.schemaId !== undefined) {
+        conditions.push(
+          filters.schemaId === null
+            ? eq(flags.schemaId, null as unknown as string)
+            : eq(flags.schemaId, filters.schemaId),
+        );
+      }
+      if (page.position) {
+        conditions.push(
+          sql`(${flags.key}, ${flags.id}) > (${page.position[0]}::text, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select()
+        .from(flags)
+        .where(and(...conditions))
+        .orderBy(flags.key, flags.id)
+        .limit(page.limit + 1);
       return rows.map(mapFlag);
     },
 
@@ -133,14 +157,36 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
       if (filters.to) conditions.push(lte(flagEvaluations.evaluated_at, filters.to));
       if (filters.subjectKind)
         conditions.push(eq(flagEvaluations.subjectKind, filters.subjectKind));
-      const limit = Math.min(Math.max(filters.limit ?? EVALUATION_LIST_LIMIT, 1), 1000);
       const rows = await db
         .select()
         .from(flagEvaluations)
         .where(and(...conditions))
         .orderBy(desc(flagEvaluations.evaluated_at))
-        .limit(limit);
+        .limit(EVALUATION_LIST_LIMIT);
       return rows.map(mapEvaluation);
+    },
+
+    async listEvaluationsPage(flagId, filters, page) {
+      const conditions = [eq(flagEvaluations.flagId, flagId)];
+      if (filters.from) conditions.push(gte(flagEvaluations.evaluated_at, filters.from));
+      if (filters.to) conditions.push(lte(flagEvaluations.evaluated_at, filters.to));
+      if (filters.subjectKind)
+        conditions.push(eq(flagEvaluations.subjectKind, filters.subjectKind));
+      if (page.position) {
+        conditions.push(
+          sql`(${flagEvaluations.evaluated_at}, ${flagEvaluations.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(flagEvaluations),
+          cursorEvaluatedAt: sql<string>`to_char(${flagEvaluations.evaluated_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
+        .from(flagEvaluations)
+        .where(and(...conditions))
+        .orderBy(desc(flagEvaluations.evaluated_at), desc(flagEvaluations.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...mapEvaluation(row), cursorEvaluatedAt: row.cursorEvaluatedAt }));
     },
   };
 }

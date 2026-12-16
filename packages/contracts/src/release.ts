@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * Releases, environments, channels and the tenant pointer (CON-01).
@@ -27,7 +28,11 @@ export const releaseDtoSchema = z.object({
   artifacts: z.array(releaseArtifactDtoSchema),
 });
 
-export const releasesDtoSchema = z.array(releaseDtoSchema);
+/** One page of releases, newest first (`createdAt DESC, id DESC`). */
+export const releasesPageSchema = cursorPageSchema(releaseDtoSchema);
+export const releaseListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 export type ReleaseDto = z.infer<typeof releaseDtoSchema>;
 export type ReleaseArtifactDto = z.infer<typeof releaseArtifactDtoSchema>;
@@ -42,7 +47,11 @@ export const releaseEnvironmentDtoSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const releaseEnvironmentsDtoSchema = z.array(releaseEnvironmentDtoSchema);
+/** One page of environments, ordered by name. */
+export const releaseEnvironmentsPageSchema = cursorPageSchema(releaseEnvironmentDtoSchema);
+export const releaseEnvironmentListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 export const releaseChannelDtoSchema = z.object({
   id: z.string(),
@@ -54,7 +63,11 @@ export const releaseChannelDtoSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const releaseChannelsDtoSchema = z.array(releaseChannelDtoSchema);
+/** One page of channels, ordered by channel name. */
+export const releaseChannelsPageSchema = cursorPageSchema(releaseChannelDtoSchema);
+export const releaseChannelListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 /**
  * The tenant's current pointer; null when the tenant has never been promoted.
@@ -716,7 +729,12 @@ export type GateAcknowledgeRequestDto = z.infer<typeof gateAcknowledgeRequestSch
 /** The platform release API, as descriptors. */
 export const releaseRouteTable = {
   create: { method: "POST", path: "/api/releases", response: releaseDtoSchema },
-  list: { method: "GET", path: "/api/releases", response: releasesDtoSchema },
+  list: {
+    method: "GET",
+    path: "/api/releases",
+    query: releaseListQuerySchema,
+    response: releasesPageSchema,
+  },
   prune: {
     method: "POST",
     path: "/api/releases/prune",
@@ -777,7 +795,8 @@ export const releaseRouteTable = {
   channels: {
     method: "GET",
     path: "/api/releases/channels",
-    response: releaseChannelsDtoSchema,
+    query: releaseChannelListQuerySchema,
+    response: releaseChannelsPageSchema,
   },
   pointerAssignChannel: {
     method: "POST",
@@ -817,7 +836,8 @@ export const releaseRouteTable = {
   environments: {
     method: "GET",
     path: "/api/releases/environments",
-    response: releaseEnvironmentsDtoSchema,
+    query: releaseEnvironmentListQuerySchema,
+    response: releaseEnvironmentsPageSchema,
   },
   markReady: {
     method: "POST",
@@ -835,6 +855,7 @@ export const releaseRouteTable = {
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     path: string;
     response: z.ZodTypeAny;
+    query?: z.ZodTypeAny;
     /**
      * Optional body descriptor. The differential run is the first release route whose request is part of the
      * contract rather than a local route schema, because its body *is* the four result shapes.

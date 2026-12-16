@@ -531,9 +531,23 @@ export const coreActionSchemas = {
     params: z
       .object({
         unreadOnly: z.boolean().optional(),
+        limit: z.number().int().positive().optional(),
       })
       .optional(),
     description: "Load signed-in customer in-app notification inbox",
+  },
+  nextAccountInboxPage: { description: "Load the next signed-in customer inbox page" },
+  previousAccountInboxPage: {
+    description: "Return to the previous signed-in customer inbox page",
+  },
+  reloadAccountInbox: {
+    params: z
+      .object({
+        unreadOnly: z.boolean().optional(),
+        limit: z.number().int().positive().optional(),
+      })
+      .optional(),
+    description: "Reload the current signed-in customer inbox page",
   },
   markAccountInboxRead: {
     params: z.object({

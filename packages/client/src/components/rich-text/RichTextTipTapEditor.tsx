@@ -25,9 +25,12 @@ import {
   type ContentAdminEntryDto,
   listContentEntriesPage,
 } from "../../documents/content-entries";
+import { formatApiError } from "../../lib/api";
+import type { CursorPageFetcher } from "../../lib/pagination";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { useCursorPager } from "../use-cursor-pager";
 import { shouldEnableCollab } from "./collab-scope";
 import "./rich-text-editor.css";
 import type { MediaFieldLabels } from "../content/MediaFieldInput";
@@ -759,51 +762,43 @@ function EntryPicker({
   const trimmed = entryType.trim();
   const [draftQuery, setDraftQuery] = useState("");
   const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [previousCursors, setPreviousCursors] = useState<Array<string | null>>([]);
-  const [entries, setEntries] = useState<ContentAdminEntryDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!trimmed) {
-      setEntries([]);
-      setNextCursor(null);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    void listContentEntriesPage({
-      types: [trimmed],
-      ...(query ? { q: query } : {}),
-      limit: 20,
-      ...(cursor !== null ? { cursor } : {}),
-    })
-      .then((page) => {
-        if (cancelled) return;
-        setEntries(page.items);
-        setNextCursor(page.nextCursor);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setEntries([]);
-        setNextCursor(null);
-        setError(cause instanceof Error ? cause.message : String(cause));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [trimmed, query, cursor]);
+  type EntryQuery = { entryType: string; q?: string };
+  const pagerQuery = useMemo<EntryQuery>(
+    () => ({ entryType: trimmed, ...(query ? { q: query } : {}) }),
+    [trimmed, query],
+  );
+  const fetchPage = useMemo<CursorPageFetcher<ContentAdminEntryDto, EntryQuery>>(
+    () =>
+      ({ query: pageQuery, cursor, limit, signal }) =>
+        pageQuery.entryType
+          ? listContentEntriesPage(
+              {
+                types: [pageQuery.entryType],
+                ...(pageQuery.q ? { q: pageQuery.q } : {}),
+                ...(limit !== undefined ? { limit } : {}),
+                ...(cursor !== null ? { cursor } : {}),
+              },
+              { signal },
+            )
+          : Promise.resolve({ items: [], nextCursor: null }),
+    [],
+  );
+  const { pager, state } = useCursorPager<ContentAdminEntryDto, EntryQuery>({
+    query: pagerQuery,
+    limit: 20,
+    fetchPage,
+  });
+  const entries = state.items;
+  const loading = state.loading;
+  const error = state.error ? formatApiError(state.error) : null;
 
   function applySearch() {
-    setCursor(null);
-    setPreviousCursors([]);
-    setQuery(draftQuery.trim());
+    const next = draftQuery.trim();
+    if (next === query) {
+      void pager.loadFirst();
+      return;
+    }
+    setQuery(next);
   }
 
   return (
@@ -862,18 +857,14 @@ function EntryPicker({
           </button>
         ))}
       </div>
-      {previousCursors.length > 0 || nextCursor !== null ? (
+      {state.previousCursors.length > 0 || state.nextCursor !== null ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             size="sm"
             variant="outline"
-            disabled={loading || previousCursors.length === 0}
-            onClick={() => {
-              const target = previousCursors[previousCursors.length - 1] ?? null;
-              setPreviousCursors((stack) => stack.slice(0, -1));
-              setCursor(target);
-            }}
+            disabled={loading || state.previousCursors.length === 0}
+            onClick={() => void pager.previous()}
           >
             {labels.richTextEntryPreviousLabel}
           </Button>
@@ -881,12 +872,8 @@ function EntryPicker({
             type="button"
             size="sm"
             variant="outline"
-            disabled={loading || nextCursor === null}
-            onClick={() => {
-              if (nextCursor === null) return;
-              setPreviousCursors((stack) => [...stack, cursor]);
-              setCursor(nextCursor);
-            }}
+            disabled={loading || state.nextCursor === null}
+            onClick={() => void pager.next()}
           >
             {labels.richTextEntryNextLabel}
           </Button>

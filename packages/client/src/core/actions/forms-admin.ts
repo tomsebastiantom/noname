@@ -15,8 +15,8 @@ import {
   type FormSubmissionBulkResultDto,
   type FormSubmissionPageDto,
   type FormSubmissionRowDto,
-  formAdminRowSchema,
   formAdminPageSchema,
+  formAdminRowSchema,
   formDistributionSchema,
   formExportPresetListSchema,
   formSubmissionBulkResultSchema,
@@ -41,6 +41,7 @@ import {
   submissionListQuery,
 } from "../components/forms/submission-filter";
 import { fetchUploadUsage } from "../forms-api";
+import { ActionPager, applyPagerQuery, pageCursors } from "./action-pager";
 import {
   applyFormPatchOperations,
   FormPatchApplicationError,
@@ -157,52 +158,163 @@ export type FormSubmissionBulkResult = FormSubmissionBulkResultDto;
 /** The tenant's stored bytes against the cap (`forms.upload.usage`), for the retention panel. */
 export type UploadUsage = UploadUsageDto;
 
-async function loadForms(
-  setState: (path: string, value: unknown) => void,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
-): Promise<void> {
-  setState(STATE.loading, true);
-  setState(STATE.error, null);
-  try {
-    const url = buildPageUrl(formsRouteTable.list.path, { cursor }, {});
-    const page = await apiFetchDataParsed(url, formAdminPageSchema);
-    setState(STATE.list, page.items);
-    setState(STATE.listNextCursor, page.nextCursor);
-    setState(STATE.listCursors, cursors);
-  } catch (cause) {
-    setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load forms");
-    setState(STATE.list, []);
-    setState(STATE.listNextCursor, null);
-    setState(STATE.listCursors, [null]);
-  } finally {
-    setState(STATE.loading, false);
-  }
+type FormsListQuery = Record<string, never>;
+
+/** The submissions pager query: the applied filters + page size, never a cursor. */
+type SubmissionsQuery = { formId: string } & Omit<SubmissionListFilter, "cursor">;
+
+type SubmissionExtras = Pick<FormSubmissionPage, "counts" | "retention" | "definitions">;
+
+/** Domain extras stay beside the shared `{items,nextCursor}` page rather than driving navigation. */
+let submissionExtras: (SubmissionExtras & { formId: string }) | null = null;
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-async function loadSubmissions(
-  setState: (path: string, value: unknown) => void,
+function submissionsQueryFromParams(
+  params: Record<string, unknown> | undefined,
   formId: string,
-  filter: SubmissionListFilter = {},
-): Promise<void> {
-  setState(STATE.submissionsLoading, true);
-  setState(STATE.submissionsError, null);
-  try {
+): SubmissionsQuery {
+  const { status, q, from, to, tag, limit } = (params ?? {}) as {
+    status?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+    tag?: string;
+    limit?: number;
+  };
+  return {
+    formId,
+    ...(status ? { status } : {}),
+    ...(q ? { q } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(tag ? { tag } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+function submissionsQueryFromFilter(
+  formId: string,
+  filter: SubmissionListFilter | undefined,
+): SubmissionsQuery {
+  const { cursor: _cursor, ...query } = filter ?? {};
+  return { formId, ...query };
+}
+
+/**
+ * The forms list pager. `CursorPager` owns the cursor history, generation/abort guard and
+ * preserve-on-failure state; the mirror only writes the state the component displays.
+ */
+const formsPager = new ActionPager<FormAdminRow, FormsListQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await apiFetchDataParsed(
+      buildPageUrl(
+        formsRouteTable.list.path,
+        {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== null ? { cursor } : {}),
+        },
+        {},
+      ),
+      formAdminPageSchema,
+      signal ? { signal } : {},
+    );
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(STATE.list, [...state.items]);
+    setState(STATE.listNextCursor, state.nextCursor);
+    setState(STATE.listCursors, pageCursors(state));
+    setState(STATE.loading, state.loading);
+    setState(STATE.error, state.error ? messageOf(state.error) : null);
+  },
+);
+
+/**
+ * The submissions pager. A form/filter/sort/limit change is a new query and resets to page one;
+ * a failed Next/Previous/reload keeps the rows and cursor history the operator is looking at.
+ */
+const submissionsPager = new ActionPager<FormSubmissionRow, SubmissionsQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const { formId, limit: queryLimit, ...filter } = query;
     // One query builder for the whole surface: status, search and the date window are composed in
     // `submission-filter.ts` so the panel cannot send a shape the route refuses (an empty `q`, a reversed range).
     const page = await apiFetchDataParsed(
-      `${formsPath(formsRouteTable.submissions, { formId })}${submissionListQuery(filter)}`,
+      `${formsPath(formsRouteTable.submissions, { formId })}${submissionListQuery({
+        ...filter,
+        ...(limit !== undefined
+          ? { limit }
+          : queryLimit !== undefined
+            ? { limit: queryLimit }
+            : {}),
+        ...(cursor !== null ? { cursor } : {}),
+      })}`,
       formSubmissionPageSchema,
+      signal ? { signal } : {},
     );
-    setState(STATE.submissions, page);
-  } catch (cause) {
+    submissionExtras = {
+      formId,
+      counts: page.counts,
+      retention: page.retention,
+      definitions: page.definitions,
+    };
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    const extras = submissionExtras?.formId === state.query.formId ? submissionExtras : null;
     setState(
-      STATE.submissionsError,
-      cause instanceof Error ? cause.message : "Failed to load submissions",
+      STATE.submissions,
+      extras
+        ? {
+            items: [...state.items],
+            nextCursor: state.nextCursor,
+            counts: extras.counts,
+            retention: extras.retention,
+            definitions: extras.definitions,
+          }
+        : null,
     );
-  } finally {
-    setState(STATE.submissionsLoading, false);
+    setState(STATE.submissionsCursors, pageCursors(state));
+    setState(STATE.submissionsLoading, state.loading);
+    setState(STATE.submissionsError, state.error ? messageOf(state.error) : null);
+  },
+);
+
+/** Reload the current forms page; a failure keeps the current rows/history and exposes the error. */
+async function reloadForms(setState: (path: string, value: unknown) => void): Promise<void> {
+  const current = formsPager.current;
+  if (current) {
+    formsPager.attach(setState, current.getState().query);
+    await current.reload();
+    return;
   }
+  const pager = formsPager.attach(setState, {});
+  await applyPagerQuery(pager, {}, "restart");
+}
+
+/** Reload the current submissions page, or load its first page when no pager is attached yet. */
+async function reloadSubmissions(
+  setState: (path: string, value: unknown) => void,
+  query?: SubmissionsQuery,
+): Promise<void> {
+  const current = submissionsPager.current;
+  if (current) {
+    submissionsPager.attach(setState, current.getState().query);
+    await current.reload();
+    return;
+  }
+  if (!query) return;
+  const pager = submissionsPager.attach(setState, query);
+  await applyPagerQuery(pager, query, "restart");
+}
+
+/** Test-only reset of the module-scoped pagers between action tests. */
+export function resetFormsAdminPagersForTests(): void {
+  formsPager.reset();
+  submissionsPager.reset();
+  submissionExtras = null;
 }
 
 /** Locales enabled for this tenant, so the editor can offer a translation input per language. */
@@ -220,18 +332,23 @@ async function loadLocales(setState: (path: string, value: unknown) => void): Pr
 
 export const formsAdminActions = {
   loadFormsAdmin: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    await Promise.all([
-      loadForms(
-        setState,
-        cursor ?? null,
-        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-      ),
-      loadLocales(setState),
-    ]);
+    void params;
+    const pager = formsPager.attach(setState, {});
+    await Promise.all([applyPagerQuery(pager, {}, "restart"), loadLocales(setState)]);
+  }) satisfies CatalogActionHandler,
+
+  nextFormsPage: (async (_params, setState) => {
+    const pager = formsPager.current;
+    if (!pager) return;
+    formsPager.attach(setState, pager.getState().query);
+    await pager.next();
+  }) satisfies CatalogActionHandler,
+
+  previousFormsPage: (async (_params, setState) => {
+    const pager = formsPager.current;
+    if (!pager) return;
+    formsPager.attach(setState, pager.getState().query);
+    await pager.previous();
   }) satisfies CatalogActionHandler,
 
   /**
@@ -314,7 +431,7 @@ export const formsAdminActions = {
       setState(AI.proposal, null);
       setState(AI.baseline, null);
       setState(STATE.notice, "generatedDraft");
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       setState(AI.error, aiErrorFrom(cause));
     } finally {
@@ -424,7 +541,7 @@ export const formsAdminActions = {
       setState(AI.proposal, null);
       setState(AI.baseline, null);
       setState(STATE.notice, "appliedProposal");
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       // A 409 is the server-side stale refusal (the update route compares `baseHash` at write time).
       setState(AI.error, aiErrorFrom(cause));
@@ -443,7 +560,7 @@ export const formsAdminActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, fields: defaultFieldsFor(title) }),
       });
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Create failed");
     }
@@ -471,7 +588,7 @@ export const formsAdminActions = {
         },
       );
       setState(STATE.notice, "saved");
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Save failed");
     }
@@ -508,7 +625,7 @@ export const formsAdminActions = {
         },
       );
       setState(STATE.notice, "published");
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       // The publish gate is a server rule: report its message verbatim (identifying field, consent, logic, fixtures).
       setState(STATE.error, cause instanceof Error ? cause.message : "Publish failed");
@@ -528,33 +645,32 @@ export const formsAdminActions = {
         },
       );
       setState(STATE.notice, "archived");
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Archive failed");
     }
   }) satisfies CatalogActionHandler,
 
   loadFormSubmissionsAdmin: (async (params, setState) => {
-    const { formId, status, q, from, to, tag, cursor, limit } = params as {
-      formId?: string;
-      status?: string;
-      q?: string;
-      from?: string;
-      to?: string;
-      tag?: string;
-      cursor?: string;
-      limit?: number;
-    };
+    const { formId } = (params ?? {}) as { formId?: string };
     if (!formId) return;
-    await loadSubmissions(setState, formId, {
-      ...(status ? { status } : {}),
-      ...(q ? { q } : {}),
-      ...(from ? { from } : {}),
-      ...(to ? { to } : {}),
-      ...(tag ? { tag } : {}),
-      ...(cursor ? { cursor } : {}),
-      ...(limit === undefined ? {} : { limit }),
-    });
+    const query = submissionsQueryFromParams(params as Record<string, unknown>, formId);
+    const pager = submissionsPager.attach(setState, query);
+    await applyPagerQuery(pager, query, "restart");
+  }) satisfies CatalogActionHandler,
+
+  nextFormSubmissionsPage: (async (_params, setState) => {
+    const pager = submissionsPager.current;
+    if (!pager) return;
+    submissionsPager.attach(setState, pager.getState().query);
+    await pager.next();
+  }) satisfies CatalogActionHandler,
+
+  previousFormSubmissionsPage: (async (_params, setState) => {
+    const pager = submissionsPager.current;
+    if (!pager) return;
+    submissionsPager.attach(setState, pager.getState().query);
+    await pager.previous();
   }) satisfies CatalogActionHandler,
 
   /**
@@ -606,7 +722,7 @@ export const formsAdminActions = {
       setState(STATE.bulkError, cause instanceof Error ? cause.message : "Bulk action failed");
     } finally {
       setState(STATE.bulkLoading, false);
-      await loadSubmissions(setState, id, filter ?? {});
+      await reloadSubmissions(setState, submissionsQueryFromFilter(id, filter));
     }
   }) satisfies CatalogActionHandler,
 
@@ -667,8 +783,8 @@ export const formsAdminActions = {
         // The panel disables the button for this state and refuses the click; this is the same guard at the write
         // boundary, where a stale panel cannot reopen the hole. The reload shows the stored value instead of claiming a
         // save that did not happen.
-        await loadForms(setState);
-        await loadSubmissions(setState, id, filter ?? {});
+        await reloadForms(setState);
+        await reloadSubmissions(setState, submissionsQueryFromFilter(id, filter));
         return;
       }
       await apiFetchDataParsed(
@@ -686,8 +802,8 @@ export const formsAdminActions = {
       setState(STATE.retentionSaved, true);
       // Reload both: the list row carries the definition (the editor's copy), and the page carries the retention
       // summary the panel displays — a save that leaves the old number on screen reads as if it did nothing.
-      await loadForms(setState);
-      await loadSubmissions(setState, id, filter ?? {});
+      await reloadForms(setState);
+      await reloadSubmissions(setState, submissionsQueryFromFilter(id, filter));
     } catch (cause) {
       setState(
         STATE.retentionError,
@@ -732,7 +848,7 @@ export const formsAdminActions = {
         },
       );
       setState(STATE.passwordSaved, true);
-      await loadForms(setState);
+      await reloadForms(setState);
     } catch (cause) {
       setState(
         STATE.passwordError,

@@ -8,6 +8,7 @@ import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { buildPageUrl, CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
+import { applyPagerQuery } from "./action-pager";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -59,13 +60,10 @@ function attachSchedulePager(setState: (path: string, value: unknown) => void) {
       query: {},
       fetchPage: async ({ cursor, limit, signal }) => {
         const page = await apiFetchDataParsed(
-          buildPageUrl(
-            scheduleRouteTable.list.path,
-            {
-              ...(limit !== undefined ? { limit } : {}),
-              ...(cursor !== null ? { cursor } : {}),
-            },
-          ),
+          buildPageUrl(scheduleRouteTable.list.path, {
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          }),
           scheduleRouteTable.list.response,
           signal ? { signal } : {},
         );
@@ -114,15 +112,10 @@ async function loadSchedules(setState: (path: string, value: unknown) => void): 
   setState(STATE.error, null);
   try {
     const pager = attachSchedulePager(setState);
-    await pager.loadFirst();
-  } catch (cause) {
-    setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.load));
-    setState(STATE.list, {
-      items: [],
-      nextCursor: null,
-      definitions: [],
-      pageCursors: [null],
-    } satisfies ScheduleListState);
+    // First load starts at page one; a refresh (mount, write or explicit reload) keeps the current
+    // page and history. The shared pager preserves them on failure and stores the error.
+    await applyPagerQuery(pager, {}, "reload");
+    setState(STATE.error, pager.getState().error ? SCHEDULE_ERROR_CODES.load : null);
   } finally {
     setState(STATE.loading, false);
   }
@@ -132,8 +125,15 @@ async function changeSchedulePage(
   direction: "next" | "previous",
   setState: (path: string, value: unknown) => void,
 ): Promise<void> {
-  const pager = attachSchedulePager(setState);
-  await (direction === "next" ? pager.next() : pager.previous());
+  setState(STATE.loading, true);
+  setState(STATE.error, null);
+  try {
+    const pager = attachSchedulePager(setState);
+    await (direction === "next" ? pager.next() : pager.previous());
+    setState(STATE.error, pager.getState().error ? SCHEDULE_ERROR_CODES.load : null);
+  } finally {
+    setState(STATE.loading, false);
+  }
 }
 
 export const scheduleActions = {

@@ -201,6 +201,7 @@ async function upsertLayout(
 async function ensureDemoFlag(): Promise<void> {
   const result = await upsertPublished<{ id: string; key?: string; status?: string }>(api, {
     listPath: "/api/flags",
+    listPage: true,
     match: (row) => row.key === "show_summer_sale",
     createPath: "/api/flags",
     createBody: {

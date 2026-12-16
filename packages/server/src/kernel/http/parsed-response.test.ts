@@ -31,24 +31,36 @@ function row(overrides: Record<string, unknown> = {}) {
 
 describe("flags responses satisfy their descriptors", () => {
   it("serializes dates before validating, so a real DTO row passes", () => {
-    const parsed = parseWire(flagsRouteTable.list.response, [row()], "flags list");
+    const parsed = parseWire(
+      flagsRouteTable.list.response,
+      { items: [row()], nextCursor: null },
+      "flags list",
+    );
 
-    expect(flagDtoSchema.array().safeParse(parsed).success).toBe(true);
-    expect((parsed as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+    expect(parsed.items[0]?.createdAt).toBe(
       "2026-11-30T10:00:00.000Z",
     );
+    expect(flagDtoSchema.array().safeParse([parsed.items[0]]).success).toBe(true);
   });
 
   it("rejects a row whose status the contract does not declare", () => {
     // On the parent commit the route returned this row unparsed with a 200.
     expect(() =>
-      parseWire(flagsRouteTable.list.response, [row({ status: "paused" })], "flags list"),
+      parseWire(
+        flagsRouteTable.list.response,
+        { items: [row({ status: "paused" })], nextCursor: null },
+        "flags list",
+      ),
     ).toThrow(ContractError);
   });
 
   it("names the offending field in the error details", () => {
     try {
-      parseWire(flagsRouteTable.list.response, [row({ key: 42 })], "flags list");
+      parseWire(
+        flagsRouteTable.list.response,
+        { items: [row({ key: 42 })], nextCursor: null },
+        "flags list",
+      );
       throw new Error("expected a contract violation");
     } catch (error) {
       expect(error).toBeInstanceOf(ContractError);
@@ -68,6 +80,9 @@ describe("flags responses satisfy their descriptors", () => {
     };
 
     expect(publicFlagSchema.safeParse(projected).success).toBe(true);
-    expect(flagsRouteTable.publicList.response.safeParse([projected]).success).toBe(true);
+    expect(
+      flagsRouteTable.publicList.response.safeParse({ items: [projected], nextCursor: null })
+        .success,
+    ).toBe(true);
   });
 });

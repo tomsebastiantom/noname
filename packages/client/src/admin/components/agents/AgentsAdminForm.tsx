@@ -69,19 +69,29 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     | string
     | null
     | undefined;
-  const tasksCursors =
-    (useStateValue(ADMIN_STATE.agents.tasksCursors) as Array<string | null> | undefined) ?? [null];
+  const tasksCursors = (useStateValue(ADMIN_STATE.agents.tasksCursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   const registryNextCursor = useStateValue(ADMIN_STATE.agents.registryNextCursor) as
     | string
     | null
     | undefined;
-  const registryCursors =
-    (useStateValue(ADMIN_STATE.agents.registryCursors) as Array<string | null> | undefined) ??
-    [null];
+  const registryCursors = (useStateValue(ADMIN_STATE.agents.registryCursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   // Server-scoped one-row probe: a non-admin with no owned agent gets the ownership notice.
   const hasOwnedAgents =
     (useStateValue(ADMIN_STATE.agents.hasOwnedAgents) as boolean | undefined) ?? false;
   const loading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
+  const tasksLoading =
+    (useStateValue(ADMIN_STATE.agents.tasksLoading) as boolean | undefined) ?? false;
+  const registryLoading =
+    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? false;
+  const tasksError = useStateValue(ADMIN_STATE.agents.tasksError) as string | null | undefined;
+  const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
+    | string
+    | null
+    | undefined;
   const loadError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
   const mintedToken = useStateValue(ADMIN_STATE.agents.mintedToken) as string | null | undefined;
   const mintedExpires = useStateValue(ADMIN_STATE.agents.mintedTokenExpiresAt) as
@@ -174,56 +184,22 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
 
   function nextTasksPage(): void {
     if (!tasksNextCursor) return;
-    void execute({
-      action: "loadAgentsAdmin",
-      params: {
-        cursor: tasksNextCursor,
-        cursors: [...tasksCursors, tasksNextCursor],
-        registryCursor: registryCursors[registryCursors.length - 1] ?? null,
-        registryCursors,
-      },
-    });
+    void execute({ action: "nextAgentTasksPage" });
   }
 
   function previousTasksPage(): void {
     if (tasksCursors.length <= 1) return;
-    const history = tasksCursors.slice(0, -1);
-    void execute({
-      action: "loadAgentsAdmin",
-      params: {
-        cursor: history[history.length - 1] ?? null,
-        cursors: history,
-        registryCursor: registryCursors[registryCursors.length - 1] ?? null,
-        registryCursors,
-      },
-    });
+    void execute({ action: "previousAgentTasksPage" });
   }
 
   function nextRegistryPage(): void {
     if (!registryNextCursor) return;
-    void execute({
-      action: "loadAgentsAdmin",
-      params: {
-        cursor: tasksCursors[tasksCursors.length - 1] ?? null,
-        cursors: tasksCursors,
-        registryCursor: registryNextCursor,
-        registryCursors: [...registryCursors, registryNextCursor],
-      },
-    });
+    void execute({ action: "nextAgentRegistryPage" });
   }
 
   function previousRegistryPage(): void {
     if (registryCursors.length <= 1) return;
-    const history = registryCursors.slice(0, -1);
-    void execute({
-      action: "loadAgentsAdmin",
-      params: {
-        cursor: tasksCursors[tasksCursors.length - 1] ?? null,
-        cursors: tasksCursors,
-        registryCursor: history[history.length - 1] ?? null,
-        registryCursors: history,
-      },
-    });
+    void execute({ action: "previousAgentRegistryPage" });
   }
 
   if (loading) {
@@ -232,9 +208,9 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
 
   return (
     <div className="space-y-6">
-      {loadError ? (
+      {(loadError ?? tasksError ?? registryError) ? (
         <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
+          <AlertDescription>{loadError ?? tasksError ?? registryError}</AlertDescription>
         </Alert>
       ) : null}
       {error ? (
@@ -302,7 +278,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
         folderOptions={folderOptions}
         registryNextCursor={registryNextCursor}
         registryCursors={registryCursors}
-        loading={loading}
+        loading={registryLoading}
         onNextRegistryPage={nextRegistryPage}
         onPreviousRegistryPage={previousRegistryPage}
       />
@@ -343,7 +319,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={loading || tasksCursors.length <= 1}
+                    disabled={tasksLoading || tasksCursors.length <= 1}
                     onClick={previousTasksPage}
                   >
                     {labels.previousLabel}
@@ -352,7 +328,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={loading || !tasksNextCursor}
+                    disabled={tasksLoading || !tasksNextCursor}
                     onClick={nextTasksPage}
                   >
                     {labels.nextLabel}

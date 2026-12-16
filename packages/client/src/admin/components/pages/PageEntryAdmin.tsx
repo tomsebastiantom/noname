@@ -5,6 +5,7 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { ComponentCtx } from "../../../core/components/types";
 import {
   canonicalizeRouteLocaleInput,
@@ -19,6 +20,7 @@ import {
   saveRoutingPage,
 } from "../../../data/routing-entries";
 import {
+  type ContentAdminEntryDto,
   entryLabel,
   getContentEntry,
   getContentType,
@@ -29,7 +31,6 @@ import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
-import { useCursorPager } from "../shared/use-cursor-pager";
 
 type PageEntryLabels = {
   saveLabel: string;
@@ -396,14 +397,9 @@ function RouteEditor({
   const [pending, setPending] = useState(false);
 
   const [layoutOptions, setLayoutOptions] = useState<LayoutSummary[]>([]);
-  const [contentOptions, setContentOptions] = useState<ContentOption[]>([]);
-  const [contentOptionsLoading, setContentOptionsLoading] = useState(false);
-  const [contentOptionsError, setContentOptionsError] = useState<string | null>(null);
   const [contentQueryDraft, setContentQueryDraft] = useState("");
   const [contentQuery, setContentQuery] = useState("");
-  const [contentCursor, setContentCursor] = useState<string | null>(null);
-  const [contentPreviousCursors, setContentPreviousCursors] = useState<Array<string | null>>([]);
-  const [contentNextCursor, setContentNextCursor] = useState<string | null>(null);
+  const [selectedContentOption, setSelectedContentOption] = useState<ContentOption | null>(null);
 
   // Load one route when editing; `/admin/pages/new` starts with empty fields.
   useEffect(() => {
@@ -476,47 +472,74 @@ function RouteEditor({
     };
   }, [optionsKey, currentLayout]);
 
-  // Content options are a searchable server picker: each page is a standard cursor page and the
-  // previous/next buttons replay saved cursors (never an offset or an all-pages client loop).
   const currentContentRef = route?.data.contentRef ?? null;
+
+  // Content options are a searchable server picker driven by the shared CursorPager: query changes
+  // reset to page one, Next/Previous commit history only after a successful response, and a failed
+  // navigation keeps the visible options with the error.
+  type RouteContentQuery = { routeKey: string; q?: string };
+  const contentPagerQuery = useMemo<RouteContentQuery>(
+    () => ({ routeKey: optionsKey, ...(contentQuery ? { q: contentQuery } : {}) }),
+    [optionsKey, contentQuery],
+  );
+  const contentFetchPage = useMemo<CursorPageFetcher<ContentAdminEntryDto, RouteContentQuery>>(
+    () =>
+      ({ query: pageQuery, cursor, limit, signal }) =>
+        pageQuery.routeKey
+          ? listContentEntriesPage(
+              {
+                limit: limit ?? 25,
+                ...(pageQuery.q ? { q: pageQuery.q } : {}),
+                ...(cursor !== null ? { cursor } : {}),
+              },
+              { signal },
+            )
+          : Promise.resolve({ items: [], nextCursor: null }),
+    [],
+  );
+  const { pager: contentPager, state: contentState } = useCursorPager<
+    ContentAdminEntryDto,
+    RouteContentQuery
+  >({
+    query: contentPagerQuery,
+    limit: 25,
+    fetchPage: contentFetchPage,
+  });
+  const contentOptionsLoading = contentState.loading;
+  const contentOptionsError = contentState.error ? formatApiError(contentState.error) : null;
+
   useEffect(() => {
-    if (!optionsKey) return;
+    if (!currentContentRef) {
+      setSelectedContentOption(null);
+      return;
+    }
     let cancelled = false;
-    setContentOptionsLoading(true);
-    setContentOptionsError(null);
-    void listContentEntriesPage({
-      limit: 25,
-      ...(contentQuery ? { q: contentQuery } : {}),
-      ...(contentCursor !== null ? { cursor: contentCursor } : {}),
-    })
-      .then(async (page) => {
-        let options = page.items.map((entry) => contentOptionFromDto(entry));
-        if (currentContentRef && !options.some((option) => option.value === currentContentRef)) {
-          const current = await resolveCurrentContentOption(currentContentRef);
-          if (current) options = [current, ...options];
-        }
-        if (cancelled) return;
-        setContentOptions(options);
-        setContentNextCursor(page.nextCursor);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setContentOptions([]);
-        setContentNextCursor(null);
-        setContentOptionsError(formatApiError(cause));
-      })
-      .finally(() => {
-        if (!cancelled) setContentOptionsLoading(false);
-      });
+    void resolveCurrentContentOption(currentContentRef).then((option) => {
+      if (!cancelled) setSelectedContentOption(option);
+    });
     return () => {
       cancelled = true;
     };
-  }, [optionsKey, contentQuery, contentCursor, currentContentRef]);
+  }, [currentContentRef]);
+
+  const contentOptions = useMemo<ContentOption[]>(() => {
+    const options = contentState.items.map((entry) => contentOptionFromDto(entry));
+    if (
+      selectedContentOption &&
+      !options.some((option) => option.value === selectedContentOption.value)
+    ) {
+      return [selectedContentOption, ...options];
+    }
+    return options;
+  }, [contentState.items, selectedContentOption]);
 
   function searchContent() {
-    setContentCursor(null);
-    setContentPreviousCursors([]);
-    setContentQuery(contentQueryDraft.trim());
+    const next = contentQueryDraft.trim();
+    if (next === contentQuery) {
+      void contentPager.loadFirst();
+      return;
+    }
+    setContentQuery(next);
   }
 
   const selectedLayoutLabel =
@@ -744,19 +767,14 @@ function RouteEditor({
                 {labels.clearContentLabel}
               </Button>
             </div>
-            {contentPreviousCursors.length > 0 || contentNextCursor !== null ? (
+            {contentState.previousCursors.length > 0 || contentState.nextCursor !== null ? (
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={contentOptionsLoading || contentPreviousCursors.length === 0}
-                  onClick={() => {
-                    const target =
-                      contentPreviousCursors[contentPreviousCursors.length - 1] ?? null;
-                    setContentPreviousCursors((stack) => stack.slice(0, -1));
-                    setContentCursor(target);
-                  }}
+                  disabled={contentOptionsLoading || contentState.previousCursors.length === 0}
+                  onClick={() => void contentPager.previous()}
                 >
                   {labels.contentPreviousLabel}
                 </Button>
@@ -764,12 +782,8 @@ function RouteEditor({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={contentOptionsLoading || contentNextCursor === null}
-                  onClick={() => {
-                    if (contentNextCursor === null) return;
-                    setContentPreviousCursors((stack) => [...stack, contentCursor]);
-                    setContentCursor(contentNextCursor);
-                  }}
+                  disabled={contentOptionsLoading || contentState.nextCursor === null}
+                  onClick={() => void contentPager.next()}
                 >
                   {labels.contentNextLabel}
                 </Button>

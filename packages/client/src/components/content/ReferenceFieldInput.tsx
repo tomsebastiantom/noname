@@ -1,13 +1,15 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   type ContentAdminEntryDto,
   documentIdFromFieldValue,
   listContentEntriesPage,
 } from "../../documents/content-entries";
 import { formatApiError } from "../../lib/api";
+import type { CursorPageFetcher } from "../../lib/pagination";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { useCursorPager } from "../use-cursor-pager";
 
 export type ReferenceFieldLabels = {
   entriesLoadingLabel: string;
@@ -22,12 +24,9 @@ export type ReferenceFieldLabels = {
   referenceNoMatchesLabel: string;
 };
 
-type LoadedReferenceOptions = {
-  entries: ContentAdminEntryDto[];
-  nextCursor: string | null;
-};
-
 const REFERENCE_PAGE_SIZE = 20;
+
+type ReferenceQuery = { targetContentType: string; q?: string };
 
 function entryPickerBody(options: {
   loading: boolean;
@@ -91,57 +90,50 @@ export function ReferenceFieldInput({
 }>) {
   const [draftQuery, setDraftQuery] = useState("");
   const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [previousCursors, setPreviousCursors] = useState<Array<string | null>>([]);
-  const [loaded, setLoaded] = useState<LoadedReferenceOptions>({ entries: [], nextCursor: null });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!targetContentType) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    void listContentEntriesPage({
-      types: [targetContentType],
-      ...(query ? { q: query } : {}),
-      limit: REFERENCE_PAGE_SIZE,
-      ...(cursor !== null ? { cursor } : {}),
-    })
-      .then((page) => {
-        if (cancelled) return;
-        setLoaded({ entries: page.items, nextCursor: page.nextCursor });
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setLoaded({ entries: [], nextCursor: null });
-        setError(formatApiError(cause));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [targetContentType, query, cursor]);
+  const pagerQuery = useMemo<ReferenceQuery>(
+    () => ({ targetContentType, ...(query ? { q: query } : {}) }),
+    [targetContentType, query],
+  );
+  const fetchPage = useMemo<CursorPageFetcher<ContentAdminEntryDto, ReferenceQuery>>(
+    () =>
+      ({ query: pageQuery, cursor, limit, signal }) =>
+        pageQuery.targetContentType
+          ? listContentEntriesPage(
+              {
+                types: [pageQuery.targetContentType],
+                ...(pageQuery.q ? { q: pageQuery.q } : {}),
+                ...(limit !== undefined ? { limit } : {}),
+                ...(cursor !== null ? { cursor } : {}),
+              },
+              { signal },
+            )
+          : Promise.resolve({ items: [], nextCursor: null }),
+    [],
+  );
+  const { pager, state } = useCursorPager<ContentAdminEntryDto, ReferenceQuery>({
+    query: pagerQuery,
+    limit: REFERENCE_PAGE_SIZE,
+    fetchPage,
+  });
+  const loaded = { entries: [...state.items], nextCursor: state.nextCursor };
+  const loading = state.loading;
+  const error = state.error ? formatApiError(state.error) : null;
 
   function applySearch() {
-    setCursor(null);
-    setPreviousCursors([]);
-    setQuery(draftQuery.trim());
+    const next = draftQuery.trim();
+    if (next === query) {
+      void pager.loadFirst();
+      return;
+    }
+    setQuery(next);
   }
 
   function nextPage() {
-    if (loaded.nextCursor === null) return;
-    setPreviousCursors((stack) => [...stack, cursor]);
-    setCursor(loaded.nextCursor);
+    void pager.next();
   }
 
   function previousPage() {
-    if (previousCursors.length === 0) return;
-    const target = previousCursors[previousCursors.length - 1] ?? null;
-    setPreviousCursors((stack) => stack.slice(0, -1));
-    setCursor(target);
+    void pager.previous();
   }
 
   const selectedDocumentId = documentIdFromFieldValue(value);
@@ -206,13 +198,13 @@ export function ReferenceFieldInput({
         filtered: query !== "",
       })}
 
-      {previousCursors.length > 0 || loaded.nextCursor !== null ? (
+      {state.previousCursors.length > 0 || state.nextCursor !== null ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={loading || previousCursors.length === 0}
+            disabled={loading || state.previousCursors.length === 0}
             onClick={previousPage}
           >
             {labels.referencePreviousLabel}
@@ -221,7 +213,7 @@ export function ReferenceFieldInput({
             type="button"
             variant="outline"
             size="sm"
-            disabled={loading || loaded.nextCursor === null}
+            disabled={loading || state.nextCursor === null}
             onClick={nextPage}
           >
             {labels.referenceNextLabel}

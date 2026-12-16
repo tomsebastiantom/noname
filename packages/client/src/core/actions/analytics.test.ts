@@ -62,10 +62,7 @@ describe("analytics events pagination through the shared CursorPager", () => {
     await analyticsActions.nextAnalyticsEventsPage({}, setState);
     expect(mocks.fetchAnalyticsEvents).toHaveBeenCalledTimes(2);
     await analyticsActions.previousAnalyticsEventsPage({}, setState);
-    expect(mocks.fetchAnalyticsEvents).toHaveBeenLastCalledWith(
-      {},
-      { signal: expect.anything() },
-    );
+    expect(mocks.fetchAnalyticsEvents).toHaveBeenLastCalledWith({}, { signal: expect.anything() });
     expect(writes.get(ADMIN_STATE.analytics.pageCursors)).toEqual([null]);
   });
 
@@ -82,5 +79,24 @@ describe("analytics events pagination through the shared CursorPager", () => {
 
     expect(writes.get(ADMIN_STATE.analytics.events)).toEqual([event("e1")]);
     expect(writes.get(ADMIN_STATE.analytics.error)).toBe("network down");
+  });
+
+  it("keeps the current page and history when a refresh (reload) fails", async () => {
+    mocks.fetchAnalyticsEvents
+      .mockResolvedValueOnce({ items: [event("e1")], nextCursor: "cursor-2" })
+      .mockResolvedValueOnce({ items: [event("e2")], nextCursor: "cursor-3" })
+      .mockRejectedValueOnce(new Error("refresh down"));
+    mocks.fetchAnalyticsAggregations.mockResolvedValue([]);
+    const writes = new Map<string, unknown>();
+    const setState = (path: string, value: unknown) => writes.set(path, value);
+
+    await analyticsActions.loadAnalyticsAdmin({}, setState);
+    await analyticsActions.nextAnalyticsEventsPage({}, setState);
+    await analyticsActions.loadAnalyticsAdmin({}, setState);
+
+    expect(writes.get(ADMIN_STATE.analytics.events)).toEqual([event("e2")]);
+    expect(writes.get(ADMIN_STATE.analytics.nextCursor)).toBe("cursor-3");
+    expect(writes.get(ADMIN_STATE.analytics.pageCursors)).toEqual([null, "cursor-2"]);
+    expect(writes.get(ADMIN_STATE.analytics.error)).toBe("refresh down");
   });
 });

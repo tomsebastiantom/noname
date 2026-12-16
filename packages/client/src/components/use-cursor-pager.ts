@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { CursorPager, type CursorPageFetcher } from "../../../lib/pagination";
+import { type CursorPageFetcher, CursorPager } from "../lib/pagination";
 
 export interface CursorPagerHookOptions<T, Q> {
   query: Q;

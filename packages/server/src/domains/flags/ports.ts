@@ -1,5 +1,6 @@
 // One home for the vocabulary: the contract package, which the client parses against (CON-03).
 import type {
+  CursorPage,
   EvaluationRecord as ContractEvaluationRecord,
   EvaluationResult as ContractEvaluationResult,
   FlagStatus,
@@ -106,12 +107,23 @@ export interface FlagStorage {
   findById(orgId: string, id: string): Promise<FlagDTO | null>;
   findByKey(orgId: string, key: string): Promise<FlagDTO | null>;
   list(orgId: string, filters?: FlagFilters): Promise<FlagDTO[]>;
+  /** Keyset page over flags ordered by `key ASC, id ASC`; returns at most `limit + 1` rows. */
+  listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<FlagDTO[]>;
   update(orgId: string, id: string, input: UpdateFlagInput): Promise<FlagDTO>;
   archive(orgId: string, id: string): Promise<FlagDTO>;
   recordEvaluation(record: Omit<EvaluationRecord, "id">): Promise<void>;
   /** Bulk insert — used on the per-request evaluate() path so N flags cost one round-trip, not N. */
   recordEvaluations(records: Omit<EvaluationRecord, "id">[]): Promise<void>;
   listEvaluations(flagId: string, filters?: EvaluationFilters): Promise<EvaluationRecord[]>;
+  /**
+   * Keyset page over evaluation history ordered by `evaluatedAt DESC, id DESC`, returning at
+   * most `limit + 1` rows. `cursorEvaluatedAt` is the exact microsecond literal used by the keyset.
+   */
+  listEvaluationsPage(
+    flagId: string,
+    filters: EvaluationFilters,
+    page: FlagEvaluationPage,
+  ): Promise<EvaluationPageRow[]>;
   /**
    * Retention sweep: delete evaluations recorded before `cutoff` and return how many went.
    *
@@ -122,16 +134,12 @@ export interface FlagStorage {
 }
 
 export interface FlagFilters {
-  /** Page size for the list; defaults to the adapter's bounded page. */
-  limit?: number;
   status?: FlagStatus;
   schemaId?: string | null;
   type?: FlagType;
 }
 
 export interface EvaluationFilters {
-  /** Page size for the read; defaults to the adapter's bounded page. */
-  limit?: number;
   from?: Date;
   to?: Date;
   subjectKind?: EvaluationSubject["kind"];
@@ -140,6 +148,11 @@ export interface EvaluationFilters {
 export interface FlagService {
   create(orgId: string, input: CreateFlagInput): Promise<FlagDTO>;
   list(orgId: string, filters?: FlagFilters): Promise<FlagDTO[]>;
+  listPage(
+    orgId: string,
+    filters: FlagFilters,
+    page: FlagListPage,
+  ): Promise<CursorPage<FlagDTO>>;
   get(orgId: string, id: string): Promise<FlagDTO | null>;
   update(orgId: string, id: string, input: UpdateFlagInput): Promise<FlagDTO>;
   archive(orgId: string, id: string): Promise<FlagDTO>;
@@ -158,4 +171,29 @@ export interface FlagService {
     flagId: string,
     filters?: EvaluationFilters,
   ): Promise<EvaluationRecord[]>;
+  listEvaluationsPage(
+    orgId: string,
+    flagId: string,
+    filters: EvaluationFilters,
+    page: FlagEvaluationPage,
+  ): Promise<CursorPage<EvaluationRecord>>;
 }
+
+/** `[flag.key, flag.id]` — the exact ordered position of a flag list page. */
+export type FlagCursorPosition = readonly [key: string, id: string];
+
+/** `[exact microsecond evaluated_at literal, evaluation.id]` for the newest-first history. */
+export type EvaluationCursorPosition = readonly [evaluatedAt: string, id: string];
+
+export interface FlagListPage {
+  limit: number;
+  position: FlagCursorPosition | null;
+}
+
+export interface FlagEvaluationPage {
+  limit: number;
+  position: EvaluationCursorPosition | null;
+}
+
+/** An evaluation row plus the store-formatted cursor key (removed before the DTO leaves the service). */
+export type EvaluationPageRow = EvaluationRecord & { cursorEvaluatedAt?: string };

@@ -256,22 +256,25 @@ describe("workflow wire calls", () => {
 
   it("reads the real audience list for the picker", async () => {
     respondWith({
-      data: [
-        {
-          id: "aud-1",
-          orgId: "org-1",
-          key: "repeat-buyers",
-          status: "active",
-          activeVersion: 2,
-          createdAt: "2026-12-01T10:00:00.000Z",
-          updatedAt: "2026-12-01T10:00:00.000Z",
-          versions: [],
-        },
-      ],
+      data: {
+        items: [
+          {
+            id: "aud-1",
+            orgId: "org-1",
+            key: "repeat-buyers",
+            status: "active",
+            activeVersion: 2,
+            createdAt: "2026-12-01T10:00:00.000Z",
+            updatedAt: "2026-12-01T10:00:00.000Z",
+            versions: [],
+          },
+        ],
+        nextCursor: null,
+      },
     });
     const audiences = await loadWorkflowAudiences();
     expect(audiences).toEqual([{ key: "repeat-buyers", status: "active", activeVersion: 2 }]);
-    expect(calls[0]?.url).toBe("/api/audiences/definitions");
+    expect(calls[0]?.url).toBe("/api/audiences/definitions?limit=200");
   });
 
   it("fails loudly when the manifest drifts (a step without a parameter schema)", async () => {

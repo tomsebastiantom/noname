@@ -1,3 +1,4 @@
+import type { CursorPage } from "@noname/contracts";
 import type {
   AudienceCondition,
   AudienceExpiry,
@@ -9,6 +10,7 @@ import type {
   RegisteredActivityType as ContractRegisteredActivityType,
   RegisteredActivityField,
 } from "@noname/contracts";
+import type { AudienceDefinitionPage } from "./pagination";
 
 // The wire vocabulary is the domain vocabulary (CON-03 §5.1). Derived aliases, not copies: a field added to the contract is visible
 // here immediately, and the divergence that remains is only the projection this server performs.
@@ -84,7 +86,8 @@ export type AudienceDefinitionSummary = Omit<
 export interface AudienceRuleStorage {
   createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinitionSummary>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
-  listDefinitions(orgId: string): Promise<AudienceDefinition[]>;
+  /** Keyset page (`key ASC, id ASC`) returning at most `limit + 1` definitions. */
+  listDefinitions(orgId: string, page: AudienceDefinitionPage): Promise<AudienceDefinition[]>;
   createVersion(input: AudienceDefinitionVersion): Promise<AudienceDefinitionVersion>;
   /**
    * Create a version and, when the definition does not exist yet, the definition too — **one transaction**.
@@ -117,7 +120,10 @@ export interface AudienceRuleStorage {
 export interface AudienceRuleService {
   readonly activityTypes: ActivityTypeRegistry;
   createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinitionSummary>;
-  listDefinitions(orgId: string): Promise<AudienceDefinition[]>;
+  listDefinitions(
+    orgId: string,
+    page: AudienceDefinitionPage,
+  ): Promise<CursorPage<AudienceDefinition>>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
   createVersion(
     orgId: string,

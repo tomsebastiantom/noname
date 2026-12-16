@@ -12,35 +12,89 @@ import {
   validateAudienceVersion,
 } from "../../data/audiences";
 import { listLayoutSummaries } from "../../documents/layout-entries";
+import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
+import type { AudienceDefinition } from "../../data/audiences";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+let definitionsPager: CursorPager<AudienceDefinition, Record<string, never>> | null = null;
+let definitionsSink: ((path: string, value: unknown) => void) | null = null;
+let definitionsUnsubscribe: (() => void) | null = null;
+
+function mirrorDefinitionsState(): void {
+  if (!definitionsPager || !definitionsSink) return;
+  const state = definitionsPager.getState();
+  definitionsSink(ADMIN_STATE.audiences.definitions, [...state.items]);
+  definitionsSink(ADMIN_STATE.audiences.nextCursor, state.nextCursor);
+  definitionsSink(
+    ADMIN_STATE.audiences.pageCursors,
+    state.currentCursor === null && state.previousCursors.length === 0
+      ? [null]
+      : [
+          ...state.previousCursors,
+          ...(state.currentCursor === null ? [] : [state.currentCursor]),
+        ],
+  );
+  definitionsSink(ADMIN_STATE.audiences.loading, state.loading);
+  definitionsSink(
+    ADMIN_STATE.audiences.error,
+    state.error ? message(state.error) : null,
+  );
+}
+
+function attachDefinitionsPager(setState: CatalogSetState) {
+  definitionsSink = setState;
+  if (!definitionsPager) {
+    definitionsPager = new CursorPager<AudienceDefinition, Record<string, never>>({
+      query: {},
+      fetchPage: async ({ cursor, limit }) =>
+        listAudiences({
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== null ? { cursor } : {}),
+        }),
+    });
+  }
+  if (!definitionsUnsubscribe) {
+    const pager = definitionsPager;
+    definitionsUnsubscribe = pager.subscribe(() => mirrorDefinitionsState());
+  }
+  return definitionsPager;
+}
+
 async function refreshDefinitions(setState: CatalogSetState): Promise<void> {
-  setState(ADMIN_STATE.audiences.definitions, await listAudiences());
+  await attachDefinitionsPager(setState).reload();
+}
+
+/** Test-only reset of the module-scoped pager between action tests. */
+export function resetAudienceDefinitionsPagerForTests(): void {
+  definitionsPager?.dispose();
+  definitionsPager = null;
+  definitionsSink = null;
+  definitionsUnsubscribe = null;
 }
 
 export const audienceActions = {
   loadAudiencesAdmin: (async (_params, setState) => {
-    setState(ADMIN_STATE.audiences.loading, true);
-    setState(ADMIN_STATE.audiences.error, null);
+    const pager = attachDefinitionsPager(setState);
     try {
-      const [definitions, activityTypes] = await Promise.all([
-        listAudiences(),
-        listActivityTypes(),
-      ]);
-      setState(ADMIN_STATE.audiences.definitions, definitions);
+      const [, activityTypes] = await Promise.all([pager.loadFirst(), listActivityTypes()]);
       setState(ADMIN_STATE.audiences.activityTypes, activityTypes);
     } catch (error) {
-      setState(ADMIN_STATE.audiences.definitions, []);
       setState(ADMIN_STATE.audiences.activityTypes, []);
       setState(ADMIN_STATE.audiences.error, message(error));
-    } finally {
-      setState(ADMIN_STATE.audiences.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  nextAudienceDefinitionsPage: (async (_params, setState) => {
+    await attachDefinitionsPager(setState).next();
+  }) satisfies CatalogActionHandler,
+
+  previousAudienceDefinitionsPage: (async (_params, setState) => {
+    await attachDefinitionsPager(setState).previous();
   }) satisfies CatalogActionHandler,
 
   loadAudienceBindings: (async (params, setState) => {

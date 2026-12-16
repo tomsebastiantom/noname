@@ -1,5 +1,5 @@
 import { type AnalyticsAttributionContext, type BrowserSDK, init } from "@noname/browser-sdk";
-import { flagsRoutes, publicFlagsSchema } from "@noname/contracts";
+import { type PublicFlag, flagsRoutes, publicFlagsPageSchema } from "@noname/contracts";
 import { resolveOrgIdFromHostname } from "../auth/org";
 import {
   apiHeaders,
@@ -9,6 +9,7 @@ import {
 } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
 import { isLocalDevHost } from "../lib/dev-host";
+import { buildPageUrl } from "../lib/pagination";
 
 let sdk: BrowserSDK | null = null;
 let flagsSnapshot: Record<string, unknown> = {};
@@ -57,13 +58,23 @@ function installFlagBridge(): void {
 
 async function loadLayoutFlagKeys(_orgId: string): Promise<void> {
   try {
-    const flags = await apiFetchDataParsed(flagsRoutes.public, publicFlagsSchema);
     const keys = new Set<string>();
-    for (const flag of flags) {
-      if (flag.schemaId || flag.variantId) {
-        keys.add(flag.key);
+    let cursor: string | null = null;
+    do {
+      const page: { items: PublicFlag[]; nextCursor: string | null } = await apiFetchDataParsed(
+        buildPageUrl(flagsRoutes.public, {
+          limit: 200,
+          ...(cursor !== null ? { cursor } : {}),
+        }),
+        publicFlagsPageSchema,
+      );
+      for (const flag of page.items) {
+        if (flag.schemaId || flag.variantId) {
+          keys.add(flag.key);
+        }
       }
-    }
+      cursor = page.nextCursor;
+    } while (cursor !== null);
     layoutFlagKeys = keys;
   } catch {
     // Layout-bound keys are best-effort — fall back to expression-only updates.

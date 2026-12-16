@@ -1,4 +1,5 @@
 import {
+  type CursorPage,
   type AudienceDefinition,
   type AudienceDefinitionSummary,
   type AudienceDefinitionVersion,
@@ -13,6 +14,7 @@ import {
   type RegisteredActivityType,
 } from "@noname/contracts";
 import { apiFetchDataOptionalParsed, apiFetchDataParsed } from "../lib/api";
+import { buildPageUrl, type PageRequestParams } from "../lib/pagination";
 
 export type {
   AudienceBindingPerformance,
@@ -39,8 +41,14 @@ export function listActivityTypes(): Promise<RegisteredActivityType[]> {
   );
 }
 
-export function listAudiences(): Promise<AudienceDefinition[]> {
-  return apiFetchDataParsed(audienceRouteTable.list.path, audienceRouteTable.list.response);
+/** One page of tenant audience definitions; later pages pass the server `nextCursor` verbatim. */
+export function listAudiences(
+  request: PageRequestParams = {},
+): Promise<CursorPage<AudienceDefinition>> {
+  return apiFetchDataParsed(
+    buildPageUrl(audienceRouteTable.list.path, request),
+    audienceRouteTable.list.response,
+  );
 }
 
 export function createAudience(key: string): Promise<AudienceDefinitionSummary> {

@@ -110,12 +110,14 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const { set } = useStateStore();
   const forms = useStateValue<FormAdminRow[]>(ADMIN_STATE.forms.list) ?? [];
   const listNextCursor = useStateValue<string | null>(ADMIN_STATE.forms.listNextCursor) ?? null;
-  const listCursors =
-    useStateValue<Array<string | null>>(ADMIN_STATE.forms.listCursors) ?? [null];
+  const listCursors = useStateValue<Array<string | null>>(ADMIN_STATE.forms.listCursors) ?? [null];
   const loading = useStateValue<boolean>(ADMIN_STATE.forms.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.forms.error);
   const notice = useStateValue<string | null>(ADMIN_STATE.forms.notice);
   const page = useStateValue<FormSubmissionPage | null>(ADMIN_STATE.forms.submissions);
+  const submissionCursors = useStateValue<Array<string | null>>(
+    ADMIN_STATE.forms.submissionsCursors,
+  ) ?? [null];
   const submissionsLoading = useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
   const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
   const csv = useStateValue<{ formId: string; text: string; preset?: string } | null>(
@@ -163,8 +165,6 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   /** The bulk selection. Reset whenever the filter changes, so a hidden row is never acted on unseen. */
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
-  /** Cursor history for the submissions list: first page is `null`, Next pushes `nextCursor`. */
-  const [submissionCursors, setSubmissionCursors] = useState<Array<string | null>>([null]);
   /** The draft no longer matches the proposal's `baseHash`; Apply is not offered (see the effect below). */
   const [aiStale, setAiStale] = useState(false);
   /**
@@ -297,19 +297,12 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function nextFormsPage(): void {
     if (!listNextCursor) return;
-    run("loadFormsAdmin", {
-      cursor: listNextCursor,
-      cursors: [...listCursors, listNextCursor],
-    });
+    run("nextFormsPage");
   }
 
   function previousFormsPage(): void {
     if (listCursors.length <= 1) return;
-    const history = listCursors.slice(0, -1);
-    run("loadFormsAdmin", {
-      cursor: history[history.length - 1] ?? null,
-      cursors: history,
-    });
+    run("previousFormsPage");
   }
 
   function openSubmissions(form: FormAdminRow) {
@@ -321,7 +314,6 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setToDate("");
     setTagFilter("");
     setSelected([]);
-    setSubmissionCursors([null]);
     setView("submissions");
     run("loadFormSubmissionsAdmin", { formId: form.id });
     // The picker's options; a failed load leaves the panel on the plain export rather than blocking it.
@@ -347,7 +339,6 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     // A filter change invalidates the selection: acting on rows the operator can no longer see is exactly the
     // mistake a bulk surface must not permit.
     setSelected([]);
-    setSubmissionCursors([null]);
     run("loadFormSubmissionsAdmin", { formId, ...filter });
   }
 
@@ -363,24 +354,12 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function nextSubmissionsPage(): void {
     if (!activeForm || !page?.nextCursor) return;
-    const target = page.nextCursor;
-    setSubmissionCursors((history) => [...history, target]);
-    run("loadFormSubmissionsAdmin", {
-      formId: activeForm.id,
-      ...currentFilter(),
-      cursor: target,
-    });
+    run("nextFormSubmissionsPage");
   }
 
   function previousSubmissionsPage(): void {
     if (!activeForm || submissionCursors.length <= 1) return;
-    const target = submissionCursors[submissionCursors.length - 2] ?? null;
-    setSubmissionCursors((history) => history.slice(0, -1));
-    run("loadFormSubmissionsAdmin", {
-      formId: activeForm.id,
-      ...currentFilter(),
-      ...(target ? { cursor: target } : {}),
-    });
+    run("previousFormSubmissionsPage");
   }
 
   function openShare(form: FormAdminRow) {
@@ -968,7 +947,12 @@ function Listview({
           >
             {props.previousPageLabel}
           </Button>
-          <Button size="sm" variant="outline" disabled={nextCursor === null || loading} onClick={onNext}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={nextCursor === null || loading}
+            onClick={onNext}
+          >
             {props.nextPageLabel}
           </Button>
         </div>

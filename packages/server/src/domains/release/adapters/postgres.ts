@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
@@ -10,6 +10,7 @@ import type {
   ReleaseChannelDTO,
   ReleaseDTO,
   ReleaseEnvironmentDTO,
+  ReleasePageRow,
   ReleaseState,
   ReleaseStore,
   TenantReleasePointerDTO,
@@ -174,6 +175,47 @@ export function createPostgresReleaseStore(db: Database): ReleaseStore {
       return rows.map((row) => mapRelease(row, byRelease.get(row.id) ?? []));
     },
 
+    async listPage(orgId, page) {
+      const conditions = [eq(releases.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${releases.created_at}, ${releases.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(releases),
+          cursorCreatedAt: sql<string>`to_char(${releases.created_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
+        .from(releases)
+        .where(and(...conditions))
+        .orderBy(desc(releases.created_at), desc(releases.id))
+        .limit(page.limit + 1);
+      if (rows.length === 0) return [];
+      const artifactRows = await db
+        .select()
+        .from(releaseArtifacts)
+        .where(
+          inArray(
+            releaseArtifacts.releaseId,
+            rows.map((row) => row.id),
+          ),
+        )
+        .orderBy(releaseArtifacts.kind);
+      const byRelease = new Map<string, ArtifactRow[]>();
+      for (const artifact of artifactRows) {
+        const list = byRelease.get(artifact.releaseId) ?? [];
+        list.push(artifact);
+        byRelease.set(artifact.releaseId, list);
+      }
+      return rows.map(
+        (row): ReleasePageRow => ({
+          ...mapRelease(row, byRelease.get(row.id) ?? []),
+          cursorCreatedAt: row.cursorCreatedAt,
+        }),
+      );
+    },
+
     async updateState(orgId, id, state: ReleaseState) {
       const [row] = await db
         .update(releases)
@@ -213,6 +255,22 @@ export function createPostgresEnvironmentStore(db: Database): EnvironmentStore {
         .from(releaseEnvironments)
         .where(eq(releaseEnvironments.orgId, orgId))
         .orderBy(releaseEnvironments.name);
+      return rows.map(mapEnvironment);
+    },
+
+    async listPage(orgId, page) {
+      const conditions = [eq(releaseEnvironments.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${releaseEnvironments.name}, ${releaseEnvironments.id}) > (${page.position[0]}::text, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select()
+        .from(releaseEnvironments)
+        .where(and(...conditions))
+        .orderBy(releaseEnvironments.name, releaseEnvironments.id)
+        .limit(page.limit + 1);
       return rows.map(mapEnvironment);
     },
 
@@ -294,6 +352,22 @@ export function createPostgresChannelStore(db: Database): ChannelStore {
         .from(releaseChannels)
         .where(eq(releaseChannels.orgId, orgId))
         .limit(100);
+      return rows.map(mapChannel);
+    },
+
+    async listPage(orgId, page) {
+      const conditions = [eq(releaseChannels.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${releaseChannels.channel}, ${releaseChannels.id}) > (${page.position[0]}::text, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select()
+        .from(releaseChannels)
+        .where(and(...conditions))
+        .orderBy(releaseChannels.channel, releaseChannels.id)
+        .limit(page.limit + 1);
       return rows.map(mapChannel);
     },
 

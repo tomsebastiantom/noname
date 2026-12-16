@@ -1,4 +1,10 @@
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
+import {
+  RELEASES_CURSOR_KIND,
+  releaseCursorCodec,
+  releaseListFingerprint,
+} from "./pagination";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseService, ReleaseStore } from "./ports";
 import { validateCreateRelease } from "./validation";
 
@@ -13,6 +19,8 @@ export function createReleaseService(
      * is exactly the gap the integrity work exists to close.
      */
     attest?: (release: ReleaseDTO) => Promise<unknown>;
+    /** Fixed-key cursor codec for tests; otherwise resolved lazily from the deployment env. */
+    cursorCodec?: CursorCodec;
   } = {},
 ): ReleaseService {
   const get = async (orgId: string, id: string): Promise<ReleaseDTO> => {
@@ -36,6 +44,24 @@ export function createReleaseService(
     },
 
     list: (orgId) => store.list(orgId),
+
+    async listPage(orgId, page) {
+      const rows = await store.listPage(orgId, page);
+      const result = pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.cursorCreatedAt, row.id] as const,
+        {
+          codec: options.cursorCodec ?? releaseCursorCodec(),
+          kind: RELEASES_CURSOR_KIND,
+          fingerprint: releaseListFingerprint(),
+        },
+      );
+      return {
+        items: result.items.map(({ cursorCreatedAt: _cursor, ...row }) => row),
+        nextCursor: result.nextCursor,
+      };
+    },
 
     /**
      * `building → ready`. Only a ready release may be promoted or pointed at; the transition is one-way

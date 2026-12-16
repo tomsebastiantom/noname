@@ -11,6 +11,9 @@ import {
   startOAuthConnect,
 } from "../../auth/integrations-settings";
 import {
+  type CommsContactRow,
+  type CommsDeliveryRow,
+  type CommsInboxItem,
   deleteCommsContact,
   explainCommsContact,
   loadCommsContacts,
@@ -26,62 +29,159 @@ import {
   loadWebhookOutboundDeliveries,
   loadWebhookSubscriptions,
   retryWebhookOutboundDelivery,
+  type WebhookOutboundDeliveryRow,
+  type WebhookSubscriptionRow,
 } from "../../auth/webhooks-settings";
 import { ADMIN_STATE } from "../admin-state";
-import type { CatalogActionHandler, CatalogSetState } from "./types";
+import {
+  ActionPager,
+  applyPagerQuery,
+  nextPagerPage,
+  pageCursors,
+  pageState,
+  previousPagerPage,
+  reloadOrFirst,
+} from "./action-pager";
+import type { CatalogActionHandler } from "./types";
 
 export type IntegrationsLlmLoaded = LlmIntegrationState & { loadedAt: number };
 export type IntegrationsCommsLoaded = CommsIntegrationState & { loadedAt: number };
 export type IntegrationsOAuthLoaded = OAuthConnectionsState & { loadedAt: number };
 
-async function loadWebhookSubscriptionsInto(
-  setState: CatalogSetState,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
-): Promise<void> {
-  setState(ADMIN_STATE.integrations.webhooks.loading, true);
-  setState(ADMIN_STATE.integrations.webhooks.error, null);
-  try {
-    const page = await loadWebhookSubscriptions({ cursor });
-    setState(ADMIN_STATE.integrations.webhooks.loaded, page.items);
-    setState(ADMIN_STATE.integrations.webhooks.nextCursor, page.nextCursor);
-    setState(ADMIN_STATE.integrations.webhooks.cursors, cursors);
-  } catch (err) {
-    setState(
-      ADMIN_STATE.integrations.webhooks.error,
-      err instanceof Error ? err.message : String(err),
-    );
-    setState(ADMIN_STATE.integrations.webhooks.loaded, null);
-    setState(ADMIN_STATE.integrations.webhooks.nextCursor, null);
-    setState(ADMIN_STATE.integrations.webhooks.cursors, [null]);
-  } finally {
-    setState(ADMIN_STATE.integrations.webhooks.loading, false);
-  }
+const INTEGRATIONS = ADMIN_STATE.integrations;
+
+type CommsDeliveriesQuery = { status?: string; limit?: number };
+type CommsContactsQuery = { limit?: number };
+type CommsInboxQuery = { unreadOnly?: boolean; limit?: number };
+type WebhooksQuery = Record<string, never>;
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-async function loadWebhookDeliveriesInto(
-  setState: CatalogSetState,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
-): Promise<void> {
-  setState(ADMIN_STATE.integrations.webhookDeliveries.loading, true);
-  setState(ADMIN_STATE.integrations.webhookDeliveries.error, null);
-  try {
-    const page = await loadWebhookOutboundDeliveries({ cursor, limit: 50 });
-    setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, page.items);
-    setState(ADMIN_STATE.integrations.webhookDeliveries.nextCursor, page.nextCursor);
-    setState(ADMIN_STATE.integrations.webhookDeliveries.cursors, cursors);
-  } catch (err) {
-    setState(
-      ADMIN_STATE.integrations.webhookDeliveries.error,
-      err instanceof Error ? err.message : String(err),
-    );
-    setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, null);
-    setState(ADMIN_STATE.integrations.webhookDeliveries.nextCursor, null);
-    setState(ADMIN_STATE.integrations.webhookDeliveries.cursors, [null]);
-  } finally {
-    setState(ADMIN_STATE.integrations.webhookDeliveries.loading, false);
-  }
+function deliveriesQuery(params: unknown): CommsDeliveriesQuery {
+  const { status, limit } = (params ?? {}) as { status?: unknown; limit?: unknown };
+  return {
+    ...(typeof status === "string" && status ? { status } : {}),
+    ...(typeof limit === "number" ? { limit } : {}),
+  };
+}
+
+function contactsQuery(params: unknown): CommsContactsQuery {
+  const { limit } = (params ?? {}) as { limit?: unknown };
+  return typeof limit === "number" ? { limit } : {};
+}
+
+function inboxQuery(params: unknown): CommsInboxQuery {
+  const { unreadOnly, limit } = (params ?? {}) as { unreadOnly?: unknown; limit?: unknown };
+  return {
+    ...(unreadOnly === true ? { unreadOnly: true } : {}),
+    ...(typeof limit === "number" ? { limit } : {}),
+  };
+}
+
+/**
+ * Shared-pager owners for the comms + webhook screens. Components read only the mirrored state; Next/Previous
+ * history, filter resets, abort/generation discard and preserve-on-failure belong to `CursorPager`.
+ */
+const commsDeliveriesPager = new ActionPager<CommsDeliveryRow, CommsDeliveriesQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const page = await loadCommsDeliveries({
+      ...query,
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== null ? { cursor } : {}),
+      includeEvents: true,
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(INTEGRATIONS.commsDeliveries.loaded, pageState(state));
+    setState(INTEGRATIONS.commsDeliveries.cursors, pageCursors(state));
+    setState(INTEGRATIONS.commsDeliveries.loading, state.loading);
+    setState(INTEGRATIONS.commsDeliveries.error, state.error ? messageOf(state.error) : null);
+  },
+);
+
+const commsContactsPager = new ActionPager<CommsContactRow, CommsContactsQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const page = await loadCommsContacts({
+      ...query,
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== null ? { cursor } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(INTEGRATIONS.commsContacts.loaded, pageState(state));
+    setState(INTEGRATIONS.commsContacts.cursors, pageCursors(state));
+    setState(INTEGRATIONS.commsContacts.loading, state.loading);
+    setState(INTEGRATIONS.commsContacts.error, state.error ? messageOf(state.error) : null);
+  },
+);
+
+const commsInboxPager = new ActionPager<CommsInboxItem, CommsInboxQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const page = await loadCommsInbox({
+      ...query,
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== null ? { cursor } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(INTEGRATIONS.commsInbox.loaded, pageState(state));
+    setState(INTEGRATIONS.commsInbox.cursors, pageCursors(state));
+    setState(INTEGRATIONS.commsInbox.loading, state.loading);
+    setState(INTEGRATIONS.commsInbox.error, state.error ? messageOf(state.error) : null);
+  },
+);
+
+const webhooksPager = new ActionPager<WebhookSubscriptionRow, WebhooksQuery>(
+  async ({ cursor, limit, signal }) => {
+    const page = await loadWebhookSubscriptions({
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== null ? { cursor } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(INTEGRATIONS.webhooks.loaded, [...state.items]);
+    setState(INTEGRATIONS.webhooks.nextCursor, state.nextCursor);
+    setState(INTEGRATIONS.webhooks.cursors, pageCursors(state));
+    setState(INTEGRATIONS.webhooks.loading, state.loading);
+    setState(INTEGRATIONS.webhooks.error, state.error ? messageOf(state.error) : null);
+  },
+);
+
+const webhookDeliveriesPager = new ActionPager<WebhookOutboundDeliveryRow, WebhooksQuery>(
+  async ({ cursor, signal }) => {
+    const page = await loadWebhookOutboundDeliveries({
+      cursor,
+      limit: 50,
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(INTEGRATIONS.webhookDeliveries.loaded, [...state.items]);
+    setState(INTEGRATIONS.webhookDeliveries.nextCursor, state.nextCursor);
+    setState(INTEGRATIONS.webhookDeliveries.cursors, pageCursors(state));
+    setState(INTEGRATIONS.webhookDeliveries.loading, state.loading);
+    setState(INTEGRATIONS.webhookDeliveries.error, state.error ? messageOf(state.error) : null);
+  },
+);
+
+/** Test-only reset of the module-scoped pagers between action tests. */
+export function resetIntegrationsPagersForTests(): void {
+  commsDeliveriesPager.reset();
+  commsContactsPager.reset();
+  commsInboxPager.reset();
+  webhooksPager.reset();
+  webhookDeliveriesPager.reset();
 }
 
 export const integrationsActions = {
@@ -175,75 +275,52 @@ export const integrationsActions = {
   }) satisfies CatalogActionHandler,
 
   loadCommsDeliveries: (async (params, setState) => {
-    setState(ADMIN_STATE.integrations.commsDeliveries.loading, true);
-    setState(ADMIN_STATE.integrations.commsDeliveries.error, null);
-    try {
-      const query = (params ?? {}) as { status?: string; cursor?: string; limit?: number };
-      const status = typeof query.status === "string" ? query.status : undefined;
-      const page = await loadCommsDeliveries({
-        status,
-        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
-        limit: typeof query.limit === "number" ? query.limit : 50,
-        includeEvents: true,
-      });
-      setState(ADMIN_STATE.integrations.commsDeliveries.loaded, page);
-    } catch (err) {
-      setState(
-        ADMIN_STATE.integrations.commsDeliveries.error,
-        err instanceof Error ? err.message : String(err),
-      );
-    } finally {
-      setState(ADMIN_STATE.integrations.commsDeliveries.loading, false);
-    }
+    const query = deliveriesQuery(params);
+    const pager = commsDeliveriesPager.attach(setState, query);
+    await applyPagerQuery(pager, query);
+  }) satisfies CatalogActionHandler,
+
+  nextCommsDeliveriesPage: (async (_params, setState) => {
+    await nextPagerPage(commsDeliveriesPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousCommsDeliveriesPage: (async (_params, setState) => {
+    await previousPagerPage(commsDeliveriesPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  reloadCommsDeliveries: (async (params, setState) => {
+    await reloadOrFirst(commsDeliveriesPager, setState, deliveriesQuery(params));
   }) satisfies CatalogActionHandler,
 
   loadCommsContacts: (async (params, setState) => {
-    setState(ADMIN_STATE.integrations.commsContacts.loading, true);
-    setState(ADMIN_STATE.integrations.commsContacts.error, null);
-    try {
-      const query = (params ?? {}) as { cursor?: string; limit?: number };
-      const page = await loadCommsContacts({
-        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
-        limit: typeof query.limit === "number" ? query.limit : 50,
-      });
-      setState(ADMIN_STATE.integrations.commsContacts.loaded, page);
-    } catch (err) {
-      setState(
-        ADMIN_STATE.integrations.commsContacts.error,
-        err instanceof Error ? err.message : String(err),
-      );
-    } finally {
-      setState(ADMIN_STATE.integrations.commsContacts.loading, false);
-    }
+    const query = contactsQuery(params);
+    const pager = commsContactsPager.attach(setState, query);
+    await applyPagerQuery(pager, query);
+  }) satisfies CatalogActionHandler,
+
+  nextCommsContactsPage: (async (_params, setState) => {
+    await nextPagerPage(commsContactsPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousCommsContactsPage: (async (_params, setState) => {
+    await previousPagerPage(commsContactsPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  reloadCommsContacts: (async (params, setState) => {
+    await reloadOrFirst(commsContactsPager, setState, contactsQuery(params));
   }) satisfies CatalogActionHandler,
 
   withdrawCommsConsent: (async (params, setState) => {
-    const { contactId, cursor, limit } = params as {
-      contactId: string;
-      cursor?: string;
-      limit?: number;
-    };
+    const { contactId } = params as { contactId: string };
     await withdrawCommsConsent(contactId);
     // Reload so the row shows the new consent state without a manual refresh.
-    const page = await loadCommsContacts({
-      ...(typeof cursor === "string" ? { cursor } : {}),
-      limit: typeof limit === "number" ? limit : 50,
-    });
-    setState(ADMIN_STATE.integrations.commsContacts.loaded, page);
+    await reloadOrFirst(commsContactsPager, setState, {});
   }) satisfies CatalogActionHandler,
 
   deleteCommsContact: (async (params, setState) => {
-    const { contactId, cursor, limit } = params as {
-      contactId: string;
-      cursor?: string;
-      limit?: number;
-    };
+    const { contactId } = params as { contactId: string };
     await deleteCommsContact(contactId);
-    const page = await loadCommsContacts({
-      ...(typeof cursor === "string" ? { cursor } : {}),
-      limit: typeof limit === "number" ? limit : 50,
-    });
-    setState(ADMIN_STATE.integrations.commsContacts.loaded, page);
+    await reloadOrFirst(commsContactsPager, setState, {});
   }) satisfies CatalogActionHandler,
 
   loadCommsObserveReport: (async (_params, setState) => {
@@ -286,71 +363,67 @@ export const integrationsActions = {
   }) satisfies CatalogActionHandler,
 
   loadCommsInbox: (async (params, setState) => {
-    setState(ADMIN_STATE.integrations.commsInbox.loading, true);
-    setState(ADMIN_STATE.integrations.commsInbox.error, null);
-    try {
-      const query = (params ?? {}) as {
-        unreadOnly?: boolean;
-        cursor?: string;
-        limit?: number;
-      };
-      const unreadOnly = query.unreadOnly === true;
-      const page = await loadCommsInbox({
-        unreadOnly,
-        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
-        limit: typeof query.limit === "number" ? query.limit : 50,
-      });
-      setState(ADMIN_STATE.integrations.commsInbox.loaded, page);
-    } catch (err) {
-      setState(
-        ADMIN_STATE.integrations.commsInbox.error,
-        err instanceof Error ? err.message : String(err),
-      );
-    } finally {
-      setState(ADMIN_STATE.integrations.commsInbox.loading, false);
-    }
+    const query = inboxQuery(params);
+    const pager = commsInboxPager.attach(setState, query);
+    await applyPagerQuery(pager, query);
+  }) satisfies CatalogActionHandler,
+
+  nextCommsInboxPage: (async (_params, setState) => {
+    await nextPagerPage(commsInboxPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousCommsInboxPage: (async (_params, setState) => {
+    await previousPagerPage(commsInboxPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  reloadCommsInbox: (async (params, setState) => {
+    await reloadOrFirst(commsInboxPager, setState, inboxQuery(params));
   }) satisfies CatalogActionHandler,
 
   markCommsInboxRead: (async (params, setState) => {
     const input = (params ?? {}) as {
       itemId?: unknown;
       unreadOnly?: boolean;
-      cursor?: string;
       limit?: number;
     };
     const itemId = typeof input.itemId === "string" ? input.itemId : "";
     if (!itemId) return;
     await markCommsInboxRead(itemId);
-    const page = await loadCommsInbox({
-      unreadOnly: input.unreadOnly === true,
-      ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
-      limit: typeof input.limit === "number" ? input.limit : 50,
-    });
-    setState(ADMIN_STATE.integrations.commsInbox.loaded, page);
+    await reloadOrFirst(commsInboxPager, setState, inboxQuery(input));
   }) satisfies CatalogActionHandler,
 
-  loadWebhookSubscriptions: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    await loadWebhookSubscriptionsInto(
-      setState,
-      cursor ?? null,
-      Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-    );
+  loadWebhookSubscriptions: (async (_params, setState) => {
+    const pager = webhooksPager.attach(setState, {});
+    await applyPagerQuery(pager, {});
   }) satisfies CatalogActionHandler,
 
-  loadWebhookOutboundDeliveries: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
-      cursor?: string | null;
-      cursors?: Array<string | null>;
-    };
-    await loadWebhookDeliveriesInto(
-      setState,
-      cursor ?? null,
-      Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
-    );
+  nextWebhookSubscriptionsPage: (async (_params, setState) => {
+    await nextPagerPage(webhooksPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousWebhookSubscriptionsPage: (async (_params, setState) => {
+    await previousPagerPage(webhooksPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  reloadWebhookSubscriptions: (async (_params, setState) => {
+    await reloadOrFirst(webhooksPager, setState, {});
+  }) satisfies CatalogActionHandler,
+
+  loadWebhookOutboundDeliveries: (async (_params, setState) => {
+    const pager = webhookDeliveriesPager.attach(setState, {});
+    await applyPagerQuery(pager, {});
+  }) satisfies CatalogActionHandler,
+
+  nextWebhookDeliveriesPage: (async (_params, setState) => {
+    await nextPagerPage(webhookDeliveriesPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousWebhookDeliveriesPage: (async (_params, setState) => {
+    await previousPagerPage(webhookDeliveriesPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  reloadWebhookOutboundDeliveries: (async (_params, setState) => {
+    await reloadOrFirst(webhookDeliveriesPager, setState, {});
   }) satisfies CatalogActionHandler,
 
   createWebhookSubscription: (async (params, setState) => {
@@ -361,8 +434,8 @@ export const integrationsActions = {
     };
     await createWebhookSubscription({ url, eventTypes, description });
     await Promise.all([
-      loadWebhookSubscriptionsInto(setState),
-      loadWebhookDeliveriesInto(setState),
+      reloadOrFirst(webhooksPager, setState, {}),
+      reloadOrFirst(webhookDeliveriesPager, setState, {}),
     ]);
   }) satisfies CatalogActionHandler,
 
@@ -370,14 +443,14 @@ export const integrationsActions = {
     const { subscriptionId } = params as { subscriptionId: string };
     await deleteWebhookSubscription(subscriptionId);
     await Promise.all([
-      loadWebhookSubscriptionsInto(setState),
-      loadWebhookDeliveriesInto(setState),
+      reloadOrFirst(webhooksPager, setState, {}),
+      reloadOrFirst(webhookDeliveriesPager, setState, {}),
     ]);
   }) satisfies CatalogActionHandler,
 
   retryWebhookOutboundDelivery: (async (params, setState) => {
     const { deliveryId } = params as { deliveryId: string };
     await retryWebhookOutboundDelivery(deliveryId);
-    await loadWebhookDeliveriesInto(setState);
+    await reloadOrFirst(webhookDeliveriesPager, setState, {});
   }) satisfies CatalogActionHandler,
 };

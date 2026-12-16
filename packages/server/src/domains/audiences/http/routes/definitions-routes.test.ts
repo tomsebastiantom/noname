@@ -70,14 +70,16 @@ async function data(response: Response): Promise<unknown> {
 
 describe("audience read routes satisfy their descriptors", () => {
   it("serializes dates before validating the definition list", async () => {
-    const routes = app({ listDefinitions: vi.fn(async () => [definition()]) });
+    const routes = app({
+      listDefinitions: vi.fn(async () => ({ items: [definition()], nextCursor: null })),
+    });
 
     const response = await routes.request("/api/audiences/definitions");
     const payload = await data(response);
 
     expect(response.status).toBe(200);
     expect(audienceRouteTable.list.response.safeParse(payload).success).toBe(true);
-    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+    expect((payload as { items: Array<Record<string, unknown>> }).items[0]?.createdAt).toBe(
       "2026-11-30T10:00:00.000Z",
     );
   });
@@ -100,7 +102,9 @@ describe("audience read routes satisfy their descriptors", () => {
         },
       ],
     });
-    const routes = app({ listDefinitions: vi.fn(async () => [drifted]) });
+    const routes = app({
+      listDefinitions: vi.fn(async () => ({ items: [drifted], nextCursor: null })),
+    });
 
     const response = await routes.request("/api/audiences/definitions");
     const payload = (await response.json()) as { code?: string };

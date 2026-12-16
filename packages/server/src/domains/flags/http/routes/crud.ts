@@ -1,15 +1,58 @@
 import { PERMISSIONS } from "@noname/auth";
-import { flagsRouteTable } from "@noname/contracts";
+import {
+  evaluationListQuerySchema,
+  flagListQuerySchema,
+  flagsRouteTable,
+  publicFlagListQuerySchema,
+} from "@noname/contracts";
 import type { Hono } from "hono";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
-import type { CreateFlagInput, FlagFilters, UpdateFlagInput } from "../../ports";
+import {
+  assertEvaluationCursorPosition,
+  assertFlagCursorPosition,
+  FLAG_EVALUATIONS_CURSOR_KIND,
+  FLAG_LIST_CURSOR_KIND,
+  flagCursorCodec,
+  flagEvaluationFingerprint,
+  flagListFingerprint,
+  PUBLIC_FLAG_LIST_CURSOR_KIND,
+  publicFlagListFingerprint,
+} from "../../pagination";
+import type {
+  CreateFlagInput,
+  EvaluationFilters,
+  FlagFilters,
+  UpdateFlagInput,
+} from "../../ports";
 import type { FlagRouteDeps } from "./deps";
+
+const LIST_PAGE = { defaultLimit: 50, maxLimit: 200 } as const;
+
+/** Re-raise page-field failures with their named codes and other domain failures as ValidationError. */
+function rejectQuery(
+  c: Parameters<typeof parsePageQuery>[0],
+  issues: readonly { path: PropertyKey[]; message: string }[],
+  label: string,
+): never {
+  if (issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")) {
+    parsePageQuery(c, LIST_PAGE);
+  }
+  const issue = issues[0];
+  throw new ValidationError(issue?.path.join(".") || label, issue?.message ?? `Invalid ${label}`);
+}
 
 export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void {
   const { service } = deps;
+  const cursorCodec = () => deps.cursorCodec ?? flagCursorCodec();
 
   routes.post("/", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
@@ -28,18 +71,37 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
    */
   routes.get("/public", async (c) => {
     const orgId = getOrgId(c);
-    const flags = await service.list(orgId, { status: "active" });
+    const parsed = publicFlagListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "public flags query");
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: PUBLIC_FLAG_LIST_CURSOR_KIND,
+      fingerprint: publicFlagListFingerprint(),
+      ...LIST_PAGE,
+    });
+    const page = await service.listPage(
+      orgId,
+      { status: "active" },
+      {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertFlagCursorPosition(request.position),
+      },
+    );
     return ok(
       c,
       parseWire(
         flagsRouteTable.publicList.response,
-        flags.map((flag) => ({
-          key: flag.key,
-          type: flag.type,
-          status: flag.status,
-          schemaId: flag.schemaId,
-          variantId: flag.variantId,
-        })),
+        {
+          items: page.items.map((flag) => ({
+            key: flag.key,
+            type: flag.type,
+            status: flag.status,
+            schemaId: flag.schemaId,
+            variantId: flag.variantId,
+          })),
+          nextCursor: page.nextCursor,
+        },
         "flags public list",
       ),
     );
@@ -49,15 +111,26 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
     if (denied) return denied;
     const orgId = getOrgId(c);
-    const status = c.req.query("status");
-    const type = c.req.query("type");
-    const schemaId = c.req.query("schemaId");
-    const flags = await service.list(orgId, {
-      status: status as FlagFilters["status"],
-      type: type as FlagFilters["type"],
-      schemaId: schemaId === "" ? null : (schemaId ?? undefined),
+    const parsed = flagListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "flags query");
+    const filters: FlagFilters = {
+      ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+      ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
+      ...(parsed.data.schemaId !== undefined
+        ? { schemaId: parsed.data.schemaId === "" ? null : parsed.data.schemaId }
+        : {}),
+    };
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: FLAG_LIST_CURSOR_KIND,
+      fingerprint: flagListFingerprint(filters),
+      ...LIST_PAGE,
     });
-    return ok(c, parseWire(flagsRouteTable.list.response, flags, "flags list"));
+    const page = await service.listPage(orgId, filters, {
+      limit: request.limit,
+      position: request.position === null ? null : assertFlagCursorPosition(request.position),
+    });
+    return ok(c, parseWire(flagsRouteTable.list.response, page, "flags list"));
   });
 
   routes.get("/:id", async (c) => {
@@ -89,13 +162,28 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
     if (denied) return denied;
     const orgId = getOrgId(c);
-    const from = c.req.query("from");
-    const to = c.req.query("to");
-    const subjectKind = c.req.query("subjectKind");
-    const evaluationRecords = await service.listEvaluations(orgId, c.req.param("id"), {
-      from: from ? new Date(from) : undefined,
-      to: to ? new Date(to) : undefined,
-      subjectKind: subjectKind as "account" | "session" | "global" | undefined,
+    const flagId = c.req.param("id");
+    const parsed = evaluationListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "flag evaluations query");
+    const filters: EvaluationFilters = {
+      ...(parsed.data.from !== undefined ? { from: parsed.data.from } : {}),
+      ...(parsed.data.to !== undefined ? { to: parsed.data.to } : {}),
+      ...(parsed.data.subjectKind !== undefined
+        ? { subjectKind: parsed.data.subjectKind }
+        : {}),
+    };
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: FLAG_EVALUATIONS_CURSOR_KIND,
+      fingerprint: flagEvaluationFingerprint(flagId, filters),
+      ...LIST_PAGE,
+    });
+    const evaluationRecords = await service.listEvaluationsPage(orgId, flagId, filters, {
+      limit: request.limit,
+      position:
+        request.position === null
+          ? null
+          : assertEvaluationCursorPosition(request.position),
     });
     return ok(
       c,

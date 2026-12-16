@@ -57,6 +57,7 @@ export async function loadCommsDeliveries(
     limit?: number;
     cursor?: string | null;
     includeEvents?: boolean;
+    signal?: AbortSignal;
   } = {},
 ): Promise<CommsDeliveriesPage> {
   const url = buildPageUrl(
@@ -67,6 +68,7 @@ export async function loadCommsDeliveries(
   return apiFetchDataParsed(
     url,
     notificationRouteTable.deliveries.response,
+    query.signal ? { signal: query.signal } : {},
   );
 }
 
@@ -98,7 +100,12 @@ export type CommsInboxItem = NotificationInboxItemDto;
 export type CommsInboxPage = CursorPage<CommsInboxItem>;
 
 export async function loadCommsInbox(
-  query: { unreadOnly?: boolean; limit?: number; cursor?: string | null } = {},
+  query: {
+    unreadOnly?: boolean;
+    limit?: number;
+    cursor?: string | null;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<CommsInboxPage> {
   const url = buildPageUrl(
     notificationRoutes.inbox,
@@ -108,6 +115,7 @@ export async function loadCommsInbox(
   return apiFetchDataParsed(
     url,
     notificationRouteTable.inbox.response,
+    query.signal ? { signal: query.signal } : {},
   );
 }
 
@@ -125,11 +133,12 @@ export type CommsContactRow = NotificationContactDto;
 export type CommsContactsPage = CursorPage<CommsContactRow>;
 
 export async function loadCommsContacts(
-  query: { limit?: number; cursor?: string | null } = {},
+  query: { limit?: number; cursor?: string | null; signal?: AbortSignal } = {},
 ): Promise<CommsContactsPage> {
   return apiFetchDataParsed(
     buildPageUrl(notificationRoutes.contacts, { limit: query.limit, cursor: query.cursor }),
     notificationRouteTable.contacts.response,
+    query.signal ? { signal: query.signal } : {},
   );
 }
 

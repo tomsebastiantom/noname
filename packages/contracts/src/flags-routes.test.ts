@@ -1,4 +1,12 @@
-import { type FlagDto, flagDtoSchema, flagsRoutes, flagsRouteTable } from "@noname/contracts";
+import {
+  type FlagDto,
+  evaluationListQuerySchema,
+  flagDtoSchema,
+  flagListQuerySchema,
+  flagsRoutes,
+  flagsRouteTable,
+  publicFlagListQuerySchema,
+} from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -38,13 +46,38 @@ describe("flag route descriptors", () => {
   it("rejects a response the descriptor does not describe", () => {
     const drifted = { ...FLAG, status: "paused" };
 
-    expect(flagsRouteTable.list.response.safeParse([drifted]).success).toBe(false);
+    expect(
+      flagsRouteTable.list.response.safeParse({ items: [drifted], nextCursor: null }).success,
+    ).toBe(false);
     expect(flagDtoSchema.safeParse(drifted).success).toBe(false);
   });
 
   it("keeps the list and single-flag descriptors distinct", () => {
     // A list route answering with one flag (or the reverse) is a shape bug the descriptor now catches.
     expect(flagsRouteTable.list.response.safeParse(FLAG).success).toBe(false);
+    expect(
+      flagsRouteTable.list.response.safeParse({ items: [FLAG], nextCursor: null }).success,
+    ).toBe(true);
     expect(flagsRouteTable.byId.response.safeParse([FLAG]).success).toBe(false);
+  });
+
+  it("accepts only declared filters and the standard page fields", () => {
+    expect(flagListQuerySchema.safeParse({ offset: "5" }).success).toBe(false);
+    expect(flagListQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(flagListQuerySchema.safeParse({ status: "active", limit: "9999" }).data).toEqual({
+      status: "active",
+      limit: 200,
+    });
+    expect(publicFlagListQuerySchema.safeParse({ limit: "9999" }).data).toEqual({ limit: 200 });
+    expect(evaluationListQuerySchema.safeParse({ subjectKind: "device" }).success).toBe(false);
+    expect(
+      evaluationListQuerySchema.safeParse({ from: "not-a-date", cursor: "x" }).success,
+    ).toBe(false);
+    expect(
+      evaluationListQuerySchema.safeParse({
+        subjectKind: "account",
+        from: "2026-11-30T10:00:00.000Z",
+      }).success,
+    ).toBe(true);
   });
 });

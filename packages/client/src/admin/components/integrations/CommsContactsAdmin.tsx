@@ -1,5 +1,4 @@
 import { useStateValue } from "@json-render/react";
-import { useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import type { CommsContactRow, CommsObserveReport } from "../../../auth/notifications-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -97,28 +96,22 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
     | CommsObserveReport
     | null
     | undefined;
-  // The server returns a forward cursor only. Previous replays a cursor saved when Next succeeded.
-  const [cursors, setCursors] = useState<Array<string | null>>([null]);
-  const currentCursor = cursors[cursors.length - 1] ?? null;
+  const cursors = (useStateValue(ADMIN_STATE.integrations.commsContacts.cursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
 
-  function loadContacts(cursor: string | null) {
-    void executeAction("loadCommsContacts", {
-      ...(cursor ? { cursor } : {}),
-    });
+  function reloadContacts() {
+    void executeAction("reloadCommsContacts", {});
   }
 
   function goNext() {
     if (!page?.nextCursor) return;
-    const target = page.nextCursor;
-    setCursors((history) => [...history, target]);
-    loadContacts(target);
+    void executeAction("nextCommsContactsPage", {});
   }
 
   function goPrevious() {
     if (cursors.length <= 1) return;
-    const target = cursors[cursors.length - 2] ?? null;
-    setCursors((history) => history.slice(0, -1));
-    loadContacts(target);
+    void executeAction("previousCommsContactsPage", {});
   }
 
   return (
@@ -133,7 +126,7 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
           variant="outline"
           size="sm"
           disabled={loading}
-          onClick={() => loadContacts(currentCursor)}
+          onClick={reloadContacts}
         >
           {labels.refreshLabel}
         </Button>
@@ -232,7 +225,6 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
                             onClick={() =>
                               void executeAction("withdrawCommsConsent", {
                                 contactId: row.id,
-                                ...(currentCursor ? { cursor: currentCursor } : {}),
                               })
                             }
                           >
@@ -246,7 +238,6 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
                             onClick={() =>
                               void executeAction("deleteCommsContact", {
                                 contactId: row.id,
-                                ...(currentCursor ? { cursor: currentCursor } : {}),
                               })
                             }
                           >

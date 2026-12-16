@@ -31,10 +31,15 @@ export function TaskDetail({
     | string
     | null
     | undefined;
-  const approvalsCursors =
-    (useStateValue(ADMIN_STATE.agents.taskApprovalsCursors) as
-      | Array<string | null>
-      | undefined) ?? [null];
+  const approvalsCursors = (useStateValue(ADMIN_STATE.agents.taskApprovalsCursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
+  const approvalsLoading =
+    (useStateValue(ADMIN_STATE.agents.taskApprovalsLoading) as boolean | undefined) ?? false;
+  const approvalsError = useStateValue(ADMIN_STATE.agents.taskApprovalsError) as
+    | string
+    | null
+    | undefined;
   const approvals = storedApprovals.filter((approval) => approval.taskId === taskId);
   const [deciding, setDeciding] = useState<string | null>(null);
   const loadParams = useMemo(() => ({ taskId }), [taskId]);
@@ -54,23 +59,12 @@ export function TaskDetail({
 
   function nextApprovalsPage(): void {
     if (!approvalsNextCursor) return;
-    void execute({
-      action: "loadAgentTaskApprovals",
-      params: {
-        taskId,
-        cursor: approvalsNextCursor,
-        cursors: [...approvalsCursors, approvalsNextCursor],
-      },
-    });
+    void execute({ action: "nextAgentTaskApprovalsPage" });
   }
 
   function previousApprovalsPage(): void {
     if (approvalsCursors.length <= 1) return;
-    const history = approvalsCursors.slice(0, -1);
-    void execute({
-      action: "loadAgentTaskApprovals",
-      params: { taskId, cursor: history[history.length - 1] ?? null, cursors: history },
-    });
+    void execute({ action: "previousAgentTaskApprovalsPage" });
   }
 
   return (
@@ -96,6 +90,11 @@ export function TaskDetail({
       <div className="space-y-2 rounded-md border p-3">
         <h4 className="text-sm font-medium">{labels.approvalsSectionTitle}</h4>
         <p className="text-xs text-muted-foreground">{labels.awaitingApprovalLabel}</p>
+        {approvalsError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{approvalsError}</AlertDescription>
+          </Alert>
+        ) : null}
         <ul className="space-y-2">
           {APPROVAL_GUARDED_TOOLS.map((tool) => {
             const decision = approvals.find((approval) => approval.tool === tool);
@@ -138,7 +137,7 @@ export function TaskDetail({
               type="button"
               variant="outline"
               size="sm"
-              disabled={approvalsCursors.length <= 1}
+              disabled={approvalsLoading || approvalsCursors.length <= 1}
               onClick={previousApprovalsPage}
             >
               {labels.previousLabel}
@@ -147,7 +146,7 @@ export function TaskDetail({
               type="button"
               variant="outline"
               size="sm"
-              disabled={!approvalsNextCursor}
+              disabled={approvalsLoading || !approvalsNextCursor}
               onClick={nextApprovalsPage}
             >
               {labels.nextLabel}

@@ -1,4 +1,5 @@
 import {
+  type CommsInboxItem,
   loadCommsInbox,
   loadNotificationPreferences,
   markCommsInboxRead,
@@ -11,7 +12,57 @@ import {
   ACCOUNT_NOTIFICATION_PREFS_STATE,
   type AccountNotificationPrefsState,
 } from "../login-state";
+import {
+  ActionPager,
+  applyPagerQuery,
+  nextPagerPage,
+  pageCursors,
+  pageState,
+  previousPagerPage,
+  reloadOrFirst,
+} from "./action-pager";
 import type { CatalogActionHandler } from "./types";
+
+type AccountInboxQuery = { unreadOnly?: boolean; limit?: number };
+
+function inboxQuery(params: unknown): AccountInboxQuery {
+  const { unreadOnly, limit } = (params ?? {}) as { unreadOnly?: unknown; limit?: unknown };
+  return {
+    ...(unreadOnly === true ? { unreadOnly: true } : {}),
+    ...(typeof limit === "number" ? { limit } : {}),
+  };
+}
+
+/** The signed-in account inbox pager; the admin inbox has its own in `integrations.ts`. */
+const accountInboxPager = new ActionPager<CommsInboxItem, AccountInboxQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const page = await loadCommsInbox({
+      ...query,
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== null ? { cursor } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    return { items: page.items, nextCursor: page.nextCursor };
+  },
+  (state, setState) => {
+    setState(ACCOUNT_INBOX_STATE.loaded, pageState(state));
+    setState(ACCOUNT_INBOX_STATE.cursors, pageCursors(state));
+    setState(ACCOUNT_INBOX_STATE.loading, state.loading);
+    setState(
+      ACCOUNT_INBOX_STATE.error,
+      state.error
+        ? state.error instanceof Error
+          ? state.error.message
+          : String(state.error)
+        : null,
+    );
+  },
+);
+
+/** Test-only reset of the module-scoped pager between action tests. */
+export function resetAccountInboxPagerForTests(): void {
+  accountInboxPager.reset();
+}
 
 export const notificationActions = {
   loadNotificationPreferences: (async (_params, setState) => {
@@ -38,49 +89,42 @@ export const notificationActions = {
   }) satisfies CatalogActionHandler,
 
   loadAccountInbox: (async (params, setState) => {
-    setState(ACCOUNT_INBOX_STATE.loading, true);
-    setState(ACCOUNT_INBOX_STATE.error, null);
     if (!isLoggedIn()) {
+      accountInboxPager.reset();
       setState(ACCOUNT_INBOX_STATE.loaded, null);
+      setState(ACCOUNT_INBOX_STATE.cursors, [null]);
       setState(ACCOUNT_INBOX_STATE.loading, false);
+      setState(ACCOUNT_INBOX_STATE.error, null);
       return;
     }
-    try {
-      const query = (params ?? {}) as {
-        unreadOnly?: boolean;
-        cursor?: string;
-        limit?: number;
-      };
-      const unreadOnly = query.unreadOnly === true;
-      const page = await loadCommsInbox({
-        unreadOnly,
-        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
-        limit: typeof query.limit === "number" ? query.limit : 50,
-      });
-      setState(ACCOUNT_INBOX_STATE.loaded, page);
-    } catch (err) {
-      setState(ACCOUNT_INBOX_STATE.error, err instanceof Error ? err.message : String(err));
-    } finally {
-      setState(ACCOUNT_INBOX_STATE.loading, false);
-    }
+    const query = inboxQuery(params);
+    const pager = accountInboxPager.attach(setState, query);
+    await applyPagerQuery(pager, query);
+  }) satisfies CatalogActionHandler,
+
+  nextAccountInboxPage: (async (_params, setState) => {
+    await nextPagerPage(accountInboxPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAccountInboxPage: (async (_params, setState) => {
+    await previousPagerPage(accountInboxPager, setState);
+  }) satisfies CatalogActionHandler,
+
+  reloadAccountInbox: (async (params, setState) => {
+    if (!isLoggedIn()) return;
+    await reloadOrFirst(accountInboxPager, setState, inboxQuery(params));
   }) satisfies CatalogActionHandler,
 
   markAccountInboxRead: (async (params, setState) => {
     const input = (params ?? {}) as {
       itemId?: unknown;
       unreadOnly?: boolean;
-      cursor?: string;
       limit?: number;
     };
     const itemId = typeof input.itemId === "string" ? input.itemId : "";
     if (!itemId || !isLoggedIn()) return;
     await markCommsInboxRead(itemId);
-    const page = await loadCommsInbox({
-      unreadOnly: input.unreadOnly === true,
-      ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
-      limit: typeof input.limit === "number" ? input.limit : 50,
-    });
-    setState(ACCOUNT_INBOX_STATE.loaded, page);
+    await reloadOrFirst(accountInboxPager, setState, inboxQuery(input));
   }) satisfies CatalogActionHandler,
 
   saveNotificationPreferences: (async (params, setState) => {

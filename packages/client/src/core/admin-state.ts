@@ -15,6 +15,8 @@ export const ADMIN_STATE = {
     error: "/admin/forms/error",
     notice: "/admin/forms/notice",
     submissions: "/admin/forms/submissions",
+    /** Cursor history from the submissions CursorPager (`[null]` is page one). */
+    submissionsCursors: "/admin/forms/submissionsCursors",
     submissionsLoading: "/admin/forms/submissionsLoading",
     submissionsError: "/admin/forms/submissionsError",
     csv: "/admin/forms/csv",
@@ -119,11 +121,16 @@ export const ADMIN_STATE = {
   },
   flags: {
     flags: "/admin/flags/rows",
+    nextCursor: "/admin/flags/nextCursor",
+    /** Cursor history from the shared CursorPager: `[null]` is page 1, each Next appends its cursor. */
+    pageCursors: "/admin/flags/pageCursors",
     loading: "/admin/flags/loading",
     error: "/admin/flags/error",
   },
   audiences: {
     definitions: "/admin/audiences/definitions",
+    nextCursor: "/admin/audiences/nextCursor",
+    pageCursors: "/admin/audiences/pageCursors",
     activityTypes: "/admin/audiences/activityTypes",
     bindings: "/admin/audiences/bindings",
     layouts: "/admin/audiences/layouts",
@@ -200,16 +207,20 @@ export const ADMIN_STATE = {
     },
     commsDeliveries: {
       loaded: "/admin/integrations/comms-deliveries/loaded",
+      /** Cursor history from the shared CursorPager (`[null]` is page one). */
+      cursors: "/admin/integrations/comms-deliveries/cursors",
       loading: "/admin/integrations/comms-deliveries/loading",
       error: "/admin/integrations/comms-deliveries/error",
     },
     commsInbox: {
       loaded: "/admin/integrations/comms-inbox/loaded",
+      cursors: "/admin/integrations/comms-inbox/cursors",
       loading: "/admin/integrations/comms-inbox/loading",
       error: "/admin/integrations/comms-inbox/error",
     },
     commsContacts: {
       loaded: "/admin/integrations/comms-contacts/loaded",
+      cursors: "/admin/integrations/comms-contacts/cursors",
       loading: "/admin/integrations/comms-contacts/loading",
       error: "/admin/integrations/comms-contacts/error",
       decision: "/admin/integrations/comms-contacts/decision",
@@ -236,12 +247,16 @@ export const ADMIN_STATE = {
     registryNextCursor: "/admin/agents/registryNextCursor",
     /** Cursor history for the registry table: first page is `null`, Next pushes `nextCursor`. */
     registryCursors: "/admin/agents/registryCursors",
+    registryLoading: "/admin/agents/registryLoading",
+    registryError: "/admin/agents/registryError",
     /** Whether the signed-in (non-admin) user owns at least one registered agent. */
     hasOwnedAgents: "/admin/agents/hasOwnedAgents",
     tasks: "/admin/agents/tasks",
     tasksNextCursor: "/admin/agents/tasksNextCursor",
     /** Cursor history for the tasks table: first page is `null`, Next pushes `nextCursor`. */
     tasksCursors: "/admin/agents/tasksCursors",
+    tasksLoading: "/admin/agents/tasksLoading",
+    tasksError: "/admin/agents/tasksError",
     loading: "/admin/agents/loading",
     error: "/admin/agents/error",
     mintedToken: "/admin/agents/mintedToken",
@@ -255,6 +270,8 @@ export const ADMIN_STATE = {
     taskApprovals: "/admin/agents/taskApprovals",
     taskApprovalsNextCursor: "/admin/agents/taskApprovalsNextCursor",
     taskApprovalsCursors: "/admin/agents/taskApprovalsCursors",
+    taskApprovalsLoading: "/admin/agents/taskApprovalsLoading",
+    taskApprovalsError: "/admin/agents/taskApprovalsError",
   },
   /**
    * The F4 human half (L37): drafts a person reviews and the per-task tool decisions that unblock a parked run.
@@ -285,6 +302,7 @@ export const ADMIN_STATE = {
     killSwitches: "/admin/agent-policy/kill-switches",
     killSwitchesNextCursor: "/admin/agent-policy/kill-switches-next-cursor",
     killSwitchesCursors: "/admin/agent-policy/kill-switches-cursors",
+    killSwitchesLoading: "/admin/agent-policy/kill-switches-loading",
     killSwitchesError: "/admin/agent-policy/kill-switches-error",
     registry: "/admin/agent-policy/registry",
     loading: "/admin/agent-policy/loading",

@@ -1,12 +1,24 @@
 import { ConflictError } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { flushEvents } from "../../platform/aggregate-root";
 import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
 import { requireFlag } from "./flag-guards";
 import { normalizeTargeting, validateFlagDefaultValue, validateFlagKey } from "./flag-validation";
+import {
+  FLAG_EVALUATIONS_CURSOR_KIND,
+  FLAG_LIST_CURSOR_KIND,
+  flagCursorCodec,
+  flagEvaluationFingerprint,
+  flagListFingerprint,
+} from "./pagination";
 import type { FlagService, FlagStorage } from "./ports";
 
-export function createFlagService(storage: FlagStorage): FlagService {
+export function createFlagService(
+  storage: FlagStorage,
+  options: { cursorCodec?: CursorCodec } = {},
+): FlagService {
+  const codec = () => options.cursorCodec ?? flagCursorCodec();
   return {
     async create(orgId, input) {
       validateFlagKey(input.key);
@@ -46,6 +58,15 @@ export function createFlagService(storage: FlagStorage): FlagService {
 
     async list(orgId, filters) {
       return storage.list(orgId, filters);
+    },
+
+    async listPage(orgId, filters, page) {
+      const rows = await storage.listPage(orgId, filters, page);
+      return pageFromRows(rows, page.limit, (row) => [row.key, row.id] as const, {
+        codec: codec(),
+        kind: FLAG_LIST_CURSOR_KIND,
+        fingerprint: flagListFingerprint(filters),
+      });
     },
 
     get: (orgId, id) => requireFlag(storage, orgId, id),
@@ -108,6 +129,30 @@ export function createFlagService(storage: FlagStorage): FlagService {
     listEvaluations: async (orgId, flagId, filters) => {
       await requireFlag(storage, orgId, flagId);
       return storage.listEvaluations(flagId, filters);
+    },
+
+    listEvaluationsPage: async (orgId, flagId, filters, page) => {
+      await requireFlag(storage, orgId, flagId);
+      const rows = await storage.listEvaluationsPage(flagId, filters, page);
+      const result = pageFromRows(
+        rows,
+        page.limit,
+        (row) =>
+          [
+            row.cursorEvaluatedAt ??
+              row.evaluatedAt.toISOString().replace(/\.(\d{3})Z$/, ".$1000"),
+            row.id,
+          ] as const,
+        {
+          codec: codec(),
+          kind: FLAG_EVALUATIONS_CURSOR_KIND,
+          fingerprint: flagEvaluationFingerprint(flagId, filters),
+        },
+      );
+      return {
+        items: result.items.map(({ cursorEvaluatedAt: _cursor, ...row }) => row),
+        nextCursor: result.nextCursor,
+      };
     },
   };
 }

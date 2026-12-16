@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCursorCodec } from "../../kernel/http/pagination";
 import { createActivityTypeRegistry } from "./activity-registry";
 import type {
   AssignmentChange,
@@ -18,6 +19,7 @@ import {
   MIN_AUDIENCE_LEDGER_RETENTION_MS,
 } from "./ports";
 import { createAudienceService } from "./service";
+import { AUDIENCE_DEFINITIONS_CURSOR_KIND, audienceDefinitionListFingerprint } from "./pagination";
 
 class MemoryStorage implements AudienceStorage {
   definitions = new Map<string, AudienceDefinition>();
@@ -49,8 +51,20 @@ class MemoryStorage implements AudienceStorage {
   async getDefinition(orgId: string, key: string) {
     return this.definitions.get(`${orgId}/${key}`) ?? null;
   }
-  async listDefinitions(orgId: string) {
-    return [...this.definitions.values()].filter((d) => d.orgId === orgId);
+  async listDefinitions(
+    orgId: string,
+    page: { limit: number; position: readonly [string, string] | null },
+  ) {
+    return [...this.definitions.values()]
+      .filter((d) => d.orgId === orgId)
+      .sort((a, b) => a.key.localeCompare(b.key) || a.id.localeCompare(b.id))
+      .filter((d) => {
+        if (!page.position) return true;
+        const [key, id] = page.position;
+        const byKey = d.key.localeCompare(key);
+        return byKey > 0 || (byKey === 0 && d.id.localeCompare(id) > 0);
+      })
+      .slice(0, page.limit + 1);
   }
   async createVersion(input: AudienceDefinitionVersion) {
     const d = this.definitions.get(`${input.orgId}/${input.audienceKey}`)!;
@@ -410,7 +424,10 @@ describe("audience domain service", () => {
     const storage = new MemoryStorage();
     const service = createAudienceService(storage, registry());
     await createRule(service);
-    expect(await service.listDefinitions("tenant-b")).toEqual([]);
+    expect(await service.listDefinitions("tenant-b", { limit: 50, position: null })).toEqual({
+      items: [],
+      nextCursor: null,
+    });
     const d = await service.getDefinition("tenant-a", "buyer");
     expect(d?.activeVersion).toBe(1);
     const occurredAt = new Date("2020-02-01T00:00:00Z");
@@ -840,5 +857,36 @@ describe("audience binding lookup for admin preview", () => {
     });
 
     expect(binding?.variantId).toBe("variant-1");
+  });
+});
+
+describe("audience definition cursor pages", () => {
+  it("walks a tenant's definitions by key with an opaque, endpoint-bound cursor", async () => {
+    const storage = new MemoryStorage();
+    const codec = createCursorCodec({
+      keys: [{ version: "test", secret: "t".repeat(32) }],
+    });
+    const service = createAudienceService(storage, createActivityTypeRegistry(), {
+      cursorCodec: codec,
+    });
+    for (const key of ["cc", "aa", "bb"])
+      await service.createDefinition("tenant-a", key, "user-1");
+
+    const first = await service.listDefinitions("tenant-a", { limit: 1, position: null });
+    expect(first.items.map((definition) => definition.key)).toEqual(["aa"]);
+    expect(first.nextCursor).toMatch(/^pc1\.test\./);
+
+    const position = codec.decode(first.nextCursor ?? "", {
+      kind: AUDIENCE_DEFINITIONS_CURSOR_KIND,
+      fingerprint: audienceDefinitionListFingerprint(),
+    }) as readonly [string, string];
+    const second = await service.listDefinitions("tenant-a", { limit: 1, position });
+    expect(second.items.map((definition) => definition.key)).toEqual(["bb"]);
+    expect(() =>
+      codec.decode(first.nextCursor ?? "", {
+        kind: AUDIENCE_DEFINITIONS_CURSOR_KIND,
+        fingerprint: "0".repeat(64),
+      }),
+    ).toThrow(/does not match/);
   });
 });

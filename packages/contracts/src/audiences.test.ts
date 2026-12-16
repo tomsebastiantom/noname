@@ -1,5 +1,6 @@
 import {
   audienceConditionSchema,
+  audienceDefinitionListQuerySchema,
   audienceDefinitionSchema,
   audienceRouteTable,
   registeredActivityTypeSchema,
@@ -39,7 +40,15 @@ const DEFINITION = {
 describe("audience contracts", () => {
   it("accepts a definition with a nested condition tree", () => {
     expect(audienceDefinitionSchema.safeParse(DEFINITION).success).toBe(true);
-    expect(audienceRouteTable.list.response.safeParse([DEFINITION]).success).toBe(true);
+    expect(
+      audienceRouteTable.list.response.safeParse({ items: [DEFINITION], nextCursor: null }).success,
+    ).toBe(true);
+    expect(audienceRouteTable.list.response.safeParse([DEFINITION]).success).toBe(false);
+    expect(audienceDefinitionListQuerySchema.safeParse({ offset: "5" }).success).toBe(false);
+    expect(audienceDefinitionListQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(audienceDefinitionListQuerySchema.safeParse({ limit: "9999" }).data).toEqual({
+      limit: 200,
+    });
   });
 
   it("rejects an unknown operator deep inside a condition", () => {

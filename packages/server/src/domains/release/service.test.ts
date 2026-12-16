@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCursorCodec } from "../../kernel/http/pagination";
 import {
   ConflictError,
   NotFoundError,
@@ -7,6 +8,7 @@ import {
 } from "../../kernel/errors/domain-error";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseState, ReleaseStore } from "./ports";
 import { createReleaseService } from "./service";
+import { RELEASES_CURSOR_KIND, releaseListFingerprint } from "./pagination";
 
 function memoryStore() {
   const rows = new Map<string, ReleaseDTO>();
@@ -45,6 +47,29 @@ function memoryStore() {
     },
     async list(orgId) {
       return [...rows.values()].filter((release) => release.orgId === orgId);
+    },
+    async listPage(orgId, page) {
+      return [...rows.values()]
+        .filter((release) => release.orgId === orgId)
+        .sort(
+          (a, b) =>
+            b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
+        )
+        .filter((release) => {
+          if (!page.position) return true;
+          const [at, id] = page.position;
+          const stamp = release.createdAt
+            .toISOString()
+            .replace(/\.(\d{3})Z$/, ".$1000");
+          return stamp < at || (stamp === at && release.id.localeCompare(id) < 0);
+        })
+        .slice(0, page.limit + 1)
+        .map((release) => ({
+          ...release,
+          cursorCreatedAt: release.createdAt
+            .toISOString()
+            .replace(/\.(\d{3})Z$/, ".$1000"),
+        }));
     },
     async updateState(orgId, id, state: ReleaseState) {
       const release = await store.findById(orgId, id);
@@ -156,6 +181,29 @@ describe("release service", () => {
     await service.create("org-2", validInput, "tom");
 
     expect(await service.list("org-1")).toHaveLength(1);
+  });
+
+  it("pages the tenant release list with an endpoint-bound cursor", async () => {
+    const store = memoryStore();
+    const codec = createCursorCodec({
+      keys: [{ version: "test", secret: "r".repeat(32) }],
+    });
+    const service = createReleaseService(store, { cursorCodec: codec });
+    await service.create("org-1", validInput, "tom");
+    await service.create("org-1", validInput, "tom");
+
+    const first = await service.listPage("org-1", { limit: 1, position: null });
+    expect(first.items).toHaveLength(1);
+    expect(first.nextCursor).toMatch(/^pc1\.test\./);
+
+    const position = codec.decode(first.nextCursor ?? "", {
+      kind: RELEASES_CURSOR_KIND,
+      fingerprint: releaseListFingerprint(),
+    }) as readonly [string, string];
+    const second = await service.listPage("org-1", { limit: 1, position });
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0]?.id).not.toBe(first.items[0]?.id);
+    expect(second.nextCursor).toBeNull();
   });
 });
 

@@ -155,10 +155,20 @@ export function retireWorkflowVersion(
  * key a published workflow may already reference.
  */
 export async function loadWorkflowAudiences(): Promise<AudienceOption[]> {
-  const definitions = await apiFetchDataParsed<AudienceDefinition[]>(
-    audienceRouteTable.list.path,
-    audienceRouteTable.list.response,
-  );
+  const definitions: AudienceDefinition[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: { items: AudienceDefinition[]; nextCursor: string | null } =
+      await apiFetchDataParsed(
+      buildPageUrl(audienceRouteTable.list.path, {
+        limit: 200,
+        ...(cursor !== null ? { cursor } : {}),
+      }),
+      audienceRouteTable.list.response,
+      );
+    definitions.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
   return definitions.map((definition) => ({
     key: definition.key,
     status: definition.status,

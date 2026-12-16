@@ -53,6 +53,8 @@ const LABELS = {
   offLabel: "Off",
   togglingLabel: "Saving…",
   forbiddenLabel: "Feature flags require the flags manager role.",
+  previousLabel: "Previous",
+  nextLabel: "Next",
 };
 
 const FLAGS = [

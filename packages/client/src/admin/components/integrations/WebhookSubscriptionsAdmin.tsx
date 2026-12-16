@@ -210,13 +210,13 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
       | WebhookSubscriptionRow[]
       | null
       | undefined) ?? [];
-  const subscriptionsNextCursor = useStateValue(
-    ADMIN_STATE.integrations.webhooks.nextCursor,
-  ) as string | null | undefined;
-  const subscriptionsCursors =
-    (useStateValue(ADMIN_STATE.integrations.webhooks.cursors) as
-      | Array<string | null>
-      | undefined) ?? [null];
+  const subscriptionsNextCursor = useStateValue(ADMIN_STATE.integrations.webhooks.nextCursor) as
+    | string
+    | null
+    | undefined;
+  const subscriptionsCursors = (useStateValue(ADMIN_STATE.integrations.webhooks.cursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
   const deliveriesLoading =
     (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.loading) as boolean | undefined) ??
     true;
@@ -232,10 +232,9 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
   const deliveriesNextCursor = useStateValue(
     ADMIN_STATE.integrations.webhookDeliveries.nextCursor,
   ) as string | null | undefined;
-  const deliveriesCursors =
-    (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.cursors) as
-      | Array<string | null>
-      | undefined) ?? [null];
+  const deliveriesCursors = (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.cursors) as
+    | Array<string | null>
+    | undefined) ?? [null];
 
   const [url, setUrl] = useState("");
   const [eventTypes, setEventTypes] = useState(labels.eventTypesDefault);
@@ -247,43 +246,29 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
 
   async function refreshAll() {
     await Promise.all([
-      executeAction("loadWebhookSubscriptions"),
-      executeAction("loadWebhookOutboundDeliveries"),
+      executeAction("reloadWebhookSubscriptions"),
+      executeAction("reloadWebhookOutboundDeliveries"),
     ]);
   }
 
   function nextSubscriptionsPage(): void {
     if (!subscriptionsNextCursor) return;
-    void executeAction("loadWebhookSubscriptions", {
-      cursor: subscriptionsNextCursor,
-      cursors: [...subscriptionsCursors, subscriptionsNextCursor],
-    });
+    void executeAction("nextWebhookSubscriptionsPage", {});
   }
 
   function previousSubscriptionsPage(): void {
     if (subscriptionsCursors.length <= 1) return;
-    const history = subscriptionsCursors.slice(0, -1);
-    void executeAction("loadWebhookSubscriptions", {
-      cursor: history[history.length - 1] ?? null,
-      cursors: history,
-    });
+    void executeAction("previousWebhookSubscriptionsPage", {});
   }
 
   function nextDeliveriesPage(): void {
     if (!deliveriesNextCursor) return;
-    void executeAction("loadWebhookOutboundDeliveries", {
-      cursor: deliveriesNextCursor,
-      cursors: [...deliveriesCursors, deliveriesNextCursor],
-    });
+    void executeAction("nextWebhookDeliveriesPage", {});
   }
 
   function previousDeliveriesPage(): void {
     if (deliveriesCursors.length <= 1) return;
-    const history = deliveriesCursors.slice(0, -1);
-    void executeAction("loadWebhookOutboundDeliveries", {
-      cursor: history[history.length - 1] ?? null,
-      cursors: history,
-    });
+    void executeAction("previousWebhookDeliveriesPage", {});
   }
 
   async function handleCreate(e: React.FormEvent) {

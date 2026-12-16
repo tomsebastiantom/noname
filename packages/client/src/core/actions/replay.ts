@@ -60,10 +60,7 @@ function mirrorReplayState(): void {
     ADMIN_STATE.replay.pageCursors,
     state.currentCursor === null && state.previousCursors.length === 0
       ? [null]
-      : [
-          ...state.previousCursors,
-          ...(state.currentCursor === null ? [] : [state.currentCursor]),
-        ],
+      : [...state.previousCursors, ...(state.currentCursor === null ? [] : [state.currentCursor])],
   );
   replaySink(ADMIN_STATE.replay.loading, state.loading);
   replaySink(ADMIN_STATE.replay.error, state.error ? messageOf(state.error) : null);
@@ -113,9 +110,10 @@ async function loadSessions(
     replayQueryKey = key;
     await pager.setQuery(query);
   } else {
-    // The same filter submitted again (Refresh/Clear/Search) restarts at the first page.
+    // The same filter submitted again is a refresh: reload the current page and keep its history.
+    // A failed reload leaves the rows the operator was looking at in place with the error.
     replayQueryKey = key;
-    await pager.loadFirst();
+    await pager.reload();
   }
 }
 

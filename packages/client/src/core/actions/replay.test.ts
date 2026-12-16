@@ -46,7 +46,10 @@ describe("replay list pagination through the shared CursorPager", () => {
 
     await replayActions.listReplaySessions({ q: "ada" }, setState);
 
-    expect(mocks.fetchReplaySessions).toHaveBeenCalledWith({ q: "ada" }, { signal: expect.anything() });
+    expect(mocks.fetchReplaySessions).toHaveBeenCalledWith(
+      { q: "ada" },
+      { signal: expect.anything() },
+    );
     expect(writes.get(ADMIN_STATE.replay.sessions)).toEqual([row("s1")]);
     expect(writes.get(ADMIN_STATE.replay.nextCursor)).toBe("cursor-2");
     expect(writes.get(ADMIN_STATE.replay.pageCursors)).toEqual([null]);
@@ -143,5 +146,23 @@ describe("replay list pagination through the shared CursorPager", () => {
 
     expect(writes.get(ADMIN_STATE.replay.sessions)).toEqual([row("s1")]);
     expect(writes.get(ADMIN_STATE.replay.error)).toBe("network down");
+  });
+
+  it("keeps the current page and history when a same-filter refresh fails", async () => {
+    mocks.fetchReplaySessions
+      .mockResolvedValueOnce(page([row("s1")], "cursor-2"))
+      .mockResolvedValueOnce(page([row("s2")], "cursor-3"))
+      .mockRejectedValueOnce(new Error("refresh down"));
+    const writes = new Map<string, unknown>();
+    const setState = (path: string, value: unknown) => writes.set(path, value);
+
+    await replayActions.listReplaySessions({ q: "ada" }, setState);
+    await replayActions.nextReplayPage({}, setState, {});
+    await replayActions.listReplaySessions({ q: "ada" }, setState);
+
+    expect(writes.get(ADMIN_STATE.replay.sessions)).toEqual([row("s2")]);
+    expect(writes.get(ADMIN_STATE.replay.nextCursor)).toBe("cursor-3");
+    expect(writes.get(ADMIN_STATE.replay.pageCursors)).toEqual([null, "cursor-2"]);
+    expect(writes.get(ADMIN_STATE.replay.error)).toBe("refresh down");
   });
 });

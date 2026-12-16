@@ -7,6 +7,7 @@ import {
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
+import { applyPagerQuery } from "./action-pager";
 import type { CatalogActionHandler } from "./types";
 
 /** Stable code for a failure without a server message; `AnalyticsEventsAdmin` maps it to its label prop. */
@@ -36,10 +37,7 @@ function mirrorAnalyticsState(): void {
     ADMIN_STATE.analytics.pageCursors,
     state.currentCursor === null && state.previousCursors.length === 0
       ? [null]
-      : [
-          ...state.previousCursors,
-          ...(state.currentCursor === null ? [] : [state.currentCursor]),
-        ],
+      : [...state.previousCursors, ...(state.currentCursor === null ? [] : [state.currentCursor])],
   );
   analyticsSink(ADMIN_STATE.analytics.loading, state.loading || aggregationsLoading);
   analyticsSink(
@@ -89,7 +87,9 @@ export const analyticsActions = {
     try {
       const [aggregations] = await Promise.all([
         fetchAnalyticsAggregations("eventType", 50),
-        pager.loadFirst(),
+        // First call starts at page one; a refresh reloads the page the operator is on, so a failed
+        // refresh preserves its rows and cursor history.
+        applyPagerQuery(pager, {}, "reload"),
       ]);
       setState(ADMIN_STATE.analytics.aggregations, aggregations);
     } catch (err) {

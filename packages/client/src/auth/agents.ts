@@ -4,13 +4,13 @@ import {
   type AgentPolicies,
   type AgentPolicy,
   type AgentTaskDto,
-  type CursorPage,
   agentDraftDtoSchema,
   agentDraftPageSchema,
   agentRouteTable,
   agentTaskDtoSchema,
   agentTaskPageSchema,
   agentTaskRejectionDtoSchema,
+  type CursorPage,
   mintedAgentTokenDtoSchema,
   type RegisteredAgentDto,
   registeredAgentDtoSchema,
@@ -68,13 +68,18 @@ export async function fetchRegisteredAgents(
   limit?: number,
   cursor?: string | null,
   filters: { mine?: boolean } = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<CursorPage<RegisteredAgent>> {
   const url = buildPageUrl(
     agentRouteTable.registry.path,
     { limit, cursor },
     { mine: filters.mine ? "true" : undefined },
   );
-  return apiFetchDataParsed(url, agentRouteTable.registry.response);
+  return apiFetchDataParsed(
+    url,
+    agentRouteTable.registry.response,
+    options.signal ? { signal: options.signal } : {},
+  );
 }
 
 export async function registerAgent(input: {
@@ -122,9 +127,14 @@ export async function fetchAgentTasks(
   status?: AgentTaskStatus,
   limit?: number,
   cursor?: string | null,
+  options: { signal?: AbortSignal } = {},
 ): Promise<CursorPage<AgentTask>> {
   const url = buildPageUrl(agentRouteTable.tasks.path, { limit, cursor }, { status });
-  return apiFetchDataParsed(url, agentTaskPageSchema);
+  return apiFetchDataParsed(
+    url,
+    agentTaskPageSchema,
+    options.signal ? { signal: options.signal } : {},
+  );
 }
 
 export async function fetchAgentTasksForLayout(
@@ -217,12 +227,17 @@ export async function fetchToolApprovals(
   taskId: string,
   limit?: number,
   cursor?: string | null,
+  options: { signal?: AbortSignal } = {},
 ): Promise<CursorPage<ToolApproval>> {
   const url = buildPageUrl(
     agentRouteTable.toolApprovals.path.replace(":id", encodeURIComponent(taskId)),
     { limit, cursor },
   );
-  return apiFetchDataParsed(url, agentRouteTable.toolApprovals.response);
+  return apiFetchDataParsed(
+    url,
+    agentRouteTable.toolApprovals.response,
+    options.signal ? { signal: options.signal } : {},
+  );
 }
 
 /** Record a person's decision about one tool on one run. */
@@ -283,6 +298,7 @@ export type AgentDraftFilters = {
   kind?: AgentDraftKind;
   limit?: number;
   cursor?: string | null;
+  signal?: AbortSignal;
 };
 
 /** Pending proposals, newest first. The server scopes a non-admin reviewer to the agents they own. */
@@ -294,7 +310,11 @@ export async function fetchAgentDrafts(
     { limit: filters.limit, cursor: filters.cursor },
     { status: filters.status, kind: filters.kind },
   );
-  return apiFetchDataParsed(url, agentDraftPageSchema);
+  return apiFetchDataParsed(
+    url,
+    agentDraftPageSchema,
+    filters.signal ? { signal: filters.signal } : {},
+  );
 }
 
 /** One draft **with** its structural diff against live state, which is what a reviewer acts on. */
@@ -338,9 +358,14 @@ export async function rejectAgentDraft(draftId: string, reason?: string): Promis
 export async function fetchAgentKillSwitches(
   limit?: number,
   cursor?: string | null,
+  options: { signal?: AbortSignal } = {},
 ): Promise<CursorPage<AgentKillSwitch>> {
   const url = buildPageUrl(agentRouteTable.killSwitches.path, { limit, cursor });
-  return apiFetchDataParsed(url, agentRouteTable.killSwitches.response);
+  return apiFetchDataParsed(
+    url,
+    agentRouteTable.killSwitches.response,
+    options.signal ? { signal: options.signal } : {},
+  );
 }
 
 export async function setAgentKillSwitch(input: {

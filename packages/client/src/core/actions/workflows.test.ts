@@ -2,7 +2,7 @@ import type { WorkflowDto, WorkflowDto as WorkflowView } from "@noname/contracts
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../admin-state";
 import * as wire from "../workflows/wire";
-import { workflowActions } from "./workflows";
+import { resetWorkflowPagerForTests, workflowActions } from "./workflows";
 
 vi.mock("../workflows/wire", () => ({
   cancelWorkflowRun: vi.fn(),
@@ -69,6 +69,7 @@ const WORKFLOW: WorkflowDto = {
 export type _WorkflowView = WorkflowView;
 
 beforeEach(() => {
+  resetWorkflowPagerForTests();
   vi.clearAllMocks();
   vi.mocked(wire.isMissingRoute).mockReturnValue(false);
 });
@@ -98,23 +99,48 @@ describe("workflow admin actions", () => {
     expect(state[ADMIN_STATE.workflows.error]).toBeNull();
   });
 
-  it("requests a workflow cursor page with the history it was given", async () => {
+  it("requests Next with the server nextCursor and commits the history only after success", async () => {
     vi.mocked(wire.loadWorkflowCapabilities).mockResolvedValue(CAPABILITIES);
-    vi.mocked(wire.loadWorkflows).mockResolvedValue({
-      items: [WORKFLOW],
-      nextCursor: null,
-    });
+    vi.mocked(wire.loadWorkflows)
+      .mockResolvedValueOnce({ items: [WORKFLOW], nextCursor: "pc1.k1.second" })
+      .mockResolvedValueOnce({ items: [WORKFLOW], nextCursor: null });
     vi.mocked(wire.loadWorkflowAudiences).mockResolvedValue([]);
     const { state, setState } = harness();
 
-    await workflowActions.loadWorkflowsAdmin(
-      { cursor: "pc1.k1.second", cursors: [null, "pc1.k1.second"] },
-      setState,
-    );
+    await workflowActions.loadWorkflowsAdmin({}, setState);
+    expect(state[ADMIN_STATE.workflows.listCursors]).toEqual([null]);
 
-    expect(wire.loadWorkflows).toHaveBeenCalledWith({ cursor: "pc1.k1.second" });
+    await workflowActions.nextWorkflowsPage({}, setState);
+
+    expect(wire.loadWorkflows).toHaveBeenLastCalledWith(
+      { cursor: "pc1.k1.second" },
+      { signal: expect.anything() },
+    );
     expect(state[ADMIN_STATE.workflows.listNextCursor]).toBeNull();
     expect(state[ADMIN_STATE.workflows.listCursors]).toEqual([null, "pc1.k1.second"]);
+  });
+
+  it("keeps the workflow page and history when Next or refresh fails", async () => {
+    vi.mocked(wire.loadWorkflowCapabilities).mockResolvedValue(CAPABILITIES);
+    vi.mocked(wire.loadWorkflowAudiences).mockResolvedValue([]);
+    vi.mocked(wire.loadWorkflows)
+      .mockResolvedValueOnce({ items: [WORKFLOW], nextCursor: "pc1.k1.second" })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockRejectedValueOnce(new Error("refresh down"));
+    const { state, setState } = harness();
+    await workflowActions.loadWorkflowsAdmin({}, setState);
+
+    await workflowActions.nextWorkflowsPage({}, setState);
+    expect(state[ADMIN_STATE.workflows.workflows]).toEqual([WORKFLOW]);
+    expect(state[ADMIN_STATE.workflows.listNextCursor]).toBe("pc1.k1.second");
+    expect(state[ADMIN_STATE.workflows.listCursors]).toEqual([null]);
+    expect(state[ADMIN_STATE.workflows.error]).toBeTruthy();
+
+    await workflowActions.refreshWorkflows({}, setState);
+    expect(state[ADMIN_STATE.workflows.workflows]).toEqual([WORKFLOW]);
+    expect(state[ADMIN_STATE.workflows.listNextCursor]).toBe("pc1.k1.second");
+    expect(state[ADMIN_STATE.workflows.listCursors]).toEqual([null]);
+    expect(state[ADMIN_STATE.workflows.error]).toBeTruthy();
   });
 
   it("loads one workflow by id for the editor page", async () => {

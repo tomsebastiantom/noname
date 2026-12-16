@@ -33,10 +33,10 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   const { set } = useStateStore();
 
   const workflows = useStateValue<WorkflowDto[] | null>(ADMIN_STATE.workflows.workflows) ?? null;
-  const listNextCursor =
-    useStateValue<string | null>(ADMIN_STATE.workflows.listNextCursor) ?? null;
-  const listCursors =
-    useStateValue<Array<string | null>>(ADMIN_STATE.workflows.listCursors) ?? [null];
+  const listNextCursor = useStateValue<string | null>(ADMIN_STATE.workflows.listNextCursor) ?? null;
+  const listCursors = useStateValue<Array<string | null>>(ADMIN_STATE.workflows.listCursors) ?? [
+    null,
+  ];
   const loading = useStateValue<boolean>(ADMIN_STATE.workflows.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.workflows.error) ?? null;
   const notice = useStateValue<WorkflowNotice | null>(ADMIN_STATE.workflows.notice) ?? null;
@@ -88,28 +88,15 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
     navigateApp(`/admin/workflows/${workflow.id}`);
   };
 
-  /** Next/Previous follow the shared cursor contract; Previous replays a cursor saved by a Next. */
+  /** Next/Previous are action-owned shared CursorPager moves; no history is chosen in the component. */
   const nextWorkflowsPage = () => {
     if (!listNextCursor) return;
-    void executeRef.current({
-      action: "loadWorkflowsAdmin",
-      params: {
-        cursor: listNextCursor,
-        cursors: [...listCursors, listNextCursor],
-      },
-    });
+    void executeRef.current({ action: "nextWorkflowsPage" });
   };
 
   const previousWorkflowsPage = () => {
     if (listCursors.length <= 1) return;
-    const history = listCursors.slice(0, -1);
-    void executeRef.current({
-      action: "loadWorkflowsAdmin",
-      params: {
-        cursor: history[history.length - 1] ?? null,
-        cursors: history,
-      },
-    });
+    void executeRef.current({ action: "previousWorkflowsPage" });
   };
 
   const noticeText = notice?.kind === "savedDraft" ? labels.draftSavedNotice : null;

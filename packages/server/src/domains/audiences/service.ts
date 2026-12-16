@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { createActivityTypeRegistry } from "./activity-registry";
 import type { ActivityTypeRegistry, AudienceCondition, DomainActivity } from "./activity-rules";
 import { isAudienceKey } from "./audience-key";
@@ -18,12 +19,18 @@ import {
   normalizeAttributionWindowDays,
 } from "./experience-attribution";
 import type { AssignmentChange } from "./membership";
+import {
+  AUDIENCE_DEFINITIONS_CURSOR_KIND,
+  audienceCursorCodec,
+  audienceDefinitionListFingerprint,
+} from "./pagination";
 import type { AudienceService, AudienceStorage } from "./ports";
 import { evaluateCondition, validateDefinitionVersion } from "./rules";
 
 export function createAudienceService(
   storage: AudienceStorage,
   activityTypes: ActivityTypeRegistry = createActivityTypeRegistry(),
+  options: { cursorCodec?: CursorCodec } = {},
 ): AudienceService {
   return {
     activityTypes,
@@ -33,8 +40,13 @@ export function createAudienceService(
         throw new ValidationError("orgId/actorId", "tenant and actor are required");
       return storage.createDefinition(orgId, key, actorId);
     },
-    listDefinitions(orgId) {
-      return storage.listDefinitions(orgId);
+    async listDefinitions(orgId, page) {
+      const rows = await storage.listDefinitions(orgId, page);
+      return pageFromRows(rows, page.limit, (row) => [row.key, row.id] as const, {
+        codec: options.cursorCodec ?? audienceCursorCodec(),
+        kind: AUDIENCE_DEFINITIONS_CURSOR_KIND,
+        fingerprint: audienceDefinitionListFingerprint(),
+      });
     },
     getDefinition(orgId, key) {
       return storage.getDefinition(orgId, key);

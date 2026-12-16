@@ -88,6 +88,7 @@ describe("upsertPublished", () => {
 
     const result = await upsertPublished(api, {
       listPath: "/api/flags",
+      listPage: true,
       match: (row: Row) => row.key === "show_summer_sale",
       createPath: "/api/flags",
       createBody: { key: "show_summer_sale", type: "boolean" },
@@ -96,7 +97,7 @@ describe("upsertPublished", () => {
 
     expect(result).toEqual({ id: "flag-1", created: true, published: false });
     expect(calls.map(([method, path]) => `${method} ${path}`)).toEqual([
-      "GET /api/flags",
+      "GET /api/flags?limit=200",
       "POST /api/flags",
     ]);
   });

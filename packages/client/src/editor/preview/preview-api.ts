@@ -1,5 +1,5 @@
 import {
-  audienceDefinitionsSchema,
+  audienceDefinitionsPageSchema,
   audienceRoutes,
   type contentSnapshotDtoSchema,
   documentSnapshotRouteTable,
@@ -66,9 +66,9 @@ export async function loadLocaleOptions(): Promise<{
 export async function loadAudienceKeys(): Promise<string[]> {
   const definitions = await apiFetchDataParsed(
     audienceRoutes.definitions,
-    audienceDefinitionsSchema,
+    audienceDefinitionsPageSchema,
   );
-  return definitions.map((definition) => definition.key);
+  return definitions.items.map((definition) => definition.key);
 }
 
 /** Open changesets, newest first. Sharing requires one: an approval has to bind to a changeset. */

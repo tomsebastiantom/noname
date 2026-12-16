@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * Audience definitions and their rule conditions, as they cross the HTTP boundary (CON-03).
@@ -189,7 +190,13 @@ export const createAudienceDefinitionInputSchema = z.object({
 /** The request body the client sends to create a version; the schema owns it, not the client. */
 export type CreateAudienceVersionInput = z.infer<typeof createAudienceVersionInputSchema>;
 
-export const audienceDefinitionsSchema = z.array(audienceDefinitionSchema);
+/** One page of audience definitions, ordered by key. */
+export const audienceDefinitionsPageSchema = cursorPageSchema(audienceDefinitionSchema);
+
+/** Audience definition list query: standard page fields only. */
+export const audienceDefinitionListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 /** A definition as the write routes return it: status changes carry no version history. */
 export const audienceDefinitionSummarySchema = audienceDefinitionSchema.omit({ versions: true });
@@ -206,7 +213,12 @@ export type AudienceDefinitionVersion = z.infer<typeof audienceDefinitionVersion
  * validating those against the read schema (which requires `versions`) rejected every status change.
  */
 export const audienceRouteTable = {
-  list: { method: "GET", path: "/api/audiences/definitions", response: audienceDefinitionsSchema },
+  list: {
+    method: "GET",
+    path: "/api/audiences/definitions",
+    query: audienceDefinitionListQuerySchema,
+    response: audienceDefinitionsPageSchema,
+  },
   byKey: {
     method: "GET",
     path: "/api/audiences/definitions/:key",
@@ -264,7 +276,12 @@ export const audienceRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** Concrete paths for the read path, so a client cannot spell one the table does not name. */

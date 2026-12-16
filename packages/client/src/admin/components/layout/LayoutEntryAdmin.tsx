@@ -6,25 +6,25 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { LayoutAdminLoaded } from "../../../core/actions/layout";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { formatApiError } from "../../../lib/api";
+import type { CursorPageFetcher } from "../../../lib/pagination";
 import { parseCollectionId } from "../../document-folder";
 import {
-  layoutTemplateFromPath,
   type LayoutListQueryInput,
+  layoutTemplateFromPath,
   listLayoutsPage,
   parseSpecJson,
 } from "../../layout-entries";
-import { formatApiError } from "../../../lib/api";
-import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
-import { useCursorPager } from "../shared/use-cursor-pager";
 
 type LayoutEntryConfig = {
   segment: string;
@@ -115,25 +115,26 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
   );
 
   const fetchPage = useMemo<CursorPageFetcher<LayoutListRow, LayoutListQueryInput>>(
-    () => ({ query: pageQuery, cursor, limit, signal }) =>
-      listLayoutsPage(
-        {
-          ...pageQuery,
-          ...(limit !== undefined ? { limit } : {}),
-          ...(cursor !== null ? { cursor } : {}),
-        },
-        { signal },
-      ).then((page) => ({
-        items: page.items.map((layout) => ({
-          id: layout.id,
-          key: layout.key,
-          segment: layout.segment,
-          status: layout.status,
-          contentRef: typeof layout.data.contentRef === "string" ? layout.data.contentRef : null,
-          updatedAt: layout.updatedAt,
+    () =>
+      ({ query: pageQuery, cursor, limit, signal }) =>
+        listLayoutsPage(
+          {
+            ...pageQuery,
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          },
+          { signal },
+        ).then((page) => ({
+          items: page.items.map((layout) => ({
+            id: layout.id,
+            key: layout.key,
+            segment: layout.segment,
+            status: layout.status,
+            contentRef: typeof layout.data.contentRef === "string" ? layout.data.contentRef : null,
+            updatedAt: layout.updatedAt,
+          })),
+          nextCursor: page.nextCursor,
         })),
-        nextCursor: page.nextCursor,
-      })),
     [],
   );
 
@@ -488,10 +489,7 @@ function LayoutDetail({
           {labels.templateNotFoundPrefix} <strong>{templateName}</strong>{" "}
           {labels.templateNotFoundSuffix}
         </p>
-        <a
-          href="/admin/layout"
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
+        <a href="/admin/layout" className="text-sm text-primary underline-offset-4 hover:underline">
           {labels.allLayoutsLinkLabel}
         </a>
       </section>

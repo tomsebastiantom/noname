@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * Feature flags: the wire contract.
@@ -47,7 +48,8 @@ export const publicFlagSchema = z.object({
   variantId: z.string().nullable(),
 });
 
-export const publicFlagsSchema = z.array(publicFlagSchema);
+/** One page of public storefront flag metadata, ordered by key. */
+export const publicFlagsPageSchema = cursorPageSchema(publicFlagSchema);
 
 export type PublicFlag = z.infer<typeof publicFlagSchema>;
 
@@ -90,7 +92,32 @@ export const evaluationResultsDtoSchema = z.object({
   evaluations: z.array(evaluationResultSchema),
 });
 export const evaluationBatchDtoSchema = z.object({ results: z.array(evaluationBatchEntrySchema) });
-export const evaluationHistoryDtoSchema = z.array(evaluationRecordSchema);
+/** One page of stored evaluations, newest first (`evaluatedAt DESC, id DESC`). */
+export const evaluationHistoryDtoSchema = cursorPageSchema(evaluationRecordSchema);
+
+/** Admin flag list query. Only the declared filters plus the standard page fields are accepted. */
+export const flagListQuerySchema = z.strictObject({
+  status: flagStatusSchema.optional(),
+  type: flagTypeSchema.optional(),
+  schemaId: z.string().optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
+
+/** Public flag list query: standard page fields only. */
+export const publicFlagListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
+
+/** Evaluation history query: date range and subject-kind filter plus the standard page fields. */
+export const evaluationListQuerySchema = z.strictObject({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  subjectKind: z.enum(["account", "session", "global"]).optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
+
+/** One page of admin flags, ordered by key. */
+export const flagsPageSchema = cursorPageSchema(flagDtoSchema);
 
 export type EvaluationBatchEntry = z.infer<typeof evaluationBatchEntrySchema>;
 
@@ -98,6 +125,8 @@ export type EvaluationBatchEntry = z.infer<typeof evaluationBatchEntrySchema>;
 export type RouteDescriptor<Response> = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
+  /** Optional strict query schema; page routes use it to bind filters and `limit`/`cursor`. */
+  query?: z.ZodTypeAny;
   /** The schema the response body must satisfy; the server route and the client both parse with it. */
   response: Response;
 };
@@ -117,9 +146,19 @@ export type FlagStreamTicket = z.infer<typeof flagStreamTicketSchema>;
  * per-method where one path serves several verbs (`GET /api/flags/:id` and `PUT /api/flags/:id` are different responses).
  */
 export const flagsRouteTable = {
-  list: { method: "GET", path: "/api/flags", response: flagDtoSchema.array() },
+  list: {
+    method: "GET",
+    path: "/api/flags",
+    query: flagListQuerySchema,
+    response: flagsPageSchema,
+  },
   create: { method: "POST", path: "/api/flags", response: flagDtoSchema },
-  publicList: { method: "GET", path: "/api/flags/public", response: publicFlagSchema.array() },
+  publicList: {
+    method: "GET",
+    path: "/api/flags/public",
+    query: publicFlagListQuerySchema,
+    response: publicFlagsPageSchema,
+  },
   byId: { method: "GET", path: "/api/flags/:id", response: flagDtoSchema },
   update: { method: "PUT", path: "/api/flags/:id", response: flagDtoSchema },
   // DELETE archives and returns the flag, not a delete envelope: the resource still exists, only its status changes.
@@ -138,6 +177,7 @@ export const flagsRouteTable = {
   evaluations: {
     method: "GET",
     path: "/api/flags/:id/evaluations",
+    query: evaluationListQuerySchema,
     response: evaluationHistoryDtoSchema,
   },
 } as const satisfies Record<string, RouteDescriptor<z.ZodTypeAny>>;

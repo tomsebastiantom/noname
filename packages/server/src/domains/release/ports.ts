@@ -1,5 +1,11 @@
+import type { CursorPage } from "@noname/contracts";
 import type { GateSkip, ReleaseGateKey } from "./change-detection";
 import type { DifferentialEvidence } from "./differential";
+import type {
+  ReleaseChannelListPage,
+  ReleaseEnvironmentListPage,
+  ReleaseListPage,
+} from "./pagination";
 
 export type ReleaseState = "building" | "ready" | "retired";
 
@@ -46,6 +52,11 @@ export interface ReleaseStore {
   /** Platform lookup: a release may be owned by the platform org while a tenant points at it. */
   findByIdAnyOrg(id: string): Promise<ReleaseDTO | null>;
   list(orgId: string): Promise<ReleaseDTO[]>;
+  /**
+   * Keyset page ordered by `createdAt DESC, id DESC`, returning at most `limit + 1` rows with
+   * the exact microsecond cursor timestamp the service positions the next page from.
+   */
+  listPage(orgId: string, page: ReleaseListPage): Promise<ReleasePageRow[]>;
   updateState(orgId: string, id: string, state: ReleaseState): Promise<ReleaseDTO>;
   /** Deletes the given releases (artifacts cascade) and returns the ids actually removed. */
   delete(orgId: string, ids: string[]): Promise<string[]>;
@@ -57,6 +68,7 @@ export interface ReleaseService {
   /** Lookup by id across orgs, for platform operations only. */
   getAnyOrg(id: string): Promise<ReleaseDTO>;
   list(orgId: string): Promise<ReleaseDTO[]>;
+  listPage(orgId: string, page: ReleaseListPage): Promise<CursorPage<ReleaseDTO>>;
   markReady(orgId: string, id: string): Promise<ReleaseDTO>;
 }
 
@@ -73,6 +85,10 @@ export type ReleaseEnvironmentDTO = {
 export interface EnvironmentStore {
   get(orgId: string, name: string): Promise<ReleaseEnvironmentDTO | null>;
   list(orgId: string): Promise<ReleaseEnvironmentDTO[]>;
+  listPage(
+    orgId: string,
+    page: ReleaseEnvironmentListPage,
+  ): Promise<ReleaseEnvironmentDTO[]>;
   setActive(
     orgId: string,
     name: string,
@@ -92,6 +108,10 @@ export interface EnvironmentService {
   ): Promise<ReleaseEnvironmentDTO>;
   rollback(orgId: string, environment: string, actor: string): Promise<ReleaseEnvironmentDTO>;
   list(orgId: string): Promise<ReleaseEnvironmentDTO[]>;
+  listPage(
+    orgId: string,
+    page: ReleaseEnvironmentListPage,
+  ): Promise<CursorPage<ReleaseEnvironmentDTO>>;
 }
 
 export type TenantReleasePointerDTO = {
@@ -148,6 +168,7 @@ export type ReleaseChannelDTO = {
 export interface ChannelStore {
   get(orgId: string, channel: string): Promise<ReleaseChannelDTO | null>;
   list(orgId: string): Promise<ReleaseChannelDTO[]>;
+  listPage(orgId: string, page: ReleaseChannelListPage): Promise<ReleaseChannelDTO[]>;
   set(
     orgId: string,
     channel: string,
@@ -159,6 +180,10 @@ export interface ChannelStore {
 
 export interface ChannelService {
   list(orgId: string): Promise<ReleaseChannelDTO[]>;
+  listPage(
+    orgId: string,
+    page: ReleaseChannelListPage,
+  ): Promise<CursorPage<ReleaseChannelDTO>>;
   get(orgId: string, channel: string): Promise<ReleaseChannelDTO>;
   activate(
     orgId: string,
@@ -168,6 +193,9 @@ export interface ChannelService {
   ): Promise<ReleaseChannelDTO>;
   rollback(orgId: string, channel: string, actor: string): Promise<ReleaseChannelDTO>;
 }
+
+/** A release row plus the store's exact microsecond position key. */
+export type ReleasePageRow = ReleaseDTO & { cursorCreatedAt: string };
 
 export interface ReleasePointerService {
   get(orgId: string): Promise<TenantReleasePointerDTO | null>;

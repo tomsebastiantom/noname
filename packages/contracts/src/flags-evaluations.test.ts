@@ -38,7 +38,9 @@ describe("flag evaluation contracts", () => {
         results: [{ subjectKind: "account", evaluations: [RESULT] }],
       }).success,
     ).toBe(true);
-    expect(evaluationHistoryDtoSchema.safeParse([RECORD]).success).toBe(true);
+    expect(
+      evaluationHistoryDtoSchema.safeParse({ items: [RECORD], nextCursor: null }).success,
+    ).toBe(true);
   });
 
   it("rejects an evaluation missing its reason", () => {
@@ -52,14 +54,20 @@ describe("flag evaluation contracts", () => {
   it("rejects an unknown subject kind", () => {
     // The domain allows only account/session/global; a fourth value would render an unattributable history row.
     expect(
-      evaluationHistoryDtoSchema.safeParse([{ ...RECORD, subjectKind: "device" }]).success,
+      evaluationHistoryDtoSchema.safeParse({
+        items: [{ ...RECORD, subjectKind: "device" }],
+        nextCursor: null,
+      }).success,
     ).toBe(false);
   });
 
   it("accepts null subject kind for legacy history", () => {
-    expect(evaluationHistoryDtoSchema.safeParse([{ ...RECORD, subjectKind: null }]).success).toBe(
-      true,
-    );
+    expect(
+      evaluationHistoryDtoSchema.safeParse({
+        items: [{ ...RECORD, subjectKind: null }],
+        nextCursor: null,
+      }).success,
+    ).toBe(true);
   });
 
   it("requires a matched rule to be a number or null, never a string", () => {
