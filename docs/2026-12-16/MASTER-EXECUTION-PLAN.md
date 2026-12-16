@@ -53,6 +53,17 @@ If the owner approves only part, update this plan before dispatch. Do not silent
 - **No unbounded in-memory result then slice.** Every converted collection must execute filter/sort/keyset in its store with a matching index and prove the query plan where relevant.
 - **No stale runtime assumptions.** Migration reset/reseed and stack restart belong to integration after schema changes; test data never contains both old and new shapes to make a green result.
 
+### 3.1 Coordinator-only compute, stack and resource budget
+
+Agents share this machine's CPU and RAM; eight agent slots do not mean eight independent computers. On the current 4-core / 16 GB development host:
+
+- **Only the coordinator/lead runs or controls shared infrastructure.** That includes starting, restarting or stopping the API/edge/client stack, running migrations, resetting or seeding the database, starting browser/devtools sessions, running the full test suite/typecheck/lint/build, and running the scale benchmark or final live walks. Lanes never start their own server, watcher, database, browser or dev stack to make a check pass.
+- **Processes to watch:** `scripts/dev.mjs` starts the API (`pnpm --filter @noname/server dev`, `tsx watch src/index.ts`) with `RUN_WORKERS=true`. For this checkout the API port comes from `.env` `PORT` and is currently **3300**. API routes, background workers and scheduler share that Node process. The edge worker (`wrangler dev`, port 8787) and client (`rspack serve`, port 5173) are separate processes. CPU/RAM contention in the API process can slow or fail unrelated checks; do not duplicate it.
+- **Heavy-work budget:** at most **two scoped CPU-heavy commands in total** across all lanes at once, coordinated by the lead (a heavy-job lease/queue in run state). Full-tree commands (`pnpm verify`, full typecheck/test/build), the 1M benchmark and final browser runs are **exclusive**: no lane test, build, watcher stress or other heavy job runs alongside them. A lane runs only the targeted checks named in its brief, one heavy command at a time unless the coordinator assigns a slot.
+- **No live evidence while writers are active.** The API watcher reloads on source edits and can drop requests during restart. Agents must not claim live-test results from the shared stack while shared files are changing. For final gates/benchmark, pause unnecessary watchers/browsers as needed; then restart once from the merged revision and run live walks with writers stopped.
+- **Track the budget as evidence:** coordinator records who owns each heavy slot, what command runs, approximate memory/CPU pressure or timeout behavior, exit code and when the slot is released. If the API becomes unhealthy, isolate infrastructure contention before treating it as a product defect; retry only after a fresh read confirms readiness. Never edit another lane's files or kill another writer's processes to free capacity.
+- **Code review and live e2e are gates, not optional cleanup:** every lane receives standards + spec/DDD review; the final merged revision receives both reviews plus real-browser end-to-end walks and full gates. A review finding blocks merge/completion until fixed and rechecked. No skipping for speed and calling the residual risk accepted.
+
 ## 4. Workstreams and dependency graph
 
 Legend: **FND** shared pagination foundation; **MODEL** routing/document ownership; **LOCALE** localized draft/publish; **SEARCH** Postgres search/read model; **ENTRIES-API** admin list query; **ENTRIES-UI** Content UX; **ROUTES/L** Routes and Layouts; **SWEEP** remaining pagination domains.
@@ -151,13 +162,13 @@ At the real 8-agent limit, do not run all of L3–L9 simultaneously unless every
 2. **Migrate/seed:** apply new forward migrations to a deliberately reset dev database; seed fresh; restart stack from merged head if boot/auth/storage/contracts/edge changed.
 3. **Gates:** scoped suites already green per lane; run full `pnpm check:contracts`, `pnpm check`, workspace typecheck/build, full tests, any contract/import/layering guards. Zero failures; no claimed check without command/exit.
 4. **Benchmark:** run the representative ≥1M-entry Postgres workload with concurrent writes/queries; record p95/p99, plans/index/write cost. Update decision record if it fails.
-5. **Reviews:** parallel standards and spec/DDD reviews on the final revision; fix root-cause findings and rerun affected gates; no new unreviewed changes after sign-off.
+5. **Reviews (mandatory):** parallel standards and spec/DDD reviews on the final revision; fix root-cause findings and rerun affected gates; no new unreviewed changes after sign-off. Review cannot be skipped for schedule; an unreviewed revision is not done.
 6. **Live walks:** DSH sidebar browser on the merged revision. Cover at minimum workflow runs; content list filter/search/sort/Next/Previous; editor save draft not live; locale tabs, publish current/selected/all, shared field rule, fallback/published-only public read; Routes path/route/layout resolution; Layouts editing; Forms tie case; representative other converted surfaces. Record screenshots/text/URLs and honest limitations.
 7. **Close:** progress ledger + run state current, final SHA/remote verified, full diff reviewed, scratch/state archived, closure doc written. Only then call it complete.
 
 ## 6. Roles and ownership for agents
 
-- **Integrator/coordinator (lead):** owns decisions, backlog, shared file locks, merge order, stack, full gates, final walks; does not let two lanes edit same shared file.
+- **Integrator/coordinator (lead):** owns decisions, backlog, shared file locks, merge order, stack, heavy-work budget, full gates, final walks; sole operator of the shared API/edge/client processes and full-tree/benchmark commands (§3.1); does not let two lanes edit same shared file or exceed the compute budget.
 - **FND owner:** shared pagination contracts/codec/server+client helpers/conformance suite. No other agent edits those modules. Adapters import the agreed helpers.
 - **Document-domain owner:** shared documents/type namespace, `route` replacing page routing shapes, migration/seeds/resolver. No UI agent edits backend route storage.
 - **LOCALE owner:** content draft/publication model and its API/client wire; close coordination with FND only at typed client contract boundary.

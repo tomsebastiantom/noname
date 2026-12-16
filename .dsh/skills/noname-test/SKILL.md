@@ -13,11 +13,13 @@ whenToUse: >-
 
 # Noname Test Skill — verify in a real browser
 
+> **Coordinated multi-agent runs:** this is a final-gate/coordinator activity, not a lane check. Only the coordinator/lead starts browser sessions or runs final acceptance walks, after other writers have stopped and the stack is stable from the merged revision. Lanes do not run their own browser/dev stack or treat shared-stack live output during edits as evidence. The configured API port is `.env PORT` (currently 3300; legacy 3100 notes are stale).
+
 Verifies the stack **without restarting it**. Two paths, in this order of preference.
 
 ## Prerequisites
 
-- `noname-dev` has run: API **:3100** (never 3000 — Windows reserves 2964–3063, a 3000 bind fails with `EACCES`), edge **:8787**, client **:5173**.
+- The coordinator has run the stack: API at configured `.env PORT` (currently **3300**; old `:3100` notes are stale), edge **:8787**, client **:5173**.
 - `hosts` has `127.0.0.1 yogastore.localhost`.
 - Demo admin (from `noname-dev`): **`admin@zitadel.localhost` / `NonameAdmin1!`**.
 - The DSH window must **not be minimised** — a minimised Electron window suspends the webview, so page reads fail and `screenshot` answers `error=minimized`. Restore it first.

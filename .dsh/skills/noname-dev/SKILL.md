@@ -2,11 +2,11 @@
 name: noname-dev
 description: >-
   Restart and verify the Noname local dev stack: check infra (Rancher Desktop; do not wipe
-  volumes by default), start API (:3100, never 3000), edge worker (:8787) and client (:5173),
+  volumes by default), start API (configured .env PORT, currently 3300), edge worker (:8787) and client (:5173),
   seed demo, then verify in a real browser (MCP or direct Playwright).
 whenToUse: >-
-  Before any noname change: reset infra (down -v / up -d),
-  restart server (:3100), edge (:8787), client (:5173),
+  For coordinator-only final verification: reset infra only when authorized (down -v / up -d),
+  restart server at configured .env PORT (currently 3300), edge (:8787), client (:5173),
   seed demo, then open browser at yogastore.localhost:5173
   and run smoke tests through mcp__browser__* tools.
 ---
@@ -43,6 +43,8 @@ kubectl -n noname port-forward svc/s3 30900:9000
 ```
 
 # Noname Dev Skill — Restart + Verify
+
+> **Coordinated multi-agent runs:** the coordinator/lead alone starts, restarts or stops the API/edge/client stack, runs migrations/reset/seed, starts browser sessions, or runs full tests. Lanes must not start their own stack. The API port is `.env PORT` (currently **3300**, not the legacy 3100 in older notes); API routes, workers and scheduler share one Node process with `RUN_WORKERS=true`. Follow the master plan's §3.1 heavy-work budget.
 
 ## Step 0 — this machine (read first)
 

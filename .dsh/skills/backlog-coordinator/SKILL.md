@@ -28,7 +28,7 @@ Fill these in and write them at the top of the coordinator's state file. Everyth
 | `LEDGER_DIR` | one progress file per lane | `docs/progress/<lane>.md` |
 | `PLAN` | lane plan / grouping doc | `docs/<date>/LANE-PLAN.md` |
 | `GATE_CMD` | the project's full acceptance gate | `pnpm verify` |
-| `UI_CMD` | the end-to-end UI/browser gate | `node scripts/verify-ui.mjs` |
+| `UI_CMD` | the project's accepted end-to-end UI/browser gate (a script if it exists, otherwise the documented live walk) | project-specific; never cite a removed gate |
 | `WALK_DIR` | where walk evidence is written | `docs/<date>/WALK-<row>.md` |
 
 Rules that make the run honest:
@@ -144,6 +144,15 @@ Never copy a snapshot back over the live file: it resurrects a stale lease and c
 - Fresh worker agent per lane, `cwd` = the lane worktree; it owns `LEDGER_DIR/<lane>.md` exclusively.
 - One declared extra path is acceptable; an undeclared one is scope creep.
 
+### Coordinator-only compute and shared-resource budget
+
+Agents share one machine's CPU and RAM; an agent slot is not a compute budget. The coordinator/lead is the **only** role allowed to operate shared infrastructure or start CPU-heavy whole-repo work:
+
+- The coordinator alone starts, restarts or stops the shared API/edge/client services and databases, runs migrations/reset/seed, launches browser/devtools sessions, runs the full suite/full typecheck/full lint/full production build, runs the scale benchmark, and records final live walks. Lanes never start their own servers, watchers, databases or browsers to make a check pass.
+- Lanes run only the scoped tests/lint/typecheck named in their brief. Treat CPU-heavy commands as capacity-limited: cap concurrent heavy commands across all lanes to a small explicit number in run state (default at most two on a 4-core/16 GB host), and let a full-tree command, benchmark or browser walk require an **exclusive** heavy slot. Agent count must never be used as the concurrency allowance for CPU work.
+- Know which shared process is expensive. In a repo with `dev:stack`/watch mode, identify the process(es) that combine API + workers + scheduler and the port actually configured by the environment (do not assume an old port from docs). Do not duplicate that process per lane. A source watcher may restart on edits: never treat the shared stack as stable for live evidence while writers are active. Pause unnecessary watchers/browsers before final full gates/benchmark; restart once from the merged revision, then walk with writers stopped.
+- Track heavy-job ownership in run state (lane, command, start/end, exit). If the API or another shared service becomes slow/unavailable, check infrastructure contention first using fresh observations. Never kill another writer's processes or edit another lane's files to free capacity. Retry only after readiness is confirmed.
+
 ## 4. Lane brief template
 
 ```markdown
@@ -158,15 +167,16 @@ LEDGER: reproduction, root cause, decisions (alternatives + named OSS precedent)
 
 Demand **evidence, not adjectives**: commands, exit codes, counts, IDs, `file:line`.
 
-## 5. Review protocol
+## 5. Review protocol — mandatory gate
 
 - **Dual review before merge**: Standards (typed errors, silent catches, casts, dead code, ratchets, tests that can
   fail) and Spec/DDD (meets the row, invariants in the right layer, no second writer, plan drift called out).
 - Reviewers run the gates themselves and distinguish *reproduced* from *trusted*.
 - Sequence rounds: findings → lane fixes → **delta re-review** pinned to the new revision; never re-review
   untouched code.
-- A consolidated review after a big wave is a safety net, **not** a substitute for per-lane reviews. If you skip
-  them, say so in the closure and record the residual risk.
+- A consolidated review after a big wave is a safety net, **not** a substitute for per-lane reviews.
+  **Dual review is required and may not be skipped for speed, schedule or lack of reviewer capacity.** Skipping it
+  is a failed gate, not an accepted residual risk. Unreviewed work with unresolved findings is not done.
 
 ## 6. Merge protocol (one integrator)
 
@@ -182,8 +192,10 @@ comment; never silently drop a lane's registration.
 
 ## 7. Live verification (never skipped)
 
+These steps are **coordinator-only**, run after implementation agents have stopped writing shared files:
+
 1. Apply migrations on the merged revision.
-2. Restart the stack from that revision; verify every port/forward the product needs.
+2. Restart the stack from that revision with one owner; verify every port/forward the product needs.
 3. Run `UI_CMD` — must be fully green (e.g. 6/6), not "mostly".
 4. Run the **change's own walk** and write `WALK_DIR/<row>.md`: commands/URLs, observed values, IDs, DB rows, and
    what is **not** proved (name environment limits individually).
@@ -232,7 +244,8 @@ snapshot is evidence only (never copy a snapshot over the live state — that re
 ## 11. Completion checklist
 
 - [ ] Every non-suspended row VERIFIED with a walk linked from the walk index.
-- [ ] Full gate, build, and UI gate all green on the final revision; the key product journeys re-walked there.
+- [ ] Standards + spec/DDD code reviews are signed off on the final revision; findings fixed and rechecked.
+- [ ] Coordinator ran the full gate, build, and live UI/e2e gate on the final revision under the heavy-work budget; the key product journeys were re-walked there with writers stopped. Missing review or live evidence is not complete.
 - [ ] Owner-only rows named with the exact owner action; skip/defer/suspend decisions recorded in the rows.
 - [ ] Closure doc lists honest residuals, environment-blocked cases named individually.
 - [ ] Scratch databases dropped, lanes/disk cleaned, stack healthy, worktrees pruned, state files untracked.

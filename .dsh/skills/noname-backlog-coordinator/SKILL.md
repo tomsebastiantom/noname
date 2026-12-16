@@ -24,7 +24,7 @@ recipes and traps.
 | `LEDGER_DIR` | `docs/progress/<lane>.md` (coordinator: `docs/progress/coordinator.md`) |
 | `PLAN` | `docs/2026-12-04/LANE-PLAN.md`, `REMAINING-WORK-GROUPS.md`, `AGENT-CONTROL-PLANE.md`, `COORDINATOR-CONTINUITY.md` |
 | `GATE_CMD` | `pnpm verify` (typecheck + biome + contracts + full vitest) |
-| `UI_CMD` | `node scripts/verify-ui.mjs` → 6/6 |
+| `UI_CMD` | Accepted real-browser walk on the merged revision (DSH sidebar). `scripts/verify-ui.mjs` was removed on 2026-12-14; do not cite 6/6. |
 | `WALK_DIR` | `docs/2026-12-08/WALK-<row>.md`, indexed in `docs/progress/WALKS.md` |
 | state snapshots | docs/progress/run-state-snapshots/<date>-close.json at each milestone (live file stays untracked) |
 | closure | `docs/2026-12-08/FINAL-CLOSURE.md` |
@@ -46,7 +46,7 @@ Test accounts: `admin@zitadel.localhost` / `NonameAdmin1!` (tenant admin) plus t
 publisher, access, analyst, replay, flags, trace) — full table in the **noname-dev** skill; platform surface needs the
 `platform_operator` **service account**, not a password (see `packages/seeding/src/profiles/platform/demo-users.ts`).
 
-API `:3100` with `RUN_WORKERS=true` · edge `:8787` (exactly one `wrangler dev`; kill stale `workerd`) · client
+API at configured `.env` `PORT` (currently **3300**; the old `:3100` note is stale) with `RUN_WORKERS=true` · edge `:8787` (exactly one `wrangler dev`; kill stale `workerd`) · client
 `:5173` (`yogastore.localhost`) · Postgres `:30432` (`app`, `noname`/`noname_dev`) · Redis `:30379` ·
 ClickHouse `:30124` (query with `-u noname:noname_dev`, `app.analytics_events`) · S3 `:30900`
 (`R2_ACCESS_KEY_ID=S3RVER`) · ZITADEL `:8080` (org `398655937176469540`, admin `admin@zitadel.localhost` /
@@ -54,6 +54,14 @@ ClickHouse `:30124` (query with `-u noname:noname_dev`, `app.analytics_events`) 
 
 API/edge boot takes **60–100 s**; "down" is not a conclusion before that. Stop by killing the whole watcher tree,
 then start once. Browser: one shared tab, ≤3, hand back at `/login`; React inputs need the native-setter trick.
+
+### Coordinator-only compute and stack budget
+
+- `scripts/dev.mjs` runs three app services: the **API** (`pnpm --filter @noname/server dev`, `tsx watch src/index.ts`) with `RUN_WORKERS=true`, the **edge** (`wrangler dev`, :8787), and the **client** (`rspack serve`, :5173). API routes, background workers and the scheduler share the single API Node process. That API process plus the client are the main CPU/RAM consumers and the API watcher restarts on source edits.
+- **Only the coordinator/lead** starts/restarts/stops the API, edge, client, browsers/devtools or databases; runs migrations/reset/seed; runs `pnpm verify`, full typecheck/lint/build, the scale benchmark, or final live walks. A lane must not start its own stack/browser, spawn a second API/worker process, or run a full-tree gate.
+- On this 4-core/16 GB host, allow at most **two scoped CPU-heavy commands globally** across lanes, tracked by the coordinator as slots/locks in run state. Full-tree commands, final builds, benchmark and browser walk are **exclusive** (one heavy process, no lane tests alongside). Light reads are fine; "we have eight agents" is not a compute budget.
+- Do not treat the dev watcher as a stable acceptance environment while other agents edit shared source. Before final gates/benchmark, pause unnecessary watchers/browsers; restart once from merged head and run live walks after writers stop. If the API returns 503 or slows, check contention/restart first using fresh health—not a product verdict. Never kill another lane's process or modify another lane's files to free capacity.
+- Code review and live e2e are mandatory gates: every lane gets standards + spec/DDD review; the final merged revision gets review sign-off, full gates and actual real-browser walks. Findings block completion until fixed and rechecked; skipping for speed is not allowed.
 
 ## Walks that prove the product
 
@@ -93,6 +101,7 @@ delete `.dsh/runs/<run-id>` (and any legacy `.dsh/run-state.json`) and clear `.d
 
 ## Finish line
 
-`pnpm verify` 0 · `pnpm -r build` 0 · `verify-ui` **6/6** · A5 + G3 re-walked on the head · every non-suspended row
-VERIFIED with a linked walk · owner-only rows (OPS/DEFERRED/SUSPENDED/SKIPPED) named with the exact owner action ·
-honest residuals in the closure doc.
+`pnpm verify` 0 · `pnpm -r build` 0 · standards + spec/DDD reviews signed off on the final revision · actual
+DSH-sidebar browser walks on the merged head with writers stopped (the removed `verify-ui` 6/6 script is not a gate)
+· every non-suspended row VERIFIED with linked live evidence · owner-only rows (OPS/DEFERRED/SUSPENDED/SKIPPED)
+named with the exact owner action · honest residuals in the closure doc. Missing review or live evidence is not done.
