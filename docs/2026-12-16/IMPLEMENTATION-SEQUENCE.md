@@ -4,6 +4,7 @@
 **Date:** 2026-12-16 (America/New_York).
 **Verified baseline:** `main @ fefc2d1a`, working tree clean at review time.
 **Inputs:** [Pagination RFC](./RFC-API-PAGINATION.md) (P1–P6) and [Content entries UX review](./UX-REVIEW-CONTENT-ENTRIES.md) (D1–D6). Both remain **Proposed for owner approval**.
+**Follow-up evaluation:** [Pages, Layout templates and Content entries](./EVALUATION-CONTENT-SURFACES.md) — separate models, shared UX; identifies a routing/content `page` storage collision that must be resolved before the Content search projection.
 
 ## Question
 
@@ -28,6 +29,8 @@ This is a feasible, faster implementation strategy if:
 - the whole campaign is not called done until all approved domains, client updates, tests and real-browser walks pass.
 
 Multiple agents can reduce elapsed development time. They do not remove the need for sequential integration, review, benchmark and verification gates, and this evaluation does not guarantee completion in one model turn or by a specific date.
+
+**Added prerequisite from the later surface evaluation:** routing page bindings and schema-defined `page` content entries currently share document type `page`. Split that ownership before Stage 2A builds its Content search/read model, so only real content entries are indexed and listed. It is evaluation-only and awaits approval; see the linked follow-up. Routes and Layouts should then adopt shared UX primitives as distinct workspaces, not be merged into the Entries table.
 
 ## Recommended sequence
 

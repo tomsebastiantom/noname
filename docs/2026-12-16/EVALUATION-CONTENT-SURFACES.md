@@ -1,0 +1,103 @@
+# Evaluation — Pages, Layout templates and Content entries
+
+**Status:** **Evaluation only. No implementation approval; no product code changed for this assessment.**
+**Date:** 2026-12-16 (America/New_York).
+**Verified baseline:** `main @ a6542179`, clean working tree at evaluation time.
+**Related:** [Content UX review](./UX-REVIEW-CONTENT-ENTRIES.md), [Pagination RFC](./RFC-API-PAGINATION.md), [Implementation sequence](./IMPLEMENTATION-SEQUENCE.md).
+
+## Question
+
+Do Layout templates and Pages have the same problem as Content entries? Are they all different kinds of content that should be merged into one `All content` panel? What is the best way forward?
+
+## Bottom line
+
+**They are related, but they are not one kind of content and should not be merged into one record table.** They should share the same UX system and, where a list can grow, the same server-side pagination contract. Their data models, columns, actions and editors remain distinct.
+
+There is, however, a real underlying model collision today: **routing Pages and CMS `page` content entries are both stored as documents with type `page`**. That ambiguity should be removed before building a unified content search index or a polished entries list. The right direction is:
+
+> **Split the storage concepts cleanly, then group the screens under one Content-style navigation area with separate Entries, Routes and Layouts workspaces. Share patterns and primitives, not one heterogeneous row list.**
+
+## What the four things actually are
+
+| Operator surface | What it really represents | Shape / expected scale | Editing job |
+|---|---|---|---|
+| **Content entries** (`/admin/content`) | Authorable content records whose fields come from a content type schema (`page`, `product`, `auth_provider`, etc.) | Many types and potentially millions of rows | Find, create, edit, publish arbitrary schema-driven fields |
+| **Pages** (`/admin/pages`) | Routing bindings: a page key that points at a layout (`layoutRef`) and optional content (`contentRef`) | One binding per routable page; moderate, growing with site structure | Decide what each page key composes; create a route binding |
+| **Layout templates** (`/admin/layout`) | Presentation documents with a json-render `spec`, optional content reference, segment/version and draft/publish state | Usually a smaller set of templates/variants, but still an unbounded API list | Edit a layout spec and publish it |
+| **URL tree** (`/admin/pages/tree`) | One `page_tree/main` document containing an array of `{pageId, slug, id}` mappings from storefront paths to page keys | A topology, not a collection of independent rows | Define which URL paths resolve to which routing page |
+
+A storefront URL resolves through the layers: **path → URL tree → routing page → layoutRef + contentRef**. A content entry is the data those pieces may reference; a layout is the presentation; a routing page is the binding between them. They are related resources, not rows of one content type.
+
+## Important finding: the current storage model conflates two of them
+
+This is static-code evidence, not just naming:
+
+- `packages/server/src/domains/documents/services/pages.service.ts:77-82` lists **all** documents with `type: "page"` and keeps rows whose `data.layoutRef` is a string as routing pages.
+- `upsertPage` writes a document with `type: "page"` and only `{ layoutRef, contentRef }` data (`pages.service.ts:133-176`).
+- `upsertMainTree` writes the separate single document typed `page_tree` (`pages.service.ts:91-131`).
+- The generic content routes and the registered `page` content type also store CMS page entries as documents of type `page`; comments in `packages/server/src/domains/documents/http/routes/pages.ts:57-60` explicitly say a routing row is its own resource and previously collided with content updates.
+- The seed confirms the intended relationship: it creates a `page` content entry with title/body, then a routing row keyed `home` whose `contentRef` is `page:<content-entry-id>` (`packages/seeding/src/profiles/platform/index.ts:616-638`). Those are two different rows and should stay two concepts.
+
+**Consequences of the shared type:** the Content entries screen for type `page` can include routing-only rows that do not match the page content schema (their label falls back to the key, and title/body are absent). A new content search projection indexed by content type would mix route metadata into content search unless explicitly excluded. More seriously, the routing upsert replaces the row's `data` with only `{layoutRef, contentRef}`; if a routing key ever equals a content row key, the same row can be read or written through the wrong concept. The generic content save is likewise not shaped for routing metadata. These are structural risks in code; no live corruption or data loss was observed in this evaluation.
+
+### Recommendation: split the model first, not the UI only
+
+- Make a routing page its own document kind (for example a dedicated `page_route` type, or its own first-class table) with `pageKey`, `layoutRef`, `contentRef`, status/ownership as appropriate. Reserve content type `page` for actual schema-defined page content entries.
+- Make the URL tree and layouts continue to refer to that routing resource by stable identity; update resolver, content save/list endpoints, seeds, contracts and tests together. Remove the old path. The owner has already ruled out compatibility shims or backfill for this pre-release dev work: a forward migration with deliberate dev reset/recreate and seed is acceptable.
+- Build the Content search projection after this split, so it indexes only real content entries. Do not special-case away routing rows inside the search query; fix the ownership.
+- A later route editor should use layout/content pickers instead of a raw text `layoutRef`/`contentRef` input. That is a separate UX improvement, not required to establish the model boundary.
+
+## What is wrong in the current panels
+
+They do have a shared family of problems, although they are not the same severity as Content entries:
+
+| Surface | Observed static-code issues |
+|---|---|
+| **Content entries** | Type picker instead of entry master list, narrow `max-w-2xl` / `max-w-4xl`, split list/form, no real paging/search/filter/sort, schema/save collision described above. Fully covered by the Content UX review. |
+| **Pages / routing bindings** | List cap `max-w-3xl` (768 px), create form placed above the table, raw key/layout/content-ref columns, lower-case status badges, `window.location.href` row navigation, no search/filter/sort/pagination. `listRoutingPages` fetches all `type:"page"` documents, filters and sorts by key in memory. The detail form is `max-w-xl` and accepts free-text layout/content refs. |
+| **Layout templates** | List in a `Card max-w-2xl` (672 px) with Template, Status and yes/no Content ref. `listLayouts` loads the server list and then de-duplicates/sorts client-side; no server page contract. Detail is capped at `max-w-4xl` and exposes raw JSON in a textarea — a list/IA issue is separable from the bigger future question of layout authoring UX. |
+| **URL tree** | Entire map edited as a stack of full-width cards in `max-w-3xl`; every entry is added/removed locally and the whole tree is saved in one request. Entry ids are exposed as editable fields, and many URL mappings would make the page very long and hard to scan. It is not a paginated list of independent records and should not be forced into that shape. |
+
+All three list views also repeat at least some title/description chrome that the admin shell already owns. Content UX proposed full-canvas, one-header patterns that can be reused for Routes and Layouts, but the domain-specific differences above still matter.
+
+## Options considered
+
+| Option | What it means | Verdict |
+|---|---|---|
+| **A. Merge Content entries, Pages and Layouts into one `All content` table** | One heterogeneous list of content rows, routing bindings and layout specs; one create action | **Reject.** Rows have different identities, data shapes, publish rules, validation, actions and editor destinations. Mixed columns would be empty for most rows, mixed sort/search would be misleading, and it would put the existing model collision into the main UI. Common “type” filters cannot fix different resource kinds. |
+| **B. Leave everything as separate legacy panels and only redesign Content entries** | The three panels remain unrelated; Pages and Layouts keep their narrow cards and raw inputs | **Reject as end state.** It misses shared chrome, naming and list problems and makes operators jump between inconsistent admin experiences. It also delays resolving the `page` model collision. It can be an internal ordering, not the product end state. |
+| **C. One Content-style area, separate workspaces for Entries / Routes / Layouts, shared interaction system (recommended)** | A coherent navigation area with clear labels; each workspace shows its own resource and editor; common list/paging/toolbar patterns and cross-links between related records | **Recommended.** Keeps domain boundaries and truthful controls while giving operators one mental model and one visual language. |
+| **D. Rename only, no model split** | Call the current Pages panel “Routing” but keep storing under type `page` | Not sufficient. Naming helps users but search, content listing and write ownership remain conflated. |
+
+## Recommended information architecture
+
+**Navigation area:** group these under one Content-oriented area with distinct subviews/tabs: **Entries**, **Routes**, **Layouts**. The exact top-level label can be settled in a small naming pass; `Content` is the natural umbrella for editors.
+
+1. **Entries** — the full-width searchable cursor-paged master list from the Content UX review. `page` content is one type here; routing rows are not content entries and must not appear here.
+2. **Routes** — replace the operator-facing name **Pages** (too easily confused with the `page` content type) with **Routes**. A route row should show a human route name/key, the storefront path(s) from the URL tree, target layout, optional target content entry, status and last updated. Search path/key/layout/content and filter status/layout; apply the shared cursor pager if the list grows. Row opens a full-width route detail with layout and content selectors plus a link to the URL tree.
+3. **Layouts** — keep separate from content search. Use the shared page shell and table conventions, with a real list DTO/page contract when it grows, but do not add content-only filters merely for symmetry. Template name, segment, status, used-by-route count, updated are more useful columns than the current yes/no “Content ref”. Raw JSON authoring is a separate design track.
+4. **URLs / URL mapping** — a mode under or beside Routes rather than a Content entries table. Its job is a validated mapping of paths to route keys. Keep tree edits separate from entry rows; do not send its single document through generic content pagination. If thousands of paths become real, design a dedicated tree/path editor with search and safe per-row operations rather than paginating the saved document response.
+
+**Cross-links:** From a route, open its layout and referenced content entry; from a layout or entry, show where it is used (or a simple “Used by routes” link). This is more useful than flattening the models because it preserves the relationship the editor is actually trying to understand.
+
+**Shared UI principles, domain-owned screens:** one header from the shell, full canvas, compact tabs or subnavigation, status/draft-publish clarity, common loading/empty/error states, same table typography/hover/focus, same client cursor paging helper. Columns, filters, validation, actions and editors remain specific to the resource.
+
+## What to include in the scope and sequence
+
+- **Before Content backend/search build:** approve and perform the routing-row model split. Treat it as a prerequisite of the Content Postgres projection and entries list, not as a CSS task after they ship. It can run alongside the shared pagination foundation once decisions are frozen, but the Content list/search lane depends on it.
+- **Content UX RFC:** remains the workstream for the Entries workspace (D1–D6). Do not silently add Routes and Layouts redesign into an already proposed content scope; either extend it explicitly or approve a sibling UX review for site-structure workspaces. The pagination foundation applies to their APIs when their lists can grow.
+- **Layouts and Routes:** can be separate lanes with their own editors/contracts after the model split and shared pagination/client helper exist. Do not let them edit the Content entries schema or page-route files concurrently.
+- **No compatibility/backfill:** if the model split is approved, change the document kind/API/seed directly. Do not keep reading old `type:"page"` routing rows in production code or add dual read/write. Dev data may be recreated/seeded.
+
+## Suggested decision
+
+1. **Do not merge the records into one table.** Answer to “are they the same content?”: only content entries are schema-driven content; routing pages are bindings, layout templates are presentation specs and URL tree is one mapping document.
+2. **First fix the model collision** between content `page` and routing `Pages`, direct clean migration/reset, no shim.
+3. **Then present one coherent Content-area UX with Entries, Routes, Layouts and URL mapping as distinct workspaces sharing the same primitives.**
+4. **Run a dedicated UX review for Routes/Layouts** if the owner wants their visual redesign included; this document is only an evaluation and does not approve implementation or expand the current RFCs automatically.
+
+## Evidence and limits
+
+- Static inspection at clean `main @ a6542179` (`packages/client/src/admin/components/{pages/PageEntryAdmin.tsx,pages/PageTreeAdmin.tsx,layout/LayoutEntryAdmin.tsx}`, their actions/data clients, labels/specs; `packages/server/src/domains/documents/services/pages.service.ts`, routes/pages.ts, content routes; seeds in `packages/seeding/src/profiles/{platform,commerce}/index.ts`; contracts/documents.ts).
+- No runtime walk, mutation or data inspection was performed for this assessment. Width values are Tailwind maxima from the source, not screenshot measurements. Structural collision is inferred directly from the shared document type and write paths; no data corruption is claimed.
+- No product code, schema, migration, test or RFC approval was changed for this evaluation.
