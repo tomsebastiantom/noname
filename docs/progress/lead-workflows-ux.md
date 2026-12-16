@@ -256,8 +256,33 @@ workflow + version per fixture run (FKs), scope events by workflow id, clean up 
 | `vitest run …/store.integration.test.ts …/store-lifecycle.integration.test.ts …/compile-plan.integration.test.ts …/compile-apply.integration.test.ts` | **exit 0 — 4 files, 19 tests passed** (10 + 3 + 5 + 1) |
 | after adding two lifecycle tests (Postgres owner/origin refusal; seedKey vs label) | **exit 0 — 5 passed** in `store-lifecycle.integration.test.ts` |
 
+### Merged-SHA walk (commit `6e10baa5`, pushed; HEAD == origin/main)
+
+- Fresh DB (drop/recreate + `db:migrate` → 5 migrations + `pnpm seed:demo:full` → exit 0). `/admin/workflows` after
+  reload: one row `welcome-series` Live v1, trigger `workflow.welcome.requested`; Generated and Run history tabs present.
+  Opening it shows the editor: Live v1, 7 steps, step inspector, Editor | Version history, Run history, Copy as workflow.
+- Run history on a clean DB: "Showing 0–0 of 0 run(s). No runs yet." A probe workflow `run name probe` (wait-only,
+  trigger `probe.event`) was created + published v1 and a run started via API → run `8f923232…` waiting on v1.
+  **Finding:** the freshly opened Run history tab still showed the empty list from before the run existed until
+  `Refresh` was clicked (then "Showing 1–1 of 1 run(s)."); after a page reload + tab open it shows the run without a
+  Refresh. Same symptom as the earlier walk (the mount action result is not reflected until an explicit reload) — noted
+  as a residual UI-timing follow-up, not fixed in this round.
+- Renamed the workflow via `PUT /draft` → "Live v1 · Draft v2", name "run name probe (renamed v2)". Reload + Run history
+  shows the run under its frozen name `run name probe v1`; opening it shows `run name probe (renamed v2) v1
+  (frozen name: run name probe)` with the current name as a link; clicking it opens `/admin/workflows/3ecd1ae9…`
+  showing "Live v1 · Draft v2". Screenshots `.dsh/scratch/walk-20…26-merged-*.png`.
+- Final cleanup: DB reset + migrate + seed again after the walk → only seeded workflows (SQL: one `welcome-series`
+  with `seed_key='welcome-series'`, 18 total) and 5 migrations recorded; `DATABASE_URL=… pnpm exec vitest run` of the
+  four DB-gated suites then passed **21 tests** (19 + the 2 added lifecycle tests) and left the seeded DB untouched
+  (org ids unique per run, cleaned up).
+
 ### Resume
 
-- Branch `main`; work is committed on top of `1f2fcbc7`. State: all code + DDD fixes + fresh DB migrate/reseed are in the
-  working tree; the full gates are re-run next, then commit/push, then a short merged-SHA live walk. Command to start:
-  `git log --oneline -3` and `git status --short`.
+- **Round 2 is committed and pushed:** `6e10baa5 feat(workflows): identity Option A, working draft (S1), admin UX revamp`
+  on `main`, HEAD == origin/main. Working tree clean except ignored `.dsh`. Stack still running (API :3300, edge :8787,
+  client :5173 from `.dsh/scratch/stack2.*.log`; Chrome CDP :9333 profile `.dsh/scratch/chrome-e2e`). DB is cleanly
+  seeded and migrated to 0004. This progress update is committed separately (docs only).
+- Next action (optional, outside this round): none blocking. Candidate follow-ups recorded above — Run history list
+  not refreshing after a run is started elsewhere until Refresh/reload; `/validate` loads all workflow views per call;
+  a duplicate `seedKey` on Postgres surfaces as a raw unique-violation error rather than a coded StorageError.
+- Start from: `git log --oneline -3` (expect `6e10baa5` and this docs commit), `git status --short`.
