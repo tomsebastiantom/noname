@@ -9,6 +9,7 @@ import {
   inArray,
   isNotNull,
   lte,
+  ne,
   or,
   type SQL,
   sql,
@@ -102,7 +103,14 @@ export function mergeTenantSettingsData(
   };
 }
 
-export function createPostgresDocumentStorage(db: Database): DocumentStorage {
+export type DocumentStorageWithFormList = DocumentStorage & {
+  listFormRows(
+    orgId: string,
+    page: { limit: number; position: readonly [string, string] | null },
+  ): Promise<Array<DocumentDTO & { cursorUpdatedAt: string }>>;
+};
+
+export function createPostgresDocumentStorage(db: Database): DocumentStorageWithFormList {
   return {
     // ---- content type schema registry ----
     async createContentType(orgId, name, schema) {
@@ -304,6 +312,39 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .limit(limit)
         .offset(offset);
       return rows.map(mapDocument);
+    },
+    /**
+     * Paged admin forms list: archived forms excluded, ordered `updated_at DESC, id DESC`, keyset position
+     * `(updated_at, id) < (exact microsecond literal, uuid)`. The exact literal is returned on each row so the
+     * service's cursor is self-contained even though the DTO Date keeps only milliseconds.
+     */
+    async listFormRows(
+      orgId: string,
+      page: { limit: number; position: readonly [string, string] | null },
+    ) {
+      const clauses = [
+        eq(documents.orgId, orgId),
+        eq(documents.type, "form"),
+        ne(documents.status, "archived"),
+      ];
+      if (page.position) {
+        clauses.push(
+          sql`(${documents.updated_at}, ${documents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(documents),
+          cursorUpdatedAt: sql<string>`to_char(${documents.updated_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
+        .from(documents)
+        .where(and(...clauses))
+        .orderBy(desc(documents.updated_at), desc(documents.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorUpdatedAt, ...row }) => ({
+        ...mapDocument(row),
+        cursorUpdatedAt,
+      }));
     },
     /**
      * Paged Layouts admin list: ordered template name ASC, id ASC with a matching keyset

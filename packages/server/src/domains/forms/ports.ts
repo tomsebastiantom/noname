@@ -6,7 +6,10 @@ import type {
   FormLogicTestCase,
   FormStep,
 } from "@noname/documents";
+import type { CursorPage } from "@noname/contracts";
 import type { DocumentStatus } from "../../kernel/documents/ports";
+import type { DocumentDTO } from "../../kernel/documents/ports/common";
+import type { DocumentRowStore } from "../../kernel/documents/ports/document-row-store";
 
 /**
  * Forms domain — the authoring + lifecycle half of the form builder.
@@ -42,6 +45,25 @@ export interface FormDTO {
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** The self-contained keyset position of the admin forms list: exact `updatedAt` literal + id, DESC/DESC. */
+export type FormListCursorPosition = readonly [updatedAt: string, id: string];
+
+export interface FormListPageRequest {
+  limit: number;
+  position: FormListCursorPosition | null;
+}
+
+/** A form-list row with the exact microsecond timestamp the cursor stores (never the millisecond Date). */
+export type FormListRow = DocumentDTO & { cursorUpdatedAt: string };
+
+/** Type-scoped paged read for the admin forms list: archived forms excluded, `updatedAt DESC, id DESC`. */
+export interface FormListStore {
+  /** At most `limit + 1` rows after the optional keyset position; the store owns the SQL/index. */
+  listFormRows(orgId: string, page: FormListPageRequest): Promise<FormListRow[]>;
+}
+
+export type FormsStorage = DocumentRowStore & FormListStore;
 
 /** The frozen field contract a submission was validated against. */
 export interface FormSnapshot {
@@ -82,7 +104,7 @@ export interface PublishFormResult {
 }
 
 export interface FormsService {
-  list(orgId: string): Promise<FormDTO[]>;
+  list(orgId: string, page: FormListPageRequest): Promise<CursorPage<FormDTO>>;
   /** Exact number of published forms (the setup checklist's existence check, not a page scan). */
   countPublished(orgId: string): Promise<number>;
   get(orgId: string, formId: string): Promise<FormDTO | null>;

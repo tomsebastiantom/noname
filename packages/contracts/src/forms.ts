@@ -505,7 +505,11 @@ export const formAdminRowSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const formAdminRowsSchema = z.array(formAdminRowSchema);
+/** The admin form list: one standard cursor page ordered `updatedAt DESC, id DESC` (archived forms excluded). */
+export const formAdminPageSchema = cursorPageSchema(formAdminRowSchema);
+export const formListQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
+});
 
 /**
  * The anonymous capability responses.
@@ -875,7 +879,12 @@ export const FORM_CSV_ROUTE = {
 
 /** The forms API, as descriptors. */
 export const formsRouteTable = {
-  list: { method: "GET", path: "/api/forms", response: formAdminRowsSchema },
+  list: {
+    method: "GET",
+    path: "/api/forms",
+    query: formListQuerySchema,
+    response: formAdminPageSchema,
+  },
   create: { method: "POST", path: "/api/forms", response: formAdminRowSchema },
   get: { method: "GET", path: "/api/forms/:formId", response: formAdminRowSchema },
   update: { method: "PUT", path: "/api/forms/:formId", response: formAdminRowSchema },

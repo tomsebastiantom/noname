@@ -148,8 +148,8 @@ describe("forms service", () => {
     const a = await forms.create(ORG, validForm);
     const b = await forms.create(ORG, { ...validForm, title: "Second", slug: "second" });
     await forms.archive(ORG, a.id);
-    const rows = await forms.list(ORG);
-    expect(rows.map((row) => row.id)).toEqual([b.id]);
+    const page = await forms.list(ORG, { limit: 50, position: null });
+    expect(page.items.map((row) => row.id)).toEqual([b.id]);
   });
 
   it("does not leak another tenant's form", async () => {

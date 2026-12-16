@@ -319,7 +319,7 @@ describe("applyGeneratedFormAdmin", () => {
             release = resolve;
           });
         }
-        const body = url === "/api/forms" ? [created] : created;
+        const body = url === "/api/forms" ? { items: [created], nextCursor: null } : created;
         return new Response(JSON.stringify({ data: body }), { status: 200 });
       }),
     );
@@ -355,7 +355,7 @@ describe("applyGeneratedPatchAdmin", () => {
       if (call.method === "PUT") return { body: { data: updated } };
       // The concurrency re-read: the stored row is still the draft the patch was derived from.
       if (call.url === "/api/forms/form-1") return { body: { data: updated } };
-      return { body: { data: [updated] } };
+      return { body: { data: { items: [updated], nextCursor: null } } };
     });
     const { state, setState } = harness();
 
@@ -478,7 +478,7 @@ describe("applyGeneratedPatchAdmin", () => {
     const calls = stubFetch((call) => {
       if (call.method === "PUT") return { body: { data: updated } };
       if (call.url === "/api/forms/form-1") return { body: { data: rowOf(BASE) } };
-      return { body: { data: [updated] } };
+      return { body: { data: { items: [updated], nextCursor: null } } };
     });
     const { state, setState } = harness();
 
@@ -528,7 +528,7 @@ describe("applyGeneratedPatchAdmin", () => {
             release = resolve;
           });
         }
-        const body = url === "/api/forms" ? [updated] : updated;
+        const body = url === "/api/forms" ? { items: [updated], nextCursor: null } : updated;
         return new Response(JSON.stringify({ data: body }), { status: 200 });
       }),
     );

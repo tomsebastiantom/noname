@@ -95,7 +95,9 @@ describe("the password gate on the settings route", () => {
     expect(serialized).not.toContain('"salt"');
     expect(serialized).not.toContain('"hash"');
     // …and the same is true of the list, which every operator screen renders.
-    expect(JSON.stringify(await harness.forms.list(ORG))).not.toContain('"salt"');
+    expect(
+      JSON.stringify(await harness.forms.list(ORG, { limit: 50, position: null })),
+    ).not.toContain('"salt"');
   });
 
   it("removes the gate on a null password", async () => {

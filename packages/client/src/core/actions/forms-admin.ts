@@ -16,7 +16,7 @@ import {
   type FormSubmissionPageDto,
   type FormSubmissionRowDto,
   formAdminRowSchema,
-  formAdminRowsSchema,
+  formAdminPageSchema,
   formDistributionSchema,
   formExportPresetListSchema,
   formSubmissionBulkResultSchema,
@@ -33,6 +33,7 @@ import {
   type GeneratedFormDefinitionDto,
 } from "@noname/contracts/ai";
 import { ApiFailureError, apiFetchDataParsed, apiFetchText, formatApiError } from "../../lib/api";
+import { buildPageUrl } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { presetKeyFromName } from "../components/forms/export-preset-model";
 import {
@@ -156,15 +157,24 @@ export type FormSubmissionBulkResult = FormSubmissionBulkResultDto;
 /** The tenant's stored bytes against the cap (`forms.upload.usage`), for the retention panel. */
 export type UploadUsage = UploadUsageDto;
 
-async function loadForms(setState: (path: string, value: unknown) => void): Promise<void> {
+async function loadForms(
+  setState: (path: string, value: unknown) => void,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
   setState(STATE.loading, true);
   setState(STATE.error, null);
   try {
-    const rows = await apiFetchDataParsed(formsRouteTable.list.path, formAdminRowsSchema);
-    setState(STATE.list, rows);
+    const url = buildPageUrl(formsRouteTable.list.path, { cursor }, {});
+    const page = await apiFetchDataParsed(url, formAdminPageSchema);
+    setState(STATE.list, page.items);
+    setState(STATE.listNextCursor, page.nextCursor);
+    setState(STATE.listCursors, cursors);
   } catch (cause) {
     setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load forms");
     setState(STATE.list, []);
+    setState(STATE.listNextCursor, null);
+    setState(STATE.listCursors, [null]);
   } finally {
     setState(STATE.loading, false);
   }
@@ -209,8 +219,19 @@ async function loadLocales(setState: (path: string, value: unknown) => void): Pr
 }
 
 export const formsAdminActions = {
-  loadFormsAdmin: (async (_params, setState) => {
-    await Promise.all([loadForms(setState), loadLocales(setState)]);
+  loadFormsAdmin: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
+    await Promise.all([
+      loadForms(
+        setState,
+        cursor ?? null,
+        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+      ),
+      loadLocales(setState),
+    ]);
   }) satisfies CatalogActionHandler,
 
   /**

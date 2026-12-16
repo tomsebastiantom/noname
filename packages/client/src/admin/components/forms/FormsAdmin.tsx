@@ -109,6 +109,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const { execute } = useActions();
   const { set } = useStateStore();
   const forms = useStateValue<FormAdminRow[]>(ADMIN_STATE.forms.list) ?? [];
+  const listNextCursor = useStateValue<string | null>(ADMIN_STATE.forms.listNextCursor) ?? null;
+  const listCursors =
+    useStateValue<Array<string | null>>(ADMIN_STATE.forms.listCursors) ?? [null];
   const loading = useStateValue<boolean>(ADMIN_STATE.forms.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.forms.error);
   const notice = useStateValue<string | null>(ADMIN_STATE.forms.notice);
@@ -290,6 +293,23 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setActiveForm(form);
     setDraft(draftFromRow(form));
     setView("edit");
+  }
+
+  function nextFormsPage(): void {
+    if (!listNextCursor) return;
+    run("loadFormsAdmin", {
+      cursor: listNextCursor,
+      cursors: [...listCursors, listNextCursor],
+    });
+  }
+
+  function previousFormsPage(): void {
+    if (listCursors.length <= 1) return;
+    const history = listCursors.slice(0, -1);
+    run("loadFormsAdmin", {
+      cursor: history[history.length - 1] ?? null,
+      cursors: history,
+    });
   }
 
   function openSubmissions(form: FormAdminRow) {
@@ -518,6 +538,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           props={props}
           forms={forms}
           loading={loading}
+          nextCursor={listNextCursor}
+          hasPrevious={listCursors.length > 1}
+          onNext={nextFormsPage}
+          onPrevious={previousFormsPage}
           newTitle={newTitle}
           onNewTitle={setNewTitle}
           onCreate={() => {
@@ -814,6 +838,10 @@ function Listview({
   props,
   forms,
   loading,
+  nextCursor,
+  hasPrevious,
+  onNext,
+  onPrevious,
   newTitle,
   onNewTitle,
   onCreate,
@@ -827,6 +855,10 @@ function Listview({
   props: FormsAdminProps;
   forms: FormAdminRow[];
   loading: boolean;
+  nextCursor: string | null;
+  hasPrevious: boolean;
+  onNext: () => void;
+  onPrevious: () => void;
   newTitle: string;
   onNewTitle: (value: string) => void;
   onCreate: () => void;
@@ -924,6 +956,21 @@ function Listview({
               ))}
             </tbody>
           </table>
+        </div>
+      ) : null}
+      {forms.length > 0 || hasPrevious ? (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!hasPrevious || loading}
+            onClick={onPrevious}
+          >
+            {props.previousPageLabel}
+          </Button>
+          <Button size="sm" variant="outline" disabled={nextCursor === null || loading} onClick={onNext}>
+            {props.nextPageLabel}
+          </Button>
         </div>
       ) : null}
     </div>

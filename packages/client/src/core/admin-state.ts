@@ -7,6 +7,10 @@ export const ADMIN_STATE = {
   },
   forms: {
     list: "/admin/forms/list",
+    /** The form list's forward continuation (shared cursor page). */
+    listNextCursor: "/admin/forms/listNextCursor",
+    /** The visited cursor stack for Previous (first page is `null`). */
+    listCursors: "/admin/forms/listCursors",
     loading: "/admin/forms/loading",
     error: "/admin/forms/error",
     notice: "/admin/forms/notice",

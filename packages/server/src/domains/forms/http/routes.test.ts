@@ -59,7 +59,7 @@ function createApp(
   submissionOverrides: Record<string, unknown> = {},
 ) {
   const forms = {
-    list: vi.fn(async () => [form]),
+    list: vi.fn(async () => ({ items: [form], nextCursor: null })),
     get: vi.fn(async () => form),
     create: vi.fn(async (_orgId: string, input: unknown) => ({
       ...form,
@@ -179,9 +179,19 @@ describe("forms admin routes", () => {
   it("lists forms for the org", async () => {
     const res = await harness.app.request("/");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { data: FormRow[] };
-    expect(body.data[0]?.slug).toBe("spring-intake");
-    expect(harness.forms.list).toHaveBeenCalledWith("org-1");
+    const body = (await res.json()) as { data: { items: FormRow[]; nextCursor: string | null } };
+    expect(body.data.items[0]?.slug).toBe("spring-intake");
+    expect(body.data.nextCursor).toBeNull();
+    expect(harness.forms.list).toHaveBeenCalledWith("org-1", { limit: 50, position: null });
+  });
+
+  it("refuses legacy pagination fields and names an invalid limit on the form list", async () => {
+    const badLimit = await harness.app.request("/?limit=0");
+    expect(badLimit.status).toBe(400);
+    expect(((await badLimit.json()) as { code: string }).code).toBe("INVALID_PAGE_LIMIT");
+    const legacy = await harness.app.request("/?offset=10");
+    expect(legacy.status).toBe(400);
+    expect(harness.forms.list).not.toHaveBeenCalled();
   });
 
   it("creates a form and validates the body", async () => {

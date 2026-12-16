@@ -3,7 +3,7 @@ import {
   DEFAULT_PAGE_LIMIT,
   MAX_PAGE_LIMIT,
   formAdminRowSchema,
-  formAdminRowsSchema,
+  formAdminPageSchema,
   formDistributionSchema,
   formExportPresetListSchema,
   formExportPresetSchema,
@@ -18,6 +18,7 @@ import {
   formSubmissionPageSchema,
   formSubmissionRowSchema,
   formSubmissionStatusSchema,
+  formListQuerySchema,
 } from "@noname/contracts";
 import type {
   FormComputedValue,
@@ -48,6 +49,11 @@ import { requireHumanPermission } from "../../auth/http/middleware";
 import { hashClientAddress } from "../client-address";
 import { formDistribution } from "../distribution";
 import { formAccessCookie, formAccessCookieName, readCookie } from "../password";
+import {
+  assertFormListCursorPosition,
+  FORM_LIST_CURSOR_KIND,
+  formListFingerprint,
+} from "../service";
 import type {
   CreateFormInput,
   FormDTO,
@@ -465,7 +471,42 @@ export function createFormsRoutes(
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, formAdminRowsSchema.parse(formRowsWire(await forms.list(orgId))));
+    const parsed = formListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "forms query",
+        issue?.message ?? "Invalid forms query",
+      );
+    }
+    // Resolve the codec only when a cursor is supplied: a first/final page must work without keys.
+    let limit = parsed.data.limit;
+    let position = null;
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: resolveCursorCodec(),
+        kind: FORM_LIST_CURSOR_KIND,
+        fingerprint: formListFingerprint(),
+        defaultLimit: DEFAULT_PAGE_LIMIT,
+        maxLimit: MAX_PAGE_LIMIT,
+      });
+      limit = request.limit;
+      position =
+        request.position === null ? null : assertFormListCursorPosition(request.position);
+    }
+    const page = await forms.list(orgId, { limit, position });
+    return ok(
+      c,
+      formAdminPageSchema.parse({
+        items: formRowsWire(page.items),
+        nextCursor: page.nextCursor,
+      }),
+    );
   });
 
   routes.post("/", async (c) => {

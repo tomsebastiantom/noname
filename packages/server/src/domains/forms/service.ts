@@ -11,7 +11,7 @@ import {
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
-import type { DocumentDTO, DocumentRowStore } from "../../kernel/documents/ports";
+import type { DocumentDTO } from "../../kernel/documents/ports";
 import {
   ConflictError,
   DomainError,
@@ -19,6 +19,13 @@ import {
   ValidationError,
 } from "../../kernel/errors/domain-error";
 import { formDefinitionDigest } from "../../kernel/forms-digest";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import { slugify } from "../../platform/utils/slugify";
 import { hashFormPassword } from "./password";
@@ -28,11 +35,54 @@ import {
   FORM_DOCUMENT_TYPE,
   FORM_VERSION_DOCUMENT_TYPE,
   type FormDTO,
+  type FormListCursorPosition,
+  type FormListPageRequest,
   type FormSnapshot,
+  type FormsStorage,
   type FormsService,
   type PublishedForm,
   type PublishFormResult,
 } from "./ports";
+
+/** The admin forms list's cursor binding; HTTP and service share these declarations. */
+export const FORM_LIST_CURSOR_KIND = "forms.list";
+export const FORM_LIST_SORT = "updatedAt:desc,id:desc";
+
+/** Canonical binding of the list query (no user filters; archived forms are always excluded). */
+export function formListFingerprint(): string {
+  return pageCursorFingerprint({
+    filters: { includeArchived: false },
+    sort: FORM_LIST_SORT,
+  });
+}
+
+let processFormListCursorCodec: CursorCodec | null = null;
+
+/** The deployment codec for the form-list cursor; memoised so encode and decode use the same key set. */
+export function formListCursorCodec(): CursorCodec {
+  if (!processFormListCursorCodec) processFormListCursorCodec = cursorCodecFromEnv();
+  return processFormListCursorCodec;
+}
+
+const LIST_CURSOR_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
+const LIST_CURSOR_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Validate the decoded `[updatedAtLiteral, id]` position owned by the forms list. */
+export function assertFormListCursorPosition(
+  raw: readonly unknown[],
+): FormListCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    !LIST_CURSOR_TIMESTAMP_RE.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    !LIST_CURSOR_UUID_RE.test(raw[1])
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
 
 const EMPTY_DEFINITION: FormDefinition = { title: "", fields: [] };
 
@@ -161,7 +211,9 @@ function required<T>(value: T | null, formId: string): T {
 }
 
 export function createFormsService(deps: {
-  storage: DocumentRowStore;
+  storage: FormsStorage;
+  /** Shared opaque-cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
+  cursorCodec?: CursorCodec;
   /**
    * The checkout provider, when this composition has one. The publish gate asks it before a paid form goes live
    * (RFC-FORM-003 §3.3): a paid form that cannot take money is a broken promise the operator discovers from a
@@ -176,6 +228,7 @@ export function createFormsService(deps: {
   captchaAvailable?: () => boolean;
 }): FormsService {
   const { storage } = deps;
+  const resolveCursorCodec = () => deps.cursorCodec ?? formListCursorCodec();
 
   async function loadForm(orgId: string, formId: string): Promise<DocumentDTO | null> {
     const row = await storage.findDocumentById(orgId, formId);
@@ -226,12 +279,34 @@ export function createFormsService(deps: {
   }
 
   return {
-    async list(orgId) {
-      const rows = await listFormRows(orgId);
-      return rows
-        .filter((row) => row.status !== "archived")
-        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-        .map(toDTO);
+    async list(orgId, pageRequest: FormListPageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertFormListCursorPosition(pageRequest.position);
+      const rows = await storage.listFormRows(orgId, {
+        limit: pageRequest.limit,
+        position,
+      });
+      // The store returns at most `limit + 1`; only ask for cursor keys when a continuation actually exists.
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorUpdatedAt, row.id] as const,
+              {
+                codec: resolveCursorCodec(),
+                kind: FORM_LIST_CURSOR_KIND,
+                fingerprint: formListFingerprint(),
+              },
+            );
+      // Drop the internal exact sort key before any DTO leaves the domain.
+      return {
+        items: page.items.map(({ cursorUpdatedAt: _cursor, ...row }) => toDTO(row)),
+        nextCursor: page.nextCursor,
+      };
     },
 
     countPublished(orgId) {

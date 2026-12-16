@@ -6,6 +6,11 @@ import type {
   DocumentStorage,
   DocumentType,
 } from "../../kernel/documents/ports";
+import type { FormListPageRequest, FormListStore } from "./ports";
+
+function cursorLiteral(date: Date): string {
+  return `${date.toISOString().slice(0, 23)}000`;
+}
 
 /**
  * Purpose-built in-memory DocumentStorage for the forms domain tests.
@@ -13,7 +18,7 @@ import type {
  * The documents package has a richer fake tailored to content types; forms only need document rows, so this keeps
  * the test about form lifecycle (draft / publish / snapshot / resolve) instead of storage internals.
  */
-export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
+export function memoryStorage(): DocumentStorage & FormListStore & { rows: DocumentDTO[] } {
   const rows: DocumentDTO[] = [];
 
   const matches = (row: DocumentDTO, filters?: DocumentFilters): boolean => {
@@ -61,6 +66,25 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
     },
     async listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]> {
       return rows.filter((row) => row.orgId === orgId && matches(row, filters));
+    },
+    async listFormRows(orgId: string, page: FormListPageRequest) {
+      const ordered = rows
+        .filter((row) => row.orgId === orgId && row.type === "form" && row.status !== "archived")
+        .map((row) => ({ row, cursorUpdatedAt: cursorLiteral(row.updatedAt) }))
+        .sort(
+          (a, b) =>
+            b.cursorUpdatedAt.localeCompare(a.cursorUpdatedAt) || b.row.id.localeCompare(a.row.id),
+        )
+        .filter((entry) =>
+          page.position === null
+            ? true
+            : entry.cursorUpdatedAt < page.position[0] ||
+              (entry.cursorUpdatedAt === page.position[0] && entry.row.id < page.position[1]),
+        );
+      return ordered.slice(0, page.limit + 1).map(({ row, cursorUpdatedAt }) => ({
+        ...row,
+        cursorUpdatedAt,
+      }));
     },
     async countDocuments(orgId: string, filters?: DocumentFilters): Promise<number> {
       return rows.filter((row) => row.orgId === orgId && matches(row, filters)).length;
@@ -131,5 +155,5 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
     },
   };
 
-  return storage as unknown as DocumentStorage & { rows: DocumentDTO[] };
+  return storage as unknown as DocumentStorage & FormListStore & { rows: DocumentDTO[] };
 }

@@ -726,6 +726,10 @@ export const adminActionSchemas = {
     description: "Enable or clear the tenant or a single agent's kill switch",
   },
   loadFormsAdmin: {
+    params: z.object({
+      cursor: z.string().min(1).max(2048).nullable().optional(),
+      cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+    }),
     description: "Load this org's forms (draft/published revision, slug)",
   },
   createFormAdmin: {
