@@ -50,10 +50,19 @@ URL: `http://yogastore.localhost:5173/admin/workflows` (tenant by host; `127.0.0
 5. **AI panel** — earlier in the round, Generate returned the server-surfaced provider error `Generation failed: the OpenAI LLM provider answered 404 Not Found` (local `.env` OpenRouter model `openai/stealth/ox-alpha`; environment, not a route bug). Mock mode shows a labelled sample with disabled Apply.
 6. No runs were started and no real mail was sent.
 
+### Post-merge walk (merged SHA `ff481d39`, stack restarted from it)
+
+After the commit was pushed (`ff481d39`, `HEAD == origin/main`), `pnpm -r typecheck`, `pnpm check:contracts` and `pnpm check` all exited 0, the stack was restarted (`api :3300`, `edge :8787`, client :5173 all 200), and the browser walk was re-run on the merged build:
+
+- Grouped list: `cart v1` and `inventory_reservation v1` collapsed by default with `13 of 13 events published Read-only` / `4 of 4 ...`; hand-written table unchanged (`cart-addtocart-copy` v3 published, v1/v2 drafts; `welcome-series` v1).
+- Compiled `cart-addtocart` View: read-only fields disabled, compiled hint present, no edit/save controls; step list rendered dispatch/effect_active/settle_active/rejected. **Clicking `dispatch` in read-only view selected it and showed its parameters** (`[ { "goto": "effect_active", "when": { "state": "active" } }, { "goto": "rejected" } ]`) without opening a dialog. Canvas toggle showed the React Flow application with the read-only hint (step params panel now also renders below the canvas for a selected step).
+- `welcome-series` Edit as draft: Validating → Publishable; `Validate now` opened a **Validation result** modal that showed `Validating…` then `Publishable`, with a single **Done** button; Done restored focus to `Validate now`. AI panel "Generate a draft" remains inside the editor.
+- Follow-up tweak committed separately: the canvas view now keeps the selected step's parameters visible below the canvas (`WorkflowBuilder.tsx`), and the select-step hint says "inspect" (label default). Checked: `pnpm --filter @noname/client typecheck` exit 0, `pnpm --filter @noname/layout-defaults typecheck` exit 0, `pnpm exec vitest run packages/client/src/admin/components/workflows packages/client/src/core/workflows packages/layout-defaults/src` 13 files / 117 tests passed, `pnpm --filter @noname/client build` exit 0.
+
 ## Blockers
 
 - None for code. Live AI generation cannot be exercised in this environment because the configured OpenRouter model returns 404; the route, validation, mock mode and error path were exercised. The live provider config is environment, not a code change in scope.
 
 ## Resume here
 
-> Branch `main`, working tree on top of `993b0ccc`. Commit all changes (`git add -A`, conventional message), push/merge to `main` per repo convention, confirm `HEAD == origin/main`, and re-check `http://yogastore.localhost:5173/admin/workflows` on the merged stack (restart `pnpm dev:stack` if the stopped job left it down).
+> Branch `main`. The main change is merged and pushed at `ff481d39`; the post-merge walk is recorded above; the canvas-selected-params tweak plus this doc update are committed as the next `main` commit and pushed. Next action: confirm `HEAD == origin/main` and a clean tree; if the canvas tweak commit is the HEAD, no further code work remains. Start SHA: `ff481d39`.

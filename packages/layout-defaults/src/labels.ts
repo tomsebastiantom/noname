@@ -1477,7 +1477,7 @@ export const workflowsAdminLabels = {
   stepLimitReachedTemplate: "The manifest's step limit ({maxSteps}) is reached.",
   selectedStepTitle: "Selected step",
   selectStepHint:
-    "Select a step to edit its parameters. The panel shows only the fields the server's schema declares.",
+    "Select a step to inspect its parameters. The panel shows only the fields the server's schema declares.",
   stepIdLabel: "id",
   stepKindFieldLabel: "kind",
   userIdParamNote:

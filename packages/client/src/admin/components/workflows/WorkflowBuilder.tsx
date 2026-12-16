@@ -402,6 +402,21 @@ export function WorkflowBuilder({
         </div>
       )}
 
+      {viewMode === "canvas" && editIndex !== null && draft.steps[editIndex] ? (
+        <section>
+          <h3 className="text-sm font-semibold">{labels.selectedStepTitle}</h3>
+          <div className="mt-2 space-y-2">
+            <p className="text-sm">
+              <code>{draft.steps[editIndex]?.id}</code>{" "}
+              <span className="text-muted-foreground">{draft.steps[editIndex]?.kind}</span>
+            </p>
+            <pre className="max-h-64 overflow-auto rounded border border-border bg-muted/20 p-2 text-[11px]">
+              {JSON.stringify(draft.steps[editIndex]?.params ?? {}, null, 2)}
+            </pre>
+          </div>
+        </section>
+      ) : null}
+
       {!readOnly ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
           <button
