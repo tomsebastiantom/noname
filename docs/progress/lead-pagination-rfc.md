@@ -1,0 +1,60 @@
+# lead — Backend API pagination RFC (separate proposal)
+
+**State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
+**Branch / SHA:** main @ `ccd986af` (RFC commit; base `dee1a086`)
+**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/progress/lead-pagination-rfc.md`
+**Updated:** 2026-12-16T10:01:40-05:00
+
+## Done
+
+- Wrote and committed the separate RFC `docs/2026-12-16/RFC-API-PAGINATION.md` at `ccd986af` (docs only; one file, 189 insertions).
+- Audited existing pagination across backend route/kernel/contract code, with focus on workflow runs and content entries. No product code, schema, migration, index or data changed. Other writers' workflow edits were not staged or touched.
+- Recommendation: one cursor (keyset) pagination contract for all growing server-side collections — request `limit`+`cursor`, response `items`+`nextCursor`, deterministic unique ordering with a matching index per supported sort, `limit + 1` query, opaque encrypted self-contained position bound to filter/search/sort. No offset/total in the standard page. No compatibility modes.
+- Shared scope proposed: contract schemas in `packages/contracts`, server parser/codec/page builder in kernel, client cursor builder/history helper, one conformance suite against every adapter. Adapters retain domain-specific keyset SQL and indexes; no universal SQL abstraction.
+- Workflow verdict: current run list is the strongest existing implementation (validated limit/max, deterministic startedAt+id order, memory parity) but `offset` + always-on `count(*)`/total is not best at scale and has shifting-page and count-consistency limits. RFC proposes migrating runs to cursor now, keeping `afterSeq` timeline live-tail as a specialized stream, adding a narrow `countRuns` for overview metrics, and bringing unbounded workflow/token lists under the same policy.
+- Content verdict: existing list is worse (no ORDER BY, silent default 200/max500 cap, unread header heuristic, no UI paging). Its new read model uses the common cursor contract from the start; no cursor bolted onto old behavior.
+- Additional audit findings recorded in RFC: forms submissions' `nextBefore` createdAt-only cursor skips equal-timestamp rows while ordering also by id; runtime instances/definitions load and slice in JS from a capped DB list; runtime/commerce cursor stores only an id and re-reads the boundary row, so deleting it empties the next page; replay has a good composite ClickHouse cursor but its own plain base64 shape; notifications, documents, webhooks, agent, analytics, storefront expose several other shapes.
+
+## In flight
+
+- None. Stop at owner approval gate. This RFC covers pagination only; the content UX RFC's D1–D6 remain separately proposed.
+
+## Next
+
+1. Owner approves or amends pagination RFC P1–P6. Do not implement before explicit approval.
+2. After approval: create implementation lane record; build shared contract/parser/codec/page builder/client helper/conformance suite; migrate workflow runs and build content entries on it in one reviewed slice; then sweep other collections per RFC §7. No legacy offset fallback.
+
+## Decisions
+
+| Date | Decision | Options considered (incl. external precedent) | Chosen | Why | Rollback |
+|---|---|---|---|---|---|
+| 2026-12-16 | Default pagination pattern — **proposed** | offset+limit; keyset cursor; hybrid both; client slicing; stateful snapshots | Keyset cursor with self-contained opaque encrypted positions | AIP-158 opaque page tokens, Postgres warns large OFFSET cost and requires unique ORDER BY, Contentful uses cursor for large sets; current workflow count+offset and forms timestamp cursor have correctness/cost problems | Not implemented until approval |
+| 2026-12-16 | Shared boundary — **proposed** | one helper per domain; universal ORM pagination abstraction; shared protocol + adapter primitives | Shared contracts/parser/codec/page/client/tests; adapters supply keyset predicate + index | One wire contract and codec without pretending Postgres/ClickHouse/memory share a query engine | Can revisit after conformance results, before code |
+| 2026-12-16 | Workflow runs — **proposed** | keep offset+total; new cursor page; support both | Migrate to common cursor page; no total; dedicated count for overview | Existing offset pattern is normal for small lists but not best for scale. Timeline `afterSeq` remains a separate live-tail semantic | Breaking dev cutover; no compatibility layer |
+| 2026-12-16 | Total/count — **proposed** | exact total every page; no total in page; separate counts/estimates | No total in standard page | Repeated full count is costly and can disagree with row page; AIP/Contentful allow omitting; overview/forms metrics remain separate | Add separately designed count metric later if required |
+| 2026-12-16 | Adoption/cutover — **proposed** | incremental shims/two modes; clean breaking replacement | All growing collections use the standard; workflow runs and content first; old offset/total fields removed together with clients | Owner allowed disruptive pre-release changes; avoids permanent compatibility and untested fallback branches | No data backfill needed to change a derived cursor |
+
+## Gates
+
+| Gate | Command | Exit | Result |
+|---|---|---|---|
+| RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 190 lines; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
+| Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
+| Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
+
+## Evidence
+
+- RFC: `docs/2026-12-16/RFC-API-PAGINATION.md` (file:line references throughout).
+- Workflow code: `packages/contracts/src/workflows.ts:305-309,361-367`; `packages/server/src/domains/workflows/{store.ts:401-433,memory-store.ts:279-306,service.ts:216-219,ports.ts:279-283}`; `packages/server/src/domains/workflows/http/api.ts:414-467`; `packages/client/src/core/workflows/wire.ts:148-169`; `packages/client/src/admin/components/workflows/RunHistory.tsx:65,85-97,216-240`.
+- Content code: `packages/server/src/domains/documents/http/routes/content.ts:55-73,220-240`; `packages/server/src/domains/documents/adapters/postgres.ts:244-262`; client `packages/client/src/documents/content-entries.ts:161-165`.
+- Kernel helper: `packages/server/src/kernel/http/pagination.ts:15-41` (only numeric parser/fallback, no common contract). Audit found `parseLimitOffset` used by analytics/runtime, plus local implementations in forms, documents, notifications, webhooks, agent.
+- Primary guidance read 2026-12-16: [Google AIP-158 Pagination](https://google.aip.dev/158), [PostgreSQL LIMIT and OFFSET](https://www.postgresql.org/docs/current/queries-limit.html), [Contentful collection/cursor guidance](https://www.contentful.com/developers/docs/references/content-delivery-api/). `web_search` was unavailable (quota); official pages fetched directly with `read_page`.
+- Commit `ccd986af` is docs-only. Unrelated workflow files in the shared working tree remain uncommitted and were not included.
+
+## Blockers
+
+- Owner approval is the explicit gate from the original instruction (“only code after I approve”). Not an external blocker.
+
+## Resume here
+
+> Start from `ccd986af` on `main`. Read `docs/2026-12-16/RFC-API-PAGINATION.md` and get explicit approval/amendments to P1–P6. Until then **do not implement**; this RFC is the requested proposal. After approval, run `git status --short` (expect unrelated workflow edits), create an implementation lane record, and implement the shared cursor contract/conformance suite plus workflow-run migration and new content list first.
