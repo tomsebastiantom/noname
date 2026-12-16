@@ -1,0 +1,9 @@
+CREATE INDEX "comms_contacts_org_keyset_idx" ON "comms_contacts" USING btree ("org_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "comms_contacts"."deleted_at" is null;--> statement-breakpoint
+CREATE INDEX "comms_deliveries_org_keyset_idx" ON "comms_deliveries" USING btree ("org_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "comms_deliveries_org_status_keyset_idx" ON "comms_deliveries" USING btree ("org_id","status","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "comms_inbox_org_user_keyset_idx" ON "comms_inbox_items" USING btree ("org_id","user_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "comms_inbox_org_user_unread_keyset_idx" ON "comms_inbox_items" USING btree ("org_id","user_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "comms_inbox_items"."read_at" is null;--> statement-breakpoint
+CREATE INDEX "comms_scheduled_org_due_keyset_idx" ON "comms_scheduled" USING btree ("org_id","deliver_at","id") WHERE "comms_scheduled"."cancelled_at" is null and "comms_scheduled"."processed_at" is null;--> statement-breakpoint
+CREATE INDEX "form_submissions_form_keyset_idx" ON "form_submissions" USING btree ("org_id","form_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "form_submissions_org_keyset_idx" ON "form_submissions" USING btree ("org_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "form_submissions_form_status_keyset_idx" ON "form_submissions" USING btree ("org_id","form_id","status","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

@@ -1,44 +1,71 @@
 import { PERMISSIONS } from "@noname/auth";
-import { notificationRouteTable } from "@noname/contracts";
+import {
+  DEFAULT_PAGE_LIMIT,
+  MAX_PAGE_LIMIT,
+  notificationRouteTable,
+  pageQueryFields,
+} from "@noname/contracts";
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { z } from "zod";
 import { requirePublicActor } from "../../../kernel/auth/public-actor";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
-import { DomainError } from "../../../kernel/errors/domain-error";
+import { DomainError, ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/http/middleware";
 import type { NotificationsService } from "../ports";
+import {
+  assertNotificationCursorPosition,
+  NOTIFICATION_CONTACTS_CURSOR_KIND,
+  NOTIFICATION_DELIVERIES_CURSOR_KIND,
+  NOTIFICATION_INBOX_CURSOR_KIND,
+  NOTIFICATION_SCHEDULED_CURSOR_KIND,
+  notificationContactsFingerprint,
+  notificationCursorCodec,
+  notificationDeliveriesFingerprint,
+  notificationInboxFingerprint,
+  type NotificationListPageRequest,
+  notificationScheduledFingerprint,
+} from "../pagination";
 import { notificationPreferencesUpdateSchema } from "../preferences";
 import { verifyUnsubscribeToken } from "../unsubscribe-token";
 import { registerNotificationsStreamRoutes } from "./routes/stream";
 import { registerCommsWebhookRoutes } from "./routes/webhooks";
 import { renderUnsubscribePage } from "./unsubscribe-page";
 
-const listDeliveriesSchema = z.object({
+const listDeliveriesSchema = z.strictObject({
   status: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
   includeEvents: z
     .enum(["true", "false"])
     .optional()
     .transform((value) => value === "true"),
+  ...pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
 });
 
-const listInboxSchema = z.object({
+const listInboxSchema = z.strictObject({
   unreadOnly: z
     .enum(["true", "false"])
     .optional()
     .transform((value) => value === "true"),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
+  ...pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
 });
 
-const listContactsSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-});
+const listContactsSchema = z.strictObject(
+  pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
+);
+
+const listScheduledSchema = z.strictObject(
+  pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
+);
 
 const contactDecisionSchema = z.object({
   channel: z.enum(["email", "sms", "push", "in_app"]),
@@ -64,9 +91,59 @@ const contactTimezoneSchema = z.object({
 
 export function createNotificationsRoutes(
   service: NotificationsService,
-  deps: { tenantSettings?: Pick<TenantSettingsService, "get"> } = {},
+  deps: {
+    tenantSettings?: Pick<TenantSettingsService, "get">;
+    /** Shared opaque cursor codec; tests inject a fixed key, absent resolves env lazily. */
+    cursorCodec?: CursorCodec;
+  } = {},
 ) {
   const routes = new Hono();
+  const resolveCursorCodec = () => deps.cursorCodec ?? notificationCursorCodec();
+  const pageOptions = { defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT };
+
+  /**
+   * Parse a strict list query (filters + standard page fields). Invalid `limit`/`cursor` keep the
+   * shared named 400 codes; legacy/unknown fields such as `offset` and invalid filters are a 400.
+   */
+  function parseListQuery<T extends z.ZodType>(c: Context, schema: T): z.infer<T> {
+    const parsed = schema.safeParse(c.req.query());
+    if (parsed.success) return parsed.data;
+    if (
+      parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+    ) {
+      parsePageQuery(c, pageOptions);
+    }
+    const issue = parsed.error.issues[0];
+    throw new ValidationError(
+      issue?.path.join(".") || "query",
+      issue?.message ?? "Invalid notification list query",
+    );
+  }
+
+  /**
+   * Resolve the page request, decoding the cursor only when one was supplied: a first/final page
+   * must work without provisioning cursor keys.
+   */
+  function pageForRoute(
+    c: Context,
+    binding: { kind: string; fingerprint: string },
+  ): NotificationListPageRequest {
+    const query = parsePageQuery(c, pageOptions);
+    if (query.cursor === null) {
+      return { limit: query.limit, position: null };
+    }
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: resolveCursorCodec(),
+      kind: binding.kind,
+      fingerprint: binding.fingerprint,
+      ...pageOptions,
+    });
+    return {
+      limit: request.limit,
+      position:
+        request.position === null ? null : assertNotificationCursorPosition(request.position),
+    };
+  }
 
   routes.get("/preferences", async (c) => {
     const auth = await requireAuthenticatedUser(c);
@@ -118,17 +195,16 @@ export function createNotificationsRoutes(
       return c.json({ error: "org required" }, 400);
     }
 
-    const query = listDeliveriesSchema.safeParse({
-      status: c.req.query("status"),
-      limit: c.req.query("limit"),
-      offset: c.req.query("offset"),
-      includeEvents: c.req.query("includeEvents"),
+    const query = parseListQuery(c, listDeliveriesSchema);
+    const filter = {
+      ...(query.status ? { status: query.status } : {}),
+      includeEvents: query.includeEvents,
+    };
+    const page = pageForRoute(c, {
+      kind: NOTIFICATION_DELIVERIES_CURSOR_KIND,
+      fingerprint: notificationDeliveriesFingerprint(filter),
     });
-    if (!query.success) {
-      return c.json({ error: "Invalid query" }, 400);
-    }
-
-    const deliveries = await service.listDeliveries(orgId, query.data);
+    const deliveries = await service.listDeliveries(orgId, filter, page);
     return ok(
       c,
       parseWire(notificationRouteTable.deliveries.response, deliveries, "notification deliveries"),
@@ -170,12 +246,12 @@ export function createNotificationsRoutes(
       return c.json({ error: "org required" }, 400);
     }
 
-    const query = listContactsSchema.safeParse({ limit: c.req.query("limit") });
-    if (!query.success) {
-      return c.json({ error: "Invalid query" }, 400);
-    }
-
-    const contacts = await service.listContacts(orgId, query.data);
+    parseListQuery(c, listContactsSchema);
+    const page = pageForRoute(c, {
+      kind: NOTIFICATION_CONTACTS_CURSOR_KIND,
+      fingerprint: notificationContactsFingerprint(),
+    });
+    const contacts = await service.listContacts(orgId, page);
     return ok(
       c,
       parseWire(notificationRouteTable.contacts.response, contacts, "notification contacts"),
@@ -350,7 +426,12 @@ export function createNotificationsRoutes(
     if (!orgId) {
       return c.json({ error: "org required" }, 400);
     }
-    const scheduled = await service.listScheduled(orgId);
+    parseListQuery(c, listScheduledSchema);
+    const page = pageForRoute(c, {
+      kind: NOTIFICATION_SCHEDULED_CURSOR_KIND,
+      fingerprint: notificationScheduledFingerprint(),
+    });
+    const scheduled = await service.listScheduled(orgId, page);
     return ok(
       c,
       parseWire(notificationRouteTable.scheduled.response, scheduled, "scheduled sends"),
@@ -451,16 +532,13 @@ export function createNotificationsRoutes(
       return c.json({ error: "org and user required" }, 400);
     }
 
-    const query = listInboxSchema.safeParse({
-      unreadOnly: c.req.query("unreadOnly"),
-      limit: c.req.query("limit"),
-      offset: c.req.query("offset"),
+    const query = parseListQuery(c, listInboxSchema);
+    const filter = { unreadOnly: query.unreadOnly };
+    const page = pageForRoute(c, {
+      kind: NOTIFICATION_INBOX_CURSOR_KIND,
+      fingerprint: notificationInboxFingerprint(filter),
     });
-    if (!query.success) {
-      return c.json({ error: "Invalid query" }, 400);
-    }
-
-    const inbox = await service.listInbox(orgId, userId, query.data);
+    const inbox = await service.listInbox(orgId, userId, filter, page);
     return ok(c, parseWire(notificationRouteTable.inbox.response, inbox, "notification inbox"));
   });
 

@@ -1,5 +1,6 @@
 import type { ContentFieldSchema, ContentTypeSchema, FieldType } from "@noname/documents";
 import type { ContentEntryRef, MediaRef } from "../refs";
+import type { ContentPublicationSummary } from "./content-publication-store";
 
 // Unified documents domain ports.
 //
@@ -55,6 +56,8 @@ export interface DocumentDTO {
   type: string;
   key: string;
   version: number;
+  /** Monotonic draft revision; every draft write bumps it. Present on rows read from a real store. */
+  revision?: number;
   /** Which shape of `data` this row was written against (DOC-01). Not `version`, which is optimistic concurrency. */
   schemaVersion: number;
   segment: string;
@@ -68,6 +71,8 @@ export interface DocumentDTO {
   baseVersion: number | null;
   data: Record<string, unknown>;
   meta: Record<string, unknown>;
+  /** Per-locale publication state, attached by the content service for admin reads. */
+  publication?: ContentPublicationSummary;
   collectionId: string | null;
   createdAt: Date;
   updatedAt: Date;

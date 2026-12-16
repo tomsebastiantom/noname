@@ -1,4 +1,5 @@
 import {
+  type CursorPage,
   type NotificationContactDto,
   type NotificationDeliveryDto,
   type NotificationDeliveryEventDto,
@@ -11,6 +12,7 @@ import {
   notificationRouteTable,
 } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 
 export type {
   NotificationCategoryPrefsDto as NotificationCategoryPrefs,
@@ -47,27 +49,38 @@ export type CommsDeliveryEventRow = NotificationDeliveryEventDto;
 
 export type CommsDeliveryRow = NotificationDeliveryDto;
 
-export async function loadCommsDeliveries(query?: {
-  status?: string;
-  limit?: number;
-  includeEvents?: boolean;
-}): Promise<CommsDeliveryRow[]> {
-  const params = new URLSearchParams();
-  if (query?.status) params.set("status", query.status);
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.includeEvents) params.set("includeEvents", "true");
+export type CommsDeliveriesPage = CursorPage<CommsDeliveryRow>;
 
-  const qs = params.toString();
+export async function loadCommsDeliveries(
+  query: {
+    status?: string;
+    limit?: number;
+    cursor?: string | null;
+    includeEvents?: boolean;
+  } = {},
+): Promise<CommsDeliveriesPage> {
+  const url = buildPageUrl(
+    notificationRoutes.deliveries,
+    { limit: query.limit, cursor: query.cursor },
+    { status: query.status, includeEvents: query.includeEvents ? "true" : undefined },
+  );
   return apiFetchDataParsed(
-    `${notificationRoutes.deliveries}${qs ? `?${qs}` : ""}`,
+    url,
     notificationRouteTable.deliveries.response,
   );
 }
 
+export type NotificationScheduledPage = CursorPage<NotificationScheduledDto>;
+
 /** Queued sends waiting for their delivery time (admin integrations permission). */
-export async function loadScheduledSends(): Promise<NotificationScheduledDto[]> {
+export async function loadScheduledSends(
+  query: { limit?: number; cursor?: string | null } = {},
+): Promise<NotificationScheduledPage> {
   return apiFetchDataParsed(
-    notificationRouteTable.scheduled.path,
+    buildPageUrl(notificationRouteTable.scheduled.path, {
+      limit: query.limit,
+      cursor: query.cursor,
+    }),
     notificationRouteTable.scheduled.response,
   );
 }
@@ -82,17 +95,18 @@ export async function retryCommsDelivery(deliveryId: string): Promise<Notificati
 
 export type CommsInboxItem = NotificationInboxItemDto;
 
-export async function loadCommsInbox(query?: {
-  unreadOnly?: boolean;
-  limit?: number;
-}): Promise<CommsInboxItem[]> {
-  const params = new URLSearchParams();
-  if (query?.unreadOnly) params.set("unreadOnly", "true");
-  if (query?.limit) params.set("limit", String(query.limit));
+export type CommsInboxPage = CursorPage<CommsInboxItem>;
 
-  const qs = params.toString();
+export async function loadCommsInbox(
+  query: { unreadOnly?: boolean; limit?: number; cursor?: string | null } = {},
+): Promise<CommsInboxPage> {
+  const url = buildPageUrl(
+    notificationRoutes.inbox,
+    { limit: query.limit, cursor: query.cursor },
+    { unreadOnly: query.unreadOnly ? "true" : undefined },
+  );
   return apiFetchDataParsed(
-    `${notificationRoutes.inbox}${qs ? `?${qs}` : ""}`,
+    url,
     notificationRouteTable.inbox.response,
   );
 }
@@ -108,12 +122,13 @@ export async function markCommsInboxRead(itemId: string): Promise<CommsInboxItem
 /** RFC-COMMS-001 §4.6 — the People page row. */
 export type CommsContactRow = NotificationContactDto;
 
-export async function loadCommsContacts(query?: { limit?: number }): Promise<CommsContactRow[]> {
-  const params = new URLSearchParams();
-  if (query?.limit) params.set("limit", String(query.limit));
-  const qs = params.toString();
+export type CommsContactsPage = CursorPage<CommsContactRow>;
+
+export async function loadCommsContacts(
+  query: { limit?: number; cursor?: string | null } = {},
+): Promise<CommsContactsPage> {
   return apiFetchDataParsed(
-    `${notificationRoutes.contacts}${qs ? `?${qs}` : ""}`,
+    buildPageUrl(notificationRoutes.contacts, { limit: query.limit, cursor: query.cursor }),
     notificationRouteTable.contacts.response,
   );
 }

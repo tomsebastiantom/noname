@@ -46,27 +46,41 @@ export const notificationActions = {
       return;
     }
     try {
-      const query = (params ?? {}) as { unreadOnly?: boolean };
+      const query = (params ?? {}) as {
+        unreadOnly?: boolean;
+        cursor?: string;
+        limit?: number;
+      };
       const unreadOnly = query.unreadOnly === true;
-      const rows = await loadCommsInbox({ unreadOnly, limit: 50 });
-      setState(ACCOUNT_INBOX_STATE.loaded, rows);
+      const page = await loadCommsInbox({
+        unreadOnly,
+        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
+        limit: typeof query.limit === "number" ? query.limit : 50,
+      });
+      setState(ACCOUNT_INBOX_STATE.loaded, page);
     } catch (err) {
       setState(ACCOUNT_INBOX_STATE.error, err instanceof Error ? err.message : String(err));
-      setState(ACCOUNT_INBOX_STATE.loaded, null);
     } finally {
       setState(ACCOUNT_INBOX_STATE.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
   markAccountInboxRead: (async (params, setState) => {
-    const itemId =
-      typeof (params as { itemId?: unknown })?.itemId === "string"
-        ? (params as { itemId: string }).itemId
-        : "";
+    const input = (params ?? {}) as {
+      itemId?: unknown;
+      unreadOnly?: boolean;
+      cursor?: string;
+      limit?: number;
+    };
+    const itemId = typeof input.itemId === "string" ? input.itemId : "";
     if (!itemId || !isLoggedIn()) return;
     await markCommsInboxRead(itemId);
-    const rows = await loadCommsInbox({ limit: 50 });
-    setState(ACCOUNT_INBOX_STATE.loaded, rows);
+    const page = await loadCommsInbox({
+      unreadOnly: input.unreadOnly === true,
+      ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
+      limit: typeof input.limit === "number" ? input.limit : 50,
+    });
+    setState(ACCOUNT_INBOX_STATE.loaded, page);
   }) satisfies CatalogActionHandler,
 
   saveNotificationPreferences: (async (params, setState) => {

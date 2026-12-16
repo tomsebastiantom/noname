@@ -13,6 +13,7 @@ import type { FatigueCap } from "../fatigue";
 import { overridesInObserve, readGateMode } from "../gate-mode";
 import { loadUserPreferences } from "../outbound";
 import type { NotifyInput, SendEmailResult } from "../ports";
+import type { NotificationListPageRequest } from "../pagination";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../preferences";
 import { applyQuietHours } from "../quiet-hours";
 import type { ScheduledPayload } from "../scheduled";
@@ -36,7 +37,12 @@ export interface SchedulePort {
     cancellationKey?: string;
   }): Promise<{ id: string; deliverAt: Date }>;
   cancel(orgId: string, cancellationKey: string): Promise<number>;
-  list?(orgId: string): Promise<Array<{ id: string; deliverAt: Date; payload: unknown }>>;
+  list?(
+    orgId: string,
+    page: NotificationListPageRequest,
+  ): Promise<
+    Array<{ id: string; deliverAt: Date; payload: unknown; cursorDeliverAt: string }>
+  >;
 }
 
 export interface DigestPort {

@@ -160,6 +160,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   /** The bulk selection. Reset whenever the filter changes, so a hidden row is never acted on unseen. */
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  /** Cursor history for the submissions list: first page is `null`, Next pushes `nextCursor`. */
+  const [submissionCursors, setSubmissionCursors] = useState<Array<string | null>>([null]);
   /** The draft no longer matches the proposal's `baseHash`; Apply is not offered (see the effect below). */
   const [aiStale, setAiStale] = useState(false);
   /**
@@ -299,6 +301,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setToDate("");
     setTagFilter("");
     setSelected([]);
+    setSubmissionCursors([null]);
     setView("submissions");
     run("loadFormSubmissionsAdmin", { formId: form.id });
     // The picker's options; a failed load leaves the panel on the plain export rather than blocking it.
@@ -324,7 +327,40 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     // A filter change invalidates the selection: acting on rows the operator can no longer see is exactly the
     // mistake a bulk surface must not permit.
     setSelected([]);
+    setSubmissionCursors([null]);
     run("loadFormSubmissionsAdmin", { formId, ...filter });
+  }
+
+  const currentSubmissionCursor = submissionCursors[submissionCursors.length - 1] ?? null;
+
+  /** The applied filters plus the current page position, for reloads after a write. */
+  function currentPageFilter(overrides: Partial<SubmissionListFilter> = {}): SubmissionListFilter {
+    return {
+      ...currentFilter(overrides),
+      ...(currentSubmissionCursor ? { cursor: currentSubmissionCursor } : {}),
+    };
+  }
+
+  function nextSubmissionsPage(): void {
+    if (!activeForm || !page?.nextCursor) return;
+    const target = page.nextCursor;
+    setSubmissionCursors((history) => [...history, target]);
+    run("loadFormSubmissionsAdmin", {
+      formId: activeForm.id,
+      ...currentFilter(),
+      cursor: target,
+    });
+  }
+
+  function previousSubmissionsPage(): void {
+    if (!activeForm || submissionCursors.length <= 1) return;
+    const target = submissionCursors[submissionCursors.length - 2] ?? null;
+    setSubmissionCursors((history) => history.slice(0, -1));
+    run("loadFormSubmissionsAdmin", {
+      formId: activeForm.id,
+      ...currentFilter(),
+      ...(target ? { cursor: target } : {}),
+    });
   }
 
   function openShare(form: FormAdminRow) {
@@ -588,6 +624,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           tagFilter={tagFilter}
           selected={selected}
           expanded={expanded}
+          hasNextPage={page?.nextCursor != null}
+          hasPreviousPage={submissionCursors.length > 1}
+          onNextPage={nextSubmissionsPage}
+          onPreviousPage={previousSubmissionsPage}
           onStatus={(status) => {
             setStatusFilter(status);
             setExpanded(null);
@@ -622,7 +662,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
                 formId: activeForm.id,
                 action,
                 ids: selected,
-                filter: currentFilter(),
+                filter: currentPageFilter(),
               },
             });
             setSelected([]);
@@ -636,7 +676,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
                 action: input.action,
                 ids: selected,
                 tags: input.tags,
-                filter: currentFilter(),
+                filter: currentPageFilter(),
               },
             });
             // Labels do not remove a row from the list, so the selection is kept: an operator tagging 12 rows often
@@ -652,7 +692,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
                 ids: selected,
                 // The settlement decision, stated: the server records the amount and the currency per row.
                 force: true,
-                filter: currentFilter(),
+                filter: currentPageFilter(),
               },
             });
             setSelected([]);
@@ -661,7 +701,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
             run("saveFormRetentionAdmin", {
               formId: activeForm.id,
               days,
-              filter: currentFilter(),
+              filter: currentPageFilter(),
             })
           }
           onExpand={(id) => setExpanded((current) => (current === id ? null : id))}
@@ -672,7 +712,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
               formId: activeForm.id,
               action: "archive",
               ids: [id],
-              filter: currentFilter(),
+              filter: currentPageFilter(),
             })
           }
           onExport={(preset) =>
@@ -1292,6 +1332,10 @@ function SubmissionsView({
   tagFilter,
   selected,
   expanded,
+  hasNextPage,
+  hasPreviousPage,
+  onNextPage,
+  onPreviousPage,
   onStatus,
   onSearch,
   onFromDate,
@@ -1338,6 +1382,10 @@ function SubmissionsView({
   tagFilter: string;
   selected: string[];
   expanded: string | null;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+  onNextPage: () => void;
+  onPreviousPage: () => void;
   onStatus: (status: string) => void;
   onSearch: (value: string) => void;
   onFromDate: (value: string) => void;
@@ -1822,6 +1870,28 @@ function SubmissionsView({
               ))}
             </tbody>
           </table>
+        </div>
+      ) : null}
+      {items.length > 0 || hasPreviousPage ? (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading || !hasPreviousPage}
+            onClick={onPreviousPage}
+          >
+            {props.previousPageLabel}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading || !hasNextPage}
+            onClick={onNextPage}
+          >
+            {props.nextPageLabel}
+          </Button>
         </div>
       ) : null}
     </div>

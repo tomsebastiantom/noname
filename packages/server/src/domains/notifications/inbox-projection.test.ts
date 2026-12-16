@@ -18,6 +18,7 @@ describe("inbox projection", () => {
         readAt: null,
         createdAt: new Date("2026-01-01T00:00:00Z"),
         deliveryId: "delivery-1",
+        cursorCreatedAt: "2026-01-01T00:00:00.000000",
       },
     ];
     const listInboxItems = vi.fn(async () => rows);
@@ -30,11 +31,22 @@ describe("inbox projection", () => {
       } as never,
     });
 
-    const items = await inbox.list("org-1", "user-1", { limit: 20 });
+    const page = await inbox.list(
+      "org-1",
+      "user-1",
+      { unreadOnly: false },
+      { limit: 20, position: null },
+    );
 
-    expect(listInboxItems).toHaveBeenCalledWith("org-1", "user-1", { limit: 20 });
-    expect(items).toHaveLength(1);
-    expect(items[0]?.id).toBe("item-1");
+    expect(listInboxItems).toHaveBeenCalledWith(
+      "org-1",
+      "user-1",
+      { unreadOnly: false },
+      { limit: 20, position: null },
+    );
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.id).toBe("item-1");
+    expect(page.nextCursor).toBeNull();
   });
 
   it("returns null when marking an item the user does not have", async () => {

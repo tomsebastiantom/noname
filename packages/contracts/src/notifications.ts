@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema } from "./pagination";
 
 /**
  * Notification preferences, as the settings panel reads and writes them (CON-01).
@@ -49,7 +50,8 @@ export const notificationInboxItemDtoSchema = z.object({
   createdAt: z.string(),
 });
 
-export const notificationInboxItemsDtoSchema = z.array(notificationInboxItemDtoSchema);
+/** One cursor page of inbox items, newest first (`createdAt DESC, id DESC`). */
+export const notificationInboxPageSchema = cursorPageSchema(notificationInboxItemDtoSchema);
 
 export type NotificationInboxItemDto = z.infer<typeof notificationInboxItemDtoSchema>;
 
@@ -99,7 +101,8 @@ export const notificationDeliveryDtoSchema = z.object({
   events: z.array(notificationDeliveryEventDtoSchema).optional(),
 });
 
-export const notificationDeliveriesDtoSchema = z.array(notificationDeliveryDtoSchema);
+/** One cursor page of delivery rows, newest first (`createdAt DESC, id DESC`). */
+export const notificationDeliveriesPageSchema = cursorPageSchema(notificationDeliveryDtoSchema);
 
 export type NotificationDeliveryDto = z.infer<typeof notificationDeliveryDtoSchema>;
 export type NotificationDeliveryEventDto = z.infer<typeof notificationDeliveryEventDtoSchema>;
@@ -117,7 +120,8 @@ export const notificationContactDtoSchema = z.object({
   createdAt: z.string(),
 });
 
-export const notificationContactsDtoSchema = z.array(notificationContactDtoSchema);
+/** One cursor page of people rows, newest first (`createdAt DESC, id DESC`). */
+export const notificationContactsPageSchema = cursorPageSchema(notificationContactDtoSchema);
 
 export type NotificationContactDto = z.infer<typeof notificationContactDtoSchema>;
 
@@ -166,7 +170,8 @@ export const notificationScheduledDtoSchema = z.object({
   payload: z.unknown(),
 });
 
-export const notificationScheduledListDtoSchema = z.array(notificationScheduledDtoSchema);
+/** One cursor page of queued sends, soonest first (`deliverAt ASC, id ASC`). */
+export const notificationScheduledPageSchema = cursorPageSchema(notificationScheduledDtoSchema);
 export type NotificationScheduledDto = z.infer<typeof notificationScheduledDtoSchema>;
 
 export const notificationCancelledDtoSchema = z.object({
@@ -232,7 +237,7 @@ export const notificationRouteTable = {
   inbox: {
     method: "GET",
     path: "/api/notifications/inbox",
-    response: notificationInboxItemsDtoSchema,
+    response: notificationInboxPageSchema,
   },
   markInboxRead: {
     method: "POST",
@@ -247,12 +252,12 @@ export const notificationRouteTable = {
   deliveries: {
     method: "GET",
     path: "/api/notifications/deliveries",
-    response: notificationDeliveriesDtoSchema,
+    response: notificationDeliveriesPageSchema,
   },
   contacts: {
     method: "GET",
     path: "/api/notifications/contacts",
-    response: notificationContactsDtoSchema,
+    response: notificationContactsPageSchema,
   },
   observeReport: {
     method: "GET",
@@ -287,7 +292,7 @@ export const notificationRouteTable = {
   scheduled: {
     method: "GET",
     path: "/api/notifications/scheduled",
-    response: notificationScheduledListDtoSchema,
+    response: notificationScheduledPageSchema,
   },
   cancelScheduled: {
     method: "POST",

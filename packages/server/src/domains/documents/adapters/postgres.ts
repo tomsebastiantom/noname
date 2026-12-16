@@ -1,6 +1,9 @@
-import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../drizzle";
 import type {
+  ContentPublicationSlice,
+  ContentPublicationWrite,
   ContentSnapshotDTO,
   ContentTypeDTO,
   ContentTypeSchema,
@@ -11,11 +14,12 @@ import type {
   DocumentType,
   DocumentVersionDTO,
   PublishedContentFilters,
+  PublishedContentRecord,
   TenantSettingsDTO,
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
 import { parseDocumentRef } from "../../../kernel/documents/refs";
-import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
+import { ConflictError, NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
 import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
 import { SnapshotEvents } from "../events";
@@ -23,10 +27,12 @@ import {
   contentCollections,
   contentSnapshots,
   documentOps,
+  documentPublications,
   documents,
   documentTypes,
   documentVersions,
 } from "../schema";
+import { composePublishedBlobs } from "../shared/content-publication";
 import { normalizeAuthConfig } from "../tenant/auth-config";
 
 /** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
@@ -278,6 +284,12 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       return row?.count ?? 0;
     },
     async listPublishedContent(filters: PublishedContentFilters) {
+      // The public read composes the published slices only; `documents.data` is the mutable draft
+      // and is never selected here. `documents.status` is the entry-level summary flipped in the
+      // same transaction as the first publish, and the joined slices are the actual live values.
+      const sharedSlice = alias(documentPublications, "shared_slice");
+      const localeSlice = alias(documentPublications, "locale_slice");
+      const defaultSlice = alias(documentPublications, "default_slice");
       const conditions = [
         eq(documents.orgId, filters.orgId),
         eq(documents.type, filters.type),
@@ -285,6 +297,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         // The public read path is live-only: a preview snapshot must never leak to a storefront.
         eq(documents.environment, "live"),
       ];
+      // An entry published only in some other locale must not be served here with its required
+      // localized fields missing: it needs a published slice for the requested locale or the default.
+      conditions.push(or(isNotNull(localeSlice.id), isNotNull(defaultSlice.id)) ?? sql`false`);
       if (filters.collectionId) {
         conditions.push(eq(documents.collectionId, filters.collectionId));
       }
@@ -293,21 +308,127 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         const pattern = `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
         const searchPredicates = filters.searchFields.map((field) =>
           field.isLocalizable
-            ? sql`((${documents.data} -> ${field.key} ->> ${filters.locale}) ILIKE ${pattern} ESCAPE '\\' OR (${documents.data} -> ${field.key} ->> ${filters.defaultLocale}) ILIKE ${pattern} ESCAPE '\\')`
-            : sql`(${documents.data} ->> ${field.key}) ILIKE ${pattern} ESCAPE '\\'`,
+            ? sql`(coalesce(${localeSlice.data} ->> ${field.key}, ${defaultSlice.data} ->> ${field.key})) ILIKE ${pattern} ESCAPE '\\'`
+            : sql`(${sharedSlice.data} ->> ${field.key}) ILIKE ${pattern} ESCAPE '\\'`,
         );
         conditions.push(or(...searchPredicates) ?? sql`false`);
       }
       const limit = Math.min(Math.max(filters.limit, 1), 101);
       const offset = Math.max(filters.offset, 0);
       const rows = await db
-        .select()
+        .select({
+          id: documents.id,
+          shared: sharedSlice.data,
+          locale: localeSlice.data,
+          fallback: defaultSlice.data,
+        })
         .from(documents)
+        .leftJoin(
+          sharedSlice,
+          and(
+            eq(sharedSlice.documentId, documents.id),
+            eq(sharedSlice.orgId, filters.orgId),
+            eq(sharedSlice.scope, "shared"),
+          ),
+        )
+        .leftJoin(
+          localeSlice,
+          and(
+            eq(localeSlice.documentId, documents.id),
+            eq(localeSlice.orgId, filters.orgId),
+            eq(localeSlice.scope, "locale"),
+            eq(localeSlice.locale, filters.locale),
+          ),
+        )
+        .leftJoin(
+          defaultSlice,
+          and(
+            eq(defaultSlice.documentId, documents.id),
+            eq(defaultSlice.orgId, filters.orgId),
+            eq(defaultSlice.scope, "locale"),
+            eq(defaultSlice.locale, filters.defaultLocale),
+          ),
+        )
         .where(and(...conditions))
         .orderBy(desc(documents.created_at), asc(documents.id))
         .limit(limit)
         .offset(offset);
-      return rows.map(mapDocument);
+      return rows.map(
+        (row): PublishedContentRecord => ({
+          id: row.id,
+          data: composePublishedBlobs(filters.fields, {
+            shared: (row.shared ?? null) as Record<string, unknown> | null,
+            locale: (row.locale ?? null) as Record<string, unknown> | null,
+            fallback: (row.fallback ?? null) as Record<string, unknown> | null,
+          }),
+        }),
+      );
+    },
+    async listContentPublications(orgId, documentIds) {
+      if (documentIds.length === 0) return [];
+      const rows = await db
+        .select()
+        .from(documentPublications)
+        .where(
+          and(
+            eq(documentPublications.orgId, orgId),
+            inArray(documentPublications.documentId, documentIds),
+          ),
+        );
+      return rows.map(mapPublication);
+    },
+    async publishContentLocales(input: ContentPublicationWrite) {
+      return db.transaction(async (tx) => {
+        const now = input.now ?? new Date();
+        // Conditional update: the revision predicate makes a stale publish a no-op and the row lock
+        // serializes concurrent publishes/saves of this entry for the rest of the transaction.
+        const [row] = await tx
+          .update(documents)
+          .set({ status: "published", updated_at: now })
+          .where(
+            and(
+              eq(documents.orgId, input.orgId),
+              eq(documents.id, input.documentId),
+              eq(documents.type, input.documentType),
+              eq(documents.environment, "live"),
+              eq(documents.revision, input.expectedRevision),
+            ),
+          )
+          .returning();
+        if (!row) {
+          // Tell a stale editor to reload; a missing row is still a 404.
+          const [current] = await tx
+            .select({ id: documents.id, revision: documents.revision })
+            .from(documents)
+            .where(
+              and(
+                eq(documents.orgId, input.orgId),
+                eq(documents.id, input.documentId),
+                eq(documents.type, input.documentType),
+              ),
+            )
+            .limit(1);
+          if (!current) throw new NotFoundError("Document", input.documentId);
+          throw new ConflictError(
+            "The content entry changed since it was loaded — reload before publishing",
+            {
+              documentId: input.documentId,
+              expectedRevision: input.expectedRevision,
+              currentRevision: current.revision,
+            },
+          );
+        }
+
+        const slices: ContentPublicationSlice[] = [
+          await upsertPublication(tx, input, "shared", "", input.shared, now),
+        ];
+        for (const locale of input.locales) {
+          slices.push(
+            await upsertPublication(tx, input, "locale", locale.locale, locale.data, now),
+          );
+        }
+        return { slices, revision: row.revision, status: row.status };
+      });
     },
     // ---- preview changesets (PREVIEW-IMPLEMENTATION-PLAN P0) ----
     async createSnapshot(orgId, label, createdBy) {
@@ -617,9 +738,10 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       const patch: {
         data: Record<string, unknown>;
         updated_at: Date;
+        revision: SQL | number;
         meta?: Record<string, unknown>;
         collectionId?: string | null;
-      } = { data, updated_at: new Date() };
+      } = { data, updated_at: new Date(), revision: sql`${documents.revision} + 1` };
       if (meta !== undefined) patch.meta = meta;
       if (collectionId !== undefined) patch.collectionId = collectionId;
       // One transaction: the update and its announcement commit together (SRV-C-03).
@@ -974,6 +1096,7 @@ function mapDocument(row: DocumentRow): DocumentDTO {
     type: row.type as DocumentType,
     key: row.key,
     version: row.version,
+    revision: row.revision,
     schemaVersion: row.schemaVersion,
     segment: row.segment,
     environment: row.environment as DocumentEnvironment,
@@ -986,6 +1109,59 @@ function mapDocument(row: DocumentRow): DocumentDTO {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+type PublicationRow = typeof documentPublications.$inferSelect;
+
+function mapPublication(row: PublicationRow): ContentPublicationSlice {
+  return {
+    documentId: row.documentId,
+    scope: row.scope === "shared" ? "shared" : "locale",
+    locale: row.locale,
+    data: (row.data ?? {}) as Record<string, unknown>,
+    sourceVersion: row.sourceVersion,
+    publishedAt: row.publishedAt,
+    publishedBy: row.publishedBy,
+  };
+}
+
+/** One slice write inside the publish transaction; selecting the same locale again replaces only that slice. */
+async function upsertPublication(
+  tx: DbOrTx,
+  input: ContentPublicationWrite,
+  scope: "shared" | "locale",
+  locale: string,
+  data: Record<string, unknown>,
+  now: Date,
+): Promise<ContentPublicationSlice> {
+  const [row] = await tx
+    .insert(documentPublications)
+    .values({
+      orgId: input.orgId,
+      documentId: input.documentId,
+      scope,
+      locale,
+      data,
+      sourceVersion: input.expectedRevision,
+      publishedAt: now,
+      publishedBy: input.actorId ?? null,
+    })
+    .onConflictDoUpdate({
+      target: [
+        documentPublications.documentId,
+        documentPublications.scope,
+        documentPublications.locale,
+      ],
+      set: {
+        data,
+        sourceVersion: input.expectedRevision,
+        publishedAt: now,
+        publishedBy: input.actorId ?? null,
+      },
+    })
+    .returning();
+  if (!row) throw new StorageError("Failed to publish content slice");
+  return mapPublication(row);
 }
 
 function mapSnapshot(row: typeof contentSnapshots.$inferSelect): ContentSnapshotDTO {

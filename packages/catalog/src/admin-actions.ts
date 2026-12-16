@@ -521,6 +521,8 @@ export const adminActionSchemas = {
     params: z
       .object({
         status: z.string().optional(),
+        limit: z.number().int().positive().optional(),
+        cursor: z.string().optional(),
       })
       .optional(),
     description: "Load recent email delivery log for this org",
@@ -529,6 +531,7 @@ export const adminActionSchemas = {
     params: z
       .object({
         limit: z.number().int().min(1).max(200).optional(),
+        cursor: z.string().optional(),
       })
       .optional(),
     description: "Load people this org can message, with consent and suppression state",
@@ -556,6 +559,8 @@ export const adminActionSchemas = {
     params: z
       .object({
         unreadOnly: z.boolean().optional(),
+        limit: z.number().int().positive().optional(),
+        cursor: z.string().optional(),
       })
       .optional(),
     description: "Load in-app notification inbox for the signed-in admin user",
@@ -758,6 +763,12 @@ export const adminActionSchemas = {
     params: z.object({
       formId: z.string().uuid(),
       status: z.enum(["submitted", "partial", "spam", "deleted"]).optional(),
+      q: z.string().optional(),
+      from: z.string().optional(),
+      to: z.string().optional(),
+      tag: z.string().optional(),
+      limit: z.number().int().positive().optional(),
+      cursor: z.string().optional(),
     }),
     description: "Load submissions for one form",
   },

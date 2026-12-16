@@ -17,6 +17,7 @@ export function documentRow(id: string, type: string, orgId = ORG): DocumentDTO 
     type,
     key: id,
     version: 1,
+    revision: 1,
     schemaVersion: 1,
     segment: "default",
     environment: "live",
@@ -109,6 +110,10 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     listDocuments: async () => [],
     countDocuments: async () => 0,
     listPublishedContent: async () => [],
+    listContentPublications: async () => [],
+    publishContentLocales: async () => {
+      throw new Error("not used");
+    },
     findDocument: async () => null,
     findPublishedRouteByPath: async (orgId, path, locale) =>
       Object.values(docs).find(
@@ -204,6 +209,7 @@ export function memoryDocumentStorage(orgId = ORG) {
         type: input.type,
         key: input.key,
         version: 1,
+        revision: 1,
         schemaVersion: 1,
         segment: input.segment ?? "default",
         environment: "live",
@@ -240,7 +246,7 @@ export function memoryDocumentStorage(orgId = ORG) {
     updateDocument: async (_rowOrgId: string, id: string, data: Record<string, unknown>) => {
       const row = rows.get(id);
       if (!row) throw new Error(`no row ${id}`);
-      const next = { ...row, data, updatedAt: now() };
+      const next = { ...row, data, revision: (row.revision ?? 1) + 1, updatedAt: now() };
       rows.set(id, next);
       return next;
     },
@@ -273,6 +279,10 @@ export function memoryDocumentStorage(orgId = ORG) {
     findSnapshotDocuments: async () => [],
     listSnapshotDocuments: async () => [],
     listPublishedContent: async () => [],
+    listContentPublications: async () => [],
+    publishContentLocales: async () => {
+      throw new Error("not used");
+    },
     findContentTypes: async () => [],
     createContentType: async () => {
       throw new Error("not used");

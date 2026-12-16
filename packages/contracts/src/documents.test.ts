@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   assetDtoSchema,
   contentEntryDtoSchema,
+  contentPublishRequestSchema,
+  contentPublishResultDtoSchema,
   contentRouteTable,
   contentTypeDtoSchema,
   contentTypeRouteTable,
@@ -82,12 +84,79 @@ describe("document asset wire shapes", () => {
   it("accepts a content entry whose type is a tenant content type", () => {
     // "product" is not in the platform vocabulary, which is why content entries use their own row schema.
     expect(
-      contentEntryDtoSchema.safeParse({ ...ASSET, type: "product", data: { title: "Mug" } })
-        .success,
+      contentEntryDtoSchema.safeParse({
+        ...ASSET,
+        type: "product",
+        revision: 3,
+        data: { title: "Mug" },
+      }).success,
     ).toBe(true);
     // The platform row refuses it, and the content row refuses a name the server could not have created.
     expect(documentDtoSchema.safeParse({ ...ASSET, type: "product" }).success).toBe(false);
     expect(contentEntryDtoSchema.safeParse({ ...ASSET, type: "Not A Type" }).success).toBe(false);
+    // A content entry without its draft revision cannot drive the optimistic publish gate.
+    expect(contentEntryDtoSchema.safeParse({ ...ASSET, type: "product" }).success).toBe(false);
+  });
+
+  it("accepts exactly one publish selection plus the reviewed revision", () => {
+    expect(
+      contentPublishRequestSchema.safeParse({ locales: ["fr-FR"], expectedRevision: 4 }).success,
+    ).toBe(true);
+    expect(contentPublishRequestSchema.safeParse({ all: true, expectedRevision: 4 }).success).toBe(
+      true,
+    );
+    expect(
+      contentPublishRequestSchema.safeParse({
+        locales: ["fr-FR"],
+        all: true,
+        expectedRevision: 4,
+      }).success,
+    ).toBe(false);
+    expect(contentPublishRequestSchema.safeParse({ expectedRevision: 4 }).success).toBe(false);
+    expect(contentPublishRequestSchema.safeParse({ all: true }).success).toBe(false);
+  });
+
+  it("describes a publish result with the entry's per-locale publication state", () => {
+    const entry = {
+      ...ASSET,
+      type: "product",
+      revision: 4,
+      publication: {
+        defaultLocale: "en-US",
+        revision: 4,
+        locales: [
+          {
+            locale: "fr-FR",
+            enabled: true,
+            state: "published",
+            published: true,
+            hasDraftChanges: false,
+            canPublish: true,
+            changedFields: [],
+            missingRequiredFields: [],
+            errors: [],
+            publishedAt: "2026-12-16T12:00:00.000Z",
+            publishedRevision: 4,
+          },
+        ],
+        shared: {
+          published: true,
+          hasDraftChanges: false,
+          changedFields: [],
+          missingRequiredFields: [],
+          errors: [],
+          publishedAt: "2026-12-16T12:00:00.000Z",
+          publishedRevision: 4,
+        },
+      },
+    };
+    expect(
+      contentPublishResultDtoSchema.safeParse({
+        entry,
+        publishedLocales: ["fr-FR"],
+        sharedPublished: false,
+      }).success,
+    ).toBe(true);
   });
 
   it("describes the content and content-type paths", () => {
@@ -139,7 +208,10 @@ describe("document asset wire shapes", () => {
       data: { path: "/about", locale: "en-US", layoutRef: "home", contentRef: null },
     };
     expect(routeDtoSchema.safeParse(route).success).toBe(true);
-    expect(routeDtoSchema.safeParse({ ...route, data: { ...route.data, contentRef: undefined } }).success).toBe(false);
+    expect(
+      routeDtoSchema.safeParse({ ...route, data: { ...route.data, contentRef: undefined } })
+        .success,
+    ).toBe(false);
     // `page` is authored content now; a platform row may not claim it, and `route` may not be a content row's type.
     expect(routeDtoSchema.safeParse({ ...route, type: "page" }).success).toBe(false);
   });

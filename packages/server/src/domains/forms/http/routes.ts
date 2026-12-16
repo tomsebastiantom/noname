@@ -1,5 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  DEFAULT_PAGE_LIMIT,
+  MAX_PAGE_LIMIT,
   formAdminRowSchema,
   formAdminRowsSchema,
   formDistributionSchema,
@@ -12,6 +14,7 @@ import {
   formSettingsPatchInputSchema,
   formSubmissionBulkInputSchema,
   formSubmissionBulkResultSchema,
+  formSubmissionListQuerySchema,
   formSubmissionPageSchema,
   formSubmissionRowSchema,
   formSubmissionStatusSchema,
@@ -30,6 +33,12 @@ import type {
 import { Hono } from "hono";
 import { z } from "zod";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { created, error, notFound, ok } from "../../../kernel/http/respond";
 import { publicOrigin } from "../../../platform/http/request-origin";
 import { getOrgId } from "../../../platform/org";
@@ -45,12 +54,17 @@ import type {
   FormSubmissionAuditSink,
   FormsService,
   SubmissionDTO,
+  SubmissionListFilters,
   SubmissionStatus,
   UpdateFormInput,
 } from "../ports";
 import { qrSvg } from "../qr";
 import {
+  assertFormSubmissionCursorPosition,
   DEFAULT_PASSWORD_MESSAGE,
+  FORM_SUBMISSION_LIST_CURSOR_KIND,
+  formSubmissionCursorCodec,
+  formSubmissionListFingerprint,
   type FormSubmissionsService,
   type SubmissionPage,
 } from "../submissions.service";
@@ -159,18 +173,9 @@ const formWriteSchema = z.object({
     .optional(),
 });
 
-const submissionQuerySchema = z.object({
-  // The contract's own status enum: one vocabulary, so the list filter cannot accept a value the counts do not have.
-  status: formSubmissionStatusSchema.optional(),
-  /** Free text over the answer values; each term is ANDed and bounded (see `../search.ts`). */
-  q: z.string().max(600).optional(),
-  /** The operator's date window. `after` is inclusive, `before` exclusive (and the keyset cursor for page two). */
-  after: z.string().datetime().optional(),
-  before: z.string().datetime().optional(),
-  /** One label (RFC-FORM-003 §6). Canonicalised by the service, refused by name when it cannot be a tag. */
-  tag: z.string().max(40).optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-});
+// The contract's own query schema: status vocabulary, search bound, date window, label and the shared
+// `limit`/`cursor` fields. Strict on purpose so legacy `offset`/`nextBefore` are refused, not ignored.
+const submissionQuerySchema = formSubmissionListQuerySchema;
 
 /**
  * The bulk body is the **contract's** schema, not a copy: the route used to re-declare the same object, which is two
@@ -385,9 +390,17 @@ export function createFormsRoutes(
   forms: FormsService,
   submissions: FormSubmissionsService,
   /** The evidence sink for a credential change (set/cleared). Absent, the save still happens and nothing claims a row. */
-  options: { audit?: FormSubmissionAuditSink } = {},
+  options: {
+    audit?: FormSubmissionAuditSink;
+    /**
+     * The shared opaque-cursor codec. Composition may inject it; absent, the same lazy env-configured
+     * codec the service uses is resolved on the first page that needs a cursor.
+     */
+    cursorCodec?: CursorCodec;
+  } = {},
 ): Hono {
   const routes = new Hono();
+  const resolveCursorCodec = () => options.cursorCodec ?? formSubmissionCursorCodec();
   const audit = options.audit;
 
   // --- The public password gate (RFC-FORM-003 §5.3) -------------------------------------------------
@@ -588,28 +601,48 @@ export function createFormsRoutes(
   routes.get("/:formId/submissions", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
-    const query = parseQuery(
-      submissionQuerySchema.safeParse({
-        status: c.req.query("status") ?? undefined,
-        q: c.req.query("q") ?? undefined,
-        after: c.req.query("after") ?? undefined,
-        before: c.req.query("before") ?? undefined,
-        tag: c.req.query("tag") ?? undefined,
-        limit: c.req.query("limit") ?? undefined,
-      }),
-      "submissions query",
-    );
+    const parsed = submissionQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      // Invalid limit/cursor keep the shared named 400 codes; unknown legacy fields (for example
+      // `offset`/`nextBefore`) and invalid filters are a plain bad request because the query is strict.
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "submissions query",
+        issue?.message ?? "Invalid submissions query",
+      );
+    }
+    const query = parsed.data;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    const page = await submissions.list(orgId, {
+    const filter: SubmissionListFilters = {
       formId: c.req.param("formId"),
       status: query.status as SubmissionStatus | undefined,
       ...(query.q === undefined ? {} : { q: query.q }),
       ...(query.tag === undefined ? {} : { tag: query.tag }),
-      after: query.after ? new Date(query.after) : undefined,
-      before: query.before ? new Date(query.before) : undefined,
-      limit: query.limit,
-    });
+      ...(query.after ? { after: new Date(query.after) } : {}),
+      ...(query.before ? { before: new Date(query.before) } : {}),
+    };
+    // Resolve the codec only when a cursor is supplied: a first/final page must work without keys.
+    let limit = query.limit;
+    let position = null;
+    if (query.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: resolveCursorCodec(),
+        kind: FORM_SUBMISSION_LIST_CURSOR_KIND,
+        fingerprint: formSubmissionListFingerprint(filter),
+        defaultLimit: DEFAULT_PAGE_LIMIT,
+        maxLimit: MAX_PAGE_LIMIT,
+      });
+      limit = request.limit;
+      position =
+        request.position === null ? null : assertFormSubmissionCursorPosition(request.position);
+    }
+    const page = await submissions.list(orgId, filter, { limit, position });
     return ok(c, formSubmissionPageSchema.parse(submissionPageWire(page)));
   });
 

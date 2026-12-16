@@ -1,5 +1,7 @@
 import type { Queue } from "bullmq";
+import type { CursorPage } from "@noname/contracts";
 import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Admission } from "./admission";
@@ -14,6 +16,13 @@ import { createNotifyModule, type DigestPort, type SchedulePort } from "./messag
 import { createTemplatedEmailModule } from "./message/templated-email";
 import { queueRenderedPush, queueRenderedSms } from "./outbound";
 import { createPeopleModule } from "./people/service";
+import {
+  assertNotificationCursorPosition,
+  NOTIFICATION_SCHEDULED_CURSOR_KIND,
+  type NotificationListPageRequest,
+  notificationCursorCodec,
+  notificationScheduledFingerprint,
+} from "./pagination";
 import type { BroadcastStore, NotificationsService } from "./ports";
 import { unsubscribeByToken as applyUnsubscribeByToken } from "./unsubscribe";
 
@@ -52,6 +61,8 @@ export interface NotificationsServiceDeps {
   /** The clock, injected for tests of quiet hours and delays; production omits it. */
   now?: () => Date;
   enqueueBroadcast?: (id: string) => Promise<void>;
+  /** Shared opaque-cursor codec; tests inject a fixed key, production resolves env lazily. */
+  cursorCodec?: CursorCodec;
 }
 
 export function createNotificationsService(deps: NotificationsServiceDeps): NotificationsService {
@@ -89,12 +100,17 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
     deliver: fanOut.deliver,
   });
 
-  const records = createDeliveryRecordsModule({ storage, queue });
+  const records = createDeliveryRecordsModule({
+    storage,
+    queue,
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+  });
   const people = createPeopleModule({
     storage,
     ...(deps.contacts ? { contacts: deps.contacts } : {}),
     ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
     ...(deps.gate ? { gate: deps.gate } : {}),
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
   });
   const broadcasts = createBroadcastModule({
     storage,
@@ -117,14 +133,35 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
       return deps.schedule.cancel(orgId, cancellationKey);
     },
 
-    async listScheduled(orgId) {
-      if (!deps.schedule?.list) return [];
-      const rows = await deps.schedule.list(orgId);
-      return rows.map((row) => ({
+    async listScheduled(
+      orgId,
+      pageRequest: NotificationListPageRequest,
+    ): Promise<CursorPage<{ id: string; deliverAt: string; payload: unknown }>> {
+      if (!deps.schedule?.list) return { items: [], nextCursor: null };
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertNotificationCursorPosition(pageRequest.position);
+      const rows = await deps.schedule.list(orgId, { limit: pageRequest.limit, position });
+      const project = (row: (typeof rows)[number]) => ({
         id: row.id,
         deliverAt: row.deliverAt.toISOString(),
         payload: row.payload,
-      }));
+      });
+      if (rows.length <= pageRequest.limit) {
+        return { items: rows.map(project), nextCursor: null };
+      }
+      const page = pageFromRows(
+        rows,
+        pageRequest.limit,
+        (row) => [row.cursorDeliverAt, row.id] as const,
+        {
+          codec: deps.cursorCodec ?? notificationCursorCodec(),
+          kind: NOTIFICATION_SCHEDULED_CURSOR_KIND,
+          fingerprint: notificationScheduledFingerprint(),
+        },
+      );
+      return { items: page.items.map(project), nextCursor: page.nextCursor };
     },
 
     /** RFC 8058: the public, login-free unsubscribe the email header points at. */

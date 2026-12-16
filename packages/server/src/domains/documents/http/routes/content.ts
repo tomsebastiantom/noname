@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import { contentRouteTable } from "@noname/contracts";
+import { contentPublishRequestSchema, contentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -114,7 +114,11 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     if (reader instanceof Response) return reader;
     const orgId = getOrgId(c);
     const { type, id } = c.req.param();
-    const resolved = await content.resolve(orgId, type, id, c.req.query("locale") || "en-US");
+    // This is the editor's read of the working draft (draft values for the requested locale),
+    // not a public resolve: public/storefront/edge reads never pass `source: "draft"`.
+    const resolved = await content.resolve(orgId, type, id, c.req.query("locale") || "en-US", {
+      source: "draft",
+    });
     return resolved
       ? ok(
           c,
@@ -205,13 +209,36 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_PUBLISH);
     if (actor instanceof Response) return actor;
     const { type, id } = c.req.param();
-    const published = await content.publish(orgId, type, id, auditFromContext(c, actor));
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      throw new ValidationError(
+        "body",
+        "a JSON body with expectedRevision and either locales or all: true is required",
+      );
+    }
+    const parsed = contentPublishRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new ValidationError(
+        "body",
+        parsed.error.issues
+          .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+          .join("; "),
+      );
+    }
+    const published = await content.publish(orgId, type, id, {
+      locales: parsed.data.locales,
+      all: parsed.data.all,
+      expectedRevision: parsed.data.expectedRevision,
+      audit: auditFromContext(c, actor),
+    });
     return ok(
       c,
       parseWire(
         contentRouteTable.publish.response,
-        redactAuthProviderSecrets(published),
-        "content entry",
+        { ...published, entry: redactAuthProviderSecrets(published.entry) },
+        "content publish result",
       ),
     );
   });

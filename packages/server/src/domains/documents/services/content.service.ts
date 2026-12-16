@@ -8,6 +8,8 @@ import type {
   ContentContentOpts,
   ContentDocumentService,
   ContentDocumentStore,
+  ContentPublicationStore,
+  ContentPublicationSummary,
   ContentSnapshotStore,
   ContentTypeRegistry,
   DocumentDTO,
@@ -20,15 +22,25 @@ import type {
 type ContentStores = ContentTypeRegistry &
   DocumentRowStore &
   ContentDocumentStore &
+  ContentPublicationStore &
   ContentSnapshotStore &
   DocumentOpLog &
   RefsReader &
   Pick<TenantSettingsStore, "getTenantSettings">;
 
-import { ValidationError } from "../../../kernel/errors/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { ContentDocument } from "../entity";
 import { ContentEvents } from "../events";
+import {
+  buildPublishSlices,
+  canonicalLocale,
+  canonicalLocaleList,
+  composePublishedContent,
+  computeContentPublicationSummary,
+  localizedDraftValue,
+  missingRequiredForPublish,
+} from "../shared/content-publication";
 import { contentSearchMeta } from "../shared/content-search-meta";
 import { extractCollectionFromBody } from "../shared/document-collection";
 import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
@@ -74,6 +86,50 @@ export function createContentService(
   ): Promise<Record<string, unknown>> {
     if (!options.beforePersist) return data;
     return options.beforePersist(orgId, type, data, actorId ?? "system");
+  }
+
+  /**
+   * Publication state for a batch of rows. Platform document types have no content-type schema, so
+   * they simply carry no publication metadata.
+   */
+  async function summariesFor(
+    orgId: string,
+    type: string,
+    rows: DocumentDTO[],
+  ): Promise<Map<string, ContentPublicationSummary>> {
+    const out = new Map<string, ContentPublicationSummary>();
+    if (rows.length === 0) return out;
+    const schemaRow = await storage.findContentTypeByName(orgId, type);
+    if (!schemaRow) return out;
+    const { locales, defaultLocale } = await resolveTenantLocales(storage, orgId, readSettings);
+    const slices = await storage.listContentPublications(
+      orgId,
+      rows.map((row) => row.id),
+    );
+    for (const row of rows) {
+      out.set(
+        row.id,
+        computeContentPublicationSummary(
+          schemaRow.schema.fields,
+          row.data,
+          row.revision ?? 1,
+          slices.filter((slice) => slice.documentId === row.id),
+          locales,
+          defaultLocale,
+        ),
+      );
+    }
+    return out;
+  }
+
+  async function decorateEntry(
+    orgId: string,
+    type: string,
+    row: DocumentDTO,
+  ): Promise<DocumentDTO> {
+    const summaries = await summariesFor(orgId, type, [row]);
+    const publication = summaries.get(row.id);
+    return publication ? { ...row, publication } : row;
   }
 
   /**
@@ -219,7 +275,7 @@ export function createContentService(
           payload: buildDataPatchPayload(undefined, persistedData),
         });
       }
-      return saved;
+      return decorateEntry(orgId, type, saved);
     },
 
     findByType: async (orgId, type, page) => {
@@ -228,7 +284,11 @@ export function createContentService(
         ...(page?.limit !== undefined ? { limit: page.limit } : {}),
         ...(page?.offset !== undefined ? { offset: page.offset } : {}),
       });
-      return rows;
+      const summaries = await summariesFor(orgId, type, rows);
+      return rows.map((row) => {
+        const publication = summaries.get(row.id);
+        return publication ? { ...row, publication } : row;
+      });
     },
 
     countPublishedByType: (orgId, type) =>
@@ -237,7 +297,12 @@ export function createContentService(
     search: async (orgId, type, query) => {
       const trimmed = query.trim();
       if (!trimmed) return [];
-      return storage.findDocumentsBySearchText(orgId, type, trimmed);
+      const rows = await storage.findDocumentsBySearchText(orgId, type, trimmed);
+      const summaries = await summariesFor(orgId, type, rows);
+      return rows.map((row) => {
+        const publication = summaries.get(row.id);
+        return publication ? { ...row, publication } : row;
+      });
     },
 
     findById: async (orgId, id, opts) => {
@@ -248,7 +313,8 @@ export function createContentService(
       if (!found || found.orgId !== orgId) return null;
       const schema = await storage.findContentTypeByName(orgId, found.type);
       if (!schema) return found;
-      return filterReadFields(found, schema.schema.fields, opts?.role);
+      const filtered = filterReadFields(found, schema.schema.fields, opts?.role);
+      return decorateEntry(orgId, found.type, filtered);
     },
 
     async updateById(orgId, type, id, data, opts) {
@@ -272,6 +338,7 @@ export function createContentService(
           role: opts?.role,
           existingData: existing.data,
           isCreate: false,
+          readSettings,
         },
       );
 
@@ -287,7 +354,7 @@ export function createContentService(
       const updated = await storage.updateDocument(
         orgId,
         existing.id,
-        builtData,
+        persistedData,
         meta,
         collectionId !== undefined ? collectionId : undefined,
         // The announcement commits with the update (SRV-C-03); the payload is the one the entity applied, audit included.
@@ -311,7 +378,7 @@ export function createContentService(
           clientSeq: opts?.clientSeq,
         });
       }
-      return updated;
+      return decorateEntry(orgId, type, updated);
     },
 
     async deleteById(orgId, type, id, audit) {
@@ -331,38 +398,233 @@ export function createContentService(
       }
     },
 
-    async publish(orgId, type, id, audit) {
+    async publish(orgId, type, id, publishOptions = {}) {
       const existing = await requireContentEntry(storage, orgId, type, id);
-      // Going live is the last gate before a visitor follows a rule, so a platform type re-validates what is
-      // **stored** rather than trusting that the write that produced it still validates (the layout publish gate
-      // makes the same argument, CAT-01).
       const typeRule = documentTypeRuleFor(type);
       if (typeRule) {
+        // Platform documents (the redirect map) are whole-row singletons, not localized content.
         const verdict = typeRule.validate(existing.data);
         if (!verdict.valid) {
           throw new ValidationError(type, verdict.errors?.join("; ") || "invalid");
         }
+        const published = await storage.publishDocument(orgId, existing.id, {
+          topic: ContentEvents.PUBLISHED,
+          payload: publishOptions.audit
+            ? withWriteAudit(
+                { orgId, id: existing.id, type, key: existing.key },
+                publishOptions.audit,
+              )
+            : { orgId, id: existing.id, type, key: existing.key },
+        });
+        if (publishOptions.audit) {
+          await storage.recordDocumentOp({
+            orgId,
+            documentId: existing.id,
+            operation: "publish",
+            audit: publishOptions.audit,
+            payload: { opType: "lifecycle", action: "publish" },
+          });
+        }
+        if (options.onContentPublished) {
+          await options.onContentPublished(orgId, type, id);
+        }
+        return { entry: published, publishedLocales: [], sharedPublished: false };
       }
-      // The announcement is handed to the writer so it commits with the status flip; the relay publishes it, which is why flushEvents is not called here (SRV-C-03).
-      const published = await storage.publishDocument(orgId, existing.id, {
-        topic: ContentEvents.PUBLISHED,
-        payload: audit
-          ? withWriteAudit({ orgId, id: existing.id, type, key: existing.key }, audit)
-          : { orgId, id: existing.id, type, key: existing.key },
+
+      const schemaRow = await storage.findContentTypeByName(orgId, type);
+      if (!schemaRow) throw new NotFoundError("ContentType", type);
+      const { locales: enabledInput, defaultLocale: defaultInput } = await resolveTenantLocales(
+        storage,
+        orgId,
+        readSettings,
+      );
+      const enabled = canonicalLocaleList(enabledInput);
+
+      const expectedRevision = publishOptions.expectedRevision;
+      if (
+        typeof expectedRevision !== "number" ||
+        !Number.isInteger(expectedRevision) ||
+        expectedRevision < 1
+      ) {
+        throw new ValidationError(
+          "expectedRevision",
+          "expectedRevision is required for a localized publish",
+        );
+      }
+      const hasLocales = publishOptions.locales !== undefined;
+      const wantsAll = publishOptions.all === true;
+      if (hasLocales === wantsAll) {
+        throw new ValidationError(
+          "locales",
+          "provide either an explicit locales selection or all: true",
+        );
+      }
+
+      let selected: string[];
+      if (wantsAll) {
+        // "all" expands the tenant's enabled locales deterministically, in settings order.
+        selected = enabled;
+      } else {
+        const requested = publishOptions.locales ?? [];
+        if (!Array.isArray(requested) || requested.length === 0) {
+          throw new ValidationError("locales", "locales must be a non-empty list");
+        }
+        const enabledSet = new Set(enabled);
+        const seen = new Set<string>();
+        selected = [];
+        for (const raw of requested) {
+          if (typeof raw !== "string") {
+            throw new ValidationError("locales", "locales must be strings");
+          }
+          const canonical = canonicalLocale(raw);
+          if (!canonical) throw new ValidationError("locales", `'${raw}' is not a valid locale`);
+          if (!enabledSet.has(canonical)) {
+            throw new ValidationError(
+              "locales",
+              `locale '${canonical}' is not enabled for this tenant`,
+            );
+          }
+          if (!seen.has(canonical)) {
+            seen.add(canonical);
+            selected.push(canonical);
+          }
+        }
+      }
+      if (selected.length === 0) {
+        throw new ValidationError("locales", "no enabled locales to publish");
+      }
+
+      const currentRevision = existing.revision ?? 1;
+      if (currentRevision !== expectedRevision) {
+        throw new ConflictError(
+          "The content entry changed since it was loaded — reload before publishing",
+          { documentId: id, expectedRevision, currentRevision },
+        );
+      }
+
+      // Per-locale completeness: every requested locale must carry its required localizable fields.
+      // Shared required fields must exist once. An invalid requested locale rejects the whole
+      // request (atomically) rather than being silently dropped.
+      const missing = missingRequiredForPublish(schemaRow.schema.fields, existing.data, selected);
+      const errors: string[] = [];
+      for (const locale of selected) {
+        const fields = missing.byLocale[locale] ?? [];
+        if (fields.length) {
+          errors.push(`${locale}: missing required fields (${fields.join(", ")})`);
+        }
+        // Validate the values that would go live for this locale against the schema: required-field
+        // presence alone would let a value that became invalid (e.g. after a schema change) publish.
+        const localeDraft: Record<string, unknown> = {};
+        for (const field of schemaRow.schema.fields) {
+          if (field.isLocalizable) {
+            const value = localizedDraftValue(existing.data, field.key, locale);
+            if (value.present) localeDraft[field.key] = { [locale]: value.value };
+          } else if (existing.data[field.key] !== undefined) {
+            localeDraft[field.key] = existing.data[field.key];
+          }
+        }
+        const verdict = validator.validate(schemaRow.schema, localeDraft, [locale]);
+        if (!verdict.valid) {
+          for (const error of verdict.errors ?? ["invalid value"]) {
+            errors.push(`${locale}: ${error}`);
+          }
+        }
+      }
+      if (missing.shared.length) {
+        errors.push(`shared: missing required fields (${missing.shared.join(", ")})`);
+      }
+      if (errors.length) {
+        throw new ValidationError("locales", `cannot publish: ${errors.join("; ")}`);
+      }
+
+      const currentSlices = await storage.listContentPublications(orgId, [id]);
+      const before = computeContentPublicationSummary(
+        schemaRow.schema.fields,
+        existing.data,
+        currentRevision,
+        currentSlices,
+        enabledInput,
+        defaultInput,
+      );
+      const { shared, locales: localeSlices } = buildPublishSlices(
+        schemaRow.schema.fields,
+        existing.data,
+        selected,
+      );
+      const result = await storage.publishContentLocales({
+        orgId,
+        documentId: id,
+        documentType: type,
+        expectedRevision,
+        shared,
+        locales: localeSlices,
+        actorId: publishOptions.audit?.actorId ?? null,
       });
-      if (audit) {
+      const sharedPublished = !before.shared.published || before.shared.hasDraftChanges;
+
+      if (publishOptions.audit) {
         await storage.recordDocumentOp({
           orgId,
           documentId: existing.id,
           operation: "publish",
-          audit,
-          payload: { opType: "lifecycle", action: "publish" } satisfies DocumentOpPayload,
+          audit: publishOptions.audit,
+          payload: {
+            opType: "lifecycle",
+            action: "publish",
+            locales: selected,
+            sharedPublished,
+          },
         });
       }
       if (options.onContentPublished) {
         await options.onContentPublished(orgId, type, id);
       }
-      return published;
+
+      const stored = (await storage.findDocumentById(orgId, id)) ?? existing;
+      const mergedSlices = [
+        ...currentSlices.filter(
+          (slice) =>
+            !(
+              slice.scope === "shared" ||
+              (slice.scope === "locale" &&
+                selected.includes(canonicalLocale(slice.locale) ?? slice.locale))
+            ),
+        ),
+        ...result.slices,
+      ];
+      const publication = computeContentPublicationSummary(
+        schemaRow.schema.fields,
+        existing.data,
+        result.revision,
+        mergedSlices,
+        enabledInput,
+        defaultInput,
+      );
+      return {
+        entry: { ...stored, revision: result.revision, status: result.status, publication },
+        publishedLocales: selected,
+        sharedPublished,
+      };
+    },
+
+    async listPublished(orgId, type, listOptions) {
+      const schemaRow = await storage.findContentTypeByName(orgId, type);
+      const fields = (schemaRow?.schema.fields ?? []).map((field) => ({
+        key: field.key,
+        isLocalizable: field.isLocalizable,
+      }));
+      if (!schemaRow) return [];
+      const { defaultLocale } = await resolveTenantLocales(storage, orgId, readSettings);
+      return storage.listPublishedContent({
+        orgId,
+        type,
+        locale: canonicalLocale(listOptions.locale) ?? listOptions.locale,
+        defaultLocale: canonicalLocale(defaultLocale) ?? defaultLocale,
+        searchFields: [],
+        fields,
+        limit: Math.min(Math.max(listOptions.limit ?? 24, 1), 101),
+        offset: Math.max(listOptions.offset ?? 0, 0),
+      });
     },
 
     async resolve(orgId, type, id, locale, resolveOptions = {}) {
@@ -399,14 +661,46 @@ export function createContentService(
       const schema = await storage.findContentTypeByName(orgId, type);
       const { defaultLocale } = await resolveTenantLocales(storage, orgId, readSettings);
 
-      const resolved: Record<string, unknown> = {};
+      // Preview and the admin editor's explicit `source: "draft"` read the working copy. A live
+      // public read NEVER reads `row.data`; it composes the published shared + locale slices.
+      const readsDraft =
+        resolveOptions.environment === "preview" || resolveOptions.source === "draft";
       if (!schema) return row.data;
 
+      let sourceData: Record<string, unknown>;
+      if (readsDraft) {
+        sourceData = row.data;
+      } else {
+        const slices = await storage.listContentPublications(orgId, [id]);
+        const requested = canonicalLocale(locale) ?? locale;
+        const publishedDefault = canonicalLocale(defaultLocale) ?? defaultLocale;
+        const canServe = slices.some(
+          (slice) =>
+            slice.scope === "locale" &&
+            ((canonicalLocale(slice.locale) ?? slice.locale) === requested ||
+              (canonicalLocale(slice.locale) ?? slice.locale) === publishedDefault),
+        );
+        if (!canServe) return null;
+        sourceData = composePublishedContent(
+          schema.schema.fields,
+          slices,
+          requested,
+          publishedDefault,
+        );
+      }
+
+      const resolved: Record<string, unknown> = {};
       for (const field of schema.schema.fields) {
-        const value = row.data[field.key];
+        const value = sourceData[field.key];
         if (value === undefined) continue;
         let resolvedValue: unknown;
-        if (field.isLocalizable && value && typeof value === "object" && !Array.isArray(value)) {
+        if (
+          readsDraft &&
+          field.isLocalizable &&
+          value &&
+          typeof value === "object" &&
+          !Array.isArray(value)
+        ) {
           resolvedValue = pickLocalizedValue(value, locale, defaultLocale);
         } else {
           resolvedValue = value;

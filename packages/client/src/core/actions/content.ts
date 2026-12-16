@@ -221,8 +221,14 @@ export const contentActions = {
   }) satisfies CatalogActionHandler,
 
   publishContentEntry: (async (params) => {
-    const { contentType, id } = params as { contentType: string; id: string };
-    await publishContentEntry(contentType, id);
+    const { contentType, id, locales, all, expectedRevision } = params as {
+      contentType: string;
+      id: string;
+      locales?: string[];
+      all?: boolean;
+      expectedRevision: number;
+    };
+    await publishContentEntry(contentType, id, { locales, all, expectedRevision });
   }) satisfies CatalogActionHandler,
 
   createContentEntry: (async (params) => {

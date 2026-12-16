@@ -4,6 +4,7 @@ import { visualEditorShellLabels } from "@noname/layout-defaults";
 import { contentAssetActions } from "../core/actions/content-assets";
 import type { CatalogActionHandler } from "../core/actions/types";
 import {
+  getContentEntry,
   getContentType,
   loadEntryFields,
   publishContentEntry,
@@ -115,7 +116,12 @@ export const editorActionHandlers = {
     if (!contentType || !id) {
       throw new Error(visualEditorShellLabels.editorContentPublishFieldsRequiredError);
     }
-    await publishContentEntry(contentType, id);
+    // The visual editor does not hold the row revision; read it right before the explicit publish.
+    const entry = await getContentEntry(contentType, id);
+    await publishContentEntry(contentType, id, {
+      all: true,
+      expectedRevision: entry.revision,
+    });
   }) satisfies CatalogActionHandler,
 } satisfies Record<string, CatalogActionHandler>;
 

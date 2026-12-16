@@ -14,8 +14,7 @@ import {
  * - the "to" day must become the **start of the next day**, because the server's `before` is exclusive; sending
  *   `30T23:59:59` drops the last second of the 30th;
  * - a cleared control must not become an empty parameter (`q=`, `after=NaN`);
- * - a keyset cursor and a "to" bound are the same predicate, so the tighter one wins instead of one silently
- *   replacing the other;
+ * - the opaque page cursor travels as `cursor` beside the "to" bound (`before`), never merged into it;
  * - a reversed range is refused in the panel, because an empty table is indistinguishable from "no responses".
  */
 describe("day boundaries", () => {
@@ -66,15 +65,14 @@ describe("submissionListQuery", () => {
     expect(params.get("before")).toBe("2026-12-01T00:00:00.000Z");
   });
 
-  it("sends one `before`, the tighter of the 'to' bound and the keyset cursor", () => {
-    const paged = new URLSearchParams(
-      submissionListQuery({ to: "2026-11-30", cursor: "2026-11-15T10:00:00.000Z" }),
+  it("keeps the opaque cursor separate from the operator's date bound", () => {
+    const params = new URLSearchParams(
+      submissionListQuery({ to: "2026-11-30", cursor: "pc1.test.ciphertext" }),
     );
-    expect(paged.getAll("before")).toEqual(["2026-11-15T10:00:00.000Z"]);
-    const wider = new URLSearchParams(
-      submissionListQuery({ to: "2026-11-30", cursor: "2026-12-20T10:00:00.000Z" }),
-    );
-    expect(wider.getAll("before")).toEqual(["2026-12-01T00:00:00.000Z"]);
+    expect(params.getAll("before")).toEqual(["2026-12-01T00:00:00.000Z"]);
+    expect(params.getAll("cursor")).toEqual(["pc1.test.ciphertext"]);
+    expect(params.has("nextBefore")).toBe(false);
+    expect(params.has("offset")).toBe(false);
   });
 });
 

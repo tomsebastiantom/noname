@@ -5,8 +5,14 @@ import type {
   PaymentSettlementInput,
   SubmissionDTO,
   SubmissionListFilters,
+  SubmissionListRow,
 } from "./ports";
 import { searchTerms } from "./search";
+
+/** The exact literal the Postgres adapter's `to_char` returns (microseconds, UTC). */
+function cursorTimestamp(at: Date): string {
+  return `${at.toISOString().slice(0, -1)}000`;
+}
 
 /**
  * Purpose-built in-memory `FormSubmissionsRepository` for the forms domain tests.
@@ -128,9 +134,8 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       );
     },
 
-    async list(orgId, filters: SubmissionListFilters = {}) {
-      return (
-        rows
+    async list(orgId, filters: SubmissionListFilters = {}, page) {
+      return rows
           .filter((row) => row.orgId === orgId && row.deletedAt === null)
           .filter((row) => !filters.formId || row.formId === filters.formId)
           .filter((row) => !filters.status || row.status === filters.status)
@@ -150,9 +155,19 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
               values.some((value) => value.includes(term.toLowerCase())),
             );
           })
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-          .slice(0, filters.limit ?? 50)
-      );
+          .map((row): SubmissionListRow => ({ ...row, cursorCreatedAt: cursorTimestamp(row.createdAt) }))
+          .filter((row) => {
+            if (!page.position) return true;
+            const [at, id] = page.position;
+            return (
+              row.cursorCreatedAt < at || (row.cursorCreatedAt === at && row.id < id)
+            );
+          })
+          .sort((a, b) => {
+            const byTime = b.createdAt.getTime() - a.createdAt.getTime();
+            return byTime !== 0 ? byTime : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+          })
+          .slice(0, page.limit + 1);
     },
 
     async exportRows(orgId, formId, limit, filters = {}) {

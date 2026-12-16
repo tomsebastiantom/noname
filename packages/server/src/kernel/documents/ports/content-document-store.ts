@@ -1,5 +1,4 @@
-import type { DocumentDTO } from "./common";
-import type { PublishedContentFilters } from "./content-queries";
+import type { PublishedContentFilters, PublishedContentRecord } from "./content-queries";
 
 /**
  * The content catalog's own reads over the `content` documents.
@@ -10,5 +9,5 @@ import type { PublishedContentFilters } from "./content-queries";
  * content aggregate, and it is the whole of it.
  */
 export interface ContentDocumentStore {
-  listPublishedContent(filters: PublishedContentFilters): Promise<DocumentDTO[]>;
+  listPublishedContent(filters: PublishedContentFilters): Promise<PublishedContentRecord[]>;
 }

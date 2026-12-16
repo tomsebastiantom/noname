@@ -50,6 +50,20 @@
       "when": 1797442326292,
       "tag": "0006_workflow_run_keyset_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797443200592,
+      "tag": "0007_localized_publishing",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797445234545,
+      "tag": "0008_sweep_forms_comms_keyset_indexes",
+      "breakpoints": true
     }
   ]
 }

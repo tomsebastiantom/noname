@@ -23,7 +23,7 @@ export interface SubmissionListFilter {
   from?: string;
   /** Inclusive `YYYY-MM-DD` day the operator picked as "to". */
   to?: string;
-  /** Keyset cursor from a previous page's `nextBefore` (an ISO instant), passed back unchanged. */
+  /** Opaque cursor from a previous page's `nextCursor`, passed back unchanged. */
   cursor?: string;
   limit?: number;
 }
@@ -86,13 +86,11 @@ export function submissionListQuery(filter: SubmissionListFilter): string {
   if (tag) params.set("tag", tag);
   const after = dayStartIso(filter.from);
   if (after) params.set("after", after);
-  // `before` is one key with two sources: the operator's "to" day and the keyset cursor of a previous page. They are
-  // the same predicate ("older than this instant"), so the tighter of the two is the honest bound — a cursor from
-  // page one is already inside the "to" window, and sending both would silently pick one at the server.
-  const upper = [dayAfterIso(filter.to), filter.cursor ?? null]
-    .filter((value): value is string => value !== null)
-    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-  if (upper) params.set("before", upper);
+  // `before` is the operator's "to" day only. The opaque page position travels separately as `cursor`; the
+  // server binds it to the filters and never treats a date bound as a cursor again.
+  const before = dayAfterIso(filter.to);
+  if (before) params.set("before", before);
+  if (filter.cursor) params.set("cursor", filter.cursor);
   if (filter.limit !== undefined) params.set("limit", String(filter.limit));
   const query = params.toString();
   return query ? `?${query}` : "";

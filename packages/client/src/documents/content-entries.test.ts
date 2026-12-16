@@ -59,7 +59,30 @@ describe("saveContentEntry for a page entry", () => {
           method: (init.method ?? "GET").toUpperCase(),
           body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
         });
-        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: "4f1a698b-da6a-4cc4-84eb-024fe80148b9",
+              orgId: "org-1",
+              type: "page",
+              key: "4f1a698b-da6a-4cc4-84eb-024fe80148b9",
+              version: 1,
+              revision: 2,
+              schemaVersion: 1,
+              segment: "default",
+              environment: "live",
+              snapshotId: null,
+              status: "draft",
+              baseVersion: null,
+              data: { title: { "en-US": "Welcome" } },
+              meta: {},
+              collectionId: null,
+              createdAt: "2026-12-16T00:00:00.000Z",
+              updatedAt: "2026-12-16T00:00:00.000Z",
+            },
+          }),
+          { status: 200 },
+        );
       }),
     );
 

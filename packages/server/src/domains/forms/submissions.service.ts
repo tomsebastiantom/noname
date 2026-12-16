@@ -1,5 +1,6 @@
 import {
   BULK_SUBMISSION_MAX,
+  type CursorPage,
   normalizeSubmissionTag,
   SUBMISSION_TAGS_MAX,
 } from "@noname/contracts";
@@ -30,6 +31,13 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import { FormLogicError } from "./errors";
@@ -51,8 +59,10 @@ import type {
   SubmissionBulkInput,
   SubmissionBulkOutcome,
   SubmissionCounts,
+  SubmissionCursorPosition,
   SubmissionDTO,
   SubmissionListFilters,
+  SubmissionListPageRequest,
   SubmissionLogic,
   SubmissionPayment,
   SubmissionStatus,
@@ -217,10 +227,59 @@ export interface SubmitFormResult {
   confirmationRequired?: boolean;
 }
 
-export interface SubmissionPage {
-  items: SubmissionDTO[];
-  /** Pass back as `before` for the next page. */
-  nextBefore: string | null;
+/** The submissions list's cursor binding; HTTP and service share these declarations. */
+export const FORM_SUBMISSION_LIST_CURSOR_KIND = "forms.submissions";
+export const FORM_SUBMISSION_LIST_SORT = "createdAt:desc,id:desc";
+
+/** Canonical binding of the submissions filters (never `limit` or the cursor itself). */
+export function formSubmissionListFingerprint(filters: SubmissionListFilters): string {
+  const q = filters.q === undefined ? null : normalizeSearch(filters.q);
+  const tag = filters.tag === undefined ? null : requireListTag(filters.tag);
+  return pageCursorFingerprint({
+    filters: {
+      formId: filters.formId ?? null,
+      status: filters.status ?? null,
+      q,
+      tag,
+      after: filters.after?.toISOString() ?? null,
+      before: filters.before?.toISOString() ?? null,
+    },
+    sort: FORM_SUBMISSION_LIST_SORT,
+  });
+}
+
+let processSubmissionCursorCodec: CursorCodec | null = null;
+
+/** The deployment codec for submission cursors; memoised so encode and decode use the same key set. */
+export function formSubmissionCursorCodec(): CursorCodec {
+  if (!processSubmissionCursorCodec) processSubmissionCursorCodec = cursorCodecFromEnv();
+  return processSubmissionCursorCodec;
+}
+
+const SUBMISSION_CURSOR_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
+const SUBMISSION_CURSOR_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Validate the decoded position tuple. The codec authenticates but treats positions as opaque primitives;
+ * this collection owns the meaning `[createdAtLiteral, id]` and refuses anything else as malformed.
+ */
+export function assertFormSubmissionCursorPosition(
+  raw: readonly unknown[],
+): SubmissionCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    !SUBMISSION_CURSOR_TIMESTAMP_RE.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    !SUBMISSION_CURSOR_UUID_RE.test(raw[1])
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+export interface SubmissionPage extends CursorPage<SubmissionDTO> {
   /**
    * Row counts per lifecycle status for the form being listed (or the org, when no form is named). One grouped read,
    * not one query per badge: a count that disagrees with the list it filters is worse than no count.
@@ -338,7 +397,15 @@ export interface FormSubmissionsService {
   savePartial(orgId: string, input: SavePartialInput): Promise<PartialResult>;
   /** Cross-session resume: a signed token, the row it names, and the definition to reopen the form with. */
   resume(orgId: string, token: string): Promise<ResumeResult>;
-  list(orgId: string, filters: SubmissionListFilters): Promise<SubmissionPage>;
+  /**
+   * One cursor page of submissions, newest first (`createdAt DESC, id DESC`). `filters` are the operator's
+   * filters; `page.position` is the decoded keyset position, never raw ciphertext.
+   */
+  list(
+    orgId: string,
+    filters: SubmissionListFilters,
+    page: SubmissionListPageRequest,
+  ): Promise<SubmissionPage>;
   get(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
   /**
    * The permanent delete (RFC-FORM-003 §6): the row **and** the objects its answers reference, gone now. Distinct from
@@ -399,12 +466,18 @@ export function createFormSubmissionsService(deps: {
    * trail says we did it" (the composition supplies `evidence.service.audit`).
    */
   audit?: FormSubmissionAuditSink;
+  /**
+   * The shared opaque-cursor codec. Composition may inject it; tests inject a fixed key. Absent, the process
+   * resolves `cursorCodecFromEnv()` lazily on the first page that actually has a next cursor.
+   */
+  cursorCodec?: CursorCodec;
 }): FormSubmissionsService {
   const { forms, submissions } = deps;
   const limits = { ...DEFAULT_FORM_RATE_LIMITS, ...deps.limits };
   const now = deps.now ?? (() => new Date());
   const retentionDays = deps.retentionDays ?? DEFAULT_RETENTION_DAYS;
   const partialRetentionDays = deps.partialRetentionDays ?? DEFAULT_PARTIAL_RETENTION_DAYS;
+  const resolveCursorCodec = () => deps.cursorCodec ?? formSubmissionCursorCodec();
 
   async function allow(key: string, limit: number, windowMs: number): Promise<boolean> {
     if (!deps.counter) return true;
@@ -1296,23 +1369,38 @@ export function createFormSubmissionsService(deps: {
       return { accessToken: minted.token, expiresAt: minted.expiresAt.toISOString() };
     },
 
-    async list(orgId, filters) {
-      const limit = Math.min(filters.limit ?? 50, 200);
+    async list(orgId, filters, pageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertFormSubmissionCursorPosition(pageRequest.position);
       // Search, the date window and the label are part of the query, not a post-filter of the page: filtering after
       // the read returns a page that is short for a reason nobody can see, and a "no results" that is false.
       const tag = filters.tag === undefined ? undefined : requireListTag(filters.tag);
+      const q = filters.q === undefined ? undefined : normalizeSearch(filters.q);
       const rows = await submissions.list(orgId, {
         ...filters,
         ...(tag === undefined ? {} : { tag }),
-        ...(filters.q === undefined ? {} : { q: normalizeSearch(filters.q) }),
-        limit: limit + 1,
-      });
-      const page = rows.slice(0, limit);
+        ...(q === undefined ? {} : { q }),
+      }, { limit: pageRequest.limit, position });
+      // The store returned at most `limit + 1` rows. Only the first `limit` are serialized; the continuation
+      // is encoded from the last returned row only when the extra row exists. Final/short/empty pages do not
+      // need a cursor, so they must not force cursor-key provisioning.
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: resolveCursorCodec(),
+              kind: FORM_SUBMISSION_LIST_CURSOR_KIND,
+              fingerprint: formSubmissionListFingerprint(filters),
+            });
+      // Drop the internal exact sort key before any DTO leaves the domain.
+      const items: SubmissionDTO[] = page.items.map(({ cursorCreatedAt: _cursor, ...row }) => row);
 
       // Resolve the definition each page row was validated against. One lookup per (form, revision), not per row.
       const definitions: SubmissionPage["definitions"] = {};
       const versions = new Map<string, { formId: string; version: number }>();
-      for (const row of page) {
+      for (const row of items) {
         versions.set(`${row.formId}:${row.formVersion}`, {
           formId: row.formId,
           version: row.formVersion,
@@ -1342,9 +1430,8 @@ export function createFormSubmissionsService(deps: {
       const declaredDays = form?.definition.settings?.retentionDays;
 
       return {
-        items: page,
-        nextBefore:
-          rows.length > limit ? (page[page.length - 1]?.createdAt.toISOString() ?? null) : null,
+        items,
+        nextCursor: page.nextCursor,
         // Counts are always for the whole form, never for the filtered page: a badge that counted "this page" would
         // read 50 no matter how many rows exist, which is the number the operator is trying to see past.
         counts: await submissions.countByStatus(orgId, filters.formId),

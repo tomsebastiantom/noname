@@ -658,7 +658,7 @@ describe("form logic at submit", () => {
       { idempotencyKey: "v2-row" },
     );
 
-    const page = await service.list(ORG, { formId });
+    const page = await service.list(ORG, { formId }, { limit: 50, position: null });
     // The admin labels each row with the definition it was validated against, not the current one.
     expect(page.definitions[`${formId}:${version}`]?.fields.map((field) => field.key)).toContain(
       "notes",

@@ -114,7 +114,13 @@ describe("createPostgresFormSubmissionsRepository", () => {
  * without a Postgres instance: a search that matched keys, an unescaped `%`, or a date clause that never reached the
  * query would each change one of these assertions.
  */
-function listClause(filters: SubmissionListFilters): { sql: string; params: unknown[] } {
+function listClause(
+  filters: SubmissionListFilters,
+  page: { limit: number; position: readonly [string, string] | null } = {
+    limit: 50,
+    position: null,
+  },
+): { sql: string; params: unknown[] } {
   let captured: unknown;
   const db = {
     select: () => ({
@@ -127,7 +133,7 @@ function listClause(filters: SubmissionListFilters): { sql: string; params: unkn
     }),
   };
   const repo = createPostgresFormSubmissionsRepository(db as never);
-  void repo.list("org-1", filters);
+  void repo.list("org-1", filters, page);
   if (captured === undefined) throw new Error("the adapter built no where clause");
   return new PgDialect().sqlToQuery(captured as never);
 }
@@ -180,5 +186,16 @@ describe("the submissions list's SQL filter", () => {
     const { sql } = listClause({ formId: "f1", q: "   " });
     expect(sql).not.toContain("search_text");
     expect(sql).not.toContain("ilike");
+  });
+
+  it("pages by the composite (created_at, id) keyset in the same order as ORDER BY", () => {
+    const { sql, params } = listClause(
+      { formId: "f1" },
+      { limit: 25, position: ["2026-12-01T10:00:00.123456", "s1"] },
+    );
+    expect(sql).toContain('"created_at"');
+    expect(sql).toContain('"id"');
+    expect(params).toContain("2026-12-01T10:00:00.123456");
+    expect(params).toContain("s1");
   });
 });

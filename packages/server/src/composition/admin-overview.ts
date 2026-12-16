@@ -75,20 +75,26 @@ export type AdminOverviewDeps = {
     countFailedDeliveries(orgId: string): Promise<number>;
     listScheduled(
       orgId: string,
-    ): Promise<Array<{ id: string; deliverAt: string; payload: unknown }>>;
+      page: { limit: number; position: readonly [string, string] | null },
+    ): Promise<{
+      items: Array<{ id: string; deliverAt: string; payload: unknown }>;
+      nextCursor: string | null;
+    }>;
     listInbox(
       orgId: string,
       userId: string,
-      query?: { limit?: number },
-    ): Promise<
-      Array<{
+      query: { unreadOnly?: boolean },
+      page: { limit: number; position: readonly [string, string] | null },
+    ): Promise<{
+      items: Array<{
         id: string;
         title: string;
         body: string;
         createdAt: Date;
         readAt: Date | null;
-      }>
-    >;
+      }>;
+      nextCursor: string | null;
+    }>;
     countUnreadInbox(orgId: string, userId: string): Promise<number>;
   };
   webhooks: {
@@ -245,11 +251,16 @@ export async function buildAdminOverview(input: {
     teamOutcome,
   ] = await Promise.all([
     readSource(true, "inbox", async () => {
-      const [unread, items] = await Promise.all([
+      const [unread, inbox] = await Promise.all([
         deps.notifications.countUnreadInbox(orgId, actor.userId),
-        deps.notifications.listInbox(orgId, actor.userId, { limit: INBOX_LIMIT }),
+        deps.notifications.listInbox(
+          orgId,
+          actor.userId,
+          {},
+          { limit: INBOX_LIMIT, position: null },
+        ),
       ]);
-      const mapped: AdminOverviewNotificationItem[] = items.map((item) => ({
+      const mapped: AdminOverviewNotificationItem[] = inbox.items.map((item) => ({
         id: item.id,
         title: item.title,
         body: item.body,
@@ -263,7 +274,9 @@ export async function buildAdminOverview(input: {
     readSource(canIntegrations, "deliveries", () =>
       deps.notifications.countFailedDeliveries(orgId),
     ),
-    readSource(canIntegrations, "scheduled", () => deps.notifications.listScheduled(orgId)),
+    readSource(canIntegrations, "scheduled", () =>
+      deps.notifications.listScheduled(orgId, { limit: 5, position: null }),
+    ),
     readSource(canIntegrations, "webhook-failed", () =>
       deps.webhooks.countFailedOutboundDeliveries(orgId),
     ),
@@ -452,7 +465,7 @@ export async function buildAdminOverview(input: {
 
   const scheduled: AdminOverviewScheduledSend[] =
     scheduledOutcome.state === "ok"
-      ? [...scheduledOutcome.value]
+      ? [...scheduledOutcome.value.items]
           .sort((left, right) => left.deliverAt.localeCompare(right.deliverAt))
           .slice(0, 5)
           .map((row) => ({

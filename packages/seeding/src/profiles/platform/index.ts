@@ -439,6 +439,8 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
       updatePath: (id) => `/api/documents/notification_email/${id}`,
       updateBody: template,
       publishPath: (id) => `/api/documents/notification_email/${id}/publish`,
+      publishBody: (row) => ({ locales: ["en-US"], expectedRevision: row.revision }),
+      alwaysPublish: true,
       label: `notification_email/${template.template_key}`,
     });
     console.log(
@@ -545,6 +547,8 @@ async function ensureBuiltinAuthProviders(options: { googleEnabled: boolean }): 
         };
       },
       publishPath: (id) => `/api/documents/auth_provider/${id}/publish`,
+      publishBody: (row) => ({ locales: ["en-US"], expectedRevision: row.revision }),
+      alwaysPublish: true,
       label: `auth_provider/${builtin.key}`,
     });
     console.log(
@@ -556,6 +560,7 @@ async function ensureBuiltinAuthProviders(options: { googleEnabled: boolean }): 
 interface ContentEntryRow {
   id: string;
   status: string;
+  revision: number;
   data: Record<string, unknown>;
 }
 
@@ -614,13 +619,15 @@ async function ensurePageContentType(): Promise<void> {
 }
 
 async function ensureDemoPageEntry(): Promise<string> {
-  const result = await upsertPublished<{ id: string; status?: string }>(api, {
+  const result = await upsertPublished<{ id: string; status?: string; revision: number }>(api, {
     listPath: "/api/documents/page",
     // The demo owns the page that is already live; a draft is completed rather than duplicated.
     match: (row) => row.status === "published",
     createPath: "/api/documents/page?locale=en-US",
     createBody: { title: "Welcome", body: "Edit this page in Admin → Content." },
     publishPath: (id) => `/api/documents/page/${id}/publish`,
+    publishBody: (row) => ({ locales: ["en-US"], expectedRevision: row.revision }),
+    alwaysPublish: true,
     label: "Demo page entry",
   });
   console.log(

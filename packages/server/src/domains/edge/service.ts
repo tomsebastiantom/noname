@@ -6,8 +6,8 @@ import { layoutEntry } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
-  RouteService,
   ResolvedLayout,
+  RouteService,
   TenantSettingsService,
   TenantSettingsView,
 } from "../../kernel/documents/ports";
@@ -22,7 +22,6 @@ import type {
 } from "../audiences/ports";
 import { redactAuthProviderSecrets } from "../documents";
 import { routePathFromUrl } from "../documents/services/routes.service";
-import { pickLocalizedValue } from "../documents/shared/locale";
 import type { FlagService } from "../flags/ports";
 import { type DroppedBlock, filterSpecForPermissions } from "./filter-spec";
 import { evaluationsToFlagMap } from "./flags-map";
@@ -731,7 +730,11 @@ async function listStateForRepeat(
 ): Promise<Record<string, unknown> | null> {
   const paths = repeatPaths(spec);
   if (!paths.some((path) => path === "/products" || path.startsWith("/products/"))) return null;
-  const entries = await content.findByType(orgId, "product", { limit: STOREFRONT_PRODUCT_LIMIT });
+  // Public storefront state: compose only published slices; the admin list (findByType) would leak drafts.
+  const entries = await content.listPublished(orgId, "product", {
+    locale: locale ?? "en-US",
+    limit: STOREFRONT_PRODUCT_LIMIT,
+  });
   const products = entries.flatMap((entry) => {
     const data = entry.data as {
       productId?: unknown;
@@ -744,16 +747,12 @@ async function listStateForRepeat(
       {
         id: entry.id,
         productId: data.productId,
-        // Titles are stored localized (`{ "en-US": … }`); resolve through the shared helper so the card shows the real title, not the slug.
-        title:
-          (pickLocalizedValue(data.title, locale ?? "en-US", "en-US") as string | undefined) ??
-          data.productId,
+        title: (typeof data.title === "string" ? data.title : undefined) ?? data.productId,
         price: typeof data.price === "number" ? data.price : Number(data.price ?? Number.NaN),
         currency: typeof data.currency === "string" ? data.currency : "CAD",
       },
     ];
   });
-  void locale;
   return { products };
 }
 

@@ -9,6 +9,8 @@ import {
 import { memoryStorage } from "./test-storage";
 import { memorySubmissions } from "./test-submissions";
 
+const FIRST_PAGE = { limit: 50, position: null };
+
 /**
  * Retention and the list's search/date filter (RFC-FORM-003 §5.2 rule 4, §6).
  *
@@ -97,7 +99,7 @@ describe("retention — the form's window, stamped once", () => {
     await submitOne(harness, "one");
     await submitOne(harness, "two");
 
-    const page = await harness.submissions.list(ORG, { formId: harness.formId });
+    const page = await harness.submissions.list(ORG, { formId: harness.formId }, FIRST_PAGE);
     expect(page.retention.rows).toBe(2);
     expect(page.retention.archived).toBe(0);
     expect(page.retention.oldestAt).not.toBeNull();
@@ -120,7 +122,7 @@ describe("retention — the form's window, stamped once", () => {
       { actorType: "user" },
     );
 
-    const page = await harness.submissions.list(ORG, { formId: harness.formId });
+    const page = await harness.submissions.list(ORG, { formId: harness.formId }, FIRST_PAGE);
     expect(page.retention.rows).toBe(0);
     expect(page.retention.archived).toBe(1);
     // The tombstone is purged after its grace window even though the row's retention date is a year away.
@@ -134,15 +136,23 @@ describe("submissions search + date window", () => {
     await submitOne(harness, "ada", { email: "ada@example.com", name: "Ada Lovelace" });
     await submitOne(harness, "grace", { email: "grace@example.com", name: "Grace Hopper" });
 
-    const lovelace = await harness.submissions.list(ORG, { formId: harness.formId, q: "Ada" });
+    const lovelace = await harness.submissions.list(
+      ORG,
+      { formId: harness.formId, q: "Ada" },
+      FIRST_PAGE,
+    );
     expect(lovelace.items).toHaveLength(1);
     expect(lovelace.items[0]?.data.name).toBe("Ada Lovelace");
 
     // Multi-word is ANDed: "Ada Hopper" matches neither person.
-    const neither = await harness.submissions.list(ORG, {
-      formId: harness.formId,
-      q: "Ada Hopper",
-    });
+    const neither = await harness.submissions.list(
+      ORG,
+      {
+        formId: harness.formId,
+        q: "Ada Hopper",
+      },
+      FIRST_PAGE,
+    );
     expect(neither.items).toHaveLength(0);
   });
 
@@ -151,9 +161,17 @@ describe("submissions search + date window", () => {
     await submitOne(harness, "keys", { email: "someone@example.com", name: "Someone" });
     // "name" is a field key, not an answer: a search for it must not return every row of a form that has that
     // question (the SQL side of this rule is pinned in `adapters/postgres.test.ts`).
-    const byKey = await harness.submissions.list(ORG, { formId: harness.formId, q: "name" });
+    const byKey = await harness.submissions.list(
+      ORG,
+      { formId: harness.formId, q: "name" },
+      FIRST_PAGE,
+    );
     expect(byKey.items).toHaveLength(0);
-    const byValue = await harness.submissions.list(ORG, { formId: harness.formId, q: "Someone" });
+    const byValue = await harness.submissions.list(
+      ORG,
+      { formId: harness.formId, q: "Someone" },
+      FIRST_PAGE,
+    );
     expect(byValue.items).toHaveLength(1);
   });
 
@@ -164,24 +182,36 @@ describe("submissions search + date window", () => {
     if (!row) throw new Error("row missing");
     const createdAt = row.createdAt.getTime();
 
-    const inside = await harness.submissions.list(ORG, {
-      formId: harness.formId,
-      after: new Date(createdAt - 60_000),
-      before: new Date(createdAt + 60_000),
-    });
+    const inside = await harness.submissions.list(
+      ORG,
+      {
+        formId: harness.formId,
+        after: new Date(createdAt - 60_000),
+        before: new Date(createdAt + 60_000),
+      },
+      FIRST_PAGE,
+    );
     expect(inside.items).toHaveLength(1);
 
-    const outside = await harness.submissions.list(ORG, {
-      formId: harness.formId,
-      after: new Date(createdAt + 60_000),
-    });
+    const outside = await harness.submissions.list(
+      ORG,
+      {
+        formId: harness.formId,
+        after: new Date(createdAt + 60_000),
+      },
+      FIRST_PAGE,
+    );
     expect(outside.items).toHaveLength(0);
   });
 
   it("refuses a search term longer than the bounded pattern, by name", async () => {
     const harness = await setup();
     await expect(
-      harness.submissions.list(ORG, { formId: harness.formId, q: "x".repeat(200) }),
+      harness.submissions.list(
+        ORG,
+        { formId: harness.formId, q: "x".repeat(200) },
+        FIRST_PAGE,
+      ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
@@ -189,7 +219,11 @@ describe("submissions search + date window", () => {
     const harness = await setup();
     // AND semantics: a dropped term returns *more* rows, so a silent truncation answers a different question.
     await expect(
-      harness.submissions.list(ORG, { formId: harness.formId, q: "a b c d e f" }),
+      harness.submissions.list(
+        ORG,
+        { formId: harness.formId, q: "a b c d e f" },
+        FIRST_PAGE,
+      ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
@@ -198,10 +232,14 @@ describe("submissions search + date window", () => {
     // The old order sliced first, then checked: five short words hid a 200-character sixth and the query ran without
     // it. Every split term is now validated before anything is dropped.
     await expect(
-      harness.submissions.list(ORG, {
-        formId: harness.formId,
-        q: `a b c d e ${"z".repeat(200)}`,
-      }),
+      harness.submissions.list(
+        ORG,
+        {
+          formId: harness.formId,
+          q: `a b c d e ${"z".repeat(200)}`,
+        },
+        FIRST_PAGE,
+      ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 });

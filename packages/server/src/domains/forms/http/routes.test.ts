@@ -85,7 +85,7 @@ function createApp(
   const submissions = {
     list: vi.fn(async () => ({
       items: [],
-      nextBefore: null,
+      nextCursor: null,
       counts: {
         total: 0,
         submitted: 0,
@@ -298,8 +298,20 @@ describe("forms admin routes", () => {
     expect(res.status).toBe(200);
     expect(harness.submissions.list).toHaveBeenCalledWith(
       "org-1",
-      expect.objectContaining({ formId: FORM_ID, status: "spam", limit: 10 }),
+      expect.objectContaining({ formId: FORM_ID, status: "spam" }),
+      { limit: 10, position: null },
     );
+  });
+
+  it("answers named 400s for invalid limits and refuses legacy pagination params", async () => {
+    const badLimit = await harness.app.request(`/${FORM_ID}/submissions?limit=0`);
+    expect(badLimit.status).toBe(400);
+    expect(((await badLimit.json()) as { code: string }).code).toBe("INVALID_PAGE_LIMIT");
+    for (const legacy of ["offset=10", "nextBefore=2026-01-01T00:00:00.000Z"]) {
+      const refused = await harness.app.request(`/${FORM_ID}/submissions?${legacy}`);
+      expect(refused.status, legacy).toBe(400);
+    }
+    expect(harness.submissions.list).not.toHaveBeenCalled();
   });
 
   it("serialises a page with a real row instead of 500ing on the first Date field", async () => {
@@ -334,7 +346,7 @@ describe("forms admin routes", () => {
               deletedAt: null,
             },
           ],
-          nextBefore: null,
+          nextCursor: null,
           counts: {
             total: 1,
             submitted: 1,
@@ -380,6 +392,7 @@ describe("forms admin routes", () => {
         after: new Date("2026-11-01T00:00:00.000Z"),
         before: new Date("2026-12-01T00:00:00.000Z"),
       }),
+      { limit: 50, position: null },
     );
   });
 
@@ -990,6 +1003,7 @@ describe("the submissions ops surface after L19", () => {
     expect(harness.submissions.list).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({ formId: FORM_ID, tag: "vip" }),
+      { limit: 50, position: null },
     );
   });
 

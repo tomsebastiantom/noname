@@ -14,7 +14,7 @@ export function createNotificationsStore(db: Database): NotificationsStore {
     scheduleSend: (input) => scheduled.scheduleSend(db, input),
     cancelScheduled: (orgId, cancellationKey) =>
       scheduled.cancelScheduled(db, orgId, cancellationKey),
-    listScheduled: (orgId, limit) => scheduled.listScheduled(db, orgId, limit),
+    listScheduled: (orgId, page) => scheduled.listScheduled(db, orgId, page),
     listDueScheduled: (now, limit) => scheduled.listDueScheduled(db, now, limit),
     markScheduledProcessed: (id) => scheduled.markScheduledProcessed(db, id),
     appendDigestItem: (input) => digest.appendDigestItem(db, input),

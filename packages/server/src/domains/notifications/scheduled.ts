@@ -6,9 +6,10 @@
  * once a minute, so the granularity of "send at" is a minute — acceptable for reminders, and the
  * reason this is not built on `setTimeout`.
  */
-import { and, asc, eq, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
+import type { NotificationListPageRequest } from "./pagination";
 import type { NotifyInput } from "./ports";
 import { commsScheduled } from "./schema";
 
@@ -105,17 +106,32 @@ export async function markScheduledProcessed(db: Database, id: string): Promise<
   await db.update(commsScheduled).set({ processedAt: new Date() }).where(eq(commsScheduled.id, id));
 }
 
-/** Rows still queued for a tenant — the operator answer to "what is scheduled?". */
+/** A queued-send row plus the exact microsecond `deliverAt` literal used as the cursor key. */
+export interface ScheduledListRow {
+  id: string;
+  deliverAt: Date;
+  payload: Record<string, unknown>;
+  cursorDeliverAt: string;
+}
+
+/**
+ * Rows still queued for a tenant — the operator answer to "what is scheduled?".
+ *
+ * Ordered `deliverAt ASC, id ASC` with a composite keyset (`deliverAt`, id); returns at most `limit + 1`
+ * rows so the service can build a factual `nextCursor`.
+ */
 export async function listScheduled(
   db: Database,
   orgId: string,
-  limit = 50,
-): Promise<Array<{ id: string; deliverAt: Date; payload: Record<string, unknown> }>> {
+  page: NotificationListPageRequest,
+): Promise<ScheduledListRow[]> {
+  if (!page) return [];
   const rows = await db
     .select({
       id: commsScheduled.id,
       deliverAt: commsScheduled.deliverAt,
       payload: commsScheduled.payload,
+      cursorDeliverAt: sql<string>`to_char(${commsScheduled.deliverAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
     })
     .from(commsScheduled)
     .where(
@@ -123,9 +139,12 @@ export async function listScheduled(
         eq(commsScheduled.orgId, orgId),
         isNull(commsScheduled.cancelledAt),
         isNull(commsScheduled.processedAt),
+        page.position
+          ? sql`(${commsScheduled.deliverAt}, ${commsScheduled.id}) > (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`
+          : undefined,
       ),
     )
-    .orderBy(asc(commsScheduled.deliverAt))
-    .limit(Math.min(Math.max(limit, 1), 200));
+    .orderBy(asc(commsScheduled.deliverAt), asc(commsScheduled.id))
+    .limit(page.limit + 1);
   return rows;
 }

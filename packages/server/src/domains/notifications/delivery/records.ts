@@ -1,10 +1,19 @@
 import type { Queue } from "bullmq";
+import type { CursorPage } from "@noname/contracts";
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
-import type { NotificationsStorage } from "../adapters/postgres";
+import type { CommsDeliveryListRow, NotificationsStorage } from "../adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO } from "../adapters/postgres";
 import { FAILED_DELIVERY_STATUSES } from "../delivery-state";
 import { createInboxProjection } from "../inbox-projection";
+import {
+  assertNotificationCursorPosition,
+  NOTIFICATION_DELIVERIES_CURSOR_KIND,
+  type NotificationListPageRequest,
+  notificationCursorCodec,
+  notificationDeliveriesFingerprint,
+} from "../pagination";
 import type {
   CommsDeliveryDTO,
   CommsInboxItemDTO,
@@ -28,20 +37,56 @@ export type DeliveryRecordsDeps = {
   storage: NotificationsStorage;
   /** The lane is chosen by purpose, never by the caller. */
   queue: (lane: CommsLane) => Queue<CommsJobData>;
+  cursorCodec?: CursorCodec;
 };
 
 export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
   const { storage, queue } = deps;
-  const inbox = createInboxProjection({ storage });
+  const inbox = createInboxProjection({
+    storage,
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+  });
 
   return {
-    async listDeliveries(orgId: string, query?: ListDeliveriesQuery): Promise<CommsDeliveryDTO[]> {
-      const rows = await storage.listDeliveries(orgId, query);
-      if (!query?.includeEvents) {
-        return rows.map((row) => toDeliveryDTO(row));
+    async listDeliveries(
+      orgId: string,
+      query: ListDeliveriesQuery = {},
+      pageRequest: NotificationListPageRequest,
+    ): Promise<CursorPage<CommsDeliveryDTO>> {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertNotificationCursorPosition(pageRequest.position);
+      const rows = await storage.listDeliveries(orgId, query, {
+        limit: pageRequest.limit,
+        position,
+      });
+      const built =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorCreatedAt, row.id] as const,
+              {
+                codec: deps.cursorCodec ?? notificationCursorCodec(),
+                kind: NOTIFICATION_DELIVERIES_CURSOR_KIND,
+                fingerprint: notificationDeliveriesFingerprint(query),
+              },
+            );
+      const pageRows = built.items;
+      const strip = (row: CommsDeliveryListRow) => {
+        const { cursorCreatedAt: _cursor, ...delivery } = row;
+        return delivery;
+      };
+      if (!query.includeEvents) {
+        return {
+          items: pageRows.map((row) => toDeliveryDTO(strip(row))),
+          nextCursor: built.nextCursor,
+        };
       }
 
-      const deliveryIds = rows.map((row) => row.id);
+      const deliveryIds = pageRows.map((row) => row.id);
       const eventRows = await storage.listDeliveryEventsForDeliveries(deliveryIds);
       const eventsByDelivery = new Map<string, ReturnType<typeof toDeliveryEventDTO>[]>();
       for (const eventRow of eventRows) {
@@ -51,7 +96,12 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
         eventsByDelivery.set(eventRow.deliveryId, list);
       }
 
-      return rows.map((row) => toDeliveryDTO(row, eventsByDelivery.get(row.id) ?? []));
+      return {
+        items: pageRows.map((row) =>
+          toDeliveryDTO(strip(row), eventsByDelivery.get(row.id) ?? []),
+        ),
+        nextCursor: built.nextCursor,
+      };
     },
 
     countFailedDeliveries(orgId: string): Promise<number> {
@@ -100,8 +150,13 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
     },
 
     // The inbox is a read model over deliveries; it lives in its own module (SRV-CM-05).
-    listInbox(orgId: string, userId: string, query?: ListInboxQuery): Promise<CommsInboxItemDTO[]> {
-      return inbox.list(orgId, userId, query);
+    listInbox(
+      orgId: string,
+      userId: string,
+      query: ListInboxQuery = {},
+      page: NotificationListPageRequest,
+    ): Promise<CursorPage<CommsInboxItemDTO>> {
+      return inbox.list(orgId, userId, query, page);
     },
 
     markInboxRead(orgId: string, userId: string, itemId: string) {

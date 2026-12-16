@@ -2,6 +2,25 @@ import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
 import type { ContentEntryDTO, DocumentEnvironment, DocumentStatus } from "./common";
 import type { ContentContentOpts, ContentTypeDTO } from "./content";
+import type { PublishedContentRecord } from "./content-queries";
+
+export interface ContentPublishOptions {
+  /** Explicit locale selection. Mutually exclusive with `all`. */
+  locales?: string[];
+  /** Publish every locale enabled in tenant settings. Mutually exclusive with `locales`. */
+  all?: boolean;
+  /** The draft revision the editor reviewed. Required for tenant content entries. */
+  expectedRevision?: number;
+  audit?: WriteAudit;
+}
+
+export interface ContentPublishResult {
+  entry: ContentEntryDTO;
+  /** Locale slices written by this call, in tenant locale order (deduplicated). */
+  publishedLocales: string[];
+  /** Whether this call wrote the shared slice (true when the shared values had unpublished changes). */
+  sharedPublished: boolean;
+}
 
 export interface ContentTypeDocumentService {
   create(orgId: string, name: string, schema: ContentTypeSchema): Promise<ContentTypeDTO>;
@@ -40,14 +59,38 @@ export interface ContentDocumentService {
     opts?: ContentContentOpts,
   ): Promise<ContentEntryDTO>;
   deleteById(orgId: string, type: string, id: string, audit?: WriteAudit): Promise<void>;
-  publish(orgId: string, type: string, id: string, audit?: WriteAudit): Promise<ContentEntryDTO>;
+  /**
+   * Publishes a localized content entry: shared changes go live once for every published locale and
+   * the selected locale slices activate atomically. Platform document types keep the historical
+   * whole-row publish lifecycle (they are not localized); their `publishedLocales` is empty.
+   */
+  publish(
+    orgId: string,
+    type: string,
+    id: string,
+    options?: ContentPublishOptions,
+  ): Promise<ContentPublishResult>;
+  /** Composed records from the published projection only (never the draft). */
+  listPublished(
+    orgId: string,
+    type: string,
+    options: { locale: string; limit?: number; offset?: number },
+  ): Promise<PublishedContentRecord[]>;
   resolve(
     orgId: string,
     type: string,
     id: string,
     locale: string,
     /** Preview session: read the preview row (optionally the snapshot's copy) instead of the live one. */
-    options?: { environment?: DocumentEnvironment; snapshotId?: string | null },
+    options?: {
+      environment?: DocumentEnvironment;
+      snapshotId?: string | null;
+      /**
+       * Live reads (`default`) come from published slices only. The admin editor explicitly asks
+       * for `draft` to edit the working copy; preview sessions keep their snapshot/draft seam.
+       */
+      source?: "published" | "draft";
+    },
   ): Promise<Record<string, unknown> | null>;
 }
 

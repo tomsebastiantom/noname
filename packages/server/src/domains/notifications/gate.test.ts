@@ -92,7 +92,10 @@ function memoryStorage(
         .map(([c, a]) => ({ orgId: ORG, channel: c, address: a }));
     },
     async listContacts() {
-      return contacts;
+      return contacts.map((entry) => ({
+        ...entry,
+        cursorCreatedAt: `${entry.createdAt.toISOString().slice(0, -1)}000`,
+      }));
     },
   };
 

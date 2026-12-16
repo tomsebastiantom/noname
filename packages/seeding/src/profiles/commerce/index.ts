@@ -391,6 +391,7 @@ interface ContentEntryRow {
   id: string;
   type: string;
   status: string;
+  revision: number;
 }
 
 async function orgHeaders(): Promise<Record<string, string>> {
@@ -613,6 +614,8 @@ async function seedDemoProduct(): Promise<string> {
       description: demoProductDescription,
     },
     publishPath: (id) => `/api/documents/product/${id}/publish`,
+    publishBody: (row) => ({ locales: ["en-US"], expectedRevision: row.revision }),
+    alwaysPublish: true,
     label: "Demo product",
   });
   console.log(
@@ -675,7 +678,12 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
 
   // The home grid and detail page bind the demo product; collection/search pages load published content.
   for (const route of routes) {
-    const body = { path: route.path, locale: "en-US", layoutRef: route.layoutRef, contentRef: route.contentRef };
+    const body = {
+      path: route.path,
+      locale: "en-US",
+      layoutRef: route.layoutRef,
+      contentRef: route.contentRef,
+    };
     const existing = existingRoutes.find(
       (row) => row.data.path === route.path && row.data.locale === "en-US",
     );
@@ -686,7 +694,9 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
     }
   }
 
-  console.log(`Page routing: ${routes.map((route) => `${route.path} → ${route.layoutRef}`).join(", ")}`);
+  console.log(
+    `Page routing: ${routes.map((route) => `${route.path} → ${route.layoutRef}`).join(", ")}`,
+  );
 }
 
 async function runCommerceSeed(context: SeedContext) {

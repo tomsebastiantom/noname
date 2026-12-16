@@ -163,51 +163,72 @@ export const integrationsActions = {
     setState(ADMIN_STATE.integrations.commsDeliveries.loading, true);
     setState(ADMIN_STATE.integrations.commsDeliveries.error, null);
     try {
-      const query = (params ?? {}) as { status?: string };
+      const query = (params ?? {}) as { status?: string; cursor?: string; limit?: number };
       const status = typeof query.status === "string" ? query.status : undefined;
-      const rows = await loadCommsDeliveries({ status, limit: 50, includeEvents: true });
-      setState(ADMIN_STATE.integrations.commsDeliveries.loaded, rows);
+      const page = await loadCommsDeliveries({
+        status,
+        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
+        limit: typeof query.limit === "number" ? query.limit : 50,
+        includeEvents: true,
+      });
+      setState(ADMIN_STATE.integrations.commsDeliveries.loaded, page);
     } catch (err) {
       setState(
         ADMIN_STATE.integrations.commsDeliveries.error,
         err instanceof Error ? err.message : String(err),
       );
-      setState(ADMIN_STATE.integrations.commsDeliveries.loaded, null);
     } finally {
       setState(ADMIN_STATE.integrations.commsDeliveries.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
-  loadCommsContacts: (async (_params, setState) => {
+  loadCommsContacts: (async (params, setState) => {
     setState(ADMIN_STATE.integrations.commsContacts.loading, true);
     setState(ADMIN_STATE.integrations.commsContacts.error, null);
     try {
-      const rows = await loadCommsContacts({ limit: 50 });
-      setState(ADMIN_STATE.integrations.commsContacts.loaded, rows);
+      const query = (params ?? {}) as { cursor?: string; limit?: number };
+      const page = await loadCommsContacts({
+        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
+        limit: typeof query.limit === "number" ? query.limit : 50,
+      });
+      setState(ADMIN_STATE.integrations.commsContacts.loaded, page);
     } catch (err) {
       setState(
         ADMIN_STATE.integrations.commsContacts.error,
         err instanceof Error ? err.message : String(err),
       );
-      setState(ADMIN_STATE.integrations.commsContacts.loaded, null);
     } finally {
       setState(ADMIN_STATE.integrations.commsContacts.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
   withdrawCommsConsent: (async (params, setState) => {
-    const { contactId } = params as { contactId: string };
+    const { contactId, cursor, limit } = params as {
+      contactId: string;
+      cursor?: string;
+      limit?: number;
+    };
     await withdrawCommsConsent(contactId);
     // Reload so the row shows the new consent state without a manual refresh.
-    const rows = await loadCommsContacts({ limit: 50 });
-    setState(ADMIN_STATE.integrations.commsContacts.loaded, rows);
+    const page = await loadCommsContacts({
+      ...(typeof cursor === "string" ? { cursor } : {}),
+      limit: typeof limit === "number" ? limit : 50,
+    });
+    setState(ADMIN_STATE.integrations.commsContacts.loaded, page);
   }) satisfies CatalogActionHandler,
 
   deleteCommsContact: (async (params, setState) => {
-    const { contactId } = params as { contactId: string };
+    const { contactId, cursor, limit } = params as {
+      contactId: string;
+      cursor?: string;
+      limit?: number;
+    };
     await deleteCommsContact(contactId);
-    const rows = await loadCommsContacts({ limit: 50 });
-    setState(ADMIN_STATE.integrations.commsContacts.loaded, rows);
+    const page = await loadCommsContacts({
+      ...(typeof cursor === "string" ? { cursor } : {}),
+      limit: typeof limit === "number" ? limit : 50,
+    });
+    setState(ADMIN_STATE.integrations.commsContacts.loaded, page);
   }) satisfies CatalogActionHandler,
 
   loadCommsObserveReport: (async (_params, setState) => {
@@ -253,30 +274,44 @@ export const integrationsActions = {
     setState(ADMIN_STATE.integrations.commsInbox.loading, true);
     setState(ADMIN_STATE.integrations.commsInbox.error, null);
     try {
-      const query = (params ?? {}) as { unreadOnly?: boolean };
+      const query = (params ?? {}) as {
+        unreadOnly?: boolean;
+        cursor?: string;
+        limit?: number;
+      };
       const unreadOnly = query.unreadOnly === true;
-      const rows = await loadCommsInbox({ unreadOnly, limit: 50 });
-      setState(ADMIN_STATE.integrations.commsInbox.loaded, rows);
+      const page = await loadCommsInbox({
+        unreadOnly,
+        ...(typeof query.cursor === "string" ? { cursor: query.cursor } : {}),
+        limit: typeof query.limit === "number" ? query.limit : 50,
+      });
+      setState(ADMIN_STATE.integrations.commsInbox.loaded, page);
     } catch (err) {
       setState(
         ADMIN_STATE.integrations.commsInbox.error,
         err instanceof Error ? err.message : String(err),
       );
-      setState(ADMIN_STATE.integrations.commsInbox.loaded, null);
     } finally {
       setState(ADMIN_STATE.integrations.commsInbox.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
   markCommsInboxRead: (async (params, setState) => {
-    const itemId =
-      typeof (params as { itemId?: unknown })?.itemId === "string"
-        ? (params as { itemId: string }).itemId
-        : "";
+    const input = (params ?? {}) as {
+      itemId?: unknown;
+      unreadOnly?: boolean;
+      cursor?: string;
+      limit?: number;
+    };
+    const itemId = typeof input.itemId === "string" ? input.itemId : "";
     if (!itemId) return;
     await markCommsInboxRead(itemId);
-    const rows = await loadCommsInbox({ limit: 50 });
-    setState(ADMIN_STATE.integrations.commsInbox.loaded, rows);
+    const page = await loadCommsInbox({
+      unreadOnly: input.unreadOnly === true,
+      ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
+      limit: typeof input.limit === "number" ? input.limit : 50,
+    });
+    setState(ADMIN_STATE.integrations.commsInbox.loaded, page);
   }) satisfies CatalogActionHandler,
 
   loadWebhookSubscriptions: (async (_params, setState) => {

@@ -15,6 +15,7 @@ import {
   formSettingsSchema,
   formSubmissionBulkInputSchema,
   formSubmissionBulkResultSchema,
+  formSubmissionListQuerySchema,
   formSubmissionPageSchema,
   formSubmissionRowSchema,
   formsPath,
@@ -224,7 +225,7 @@ describe("the submissions ops surface (§6)", () => {
   it("carries the page's retention posture as its own shape", () => {
     const page = {
       items: [],
-      nextBefore: null,
+      nextCursor: null,
       counts: { total: 0, submitted: 0, partial: 0, spam: 0, awaiting_payment: 0, paid: 0 },
       retention: {
         rows: 4,
@@ -244,6 +245,38 @@ describe("the submissions ops surface (§6)", () => {
       formSubmissionPageSchema.safeParse({
         ...page,
         retention: { ...page.retention, retentionDays: -1 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("pages submissions with the standard limit/cursor query and nextCursor envelope only", () => {
+    expect(formSubmissionListQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(formSubmissionListQuerySchema.parse({ limit: "500" }).limit).toBe(200);
+    expect(
+      formSubmissionListQuerySchema.safeParse({ status: "submitted", q: "Ada", cursor: "pc1.k.x" })
+        .success,
+    ).toBe(true);
+    expect(
+      formSubmissionListQuerySchema.safeParse({ before: "2026-01-01T00:00:00.000Z" }).success,
+    ).toBe(true);
+    for (const legacy of [{ offset: "0" }, { nextBefore: "x" }, { limit: "0" }]) {
+      expect(formSubmissionListQuerySchema.safeParse(legacy).success).toBe(false);
+    }
+    // `nextBefore`/`total` are stale page fields: the strict page schema rejects them.
+    expect(
+      formSubmissionPageSchema.safeParse({
+        items: [],
+        nextCursor: null,
+        nextBefore: null,
+        counts: { total: 0, submitted: 0, partial: 0, spam: 0, awaiting_payment: 0, paid: 0 },
+        retention: {
+          rows: 0,
+          archived: 0,
+          oldestAt: null,
+          nextPurgeAt: null,
+          retentionDays: null,
+        },
+        definitions: {},
       }).success,
     ).toBe(false);
   });

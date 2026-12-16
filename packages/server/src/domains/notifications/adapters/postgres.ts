@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { CommsContactStorage } from "../contacts";
@@ -8,6 +8,7 @@ import type {
   ListDeliveriesQuery,
   ListInboxQuery,
 } from "../ports";
+import type { NotificationListPageRequest } from "../pagination";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   mergeNotificationPreferences,
@@ -49,6 +50,11 @@ export interface CommsDeliveryRow {
   sentAt: Date | null;
 }
 
+/** A delivery store row plus the exact microsecond `createdAt` literal used as the cursor key. */
+export interface CommsDeliveryListRow extends CommsDeliveryRow {
+  cursorCreatedAt: string;
+}
+
 export interface NotificationPreferencesRow {
   orgId: string;
   userId: string;
@@ -66,6 +72,11 @@ export interface CommsInboxItemRow {
   metadata: Record<string, unknown>;
   readAt: Date | null;
   createdAt: Date;
+}
+
+/** An inbox store row plus the exact microsecond `createdAt` literal used as the cursor key. */
+export interface CommsInboxItemListRow extends CommsInboxItemRow {
+  cursorCreatedAt: string;
 }
 
 export interface CommsDeliveryEventRow {
@@ -153,7 +164,11 @@ export interface NotificationsStorage extends CommsContactStorage {
     orgId: string,
     idempotencyKey: string,
   ): Promise<CommsDeliveryRow | null>;
-  listDeliveries(orgId: string, query?: ListDeliveriesQuery): Promise<CommsDeliveryRow[]>;
+  listDeliveries(
+    orgId: string,
+    query: ListDeliveriesQuery,
+    page: NotificationListPageRequest,
+  ): Promise<CommsDeliveryListRow[]>;
   /**
    * Exact delivery count for one org, optionally restricted to a status set.
    *
@@ -181,8 +196,9 @@ export interface NotificationsStorage extends CommsContactStorage {
   listInboxItems(
     orgId: string,
     userId: string,
-    query?: ListInboxQuery,
-  ): Promise<CommsInboxItemRow[]>;
+    query: ListInboxQuery,
+    page: NotificationListPageRequest,
+  ): Promise<CommsInboxItemListRow[]>;
   markInboxRead(orgId: string, userId: string, itemId: string): Promise<CommsInboxItemRow | null>;
   countUnreadInboxItems(orgId: string, userId: string): Promise<number>;
   markAllInboxRead(orgId: string, userId: string): Promise<number>;
@@ -321,23 +337,32 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
       return row ? mapRow(row) : null;
     },
 
-    async listDeliveries(orgId, query = {}) {
-      const limit = Math.min(query.limit ?? 50, 200);
-      const offset = query.offset ?? 0;
+    async listDeliveries(orgId, query = {}, page) {
       const conditions = [eq(commsDeliveries.orgId, orgId)];
       if (query.status) {
         conditions.push(eq(commsDeliveries.status, query.status));
       }
+      if (page.position) {
+        conditions.push(
+          sql`(${commsDeliveries.createdAt}, ${commsDeliveries.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
 
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(commsDeliveries),
+          cursorCreatedAt: sql<string>`to_char(${commsDeliveries.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(commsDeliveries)
         .where(and(...conditions))
-        .orderBy(desc(commsDeliveries.createdAt))
-        .limit(limit)
-        .offset(offset);
+        .orderBy(desc(commsDeliveries.createdAt), desc(commsDeliveries.id))
+        // One extra row makes the continuation factual; the service slices to `limit`.
+        .limit(page.limit + 1);
 
-      return rows.map(mapRow);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        ...mapRow(row),
+        cursorCreatedAt,
+      }));
     },
 
     async countDeliveries(orgId, statuses) {
@@ -524,21 +549,27 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
       };
     },
 
-    async listInboxItems(orgId, userId, query = {}) {
-      const limit = Math.min(query.limit ?? 50, 200);
-      const offset = query.offset ?? 0;
+    async listInboxItems(orgId, userId, query = {}, page) {
       const conditions = [eq(commsInboxItems.orgId, orgId), eq(commsInboxItems.userId, userId)];
       if (query.unreadOnly) {
         conditions.push(isNull(commsInboxItems.readAt));
       }
+      if (page.position) {
+        conditions.push(
+          sql`(${commsInboxItems.createdAt}, ${commsInboxItems.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
 
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(commsInboxItems),
+          cursorCreatedAt: sql<string>`to_char(${commsInboxItems.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(commsInboxItems)
         .where(and(...conditions))
-        .orderBy(desc(commsInboxItems.createdAt))
-        .limit(limit)
-        .offset(offset);
+        .orderBy(desc(commsInboxItems.createdAt), desc(commsInboxItems.id))
+        // One extra row makes the continuation factual; the service slices to `limit`.
+        .limit(page.limit + 1);
 
       return rows.map((row) => ({
         id: row.id,
@@ -550,6 +581,7 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
         metadata: row.metadata ?? {},
         readAt: row.readAt,
         createdAt: row.createdAt,
+        cursorCreatedAt: row.cursorCreatedAt,
       }));
     },
 

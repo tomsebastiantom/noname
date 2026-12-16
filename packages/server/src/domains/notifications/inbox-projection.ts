@@ -1,5 +1,14 @@
-import type { CommsInboxItemRow, NotificationsStorage } from "./adapters/postgres";
+import type { CursorPage } from "@noname/contracts";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
+import type { CommsInboxItemListRow, NotificationsStorage } from "./adapters/postgres";
 import { toInboxItemDTO } from "./adapters/postgres";
+import {
+  assertNotificationCursorPosition,
+  NOTIFICATION_INBOX_CURSOR_KIND,
+  type NotificationListPageRequest,
+  notificationCursorCodec,
+  notificationInboxFingerprint,
+} from "./pagination";
 import type { CommsInboxItemDTO, ListInboxQuery } from "./ports";
 
 /**
@@ -16,6 +25,7 @@ export type InboxProjectionDeps = {
     NotificationsStorage,
     "listInboxItems" | "markInboxRead" | "countUnreadInboxItems" | "markAllInboxRead"
   >;
+  cursorCodec?: CursorCodec;
 };
 
 export function createInboxProjection(deps: InboxProjectionDeps) {
@@ -23,10 +33,37 @@ export function createInboxProjection(deps: InboxProjectionDeps) {
     async list(
       orgId: string,
       userId: string,
-      query?: ListInboxQuery,
-    ): Promise<CommsInboxItemDTO[]> {
-      const rows: CommsInboxItemRow[] = await deps.storage.listInboxItems(orgId, userId, query);
-      return rows.map(toInboxItemDTO);
+      query: ListInboxQuery = {},
+      pageRequest: NotificationListPageRequest,
+    ): Promise<CursorPage<CommsInboxItemDTO>> {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertNotificationCursorPosition(pageRequest.position);
+      const rows: CommsInboxItemListRow[] = await deps.storage.listInboxItems(
+        orgId,
+        userId,
+        query,
+        { limit: pageRequest.limit, position },
+      );
+      const strip = (row: CommsInboxItemListRow): CommsInboxItemDTO => {
+        const { cursorCreatedAt: _cursor, ...item } = row;
+        return toInboxItemDTO(item);
+      };
+      if (rows.length <= pageRequest.limit) {
+        return { items: rows.map(strip), nextCursor: null };
+      }
+      const page = pageFromRows(
+        rows,
+        pageRequest.limit,
+        (row) => [row.cursorCreatedAt, row.id] as const,
+        {
+          codec: deps.cursorCodec ?? notificationCursorCodec(),
+          kind: NOTIFICATION_INBOX_CURSOR_KIND,
+          fingerprint: notificationInboxFingerprint(query),
+        },
+      );
+      return { items: page.items.map(strip), nextCursor: page.nextCursor };
     },
 
     async markRead(

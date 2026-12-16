@@ -112,6 +112,26 @@ export const formSubmissions = pgTable(
       table.status,
       table.createdAt,
     ),
+    // Keyset indexes matching the submissions list's total order (`createdAt DESC, id DESC`) and its
+    // form / status filters. Migration 0008 adds these beside the older ascending indexes.
+    index("form_submissions_form_keyset_idx").on(
+      table.orgId,
+      table.formId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("form_submissions_org_keyset_idx").on(
+      table.orgId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("form_submissions_form_status_keyset_idx").on(
+      table.orgId,
+      table.formId,
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     // "The rows carrying this label", per tenant. GIN over the array is the index the operator's tag filter reads;
     // a btree could only serve an equality on the whole array.
     index("form_submissions_tags").using("gin", table.tags),

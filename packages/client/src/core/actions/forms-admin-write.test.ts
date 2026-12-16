@@ -50,7 +50,7 @@ const ROW = {
 
 const PAGE: FormSubmissionPageDto = {
   items: [],
-  nextBefore: null,
+  nextCursor: null,
   counts: { total: 0, submitted: 0, partial: 0, awaiting_payment: 0, paid: 0, spam: 0 },
   retention: {
     rows: 0,

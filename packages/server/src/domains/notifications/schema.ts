@@ -53,6 +53,18 @@ export const commsDeliveries = pgTable(
     index("comms_deliveries_status_idx").on(table.status),
     index("comms_deliveries_created_at_idx").on(table.createdAt),
     index("comms_deliveries_contact_id_idx").on(table.contactId),
+    // Keyset indexes for `createdAt DESC, id DESC` with the optional status filter (migration 0008).
+    index("comms_deliveries_org_keyset_idx").on(
+      table.orgId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("comms_deliveries_org_status_keyset_idx").on(
+      table.orgId,
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     uniqueIndex("comms_deliveries_org_idempotency_idx").on(table.orgId, table.idempotencyKey),
     // Partial index: the relay only ever looks at rows whose add was not confirmed.
     index("comms_deliveries_unqueued_idx")
@@ -93,6 +105,16 @@ export const commsInboxItems = pgTable(
     index("comms_inbox_org_user_idx").on(table.orgId, table.userId),
     index("comms_inbox_read_at_idx").on(table.readAt),
     index("comms_inbox_created_at_idx").on(table.createdAt),
+    // Keyset indexes for the inbox `createdAt DESC, id DESC` order, including the unread-only partial.
+    index("comms_inbox_org_user_keyset_idx").on(
+      table.orgId,
+      table.userId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("comms_inbox_org_user_unread_keyset_idx")
+      .on(table.orgId, table.userId, table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.readAt} is null`),
   ],
 );
 
@@ -144,6 +166,10 @@ export const commsContacts = pgTable(
     uniqueIndex("comms_contacts_org_email_idx").on(table.orgId, table.email),
     uniqueIndex("comms_contacts_org_phone_idx").on(table.orgId, table.phone),
     index("comms_contacts_org_created_idx").on(table.orgId, table.createdAt),
+    // Keyset index for the People list `createdAt DESC, id DESC` over live contacts.
+    index("comms_contacts_org_keyset_idx")
+      .on(table.orgId, table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.deletedAt} is null`),
   ],
 );
 
@@ -272,6 +298,10 @@ export const commsScheduled = pgTable(
     index("comms_scheduled_due_idx").on(table.deliverAt),
     index("comms_scheduled_org_cancel_idx").on(table.orgId, table.cancellationKey),
     index("comms_scheduled_org_created_idx").on(table.orgId, table.createdAt),
+    // Keyset index for the scheduled list `deliverAt ASC, id ASC` over still-queued rows.
+    index("comms_scheduled_org_due_keyset_idx")
+      .on(table.orgId, table.deliverAt, table.id)
+      .where(sql`${table.cancelledAt} is null and ${table.processedAt} is null`),
   ],
 );
 

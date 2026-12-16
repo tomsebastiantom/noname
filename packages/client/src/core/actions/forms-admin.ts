@@ -190,19 +190,6 @@ async function loadSubmissions(
       STATE.submissionsError,
       cause instanceof Error ? cause.message : "Failed to load submissions",
     );
-    setState(STATE.submissions, {
-      items: [],
-      nextBefore: null,
-      counts: { total: 0, submitted: 0, partial: 0, spam: 0, awaiting_payment: 0, paid: 0 },
-      retention: {
-        rows: 0,
-        archived: 0,
-        oldestAt: null,
-        nextPurgeAt: null,
-        retentionDays: null,
-      },
-      definitions: {},
-    });
   } finally {
     setState(STATE.submissionsLoading, false);
   }
@@ -527,12 +514,13 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   loadFormSubmissionsAdmin: (async (params, setState) => {
-    const { formId, status, q, from, to, cursor, limit } = params as {
+    const { formId, status, q, from, to, tag, cursor, limit } = params as {
       formId?: string;
       status?: string;
       q?: string;
       from?: string;
       to?: string;
+      tag?: string;
       cursor?: string;
       limit?: number;
     };
@@ -542,6 +530,7 @@ export const formsAdminActions = {
       ...(q ? { q } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
+      ...(tag ? { tag } : {}),
       ...(cursor ? { cursor } : {}),
       ...(limit === undefined ? {} : { limit }),
     });
@@ -559,7 +548,15 @@ export const formsAdminActions = {
       ids?: string[];
       tags?: string[];
       force?: boolean;
-      filter?: { status?: string; q?: string; from?: string; to?: string; tag?: string };
+      filter?: {
+        status?: string;
+        q?: string;
+        from?: string;
+        to?: string;
+        tag?: string;
+        cursor?: string;
+        limit?: number;
+      };
     };
     const id = String(formId ?? "");
     if (!id || !action || !ids || ids.length === 0) return;
@@ -618,7 +615,15 @@ export const formsAdminActions = {
     const { formId, days, filter } = params as {
       formId?: string;
       days?: number | null;
-      filter?: { status?: string; q?: string; from?: string; to?: string; tag?: string };
+      filter?: {
+        status?: string;
+        q?: string;
+        from?: string;
+        to?: string;
+        tag?: string;
+        cursor?: string;
+        limit?: number;
+      };
     };
     const id = String(formId ?? "");
     if (!id) return;

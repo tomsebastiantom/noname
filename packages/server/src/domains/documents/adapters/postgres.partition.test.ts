@@ -4,6 +4,7 @@ import type {
   AssetDocumentStore,
   ContentCollectionStore,
   ContentDocumentStore,
+  ContentPublicationStore,
   ContentSnapshotStore,
   ContentTypeRegistry,
   DocumentOpLog,
@@ -43,6 +44,7 @@ interface Stores {
   TenantSettingsStore: TenantSettingsStore;
   DocumentRowStore: DocumentRowStore;
   ContentDocumentStore: ContentDocumentStore;
+  ContentPublicationStore: ContentPublicationStore;
   ContentCollectionStore: ContentCollectionStore;
   AssetDocumentStore: AssetDocumentStore;
   ContentSnapshotStore: ContentSnapshotStore;
@@ -86,6 +88,7 @@ const PARTITION = {
     "findDocumentsWithDataMentioning",
   ],
   ContentDocumentStore: ["listPublishedContent", "findDocumentsBySearchText"],
+  ContentPublicationStore: ["listContentPublications", "publishContentLocales"],
   ContentCollectionStore: ["findCollectionSlug", "findCollectionIdBySlug"],
   AssetDocumentStore: ["findAssetByHash"],
   ContentSnapshotStore: [
@@ -122,6 +125,7 @@ const disjointPairs: DisjointPairs = {
   TenantSettingsStore: true,
   DocumentRowStore: true,
   ContentDocumentStore: true,
+  ContentPublicationStore: true,
   ContentCollectionStore: true,
   AssetDocumentStore: true,
   ContentSnapshotStore: true,
@@ -155,6 +159,7 @@ describe("DocumentStorage partition", () => {
       TenantSettingsStore: 4,
       DocumentRowStore: 11,
       ContentDocumentStore: 2,
+      ContentPublicationStore: 2,
       ContentCollectionStore: 2,
       AssetDocumentStore: 1,
       ContentSnapshotStore: 8,

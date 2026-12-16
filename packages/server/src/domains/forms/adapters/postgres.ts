@@ -1,5 +1,5 @@
 import { submissionLogicSchema } from "@noname/contracts";
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import {
@@ -14,6 +14,7 @@ import type {
   SubmissionCounts,
   SubmissionDTO,
   SubmissionListFilters,
+  SubmissionListRow,
   SubmissionLogic,
   SubmissionPayment,
   SubmissionStatus,
@@ -23,7 +24,7 @@ import { likePattern, SEARCH_TERMS_MAX, searchTerms } from "../search";
 
 type Row = typeof formSubmissions.$inferSelect;
 
-const DEFAULT_LIMIT = 50;
+/** Recent-submission scans (spam duplicate checks) stay bounded at the page-size ceiling. */
 const MAX_LIMIT = 200;
 /** Soft-deleted rows are kept this long before the sweep removes them, so a mistaken delete is recoverable. */
 const DELETED_GRACE_MS = 30 * 86_400_000;
@@ -293,14 +294,21 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       return row ? toDTO(row) : null;
     },
 
-    async list(orgId, filters: SubmissionListFilters = {}) {
+    async list(orgId, filters: SubmissionListFilters = {}, page) {
       const clauses = [eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)];
       if (filters.formId) clauses.push(eq(formSubmissions.formId, filters.formId));
       if (filters.status) clauses.push(eq(formSubmissions.status, filters.status));
-      // The date window: `after` is inclusive (the operator's "from"), `before` exclusive (their "to", and the
-      // keyset cursor — the same predicate, so page two narrows the window instead of forgetting its upper bound).
+      // The date window: `after` is inclusive (the operator's "from"), `before` exclusive (their "to").
       if (filters.after) clauses.push(gte(formSubmissions.createdAt, filters.after));
       if (filters.before) clauses.push(lt(formSubmissions.createdAt, filters.before));
+      // Composite keyset in the exact order below: `(created_at, id) < (position.createdAt, position.id)`.
+      // The timestamp position is an exact microsecond literal, so equal timestamps are paged by id instead of
+      // being skipped by a `created_at < cursor` cutoff (the old `before` cursor's correctness bug).
+      if (page.position) {
+        clauses.push(
+          sql`(${formSubmissions.createdAt}, ${formSubmissions.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
       // The search is one bounded `LIKE` per term over the **answer values**, through the generated `search_text`
       // column (`0055_l19_forms_ops.sql`): that column is `string_agg` over `jsonb_each_text(data)`, so the values —
       // never the keys — are what matches, and the GIN trigram index over it is what the planner can actually read.
@@ -316,14 +324,20 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       }
       // One label, matched by the array containment the GIN index serves — not a text search over the label list.
       if (filters.tag) clauses.push(sql`${formSubmissions.tags} @> array[${filters.tag}]::text[]`);
-      const limit = Math.min(filters.limit ?? DEFAULT_LIMIT, MAX_LIMIT);
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(formSubmissions),
+          cursorCreatedAt: sql<string>`to_char(${formSubmissions.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(formSubmissions)
         .where(and(...clauses))
         .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id))
-        .limit(limit);
-      return rows.map(toDTO);
+        // One extra row makes the continuation factual; the service slices to `limit`.
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }): SubmissionListRow => ({
+        ...toDTO(row),
+        cursorCreatedAt,
+      }));
     },
 
     async exportRows(orgId, formId, limit, filters = {}) {

@@ -49,6 +49,7 @@ function documentRow(id: string, type: string, data: Record<string, unknown>) {
     environment: "live" as const,
     snapshotId: null,
     status: "published" as const,
+    revision: 1,
     baseVersion: null,
     data,
     meta: {},

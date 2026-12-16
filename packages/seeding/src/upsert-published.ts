@@ -34,6 +34,13 @@ export interface UpsertPublishedOptions<Row extends { id: string; status?: strin
   updateBody?: unknown | BodyResolver<Row>;
   /** Where a row is published. Absent for rows that have no publish step (a feature flag is live when written). */
   publishPath?: (id: string) => string;
+  /**
+   * Body for the publish call. Localized content entries require `{ locales | all,
+   * expectedRevision }`; layouts keep an empty publish body.
+   */
+  publishBody?: (row: Row) => unknown;
+  /** Publish again even when the entry-level status already says published (new draft changes). */
+  alwaysPublish?: boolean;
   /** Human name for the log lines. */
   label: string;
   /** A second write a *created* row needs before publishing (e.g. a field the create path does not accept). */
@@ -63,17 +70,23 @@ export async function upsertPublished<Row extends { id: string; status?: string 
   if (existing) {
     if (options.skipIfExists)
       return { id: existing.id, created: false, published: existing.status === "published" };
+    let current = existing;
     if (options.updatePath && options.updateBody !== undefined) {
-      await api("PUT", options.updatePath(existing.id), await resolve(options.updateBody));
+      const updated = await api<{ data?: Row }>(
+        "PUT",
+        options.updatePath(existing.id),
+        await resolve(options.updateBody),
+      );
+      if (updated?.data && typeof updated.data.id === "string") current = updated.data;
     }
-    if (options.publishPath && existing.status !== "published") {
-      await api("PUT", options.publishPath(existing.id));
-      return { id: existing.id, created: false, published: true };
+    if (options.publishPath && (options.alwaysPublish || existing.status !== "published")) {
+      await api("PUT", options.publishPath(current.id), options.publishBody?.(current));
+      return { id: current.id, created: false, published: true };
     }
-    return { id: existing.id, created: false, published: false };
+    return { id: current.id, created: false, published: false };
   }
 
-  const { data: created } = await api<{ data: { id: string } }>(
+  const { data: created } = await api<{ data: Row }>(
     "POST",
     options.createPath,
     await resolve(options.createBody),
@@ -83,6 +96,6 @@ export async function upsertPublished<Row extends { id: string; status?: string 
     await api("PUT", options.afterCreate.path(created.id), options.afterCreate.body);
   // A row with no publish step is live when written (a flag), so there is nothing to finish.
   if (!options.publishPath) return { id: created.id, created: true, published: false };
-  await api("PUT", options.publishPath(created.id));
+  await api("PUT", options.publishPath(created.id), options.publishBody?.(created));
   return { id: created.id, created: true, published: true };
 }

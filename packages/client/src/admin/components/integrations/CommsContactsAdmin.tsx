@@ -1,4 +1,5 @@
 import { useStateValue } from "@json-render/react";
+import { useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import type { CommsContactRow, CommsObserveReport } from "../../../auth/notifications-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -23,6 +24,8 @@ type CommsContactsLabels = {
   forbiddenLabel: string;
   emptyLabel: string;
   refreshLabel: string;
+  previousPageLabel: string;
+  nextPageLabel: string;
   explainLabel: string;
   explainingLabel: string;
   decisionAllowedLabel: string;
@@ -75,10 +78,11 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
 
   useMountAction("loadCommsContacts", {});
 
-  const rows = useStateValue(ADMIN_STATE.integrations.commsContacts.loaded) as
-    | CommsContactRow[]
+  const page = useStateValue(ADMIN_STATE.integrations.commsContacts.loaded) as
+    | { items: CommsContactRow[]; nextCursor: string | null }
     | null
     | undefined;
+  const rows = page?.items ?? [];
   const loading =
     (useStateValue(ADMIN_STATE.integrations.commsContacts.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.integrations.commsContacts.error) as
@@ -93,6 +97,29 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
     | CommsObserveReport
     | null
     | undefined;
+  // The server returns a forward cursor only. Previous replays a cursor saved when Next succeeded.
+  const [cursors, setCursors] = useState<Array<string | null>>([null]);
+  const currentCursor = cursors[cursors.length - 1] ?? null;
+
+  function loadContacts(cursor: string | null) {
+    void executeAction("loadCommsContacts", {
+      ...(cursor ? { cursor } : {}),
+    });
+  }
+
+  function goNext() {
+    if (!page?.nextCursor) return;
+    const target = page.nextCursor;
+    setCursors((history) => [...history, target]);
+    loadContacts(target);
+  }
+
+  function goPrevious() {
+    if (cursors.length <= 1) return;
+    const target = cursors[cursors.length - 2] ?? null;
+    setCursors((history) => history.slice(0, -1));
+    loadContacts(target);
+  }
 
   return (
     <Card>
@@ -106,7 +133,7 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
           variant="outline"
           size="sm"
           disabled={loading}
-          onClick={() => void executeAction("loadCommsContacts", {})}
+          onClick={() => loadContacts(currentCursor)}
         >
           {labels.refreshLabel}
         </Button>
@@ -137,7 +164,7 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
 
         {loading ? (
           <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-        ) : (rows ?? []).length === 0 ? (
+        ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.emptyLabel}</p>
         ) : (
           <div className="overflow-x-auto rounded-md border">
@@ -153,7 +180,7 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
                 </tr>
               </thead>
               <tbody>
-                {(rows ?? []).map((row) => {
+                {rows.map((row) => {
                   const rowDecision = decision && decision.contactId === row.id ? decision : null;
                   return (
                     <tr key={row.id} className="border-b align-top last:border-0">
@@ -203,7 +230,10 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
                             variant="ghost"
                             disabled={loading}
                             onClick={() =>
-                              void executeAction("withdrawCommsConsent", { contactId: row.id })
+                              void executeAction("withdrawCommsConsent", {
+                                contactId: row.id,
+                                ...(currentCursor ? { cursor: currentCursor } : {}),
+                              })
                             }
                           >
                             {labels.unsubscribeLabel}
@@ -214,7 +244,10 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
                             variant="ghost"
                             disabled={loading}
                             onClick={() =>
-                              void executeAction("deleteCommsContact", { contactId: row.id })
+                              void executeAction("deleteCommsContact", {
+                                contactId: row.id,
+                                ...(currentCursor ? { cursor: currentCursor } : {}),
+                              })
                             }
                           >
                             {labels.deleteLabel}
@@ -228,6 +261,28 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
             </table>
           </div>
         )}
+        {!loading && (rows.length > 0 || cursors.length > 1) ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || cursors.length <= 1}
+              onClick={goPrevious}
+            >
+              {labels.previousPageLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || !page?.nextCursor}
+              onClick={goNext}
+            >
+              {labels.nextPageLabel}
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -1,11 +1,21 @@
+import type { CursorPage } from "@noname/contracts";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import type { NotificationsStorage } from "../adapters/postgres";
 import { createConsentOperations } from "../consent-operations";
 import type { CommsContactStorage } from "../contacts";
 import { normalizeEmail } from "../contacts";
 import type { CommsGate } from "../gate";
 import { readGateMode } from "../gate-mode";
+import type { CommsContactDTO } from "../ports";
+import {
+  assertNotificationCursorPosition,
+  NOTIFICATION_CONTACTS_CURSOR_KIND,
+  type NotificationListPageRequest,
+  notificationContactsFingerprint,
+  notificationCursorCodec,
+} from "../pagination";
 import type { NotificationPreferencesUpdate } from "../preferences";
 import { localHourIn } from "../quiet-hours";
 
@@ -24,6 +34,7 @@ export type PeopleDeps = {
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-001 §4.4 — the single choke point; absent means the gate is off. */
   gate?: CommsGate;
+  cursorCodec?: CursorCodec;
 };
 
 export function createPeopleModule(deps: PeopleDeps) {
@@ -42,10 +53,33 @@ export function createPeopleModule(deps: PeopleDeps) {
     ...consentOps,
     explainContact: consentOps.explain,
     /** The People page row: reachability and permission, never the whole contact. */
-    async listContacts(orgId: string, query?: { limit?: number }) {
-      const rows = await storage.listContacts(orgId, query?.limit ?? 50);
-      return Promise.all(
-        rows.map(async (contact) => ({
+    async listContacts(
+      orgId: string,
+      pageRequest: NotificationListPageRequest,
+    ): Promise<CursorPage<CommsContactDTO>> {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertNotificationCursorPosition(pageRequest.position);
+      const rows = await storage.listContacts(orgId, {
+        limit: pageRequest.limit,
+        position,
+      });
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorCreatedAt, row.id] as const,
+              {
+                codec: deps.cursorCodec ?? notificationCursorCodec(),
+                kind: NOTIFICATION_CONTACTS_CURSOR_KIND,
+                fingerprint: notificationContactsFingerprint(),
+              },
+            );
+      const items = await Promise.all(
+        page.items.map(async (contact) => ({
           id: contact.id,
           userId: contact.userId,
           email: contact.email,
@@ -61,6 +95,7 @@ export function createPeopleModule(deps: PeopleDeps) {
           createdAt: contact.createdAt,
         })),
       );
+      return { items, nextCursor: page.nextCursor };
     },
 
     // The consent operations are spread in whole (below) rather than re-delegated one by one: a facade that forwards four calls adds a hop and a place for the

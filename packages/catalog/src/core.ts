@@ -282,6 +282,8 @@ export const coreComponentSchemas = {
       forbiddenLabel: z.string(),
       emptyLabel: z.string(),
       refreshLabel: z.string(),
+      previousPageLabel: z.string(),
+      nextPageLabel: z.string(),
       unreadOnlyLabel: z.string(),
       allLabel: z.string(),
       markReadLabel: z.string(),

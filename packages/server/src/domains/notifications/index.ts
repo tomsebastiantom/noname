@@ -1,4 +1,5 @@
 import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
@@ -42,6 +43,7 @@ export interface NotificationsDomainDeps {
   /** RFC-COMMS-004: the audience → recipients reverse index, injected by the composition root. */
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
   service?: ReturnType<typeof createNotificationsService>;
+  cursorCodec?: CursorCodec;
 }
 
 export function createNotificationsDomain(deps: NotificationsDomainDeps) {
@@ -65,7 +67,8 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       deps.store.scheduleSend(input),
     cancel: (orgId: string, cancellationKey: string) =>
       deps.store.cancelScheduled(orgId, cancellationKey),
-    list: (orgId: string) => deps.store.listScheduled(orgId),
+    list: (orgId: string, page: Parameters<typeof deps.store.listScheduled>[1]) =>
+      deps.store.listScheduled(orgId, page),
   };
   // RFC-COMMS-003b: a digest item is a row; the flush groups rows whose window closed.
   const digest = {
@@ -114,13 +117,17 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       broadcasts,
       enqueueBroadcast,
       listAudienceMembers: deps.listAudienceMembers,
+      ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
   const workers = [
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "bulk"),
     startCommsBroadcastWorker({ runBatch: service.runBroadcastBatch.bind(service) }),
   ].filter((worker) => worker !== null);
-  const routes = createNotificationsRoutes(service, { tenantSettings: deps.tenantSettings });
+  const routes = createNotificationsRoutes(service, {
+    tenantSettings: deps.tenantSettings,
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+  });
 
   // Built here because this domain owns the storage and the queue the relay needs (SRV-CM-03).
   const deliveryRelay = createCommsDeliveryRelay({ storage, secrets: deps.secrets, queue });

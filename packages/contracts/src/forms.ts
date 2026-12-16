@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, pageQueryFields } from "./pagination";
 
 /**
  * The forms surface (CON-01): a form's definition (with its logic), the admin list row, submissions and their pages.
@@ -719,10 +720,14 @@ export const formSubmissionRetentionSchema = z.object({
   retentionDays: z.number().int().positive().nullable(),
 });
 
-/** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
-export const formSubmissionPageSchema = z.object({
-  items: z.array(formSubmissionRowSchema),
-  nextBefore: z.string().nullable(),
+/**
+ * Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against.
+ *
+ * The page is the shared cursor page `{items,nextCursor}` over `(createdAt DESC, id DESC)`; the counts and
+ * retention posture are whole-form extras beside it. There is no `total`/`nextBefore`/`offset`: the only
+ * continuation is the opaque `nextCursor`.
+ */
+export const formSubmissionPageSchema = cursorPageSchema(formSubmissionRowSchema).extend({
   counts: formSubmissionCountsSchema,
   retention: formSubmissionRetentionSchema,
   definitions: z.record(
@@ -733,6 +738,18 @@ export const formSubmissionPageSchema = z.object({
     }),
   ),
 });
+
+/** Query string of the submissions list: domain filters + the shared `limit`/`cursor` contract. */
+export const formSubmissionListQuerySchema = z.strictObject({
+  status: formSubmissionStatusSchema.optional(),
+  q: z.string().max(600).optional(),
+  after: z.string().datetime().optional(),
+  before: z.string().datetime().optional(),
+  tag: z.string().max(40).optional(),
+  ...pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
+});
+
+export type FormSubmissionListQuery = z.infer<typeof formSubmissionListQuerySchema>;
 
 /**
  * Bulk operations (RFC-FORM-003 §6 "select → mark spam / delete / add tag").

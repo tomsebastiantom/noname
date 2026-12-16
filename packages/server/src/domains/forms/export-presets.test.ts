@@ -280,7 +280,7 @@ describe("form export presets", () => {
       awaiting_payment: 0,
       paid: 0,
     });
-    const page = await service.list(ORG, { formId });
+    const page = await service.list(ORG, { formId }, { limit: 50, position: null });
     expect(page.counts).toEqual(counts);
   });
 });

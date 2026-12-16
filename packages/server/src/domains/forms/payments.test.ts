@@ -308,7 +308,9 @@ describe("FieldPayment — money is a checkout reference", () => {
     // here is the amount and reference, not that a network call never happens twice.
     expect(spy).toHaveBeenCalled();
     expect(
-      (await submissions.list(ORG, { formId })).items.filter((row) => row.clientKey === "pay-9"),
+      (
+        await submissions.list(ORG, { formId }, { limit: 50, position: null })
+      ).items.filter((row) => row.clientKey === "pay-9"),
     ).toHaveLength(1);
   });
 });

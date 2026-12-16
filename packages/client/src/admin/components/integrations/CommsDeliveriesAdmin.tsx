@@ -24,6 +24,8 @@ type CommsDeliveriesLabels = {
   forbiddenLabel: string;
   emptyLabel: string;
   refreshLabel: string;
+  previousPageLabel: string;
+  nextPageLabel: string;
   retryLabel: string;
   retryingLabel: string;
   statusFilterLabel: string;
@@ -144,10 +146,11 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
 
   useMountAction("loadCommsDeliveries", {});
 
-  const rows = useStateValue(ADMIN_STATE.integrations.commsDeliveries.loaded) as
-    | CommsDeliveryRow[]
+  const page = useStateValue(ADMIN_STATE.integrations.commsDeliveries.loaded) as
+    | { items: CommsDeliveryRow[]; nextCursor: string | null }
     | null
     | undefined;
+  const rows = page?.items ?? [];
   const loading =
     (useStateValue(ADMIN_STATE.integrations.commsDeliveries.loading) as boolean | undefined) ??
     true;
@@ -156,9 +159,35 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
     | null
     | undefined;
   const [statusFilter, setStatusFilter] = useState<string>("");
+  // The server returns a forward cursor only. Previous replays a cursor saved when Next succeeded.
+  const [cursors, setCursors] = useState<Array<string | null>>([null]);
+  const currentCursor = cursors[cursors.length - 1] ?? null;
 
   function reload() {
-    void executeAction("loadCommsDeliveries", { status: statusFilter || undefined });
+    void executeAction("loadCommsDeliveries", {
+      status: statusFilter || undefined,
+      ...(currentCursor ? { cursor: currentCursor } : {}),
+    });
+  }
+
+  function goNext() {
+    if (!page?.nextCursor) return;
+    const target = page.nextCursor;
+    setCursors((history) => [...history, target]);
+    void executeAction("loadCommsDeliveries", {
+      status: statusFilter || undefined,
+      cursor: target,
+    });
+  }
+
+  function goPrevious() {
+    if (cursors.length <= 1) return;
+    const target = cursors[cursors.length - 2] ?? null;
+    setCursors((history) => history.slice(0, -1));
+    void executeAction("loadCommsDeliveries", {
+      status: statusFilter || undefined,
+      ...(target ? { cursor: target } : {}),
+    });
   }
 
   return (
@@ -189,6 +218,7 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
+              setCursors([null]);
               void executeAction("loadCommsDeliveries", {
                 status: e.target.value || undefined,
               });
@@ -204,7 +234,31 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
         {loading ? (
           <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
         ) : (
-          <DeliveriesTable labels={labels} rows={rows ?? []} loading={loading} onRefresh={reload} />
+          <>
+            <DeliveriesTable labels={labels} rows={rows} loading={loading} onRefresh={reload} />
+            {rows.length > 0 || cursors.length > 1 ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading || cursors.length <= 1}
+                  onClick={goPrevious}
+                >
+                  {labels.previousPageLabel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading || !page?.nextCursor}
+                  onClick={goNext}
+                >
+                  {labels.nextPageLabel}
+                </Button>
+              </div>
+            ) : null}
+          </>
         )}
       </CardContent>
     </Card>

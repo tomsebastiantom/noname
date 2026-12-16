@@ -1,3 +1,5 @@
+import type { NotificationListPageRequest } from "./pagination";
+
 /**
  * Contacts — the noun the communication layer was missing (RFC-COMMS-001 §4.1).
  *
@@ -48,6 +50,11 @@ export interface CommsContact {
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** A contact store row plus the exact microsecond `createdAt` literal used as the cursor key. */
+export interface CommsContactListRow extends CommsContact {
+  cursorCreatedAt: string;
 }
 
 export interface UpsertContactInput {
@@ -131,8 +138,14 @@ export interface CommsContactStorage {
     since: Date,
   ): Promise<Array<{ reason: string; count: number }>>;
   listTestAllowlist(orgId: string, channel: CommsChannel): Promise<TestAllowlistEntry[]>;
-  /** People admin page (RFC-COMMS-001 §4.6). */
-  listContacts(orgId: string, limit?: number): Promise<CommsContact[]>;
+  /**
+   * People admin page (RFC-COMMS-001 §4.6): `createdAt DESC, id DESC`, filtered and keyset-restricted in the
+   * store. Returns at most `limit + 1` rows; the service slices and builds the cursor page.
+   */
+  listContacts(
+    orgId: string,
+    page: NotificationListPageRequest,
+  ): Promise<CommsContactListRow[]>;
 
   /** Devices (RFC-COMMS-002 §4). A token is an address; registration is idempotent and rebinds. */
   listDeviceTokens(orgId: string, userId: string): Promise<DeviceTokenRow[]>;

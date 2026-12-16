@@ -44,20 +44,6 @@ function parseBoundedInteger(
   return Math.min(Math.max(Number(value), min), max);
 }
 
-function publicFieldValue(
-  raw: unknown,
-  isLocalizable: boolean,
-  locale: string,
-  defaultLocale: string,
-): unknown {
-  if (!isLocalizable || !raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
-  const localized = raw as Record<string, unknown>;
-  if (Object.hasOwn(localized, locale)) return localized[locale];
-  if (Object.hasOwn(localized, defaultLocale)) return localized[defaultLocale];
-  // Do not fall back to an arbitrary locale which may not be enabled for this tenant.
-  return undefined;
-}
-
 export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
   const routes = new Hono();
 
@@ -128,6 +114,11 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       defaultLocale,
       query: query || undefined,
       searchFields,
+      // The adapter composes these fields from published slices only (shared + locale + default).
+      fields: publicFields.map((field) => ({
+        key: field.key,
+        isLocalizable: field.isLocalizable,
+      })),
       limit: limit + 1,
       offset,
     });
@@ -135,13 +126,9 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
     const items = records.slice(0, limit).map((record) => {
       const data: Record<string, unknown> = {};
       for (const field of publicFields) {
-        const value = publicFieldValue(
-          record.data[field.key],
-          field.isLocalizable,
-          locale,
-          defaultLocale,
-        );
-        if (value !== undefined) data[field.key] = value;
+        if (Object.hasOwn(record.data, field.key) && record.data[field.key] !== undefined) {
+          data[field.key] = record.data[field.key];
+        }
       }
       return { id: record.id, data };
     });

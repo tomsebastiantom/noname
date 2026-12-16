@@ -100,6 +100,9 @@ export const documents = pgTable(
     //   tenant_settings -> "default"
     key: text("key").notNull(),
     version: integer("version").notNull().default(1),
+    // Optimistic revision of the working (draft) document. Every draft write bumps it; publishing a locale reads the
+    // revision the editor reviewed and refuses to publish a newer draft (`document_publications.source_version`).
+    revision: integer("revision").notNull().default(1),
     // Which shape of `data` this row was written against (DOC-01). `version` is optimistic concurrency — two rows at the same version can have
     // different shapes — so a reader needs this to interpret an old document instead of guessing.
     schemaVersion: integer("schema_version").notNull().default(1),
@@ -164,14 +167,49 @@ export const documents = pgTable(
      * by this partial index. Archived rows are excluded so the same path can be re-created later.
      */
     routePathUnique: uniqueIndex("documents_route_path_unique")
-      .on(
-        t.orgId,
-        t.environment,
-        sql`(${t.data}->>'path')`,
-        sql`(${t.data}->>'locale')`,
-      )
+      .on(t.orgId, t.environment, sql`(${t.data}->>'path')`, sql`(${t.data}->>'locale')`)
       .where(sql`${t.type} = 'route' AND ${t.status} <> 'archived'`),
   }),
+);
+
+/**
+ * The published projection of a localized content entry.
+ *
+ * One logical entry (`documents` row, which owns the editable draft) publishes as **slices**, never by flipping a
+ * single row status: `scope = 'shared'` (locale `''`) holds the entry's non-localizable fields once, and each
+ * `scope = 'locale'` row holds only that locale's localizable fields. Public reads compose the shared slice with the
+ * requested locale slice and, for missing localizable fields, the published default-locale slice. The draft `data`
+ * column is never read by a live public read, so saving a draft cannot change what visitors see.
+ *
+ * Rows are replaced in place inside the publish transaction (one language activates without touching any other
+ * locale's values); `source_version` records which reviewed draft revision produced the slice and `published_at`
+ * when it went live for that locale.
+ */
+export const documentPublications = pgTable(
+  "document_publications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    /** `shared` (one per entry, locale `''`) or `locale` (localizable fields for `locale`). */
+    scope: text("scope").notNull(),
+    locale: text("locale").notNull().default(""),
+    data: jsonb("data").notNull(),
+    /** The draft revision the editor reviewed when this slice was published. */
+    sourceVersion: integer("source_version").notNull(),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+    publishedBy: text("published_by"),
+  },
+  (t) => [
+    uniqueIndex("document_publications_document_scope_locale_unique").on(
+      t.documentId,
+      t.scope,
+      t.locale,
+    ),
+    index("document_publications_org_document_idx").on(t.orgId, t.documentId),
+  ],
 );
 
 // Per-type schema registry. Defining a content type = inserting one row here. The

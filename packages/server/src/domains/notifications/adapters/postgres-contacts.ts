@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type {
@@ -6,6 +6,7 @@ import type {
   AppendConsentInput,
   CommsChannel,
   CommsContact,
+  CommsContactListRow,
   CommsContactStorage,
   ConsentState,
   DeviceTokenRow,
@@ -286,14 +287,29 @@ export function createCommsContactStorage(db: Database): CommsContactStorage {
       }));
     },
 
-    async listContacts(orgId, limit = 50): Promise<CommsContact[]> {
+    async listContacts(orgId, page): Promise<CommsContactListRow[]> {
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(commsContacts),
+          cursorCreatedAt: sql<string>`to_char(${commsContacts.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(commsContacts)
-        .where(and(eq(commsContacts.orgId, orgId), isNull(commsContacts.deletedAt)))
-        .orderBy(desc(commsContacts.createdAt))
-        .limit(Math.min(Math.max(limit, 1), 200));
-      return rows.map(mapContact);
+        .where(
+          and(
+            eq(commsContacts.orgId, orgId),
+            isNull(commsContacts.deletedAt),
+            page.position
+              ? sql`(${commsContacts.createdAt}, ${commsContacts.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(commsContacts.createdAt), desc(commsContacts.id))
+        // One extra row makes the continuation factual; the service slices to `limit`.
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        ...mapContact(row),
+        cursorCreatedAt,
+      }));
     },
 
     async listDeviceTokens(orgId, userId): Promise<DeviceTokenRow[]> {

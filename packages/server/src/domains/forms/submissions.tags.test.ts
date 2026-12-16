@@ -246,7 +246,11 @@ describe("bulk tagging", () => {
       { actorType: "user" },
     );
 
-    const page = await harness.submissions.list(ORG, { formId: harness.formId, tag: "vip" });
+    const page = await harness.submissions.list(
+      ORG,
+      { formId: harness.formId, tag: "vip" },
+      { limit: 50, position: null },
+    );
     expect(page.items.map((row) => row.id)).toEqual([tagged]);
     // The counts stay whole-form (they are the form's numbers, not the filter's), and the label is echoed back.
     expect(page.counts.total).toBe(2);
@@ -257,7 +261,11 @@ describe("bulk tagging", () => {
   it("refuses a label filter the query cannot express, rather than returning an empty page", async () => {
     const harness = await setup();
     await expect(
-      harness.submissions.list(ORG, { formId: harness.formId, tag: "not a tag!" }),
+      harness.submissions.list(
+        ORG,
+        { formId: harness.formId, tag: "not a tag!" },
+        { limit: 50, position: null },
+      ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 });

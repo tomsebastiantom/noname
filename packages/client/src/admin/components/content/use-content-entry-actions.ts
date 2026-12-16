@@ -135,9 +135,12 @@ export function useContentEntryAdminActions(options: {
       successMessage: messages.entrySavedMessage,
       onPendingChange: setSaving,
       onSuccess: async () => {
-        setStatus("draft");
         await executeAction("listContentEntries", { contentType });
-        setLocalEntries((get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? []);
+        const rows = (get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? [];
+        setLocalEntries(rows);
+        // The entry-level badge is the server's status; saving a draft never pretends it was published or demoted.
+        const current = rows.find((row) => row.id === selectedId);
+        if (current) setStatus(current.status);
       },
     });
   }
@@ -155,17 +158,28 @@ export function useContentEntryAdminActions(options: {
           locale,
           collectionId: parseCollectionId(folderInput),
         });
-        await executeAction("publishContentEntry", { contentType, id: selectedId });
+        // The save created a new draft revision; publish exactly that revision for every enabled locale.
+        await executeAction("listContentEntries", { contentType });
+        const rows = (get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? [];
+        const current = rows.find((row) => row.id === selectedId);
+        if (!current) throw new Error("The saved content entry was not found after reload");
+        await executeAction("publishContentEntry", {
+          contentType,
+          id: selectedId,
+          all: true,
+          expectedRevision: current.revision,
+        });
       },
       {
         successMessage: messages.entryPublishedMessage,
         onPendingChange: setPublishing,
         onSuccess: async () => {
-          setStatus("published");
           await executeAction("listContentEntries", { contentType });
-          setLocalEntries(
-            (get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? [],
-          );
+          const nextRows =
+            (get(ADMIN_STATE.content.entries) as ContentEntryRow[] | undefined) ?? [];
+          setLocalEntries(nextRows);
+          const published = nextRows.find((row) => row.id === selectedId);
+          if (published) setStatus(published.status);
         },
       },
     );

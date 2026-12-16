@@ -4,6 +4,7 @@ export {
   type ContentEntryRow,
   type ContentTypeSummary,
   createContentEntry,
+  getContentEntry,
   getContentType,
   loadEntryFields,
   publishContentEntry,

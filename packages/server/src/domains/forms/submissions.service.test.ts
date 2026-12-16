@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../kernel/http/pagination";
 import { createFormsService } from "./service";
-import { createFormSubmissionsService, MIN_FILL_MS } from "./submissions.service";
+import {
+  createFormSubmissionsService,
+  FORM_SUBMISSION_LIST_CURSOR_KIND,
+  formSubmissionListFingerprint,
+  MIN_FILL_MS,
+} from "./submissions.service";
+import type { SubmissionCursorPosition } from "./ports";
 import { memoryStorage } from "./test-storage";
 import { memorySubmissions } from "./test-submissions";
 
 const ORG = "org-1";
+const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "k".repeat(32) }] });
 
 const baseFields = [
   { key: "name", type: "text" as const, label: "Name", required: true },
@@ -30,7 +38,7 @@ describe("form submissions service", () => {
     docs = memoryStorage();
     forms = createFormsService({ storage: docs });
     repo = memorySubmissions();
-    service = createFormSubmissionsService({ forms, submissions: repo });
+    service = createFormSubmissionsService({ forms, submissions: repo, cursorCodec });
     const created = await forms.create(ORG, {
       title: "Spring intake",
       fields: baseFields,
@@ -262,9 +270,42 @@ describe("form submissions service", () => {
         { idempotencyKey: `page-${index}` },
       );
     }
-    const page = await service.list(ORG, { formId, limit: 2 });
+    const page = await service.list(ORG, { formId }, { limit: 2, position: null });
     expect(page.items).toHaveLength(2);
-    expect(page.nextBefore).toBeTruthy();
+    expect(page.nextCursor).toBeTruthy();
+  });
+
+  it("pages size 1 across equal timestamps without skipping or repeating a row", async () => {
+    const tied = new Date("2026-12-01T10:00:00.000Z");
+    for (let index = 0; index < 4; index += 1) {
+      await service.submit(
+        ORG,
+        {
+          formId,
+          formVersion: publishedVersion,
+          answers,
+          control: control({ clientKey: `tie-${index}` }),
+        },
+        { idempotencyKey: `tie-${index}` },
+      );
+    }
+    for (const row of repo.rows) row.createdAt = new Date(tied);
+    const filter = { formId };
+    const fingerprint = formSubmissionListFingerprint(filter);
+    const seen: string[] = [];
+    let position: SubmissionCursorPosition | null = null;
+    for (let guard = 0; guard < 6; guard += 1) {
+      const page = await service.list(ORG, filter, { limit: 1, position });
+      expect(page.items.length).toBeLessThanOrEqual(1);
+      seen.push(...page.items.map((row) => row.id));
+      if (page.nextCursor === null) break;
+      position = cursorCodec.decode<SubmissionCursorPosition>(page.nextCursor, {
+        kind: FORM_SUBMISSION_LIST_CURSOR_KIND,
+        fingerprint,
+      });
+    }
+    expect(seen).toHaveLength(4);
+    expect(new Set(seen).size).toBe(4);
   });
 
   it("exports CSV with field labels as headers and quoted cells", async () => {
@@ -345,7 +386,7 @@ describe("form submissions service", () => {
     const removed = await service.remove(ORG, created.submissionId);
     expect(removed?.id).toBe(created.submissionId);
     expect(await service.get(ORG, created.submissionId)).toBeNull();
-    const page = await service.list(ORG, { formId });
+    const page = await service.list(ORG, { formId }, { limit: 50, position: null });
     expect(page.items).toHaveLength(0);
   });
 });

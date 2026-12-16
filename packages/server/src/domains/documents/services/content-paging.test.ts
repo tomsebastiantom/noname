@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { createContentService } from "./content.service";
 
 function service(listDocuments = vi.fn(async () => [])) {
-  return { content: createContentService({ listDocuments } as never), listDocuments };
+  return {
+    content: createContentService({
+      listDocuments,
+      findContentTypeByName: vi.fn(async () => null),
+    } as never),
+    listDocuments,
+  };
 }
 
 describe("content list paging", () => {

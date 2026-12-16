@@ -14,6 +14,69 @@ import { layoutRenderAsSchema } from "./edge";
 export const documentEnvironmentDtoSchema = z.enum(["live", "preview"]);
 export const documentStatusDtoSchema = z.enum(["draft", "published", "archived"]);
 
+/**
+ * Localized publication state of a content entry (LOCALE — one draft, per-locale published slices).
+ *
+ * `state` names the truth for one locale: never published, published and current, published with
+ * later draft edits, disabled by tenant settings, or invalid/incomplete for its required fields.
+ * It is derived from the published slices and the draft, never from the row-level `status` alone.
+ */
+export const contentLocalePublicationStateSchema = z.enum([
+  "never_published",
+  "published",
+  "draft_changes",
+  "disabled",
+  "invalid",
+]);
+
+export const contentLocalePublicationDtoSchema = z.object({
+  locale: z.string(),
+  enabled: z.boolean(),
+  state: contentLocalePublicationStateSchema,
+  published: z.boolean(),
+  hasDraftChanges: z.boolean(),
+  /** Whether publishing just this locale would pass the required-field gate right now. */
+  canPublish: z.boolean(),
+  changedFields: z.array(z.string()),
+  missingRequiredFields: z.array(z.string()),
+  errors: z.array(z.string()),
+  publishedAt: z.string().nullable(),
+  /** The draft revision this locale slice was published from; null when never published. */
+  publishedRevision: z.number().int().nullable(),
+});
+
+/** Shared / non-localizable values: one entry-wide published slice, so a change applies to every locale. */
+export const contentSharedPublicationDtoSchema = z.object({
+  published: z.boolean(),
+  hasDraftChanges: z.boolean(),
+  changedFields: z.array(z.string()),
+  missingRequiredFields: z.array(z.string()),
+  errors: z.array(z.string()),
+  publishedAt: z.string().nullable(),
+  publishedRevision: z.number().int().nullable(),
+});
+
+export const contentPublicationDtoSchema = z.object({
+  defaultLocale: z.string(),
+  /** The draft revision these states were computed from. */
+  revision: z.number().int(),
+  locales: z.array(contentLocalePublicationDtoSchema),
+  shared: contentSharedPublicationDtoSchema,
+});
+
+/** The body of `PUT /api/documents/:type/:id/publish`: an explicit locale set OR `all`, plus the reviewed revision. */
+export const contentPublishRequestSchema = z
+  .object({
+    locales: z.array(z.string().min(1)).min(1).optional(),
+    all: z.literal(true).optional(),
+    expectedRevision: z.number().int().positive(),
+  })
+  .strict()
+  .refine((value) => (value.locales !== undefined) !== (value.all === true), {
+    message: "provide either locales or all: true (not both, not neither)",
+    path: ["locales"],
+  });
+
 /** The row every document type shares. */
 const documentRowSchema = z.object({
   id: z.string(),
@@ -68,7 +131,24 @@ export const platformDocumentDtoSchema = documentRowSchema.extend({
  */
 export const contentEntryDtoSchema = documentRowSchema.extend({
   type: z.string().regex(/^[a-z0-9_]+$/, "content type names are lowercase snake_case"),
+  /** Optimistic draft revision; publishing must cite the revision the editor reviewed. */
+  revision: z.number().int().positive(),
+  /** Per-locale and shared publication state (present on admin reads). */
+  publication: contentPublicationDtoSchema.optional(),
 });
+
+/** Result of publishing an entry in selected locales (or all enabled locales). */
+export const contentPublishResultDtoSchema = z.object({
+  /** The entry after the publish, with its new per-locale publication state. */
+  entry: contentEntryDtoSchema,
+  /** Locale slices activated by this call, in tenant locale order. */
+  publishedLocales: z.array(z.string()),
+  /** Whether the shared slice was (re)published, applying to every published locale. */
+  sharedPublished: z.boolean(),
+});
+
+export type ContentEntryDto = z.infer<typeof contentEntryDtoSchema>;
+export type ContentPublishResultDto = z.infer<typeof contentPublishResultDtoSchema>;
 
 /** A platform document, for callers that need a typed row. */
 export const documentDtoSchema = platformDocumentDtoSchema;
@@ -433,7 +513,7 @@ export const contentRouteTable = {
   publish: {
     method: "PUT",
     path: "/api/documents/:type/:id/publish",
-    response: contentEntryDtoSchema,
+    response: contentPublishResultDtoSchema,
   },
   remove: {
     method: "DELETE",

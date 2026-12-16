@@ -23,6 +23,10 @@ export type DocumentOpPayload =
   | {
       opType: "lifecycle";
       action: "publish" | "archive" | "delete";
+      /** Localized content publish: the locale slices activated by this operation. */
+      locales?: string[];
+      /** Whether the shared slice went live with this publish. */
+      sharedPublished?: boolean;
     };
 
 export function buildSpecPatchPayload(

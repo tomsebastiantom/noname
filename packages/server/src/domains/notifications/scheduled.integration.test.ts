@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)("comms scheduled sends", () => {
     expect(mine[0]?.payload).toMatchObject({ trigger: "due" });
 
     // The future row is queued but not due; the cancelled one is neither.
-    const queued = await listScheduled(db, ORG);
+    const queued = await listScheduled(db, ORG, { limit: 50, position: null });
     expect(queued.map((row) => row.id).sort()).toEqual([due.id, future.id].sort());
 
     await markScheduledProcessed(db, due.id);

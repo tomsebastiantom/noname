@@ -79,12 +79,9 @@ export function registerRedirectRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     if (denied) return denied;
     const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_PUBLISH);
     if (actor instanceof Response) return actor;
-    const published = await content.publish(
-      orgId,
-      REDIRECT_DOCUMENT_TYPE,
-      row.id,
-      auditFromContext(c, actor),
-    );
-    return ok(c, parseWire(redirectRouteTable.publish.response, published, "redirect map"));
+    const published = await content.publish(orgId, REDIRECT_DOCUMENT_TYPE, row.id, {
+      audit: auditFromContext(c, actor),
+    });
+    return ok(c, parseWire(redirectRouteTable.publish.response, published.entry, "redirect map"));
   });
 }

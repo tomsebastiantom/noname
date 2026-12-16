@@ -76,7 +76,7 @@ const record = {
   version: 8,
   meta: { searchText: "private indexed metadata" },
   data: {
-    title: { "en-US": "Blue sneakers", "fr-CA": "Chaussures bleues" },
+    title: "Chaussures bleues",
     price: 99.99,
     internalCost: 14,
   },
@@ -128,6 +128,10 @@ describe("keyed storefront published-content API", () => {
         limit: 2,
         offset: 0,
         searchFields: [
+          { key: "title", isLocalizable: true },
+          { key: "price", isLocalizable: false },
+        ],
+        fields: [
           { key: "title", isLocalizable: true },
           { key: "price", isLocalizable: false },
         ],

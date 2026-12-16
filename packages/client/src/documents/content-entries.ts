@@ -1,4 +1,6 @@
 import {
+  type ContentEntryDto,
+  type ContentPublishResultDto,
   contentRouteTable,
   contentTypeRouteTable,
   documentAssetRouteTable,
@@ -48,9 +50,16 @@ export interface ContentEntryRow {
   id: string;
   key: string;
   status: string;
+  /** Optimistic draft revision, required by the publish API. */
+  revision: number;
   collectionId?: string | null;
   data: Record<string, unknown>;
+  /** Per-locale and shared publication state, present on admin reads. */
+  publication?: NonNullable<ContentEntryDto["publication"]>;
 }
+
+export type ContentEntryPublication = NonNullable<ContentEntryDto["publication"]>;
+export type ContentPublishResult = ContentPublishResultDto;
 
 const DEFAULT_LOCALE = DEFAULT_CONTENT_LOCALE;
 
@@ -165,6 +174,14 @@ export async function listEntries(contentType: string): Promise<ContentEntryRow[
   );
 }
 
+/** One entry with its draft revision and per-locale publication state. */
+export async function getContentEntry(contentType: string, id: string): Promise<ContentEntryDto> {
+  return apiFetchDataParsed(
+    fillPath(contentRouteTable.get, { type: contentType, id }),
+    contentRouteTable.get.response,
+  );
+}
+
 export async function loadEntryFields(
   contentType: string,
   id: string,
@@ -184,14 +201,17 @@ export async function saveContentEntry(input: {
   values: Record<string, string>;
   locale?: string;
   collectionId?: string | null;
-}): Promise<void> {
+}): Promise<ContentEntryDto> {
   const locale = input.locale ?? DEFAULT_LOCALE;
   const headers = { "Content-Type": "application/json", ...clientOpHeaders() };
   const { localizable, global } = splitSavePayload(input.values, input.schema);
 
+  let saved: ContentEntryDto | null = null;
+
   if (Object.keys(localizable).length > 0) {
-    await apiFetchVoid(
+    saved = await apiFetchDataParsed(
       fillPath(contentRouteTable.update, { type: input.contentType, id: input.id }, { locale }),
+      contentRouteTable.update.response,
       { method: "PUT", headers, body: JSON.stringify(localizable) },
     );
   }
@@ -202,8 +222,9 @@ export async function saveContentEntry(input: {
   }
 
   if (Object.keys(globalBody).length > 0) {
-    await apiFetchVoid(
+    saved = await apiFetchDataParsed(
       fillPath(contentRouteTable.update, { type: input.contentType, id: input.id }),
+      contentRouteTable.update.response,
       {
         method: "PUT",
         headers,
@@ -211,12 +232,34 @@ export async function saveContentEntry(input: {
       },
     );
   }
+
+  // Every draft save is a new revision. Callers that saved nothing still need the current row so
+  // they can publish with an explicit revision.
+  return saved ?? getContentEntry(input.contentType, input.id);
 }
 
-export async function publishContentEntry(contentType: string, id: string): Promise<void> {
-  await apiFetchVoid(fillPath(contentRouteTable.publish, { type: contentType, id }), {
-    method: "PUT",
-  });
+/**
+ * Publishes selected locales (or all enabled locales) at the reviewed draft revision. The server
+ * rejects disabled/unknown/invalid locales and a stale revision; it never drops a requested locale.
+ */
+export async function publishContentEntry(
+  contentType: string,
+  id: string,
+  options: { locales?: string[]; all?: boolean; expectedRevision: number },
+): Promise<ContentPublishResultDto> {
+  const body =
+    options.locales !== undefined
+      ? { locales: options.locales, expectedRevision: options.expectedRevision }
+      : { all: options.all ?? true, expectedRevision: options.expectedRevision };
+  return apiFetchDataParsed(
+    fillPath(contentRouteTable.publish, { type: contentType, id }),
+    contentRouteTable.publish.response,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 export async function createContentEntry(input: {

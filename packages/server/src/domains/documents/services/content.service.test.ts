@@ -19,6 +19,7 @@ describe("content write hook and op history (SRV-ID-04)", () => {
       },
       findDocuments: async () => [],
       listDocuments: async () => [],
+      listContentPublications: async () => [],
     };
     const service = createContentService(storage as never, contentValidator, {
       beforePersist: async (_orgId, _type, data) => ({ ...data, secretRef: "auth_provider/x" }),

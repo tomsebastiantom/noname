@@ -91,14 +91,16 @@ describe("inbox and retry routes satisfy their descriptors", () => {
   };
 
   it("serializes an inbox item's timestamps before validating", async () => {
-    const routes = app({ listInbox: vi.fn(async () => [ITEM]) });
+    const routes = app({
+      listInbox: vi.fn(async () => ({ items: [ITEM], nextCursor: null })),
+    });
 
     const response = await routes.request("/notifications/inbox");
     const payload = await data(response);
 
     expect(response.status).toBe(200);
     expect(notificationRouteTable.inbox.response.safeParse(payload).success).toBe(true);
-    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+    expect((payload as { items: Array<Record<string, unknown>> }).items[0]?.createdAt).toBe(
       "2026-11-30T10:00:00.000Z",
     );
   });
@@ -106,7 +108,9 @@ describe("inbox and retry routes satisfy their descriptors", () => {
   it("rejects an inbox item without its title", async () => {
     // The parent returned this unvalidated and the panel rendered an empty row.
     const { title: _dropped, ...withoutTitle } = ITEM;
-    const routes = app({ listInbox: vi.fn(async () => [withoutTitle]) });
+    const routes = app({
+      listInbox: vi.fn(async () => ({ items: [withoutTitle], nextCursor: null })),
+    });
 
     const response = await routes.request("/notifications/inbox");
     const payload = (await response.json()) as { code?: string };
@@ -177,14 +181,16 @@ describe("deliveries, contacts and the observe report", () => {
   };
 
   it("serializes a delivery's timestamps and keeps its attempt count", async () => {
-    const routes = app({ listDeliveries: vi.fn(async () => [DELIVERY]) });
+    const routes = app({
+      listDeliveries: vi.fn(async () => ({ items: [DELIVERY], nextCursor: null })),
+    });
 
     const response = await routes.request("/notifications/deliveries");
     const payload = await data(response);
 
     expect(response.status).toBe(200);
     expect(notificationRouteTable.deliveries.response.safeParse(payload).success).toBe(true);
-    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+    expect((payload as { items: Array<Record<string, unknown>> }).items[0]?.createdAt).toBe(
       "2026-11-30T10:00:00.000Z",
     );
   });
@@ -192,19 +198,22 @@ describe("deliveries, contacts and the observe report", () => {
   it("rejects a contact whose consent state the contract does not declare", async () => {
     // The parent returned this unvalidated; the People page rendered an unstyled row.
     const routes = app({
-      listContacts: vi.fn(async () => [
-        {
-          id: "c-1",
-          userId: null,
-          email: "person@example.com",
-          phone: null,
-          locale: "en",
-          marketingConsent: "maybe",
-          emailSuppressed: false,
-          phoneSuppressed: false,
-          createdAt: new Date("2026-11-30T10:00:00.000Z"),
-        },
-      ]),
+      listContacts: vi.fn(async () => ({
+        items: [
+          {
+            id: "c-1",
+            userId: null,
+            email: "person@example.com",
+            phone: null,
+            locale: "en",
+            marketingConsent: "maybe",
+            emailSuppressed: false,
+            phoneSuppressed: false,
+            createdAt: new Date("2026-11-30T10:00:00.000Z"),
+          },
+        ],
+        nextCursor: null,
+      })),
     });
 
     const response = await routes.request("/notifications/contacts");
@@ -229,6 +238,17 @@ describe("deliveries, contacts and the observe report", () => {
     expect(
       notificationRouteTable.observeReport.response.safeParse(await data(response)).success,
     ).toBe(true);
+  });
+
+  it("refuses legacy offset and names an invalid limit", async () => {
+    const listDeliveries = vi.fn(async () => ({ items: [], nextCursor: null }));
+    const routes = app({ listDeliveries });
+    const legacy = await routes.request("/notifications/deliveries?offset=10");
+    expect(legacy.status).toBe(400);
+    const invalid = await routes.request("/notifications/deliveries?limit=0");
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as { code: string }).code).toBe("INVALID_PAGE_LIMIT");
+    expect(listDeliveries).not.toHaveBeenCalled();
   });
 });
 

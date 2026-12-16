@@ -55,32 +55,38 @@ function makeDeps(overrides: Partial<AdminOverviewDeps> = {}): AdminOverviewDeps
     },
     notifications: {
       countFailedDeliveries: async () => 137,
-      listScheduled: async () => [
-        {
-          id: "later",
-          deliverAt: "2026-12-20T10:00:00.000Z",
-          payload: { trigger: "form-submitted", email: "later@example.com" },
-        },
-        {
-          id: "sooner",
-          deliverAt: "2026-12-18T09:00:00.000Z",
-          payload: { trigger: "order.paid", to: "sooner@example.com" },
-        },
-        {
-          id: "unknown",
-          deliverAt: "2026-12-19T09:00:00.000Z",
-          payload: "not-an-object",
-        },
-      ],
-      listInbox: async () => [
-        {
-          id: "inbox-1",
-          title: "Order paid",
-          body: "An order was paid.",
-          createdAt: new Date("2026-12-14T11:00:00.000Z"),
-          readAt: null,
-        },
-      ],
+      listScheduled: async () => ({
+        items: [
+          {
+            id: "later",
+            deliverAt: "2026-12-20T10:00:00.000Z",
+            payload: { trigger: "form-submitted", email: "later@example.com" },
+          },
+          {
+            id: "sooner",
+            deliverAt: "2026-12-18T09:00:00.000Z",
+            payload: { trigger: "order.paid", to: "sooner@example.com" },
+          },
+          {
+            id: "unknown",
+            deliverAt: "2026-12-19T09:00:00.000Z",
+            payload: "not-an-object",
+          },
+        ],
+        nextCursor: null,
+      }),
+      listInbox: async () => ({
+        items: [
+          {
+            id: "inbox-1",
+            title: "Order paid",
+            body: "An order was paid.",
+            createdAt: new Date("2026-12-14T11:00:00.000Z"),
+            readAt: null,
+          },
+        ],
+        nextCursor: null,
+      }),
       countUnreadInbox: async () => 2,
     },
     webhooks: {

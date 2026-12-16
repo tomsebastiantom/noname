@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatApiError } from "../../lib/api";
 import {
   CONTENT_DEFAULT_LOCALE,
+  getContentEntry,
   getContentType,
   loadEntryFields,
   publishContentEntry,
@@ -25,6 +26,7 @@ export function useContentDraft(
   const [schema, setSchema] = useState<ContentTypeSchema | null>(null);
   const [baseline, setBaseline] = useState<Record<string, string>>({});
   const [values, setValues] = useState<Record<string, string>>({});
+  const [revision, setRevision] = useState<number | null>(null);
   const [loading, setLoading] = useState(Boolean(parsed));
   const [loadError, setLoadError] = useState<string | null>(null);
   const labelsRef = useRef(labels);
@@ -35,6 +37,7 @@ export function useContentDraft(
       setSchema(null);
       setBaseline({});
       setValues({});
+      setRevision(null);
       setLoading(false);
       setLoadError(null);
       return;
@@ -53,11 +56,15 @@ export function useContentDraft(
             text.contentTypeNotFoundTemplate.replace("{contentType}", parsed.contentType),
           );
         }
-        const fields = await loadEntryFields(parsed.contentType, parsed.entryId, locale);
+        const [fields, entry] = await Promise.all([
+          loadEntryFields(parsed.contentType, parsed.entryId, locale),
+          getContentEntry(parsed.contentType, parsed.entryId),
+        ]);
         if (cancelled) return;
         setSchema(typeDef.schema);
         setBaseline(fields);
         setValues(fields);
+        setRevision(entry.revision);
       } catch (err) {
         if (!cancelled) {
           const text = labelsRef.current ?? visualEditorShellLabels;
@@ -65,6 +72,7 @@ export function useContentDraft(
           setSchema(null);
           setBaseline({});
           setValues({});
+          setRevision(null);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -87,20 +95,25 @@ export function useContentDraft(
 
   const saveContent = useCallback(async () => {
     if (!parsed || !schema) return;
-    await saveContentEntry({
+    const saved = await saveContentEntry({
       contentType: parsed.contentType,
       id: parsed.entryId,
       schema,
       values,
       locale,
     });
+    setRevision(saved.revision);
     setBaseline({ ...values });
   }, [parsed, schema, values, locale]);
 
   const publishContent = useCallback(async () => {
-    if (!parsed) return;
-    await publishContentEntry(parsed.contentType, parsed.entryId);
-  }, [parsed]);
+    if (!parsed || revision === null) return;
+    const result = await publishContentEntry(parsed.contentType, parsed.entryId, {
+      all: true,
+      expectedRevision: revision,
+    });
+    setRevision(result.entry.revision);
+  }, [parsed, revision]);
 
   const discardContent = useCallback(() => {
     setValues({ ...baseline });

@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useState } from "react";
-import type { CommsInboxItem } from "../../auth/notifications-settings";
+import type { CommsInboxPage } from "../../auth/notifications-settings";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import {
@@ -21,6 +21,8 @@ export type CommsInboxPanelLabels = {
   loadingLabel: string;
   emptyLabel: string;
   refreshLabel: string;
+  previousPageLabel: string;
+  nextPageLabel: string;
   unreadOnlyLabel: string;
   allLabel: string;
   markReadLabel: string;
@@ -68,16 +70,50 @@ export function CommsInboxPanel({
   markReadAction = "markCommsInboxRead",
 }: CommsInboxPanelProps) {
   const [unreadOnly, setUnreadOnly] = useState(false);
+  // The server returns a forward cursor only. Previous replays a cursor saved when Next succeeded.
+  const [cursors, setCursors] = useState<Array<string | null>>([null]);
+  const currentCursor = cursors[cursors.length - 1] ?? null;
 
-  const rows = useStateValue(statePaths.loaded) as CommsInboxItem[] | null | undefined;
+  const page = useStateValue(statePaths.loaded) as CommsInboxPage | null | undefined;
+  const rows = page?.items ?? [];
   const loading = (useStateValue(statePaths.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(statePaths.error) as string | null | undefined;
 
   useCommsInboxStream(() => {
-    void executeAction(loadAction, { unreadOnly });
+    void executeAction(loadAction, {
+      unreadOnly,
+      ...(currentCursor ? { cursor: currentCursor } : {}),
+    });
   }, enabled);
 
   const displayError = mergeCatalogError(error, loadError);
+
+  function loadFirst(unread: boolean) {
+    setUnreadOnly(unread);
+    setCursors([null]);
+    clearError();
+    void executeAction(loadAction, { unreadOnly: unread });
+  }
+
+  function goNext() {
+    if (!page?.nextCursor) return;
+    const target = page.nextCursor;
+    setCursors((history) => [...history, target]);
+    void executeAction(loadAction, {
+      unreadOnly,
+      cursor: target,
+    });
+  }
+
+  function goPrevious() {
+    if (cursors.length <= 1) return;
+    const target = cursors[cursors.length - 2] ?? null;
+    setCursors((history) => history.slice(0, -1));
+    void executeAction(loadAction, {
+      unreadOnly,
+      ...(target ? { cursor: target } : {}),
+    });
+  }
 
   return (
     <Card>
@@ -98,9 +134,7 @@ export function CommsInboxPanel({
             variant={unreadOnly ? "default" : "outline"}
             size="sm"
             onClick={() => {
-              clearError();
-              setUnreadOnly(true);
-              void executeAction(loadAction, { unreadOnly: true });
+              loadFirst(true);
             }}
           >
             {labels.unreadOnlyLabel}
@@ -110,9 +144,7 @@ export function CommsInboxPanel({
             variant={!unreadOnly ? "default" : "outline"}
             size="sm"
             onClick={() => {
-              clearError();
-              setUnreadOnly(false);
-              void executeAction(loadAction, { unreadOnly: false });
+              loadFirst(false);
             }}
           >
             {labels.allLabel}
@@ -124,7 +156,10 @@ export function CommsInboxPanel({
             disabled={loading}
             onClick={() => {
               clearError();
-              void executeAction(loadAction, { unreadOnly });
+              void executeAction(loadAction, {
+                unreadOnly,
+                ...(currentCursor ? { cursor: currentCursor } : {}),
+              });
             }}
           >
             {labels.refreshLabel}
@@ -135,11 +170,11 @@ export function CommsInboxPanel({
           <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
         ) : null}
 
-        {!loading && (rows?.length ?? 0) === 0 ? (
+        {!loading && rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.emptyLabel}</p>
         ) : null}
 
-        {(rows?.length ?? 0) > 0 ? (
+        {rows.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -152,7 +187,7 @@ export function CommsInboxPanel({
                 </tr>
               </thead>
               <tbody>
-                {rows?.map((row) => (
+                {rows.map((row) => (
                   <tr key={row.id} className="border-b align-top">
                     <td className="py-2 pr-4 whitespace-nowrap">{formatWhen(row.createdAt)}</td>
                     <td className="py-2 pr-4">
@@ -169,7 +204,11 @@ export function CommsInboxPanel({
                           variant="outline"
                           onClick={() => {
                             clearError();
-                            void executeAction(markReadAction, { itemId: row.id });
+                            void executeAction(markReadAction, {
+                              itemId: row.id,
+                              unreadOnly,
+                              ...(currentCursor ? { cursor: currentCursor } : {}),
+                            });
                           }}
                         >
                           {labels.markReadLabel}
@@ -180,6 +219,28 @@ export function CommsInboxPanel({
                 ))}
               </tbody>
             </table>
+          </div>
+        ) : null}
+        {!loading && (rows.length > 0 || cursors.length > 1) ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || cursors.length <= 1}
+              onClick={goPrevious}
+            >
+              {labels.previousPageLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || !page?.nextCursor}
+              onClick={goNext}
+            >
+              {labels.nextPageLabel}
+            </Button>
           </div>
         ) : null}
       </CardContent>

@@ -264,18 +264,32 @@ export interface SubmissionListFilters {
   q?: string;
   /** Inclusive lower bound on `created_at` — the operator's "from" date. */
   after?: Date;
-  /**
-   * Exclusive upper bound on `created_at`. It is simultaneously the date filter's "to" bound and the keyset cursor
-   * (`nextBefore`), because those are the same predicate: "older than this instant". A page request therefore never
-   * needs to remember the original upper bound it started from.
-   */
+  /** Exclusive upper bound on `created_at` — the operator's "to" date, never a pagination cursor. */
   before?: Date;
   /**
    * One tag to filter by (RFC-FORM-003 §6). `tags @> ARRAY[tag]`, which the GIN index serves: "the rows labelled
    * follow-up", not a text search over the label list. Canonical form is applied by the service.
    */
   tag?: string;
-  limit?: number;
+}
+
+/**
+ * The self-contained keyset position of the submissions list: the exact UTC `createdAt` literal to the
+ * microsecond plus the row id. Order is `createdAt DESC, id DESC`, so both parts compare descending.
+ */
+export type SubmissionCursorPosition = readonly [createdAt: string, id: string];
+
+/** The typed page request a service/adapter receives — never raw ciphertext. */
+export interface SubmissionListPageRequest {
+  /** Effective limit after endpoint capping. */
+  limit: number;
+  position: SubmissionCursorPosition | null;
+}
+
+/** A store row: the DTO plus the exact sort value the service encodes as the cursor position. */
+export interface SubmissionListRow extends SubmissionDTO {
+  /** Internal exact-microsecond `created_at`; never projected to the wire. */
+  cursorCreatedAt: string;
 }
 
 /**
@@ -403,7 +417,15 @@ export interface FormSubmissionsRepository {
   findByIds(orgId: string, ids: string[]): Promise<SubmissionDTO[]>;
   /** The settlement subscriber's lookup: a provider reference is unique per tenant. */
   findByCheckoutId(orgId: string, checkoutId: string): Promise<SubmissionDTO | null>;
-  list(orgId: string, filters?: SubmissionListFilters): Promise<SubmissionDTO[]>;
+  /**
+   * Submissions list ordered `createdAt DESC, id DESC`, filtered and keyset-restricted in the store. Returns at
+   * most `limit + 1` rows; the service slices and builds the factual `nextCursor`.
+   */
+  list(
+    orgId: string,
+    filters: SubmissionListFilters | undefined,
+    page: SubmissionListPageRequest,
+  ): Promise<SubmissionListRow[]>;
   /**
    * Export path (RFC-REPORTS-001 §6): the same rows, **without the page cap**, bounded by the export
    * cap. `list` clamps at 200, and reusing it made the CSV silently truncate at 200 while reporting

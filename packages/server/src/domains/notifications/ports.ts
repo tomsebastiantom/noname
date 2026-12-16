@@ -1,5 +1,7 @@
+import type { CursorPage } from "@noname/contracts";
 import type * as broadcastStore from "./broadcast-store";
 import type * as digest from "./digest";
+import type { NotificationListPageRequest } from "./pagination";
 import type * as scheduled from "./scheduled";
 
 /**
@@ -12,7 +14,10 @@ export interface NotificationsStore {
     input: Parameters<typeof scheduled.scheduleSend>[1],
   ): ReturnType<typeof scheduled.scheduleSend>;
   cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
-  listScheduled(orgId: string, limit?: number): ReturnType<typeof scheduled.listScheduled>;
+  listScheduled(
+    orgId: string,
+    page: NotificationListPageRequest,
+  ): ReturnType<typeof scheduled.listScheduled>;
   listDueScheduled(now?: Date, limit?: number): ReturnType<typeof scheduled.listDueScheduled>;
   markScheduledProcessed(id: string): Promise<void>;
   appendDigestItem(
@@ -170,8 +175,6 @@ export interface CommsDeliveryEventDTO {
 
 export interface ListDeliveriesQuery {
   status?: string;
-  limit?: number;
-  offset?: number;
   includeEvents?: boolean;
 }
 
@@ -205,8 +208,6 @@ export interface CommsInboxItemDTO {
 
 export interface ListInboxQuery {
   unreadOnly?: boolean;
-  limit?: number;
-  offset?: number;
 }
 
 /** RFC-COMMS-001 §4.6 — the People page row. */
@@ -276,7 +277,11 @@ export interface NotificationsService {
   enqueueEmail(orgId: string, input: SendEmailInput): Promise<SendEmailResult>;
   enqueueTemplatedEmail(orgId: string, input: SendTemplatedEmailInput): Promise<SendEmailResult>;
   notify(orgId: string, input: NotifyInput): Promise<SendEmailResult>;
-  listDeliveries(orgId: string, query?: ListDeliveriesQuery): Promise<CommsDeliveryDTO[]>;
+  listDeliveries(
+    orgId: string,
+    query: ListDeliveriesQuery,
+    page: NotificationListPageRequest,
+  ): Promise<CursorPage<CommsDeliveryDTO>>;
   /** Exact count of deliveries that failed, bounced or were complained about (admin overview attention). */
   countFailedDeliveries(orgId: string): Promise<number>;
   retryDelivery(orgId: string, deliveryId: string): Promise<SendEmailResult>;
@@ -295,9 +300,17 @@ export interface NotificationsService {
     rawBody: string,
     headers: Record<string, string | undefined>,
   ): Promise<{ received: boolean; matched: boolean; duplicate?: boolean }>;
-  listInbox(orgId: string, userId: string, query?: ListInboxQuery): Promise<CommsInboxItemDTO[]>;
+  listInbox(
+    orgId: string,
+    userId: string,
+    query: ListInboxQuery,
+    page: NotificationListPageRequest,
+  ): Promise<CursorPage<CommsInboxItemDTO>>;
   markInboxRead(orgId: string, userId: string, itemId: string): Promise<CommsInboxItemDTO | null>;
-  listContacts(orgId: string, query?: { limit?: number }): Promise<CommsContactDTO[]>;
+  listContacts(
+    orgId: string,
+    page: NotificationListPageRequest,
+  ): Promise<CursorPage<CommsContactDTO>>;
   explainContact(
     orgId: string,
     contactId: string,
@@ -313,7 +326,10 @@ export interface NotificationsService {
   removeDevice(orgId: string, userId: string, deviceId: string): Promise<boolean>;
   /** RFC-COMMS-003: cancels a scheduled send by business key; zero means nothing was queued. */
   cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
-  listScheduled(orgId: string): Promise<Array<{ id: string; deliverAt: string; payload: unknown }>>;
+  listScheduled(
+    orgId: string,
+    page: NotificationListPageRequest,
+  ): Promise<CursorPage<{ id: string; deliverAt: string; payload: unknown }>>;
   /** RFC-COMMS-004 §3 — "message everyone in this audience". */
   broadcast(orgId: string, input: BroadcastInput): Promise<BroadcastResultDTO>;
   /** RFC-COMMS-004 §3: progress of a queued broadcast, or null when it is not one of ours. */
