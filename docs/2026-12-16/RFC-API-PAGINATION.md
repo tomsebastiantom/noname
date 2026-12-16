@@ -6,6 +6,8 @@
 
 **Owner direction — pre-release, direct replacement:** We are developing a pre-release product and do not need backward compatibility for pagination. Do not plan or build backward-compatible API versions, old/new API coexistence, compatibility methods or facades, old method names/aliases, deprecation windows, release rollover paths, dual read/write modes, fallback paths or data backfill. Change the pagination contract, implementations, callers and tests directly; a development database may be reset/recreated and seeded where a schema change needs it. This is a design constraint on the proposal only — it is not approval to implement.
 
+**Client delivery is in scope:** The implementation is not complete when only the server returns cursor pages. Updating the client request/state setup and every consuming UI/data layer to the new pagination contract is a required part of the same implementation — not a follow-up. The client obligations are specified in §5.1 and the acceptance gates in §9.
+
 ## Short answer
 
 Yes — use **one server-side cursor (keyset) pagination contract for every growing collection API**. The browser sends a page size and an opaque continuation cursor; the server applies permissions, filters, ordering and the keyset position in the store, returns at most one page plus the next cursor, and never returns the whole collection for the client to slice.
@@ -109,6 +111,17 @@ Do not write a new pagination algorithm in each route or adapter. Provide one sm
 
 **Boundary of the shared code:** share protocol, cursor cryptography/validation, page construction and tests. Do **not** build a universal SQL abstraction. Drizzle/Postgres, memory stores, ClickHouse and Jaeger have different query capabilities. Each store supplies its own keyset predicate and matching index, and proves it through the conformance suite. That is still one API contract for callers and one implementation of the common mechanics for developers.
 
+### 5.1 Client setup and UI adoption — required part of the RFC
+
+Fixing only server routes would leave clients calling `offset`, reading `nextBefore`/`nextOffset`, relying on `total`, or silently dropping rows. Client adoption is therefore part of the pagination change, owned by the same implementation and verified in the same round.
+
+- **One shared client pagination layer.** Add a typed request builder for the common `limit`/`cursor` parameters and domain filters/sort, a parser using the shared `CursorPage<T>` contract, and a pagination state/history helper (for example `useCursorPager`, or a framework-neutral store consumed by the existing `$state` actions). It keeps the current page `items`, `nextCursor`, the stack of previous cursors, loading/refreshing/error state, and a request generation/abort marker. Components display that state; they do not implement cursor slicing or call `fetch` directly.
+- **Filter, search and sort changes reset pagination.** The shared helper clears `nextCursor` and the history whenever the query inputs change (including default sort versus search relevance), issues only the new first-page request, and ignores responses from superseded requests. A response for an old filter must never paint rows into the new view. `limit` changes restart from the first page in the UI even though the server cursor protocol itself can preserve the position.
+- **Next and Previous use the contract.** Next calls with `nextCursor`; Previous pops the saved cursor stack and requests that query again. Previous may be unavailable after a reload/deep-link until the user moves forward again, which is preferable to inventing offset arithmetic. Components do not compute page counts from `items.length`, assume a full page means more, or use `total` for navigation. Copy/labels change from “showing 1–50 of 214” to page-local wording such as “Showing 1–50” with Next/Previous; no fake total is shown.
+- **Update every consuming client API and surface, not just the two examples.** Replace `loadWorkflowRuns` and `RunHistory`'s `page * PAGE_SIZE`/`total` logic; add the content entries client API and paged master list from the UX RFC on the same helper. Remove `offset`/`nextBefore`/`nextOffset`/`total`-based navigation from the client adapters and UI for every converted endpoint: workflow timelines remain the specialized `afterSeq` feed, not a page. Forms actions, notifications/account inbox and deliveries, runtime instances/definitions, commerce orders, analytics events/replay, documents/assets/ops, webhooks/agent/evidence lists and storefront content all move with their server contract. A caller shared by multiple screens is fixed once in its client service, not bypassed per component.
+- **Client-side errors and stale state are explicit.** Invalid/expired cursors from the server return a recoverable error with a restart-from-first-page action; the client never silently restarts page one on an ordinary Next request because that would duplicate rows. The helper clears loading flags in `finally`/error paths, does not retry mutations implicitly, and preserves the selected filters on failure. Keep server domain extras (for example form counts or replay retention) typed beside the shared page fields; they do not drive page navigation.
+- **Client tests and live walk are acceptance work.** Unit-test the request builder (cursor omitted on first page, limit encoded, filters preserved), contract parsing, filter reset, stale-response discard, Next/Previous history and final-page state. Update existing client action/wire tests rather than keeping old-shape fixtures. The merged build is then driven in the real browser for both workflow runs and content entries (search/filter then Next then Previous; round-trip to an editor; no old parameter in the network URL) and for each other converted surface as it lands. Passing only server tests or only adapter unit tests is not completion.
+
 ## 6. Decisions on the two named implementations — P4
 
 ### 6.1 Workflows: migrate the run list; keep the timeline stream special
@@ -134,7 +147,7 @@ The new `/api/admin/content/entries` from the UX review takes the standard `limi
 Suggested execution order after approval:
 
 1. **Foundation:** shared contracts schemas, kernel parser/codec/page builder, client helper, common test matrix. Replace/delete the old numeric helper after its callers move — no permanent legacy mode.
-2. **The two requested exemplars in one reviewed slice:** workflow run list migration and the new content entries list built on the same primitives. Update overview counts separately and remove the obsolete offset/total DTO fields immediately.
+2. **The two requested exemplars in one reviewed slice, server and client together:** workflow run list migration and the new content entries list built on the same primitives, including the shared client helper, updated request/state code and UI for both. Update overview counts separately and remove the obsolete offset/total DTO fields immediately.
 3. **Correctness and fake-pagination sweep:** forms submissions composite cursor; runtime instances/definitions moved into database query (plus commerce order cursor uses shared composite position); notifications inbox/deliveries/contacts; document ops/assets/snapshots; webhooks/agent/evidence lists that can grow; analytics events; storefront content. Replay becomes a standard-envelope adapter over its good composite keyset.
 4. **Management lists and remaining routes:** workflow definitions/tokens, schedules/runs, other small-but-unbounded lists. Every omit/exemption is recorded with a hard bound; a bit of UI copy saying “bounded” is not enough.
 
@@ -157,17 +170,20 @@ Suggested execution order after approval:
 
 - Approve one common cursor contract and shared contracts/server/client primitives.
 - Approve migrating workflow run pagination and building content entries directly on it.
-- Approve sweeping other collections under the same policy, with the two named implementations first and the remaining ones tracked as work in the same architectural direction, not bespoke forks.
+- Approve the client-side setup/update in §5.1 as part of the same implementation: request builders, typed parsing, paging state/history, every consuming UI/data layer, tests and browser walks.
+- Approve sweeping other collections under the same policy, with the two named implementations first and the remaining ones tracked as work in the same architectural direction, not bespoke forks. Server and client for a converted surface ship together.
 
 **Acceptance gates for implementation**
 
 - A shared contract test suite passes for every converted adapter, including memory-store parity where the domain has one.
 - HTTP contract tests prove exact response fields, defaults, 400 errors for invalid limits/cursors, no default-to-first-page on corrupt cursor, and scope/filter enforcement. Existing `parseLimitOffset` silent fallback behavior must disappear from converted routes.
+- Client contract tests prove the shared URL builder/parser and pager state: first-page cursor omission, Next/Previous history, filter/search/sort reset, stale response discard, final-page and error states; no converted UI computes offsets or totals for navigation. The existing client request fixtures and actions are updated to the new shape with no old-parameter calls left.
 - Workflow run test: page walk across tied `startedAt` values and a head insert has no duplicate/missing stable rows; cursor survives deletion of its boundary row; Next follows `nextCursor` not `total`; Previous uses the helper history; admin overview gets its failed-run count without a page total.
 - Content list test: default recently-updated and relevance sorts both page deterministically with their indexes and actual cursor positions; filters/search reset cursor; browser never requests all rows.
 - Forms test: page size 1 across a timestamp tie returns every row exactly once with the composite cursor.
 - Query-plan evidence on a representative large data set for each store/index strategy; a passing set walk alone does not prove scale.
 - No legacy fallback path remains in converted API routes; old offset/`nextOffset`/`nextBefore`/`total` page fields are removed from converted contracts unless a clearly separate domain metric.
+- Each converted surface has both sides done: server contract implemented and its consuming client request/state/UI updated and verified. A server-only conversion is an incomplete slice and cannot be called done.
 
 **Non-goals**
 
