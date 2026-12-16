@@ -32,6 +32,8 @@ export const flags = pgTable(
     tenantKey: uniqueIndex("flags_tenant_key").on(t.orgId, t.key),
     tenantStatus: index("flags_tenant_status").on(t.orgId, t.status),
     tenantSchema: index("flags_tenant_schema").on(t.orgId, t.schemaId),
+    // Flag admin/public active-filter keyset: key ASC, id ASC (status is optional).
+    statusKeyId: index("flags_org_status_key_id_idx").on(t.orgId, t.status, t.key, t.id),
   }),
 );
 
@@ -54,6 +56,12 @@ export const flagEvaluations = pgTable(
   },
   (t) => ({
     flagTime: index("flag_evals_flag_time").on(t.flagId, t.evaluated_at),
+    // Evaluation history keyset: newest first with the id tie-breaker.
+    flagTimeId: index("flag_evals_flag_time_id_idx").on(
+      t.flagId,
+      t.evaluated_at.desc(),
+      t.id.desc(),
+    ),
     subjectTime: index("flag_evals_subject_time").on(t.orgId, t.subjectKind, t.evaluated_at),
     /**
      * Retention sweeps delete by age alone (`evaluated_at < cutoff`). The two indexes above lead with

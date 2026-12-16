@@ -86,6 +86,26 @@ export const agentTasks = pgTable(
     index("agent_tasks_tenant_type").on(t.orgId, t.type),
     /** The spend aggregate: sum(tokens) for one org since a period start (SRV-EX-09). */
     index("agent_tasks_org_created").on(t.orgId, t.created_at),
+    // Converted agent-task list keysets: (org_id, optional filter, created_at DESC, id DESC).
+    index("agent_tasks_org_created_id_idx").on(t.orgId, t.created_at.desc(), t.id.desc()),
+    index("agent_tasks_org_status_created_id_idx").on(
+      t.orgId,
+      t.status,
+      t.created_at.desc(),
+      t.id.desc(),
+    ),
+    index("agent_tasks_org_type_created_id_idx").on(
+      t.orgId,
+      t.type,
+      t.created_at.desc(),
+      t.id.desc(),
+    ),
+    index("agent_tasks_org_registered_created_id_idx").on(
+      t.orgId,
+      t.registeredAgentId,
+      t.created_at.desc(),
+      t.id.desc(),
+    ),
     // The column is written by the worker; the CHECK keeps a typo from becoming an unreadable stop reason.
     check(
       "agent_tasks_kill_switch_check",
@@ -117,6 +137,9 @@ export const registeredAgents = pgTable(
     uniqueZitadelIdentity: uniqueIndex("registered_agents_org_zitadel_user")
       .on(t.orgId, t.zitadelAgentUserId)
       .where(sql`${t.zitadelAgentUserId} is not null`),
+    // Registry list keyset (`slug ASC, id ASC`) and the owner-scoped registry prefix.
+    orgSlugId: index("registered_agents_org_slug_id_idx").on(t.orgId, t.slug, t.id),
+    orgOwner: index("registered_agents_org_owner_idx").on(t.orgId, t.ownerUserId),
   }),
 );
 
@@ -167,6 +190,13 @@ export const agentApprovals = pgTable(
     // One decision per tool per run: approving twice is a correction, not a second grant.
     uniqueIndex("agent_approvals_task_tool").on(t.taskId, t.tool),
     index("agent_approvals_org_created").on(t.orgId, t.createdAt),
+    // Per-task tool-approval history keyset.
+    index("agent_approvals_org_task_created_id_idx").on(
+      t.orgId,
+      t.taskId,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
   ],
 );
 
@@ -246,6 +276,20 @@ export const agentDrafts = pgTable(
     index("agent_drafts_org_status").on(t.orgId, t.status),
     // "Everything this run proposed" is always asked per tenant; org_id first keeps the index usable for it.
     index("agent_drafts_task").on(t.orgId, t.taskId),
+    // Converted agent-draft list keysets: (org_id, optional filter, created_at DESC, id DESC).
+    index("agent_drafts_org_created_id_idx").on(t.orgId, t.createdAt.desc(), t.id.desc()),
+    index("agent_drafts_org_status_created_id_idx").on(
+      t.orgId,
+      t.status,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
+    index("agent_drafts_org_task_created_id_idx").on(
+      t.orgId,
+      t.taskId,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
   ],
 );
 
@@ -276,6 +320,13 @@ export const agentKillSwitches = pgTable(
       .on(t.orgId, t.agentId)
       .where(sql`${t.scope} = 'agent'`),
     index("agent_kill_switches_org").on(t.orgId),
+    // Kill-switch list keyset: scope DESC, then oldest first, with the row id tie-breaker.
+    index("agent_kill_switches_org_scope_created_id_idx").on(
+      t.orgId,
+      t.scope.desc(),
+      t.createdAt,
+      t.id,
+    ),
     // A tenant row has no agent; an agent row must name one. Two partial indexes already encode this for
     // uniqueness; the CHECK makes the shape a database rule rather than an application convention.
     check(

@@ -38,6 +38,28 @@ export const evidenceRecords = pgTable(
     index("evidence_records_org_recorded_idx").on(table.orgId, table.recordedAt),
     index("evidence_records_org_type_recorded_idx").on(table.orgId, table.type, table.recordedAt),
     index("evidence_records_org_subject_idx").on(table.orgId, table.subjectType, table.subjectId),
+    // Converted evidence list keysets: (org_id, optional filter, recorded_at DESC, id DESC).
+    index("evidence_records_org_recorded_id_idx").on(
+      table.orgId,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_records_org_type_recorded_id_idx").on(
+      table.orgId,
+      table.type,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_records_org_subject_recorded_id_idx").on(
+      table.orgId,
+      table.subjectType,
+      table.subjectId,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_records_org_correlation_recorded_id_idx")
+      .on(table.orgId, table.correlationId, table.recordedAt.desc(), table.id.desc())
+      .where(sql`${table.correlationId} IS NOT NULL`),
     /**
      * "Everything that happened in this workflow."
      *
@@ -99,6 +121,19 @@ export const evidenceLinks = pgTable(
   (table) => [
     index("evidence_links_org_from_idx").on(table.orgId, table.fromId),
     index("evidence_links_org_to_idx").on(table.orgId, table.toId),
+    // Link history is keyed from either endpoint, newest first, with the row id tie-breaker.
+    index("evidence_links_org_from_created_id_idx").on(
+      table.orgId,
+      table.fromId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_links_org_to_created_id_idx").on(
+      table.orgId,
+      table.toId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     uniqueIndex("evidence_links_org_edge_idx").on(
       table.orgId,
       table.fromId,
@@ -136,6 +171,31 @@ export const evidenceAuditEvents = pgTable(
   (table) => [
     index("evidence_audit_org_subject_idx").on(table.orgId, table.subjectType, table.subjectId),
     index("evidence_audit_org_recorded_idx").on(table.orgId, table.recordedAt),
+    // Per-org and cross-org audit keysets over (recorded_at DESC, id DESC).
+    index("evidence_audit_org_recorded_id_idx").on(
+      table.orgId,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_audit_org_subject_recorded_id_idx").on(
+      table.orgId,
+      table.subjectType,
+      table.subjectId,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_audit_recorded_id_idx").on(table.recordedAt.desc(), table.id.desc()),
+    index("evidence_audit_action_recorded_id_idx").on(
+      table.action,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_audit_actor_recorded_id_idx").on(
+      table.actorType,
+      table.actorId,
+      table.recordedAt.desc(),
+      table.id.desc(),
+    ),
     // The chain is read and verified in sequence order; this is also what makes the head lookup O(1).
     index("evidence_audit_org_sequence_idx").on(table.orgId, table.sequence),
     uniqueIndex("evidence_audit_org_action_idempotency_idx")

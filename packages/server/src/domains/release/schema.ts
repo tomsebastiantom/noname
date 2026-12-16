@@ -31,6 +31,12 @@ export const releases = pgTable(
   (t) => ({
     orgState: index("releases_org_state").on(t.orgId, t.state),
     orgCreated: index("releases_org_created").on(t.orgId, t.created_at),
+    // Release list keyset: newest first with the id tie-breaker.
+    orgCreatedId: index("releases_org_created_id_idx").on(
+      t.orgId,
+      t.created_at.desc(),
+      t.id.desc(),
+    ),
   }),
 );
 

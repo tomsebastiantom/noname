@@ -26,6 +26,12 @@ export const webhookSubscriptions = pgTable(
   (table) => [
     index("webhook_subscriptions_org_id_idx").on(table.orgId),
     index("webhook_subscriptions_enabled_idx").on(table.enabled),
+    // Subscription list keyset: newest first per tenant.
+    index("webhook_subscriptions_org_created_id_idx").on(
+      table.orgId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
   ],
 );
 
@@ -59,5 +65,11 @@ export const webhookOutboundDeliveries = pgTable(
     index("webhook_outbound_org_id_idx").on(table.orgId),
     index("webhook_outbound_subscription_idx").on(table.subscriptionId),
     index("webhook_outbound_status_idx").on(table.status),
+    // Outbound-delivery list keyset: newest first per tenant.
+    index("webhook_outbound_org_created_id_idx").on(
+      table.orgId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
   ],
 );
