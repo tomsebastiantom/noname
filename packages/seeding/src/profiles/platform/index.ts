@@ -756,10 +756,17 @@ async function ensureDemoForm(): Promise<void> {
     },
   ];
 
-  const { data: forms } = await api<{
-    data: { id: string; slug: string; status: string }[];
-  }>("GET", "/api/forms");
-  const existing = forms.find((form) => form.slug === DEMO_FORM_SLUG);
+  let existing: { id: string; slug: string; status: string } | undefined;
+  let formsCursor: string | undefined;
+  do {
+    const query = new URLSearchParams({ limit: "200" });
+    if (formsCursor) query.set("cursor", formsCursor);
+    const { data: page } = await api<{
+      data: { items: { id: string; slug: string; status: string }[]; nextCursor: string | null };
+    }>("GET", `/api/forms?${query.toString()}`);
+    existing = page.items.find((form) => form.slug === DEMO_FORM_SLUG);
+    formsCursor = page.nextCursor ?? undefined;
+  } while (!existing && formsCursor);
 
   let formId = existing?.id;
   if (formId) {
