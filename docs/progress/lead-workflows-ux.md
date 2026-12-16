@@ -286,3 +286,88 @@ workflow + version per fixture run (FKs), scope events by workflow id, clean up 
   not refreshing after a run is started elsewhere until Refresh/reload; `/validate` loads all workflow views per call;
   a duplicate `seedKey` on Postgres surfaces as a raw unique-violation error rather than a coded StorageError.
 - Start from: `git log --oneline -3` (expect `6e10baa5` and this docs commit), `git status --short`.
+
+---
+
+## Round 3 — canvas is the default view + first-load canvas fixes (owner follow-up, 2026-12-16, uncommitted)
+
+Owner direction after using the merged round: the canvas is the better view of a workflow and should be the
+first/default view everywhere the step list was shown first; adjust the copy (the step-list description
+does not fit the canvas) and give the builder a second canvas description. Then the owner reported that on
+a first load the canvas looked empty and only filled in after switching Step list → Canvas.
+
+### Changes (working tree on top of `3f9d7474`)
+
+- **Canvas is the default and comes first.** `WorkflowBuilder` viewMode default `"canvas"`; toggle order is
+  Canvas then Step list, both buttons have `aria-pressed`. The shared title is now the view-neutral
+  **"Workflow builder"** (was "Step-list builder"). The description follows the view: `builderDescription`
+  (step list: add/remove/reorder) or the new **`builderCanvasDescription`** — "The whole flow at a glance:
+  each node is a step and each arrow follows next, switch cases, catch targets and timeouts." New label
+  added to the catalogue schema, layout-defaults and the client `WorkflowBuilderLabelKey`.
+- **Stale dialog copy fixed.** `canvasEditHint` now reads "Select a step to edit it in the panel on the
+  right. Drag from a step's handle to set its next target." (the "edit dialog" has not existed since E1).
+- **Add step reachable from both views.** The Add step button (with the step-limit message) moved into the
+  shared toolbar beside Edit JSON; it used to live only inside the step list, so a default canvas had no
+  way to add a step. A blank draft shows `emptyStepsLabel` instead of the read-only canvas hint; the
+  duplicate `selectStepHint` under the list was removed (the right panel already shows it).
+- **Canvas edges were missing for switch cases / foreach bodies.** `WorkflowCanvas` only drew a source
+  handle when the kind accepts `next` (`switch`, `foreach` and nested steps do not), so React Flow warned
+  `Couldn't create edge for source handle id: "null"` and dropped every edge out of those nodes — the
+  welcome-series graph showed 5 edges instead of 7. A source handle is now drawn for **any node with
+  outgoing graph edges**; only an `allowsNext` node gets a connectable one (`isConnectable={false}`
+  otherwise). New `WorkflowCanvas.test.tsx` pins handles for route/each/nested/send/end and the presence
+  of route's edges.
+- **First-load blank canvas root cause fixed.** `WorkflowBuilder` passed a new inline `allowsNextOf`
+  callback on every render into `WorkflowCanvas`, where it is a `useMemo` dependency of the nodes array.
+  Every unrelated editor render (the validation verdict arriving ~350 ms after mount, capabilities
+  arriving) therefore recreated the nodes prop; React Flow then dropped its edges and the canvas stayed
+  edge-less until it was remounted by switching views. `allowsNextOf` is now a `useCallback` whose only
+  dependency is `capabilities`. Measured with CDP: before, reload gave 8 nodes / 0 edges; after, reload
+  gives **8 nodes / 7 edges** and editing a draft field keeps 7 edges. No switch-view workaround needed.
+- **Fit view clipped the ends of a long flow.** With the default `minZoom` 0.5 the 7-step welcome flow
+  fitted at scale 0.5 with the first node at x=141 while the canvas starts at x=257 (and End beyond the
+  right edge); after the reload it was scrolled differently again. `WorkflowCanvas` now passes
+  `minZoom={0.2}` so `fitView` shows the whole graph (reload: `translate(28px, 154.68px) scale(0.32)`,
+  **all 8 nodes inside the 568×358 canvas**).
+- **Editor waits for the manifest.** `WorkflowEditorAdmin` renders the builder only when both the draft
+  and `capabilities` are present (otherwise the existing `loadingWorkflowLabel`); before, the builder
+  mounted while the manifest was null, where `stepAllowsNext` defaults to true for switch/foreach, and
+  flipped their handles a moment later. This removes the capability race on a direct page load.
+
+### Gates actually run (Round 3)
+
+| Gate | Command | Result |
+|---|---|---|
+| Targeted workflow component tests | `pnpm exec vitest run packages/client/src/admin/components/workflows` | **exit 0** — 6 files, 44 tests passed (new `WorkflowBuilder.test.tsx` 4 + `WorkflowCanvas.test.tsx` 1) |
+| Earlier targeted run (catalog, layout-defaults, client workflows) | `pnpm exec vitest run packages/catalog/src packages/layout-defaults/src packages/client/src/admin/components/workflows packages/client/src/core/workflows` | exit 0 — 20 files, 146 tests passed |
+| Client typecheck | `pnpm --filter @noname/client typecheck` | exit 0 (also catalog and layout-defaults typecheck exit 0 after the label add) |
+| Biome | `pnpm exec biome check --write packages/client/src/admin/components/workflows` | 19 files, 0 fixes, no new warnings |
+| Full verify | `pnpm verify` | **exit 0** — 889 files passed / 21 skipped; **6023 tests passed** / 72 skipped; 12m17s (job `pwsh-c647df837c394460`, log `.dsh/scratch/verify-round3-final.txt`) |
+| Full build | `pnpm -r build` | **exit 0** (job `pwsh-538b161de42049fa`, log `.dsh/scratch/build-round3-final.txt`) |
+
+### Live walk on the working tree (Chrome CDP :9333, seeded `welcome-series`, stack :3300/:8787/:5173)
+
+- After a full reload: Canvas pressed (`aria-pressed=true`), Step list not; header "Workflow builder |
+  The whole flow at a glance: …"; old step-list description absent; no "edit dialog" text; toolbar shows
+  Canvas · Step list · Add step · Edit JSON; nodes 8, **edges 7**, all 8 inside the canvas, viewport
+  `translate(28px, 154.68px) scale(0.32)`. (Repeated reload → same.)
+- Clicking a canvas node (`hello`) opens the inline inspector with the `send` parameter fields; the
+  label `hello · send` is shown.
+- Step list toggle shows the step-list description + Up/Down/Remove; back to Canvas keeps 8 nodes / 7
+  edges. Clicking "Add step" from the canvas toolbar opens the picker ("Add a step", 10 kinds); Close.
+- Editing the Description field (draft change, no save) keeps 7 edges before and after validation.
+- Opening the editor from the workflow list after the list page loaded also yields 8 nodes / 7 edges.
+- The Chrome tab is shared with the owner (it was navigated to /admin/forms and /admin/layout between
+  runs); scripts re-navigate via `history.pushState` and should not assume the tab stayed put.
+- Environment note: the tsx watcher restarted the API when a layout-defaults label changed, and the
+  wrangler edge process exited with pnpm's recursive failure; restarted only the edge with
+  `node scripts/dev.mjs --only edge --no-kill` (log `.dsh/scratch/edge-restart.log`, 9.1 s to ready).
+
+### Resume (Round 3)
+
+- All Round 3 edits were uncommitted on top of `3f9d7474`; the working tree includes the two new test
+  files plus label/schema changes. `pnpm verify` and `pnpm -r build` both exit 0; committed and pushed
+  right after this line (commit `see git log -1`), then a clean-state check.
+- Screenshots: `.dsh/scratch/walk-33-canvas-default-with-edges.png` (pre-fix reload),
+  `.dsh/scratch/walk-36-canvas-node-inspector.png`, `walk-37-canvas-back.png`,
+  `walk-38-canvas-add-step.png`. Scripts `walk-step28…41*.mjs`.

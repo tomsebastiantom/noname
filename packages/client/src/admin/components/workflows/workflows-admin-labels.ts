@@ -95,6 +95,7 @@ export type TemplatePreviewLabels = Pick<WorkflowsAdminLabels, TemplatePreviewLa
 type WorkflowBuilderLabelKey =
   | "builderTitle"
   | "builderDescription"
+  | "builderCanvasDescription"
   | "validatingLabel"
   | "notValidatedLabel"
   | "publishableLabel"

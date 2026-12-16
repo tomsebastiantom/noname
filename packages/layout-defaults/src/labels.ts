@@ -1539,9 +1539,11 @@ export const workflowsAdminLabels = {
   runFailedNoticeTemplate: "Run {runId} failed: {error}",
   noErrorRecordedLabel: "no error recorded",
 
-  builderTitle: "Step-list builder",
+  builderTitle: "Workflow builder",
   builderDescription:
     "Add, remove and reorder steps. Every control comes from the server's capability manifest; the server's publish gate is the only validator.",
+  builderCanvasDescription:
+    "The whole flow at a glance: each node is a step and each arrow follows next, switch cases, catch targets and timeouts.",
   validatingLabel: "Validating…",
   notValidatedLabel: "Not validated yet",
   publishableLabel: "Publishable",
@@ -1646,7 +1648,7 @@ export const workflowsAdminLabels = {
     "Select a step to inspect it. Connections follow next, switch cases, catch and foreach bodies.",
   canvasTerminalLabel: "End",
   canvasEditHint:
-    "Select a step to open it in the edit dialog. Drag from a step's handle to set its next target.",
+    "Select a step to edit it in the panel on the right. Drag from a step's handle to set its next target.",
   canvasTimeoutLabel: "On timeout",
   canvasCaseLabelTemplate: "case {index}",
   canvasDefaultCaseLabel: "default",

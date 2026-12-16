@@ -131,6 +131,8 @@ export const workflowsAdminLabelsSchema = z.object({
 
   builderTitle: z.string(),
   builderDescription: z.string(),
+  /** The description shown while the canvas is the selected view (it explains the flow, not list actions). */
+  builderCanvasDescription: z.string(),
   validatingLabel: z.string(),
   notValidatedLabel: z.string(),
   publishableLabel: z.string(),

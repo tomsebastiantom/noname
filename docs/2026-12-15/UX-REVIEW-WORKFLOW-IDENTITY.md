@@ -246,6 +246,16 @@ display name; `workflow_documents` rows carry `workflow_id` and are either the m
 or an immutable published version; runs pin `workflow_id` + `definition_id` (the version row) and keep
 the frozen version name as history.
 
+### Follow-up decision (owner, 2026-12-16): the canvas is the default editor view
+
+Owner direction after using the merged round: "canvas is a better view of the workflow … everywhere you
+show steps as first" — the editor now opens on the canvas, with the Canvas toggle first. The step-list
+builder keeps the list/reorder actions but gets a **second description** for the canvas view
+(`builderCanvasDescription`); the shared title becomes the view-neutral "Workflow builder". The old canvas
+hint that still said "open it in the edit dialog" is corrected to the inline panel on the right. Add step
+moves to the shared toolbar so it is reachable from the canvas too; a blank draft shows the empty-steps
+message instead of the read-only hint. This refines E1, it does not change identity, S1 or V1.
+
 ## References
 
 - n8n — [View change history](https://docs.n8n.io/build/manage-workflows/view-change-history):
@@ -255,4 +265,3 @@ the frozen version name as history.
 - Zapier — [Restore a Zap to a prior version](https://help.zapier.com/hc/en-us/articles/14094586364941-Restore-your-Zap-to-a-prior-version-with-version-rollback):
   drafts and version rollback on the same Zap.
 - Make — [Restore a previous scenario version](https://www.help.make.com/en/help/scenarios/how-to-restore-a-previous-scenario-version).
-

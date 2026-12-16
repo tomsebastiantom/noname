@@ -402,7 +402,10 @@ export function WorkflowEditorAdmin({
           ) : null}
           <p className="text-xs text-muted-foreground">{labels.duplicateNameHint}</p>
 
-          {draft ? (
+          {/* The builder reads step legality from the manifest, so it mounts only once capabilities have arrived.
+              Mounting earlier meant a switch/foreach node first got a connectable handle and lost it a moment later,
+              which left the canvas with no edges on a direct page load until the user switched views. */}
+          {draft && capabilities ? (
             <WorkflowBuilder
               capabilities={capabilities}
               draft={draft}
@@ -421,7 +424,9 @@ export function WorkflowEditorAdmin({
               readOnly={readOnly}
               readOnlyNotice={readOnly ? labels.workflowReadOnlyGeneratedLabel : null}
             />
-          ) : null}
+          ) : (
+            <p className="text-sm text-muted-foreground">{labels.loadingWorkflowLabel}</p>
+          )}
 
           {!readOnly && workflow && live ? (
             <details className="rounded border border-border p-2 text-xs">

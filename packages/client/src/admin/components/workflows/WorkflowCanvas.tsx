@@ -17,9 +17,13 @@ import { fillWorkflowLabel } from "./workflows-admin-labels";
  * The workflow canvas (DECISION-WORKFLOW-AUTHORING-UX D6).
  *
  * React Flow renders the graph the pure `workflowGraph` layout computes. The canvas itself never decides legality:
- * selecting a step opens the edit dialog (the step list is the single editor), and connecting a handle writes an
- * explicit `next` through the same `onDraftChange` callback the list uses. Hand-authored drafts are editable; compiled
- * documents are displayed with `readOnly` and no callbacks, so a generated flow is inspectable but never editable.
+ * selecting a step opens it in the inline inspector on the right, and connecting a handle writes an explicit `next`
+ * through the same `onDraftChange` callback the list uses. Hand-authored drafts are editable; compiled documents are
+ * displayed with `readOnly` and no callbacks, so a generated flow is inspectable but never editable.
+ *
+ * A source handle is drawn for every node that has outgoing edges, not only for nodes whose kind accepts `next`:
+ * a `switch` routes through its cases and a `foreach` through its nested body, and those edges need a handle to
+ * attach to. Only a node that may legally be given a `next` gets a connectable handle.
  */
 
 export interface WorkflowCanvasProps {
@@ -43,6 +47,8 @@ type StepNodeData = {
   nested: boolean;
   stepIndex: number | null;
   allowsNext: boolean;
+  /** The graph draws at least one edge out of this node (switch cases, foreach body, an explicit next). */
+  hasOutgoing: boolean;
 };
 
 function StepNode({ data }: { data: StepNodeData }) {
@@ -57,8 +63,10 @@ function StepNode({ data }: { data: StepNodeData }) {
       <Handle type="target" position={Position.Left} />
       <div className="font-mono">{data.label}</div>
       <div className="text-muted-foreground">{data.kind}</div>
-      {data.allowsNext && data.stepIndex !== null ? (
+      {data.allowsNext ? (
         <Handle type="source" position={Position.Right} />
+      ) : data.hasOutgoing ? (
+        <Handle type="source" position={Position.Right} isConnectable={false} />
       ) : null}
     </div>
   );
@@ -80,22 +88,22 @@ export function WorkflowCanvas({
   onConnectTarget,
 }: WorkflowCanvasProps) {
   const graph = useMemo(() => workflowGraph(draft), [draft]);
-  const nodes = useMemo<Node<StepNodeData>[]>(
-    () =>
-      graph.nodes.map((node) => ({
-        id: node.id,
-        type: "step",
-        position: { x: node.x, y: node.y },
-        data: {
-          label: node.stepIndex === null ? terminalLabel : node.stepId,
-          kind: node.stepIndex === null ? "" : node.kind,
-          nested: node.nested,
-          stepIndex: node.stepIndex,
-          allowsNext: node.stepIndex !== null && !node.nested && allowsNextOf(node.kind),
-        },
-      })),
-    [graph, terminalLabel, allowsNextOf],
-  );
+  const nodes = useMemo<Node<StepNodeData>[]>(() => {
+    const outgoing = new Set(graph.edges.map((edge) => edge.source));
+    return graph.nodes.map((node) => ({
+      id: node.id,
+      type: "step",
+      position: { x: node.x, y: node.y },
+      data: {
+        label: node.stepIndex === null ? terminalLabel : node.stepId,
+        kind: node.stepIndex === null ? "" : node.kind,
+        nested: node.nested,
+        stepIndex: node.stepIndex,
+        allowsNext: node.stepIndex !== null && !node.nested && allowsNextOf(node.kind),
+        hasOutgoing: outgoing.has(node.id),
+      },
+    }));
+  }, [graph, terminalLabel, allowsNextOf]);
   const edges = useMemo<Edge[]>(
     () =>
       graph.edges.map((edge) => ({
@@ -128,6 +136,9 @@ export function WorkflowCanvas({
           edges={edges}
           nodeTypes={NODE_TYPES}
           fitView
+          // Long flows (a linear chain is ~240px per step) cannot fit the overview at the default 0.5 floor: nodes at
+          // both ends were clipped on first paint. Allow zooming out further so `fitView` shows the whole graph.
+          minZoom={0.2}
           nodesDraggable={false}
           nodesConnectable={!readOnly && onConnectTarget !== null}
           elementsSelectable

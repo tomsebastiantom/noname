@@ -1,5 +1,5 @@
 import type { WorkflowCapabilitiesDto } from "@noname/contracts/workflows";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   type AudienceOption,
   addStep,
@@ -24,12 +24,14 @@ import {
 } from "./workflows-admin-labels";
 
 /**
- * The step-list builder (identity Option A revamp E1, 2026-12-15).
+ * The workflow builder (identity Option A revamp E1, 2026-12-15; canvas is the default view since 2026-12-16).
  *
- * Split pane: on the left the step list (or the canvas), on the right the selected step's fields edited **inline** —
- * there is no edit dialog any more. Add step is a small picker (it only chooses a kind); the raw JSON editor stays a
- * dialog. The header owns the workflow name, status, Save draft and Publish. Template preview and the "not available
- * yet" manifest notes live in the collapsed Details drawer, not the main column.
+ * Split pane: on the left the canvas (default) or the step list, on the right the selected step's fields edited
+ * **inline** — there is no edit dialog any more. The header title is view-neutral and its description follows the
+ * selected view, because adding/reordering is a step-list action while the canvas is about the flow. Add step is a
+ * small picker (it only chooses a kind) and is offered in both views; the raw JSON editor stays a dialog. The header
+ * owns the workflow name, status, Save draft and Publish. Template preview and the "not available yet" manifest notes
+ * live in the collapsed Details drawer, not the main column.
  *
  * A **generated** document (`readOnly`) renders the same view with no edit controls: its owner is the state machine,
  * so the editor page offers Copy as workflow instead.
@@ -77,7 +79,8 @@ export function WorkflowBuilder({
   readOnlyNotice = null,
 }: Readonly<WorkflowBuilderProps>) {
   const [dialog, setDialog] = useState<"add" | "json" | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "canvas">("list");
+  // Owner direction (2026-12-16): the canvas is the better overview of a workflow, so it opens first.
+  const [viewMode, setViewMode] = useState<"list" | "canvas">("canvas");
   const maxSteps =
     typeof capabilities?.limits.maxSteps === "number" ? capabilities.limits.maxSteps : null;
   const atCap = maxSteps !== null && draft.steps.length >= maxSteps;
@@ -85,13 +88,23 @@ export function WorkflowBuilder({
   const editIndex = selectedStep;
   void saving;
   void onSave;
+  // Stable identity: WorkflowCanvas keys its node memo on this callback. A new function every render made the canvas
+  // recreate its nodes after every unrelated editor render (validation verdict, capabilities), and React Flow then
+  // dropped every edge until the canvas was remounted by switching views. Capabilities change is the only reason it
+  // must ever change.
+  const allowsNextOf = useCallback(
+    (kind: string) => stepAllowsNext(capabilities, kind),
+    [capabilities],
+  );
 
   return (
     <section className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold">{labels.builderTitle}</h2>
-          <p className="text-sm text-muted-foreground">{labels.builderDescription}</p>
+          <p className="text-sm text-muted-foreground">
+            {viewMode === "canvas" ? labels.builderCanvasDescription : labels.builderDescription}
+          </p>
         </div>
         <span className="text-xs">
           {validating || (verdict !== null && !verdictIsCurrent(verdict, revision)) ? (
@@ -128,15 +141,7 @@ export function WorkflowBuilder({
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <button
           type="button"
-          className={`rounded border px-2 py-1 ${
-            viewMode === "list" ? "border-foreground font-medium" : "border-border"
-          }`}
-          onClick={() => setViewMode("list")}
-        >
-          {allLabels.stepListViewLabel}
-        </button>
-        <button
-          type="button"
+          aria-pressed={viewMode === "canvas"}
           className={`rounded border px-2 py-1 ${
             viewMode === "canvas" ? "border-foreground font-medium" : "border-border"
           }`}
@@ -144,54 +149,83 @@ export function WorkflowBuilder({
         >
           {allLabels.canvasViewLabel}
         </button>
-        {!readOnly ? (
-          <button
-            type="button"
-            className="ml-auto rounded border border-border px-2 py-1"
-            onClick={() => setDialog("json")}
-          >
-            {allLabels.rawJsonLabel}
-          </button>
-        ) : null}
+        <button
+          type="button"
+          aria-pressed={viewMode === "list"}
+          className={`rounded border px-2 py-1 ${
+            viewMode === "list" ? "border-foreground font-medium" : "border-border"
+          }`}
+          onClick={() => setViewMode("list")}
+        >
+          {allLabels.stepListViewLabel}
+        </button>
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {!readOnly ? (
+            <button
+              type="button"
+              className="rounded border border-border px-2 py-1"
+              disabled={atCap}
+              onClick={() => setDialog("add")}
+            >
+              {labels.addStepLabel}
+            </button>
+          ) : null}
+          {!readOnly ? (
+            <button
+              type="button"
+              className="rounded border border-border px-2 py-1"
+              onClick={() => setDialog("json")}
+            >
+              {allLabels.rawJsonLabel}
+            </button>
+          ) : null}
+        </span>
       </div>
+      {atCap && !readOnly ? (
+        <p className="text-xs text-destructive">
+          {fillWorkflowLabel(labels.stepLimitReachedTemplate, {
+            maxSteps: maxSteps ?? 0,
+          })}
+        </p>
+      ) : null}
 
       <div className="grid gap-3 lg:grid-cols-2">
         <section>
           {viewMode === "canvas" ? (
-            <WorkflowCanvas
-              draft={draft}
-              readOnly={readOnly}
-              canvasHint={allLabels.canvasHint}
-              canvasEditHint={allLabels.canvasEditHint}
-              terminalLabel={allLabels.canvasTerminalLabel}
-              onSelectStep={(index) => onSelectStep(index)}
-              onConnectTarget={
-                readOnly
-                  ? null
-                  : (stepId, target) => {
-                      const index = draft.steps.findIndex((step) => step.id === stepId);
-                      if (index < 0) return;
-                      onDraftChange(setStepTarget(draft, index, "next", target));
-                    }
-              }
-              timeoutLabel={allLabels.canvasTimeoutLabel}
-              caseLabelTemplate={allLabels.canvasCaseLabelTemplate}
-              defaultCaseLabel={allLabels.canvasDefaultCaseLabel}
-              allowsNextOf={(kind) => stepAllowsNext(capabilities, kind)}
-            />
+            draft.steps.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{labels.emptyStepsLabel}</p>
+            ) : (
+              <WorkflowCanvas
+                draft={draft}
+                readOnly={readOnly}
+                canvasHint={allLabels.canvasHint}
+                canvasEditHint={allLabels.canvasEditHint}
+                terminalLabel={allLabels.canvasTerminalLabel}
+                onSelectStep={(index) => onSelectStep(index)}
+                onConnectTarget={
+                  readOnly
+                    ? null
+                    : (stepId, target) => {
+                        const index = draft.steps.findIndex((step) => step.id === stepId);
+                        if (index < 0) return;
+                        onDraftChange(setStepTarget(draft, index, "next", target));
+                      }
+                }
+                timeoutLabel={allLabels.canvasTimeoutLabel}
+                caseLabelTemplate={allLabels.canvasCaseLabelTemplate}
+                defaultCaseLabel={allLabels.canvasDefaultCaseLabel}
+                allowsNextOf={allowsNextOf}
+              />
+            )
           ) : (
             <StepList
               draft={draft}
               selectedStep={selectedStep}
               issues={issues}
               labels={labels}
-              allLabels={allLabels}
               readOnly={readOnly}
-              atCap={atCap}
-              maxSteps={maxSteps}
               onSelectStep={onSelectStep}
               onDraftChange={onDraftChange}
-              onAdd={() => setDialog("add")}
             />
           )}
         </section>
@@ -318,25 +352,17 @@ function StepList({
   selectedStep,
   issues,
   labels,
-  allLabels,
   readOnly,
-  atCap,
-  maxSteps,
   onSelectStep,
   onDraftChange,
-  onAdd,
 }: {
   draft: DraftDocument;
   selectedStep: number | null;
   issues: DraftVerdict["issues"];
   labels: WorkflowBuilderLabels;
-  allLabels: WorkflowsAdminLabels;
   readOnly: boolean;
-  atCap: boolean;
-  maxSteps: number | null;
   onSelectStep: (index: number | null) => void;
   onDraftChange: (draft: DraftDocument) => void;
-  onAdd: () => void;
 }) {
   return (
     <>
@@ -417,27 +443,6 @@ function StepList({
           );
         })}
       </ol>
-
-      {!readOnly ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="rounded border border-border px-3 py-1 text-sm"
-            disabled={atCap}
-            onClick={onAdd}
-          >
-            {labels.addStepLabel}
-          </button>
-          {atCap ? (
-            <p className="text-xs text-destructive">
-              {fillWorkflowLabel(labels.stepLimitReachedTemplate, {
-                maxSteps: maxSteps ?? 0,
-              })}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      <p className="mt-1 text-xs text-muted-foreground">{allLabels.selectStepHint}</p>
     </>
   );
 }
