@@ -1,7 +1,7 @@
 # lead — Content entries UX review (RFC for approval)
 
 **State:** review written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `87af6ce1` (review commit; parent/base `3f9d7474`)
+**Branch / SHA:** main @ `a5aff27e` (handoff commit, pushed; review document at `87af6ce1`; base `3f9d7474`)
 **Owns:** `docs/2026-12-16/UX-REVIEW-CONTENT-ENTRIES.md`, `docs/progress/lead-content-ux.md`
 **Updated:** 2026-12-16T09:37:56-05:00
 
@@ -45,6 +45,7 @@
 - Source facts: `ContentEntryTypeList` uses `max-w-2xl`; `ContentEntryEditor` sits inside `max-w-4xl` and a fixed 256 px list; `listEntries` sends no limit; server defaults 200/max 500 and sets `x-content-truncated` without client handling; Postgres list has no `ORDER BY`; per-type search uses unindexed-looking `ILIKE %term%` on `meta.searchText`, limit 50; no search index for documents was found in checked-in SQL.
 - Contentful sources read on 2026-12-16: [Content search](https://www.contentful.com/help/content-and-entries/content-search/), [Create content views](https://www.contentful.com/help/content-and-entries/create-content-views/), [Content modeling basics](https://www.contentful.com/help/content-models/content-modelling-basics/), [Collection resources and pagination](https://www.contentful.com/developers/docs/references/content-delivery-api/).
 - Commit `87af6ce1`: docs-only, one file, 217 insertions. It did not include other agents' dirty files.
+- Pushed `87af6ce1` and handoff commit `a5aff27e` to `origin/main`; `git rev-parse HEAD` and `git rev-parse origin/main` both returned `a5aff27e67e9d2266615670084f489b4bd63e969`. Unrelated workflow modifications remain uncommitted in the shared working tree and were not included.
 
 ## Blockers
 
@@ -52,4 +53,4 @@
 
 ## Resume here
 
-> Start from `87af6ce1` on `main`. Read `docs/2026-12-16/UX-REVIEW-CONTENT-ENTRIES.md` and get explicit owner approval/amendments. Until then the next action is **do not implement**; this is the complete requested review. After approval, run `git status --short` (expect unrelated workflow edits from other writers), re-read the approved D1–D5, and create the implementation lane/progress record before touching product files.
+> Start from `a5aff27e` on `main` (the review content is at `87af6ce1`). Read `docs/2026-12-16/UX-REVIEW-CONTENT-ENTRIES.md` and get explicit owner approval/amendments. Until then the next action is **do not implement**; this is the complete requested review. After approval, run `git status --short` (expect unrelated workflow edits from other writers), re-read the approved D1–D5, and create the implementation lane/progress record before touching product files.
