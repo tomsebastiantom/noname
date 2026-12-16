@@ -982,4 +982,12 @@ export const adminActionSchemas = {
     params: z.object({ id: z.string().min(1) }),
     description: "Cancel a pending, running or parked workflow run",
   },
+  generateWorkflowProposal: {
+    params: z.object({
+      prompt: z.string().min(1),
+      base: z.record(z.string(), z.unknown()).optional(),
+    }),
+    description:
+      "Ask the server for a validated workflow-document proposal; never saves a workflow",
+  },
 };

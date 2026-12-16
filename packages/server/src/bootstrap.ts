@@ -98,6 +98,7 @@ import {
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
+import { workflowGenerationContext } from "./domains/workflows/generation-context";
 import { createWorkflowNotifyPort } from "./domains/workflows/notify-port";
 import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
@@ -480,7 +481,12 @@ export async function createApp(): Promise<Hono> {
       },
     },
   });
-  app.route("/api/ai", createAIGenerationRoutes(aiPipeline.service));
+  app.route(
+    "/api/ai",
+    createAIGenerationRoutes(aiPipeline.service, {
+      workflow: workflowGenerationContext(),
+    }),
+  );
 
   // One storage instance serves the agent domain and the executor's approval gate (SRV-EX-08).
   const agentTaskStorage = createPostgresAgentTaskStorage(db);

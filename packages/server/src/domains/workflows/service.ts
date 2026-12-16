@@ -17,20 +17,22 @@ import {
   type WorkflowActor,
   type WorkflowTransition,
 } from "./lifecycle";
-import type {
-  ExportExpiryHandler,
-  ExportHandler,
-  StateMachineRetirementBlastRadius,
-  StateMachineRetirementBlastRadiusPort,
-  SubWorkflowRequest,
-  SubWorkflowResult,
-  WorkflowDocumentRow,
-  WorkflowRunEventRow,
-  WorkflowRunnerPorts,
-  WorkflowRunRow,
-  WorkflowRunStatus,
-  WorkflowRunStore,
-  WorkflowRunSummary,
+import {
+  type ExportExpiryHandler,
+  type ExportHandler,
+  type StateMachineRetirementBlastRadius,
+  type StateMachineRetirementBlastRadiusPort,
+  type SubWorkflowRequest,
+  type SubWorkflowResult,
+  sameSource,
+  type WorkflowDocumentRow,
+  type WorkflowDocumentSource,
+  type WorkflowRunEventRow,
+  type WorkflowRunnerPorts,
+  type WorkflowRunRow,
+  type WorkflowRunStatus,
+  type WorkflowRunStore,
+  type WorkflowRunSummary,
 } from "./ports";
 import { advance, publicRunFacts, readSubWorkflowLink, subWorkflowLinks } from "./runner";
 
@@ -140,11 +142,24 @@ export interface WorkflowService {
     orgId: string,
     actor: WorkflowActor,
     document: unknown,
+    /**
+     * Present only when the publish-compile path authors a document: the compiler's provenance for this
+     * document. Manual authoring omits it (and gets `null`), and the service refuses a manual create in a family
+     * that has compiled versions, and a compiled create in a family that has hand-authored versions
+     * (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15).
+     */
+    origin?: { source: WorkflowDocumentSource },
   ): Promise<WorkflowOperation<WorkflowDocumentRow>>;
   publish(
     orgId: string,
     actor: WorkflowActor,
     definitionId: string,
+    /**
+     * Present only for the publish-compile path, and it must name the stored document's source. A manual publish
+     * omits it and is refused for a compiled document (DECISION-WORKFLOW-AUTHORING-UX D2/D4): the HTTP route cannot
+     * hand-publish what the machine owns, while the compile path still goes through this same lifecycle.
+     */
+    origin?: { source: WorkflowDocumentSource },
   ): Promise<WorkflowOperation<WorkflowDocumentRow>>;
   /**
    * Retire a version (RFC-WORKFLOW-005 §4): it stops being startable, keeps serving the runs that pinned it, and can
@@ -701,7 +716,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   }
 
   return {
-    async createDraft(orgId, actor, document) {
+    async createDraft(orgId, actor, document, origin) {
       const refused = transitionRefusal("author", actor, "author a workflow draft");
       if (refused) return refused;
       const validated = validateWorkflowDocument(document, { driver: "durable" });
@@ -718,23 +733,56 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // version is immutable" is true by construction rather than by a check someone could forget (RFC-WORKFLOW-005 §D2).
       // Because `nextVersion` counts versions of the name — not of the draft — the save after a publish lands on
       // `published.version + 1`, so "edit after publish creates a new draft" is the only thing this can do.
-      const version = await deps.store.nextVersion(orgId, name);
-      const created = await deps.store.createDocument({
+      // One origin per workflow name (DECISION-WORKFLOW-AUTHORING-UX D2): the store allocates the version and checks
+      // the family's existing rows under one lock, so a manual/compiled race cannot mix origins.
+      const created = await deps.store.createDocumentGuarded({
         orgId,
         name,
-        version,
         document: validated.document,
         createdBy: actor.id,
+        source: origin?.source ?? null,
       });
-      return { ok: true, value: created };
+      if (!created.ok) {
+        return created.conflict === "compiled"
+          ? {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
+              error: `"${name}" is generated from a state machine and cannot be edited by hand; copy it as a new workflow instead`,
+            }
+          : {
+              ok: false,
+              status: 409,
+              code: WORKFLOW_LIFECYCLE_CODES.handAuthoredFamily,
+              error: `"${name}" already has a hand-authored version; a compiled document cannot be published into that family`,
+            };
+      }
+      return { ok: true, value: created.row };
     },
 
-    async publish(orgId, actor, definitionId) {
+    async publish(orgId, actor, definitionId, origin) {
       // The gate runs **before** the read: an actor that may not publish learns nothing about which version it targeted.
       const refused = transitionRefusal("publish", actor, "publish a workflow version");
       if (refused) return refused;
       const definition = await deps.store.getDocument(orgId, definitionId);
       if (!definition) return { ok: false, status: 404, error: "Workflow definition not found" };
+      if (definition.source !== null) {
+        if (!origin || !sameSource(origin.source, definition.source)) {
+          return {
+            ok: false,
+            status: 409,
+            code: WORKFLOW_LIFECYCLE_CODES.compiledFamily,
+            error: `Version ${definition.version} of "${definition.name}" is generated from ${definition.source.stateMachine} v${definition.source.stateMachineVersion}; it is published by the state-machine compile, not by hand`,
+          };
+        }
+      } else if (origin) {
+        return {
+          ok: false,
+          status: 409,
+          code: WORKFLOW_LIFECYCLE_CODES.handAuthoredFamily,
+          error: `Version ${definition.version} of "${definition.name}" is hand-authored; the state-machine compile cannot adopt it`,
+        };
+      }
       // Publishing is one-way and only out of a draft: the transition table is the judge (`lifecycle.ts`), so a new
       // state cannot be published by accident just because nobody updated this method.
       if (!isPublishableStatus(definition.status)) {

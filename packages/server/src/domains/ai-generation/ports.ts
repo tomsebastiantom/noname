@@ -137,6 +137,20 @@ export const AGENT_GENERATION_TARGETS = [
 
 export type AgentGenerationTarget = (typeof AGENT_GENERATION_TARGETS)[number];
 
+/**
+ * The workflow target's validation port (DECISION-WORKFLOW-AUTHORING-UX D7).
+ *
+ * The AI pipeline stays independent of the workflow domain: composition supplies the same publish-gate validator
+ * (`validateWorkflowDocument`) and the grammar prompt here, so a proposal the operator sees has already passed the
+ * exact gate a manual save would run. `document` is the validator's normalised document when valid.
+ */
+export interface WorkflowDraftContext {
+  systemPrompt: string;
+  validate(
+    document: unknown,
+  ): { valid: true; document: Record<string, unknown> } | { valid: false; problems: string[] };
+}
+
 /** The verdict of the applier's own validator, before anything is proposed (F4 D4). */
 export type AgentProposalVerdict = { ok: true } | { ok: false; problems: string[] };
 
@@ -190,6 +204,14 @@ export interface AIPipeline {
   ): Promise<AISpecDTO>;
   generateForm(orgId: string, input: FormGenerationInput): Promise<FormGenerationResult>;
   /**
+   * A complete workflow-document proposal (or a regenerated one when `base` is supplied), validated by the
+   * workflow domain's own publish gate. One bounded retry; never saves anything. `mode: "mock"` is a sample.
+   */
+  generateWorkflow(
+    orgId: string,
+    input: { prompt: string; base?: Record<string, unknown>; context: WorkflowDraftContext },
+  ): Promise<WorkflowGenerationResult>;
+  /**
    * One draft-producing agent target, with propose-time validation and one bounded retry (F4 D4).
    *
    * Throws `AgentGenerationInvalidError` when every attempt was refused, so a tool proposes nothing rather than
@@ -200,4 +222,16 @@ export interface AIPipeline {
     target: AgentGenerationTarget,
     input: AgentGenerationInput,
   ): Promise<AgentGenerationResult>;
+}
+
+/** What `generateWorkflow` returns: a validated document proposal, never a stored workflow. */
+export interface WorkflowGenerationResult {
+  generationId: string;
+  model: string;
+  tokens: number;
+  attempts: number;
+  mode: "live" | "mock";
+  status: "draft";
+  summary: { steps: number; event: string };
+  proposal: { kind: "document"; document: Record<string, unknown> };
 }

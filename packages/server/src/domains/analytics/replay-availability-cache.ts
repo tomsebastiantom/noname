@@ -82,18 +82,19 @@ export function createReplayAvailabilityCache(
   };
 }
 
-let sharedCache: ReplayAvailabilityCache | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding (SRV-C-06). */
+const moduleState: { sharedCache: ReplayAvailabilityCache | null } = { sharedCache: null };
 
 /** Process-wide list cache; the scheduled sweep and the manual apply invalidate the same instance. */
 export function sharedReplayAvailabilityCache(): ReplayAvailabilityCache {
-  sharedCache ??= createReplayAvailabilityCache();
-  return sharedCache;
+  moduleState.sharedCache ??= createReplayAvailabilityCache();
+  return moduleState.sharedCache;
 }
 
 export function invalidateReplayAvailabilityCache(): void {
-  sharedCache?.clear();
+  moduleState.sharedCache?.clear();
 }
 
 export function resetReplayAvailabilityCacheForTests(): void {
-  sharedCache = null;
+  moduleState.sharedCache = null;
 }

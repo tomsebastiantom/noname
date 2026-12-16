@@ -54,6 +54,7 @@ const definition: WorkflowDocumentDto = {
   createdBy: "user-1",
   createdAt: "2026-12-05T09:00:00.000Z",
   publishedAt: "2026-12-05T09:01:00.000Z",
+  source: null,
 };
 
 function event(

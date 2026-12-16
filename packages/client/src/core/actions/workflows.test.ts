@@ -50,6 +50,7 @@ const DOCUMENT = {
   createdBy: "user-1",
   createdAt: "2026-12-05T09:00:00.000Z",
   publishedAt: null,
+  source: null,
 } as WorkflowDocumentDto;
 
 const DOCUMENTS: WorkflowDocumentsDto = { definitions: [DOCUMENT] };

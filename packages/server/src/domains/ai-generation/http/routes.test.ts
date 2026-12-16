@@ -182,3 +182,108 @@ describe("POST /api/ai/generate-form", () => {
     expect(JSON.stringify(body.details)).toContain("identifying_field_required");
   });
 });
+
+describe("POST /api/ai/generate-workflow", () => {
+  const WORKFLOW_CONTEXT = {
+    systemPrompt: "workflow prompt",
+    validate: () => ({ valid: true as const, document: { name: "generated-flow" } }),
+  };
+  const WORKFLOW_RESULT = {
+    generationId: "gen-2",
+    model: "mock",
+    tokens: 0,
+    attempts: 1,
+    status: "draft" as const,
+    mode: "mock" as const,
+    summary: { steps: 2, event: "workflow.generated" },
+    proposal: { kind: "document" as const, document: { name: "generated-flow" } },
+  };
+
+  it("answers with a validated proposal and passes the base draft for regeneration", async () => {
+    const generateWorkflow = vi.fn(async () => WORKFLOW_RESULT);
+    const instance = app({ generateForm: vi.fn() } as never) as Hono;
+    // Build a fresh app with the workflow route wired, reusing the same middleware as the form suite.
+    const workflowApp = new Hono();
+    workflowApp.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
+    });
+    workflowApp.onError((error, c) => {
+      const handled = handleDomainError(error, c);
+      if (handled) return handled;
+      return c.json({ error: "Internal server error" }, 500);
+    });
+    workflowApp.route(
+      "/api/ai",
+      createAIGenerationRoutes({ generateForm: vi.fn() as never, generateWorkflow } as never, {
+        workflow: WORKFLOW_CONTEXT,
+      }),
+    );
+    const response = await workflowApp.request("/api/ai/generate-workflow", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "email a customer after a day", base: { name: "draft" } }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: unknown };
+    expect(body.data).toMatchObject({ status: "draft", mode: "mock" });
+    expect(generateWorkflow).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ prompt: "email a customer after a day", base: { name: "draft" } }),
+    );
+    expect(instance).toBeDefined();
+  });
+
+  it("refuses a body the contract does not describe, before the model is called", async () => {
+    const generateWorkflow = vi.fn(async () => WORKFLOW_RESULT);
+    const workflowApp = new Hono();
+    workflowApp.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
+    });
+    workflowApp.onError((error, c) => {
+      const handled = handleDomainError(error, c);
+      if (handled) return handled;
+      return c.json({ error: "Internal server error" }, 500);
+    });
+    workflowApp.route(
+      "/api/ai",
+      createAIGenerationRoutes({ generateForm: vi.fn() as never, generateWorkflow } as never, {
+        workflow: WORKFLOW_CONTEXT,
+      }),
+    );
+    const response = await workflowApp.request("/api/ai/generate-workflow", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "   " }),
+    });
+    expect(response.status).toBe(400);
+    expect(generateWorkflow).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 SERVICE_UNAVAILABLE when composition supplied no workflow validator", async () => {
+    const workflowApp = new Hono();
+    workflowApp.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
+    });
+    workflowApp.onError((error, c) => {
+      const handled = handleDomainError(error, c);
+      if (handled) return handled;
+      return c.json({ error: "Internal server error" }, 500);
+    });
+    workflowApp.route(
+      "/api/ai",
+      createAIGenerationRoutes({
+        generateForm: vi.fn() as never,
+        generateWorkflow: vi.fn(async () => WORKFLOW_RESULT) as never,
+      }),
+    );
+    const response = await workflowApp.request("/api/ai/generate-workflow", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "x" }),
+    });
+    expect(response.status).toBe(503);
+  });
+});

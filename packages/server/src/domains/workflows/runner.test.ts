@@ -19,6 +19,7 @@ function definition(document: WorkflowDocument): WorkflowDocumentRow {
     createdBy: "admin",
     createdAt: T0,
     publishedAt: T0,
+    source: null,
   };
 }
 

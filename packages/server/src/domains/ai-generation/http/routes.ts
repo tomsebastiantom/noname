@@ -1,12 +1,16 @@
 import { PERMISSIONS } from "@noname/auth";
-import { aiGenerationRouteTable, generateFormRequestSchema } from "@noname/contracts/ai";
+import {
+  aiGenerationRouteTable,
+  generateFormRequestSchema,
+  generateWorkflowRequestSchema,
+} from "@noname/contracts/ai";
 import { Hono } from "hono";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { ok } from "../../../kernel/http/respond";
 import { requireHeaderOrgId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { requireHumanPermission } from "../../auth/http/middleware";
-import type { AIPipeline } from "../ports";
+import type { AIPipeline, WorkflowDraftContext } from "../ports";
 
 /**
  * The AI generation surface: one route, because RFC-FORM-004 is one target with one verb.
@@ -18,7 +22,10 @@ import type { AIPipeline } from "../ports";
  *
  * Mounting is the integrator's hot-file step (`bootstrap.ts`); see the L14 handoff.
  */
-export function createAIGenerationRoutes(pipeline: Pick<AIPipeline, "generateForm">): Hono {
+export function createAIGenerationRoutes(
+  pipeline: Pick<AIPipeline, "generateForm" | "generateWorkflow">,
+  options: { workflow?: WorkflowDraftContext } = {},
+): Hono {
   const routes = new Hono();
 
   routes.post("/generate-form", async (c) => {
@@ -41,6 +48,40 @@ export function createAIGenerationRoutes(pipeline: Pick<AIPipeline, "generateFor
     });
 
     return ok(c, parseWire(aiGenerationRouteTable.generateForm.response, result, "generated form"));
+  });
+
+  /**
+   * A workflow-document proposal (DECISION-WORKFLOW-AUTHORING-UX D7). Same permission grain as an authoring write
+   * (`runtime:define`), same rule as the form target: a proposal is never a stored workflow. Composition supplies the
+   * validator, which is `validateWorkflowDocument` — the publish gate itself, not a second validator.
+   */
+  routes.post("/generate-workflow", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.RUNTIME_DEFINE);
+    if (auth instanceof Response) return auth;
+    const orgId = requireHeaderOrgId(c);
+    if (orgId instanceof Response) return orgId;
+    if (!options.workflow) {
+      return c.json(
+        {
+          error: "Workflow generation is not configured on this deployment",
+          code: "SERVICE_UNAVAILABLE",
+        },
+        503,
+      );
+    }
+    const body = parseBody(
+      generateWorkflowRequestSchema.safeParse(await c.req.json().catch(() => null)),
+      "workflow generation request",
+    );
+    const result = await pipeline.generateWorkflow(orgId, {
+      prompt: body.prompt,
+      ...(body.base ? { base: body.base } : {}),
+      context: options.workflow,
+    });
+    return ok(
+      c,
+      parseWire(aiGenerationRouteTable.generateWorkflow.response, result, "generated workflow"),
+    );
   });
 
   return routes;

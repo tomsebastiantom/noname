@@ -1,7 +1,7 @@
 import type { CompilationPlanResult } from "./compile-plan";
 import type { CompilationAction, CompilationPlan, PlannedDocument } from "./compile-plan-build";
 import { mayPerform, WORKFLOW_LIFECYCLE_CODES, type WorkflowActor } from "./lifecycle";
-import type { WorkflowDocumentRow } from "./ports";
+import { sameSource, type WorkflowDocumentRow } from "./ports";
 import type { WorkflowOperation, WorkflowService } from "./service";
 
 /**
@@ -143,13 +143,19 @@ async function applyOne(
   if (document.action === "reuse") {
     // Nothing to write: a published version already carries this exact document. Counted so a re-run reads as "converged",
     // not as "did nothing".
-    counts.unchanged += 1;
     const existing = byIdentity.get(
       `${document.orgId}\u0000${document.documentName}\u0000${document.version}`,
     );
+    if (!existing || !carriesSource(existing, document)) {
+      return {
+        ok: false,
+        reason: `the plan says to reuse ${document.documentName} v${document.version} (${document.identity}), but the stored version does not carry that source; re-run the plan`,
+      };
+    }
+    counts.unchanged += 1;
     return {
       ok: true,
-      value: { ...base, action: "unchanged", documentId: existing?.id ?? null },
+      value: { ...base, action: "unchanged", documentId: existing.id },
     };
   }
 
@@ -165,7 +171,22 @@ async function applyOne(
         reason: `the plan says to publish ${document.documentName} v${document.version} (${document.identity}), but that version is not stored; re-run the plan`,
       };
     }
-    const published = await deps.service.publish(document.orgId, deps.actor, existing.id);
+    // A stored draft being published must actually be this compiled document. Without this check a hand-authored
+    // version that happens to have the same name and content would be adopted into the compiled family by
+    // publishing it (DECISION-WORKFLOW-AUTHORING-UX D2: one origin per name).
+    if (!carriesSource(existing, document)) {
+      return {
+        ok: false,
+        reason: `the stored ${document.documentName} v${document.version} does not carry the source of ${document.identity}; it is not a compiled document of that family`,
+      };
+    }
+    const published = await deps.service.publish(document.orgId, deps.actor, existing.id, {
+      source: {
+        stateMachine: document.stateMachine,
+        stateMachineVersion: document.stateMachineVersion,
+        event: document.event,
+      },
+    });
     if (!published.ok) return { ok: false, reason: publishRefusal(published, document) };
     counts.published += 1;
     // The row is not read back: `publish` answers the published version, so the id is the one we just published.
@@ -183,7 +204,13 @@ async function applyOne(
       reason: `the plan says to author ${document.documentName} v${document.version} (${document.identity}) but carries no document; the plan is inconsistent`,
     };
   }
-  const drafted = await deps.service.createDraft(document.orgId, deps.actor, document.document);
+  const drafted = await deps.service.createDraft(document.orgId, deps.actor, document.document, {
+    source: {
+      stateMachine: document.stateMachine,
+      stateMachineVersion: document.stateMachineVersion,
+      event: document.event,
+    },
+  });
   if (!drafted.ok) {
     return {
       ok: false,
@@ -200,13 +227,28 @@ async function applyOne(
   }
   counts.authored += 1;
 
-  const published = await deps.service.publish(document.orgId, deps.actor, drafted.value.id);
+  const published = await deps.service.publish(document.orgId, deps.actor, drafted.value.id, {
+    source: {
+      stateMachine: document.stateMachine,
+      stateMachineVersion: document.stateMachineVersion,
+      event: document.event,
+    },
+  });
   if (!published.ok) return { ok: false, reason: publishRefusal(published, document) };
   counts.published += 1;
   return {
     ok: true,
     value: { ...base, action: document.action, documentId: published.value.id },
   };
+}
+
+/** Whether a stored row carries exactly the compiler provenance this planned document claims. */
+function carriesSource(existing: WorkflowDocumentRow, document: PlannedDocument): boolean {
+  return sameSource(existing.source, {
+    stateMachine: document.stateMachine,
+    stateMachineVersion: document.stateMachineVersion,
+    event: document.event,
+  });
 }
 
 function publishRefusal(

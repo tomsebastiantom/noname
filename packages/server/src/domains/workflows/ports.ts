@@ -8,6 +8,33 @@ export type WorkflowRunStatus = "pending" | "running" | "waiting" | "done" | "fa
 export type WorkflowDocumentStatus = "draft" | "published" | "archived";
 
 /**
+ * Where a compiled workflow document came from (DECISION-WORKFLOW-AUTHORING-UX, 2026-12-15).
+ *
+ * Present only on documents authored by the state-machine compiler (publish compiles every event into one
+ * document). `null` is a hand-authored workflow. The source is what lets the admin group every version of one
+ * state machine, mark its documents read-only, and refuse a manual create in a compiled family (and vice versa).
+ */
+export interface WorkflowDocumentSource {
+  stateMachine: string;
+  stateMachineVersion: number;
+  /** The state machine event name exactly as the definition spells it. */
+  event: string;
+}
+
+/** The one comparison for provenance equality: all three fields, or both sides absent. */
+export function sameSource(
+  left: WorkflowDocumentSource | null,
+  right: WorkflowDocumentSource | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  return (
+    left.stateMachine === right.stateMachine &&
+    left.stateMachineVersion === right.stateMachineVersion &&
+    left.event === right.event
+  );
+}
+
+/**
  * A version **without its document**: what start resolution decides on (RFC-WORKFLOW-005 §D3), and what a store answers
  * for `listDocumentVersions` so a start never transfers every historical document to pick one.
  */
@@ -26,6 +53,8 @@ export interface WorkflowDocumentRow {
   createdBy: string;
   createdAt: Date;
   publishedAt: Date | null;
+  /** Provenance of a compiled document; `null` for a hand-authored workflow. */
+  source: WorkflowDocumentSource | null;
 }
 
 export interface AwaitedEvent {
@@ -119,8 +148,26 @@ export interface WorkflowRunEventRow {
  */
 export type CreateDocumentInput = Omit<
   WorkflowDocumentRow,
-  "id" | "status" | "createdAt" | "publishedAt"
->;
+  "id" | "status" | "createdAt" | "publishedAt" | "source"
+> & {
+  /** Compiled-document lineage; omitted/null for a hand-authored workflow. */
+  source?: WorkflowDocumentSource | null;
+};
+
+/**
+ * The service's authoring write: allocate the next version and insert the row **atomically against the family's
+ * origin** (DECISION-WORKFLOW-AUTHORING-UX D2: one origin per workflow name). A read-then-insert in the service
+ * would let a manual and a compiled create race and land in one family; the store owns the lock instead.
+ *
+ * `conflict` names the family that already exists: `"compiled"` when a manual create met a compiled family, and
+ * `"hand-authored"` when a compiled create met a manual family.
+ */
+export type GuardedCreateDocumentResult =
+  | { ok: true; row: WorkflowDocumentRow }
+  | { ok: false; conflict: "compiled" | "hand-authored" };
+
+/** The guarded write allocates the version itself, so the caller supplies everything but `version`. */
+export type GuardedCreateDocumentInput = Omit<CreateDocumentInput, "version">;
 
 export interface CreateRunInput {
   orgId: string;
@@ -155,8 +202,13 @@ export interface WorkflowRunSummary {
 }
 
 export interface WorkflowRunStore {
-  nextVersion(orgId: string, name: string): Promise<number>;
+  /**
+   * Raw fixture seeding with a caller-chosen version. **Still refuses to mix origins within one family** (the same
+   * rule as {@link createDocumentGuarded}); it is the lower-level write, not a bypass.
+   */
   createDocument(input: CreateDocumentInput): Promise<WorkflowDocumentRow>;
+  /** Authoring write: version allocation + the one-origin-per-name check, under one family lock. */
+  createDocumentGuarded(input: GuardedCreateDocumentInput): Promise<GuardedCreateDocumentResult>;
   getDocument(orgId: string, id: string): Promise<WorkflowDocumentRow | null>;
   listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
   /**

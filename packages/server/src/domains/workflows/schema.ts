@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   jsonb,
@@ -35,10 +37,28 @@ export const workflowDocuments = pgTable(
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /**
+     * Provenance of a compiled document (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15): all three are set by the
+     * publish-compile path and are `NULL` for a hand-authored workflow. No backfill: the model is pre-production.
+     */
+    sourceStateMachine: text("source_state_machine"),
+    sourceStateMachineVersion: integer("source_state_machine_version"),
+    sourceEvent: text("source_event"),
   },
   (table) => [
     uniqueIndex("workflow_documents_org_name_version").on(table.orgId, table.name, table.version),
     index("workflow_documents_org_name_status").on(table.orgId, table.name, table.status),
+    index("workflow_documents_org_source").on(
+      table.orgId,
+      table.sourceStateMachine,
+      table.sourceStateMachineVersion,
+    ),
+    // Provenance is one fact: all three columns set (compiled) or all three null (hand-authored). The read path
+    // refuses a partial triple, and this keeps one from ever being stored.
+    check(
+      "workflow_documents_source_triple_check",
+      sql`(${table.sourceStateMachine} IS NULL AND ${table.sourceStateMachineVersion} IS NULL AND ${table.sourceEvent} IS NULL) OR (${table.sourceStateMachine} IS NOT NULL AND ${table.sourceStateMachineVersion} IS NOT NULL AND ${table.sourceEvent} IS NOT NULL)`,
+    ),
   ],
 );
 

@@ -37,6 +37,7 @@ export function definitionRow(overrides: Partial<WorkflowDocumentRow> = {}): Wor
     createdBy: "user-1",
     createdAt: new Date("2026-12-05T10:00:00.000Z"),
     publishedAt: new Date("2026-12-05T10:01:00.000Z"),
+    source: null,
     ...overrides,
   };
 }

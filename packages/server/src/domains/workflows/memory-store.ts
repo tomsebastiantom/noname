@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { StorageError } from "../../kernel/errors/domain-error";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
 import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./lifecycle";
 import type {
   CreateDocumentInput,
   CreateRunInput,
+  GuardedCreateDocumentInput,
   WorkflowDocumentRow,
   WorkflowRunEventRow,
   WorkflowRunRow,
@@ -22,14 +24,23 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
   const events: WorkflowRunEventRow[] = [];
 
   return {
-    async nextVersion(orgId, name) {
-      const versions = definitions
-        .filter((entry) => entry.orgId === orgId && entry.name === name)
-        .map((entry) => entry.version);
-      return (versions.length > 0 ? Math.max(...versions) : 0) + 1;
-    },
-
     async createDocument(input: CreateDocumentInput) {
+      // Fixture seeding with a caller-chosen version, but the family-origin rule still holds (D2).
+      const family = definitions.filter(
+        (entry) => entry.orgId === input.orgId && entry.name === input.name,
+      );
+      if (input.source && family.some((entry) => entry.source === null)) {
+        throw new StorageError("workflow family already has a hand-authored version", {
+          table: "workflow_documents",
+          name: input.name,
+        });
+      }
+      if (!input.source && family.some((entry) => entry.source !== null)) {
+        throw new StorageError("workflow family already has a compiled version", {
+          table: "workflow_documents",
+          name: input.name,
+        });
+      }
       const row: WorkflowDocumentRow = {
         id: randomUUID(),
         orgId: input.orgId,
@@ -40,9 +51,38 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         createdBy: input.createdBy,
         createdAt: new Date(),
         publishedAt: null,
+        source: input.source ?? null,
       };
       definitions.push(row);
       return row;
+    },
+
+    async createDocumentGuarded(input: GuardedCreateDocumentInput) {
+      // No await between the family read and the push, so this mirrors the Postgres transaction's atomicity for the
+      // single-threaded test runtime.
+      const family = definitions.filter(
+        (entry) => entry.orgId === input.orgId && entry.name === input.name,
+      );
+      const compiled = family.some((entry) => entry.source !== null);
+      const handAuthored = family.some((entry) => entry.source === null);
+      if (input.source && handAuthored)
+        return { ok: false as const, conflict: "hand-authored" as const };
+      if (!input.source && compiled) return { ok: false as const, conflict: "compiled" as const };
+      const version = family.reduce((max, entry) => Math.max(max, entry.version), 0) + 1;
+      const row: WorkflowDocumentRow = {
+        id: randomUUID(),
+        orgId: input.orgId,
+        name: input.name,
+        version,
+        status: "draft",
+        document: input.document as WorkflowDocument,
+        createdBy: input.createdBy,
+        createdAt: new Date(),
+        publishedAt: null,
+        source: input.source ?? null,
+      };
+      definitions.push(row);
+      return { ok: true as const, row };
     },
 
     async getDocument(orgId, id) {

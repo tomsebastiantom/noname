@@ -111,6 +111,98 @@ describe("workflow service (P1)", () => {
     expect(result.status).toBe(404);
   });
 
+  describe("provenance: one origin per workflow family (DECISION-WORKFLOW-AUTHORING-UX D2)", () => {
+    const SOURCE = { stateMachine: "cart", stateMachineVersion: 1, event: "PAYMENT_SUCCEEDED" };
+    const compiledDocument = { ...linear, name: "cart-payment-succeeded" };
+
+    it("stores the compiler's source on a compiled draft and leaves a manual draft null", async () => {
+      const { service } = setup();
+      const compiled = await service.createDraft("org-1", ACTOR, compiledDocument, {
+        source: SOURCE,
+      });
+      expect(compiled.ok).toBe(true);
+      if (compiled.ok) expect(compiled.value.source).toEqual(SOURCE);
+
+      const manual = await service.createDraft("org-1", ACTOR, linear);
+      expect(manual.ok).toBe(true);
+      if (manual.ok) expect(manual.value.source).toBeNull();
+    });
+
+    it("refuses a manual draft in a family that has a compiled version", async () => {
+      const { service, store } = setup();
+      await service.createDraft("org-1", ACTOR, compiledDocument, { source: SOURCE });
+
+      const refused = await service.createDraft("org-1", ACTOR, compiledDocument);
+      expect(refused.ok).toBe(false);
+      if (refused.ok) return;
+      expect(refused.status).toBe(409);
+      expect(refused.code).toBe("WORKFLOW_COMPILED_FAMILY");
+      expect(await store.listDocuments("org-1")).toHaveLength(1);
+    });
+
+    it("refuses a compiled draft in a family that has a hand-authored version", async () => {
+      const { service, store } = setup();
+      await service.createDraft("org-1", ACTOR, linear);
+
+      const refused = await service.createDraft("org-1", ACTOR, linear, { source: SOURCE });
+      expect(refused.ok).toBe(false);
+      if (refused.ok) return;
+      expect(refused.status).toBe(409);
+      expect(refused.code).toBe("WORKFLOW_HAND_AUTHORED_FAMILY");
+      expect(await store.listDocuments("org-1")).toHaveLength(1);
+    });
+
+    it("is per name, not per tenant: another family stays free and another org stays isolated", async () => {
+      const { service } = setup();
+      await service.createDraft("org-1", ACTOR, compiledDocument, { source: SOURCE });
+
+      const otherName = await service.createDraft("org-1", ACTOR, {
+        ...linear,
+        name: "order-thanks",
+      });
+      expect(otherName.ok).toBe(true);
+      const otherOrg = await service.createDraft("org-2", ACTOR, compiledDocument);
+      expect(otherOrg.ok).toBe(true);
+    });
+
+    it("refuses a hand publish of a compiled draft, and a compile publish of a hand-authored draft", async () => {
+      const { service } = setup();
+      const compiled = await service.createDraft("org-1", ACTOR, compiledDocument, {
+        source: SOURCE,
+      });
+      if (!compiled.ok) throw new Error("compiled draft was refused");
+
+      const manualPublish = await service.publish("org-1", ACTOR, compiled.value.id);
+      expect(manualPublish.ok).toBe(false);
+      if (!manualPublish.ok) expect(manualPublish.code).toBe("WORKFLOW_COMPILED_FAMILY");
+
+      const manual = await service.createDraft("org-1", ACTOR, linear);
+      if (!manual.ok) throw new Error("manual draft was refused");
+      const compilePublish = await service.publish("org-1", ACTOR, manual.value.id, {
+        source: SOURCE,
+      });
+      expect(compilePublish.ok).toBe(false);
+      if (!compilePublish.ok) expect(compilePublish.code).toBe("WORKFLOW_HAND_AUTHORED_FAMILY");
+    });
+
+    it("publishes a compiled draft when the caller names its exact source", async () => {
+      const { service } = setup();
+      const compiled = await service.createDraft("org-1", ACTOR, compiledDocument, {
+        source: SOURCE,
+      });
+      if (!compiled.ok) throw new Error("compiled draft was refused");
+
+      const published = await service.publish("org-1", ACTOR, compiled.value.id, {
+        source: SOURCE,
+      });
+      expect(published.ok).toBe(true);
+      if (published.ok) {
+        expect(published.value.status).toBe("published");
+        expect(published.value.source).toEqual(SOURCE);
+      }
+    });
+  });
+
   it("resumes only a waiting run, and only when due", async () => {
     let now = T0;
     const store = createMemoryWorkflowStore();

@@ -157,6 +157,35 @@ export const generatedFormSchema = z.object({
   ]),
 });
 
+/** Request body of `POST /api/ai/generate-workflow`: describe a workflow, optionally starting from the current draft. */
+export const generateWorkflowRequestSchema = z.object({
+  prompt: z.string().trim().min(1).max(4000),
+  /** The operator's current draft, when regenerating. The proposal is always a complete document. */
+  base: z.record(z.string(), z.unknown()).optional(),
+});
+
+/**
+ * A workflow proposal (DECISION-WORKFLOW-AUTHORING-UX D7). The document is validated by the workflow domain's publish
+ * gate before it reaches this wire, and nothing is saved: the operator applies it to the editor draft and saves
+ * through the ordinary definitions route. `mode: "mock"` is a sample, never presented as a generated draft.
+ */
+export const generatedWorkflowSchema = z.object({
+  generationId: z.string(),
+  model: z.string(),
+  tokens: z.number().int().nonnegative(),
+  attempts: z.number().int().min(1).max(2),
+  status: z.literal("draft"),
+  mode: z.enum(["live", "mock"]),
+  summary: z.object({
+    steps: z.number().int().nonnegative(),
+    event: z.string(),
+  }),
+  proposal: z.object({
+    kind: z.literal("document"),
+    document: z.record(z.string(), z.unknown()),
+  }),
+});
+
 /**
  * A seeded starter template — the A4 degrade path (RFC-FORM-004 §3, §6 falsifier 1).
  *
@@ -184,6 +213,11 @@ export const aiGenerationRouteTable = {
     path: "/api/ai/generate-form",
     response: generatedFormSchema,
   },
+  generateWorkflow: {
+    method: "POST",
+    path: "/api/ai/generate-workflow",
+    response: generatedWorkflowSchema,
+  },
 } as const satisfies Record<
   string,
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
@@ -197,3 +231,5 @@ export type FormPatchDto = z.infer<typeof formPatchSchema>;
 export type GeneratedFormSummaryDto = z.infer<typeof generatedFormSummarySchema>;
 export type GeneratedFormDto = z.infer<typeof generatedFormSchema>;
 export type FormStarterTemplateDto = z.infer<typeof formStarterTemplateSchema>;
+export type GenerateWorkflowRequestDto = z.infer<typeof generateWorkflowRequestSchema>;
+export type GeneratedWorkflowDto = z.infer<typeof generatedWorkflowSchema>;

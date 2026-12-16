@@ -76,7 +76,10 @@ export function decodeReplayCursor(value: string | null | undefined): ReplaySess
       return null;
     }
     return { lastTimestamp: decoded.lastTimestamp, sessionId: decoded.sessionId };
-  } catch {
+  } catch (cause) {
+    // Anything malformed is "no cursor" for the caller, but a corrupted cursor is still worth a counted note rather than
+    // a silent drop.
+    noteSwallowed("analytics.replay-cursor", cause);
     return null;
   }
 }

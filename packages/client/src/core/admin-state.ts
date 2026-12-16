@@ -278,6 +278,7 @@ export const ADMIN_STATE = {
     audienceProblem: "/admin/workflows/audienceProblem",
     loading: "/admin/workflows/loading",
     error: "/admin/workflows/error",
+    errorCode: "/admin/workflows/errorCode",
     notice: "/admin/workflows/notice",
     verdict: "/admin/workflows/verdict",
     selectedDefinitionId: "/admin/workflows/selectedDefinitionId",
@@ -290,6 +291,10 @@ export const ADMIN_STATE = {
     runDetailLoading: "/admin/workflows/runDetailLoading",
     runDetailError: "/admin/workflows/runDetailError",
     runNotice: "/admin/workflows/runNotice",
+    /** AI workflow proposal (DECISION-WORKFLOW-AUTHORING-UX D7): what was proposed, and the last failure. */
+    aiProposal: "/admin/workflows/aiProposal",
+    aiError: "/admin/workflows/aiError",
+    aiLoading: "/admin/workflows/aiLoading",
   },
   loginBranding: {
     loaded: "/admin/auth/login-branding/loaded",

@@ -1,5 +1,10 @@
 import { type AudienceDefinition, audienceRouteTable } from "@noname/contracts";
 import {
+  aiGenerationRouteTable,
+  type GeneratedWorkflowDto,
+  generateWorkflowRequestSchema,
+} from "@noname/contracts/ai";
+import {
   type WorkflowCapabilitiesDto,
   type WorkflowDocumentDto,
   type WorkflowDocumentsDto,
@@ -174,5 +179,22 @@ export function cancelWorkflowRun(id: string): Promise<WorkflowRunViewDto> {
     workflowPath(workflowRouteTable.cancelRun, { id }),
     workflowRouteTable.cancelRun.response,
     { method: "POST" },
+  );
+}
+
+/**
+ * Ask the server for a workflow-document proposal (DECISION-WORKFLOW-AUTHORING-UX D7). The response is contract-
+ * parsed like every other wire read; nothing is saved here — the operator applies the proposal to the editor draft
+ * and saves through the ordinary definitions route.
+ */
+export function generateWorkflowDraft(
+  prompt: string,
+  base?: Record<string, unknown>,
+): Promise<GeneratedWorkflowDto> {
+  const body = generateWorkflowRequestSchema.parse({ prompt, ...(base ? { base } : {}) });
+  return apiFetchDataParsed(
+    aiGenerationRouteTable.generateWorkflow.path,
+    aiGenerationRouteTable.generateWorkflow.response,
+    { method: "POST", headers: jsonHeaders, body: JSON.stringify(body) },
   );
 }

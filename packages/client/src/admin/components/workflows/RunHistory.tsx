@@ -16,7 +16,7 @@ import {
   describeRunEvent,
   parkDescription,
   runStatusTone,
-  type StatusTone,
+  STATUS_TONE_CLASS,
   skippedSends,
   stepFactRows,
   stepStateLabel,
@@ -41,13 +41,6 @@ export interface RunHistoryProps {
   labels: RunHistoryLabels;
 }
 
-const TONE_CLASS: Record<StatusTone, string> = {
-  ok: "text-emerald-600",
-  warn: "text-amber-600",
-  bad: "text-destructive",
-  muted: "text-muted-foreground",
-};
-
 function localTime(iso: string | null): string {
   if (!iso) return "—";
   const date = new Date(iso);
@@ -56,7 +49,9 @@ function localTime(iso: string | null): string {
 
 function RunStatus({ run }: Readonly<{ run: WorkflowRunDto }>) {
   return (
-    <span className={`font-medium ${TONE_CLASS[runStatusTone(run.status)]}`}>{run.status}</span>
+    <span className={`font-medium ${STATUS_TONE_CLASS[runStatusTone(run.status)]}`}>
+      {run.status}
+    </span>
   );
 }
 
@@ -244,7 +239,9 @@ export function RunHistory({ definitions, openRunId, labels }: Readonly<RunHisto
           <tbody>
             {runs.runs.map((run) => (
               <tr key={run.id} className="border-t border-border align-top">
-                <td className={`py-1 ${TONE_CLASS[runStatusTone(run.status)]}`}>{run.status}</td>
+                <td className={`py-1 ${STATUS_TONE_CLASS[runStatusTone(run.status)]}`}>
+                  {run.status}
+                </td>
                 <td className="py-1">
                   {run.name} <span className="text-xs text-muted-foreground">v{run.version}</span>
                   {run.error ? <p className="text-xs text-destructive">{run.error}</p> : null}

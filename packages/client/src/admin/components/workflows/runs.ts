@@ -530,6 +530,14 @@ export function parkDescription(
 
 export type StatusTone = "ok" | "warn" | "bad" | "muted";
 
+/** The one tone→class map for workflow status text, shared by the definitions list, editor header and run history. */
+export const STATUS_TONE_CLASS: Record<StatusTone, string> = {
+  ok: "text-emerald-600",
+  warn: "text-amber-600",
+  bad: "text-destructive",
+  muted: "text-muted-foreground",
+};
+
 export function runStatusTone(status: WorkflowRunDto["status"]): StatusTone {
   switch (status) {
     case "done":

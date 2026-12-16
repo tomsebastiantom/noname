@@ -1423,6 +1423,7 @@ export const workflowsAdminLabels = {
   statusColumnHeader: "Status",
   stepsColumnHeader: "Steps",
   publishedColumnHeader: "Published",
+  notPublishedLabel: "Not published",
   editAsDraftLabel: "Edit as draft",
   publishLabel: "Publish",
   closeEditorLabel: "Close editor",
@@ -1458,6 +1459,7 @@ export const workflowsAdminLabels = {
   publishableLabel: "Publishable",
   issueCountTemplate: "{count} issue(s)",
   validateNowLabel: "Validate now",
+  validateDialogTitle: "Validation result",
   nameLabel: "Name",
   triggerEventLabel: "Trigger event",
   triggerEventPlaceholder: "workflow.welcome.requested",
@@ -1498,6 +1500,85 @@ export const workflowsAdminLabels = {
   fixIssuesHint:
     "Fix the issues above to enable saving; the server's verdict is what gates this button.",
   notAvailableTemplate: "Not available yet ({count})",
+
+  // Grouping and provenance (DECISION-WORKFLOW-AUTHORING-UX D3/D4).
+  generatedGroupTitle: "Generated from state machines",
+  manualGroupTitle: "Hand-written workflows",
+  compiledGroupSummaryTemplate: "{published} of {total} events published",
+  readonlyLabel: "Read-only",
+  manualSourceLabel: "Hand-written",
+  compiledSourceTemplate: "From {stateMachine} v{version} · event {event}",
+  compiledEditHintTemplate:
+    "Generated from {stateMachine} v{version} for event {event}. Change the state machine and publish to update it.",
+  viewLabel: "View",
+  copyAsWorkflowLabel: "Copy as workflow",
+  copyNameLabel: "New workflow name",
+  copyConfirmLabel: "Create draft copy",
+  copyDialogTitleTemplate: "Copy {name}",
+  copyDialogHint:
+    "The copy is a new hand-written workflow; edits to it never touch the generated original.",
+  copyNameTakenLabel: "That name is already used by another workflow.",
+  copyNameInvalidLabel:
+    "Use lowercase letters, digits and hyphens, starting with a letter (2–64 characters).",
+  collapsedEventsTemplate: "{count} events",
+  versionLabelTemplate: "v{version}",
+  compiledFamilyError:
+    "That workflow is generated from a state machine and cannot be edited by hand. Copy it as a new workflow instead.",
+  handAuthoredFamilyError:
+    "That workflow name already belongs to a hand-written workflow; a generated document cannot be published into it.",
+
+  // Dialog-based editing (D5).
+  dialogCloseLabel: "Close",
+  dialogCancelLabel: "Cancel",
+  dialogDoneLabel: "Done",
+  addStepDialogTitle: "Add a step",
+  editStepDialogTitleTemplate: "Edit step {id}",
+  editStepLabel: "Edit step",
+  dialogAddLabel: "Add step",
+  rawJsonLabel: "Edit JSON",
+  rawJsonDialogTitle: "Workflow JSON",
+  rawJsonHint:
+    "Edit the document as JSON. The draft is validated by the server before it can be saved.",
+  rawJsonInvalidLabel: "Invalid JSON",
+  rawJsonUnrepresentableLabel:
+    "This JSON has fields or values the structured editor cannot represent. Fix them in the JSON before applying.",
+  rawJsonApplyLabel: "Apply JSON",
+  manualViewHint: "Read-only view. Use Edit as draft to create the next version.",
+  publishConfirmTitleTemplate: "Publish {name}",
+  publishConfirmBody:
+    "Publishing freezes this version. Runs that pin it keep using it; new runs start the newest published version.",
+  publishConfirmActionLabel: "Confirm publish",
+  saveDraftConfirmTitleTemplate: "Save {name} as a draft",
+  saveDraftConfirmBody: "Saving creates the next draft version. Nothing runs until you publish it.",
+
+  // Canvas (D6).
+  canvasViewLabel: "Canvas",
+  stepListViewLabel: "Step list",
+  canvasHint:
+    "Select a step to inspect it. Connections follow next, switch cases, catch and foreach bodies.",
+  canvasTerminalLabel: "End",
+  canvasEditHint:
+    "Select a step to open it in the edit dialog. Drag from a step's handle to set its next target.",
+  canvasTimeoutLabel: "On timeout",
+  canvasCaseLabelTemplate: "case {index}",
+  canvasDefaultCaseLabel: "default",
+
+  // AI proposal (D7).
+  aiTitle: "Generate a draft",
+  aiDescription:
+    "Describe the workflow. The server validates the proposal with the publish gate before it is shown; you review and edit it, then save and publish yourself.",
+  aiPromptLabel: "Describe the workflow",
+  aiPromptPlaceholder: "When a customer signs up, wait two days, then send a welcome email.",
+  aiGenerateLabel: "Generate draft",
+  aiRegeneratingLabel: "Regenerating…",
+  aiApplyLabel: "Apply to draft",
+  aiSampleLabel: "Sample only — no model is configured, so this proposal is not a generated draft.",
+  aiProposalSummaryTemplate: "{steps} steps · trigger {event}",
+  aiErrorTemplate: "Generation failed: {error}",
+  aiFixIssuesLabel: "Fix {count} issues with AI",
+  aiFixIssuesPromptTemplate:
+    "Fix these validation issues in the current draft:\n{issues}\nReturn the complete corrected document.",
+  aiIncludesDraftNote: "The current draft is sent as the starting point for this proposal.",
 
   templatePreviewTitle: "Template preview",
   templatePreviewDescription:

@@ -1,6 +1,5 @@
 import type { WorkflowCapabilitiesDto } from "@noname/contracts/workflows";
 import { useState } from "react";
-import { isJsonObject, numberBounds } from "../../../core/workflows/json-schema";
 import {
   type AudienceOption,
   addStep,
@@ -8,36 +7,41 @@ import {
   type DraftDocument,
   type DraftVerdict,
   documentIssues,
-  factNameFromAudienceKey,
   issuesForStep,
   moveStep,
   removeStep,
-  resolveStepsForAudience,
   setDraftDescription,
   setDraftEvent,
   setDraftName,
-  setStepKind,
-  setStepParams,
-  setStepRetry,
-  setStepTarget,
   stepAllowsNext,
   stepParameters,
-  stepParamsObject,
-  targetOptionsFor,
   verdictIsCurrent,
 } from "../../../core/workflows/model";
-import { ParamEditor } from "./ParamEditor";
 import { TemplatePreview } from "./TemplatePreview";
-import { fillWorkflowLabel, type WorkflowBuilderLabels } from "./workflows-admin-labels";
+import { WorkflowCanvas } from "./WorkflowCanvas";
+import {
+  AddStepDialog,
+  ConfirmDialog,
+  ModalDialog,
+  RawJsonDialog,
+  StepEditDialog,
+} from "./WorkflowDialogs";
+import {
+  fillWorkflowLabel,
+  type WorkflowBuilderLabels,
+  type WorkflowsAdminLabels,
+} from "./workflows-admin-labels";
 
 /**
- * The step-list builder (P4): add / remove / reorder, edit from the manifest, validate with the server.
+ * The step-list builder (DECISION-WORKFLOW-AUTHORING-UX D5/D6).
  *
- * There is no client grammar here. The kind picker is `capabilities.steps`; each step's controls come from that step's
- * own JSON Schema; legality — unknown parameters, dangling targets, a default switch case not last, a nested wait on
- * the inline driver — is answered by `POST /api/workflows/validate` and displayed against the step path it names. The
- * Save buttons are enabled only by a verdict for the draft as it is now, so a click can never send a document the
- * server was not asked about.
+ * The builder is the authoring view: name, trigger, ordered steps, a canvas toggle (React Flow) and a template
+ * preview. Editing happens in dialogs — add step, edit step (the schema-driven parameter editor), raw JSON — and
+ * saving/publishing goes through a confirmation dialog that restates what will be frozen. The server's publish gate
+ * is the only judge; Save is enabled only by a verdict for the draft as it currently stands.
+ *
+ * A **compiled** document (`readOnly`) renders the same view with no edit controls and no dialogs: its owner is the
+ * state machine, and the panel's copy-as-workflow path creates a new hand-authored draft instead.
  */
 
 export interface WorkflowBuilderProps {
@@ -50,11 +54,29 @@ export interface WorkflowBuilderProps {
   audiences: AudienceOption[];
   saving: boolean;
   labels: WorkflowBuilderLabels;
+  /** Full flat label bundle for the dialog/canvas/JSON layer. */
+  allLabels: WorkflowsAdminLabels;
   onDraftChange: (draft: DraftDocument) => void;
   onSelectStep: (index: number | null) => void;
   onValidateNow: () => void;
   onSave: (publish: boolean) => void;
+  onAiFix?: (() => void) | null;
+  /** The panel's latest server error, shown in the validation-result dialog when a validation request failed. */
+  validationError?: string | null;
+  /** True when the opened document is compiled from a state machine. */
+  readOnly?: boolean;
+  /** Copy shown above the builder when a compiled document is open. */
+  readOnlyNotice?: string | null;
 }
+
+type Dialog =
+  | { kind: "add" }
+  | { kind: "edit"; index: number }
+  | { kind: "json" }
+  | { kind: "publish" }
+  | { kind: "saveDraft" }
+  | { kind: "validate" }
+  | null;
 
 export function WorkflowBuilder({
   capabilities,
@@ -66,43 +88,26 @@ export function WorkflowBuilder({
   audiences,
   saving,
   labels,
+  allLabels,
   onDraftChange,
   onSelectStep,
   onValidateNow,
   onSave,
+  onAiFix = null,
+  validationError = null,
+  readOnly = false,
+  readOnlyNotice = null,
 }: Readonly<WorkflowBuilderProps>) {
-  const stepKinds = capabilities?.steps ?? [];
-  const [addKind, setAddKind] = useState(stepKinds[0]?.type ?? "send");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [viewMode, setViewMode] = useState<"list" | "canvas">("list");
   const maxSteps =
     typeof capabilities?.limits.maxSteps === "number" ? capabilities.limits.maxSteps : null;
   const atCap = maxSteps !== null && draft.steps.length >= maxSteps;
   const issues = verdict?.issues ?? [];
-  const stepIds = draft.steps.map((step) => step.id);
-  const targetIds = targetOptionsFor(stepIds);
-  const audienceFacts = audiences.flatMap((audience) =>
-    resolveStepsForAudience(draft, audience.key).map((resolve) => ({
-      audienceKey: audience.key,
-      fact: resolve.fact,
-    })),
-  );
   const ready = canSave(verdict, revision);
-  const step = selectedStep === null ? undefined : draft.steps[selectedStep];
-  const allowsNext = step ? stepAllowsNext(capabilities, step.kind) : true;
-  // Retry bounds are the manifest's, not a client constant: the modifier publishes its own schema.
-  const retryModifier = capabilities?.modifiers.find((modifier) => modifier.name === "retry");
-  const retryProperties =
-    retryModifier && isJsonObject(retryModifier.parameters.properties)
-      ? retryModifier.parameters.properties
-      : {};
-  const retryBounds = numberBounds(
-    isJsonObject(retryProperties.attempts) ? retryProperties.attempts : undefined,
-  );
-  // The modifier schema is the primary source; the manifest limit is the fallback when a server omits the bound.
-  const retryMax =
-    retryBounds.max ??
-    (typeof capabilities?.limits.maxStepAttempts === "number"
-      ? capabilities.limits.maxStepAttempts
-      : undefined);
+  // The preview follows the operator's selection, never the first step by default: an unselected list should say
+  // "select a step", not pretend the operator chose step one.
+  const editIndex = selectedStep;
 
   return (
     <section className="space-y-4">
@@ -123,35 +128,53 @@ export function WorkflowBuilder({
               {fillWorkflowLabel(labels.issueCountTemplate, { count: verdict.issues.length })}
             </span>
           )}
-          <button type="button" className="ml-2 underline" onClick={onValidateNow}>
-            {labels.validateNowLabel}
-          </button>
+          {!readOnly ? (
+            <button
+              type="button"
+              className="ml-2 underline"
+              onClick={() => {
+                onValidateNow();
+                setDialog({ kind: "validate" });
+              }}
+            >
+              {labels.validateNowLabel}
+            </button>
+          ) : null}
         </span>
       </header>
+
+      {readOnlyNotice ? (
+        <p className="rounded border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
+          {readOnlyNotice}
+        </p>
+      ) : null}
 
       <div className="grid gap-2 sm:grid-cols-3">
         <label className="text-sm">
           <span className="block text-muted-foreground">{labels.nameLabel}</span>
           <input
-            className="w-full rounded border border-border px-2 py-1 font-mono text-sm"
+            className="w-full rounded border border-border px-2 py-1 font-mono text-sm disabled:opacity-70"
             value={draft.name}
+            disabled={readOnly}
             onChange={(event) => onDraftChange(setDraftName(draft, event.target.value))}
           />
         </label>
         <label className="text-sm">
           <span className="block text-muted-foreground">{labels.triggerEventLabel}</span>
           <input
-            className="w-full rounded border border-border px-2 py-1 font-mono text-sm"
+            className="w-full rounded border border-border px-2 py-1 font-mono text-sm disabled:opacity-70"
             value={draft.trigger.event}
             placeholder={labels.triggerEventPlaceholder}
+            disabled={readOnly}
             onChange={(event) => onDraftChange(setDraftEvent(draft, event.target.value))}
           />
         </label>
         <label className="text-sm">
           <span className="block text-muted-foreground">{labels.descriptionLabel}</span>
           <input
-            className="w-full rounded border border-border px-2 py-1 text-sm"
+            className="w-full rounded border border-border px-2 py-1 text-sm disabled:opacity-70"
             value={draft.description ?? ""}
+            disabled={readOnly}
             onChange={(event) => onDraftChange(setDraftDescription(draft, event.target.value))}
           />
         </label>
@@ -169,313 +192,249 @@ export function WorkflowBuilder({
         </ul>
       ) : null}
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <section>
-          <h3 className="text-sm font-semibold">{labels.stepsTitle}</h3>
-          {draft.steps.length === 0 ? (
-            <p className="mt-1 text-sm text-muted-foreground">{labels.emptyStepsLabel}</p>
-          ) : null}
-          <ol className="mt-2 space-y-1">
-            {draft.steps.map((current, index) => {
-              const currentIssues = issuesForStep(issues, index);
-              return (
-                <li
-                  key={current.id}
-                  className={`rounded border p-2 ${
-                    selectedStep === index ? "border-foreground" : "border-border"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-6 text-xs text-muted-foreground">{index + 1}</span>
-                    <button
-                      type="button"
-                      className="font-mono text-sm underline"
-                      onClick={() => onSelectStep(index)}
-                    >
-                      {current.id}
-                    </button>
-                    <span className="text-xs text-muted-foreground">{current.kind}</span>
-                    {currentIssues.length > 0 ? (
-                      <span className="text-xs text-destructive">
-                        {fillWorkflowLabel(labels.issueCountTemplate, {
-                          count: currentIssues.length,
-                        })}
-                      </span>
-                    ) : null}
-                    <span className="ml-auto space-x-2 text-xs">
-                      <button
-                        type="button"
-                        className="underline"
-                        disabled={index === 0}
-                        onClick={() => {
-                          onDraftChange(moveStep(draft, index, -1));
-                          onSelectStep(index - 1);
-                        }}
-                      >
-                        {labels.upLabel}
-                      </button>
-                      <button
-                        type="button"
-                        className="underline"
-                        disabled={index === draft.steps.length - 1}
-                        onClick={() => {
-                          onDraftChange(moveStep(draft, index, 1));
-                          onSelectStep(index + 1);
-                        }}
-                      >
-                        {labels.downLabel}
-                      </button>
-                      <button
-                        type="button"
-                        className="underline"
-                        onClick={() => {
-                          onDraftChange(removeStep(draft, index));
-                          onSelectStep(null);
-                        }}
-                      >
-                        {labels.removeLabel}
-                      </button>
-                    </span>
-                  </div>
-                  {currentIssues.map((issue) => (
-                    <p key={`${issue.code}:${issue.message}`} className="text-xs text-destructive">
-                      {issue.path}: {issue.message}
-                    </p>
-                  ))}
-                </li>
-              );
-            })}
-          </ol>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button
+          type="button"
+          className={`rounded border px-2 py-1 ${
+            viewMode === "list" ? "border-foreground font-medium" : "border-border"
+          }`}
+          onClick={() => setViewMode("list")}
+        >
+          {allLabels.stepListViewLabel}
+        </button>
+        <button
+          type="button"
+          className={`rounded border px-2 py-1 ${
+            viewMode === "canvas" ? "border-foreground font-medium" : "border-border"
+          }`}
+          onClick={() => setViewMode("canvas")}
+        >
+          {allLabels.canvasViewLabel}
+        </button>
+        {!readOnly ? (
+          <button
+            type="button"
+            className="ml-auto rounded border border-border px-2 py-1"
+            onClick={() => setDialog({ kind: "json" })}
+          >
+            {allLabels.rawJsonLabel}
+          </button>
+        ) : null}
+      </div>
 
-          <div className="mt-2 flex flex-wrap items-end gap-2">
-            <label className="text-sm">
-              <span className="block text-muted-foreground">{labels.stepKindLabel}</span>
-              <select
-                className="rounded border border-border px-2 py-1"
-                value={addKind}
-                onChange={(event) => setAddKind(event.target.value)}
-              >
-                {stepKinds.map((kind) => (
-                  <option key={kind.type} value={kind.type}>
-                    {kind.type}
-                    {kind.blocking ? labels.stepKindParksSuffix : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+      {viewMode === "canvas" ? (
+        <WorkflowCanvas
+          draft={draft}
+          readOnly={readOnly}
+          canvasHint={allLabels.canvasHint}
+          canvasEditHint={allLabels.canvasEditHint}
+          terminalLabel={allLabels.canvasTerminalLabel}
+          onSelectStep={
+            readOnly
+              ? (index) => onSelectStep(index)
+              : (index) => {
+                  onSelectStep(index);
+                  setDialog({ kind: "edit", index });
+                }
+          }
+          onConnectTarget={
+            readOnly
+              ? null
+              : (stepId, target) => {
+                  const index = draft.steps.findIndex((step) => step.id === stepId);
+                  if (index < 0) return;
+                  onDraftChange({
+                    ...draft,
+                    steps: draft.steps.map((step, at) =>
+                      at === index ? { ...step, next: target } : step,
+                    ),
+                  });
+                }
+          }
+          timeoutLabel={allLabels.canvasTimeoutLabel}
+          caseLabelTemplate={allLabels.canvasCaseLabelTemplate}
+          defaultCaseLabel={allLabels.canvasDefaultCaseLabel}
+          allowsNextOf={(kind) => stepAllowsNext(capabilities, kind)}
+        />
+      ) : (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <section>
+            <h3 className="text-sm font-semibold">{labels.stepsTitle}</h3>
+            {draft.steps.length === 0 ? (
+              <p className="mt-1 text-sm text-muted-foreground">{labels.emptyStepsLabel}</p>
+            ) : null}
+            <ol className="mt-2 space-y-1">
+              {draft.steps.map((current, index) => {
+                const currentIssues = issuesForStep(issues, index);
+                return (
+                  <li
+                    key={current.id}
+                    className={`rounded border p-2 ${
+                      selectedStep === index ? "border-foreground" : "border-border"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-6 text-xs text-muted-foreground">{index + 1}</span>
+                      {readOnly ? (
+                        <button
+                          type="button"
+                          className="font-mono text-sm underline"
+                          onClick={() => onSelectStep(index)}
+                        >
+                          {current.id}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="font-mono text-sm underline"
+                          onClick={() => {
+                            onSelectStep(index);
+                            setDialog({ kind: "edit", index });
+                          }}
+                        >
+                          {current.id}
+                        </button>
+                      )}
+                      <span className="text-xs text-muted-foreground">{current.kind}</span>
+                      {currentIssues.length > 0 ? (
+                        <span className="text-xs text-destructive">
+                          {fillWorkflowLabel(labels.issueCountTemplate, {
+                            count: currentIssues.length,
+                          })}
+                        </span>
+                      ) : null}
+                      {!readOnly ? (
+                        <span className="ml-auto space-x-2 text-xs">
+                          <button
+                            type="button"
+                            className="underline"
+                            disabled={index === 0}
+                            onClick={() => {
+                              onDraftChange(moveStep(draft, index, -1));
+                              onSelectStep(index - 1);
+                            }}
+                          >
+                            {labels.upLabel}
+                          </button>
+                          <button
+                            type="button"
+                            className="underline"
+                            disabled={index === draft.steps.length - 1}
+                            onClick={() => {
+                              onDraftChange(moveStep(draft, index, 1));
+                              onSelectStep(index + 1);
+                            }}
+                          >
+                            {labels.downLabel}
+                          </button>
+                          <button
+                            type="button"
+                            className="underline"
+                            onClick={() => {
+                              onDraftChange(removeStep(draft, index));
+                              onSelectStep(null);
+                            }}
+                          >
+                            {labels.removeLabel}
+                          </button>
+                        </span>
+                      ) : null}
+                    </div>
+                    {currentIssues.map((issue) => (
+                      <p
+                        key={`${issue.code}:${issue.message}`}
+                        className="text-xs text-destructive"
+                      >
+                        {issue.path}: {issue.message}
+                      </p>
+                    ))}
+                  </li>
+                );
+              })}
+            </ol>
+
+            {!readOnly ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded border border-border px-3 py-1 text-sm"
+                  disabled={atCap}
+                  onClick={() => setDialog({ kind: "add" })}
+                >
+                  {labels.addStepLabel}
+                </button>
+                {atCap ? (
+                  <p className="text-xs text-destructive">
+                    {fillWorkflowLabel(labels.stepLimitReachedTemplate, {
+                      maxSteps: maxSteps ?? 0,
+                    })}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+
+          <section>
+            <h3 className="text-sm font-semibold">{labels.selectedStepTitle}</h3>
+            {editIndex !== null && draft.steps[editIndex] ? (
+              <div className="mt-2 space-y-2">
+                <p className="text-sm">
+                  <code>{draft.steps[editIndex]?.id}</code>{" "}
+                  <span className="text-muted-foreground">{draft.steps[editIndex]?.kind}</span>
+                </p>
+                <pre className="max-h-64 overflow-auto rounded border border-border bg-muted/20 p-2 text-[11px]">
+                  {JSON.stringify(draft.steps[editIndex]?.params ?? {}, null, 2)}
+                </pre>
+                {!readOnly ? (
+                  <button
+                    type="button"
+                    className="rounded border border-border px-3 py-1 text-sm"
+                    onClick={() => setDialog({ kind: "edit", index: editIndex })}
+                  >
+                    {allLabels.editStepLabel}
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">{labels.selectStepHint}</p>
+            )}
+          </section>
+        </div>
+      )}
+
+      {!readOnly ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <button
+            type="button"
+            className="rounded border border-border px-3 py-1 text-sm"
+            disabled={!ready || saving}
+            onClick={() => setDialog({ kind: "saveDraft" })}
+          >
+            {saving ? labels.builderSavingLabel : labels.saveVersionLabel}
+          </button>
+          <button
+            type="button"
+            className="rounded border border-border px-3 py-1 text-sm"
+            disabled={!ready || saving}
+            onClick={() => setDialog({ kind: "publish" })}
+          >
+            {saving ? labels.publishingLabel : labels.saveAndPublishLabel}
+          </button>
+          {!ready && verdict ? (
+            <span className="text-xs text-muted-foreground">{labels.fixIssuesHint}</span>
+          ) : null}
+          {!ready && verdict && onAiFix ? (
             <button
               type="button"
               className="rounded border border-border px-3 py-1 text-sm"
-              disabled={atCap}
-              onClick={() => {
-                const result = addStep(
-                  draft,
-                  addKind,
-                  stepParameters(capabilities, addKind),
-                  selectedStep ?? undefined,
-                );
-                onDraftChange(result.draft);
-                onSelectStep(result.index);
-              }}
+              disabled={saving}
+              onClick={onAiFix}
             >
-              {labels.addStepLabel}
+              {fillWorkflowLabel(allLabels.aiFixIssuesLabel, { count: verdict.issues.length })}
             </button>
-            {stepKinds.find((kind) => kind.type === addKind)?.summary ? (
-              <p className="max-w-md text-xs text-muted-foreground">
-                {stepKinds.find((kind) => kind.type === addKind)?.summary}
-              </p>
-            ) : null}
-          </div>
-          {atCap ? (
-            <p className="text-xs text-destructive">
-              {fillWorkflowLabel(labels.stepLimitReachedTemplate, { maxSteps: maxSteps ?? 0 })}
-            </p>
           ) : null}
-        </section>
-
-        <section>
-          <h3 className="text-sm font-semibold">{labels.selectedStepTitle}</h3>
-          {!step ? (
-            <p className="mt-1 text-sm text-muted-foreground">{labels.selectStepHint}</p>
-          ) : (
-            <div className="mt-2 space-y-3">
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="text-sm">
-                  <span className="block text-muted-foreground">{labels.stepIdLabel}</span>
-                  <code className="rounded border border-border px-2 py-1 text-xs">{step.id}</code>
-                </div>
-                <label className="text-sm">
-                  <span className="block text-muted-foreground">{labels.stepKindFieldLabel}</span>
-                  <select
-                    className="rounded border border-border px-2 py-1 text-sm"
-                    value={step.kind}
-                    onChange={(event) => {
-                      const kind = event.target.value;
-                      onDraftChange(
-                        setStepKind(
-                          draft,
-                          selectedStep ?? 0,
-                          kind,
-                          stepParameters(capabilities, kind),
-                          stepAllowsNext(capabilities, kind),
-                        ),
-                      );
-                    }}
-                  >
-                    {stepKinds.map((kind) => (
-                      <option key={kind.type} value={kind.type}>
-                        {kind.type}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <ParamEditor
-                key={selectedStep}
-                schema={stepParameters(capabilities, step.kind) ?? {}}
-                value={step.params}
-                onChange={(next) => onDraftChange(setStepParams(draft, selectedStep ?? 0, next))}
-                context={{ stepIds, audiences, audienceFacts }}
-                labels={labels}
-                issuePath={`steps[${selectedStep}].params`}
-                issues={issues}
-                notes={{ userId: labels.userIdParamNote }}
-              />
-
-              <div className="grid gap-2 sm:grid-cols-3">
-                <label className={allowsNext ? "text-xs" : "hidden"}>
-                  <span className="block text-muted-foreground">{labels.nextLabel}</span>
-                  <select
-                    className="w-full rounded border border-border px-2 py-1"
-                    value={step.next ?? ""}
-                    onChange={(event) =>
-                      onDraftChange(
-                        setStepTarget(draft, selectedStep ?? 0, "next", event.target.value || null),
-                      )
-                    }
-                  >
-                    <option value="">{labels.followingStepOptionLabel}</option>
-                    {targetIds.map((target) => (
-                      <option key={target} value={target}>
-                        {target}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs">
-                  <span className="block text-muted-foreground">{labels.catchLabel}</span>
-                  <select
-                    className="w-full rounded border border-border px-2 py-1"
-                    value={step.catch ?? ""}
-                    onChange={(event) =>
-                      onDraftChange(
-                        setStepTarget(
-                          draft,
-                          selectedStep ?? 0,
-                          "catch",
-                          event.target.value || null,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="">{labels.failRunOptionLabel}</option>
-                    {targetIds.map((target) => (
-                      <option key={target} value={target}>
-                        {target}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs">
-                  <span className="block text-muted-foreground">{labels.retryAttemptsLabel}</span>
-                  <input
-                    type="number"
-                    min={retryBounds.min ?? undefined}
-                    max={retryMax}
-                    className="w-24 rounded border border-border px-2 py-1"
-                    value={step.retry?.attempts ?? ""}
-                    onChange={(event) =>
-                      onDraftChange(
-                        setStepRetry(
-                          draft,
-                          selectedStep ?? 0,
-                          event.target.value === "" ? null : Number(event.target.value),
-                        ),
-                      )
-                    }
-                  />
-                </label>
-              </div>
-
-              {step.kind === "resolve" ? (
-                <div className="rounded border border-border p-2">
-                  <label className="text-xs font-medium">
-                    {labels.audienceLabel}
-                    <select
-                      className="ml-2 rounded border border-border px-2 py-1 text-xs"
-                      value={
-                        typeof stepParamsObject(step).key === "string"
-                          ? String(stepParamsObject(step).key)
-                          : ""
-                      }
-                      onChange={(event) => {
-                        const params = stepParamsObject(step);
-                        const fact =
-                          typeof params.fact === "string" && params.fact
-                            ? params.fact
-                            : factNameFromAudienceKey(event.target.value);
-                        onDraftChange(
-                          setStepParams(draft, selectedStep ?? 0, {
-                            ...params,
-                            key: event.target.value,
-                            fact,
-                          }),
-                        );
-                      }}
-                    >
-                      <option value="">{labels.chooseAudienceOptionLabel}</option>
-                      {audiences.map((audience) => (
-                        <option key={audience.key} value={audience.key}>
-                          {audience.key}
-                          {audience.status === "active" ? "" : ` (${audience.status})`}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="mt-1 text-xs text-muted-foreground">{labels.audienceHint}</p>
-                </div>
-              ) : null}
-
-              {step.kind === "switch" ? (
-                <p className="text-xs text-muted-foreground">{labels.switchAudienceHint}</p>
-              ) : null}
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <button
-          type="button"
-          className="rounded border border-border px-3 py-1 text-sm"
-          disabled={!ready || saving}
-          onClick={() => onSave(false)}
-        >
-          {saving ? labels.builderSavingLabel : labels.saveVersionLabel}
-        </button>
-        <button
-          type="button"
-          className="rounded border border-border px-3 py-1 text-sm"
-          disabled={!ready || saving}
-          onClick={() => onSave(true)}
-        >
-          {saving ? labels.publishingLabel : labels.saveAndPublishLabel}
-        </button>
-        {!ready && verdict ? (
-          <span className="text-xs text-muted-foreground">{labels.fixIssuesHint}</span>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <TemplatePreview steps={draft.steps} labels={labels} />
 
@@ -494,6 +453,123 @@ export function WorkflowBuilder({
             ))}
           </ul>
         </details>
+      ) : null}
+
+      {dialog?.kind === "add" ? (
+        <AddStepDialog
+          capabilities={capabilities}
+          labels={allLabels}
+          onClose={() => setDialog(null)}
+          onAdd={(kind) => {
+            const result = addStep(
+              draft,
+              kind,
+              stepParameters(capabilities, kind),
+              selectedStep ?? undefined,
+            );
+            onDraftChange(result.draft);
+            onSelectStep(result.index);
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "edit" ? (
+        <StepEditDialog
+          draft={draft}
+          index={dialog.index}
+          capabilities={capabilities}
+          audiences={audiences}
+          issues={issues}
+          labels={allLabels}
+          onDraftChange={onDraftChange}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === "json" ? (
+        <RawJsonDialog
+          draft={draft}
+          labels={allLabels}
+          onApply={(next) => {
+            onDraftChange(next);
+            onSelectStep(null);
+            onValidateNow();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === "saveDraft" ? (
+        <ConfirmDialog
+          title={fillWorkflowLabel(allLabels.saveDraftConfirmTitleTemplate, {
+            name: draft.name,
+            version: "",
+          })}
+          body={allLabels.saveDraftConfirmBody}
+          confirmLabel={labels.saveVersionLabel}
+          busy={saving}
+          labels={allLabels}
+          onClose={() => setDialog(null)}
+          onConfirm={() => {
+            onSave(false);
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "publish" ? (
+        <ConfirmDialog
+          title={fillWorkflowLabel(allLabels.publishConfirmTitleTemplate, {
+            name: draft.name,
+            version: "",
+          })}
+          body={allLabels.publishConfirmBody}
+          confirmLabel={allLabels.publishConfirmActionLabel}
+          busy={saving}
+          labels={allLabels}
+          onClose={() => setDialog(null)}
+          onConfirm={() => {
+            onSave(true);
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "validate" ? (
+        <ModalDialog
+          title={allLabels.validateDialogTitle}
+          labels={allLabels}
+          onClose={() => setDialog(null)}
+          footer={
+            <button
+              type="button"
+              className="rounded border border-border px-3 py-1 text-sm"
+              onClick={() => setDialog(null)}
+            >
+              {allLabels.dialogDoneLabel}
+            </button>
+          }
+        >
+          {validating || (verdict !== null && !verdictIsCurrent(verdict, revision)) ? (
+            <p className="text-sm text-muted-foreground">{labels.validatingLabel}</p>
+          ) : verdict === null ? (
+            <p className="whitespace-pre-line text-sm text-muted-foreground">
+              {validationError ?? labels.notValidatedLabel}
+            </p>
+          ) : verdict.valid ? (
+            <p className="text-sm text-emerald-600">{labels.publishableLabel}</p>
+          ) : (
+            <>
+              <p className="text-sm text-destructive">
+                {fillWorkflowLabel(labels.issueCountTemplate, { count: verdict.issues.length })}
+              </p>
+              <ul className="mt-2 space-y-1 text-xs text-destructive">
+                {verdict.issues.map((issue) => (
+                  <li key={`${issue.code}:${issue.path}:${issue.message}`}>
+                    {issue.path ? `${issue.path}: ` : ""}
+                    {issue.message}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </ModalDialog>
       ) : null}
     </section>
   );

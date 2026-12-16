@@ -26,6 +26,8 @@ import type {
   AISpecDTO,
   FormGenerationInput,
   FormGenerationResult,
+  WorkflowDraftContext,
+  WorkflowGenerationResult,
 } from "./ports";
 import {
   detectPromptInjection,
@@ -331,6 +333,88 @@ export function createAIPipeline(
     throw new FormGenerationError(lastErrors, lastAttempt);
   }
 
+  /**
+   * A complete workflow-document proposal (DECISION-WORKFLOW-AUTHORING-UX D7), validated by the workflow domain's
+   * publish gate supplied in `context.validate`. Same bounded shape as the form target: two attempts, a repair
+   * prompt built from the gate's problems, provider failures not retried, and `mode: "mock"` reported so a sample
+   * can never be mistaken for a live generation. The description is fenced as data; no stored workflow is read or
+   * written here.
+   */
+  async function generateWorkflow(
+    orgId: string,
+    input: { prompt: string; base?: Record<string, unknown>; context: WorkflowDraftContext },
+  ): Promise<WorkflowGenerationResult> {
+    const injection = detectPromptInjection(input.prompt);
+    if (injection) throw new FormPromptRejectedError(injection);
+
+    const baseText = input.base === undefined ? "" : JSON.stringify(input.base);
+    if (baseText.length > MAX_BASE_CHARS) {
+      throw new ValidationError(
+        "base",
+        `the current draft is larger than ${MAX_BASE_CHARS} characters`,
+      );
+    }
+    const prompt = [
+      "Describe the workflow to create:",
+      JSON.stringify(input.prompt),
+      ...(input.base === undefined
+        ? []
+        : [
+            "The operator's current draft (propose the complete corrected document for it):",
+            baseText,
+          ]),
+    ].join("\n");
+
+    let tokens = 0;
+    let lastProblems: string[] = [];
+    let lastAttempt = 0;
+    for (let attempt = 1; attempt <= FORM_GENERATION_ATTEMPTS; attempt += 1) {
+      lastAttempt = attempt;
+      const attemptPrompt =
+        attempt === 1 || lastProblems.length === 0
+          ? prompt
+          : `${prompt}\n\nThe previous proposal was rejected: ${lastProblems.slice(0, 8).join("; ")}. Return a corrected JSON object only.`;
+      let call: GenerationCall;
+      try {
+        call = await callLLM(
+          orgId,
+          attemptPrompt,
+          "workflow",
+          { attempt, regenerating: input.base !== undefined },
+          input.context.systemPrompt,
+        );
+      } catch (error) {
+        if (error instanceof AIProviderUnavailableError) throw error;
+        if (error instanceof ContentParseError) {
+          lastProblems = ["the response was not valid JSON"];
+          continue;
+        }
+        throw error;
+      }
+      tokens += call.spec.tokens;
+      const verdict = input.context.validate(call.spec.response);
+      if (verdict.valid) {
+        const steps = verdict.document.steps;
+        const trigger = verdict.document.trigger as { event?: unknown } | undefined;
+        return {
+          generationId: call.spec.id,
+          model: call.spec.model,
+          tokens,
+          attempts: attempt,
+          mode: call.mode,
+          status: "draft",
+          summary: {
+            steps: Array.isArray(steps) ? steps.length : 0,
+            event: typeof trigger?.event === "string" ? trigger.event : "",
+          },
+          proposal: { kind: "document", document: verdict.document },
+        };
+      }
+      lastProblems = verdict.problems;
+    }
+    throw new AgentGenerationInvalidError("workflow", lastProblems, lastAttempt);
+  }
+
   return {
     async generateLayout(orgId, prompt, context) {
       return (await callLLM(orgId, prompt, "layout", context)).spec;
@@ -349,6 +433,7 @@ export function createAIPipeline(
     },
 
     generateForm,
+    generateWorkflow,
 
     /**
      * A draft-producing agent target: generate → validate what applying would produce → retry once.

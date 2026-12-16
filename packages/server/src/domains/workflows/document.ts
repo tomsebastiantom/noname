@@ -57,8 +57,12 @@ export const WORKFLOW_LIMITS = {
 /** The reserved target that terminates a run without needing an `end` step. */
 export const END_TARGET = "end";
 
-const STEP_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
-const DOC_NAME_RE = /^[a-z][a-z0-9-]{1,63}$/;
+/** Shared by the grammar and the generator prompt's schema sketch: one pattern, one id rule. */
+export const STEP_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const STEP_ID_RE = STEP_ID_PATTERN;
+/** Shared by the grammar and the contract's mirrored copy: one pattern, one name rule. */
+export const DOCUMENT_NAME_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
+const DOC_NAME_RE = DOCUMENT_NAME_PATTERN;
 /** Shared by the grammar and the event-intake route: one contract, one pattern. */
 export const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_.-]{1,127}$/;
 const EVENT_NAME_RE = EVENT_NAME_PATTERN;

@@ -48,6 +48,7 @@ const definition = {
   createdBy: "user-1",
   createdAt: "2026-12-05T10:00:00.000Z",
   publishedAt: "2026-12-05T10:01:00.000Z",
+  source: null,
 };
 
 const run = {

@@ -1,9 +1,10 @@
-import { formatApiError } from "../../lib/api";
+import { ApiFailureError, formatApiError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { verdictFor } from "../workflows/model";
 import {
   cancelWorkflowRun,
   createWorkflowDraft,
+  generateWorkflowDraft,
   isMissingRoute,
   loadWorkflowAudiences,
   loadWorkflowCapabilities,
@@ -27,6 +28,11 @@ import type { CatalogActionHandler } from "./types";
  */
 const STATE = ADMIN_STATE.workflows;
 
+/** The server's coded refusal is kept beside its message so the panel can render layout-owned copy for known codes. */
+function refusalCode(cause: unknown): string | null {
+  return cause instanceof ApiFailureError ? cause.code : null;
+}
+
 export type WorkflowNotice =
   | { kind: "newDraft" }
   | { kind: "savedDraft"; version: number }
@@ -41,6 +47,7 @@ export const workflowActions = {
   loadWorkflowsAdmin: (async (_params, setState) => {
     setState(STATE.loading, true);
     setState(STATE.error, null);
+    setState(STATE.errorCode, null);
     setState(STATE.audienceProblem, null);
     await Promise.all([
       (async () => {
@@ -74,6 +81,7 @@ export const workflowActions = {
       setState(STATE.definitions, definitions.definitions);
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
+      setState(STATE.errorCode, refusalCode(cause));
     }
   }) satisfies CatalogActionHandler,
 
@@ -83,6 +91,8 @@ export const workflowActions = {
       revision?: number;
     };
     if (!document) return;
+    setState(STATE.error, null);
+    setState(STATE.errorCode, null);
     try {
       const result = await validateWorkflowDraft(document);
       setState(STATE.verdict, verdictFor(revision ?? 0, result));
@@ -99,6 +109,7 @@ export const workflowActions = {
     };
     if (!document) return;
     setState(STATE.error, null);
+    setState(STATE.errorCode, null);
     setState(STATE.notice, null);
     try {
       const created = await createWorkflowDraft(document);
@@ -114,6 +125,7 @@ export const workflowActions = {
       );
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
+      setState(STATE.errorCode, refusalCode(cause));
     }
   }) satisfies CatalogActionHandler,
 
@@ -121,6 +133,7 @@ export const workflowActions = {
     const { id } = (params ?? {}) as { id?: string };
     if (!id) return;
     setState(STATE.error, null);
+    setState(STATE.errorCode, null);
     setState(STATE.notice, null);
     try {
       const published = await publishWorkflowDocument(id);
@@ -133,6 +146,7 @@ export const workflowActions = {
       });
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
+      setState(STATE.errorCode, refusalCode(cause));
     }
   }) satisfies CatalogActionHandler,
 
@@ -224,6 +238,29 @@ export const workflowActions = {
       setState(STATE.runNotice, "cancelled" satisfies WorkflowRunNotice);
     } catch (cause) {
       setState(STATE.runDetailError, formatApiError(cause));
+    }
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * Ask the server for a validated workflow proposal (DECISION-WORKFLOW-AUTHORING-UX D7). The proposal is stored in
+   * state for the panel to show and apply to its draft; no workflow row is written. Errors are kept as a formatted
+   * message here (with the server's code) and the component renders the sentence from the layout labels.
+   */
+  generateWorkflowProposal: (async (params, setState) => {
+    const { prompt, base } = (params ?? {}) as {
+      prompt?: string;
+      base?: Record<string, unknown>;
+    };
+    if (!prompt?.trim()) return;
+    setState(STATE.aiError, null);
+    setState(STATE.aiProposal, null);
+    setState(STATE.aiLoading, true);
+    try {
+      setState(STATE.aiProposal, await generateWorkflowDraft(prompt.trim(), base));
+    } catch (cause) {
+      setState(STATE.aiError, formatApiError(cause));
+    } finally {
+      setState(STATE.aiLoading, false);
     }
   }) satisfies CatalogActionHandler,
 };

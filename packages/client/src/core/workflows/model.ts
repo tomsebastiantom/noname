@@ -109,6 +109,31 @@ export function stepParameters(
 }
 
 /**
+ * Retry bounds for the attempts field. The manifest's retry modifier schema is the primary source; the
+ * manifest's `maxStepAttempts` limit is the fallback when a server omitted the bound (older manifests).
+ */
+export function retryBounds(capabilities: WorkflowCapabilitiesDto | null): {
+  min?: number;
+  max?: number;
+} {
+  const retry = capabilities?.modifiers.find((modifier) => modifier.name === "retry");
+  const properties =
+    retry && isJsonObject(retry.parameters.properties) ? retry.parameters.properties : {};
+  const attempts = isJsonObject(properties.attempts) ? properties.attempts : undefined;
+  const limit = capabilities?.limits.maxStepAttempts;
+  const max =
+    typeof attempts?.maximum === "number"
+      ? attempts.maximum
+      : typeof limit === "number"
+        ? limit
+        : undefined;
+  return {
+    ...(typeof attempts?.minimum === "number" ? { min: attempts.minimum } : {}),
+    ...(max === undefined ? {} : { max }),
+  };
+}
+
+/**
  * Whether the validator accepts an explicit `next` on this kind.
  *
  * Read from the manifest's published `allowsNext` trait, never from a client list: `switch` routes through its cases,

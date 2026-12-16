@@ -21,6 +21,7 @@ export const AI_GENERATION_TARGETS = [
   "content",
   "aggregate_type",
   "form",
+  "workflow",
   // F4: the four shapes the six agents propose. Each is a target, not a special case, so its instructions and its
   // deterministic double live in this one registry — the failure this file exists to prevent (§4 D4).
   "audience",
@@ -95,6 +96,20 @@ export const AI_GENERATION_TARGET_REGISTRY: Record<
           label: "Email me about future classes",
           consent: { purpose: "marketing", version: "2026-12-05" },
         },
+      ],
+    }),
+  },
+  workflow: {
+    // The grammar instructions are owned by the workflow domain (`workflowGenerationContext()` builds them from
+    // the capability manifest) and are always passed on the call, exactly like `form`. This entry is only the
+    // provider's fallback for a caller that supplies none — it deliberately states no grammar of its own.
+    systemPrompt: `${BASE}Generate a workflow document for the operator's description as a JSON object.`,
+    devResponse: () => ({
+      name: "generated-flow",
+      trigger: { event: "workflow.generated" },
+      steps: [
+        { id: "wait", kind: "wait", params: { days: 1 } },
+        { id: "done", kind: "end", params: { reason: "generated sample" } },
       ],
     }),
   },

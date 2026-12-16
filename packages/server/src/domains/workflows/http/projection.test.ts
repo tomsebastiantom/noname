@@ -1,9 +1,10 @@
 import {
+  WORKFLOW_DOCUMENT_NAME_PATTERN,
   WORKFLOW_EVENT_NAME_PATTERN,
   WORKFLOW_RESERVED_FACT_KEYS,
 } from "@noname/contracts/workflows";
 import { describe, expect, it } from "vitest";
-import { EVENT_NAME_PATTERN } from "../document";
+import { DOCUMENT_NAME_PATTERN, EVENT_NAME_PATTERN } from "../document";
 import { FOREACH_CURSOR_FACT, publicRunFacts, SUBFLOW_LINK_FACT } from "../runner";
 import { runRow } from "../testing/rows";
 import { projectRun } from "./projection";
@@ -69,6 +70,21 @@ describe("event-name grammar: the contract's pattern is the runner's pattern", (
     for (const name of ["", "Payment", "1abc", "has space", "a"]) {
       expect(WORKFLOW_EVENT_NAME_PATTERN.test(name)).toBe(EVENT_NAME_PATTERN.test(name));
       expect(WORKFLOW_EVENT_NAME_PATTERN.test(name)).toBe(false);
+    }
+  });
+});
+
+describe("document-name grammar: the contract's pattern is the server's pattern", () => {
+  it("is the same expression and admits the same names", () => {
+    expect(WORKFLOW_DOCUMENT_NAME_PATTERN.source).toBe(DOCUMENT_NAME_PATTERN.source);
+    expect(WORKFLOW_DOCUMENT_NAME_PATTERN.flags).toBe(DOCUMENT_NAME_PATTERN.flags);
+    for (const name of ["welcome-series", "cart-addtocart", "a1"]) {
+      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(DOCUMENT_NAME_PATTERN.test(name));
+      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(true);
+    }
+    for (const name of ["", "Welcome", "1flow", "has space", "a"]) {
+      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(DOCUMENT_NAME_PATTERN.test(name));
+      expect(WORKFLOW_DOCUMENT_NAME_PATTERN.test(name)).toBe(false);
     }
   });
 });

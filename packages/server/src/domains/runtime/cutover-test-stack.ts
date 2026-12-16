@@ -88,6 +88,11 @@ export async function createCutoverTestStack(
         version,
         document: entry.document,
         createdBy: "l31-cutover-harness",
+        source: {
+          stateMachine: definition.name,
+          stateMachineVersion: version,
+          event: entry.event,
+        },
       });
       const versionPublished =
         publish &&

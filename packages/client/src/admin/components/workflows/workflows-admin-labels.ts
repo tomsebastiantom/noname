@@ -100,6 +100,7 @@ type WorkflowBuilderLabelKey =
   | "publishableLabel"
   | "issueCountTemplate"
   | "validateNowLabel"
+  | "validateDialogTitle"
   | "nameLabel"
   | "triggerEventLabel"
   | "triggerEventPlaceholder"

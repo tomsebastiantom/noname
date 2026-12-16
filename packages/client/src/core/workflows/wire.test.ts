@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiFailureError } from "../../lib/api";
 import {
   createWorkflowDraft,
+  generateWorkflowDraft,
   isMissingRoute,
   loadWorkflowAudiences,
   loadWorkflowCapabilities,
@@ -137,6 +138,7 @@ describe("workflow wire calls", () => {
       createdBy: "user-1",
       createdAt: "2026-12-05T10:00:00.000Z",
       publishedAt: null,
+      source: null,
     };
     respondWith({ data: definition });
     const created = await createWorkflowDraft(definition.document);
@@ -210,5 +212,34 @@ describe("workflow wire calls", () => {
   it("fails loudly when the manifest drifts (a step without a parameter schema)", async () => {
     respondWith({ data: { ...CAPABILITIES, steps: [{ type: "send" }] } });
     await expect(loadWorkflowCapabilities()).rejects.toThrow(/did not match its contract/);
+  });
+});
+
+describe("generateWorkflowDraft", () => {
+  it("posts the prompt and optional base to the AI proposal route and parses the result", async () => {
+    const generated = {
+      generationId: "gen-1",
+      model: "mock",
+      tokens: 0,
+      attempts: 1,
+      status: "draft",
+      mode: "mock",
+      summary: { steps: 1, event: "order.paid" },
+      proposal: { kind: "document", document: { name: "flow" } },
+    };
+    respondWith({ data: generated });
+    const result = await generateWorkflowDraft("email after a day", { name: "draft" });
+    expect(result.proposal.kind).toBe("document");
+    expect(calls[0]?.url).toBe("/api/ai/generate-workflow");
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      prompt: "email after a day",
+      base: { name: "draft" },
+    });
+  });
+
+  it("refuses a response the contract does not describe", async () => {
+    respondWith({ data: { generationId: "gen-1", status: "published" } });
+    await expect(generateWorkflowDraft("x")).rejects.toThrow();
   });
 });

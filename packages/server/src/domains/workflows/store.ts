@@ -9,6 +9,8 @@ import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./li
 import type {
   CreateDocumentInput,
   CreateRunInput,
+  GuardedCreateDocumentInput,
+  GuardedCreateDocumentResult,
   WorkflowDocumentRow,
   WorkflowDocumentStatus,
   WorkflowRunEventRow,
@@ -40,33 +42,100 @@ function quotedTerminalStatuses(): string {
 
 export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
   return {
-    async nextVersion(orgId, name) {
-      const [row] = await db
-        .select({ version: workflowDocuments.version })
-        .from(workflowDocuments)
-        .where(and(eq(workflowDocuments.orgId, orgId), eq(workflowDocuments.name, name)))
-        .orderBy(desc(workflowDocuments.version))
-        .limit(1);
-      return (row?.version ?? 0) + 1;
+    async createDocument(input: CreateDocumentInput) {
+      // Fixture seeding with a caller-chosen version, but the family-origin rule still holds: the raw write cannot
+      // mix a manual and a compiled row in one family either (DECISION-WORKFLOW-AUTHORING-UX D2).
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${input.orgId}), hashtext(${input.name}))`,
+        );
+        const family = await tx
+          .select({ sourceStateMachine: workflowDocuments.sourceStateMachine })
+          .from(workflowDocuments)
+          .where(
+            and(eq(workflowDocuments.orgId, input.orgId), eq(workflowDocuments.name, input.name)),
+          );
+        const compiled = family.some((row) => row.sourceStateMachine !== null);
+        const handAuthored = family.some((row) => row.sourceStateMachine === null);
+        if (input.source && handAuthored) {
+          throw new StorageError("workflow family already has a hand-authored version", {
+            table: "workflow_documents",
+            name: input.name,
+          });
+        }
+        if (!input.source && compiled) {
+          throw new StorageError("workflow family already has a compiled version", {
+            table: "workflow_documents",
+            name: input.name,
+          });
+        }
+        const [row] = await tx
+          .insert(workflowDocuments)
+          .values({
+            orgId: input.orgId,
+            name: input.name,
+            version: input.version,
+            status: "draft",
+            document: input.document,
+            createdBy: input.createdBy,
+            sourceStateMachine: input.source?.stateMachine ?? null,
+            sourceStateMachineVersion: input.source?.stateMachineVersion ?? null,
+            sourceEvent: input.source?.event ?? null,
+          })
+          .returning();
+        if (!row)
+          throw new StorageError("workflow definition insert returned no row", {
+            table: "workflow_documents",
+          });
+        return toDefinition(row);
+      });
     },
 
-    async createDocument(input: CreateDocumentInput) {
-      const [row] = await db
-        .insert(workflowDocuments)
-        .values({
-          orgId: input.orgId,
-          name: input.name,
-          version: input.version,
-          status: "draft",
-          document: input.document,
-          createdBy: input.createdBy,
-        })
-        .returning();
-      if (!row)
-        throw new StorageError("workflow definition insert returned no row", {
-          table: "workflow_documents",
-        });
-      return toDefinition(row);
+    async createDocumentGuarded(
+      input: GuardedCreateDocumentInput,
+    ): Promise<GuardedCreateDocumentResult> {
+      // The family check and the next-version read happen under one transaction-scoped lock for this (org, name):
+      // a concurrent manual/compiled create cannot both observe an empty family and then write different origins
+      // (DECISION-WORKFLOW-AUTHORING-UX D2). The unique (org, name, version) index stays the last-resort guard.
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${input.orgId}), hashtext(${input.name}))`,
+        );
+        const family = await tx
+          .select({
+            sourceStateMachine: workflowDocuments.sourceStateMachine,
+            version: workflowDocuments.version,
+          })
+          .from(workflowDocuments)
+          .where(
+            and(eq(workflowDocuments.orgId, input.orgId), eq(workflowDocuments.name, input.name)),
+          );
+        const compiled = family.some((row) => row.sourceStateMachine !== null);
+        const handAuthored = family.some((row) => row.sourceStateMachine === null);
+        if (input.source && handAuthored) return { ok: false, conflict: "hand-authored" };
+        if (!input.source && compiled) return { ok: false, conflict: "compiled" };
+        const version = family.reduce((max, row) => Math.max(max, row.version), 0) + 1;
+        const [row] = await tx
+          .insert(workflowDocuments)
+          .values({
+            orgId: input.orgId,
+            name: input.name,
+            version,
+            status: "draft",
+            document: input.document,
+            createdBy: input.createdBy,
+            sourceStateMachine: input.source?.stateMachine ?? null,
+            sourceStateMachineVersion: input.source?.stateMachineVersion ?? null,
+            sourceEvent: input.source?.event ?? null,
+          })
+          .returning();
+        if (!row) {
+          throw new StorageError("workflow definition insert returned no row", {
+            table: "workflow_documents",
+          });
+        }
+        return { ok: true, row: toDefinition(row) };
+      });
     },
 
     async getDocument(orgId, id) {
@@ -557,6 +626,23 @@ function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
 }
 
 function toDefinition(row: DefinitionRow): WorkflowDocumentRow {
+  // The three source columns are one fact (DECISION-WORKFLOW-AUTHORING-UX): all set, or all null. A row with a
+  // partial triple is malformed storage and is not silently turned into "hand-authored" or "compiled".
+  const hasSource =
+    row.sourceStateMachine !== null ||
+    row.sourceStateMachineVersion !== null ||
+    row.sourceEvent !== null;
+  if (
+    hasSource &&
+    (row.sourceStateMachine === null ||
+      row.sourceStateMachineVersion === null ||
+      row.sourceEvent === null)
+  ) {
+    throw new StorageError("workflow document has a partial compiled source", {
+      table: "workflow_documents",
+      id: row.id,
+    });
+  }
   return {
     id: row.id,
     orgId: row.orgId,
@@ -567,6 +653,13 @@ function toDefinition(row: DefinitionRow): WorkflowDocumentRow {
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     publishedAt: row.publishedAt,
+    source: hasSource
+      ? {
+          stateMachine: row.sourceStateMachine as string,
+          stateMachineVersion: row.sourceStateMachineVersion as number,
+          event: row.sourceEvent as string,
+        }
+      : null,
   };
 }
 

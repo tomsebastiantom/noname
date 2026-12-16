@@ -19,6 +19,7 @@ import {
   moveStep,
   removeStep,
   resolveStepsForAudience,
+  retryBounds,
   serializeDocument,
   setConditionOperator,
   setStepKind,
@@ -103,6 +104,29 @@ const WAIT_SCHEMA = {
 };
 
 describe("the draft round-trips a document", () => {
+  it("falls back to the manifest's attempt limit when the retry schema has no maximum", () => {
+    expect(
+      retryBounds({
+        version: "1",
+        drivers: [],
+        steps: [],
+        modifiers: [{ name: "retry", summary: "", parameters: {} }],
+        limits: { maxStepAttempts: 5 },
+        notYet: [],
+      }),
+    ).toEqual({ max: 5 });
+    expect(
+      retryBounds({
+        version: "1",
+        drivers: [],
+        steps: [],
+        modifiers: [],
+        limits: { maxStepAttempts: 5 },
+        notYet: [],
+      }),
+    ).toEqual({ max: 5 });
+  });
+
   it("loads and serialises the seeded flow unchanged", () => {
     const draft = documentFromDefinition(WELCOME_SERIES);
     expect(serializeDocument(draft)).toEqual(WELCOME_SERIES);

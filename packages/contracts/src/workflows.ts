@@ -55,6 +55,17 @@ export const WORKFLOW_DOCUMENT_ERROR_CODES = {
   retired: "WORKFLOW_RETIRED",
   /** Publishing is one-way: the transition needs a draft and the version is already published. */
   alreadyPublished: "WORKFLOW_ALREADY_PUBLISHED",
+  /**
+   * A manual draft named a workflow family whose documents are compiled from a state machine
+   * (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15): editing a generated document by hand would be a second source
+   * of truth beside the machine. Fork it under a new name instead.
+   */
+  compiledFamily: "WORKFLOW_COMPILED_FAMILY",
+  /**
+   * A compile tried to create a document whose family already has a hand-authored version: the compiler would
+   * silently take over a flow a person wrote. The names are distinct; a compiled document cannot own a manual one.
+   */
+  handAuthoredFamily: "WORKFLOW_HAND_AUTHORED_FAMILY",
 } as const;
 
 export type WorkflowDocumentErrorCode =
@@ -118,6 +129,17 @@ export const workflowDocumentDtoSchema = z.object({
   createdBy: z.string(),
   createdAt: isoDateSchema,
   publishedAt: isoDateSchema.nullable(),
+  /**
+   * Where a compiled document came from (the state machine version and event); `null` for a hand-authored
+   * workflow. A non-null source marks the family as generated: the admin groups by it and offers no manual edit.
+   */
+  source: z
+    .object({
+      stateMachine: z.string(),
+      stateMachineVersion: z.number().int().positive(),
+      event: z.string(),
+    })
+    .nullable(),
 });
 
 export type WorkflowDocumentDto = z.infer<typeof workflowDocumentDtoSchema>;
@@ -422,6 +444,12 @@ export type WorkflowTokensDto = z.infer<typeof workflowTokensDtoSchema>;
  * same source string, so a client-side check cannot drift into a different grammar.
  */
 export const WORKFLOW_EVENT_NAME_PATTERN = /^[a-z][a-z0-9_.-]{1,127}$/;
+
+/**
+ * The workflow-document name grammar, mirrored like the event pattern so the copy dialog refuses a name the server
+ * would refuse. `projection.test.ts` pins it to the server's `DOCUMENT_NAME_PATTERN`; the server remains the judge.
+ */
+export const WORKFLOW_DOCUMENT_NAME_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 
 /** The event intake body (external delivery and the existing server-to-server route share it). */
 export const workflowDeliverEventBodySchema = z.strictObject({

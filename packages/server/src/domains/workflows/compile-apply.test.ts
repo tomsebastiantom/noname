@@ -200,7 +200,16 @@ describe("the apply path publishes through the lifecycle", () => {
     const plan = await planOf(store);
     const target = plan.plan.documents.find((document) => document.document);
     if (!target?.document) throw new Error("the plan must carry a document to author");
-    const drafted = await service.createDraft(ORG, OPERATOR, target.document);
+    // The crash window is a draft the *compile* authored and had not yet published, so it carries the
+    // compiler's source (DECISION-WORKFLOW-AUTHORING-UX D2); a hand-authored draft of the same content is not
+    // adopted into the compiled family.
+    const drafted = await service.createDraft(ORG, OPERATOR, target.document, {
+      source: {
+        stateMachine: target.stateMachine,
+        stateMachineVersion: target.stateMachineVersion,
+        event: target.event,
+      },
+    });
     expect(drafted.ok).toBe(true);
     if (!drafted.ok) return;
 
@@ -221,6 +230,29 @@ describe("the apply path publishes through the lifecycle", () => {
       .map((row) => row.version);
     // One version, and it is published: no duplicate was minted for the same content.
     expect(versions).toEqual([1]);
+  });
+
+  it("refuses to adopt a hand-authored draft of the same content into the compiled family", async () => {
+    const { store, service } = workspace();
+    const plan = await planOf(store);
+    const target = plan.plan.documents.find((document) => document.document);
+    if (!target?.document) throw new Error("the plan must carry a document to author");
+
+    // The same content, authored by hand: the plan sees a matching fingerprint and says `publish` or `reuse`.
+    const drafted = await service.createDraft(ORG, OPERATOR, target.document);
+    expect(drafted.ok).toBe(true);
+
+    const rePlanned = await planOf(store);
+    const entry = rePlanned.plan.documents.find(
+      (document) => document.documentName === target.documentName,
+    );
+    expect(entry?.action === "publish" || entry?.action === "reuse").toBe(true);
+
+    const applied = await applyCompilation({ result: rePlanned, service, actor: OPERATOR });
+    expect(applied.ok).toBe(false);
+    if (!applied.ok) expect(applied.reason).toContain("source");
+    const rows = (await publishedRows(store)).filter((row) => row.name === target.documentName);
+    expect(rows.every((row) => row.status === "draft" && row.source === null)).toBe(true);
   });
 
   it("prints what changed, and what it left alone", async () => {

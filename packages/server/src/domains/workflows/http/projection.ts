@@ -39,6 +39,7 @@ export function projectDocument(row: WorkflowDocumentRow) {
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     publishedAt: row.publishedAt,
+    source: row.source,
   };
 }
 

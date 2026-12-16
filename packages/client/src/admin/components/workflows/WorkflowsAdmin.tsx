@@ -1,4 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import type { GeneratedWorkflowDto } from "@noname/contracts/ai";
 import type { WorkflowCapabilitiesDto, WorkflowDocumentDto } from "@noname/contracts/workflows";
 import { useEffect, useRef, useState } from "react";
 import type { WorkflowNotice } from "../../../core/actions/workflows";
@@ -14,25 +15,21 @@ import {
   serializeDocument,
 } from "../../../core/workflows/model";
 import { RunHistory } from "./RunHistory";
-import { documentStatusTone } from "./runs";
+import { documentStatusTone, STATUS_TONE_CLASS } from "./runs";
+import { WorkflowAiPanel } from "./WorkflowAiPanel";
 import { WorkflowBuilder } from "./WorkflowBuilder";
+import { WorkflowDocumentsList } from "./WorkflowDocumentsList";
 import { fillWorkflowLabel, type WorkflowsAdminLabels } from "./workflows-admin-labels";
 
 /**
- * The workflow admin surface (WORKFLOW-BUILD-SEQUENCE P4).
+ * The workflow admin surface (DECISION-WORKFLOW-AUTHORING-UX 2026-12-15).
  *
- * A catalogue panel (`WorkflowsAdmin`) loaded from the layout seed: its `MountAction` loads capabilities, definitions
- * and audiences through catalog actions, every string is a flat prop, and every write goes through
- * `useActions().execute`. The step *authoring* rules live in `model.ts`, where they are testable without a DOM; the
- * server's own `POST /api/workflows/validate` is the only grammar.
+ * One panel, two tabs. The definitions tab shows compiled state-machine documents grouped under their machine
+ * version (read-only, inspectable, copyable into a new hand-written workflow) and hand-authored workflows in their
+ * own editable list. Editing is dialog-based; a canvas view draws the step graph; an AI prompt asks the server for a
+ * validated proposal to apply to the editor draft. The panel never invents a rule — every write goes through a
+ * `core/actions` handler and the server's publish gate is the only judge.
  */
-
-const TONE_CLASS = {
-  ok: "text-emerald-600",
-  warn: "text-amber-600",
-  bad: "text-destructive",
-  muted: "text-muted-foreground",
-} as const;
 
 export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<WorkflowsAdminLabels>>) {
   const { execute } = useActions();
@@ -48,14 +45,20 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   const audienceProblem =
     useStateValue<string | null>(ADMIN_STATE.workflows.audienceProblem) ?? null;
   const error = useStateValue<string | null>(ADMIN_STATE.workflows.error) ?? null;
+  const errorCode = useStateValue<string | null>(ADMIN_STATE.workflows.errorCode) ?? null;
   const notice = useStateValue<WorkflowNotice | null>(ADMIN_STATE.workflows.notice) ?? null;
   const verdict = useStateValue<DraftVerdict | null>(ADMIN_STATE.workflows.verdict) ?? null;
   const selectedDefinitionId =
     useStateValue<string | null>(ADMIN_STATE.workflows.selectedDefinitionId) ?? null;
   const startedRunId = useStateValue<string | null>(ADMIN_STATE.workflows.startedRunId) ?? null;
+  const aiProposal =
+    useStateValue<GeneratedWorkflowDto | null>(ADMIN_STATE.workflows.aiProposal) ?? null;
+  const aiError = useStateValue<string | null>(ADMIN_STATE.workflows.aiError) ?? null;
+  const aiLoading = useStateValue<boolean>(ADMIN_STATE.workflows.aiLoading) ?? false;
 
   const [tab, setTab] = useState<"definitions" | "runs">("definitions");
   const [draft, setDraft] = useState<DraftDocument | null>(null);
+  const [draftReadOnly, setDraftReadOnly] = useState(false);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
   const [validating, setValidating] = useState(false);
@@ -66,7 +69,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
 
   // Inline validation: every draft change is judged by the server's publish gate, tagged with the revision it saw.
   useEffect(() => {
-    if (!draft) {
+    if (!draft || draftReadOnly) {
       setValidating(false);
       return;
     }
@@ -88,7 +91,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [draft, revision]);
+  }, [draft, draftReadOnly, revision]);
 
   useEffect(() => {
     if (!startedRunId) return;
@@ -103,7 +106,14 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   };
 
   const openEditor = (definition: WorkflowDocumentDto) => {
+    if (definition.source !== null) {
+      // A compiled document is never opened as an editable draft: its owner is the state machine, not this form.
+      set(ADMIN_STATE.workflows.error, labels.compiledFamilyError);
+      set(ADMIN_STATE.workflows.errorCode, "WORKFLOW_COMPILED_FAMILY");
+      return;
+    }
     setDraft(documentFromDefinition(definition.document));
+    setDraftReadOnly(false);
     set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
     setSelectedStep(null);
     set(ADMIN_STATE.workflows.verdict, null);
@@ -111,8 +121,18 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
     set(ADMIN_STATE.workflows.notice, null);
   };
 
+  const viewDefinition = (definition: WorkflowDocumentDto) => {
+    setDraft(documentFromDefinition(definition.document));
+    setDraftReadOnly(true);
+    set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
+    setSelectedStep(null);
+    set(ADMIN_STATE.workflows.verdict, null);
+    set(ADMIN_STATE.workflows.notice, null);
+  };
+
   const newFlow = () => {
     setDraft(emptyDocument());
+    setDraftReadOnly(false);
     set(ADMIN_STATE.workflows.selectedDefinitionId, null);
     setSelectedStep(null);
     set(ADMIN_STATE.workflows.verdict, null);
@@ -121,7 +141,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   };
 
   const save = async (publish: boolean) => {
-    if (!draft) return;
+    if (!draft || draftReadOnly) return;
     setSaving(true);
     try {
       await executeRef.current({
@@ -134,15 +154,64 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   };
 
   const publishRow = async (definition: WorkflowDocumentDto) => {
+    if (definition.source !== null) {
+      // The server refuses this too; the panel does not present what can only fail.
+      set(ADMIN_STATE.workflows.error, labels.compiledFamilyError);
+      set(ADMIN_STATE.workflows.errorCode, "WORKFLOW_COMPILED_FAMILY");
+      return;
+    }
     await executeRef.current({
       action: "publishWorkflowDocument",
       params: { id: definition.id },
     });
   };
 
+  const copyAsWorkflow = async (definition: WorkflowDocumentDto, name: string) => {
+    await executeRef.current({
+      action: "createWorkflowDraft",
+      params: {
+        document: { ...(definition.document as Record<string, unknown>), name },
+      },
+    });
+  };
+
+  const generateProposal = async (prompt: string) => {
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
+    await executeRef.current({
+      action: "generateWorkflowProposal",
+      params: {
+        prompt: trimmed,
+        ...(draft ? { base: serializeDocument(draft) } : {}),
+      },
+    });
+  };
+
+  const applyProposal = () => {
+    if (!aiProposal) return;
+    setDraft(documentFromDefinition(aiProposal.proposal.document));
+    setDraftReadOnly(false);
+    set(ADMIN_STATE.workflows.selectedDefinitionId, null);
+    setSelectedStep(null);
+    set(ADMIN_STATE.workflows.verdict, null);
+    setRevision((current) => current + 1);
+    set(ADMIN_STATE.workflows.notice, { kind: "newDraft" } satisfies WorkflowNotice);
+    set(ADMIN_STATE.workflows.aiProposal, null);
+  };
+
+  const fixIssues = () => {
+    if (!draft || !verdict || verdict.valid) return;
+    void generateProposal(
+      fillWorkflowLabel(labels.aiFixIssuesPromptTemplate, {
+        issues: verdict.issues
+          .map((issue) => `${issue.path ? `${issue.path}: ` : ""}${issue.message}`)
+          .join("\n"),
+      }),
+    );
+  };
+
   const selectedDefinition =
     definitions?.find((definition) => definition.id === selectedDefinitionId) ?? null;
-  // Derived from the document itself: only a flow that resolves an audience needs input.userId.
   const selectedNeedsUserId = selectedDefinition
     ? documentNeedsUserId(selectedDefinition.document)
     : false;
@@ -201,6 +270,25 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
     }
   })();
 
+  const readOnlyNotice =
+    draftReadOnly && selectedDefinition
+      ? selectedDefinition.source
+        ? fillWorkflowLabel(labels.compiledEditHintTemplate, {
+            stateMachine: selectedDefinition.source.stateMachine,
+            version: selectedDefinition.source.stateMachineVersion,
+            event: selectedDefinition.source.event,
+          })
+        : labels.manualViewHint
+      : null;
+
+  // Error sentences are layout-owned; the server's English is shown only for codes the panel does not know.
+  const errorText = (() => {
+    if (!error) return null;
+    if (errorCode === "WORKFLOW_COMPILED_FAMILY") return labels.compiledFamilyError;
+    if (errorCode === "WORKFLOW_HAND_AUTHORED_FAMILY") return labels.handAuthoredFamilyError;
+    return error;
+  })();
+
   return (
     <section className="space-y-5">
       <header>
@@ -227,7 +315,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         </button>
       </nav>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {errorText ? <p className="text-sm text-destructive">{errorText}</p> : null}
       {noticeText ? <p className="text-sm text-muted-foreground">{noticeText}</p> : null}
       {audienceProblem ? (
         <p className="text-xs text-muted-foreground">
@@ -253,6 +341,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
               className="text-xs underline"
               onClick={() => {
                 setDraft(null);
+                setDraftReadOnly(false);
                 setSelectedStep(null);
                 set(ADMIN_STATE.workflows.verdict, null);
               }}
@@ -270,14 +359,35 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
             audiences={audiences}
             saving={saving}
             labels={labels}
+            allLabels={labels}
             onDraftChange={changeDraft}
             onSelectStep={setSelectedStep}
             onValidateNow={() => {
+              setValidating(true);
+              set(ADMIN_STATE.workflows.error, null);
+              set(ADMIN_STATE.workflows.errorCode, null);
               set(ADMIN_STATE.workflows.verdict, null);
               setRevision((current) => current + 1);
             }}
             onSave={(publish) => void save(publish)}
+            onAiFix={verdict && !verdict.valid ? fixIssues : null}
+            validationError={error}
+            readOnly={draftReadOnly}
+            readOnlyNotice={readOnlyNotice}
           />
+          {!draftReadOnly ? (
+            <WorkflowAiPanel
+              labels={labels}
+              proposal={aiProposal}
+              error={aiError}
+              loading={aiLoading}
+              hasDraft
+              onGenerate={(prompt) => {
+                void generateProposal(prompt);
+              }}
+              onApply={applyProposal}
+            />
+          ) : null}
         </div>
       ) : (
         <div className="space-y-4">
@@ -289,187 +399,133 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
             >
               {labels.newWorkflowLabel}
             </button>
-            <button
-              type="button"
-              className="text-sm underline"
-              onClick={() => {
-                void executeRef.current({ action: "refreshWorkflowDocuments" });
-              }}
-            >
-              {labels.refreshLabel}
-            </button>
           </div>
+
+          <WorkflowAiPanel
+            labels={labels}
+            proposal={aiProposal}
+            error={aiError}
+            loading={aiLoading}
+            hasDraft={draft !== null}
+            onGenerate={(prompt) => {
+              void generateProposal(prompt);
+            }}
+            onApply={applyProposal}
+          />
 
           {definitions === null ? (
             <p className="text-sm text-muted-foreground">{labels.loadingDefinitionsLabel}</p>
           ) : definitions.length === 0 ? (
             <p className="text-sm text-muted-foreground">{labels.emptyDefinitionsLabel}</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left">
-                  <th className="py-1">{labels.workflowColumnHeader}</th>
-                  <th className="py-1">{labels.versionColumnHeader}</th>
-                  <th className="py-1">{labels.statusColumnHeader}</th>
-                  <th className="py-1">{labels.stepsColumnHeader}</th>
-                  <th className="py-1">{labels.publishedColumnHeader}</th>
-                  <th className="py-1" />
-                </tr>
-              </thead>
-              <tbody>
-                {definitions.map((definition) => (
-                  <tr key={definition.id} className="border-t border-border align-top">
-                    <td className="py-1">
-                      <button
-                        type="button"
-                        className="font-medium underline"
-                        onClick={() => {
-                          set(ADMIN_STATE.workflows.selectedDefinitionId, definition.id);
-                          setDraft(null);
-                          set(ADMIN_STATE.workflows.notice, null);
-                        }}
-                      >
-                        {definition.name}
-                      </button>
-                    </td>
-                    <td className="py-1">v{definition.version}</td>
-                    <td className={`py-1 ${TONE_CLASS[documentStatusTone(definition.status)]}`}>
-                      {definition.status}
-                    </td>
-                    <td className="py-1">
-                      {Array.isArray(definition.document.steps)
-                        ? definition.document.steps.length
-                        : 0}
-                    </td>
-                    <td className="py-1 text-xs text-muted-foreground">
-                      {definition.publishedAt
-                        ? new Date(definition.publishedAt).toLocaleString()
-                        : "—"}
-                    </td>
-                    <td className="py-1 text-right text-xs">
-                      <button
-                        type="button"
-                        className="underline"
-                        onClick={() => openEditor(definition)}
-                      >
-                        {labels.editAsDraftLabel}
-                      </button>
-                      {definition.status === "draft" ? (
-                        <button
-                          type="button"
-                          className="ml-2 underline"
-                          onClick={() => void publishRow(definition)}
-                        >
-                          {labels.publishLabel}
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <WorkflowDocumentsList
+              documents={definitions}
+              labels={labels}
+              onOpen={openEditor}
+              onView={viewDefinition}
+              onPublish={(definition) => void publishRow(definition)}
+              onCopy={(definition, name) => void copyAsWorkflow(definition, name)}
+              onRefresh={() => {
+                void executeRef.current({ action: "refreshWorkflowDocuments" });
+              }}
+            />
           )}
 
           {selectedDefinition ? (
             <article className="space-y-2 rounded border border-border p-3">
               <header className="flex flex-wrap items-baseline gap-2">
                 <h2 className="text-base font-semibold">{selectedDefinition.name}</h2>
-                <span className="text-sm text-muted-foreground">v{selectedDefinition.version}</span>
+                <span className="text-sm text-muted-foreground">
+                  {fillWorkflowLabel(labels.versionLabelTemplate, {
+                    version: selectedDefinition.version,
+                  })}
+                </span>
                 <span
-                  className={`text-sm ${TONE_CLASS[documentStatusTone(selectedDefinition.status)]}`}
+                  className={`text-sm ${STATUS_TONE_CLASS[documentStatusTone(selectedDefinition.status)]}`}
                 >
                   {selectedDefinition.status}
                 </span>
-              </header>
-              <p className="text-xs text-muted-foreground">
-                {labels.triggerLabel}{" "}
-                <code>
-                  {(() => {
-                    const trigger = selectedDefinition.document.trigger;
-                    return typeof trigger === "object" &&
-                      trigger !== null &&
-                      typeof (trigger as { event?: unknown }).event === "string"
-                      ? (trigger as { event: string }).event
-                      : "—";
-                  })()}
-                </code>
-              </p>
-              <ol className="space-y-1 text-xs">
-                {Array.isArray(selectedDefinition.document.steps)
-                  ? selectedDefinition.document.steps.map((step, index) => {
-                      const object =
-                        typeof step === "object" && step !== null
-                          ? (step as Record<string, unknown>)
-                          : {};
-                      return (
-                        <li
-                          key={`${String(object.id ?? "")}:${String(object.kind ?? "")}`}
-                          className="rounded border border-border p-1"
-                        >
-                          <code>{String(object.id ?? `step-${index + 1}`)}</code>{" "}
-                          <span className="text-muted-foreground">{String(object.kind ?? "")}</span>
-                          <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-[11px] text-muted-foreground">
-                            {JSON.stringify(object.params ?? {}, null, 2)}
-                          </pre>
-                        </li>
-                      );
-                    })
-                  : null}
-              </ol>
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="text-xs">
-                  <span className="block text-muted-foreground">{labels.runToLabel}</span>
-                  <input
-                    className="rounded border border-border px-2 py-1 text-sm"
-                    value={runTo}
-                    onChange={(event) => setRunTo(event.target.value)}
-                    placeholder={labels.runToPlaceholder}
-                  />
-                </label>
-                <label className="text-xs">
-                  <span className="block text-muted-foreground">
-                    {selectedNeedsUserId
-                      ? labels.runUserIdRequiredLabel
-                      : labels.runUserIdOptionalLabel}
-                  </span>
-                  <input
-                    className="rounded border border-border px-2 py-1 text-sm"
-                    value={runUser}
-                    onChange={(event) => setRunUser(event.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="rounded border border-border px-3 py-1 text-sm"
-                  disabled={
-                    selectedDefinition.status !== "published" ||
-                    !runTo.trim() ||
-                    (selectedNeedsUserId && !runUser.trim())
-                  }
-                  onClick={() => void startRun()}
-                >
-                  {runsOlderVersion
-                    ? fillWorkflowLabel(labels.startLatestPublishedTemplate, {
-                        version: latestPublished?.version ?? "",
-                      })
-                    : labels.startRunLabel}
-                </button>
-                {selectedDefinition.status !== "published" ? (
+                {selectedDefinition.source ? (
                   <span className="text-xs text-muted-foreground">
-                    {labels.startRequiresPublishedLabel}
-                  </span>
-                ) : selectedNeedsUserId && !runUser.trim() ? (
-                  <span className="text-xs text-muted-foreground">
-                    {labels.startUserIdRequiredHint}
-                  </span>
-                ) : runsOlderVersion ? (
-                  <span className="text-xs text-muted-foreground">
-                    {fillWorkflowLabel(labels.startLatestPublishedHintTemplate, {
-                      version: latestPublished?.version ?? "",
+                    {fillWorkflowLabel(labels.compiledSourceTemplate, {
+                      stateMachine: selectedDefinition.source.stateMachine,
+                      version: selectedDefinition.source.stateMachineVersion,
+                      event: selectedDefinition.source.event,
                     })}
                   </span>
                 ) : null}
-              </div>
+              </header>
+              {!selectedDefinition.source ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {labels.triggerLabel}{" "}
+                    <code>
+                      {(() => {
+                        const trigger = selectedDefinition.document.trigger;
+                        return typeof trigger === "object" &&
+                          trigger !== null &&
+                          typeof (trigger as { event?: unknown }).event === "string"
+                          ? (trigger as { event: string }).event
+                          : labels.noTriggerLabel;
+                      })()}
+                    </code>
+                  </p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-xs">
+                      <span className="block text-muted-foreground">{labels.runToLabel}</span>
+                      <input
+                        className="rounded border border-border px-2 py-1 text-sm"
+                        value={runTo}
+                        onChange={(event) => setRunTo(event.target.value)}
+                        placeholder={labels.runToPlaceholder}
+                      />
+                    </label>
+                    <label className="text-xs">
+                      <span className="block text-muted-foreground">
+                        {selectedNeedsUserId
+                          ? labels.runUserIdRequiredLabel
+                          : labels.runUserIdOptionalLabel}
+                      </span>
+                      <input
+                        className="rounded border border-border px-2 py-1 text-sm"
+                        value={runUser}
+                        onChange={(event) => setRunUser(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="rounded border border-border px-3 py-1 text-sm"
+                      disabled={
+                        selectedDefinition.status !== "published" ||
+                        !runTo.trim() ||
+                        (selectedNeedsUserId && !runUser.trim())
+                      }
+                      onClick={() => void startRun()}
+                    >
+                      {runsOlderVersion
+                        ? fillWorkflowLabel(labels.startLatestPublishedTemplate, {
+                            version: latestPublished?.version ?? "",
+                          })
+                        : labels.startRunLabel}
+                    </button>
+                    {selectedDefinition.status !== "published" ? (
+                      <span className="text-xs text-muted-foreground">
+                        {labels.startRequiresPublishedLabel}
+                      </span>
+                    ) : selectedNeedsUserId && !runUser.trim() ? (
+                      <span className="text-xs text-muted-foreground">
+                        {labels.startUserIdRequiredHint}
+                      </span>
+                    ) : runsOlderVersion ? (
+                      <span className="text-xs text-muted-foreground">
+                        {fillWorkflowLabel(labels.startLatestPublishedHintTemplate, {
+                          version: latestPublished?.version ?? "",
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
             </article>
           ) : null}
         </div>
