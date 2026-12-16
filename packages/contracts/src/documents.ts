@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { agentPoliciesSchema } from "./agent";
 import { layoutRenderAsSchema } from "./edge";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * Documents and their assets (CON-01).
@@ -461,6 +462,131 @@ export const contentTypeDtoSchema = z.object({
 export const contentTypesDtoSchema = z.array(contentTypeDtoSchema);
 
 export const contentEntriesDtoSchema = z.array(contentEntryDtoSchema);
+
+/**
+ * The Content entries admin list (L10, Content UX D4/D5).
+ *
+ * It is deliberately a view DTO, not a `ContentEntryDto`: the grid only needs these seven fields.
+ * Embedding `data`, `meta`, publication slices or a total is a contract failure.
+ */
+export const contentAdminEntryDtoSchema = z.strictObject({
+  id: z.string(),
+  type: z.string(),
+  label: z.string(),
+  status: documentStatusDtoSchema,
+  collectionId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type ContentAdminEntryDto = z.infer<typeof contentAdminEntryDtoSchema>;
+
+export const contentAdminEntrySortSchema = z.enum(["updatedAt", "createdAt", "type", "relevance"]);
+export type ContentAdminEntrySort = z.infer<typeof contentAdminEntrySortSchema>;
+
+export const contentAdminEntryDirectionSchema = z.enum(["asc", "desc"]);
+export type ContentAdminEntryDirection = z.infer<typeof contentAdminEntryDirectionSchema>;
+
+export const contentAdminEntriesPageDtoSchema = cursorPageSchema(contentAdminEntryDtoSchema);
+export type ContentAdminEntriesPageDto = z.infer<typeof contentAdminEntriesPageDtoSchema>;
+
+export const CONTENT_ADMIN_DEFAULT_LIMIT = 50;
+export const CONTENT_ADMIN_MAX_LIMIT = 100;
+
+/**
+ * Accept both common multi-value query encodings: repeated `type=page&type=product` (the HTTP
+ * layer passes the repeated values as an array) and comma-separated `type=page,product`.
+ * Normalisation de-duplicates and sorts, so two equivalent requests share one cursor binding.
+ */
+function normalizeAdminEntryTypes(value: unknown): unknown {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" && !Array.isArray(value)) return value;
+  const raw = Array.isArray(value) ? value : [value];
+  if (!raw.every((item) => typeof item === "string")) return value;
+  const parts = raw
+    .flatMap((item) => String(item).split(","))
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return undefined;
+  return [...new Set(parts)].sort();
+}
+
+/**
+ * Query contract for `GET /api/admin/content/entries`.
+ *
+ * - `q` is a trimmed optional lexical query (plain text; no field-expression language).
+ * - `type` is an OR-list of tenant content-type names.
+ * - `status` is the entry row status (`draft | published | archived`).
+ * - `folder` is a collection id; the store includes its whole descendant subtree.
+ * - `sort` defaults to `updatedAt`; with `q` the default is `relevance` (forbidden without `q`).
+ * - `direction` defaults to DESC, except `type` defaults to ASC (A-Z).
+ * - `limit` defaults 50, valid larger values cap at 100; `cursor` is opaque and bound to
+ *   the normalised filters/search/sort (never to limit).
+ */
+export const contentAdminEntriesQuerySchema = z
+  .object({
+    ...pageQueryFields({
+      defaultLimit: CONTENT_ADMIN_DEFAULT_LIMIT,
+      maxLimit: CONTENT_ADMIN_MAX_LIMIT,
+    }),
+    q: z.preprocess(
+      (value) => (typeof value === "string" ? value.trim() || undefined : value),
+      z.string().max(200).optional(),
+    ),
+    type: z.preprocess(
+      normalizeAdminEntryTypes,
+      z
+        .array(z.string().regex(/^[a-z0-9_]+$/, "content type names are lowercase snake_case"))
+        .max(50)
+        .optional(),
+    ),
+    status: documentStatusDtoSchema.optional(),
+    folder: z.preprocess(
+      (value) => (value === "" || value === null ? undefined : value),
+      z.string().uuid().optional(),
+    ),
+    sort: contentAdminEntrySortSchema.optional(),
+    direction: contentAdminEntryDirectionSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.sort === "relevance" && !value.q) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sort"],
+        message: "relevance sort requires a non-empty q",
+      });
+    }
+  })
+  .transform((value) => {
+    const q = value.q ?? null;
+    const sort = value.sort ?? (q ? ("relevance" as const) : ("updatedAt" as const));
+    const direction = value.direction ?? (sort === "type" ? ("asc" as const) : ("desc" as const));
+    return {
+      q,
+      types: value.type ?? [],
+      status: value.status ?? null,
+      folder: value.folder ?? null,
+      sort,
+      direction,
+      limit: value.limit,
+      cursor: value.cursor ?? null,
+    };
+  });
+
+export type ContentAdminEntriesQuery = z.infer<typeof contentAdminEntriesQuerySchema>;
+
+/** The admin Content entries API (mounted directly at `/api/admin/content`). */
+export const adminContentRouteTable = {
+  entries: {
+    method: "GET",
+    path: "/api/admin/content/entries",
+    response: contentAdminEntriesPageDtoSchema,
+  },
+} as const satisfies Record<
+  string,
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+>;
 
 /** A resolved content entry: the stored row merged with its locale/variant resolution, so the payload is schema-driven. */
 export const resolvedContentDtoSchema = z.object({ type: z.string() }).loose();

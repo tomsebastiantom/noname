@@ -1,4 +1,5 @@
 import type { TenantSettingsService } from "../../kernel/documents/ports";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { createStateMachineRuntime, type StateMachineRuntimeHooks } from "./engine";
 import { createRuntimeRoutes } from "./http/api";
 import type { StateMachineStorage } from "./ports";
@@ -76,6 +77,8 @@ export interface RuntimeDomainDeps {
    */
   startPin: StateMachineStartPin;
   tenantSettings: Pick<TenantSettingsService, "get">;
+  /** Shared opaque-cursor codec for the runtime list/search surfaces; absent uses env lazily. */
+  cursorCodec?: CursorCodec;
 }
 
 export function createRuntimeDomain(deps: RuntimeDomainDeps) {
@@ -83,9 +86,12 @@ export function createRuntimeDomain(deps: RuntimeDomainDeps) {
   const engine = createStateMachineRuntime(storage, deps.hooks ?? {}, {
     computer: deps.computer,
     startPin: deps.startPin,
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
   });
 
-  const routes = createRuntimeRoutes(engine, deps.tenantSettings, deps.cartStateMachineType);
+  const routes = createRuntimeRoutes(engine, deps.tenantSettings, deps.cartStateMachineType, {
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+  });
   /**
    * Republisher for committed-but-undelivered transitions. Not started here: the caller decides,
    * because it should run wherever background work runs (and must be stopped on shutdown).

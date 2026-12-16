@@ -58,8 +58,8 @@ function createStorage(definition: StateMachineDefinition): StateMachineStorage 
     async saveDefinition() {
       return definition;
     },
-    async listDefinitions() {
-      return [definition];
+    async listDefinitions(_orgId, page) {
+      return page.position ? [] : [definition];
     },
     async createInstance(orgId, stateMachine, initialState, context, typeVersion) {
       const instance: StateMachineInstanceDTO = {
@@ -100,8 +100,11 @@ function createStorage(definition: StateMachineDefinition): StateMachineStorage 
       });
       return saved;
     },
-    async listInstances() {
-      return [...instances.values()];
+    async listInstancePage() {
+      return [];
+    },
+    async searchInstances() {
+      return [];
     },
     async logTransition(instanceId, event, result, params) {
       logged.push({ event, result });

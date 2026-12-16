@@ -1,7 +1,8 @@
-import type {
-  IntegrationOperationCaller,
-  ProviderEventMapping,
-  StateMachineDefinition,
+import {
+  type IntegrationOperationCaller,
+  MAX_PAGE_CURSOR_LENGTH,
+  type ProviderEventMapping,
+  type StateMachineDefinition,
 } from "@noname/contracts";
 import { z } from "zod";
 import {
@@ -814,7 +815,7 @@ const orderSearchInput = z.object({
     .optional(),
   createdAfter: z.string().datetime().optional(),
   createdBefore: z.string().datetime().optional(),
-  cursor: z.string().max(512).optional(),
+  cursor: z.string().max(MAX_PAGE_CURSOR_LENGTH).optional(),
   limit: z.number().int().min(1).max(50).default(25),
 });
 const orderDetailInput = z.object({ orderId: z.string().uuid() });

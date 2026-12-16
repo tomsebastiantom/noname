@@ -40,6 +40,7 @@ import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createPostgresOrderRowSource } from "./domains/commerce/read-order-rows";
 import { createContentTeamScope, createStorefrontContentRoutes } from "./domains/documents";
+import { createPostgresContentAdminSearchStore } from "./domains/documents/adapters/content-admin";
 import { listTenantSettingsSlugs } from "./domains/documents/adapters/content-scope";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
@@ -276,6 +277,7 @@ export async function createApp(): Promise<Hono> {
     | undefined;
   const docs = mountDocumentRoutes(app, {
     storage,
+    contentAdminSearch: createPostgresContentAdminSearchStore(db),
     assetBinary: createAssetStorage(r2),
     authorization,
     // Only a store that can take a secret is wired as a writer; the env fallback cannot, and wiring it would fail every auth-provider write.

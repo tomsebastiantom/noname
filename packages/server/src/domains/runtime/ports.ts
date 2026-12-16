@@ -19,7 +19,8 @@ export interface StateMachineInstanceDTO {
   updatedAt: Date;
 }
 
-export interface StateMachineInstanceSearch {
+/** The filters/sort inputs of an instance search; `cursor`/`limit` are page transport, not filters. */
+export interface StateMachineInstanceSearchFilter {
   stateMachine?: string;
   states?: string[];
   contextEquals?: Record<string, string | number | boolean>;
@@ -32,6 +33,9 @@ export interface StateMachineInstanceSearch {
   contextDateField?: string;
   contextDateAfter?: Date;
   contextDateBefore?: Date;
+}
+
+export interface StateMachineInstanceSearch extends StateMachineInstanceSearchFilter {
   cursor?: string;
   limit?: number;
 }
@@ -39,6 +43,41 @@ export interface StateMachineInstanceSearch {
 export interface StateMachineInstancePage {
   items: StateMachineInstanceDTO[];
   nextCursor: string | null;
+}
+
+/**
+ * A self-contained position in the instance list/search order: the exact sort date in UTC
+ * microseconds plus the row id. The order is `sortDate DESC, id DESC`, so both compare descending
+ * as a row value. Never an id-only pointer that a later query re-reads.
+ */
+export type StateMachineInstanceCursorPosition = readonly [sortAtMicros: string, id: string];
+
+export interface StateMachineInstancePageRequest {
+  /** The effective page size after endpoint capping. */
+  limit: number;
+  /** Decoded keyset position; raw ciphertext never reaches a store. */
+  position: StateMachineInstanceCursorPosition | null;
+}
+
+/** The row filters that keep another user's cart out of an instance list. */
+export interface StateMachineInstanceListScope {
+  /** When set, instances of this state machine are visible only through the cart visibility rule. */
+  cartStateMachine?: string | null;
+  /** The authenticated viewer, or null for an unauthenticated caller. */
+  viewerUserId?: string | null;
+}
+
+/** A store row for the instance list/search: the DTO plus the exact sort value to encode. */
+export interface StateMachineInstanceCursorRow extends StateMachineInstanceDTO {
+  cursorSortAt: string;
+}
+
+/** A self-contained position in the definition list order `name ASC, version ASC`. */
+export type StateMachineDefinitionCursorPosition = readonly [name: string, version: number];
+
+export interface StateMachineDefinitionPageRequest {
+  limit: number;
+  position: StateMachineDefinitionCursorPosition | null;
 }
 
 export interface TransitionResult {
@@ -107,7 +146,14 @@ export interface StateMachineStorage {
     orgId: string,
     definition: StateMachineDefinition,
   ): Promise<StateMachineDefinition>;
-  listDefinitions(orgId: string): Promise<StateMachineDefinition[]>;
+  /**
+   * Definitions ordered `name ASC, version ASC`, keyset restricted and limited to `limit + 1`
+   * rows so the service can build a factual continuation.
+   */
+  listDefinitions(
+    orgId: string,
+    page: StateMachineDefinitionPageRequest,
+  ): Promise<StateMachineDefinition[]>;
 
   createInstance(
     orgId: string,
@@ -125,11 +171,24 @@ export interface StateMachineStorage {
     result: TransitionResult,
     params: Record<string, unknown>,
   ): Promise<StateMachineInstanceDTO>;
-  listInstances(orgId: string): Promise<StateMachineInstanceDTO[]>;
-  searchInstances?(
+  /**
+   * Instances ordered `createdAt DESC, id DESC`, filtered by org and cart visibility in the store.
+   * Returns at most `limit + 1` rows with the exact sort value attached.
+   */
+  listInstancePage(
     orgId: string,
-    query: StateMachineInstanceSearch,
-  ): Promise<StateMachineInstancePage>;
+    scope: StateMachineInstanceListScope,
+    page: StateMachineInstancePageRequest,
+  ): Promise<StateMachineInstanceCursorRow[]>;
+  /**
+   * Filtered search ordered by the selected context date (or `createdAt`) DESC, id DESC. The
+   * store applies filters + keyset and returns at most `limit + 1` rows.
+   */
+  searchInstances(
+    orgId: string,
+    query: StateMachineInstanceSearchFilter,
+    page: StateMachineInstancePageRequest,
+  ): Promise<StateMachineInstanceCursorRow[]>;
 
   logTransition(
     instanceId: string,
@@ -186,7 +245,10 @@ export type Guard = (ctx: GuardContext) => Promise<GuardResult> | GuardResult;
 export interface StateMachineRuntime {
   load(orgId: string, name: string): Promise<StateMachineDefinition>;
   define(orgId: string, definition: StateMachineDefinition): Promise<StateMachineDefinition>;
-  listDefinitions(orgId: string): Promise<StateMachineDefinition[]>;
+  listDefinitions(
+    orgId: string,
+    page: StateMachineDefinitionPageRequest,
+  ): Promise<CursorPage<StateMachineDefinition>>;
   start(
     orgId: string,
     stateMachine: string,
@@ -199,7 +261,11 @@ export interface StateMachineRuntime {
     params?: Record<string, unknown>,
     expectedRevision?: number,
   ): Promise<StateMachineInstanceDTO>;
-  listInstances(orgId: string): Promise<StateMachineInstanceDTO[]>;
+  listInstances(
+    orgId: string,
+    scope: StateMachineInstanceListScope,
+    page: StateMachineInstancePageRequest,
+  ): Promise<CursorPage<StateMachineInstanceDTO>>;
   searchInstances(
     orgId: string,
     query: StateMachineInstanceSearch,
@@ -217,6 +283,7 @@ export interface StateMachineRuntime {
 }
 
 import type {
+  CursorPage,
   GuardDefinition,
   StateMachineDefinition,
   StateMachineStateDefinition,

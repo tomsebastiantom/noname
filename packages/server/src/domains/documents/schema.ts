@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  customType,
   index,
   integer,
   jsonb,
@@ -11,6 +12,13 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+
+/** Postgres full-text vector for the admin content projection (no built-in Drizzle column type). */
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return "tsvector";
+  },
+});
 
 // Unified documents domain — ONE table owns every versioned JSON document.
 //
@@ -209,6 +217,96 @@ export const documentPublications = pgTable(
       t.locale,
     ),
     index("document_publications_org_document_idx").on(t.orgId, t.documentId),
+  ],
+);
+
+/**
+ * The admin Content entries read model (L10, Content UX D5).
+ *
+ * One row per **live, schema-defined tenant content entry**; platform documents (`layout`, `route`,
+ * `tenant_settings`, ...) and preview copies never get a row. `documents` stays the source of truth:
+ * the adapter refreshes these fields in the same transaction as every content write, publication
+ * status change, collection detach, content-type schema change and tenant-default-locale change.
+ * The vector searches the editable draft (admin-only, tenant authorised), never a public projection.
+ *
+ * The stored vector uses the `simple` configuration because it has no stemming/stop-word assumptions
+ * across the repository's multilingual draft fields; `label` gets a selective trigram index for
+ * substring matches that full-text tokenisation cannot serve.
+ */
+export const contentAdminEntries = pgTable(
+  "content_admin_entries",
+  {
+    documentId: uuid("document_id")
+      .primaryKey()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    orgId: text("org_id").notNull(),
+    type: text("type").notNull(),
+    status: documentStatus("status").notNull(),
+    collectionId: uuid("collection_id"),
+    /** Schema-derived display label at the tenant default locale, with the existing key fallback. */
+    label: text("label").notNull(),
+    /** Label + all schema-searchable text/rich-text values (all draft locales). */
+    searchText: text("search_text").notNull(),
+    searchVector: tsvector("search_vector").generatedAlwaysAs(
+      sql`to_tsvector('simple', search_text)`,
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    // Default and filter+updated paths. Each index orders `id` with the same direction as the
+    // timestamp, so PostgreSQL can serve both DESC and its reverse ASC scan without a sort.
+    index("content_admin_entries_org_updated_idx").on(
+      t.orgId,
+      t.updatedAt.desc(),
+      t.documentId.desc(),
+    ),
+    index("content_admin_entries_org_type_updated_idx").on(
+      t.orgId,
+      t.type,
+      t.updatedAt.desc(),
+      t.documentId.desc(),
+    ),
+    index("content_admin_entries_org_status_updated_idx").on(
+      t.orgId,
+      t.status,
+      t.updatedAt.desc(),
+      t.documentId.desc(),
+    ),
+    index("content_admin_entries_org_collection_updated_idx").on(
+      t.orgId,
+      t.collectionId,
+      t.updatedAt.desc(),
+      t.documentId.desc(),
+    ),
+    // Created-at sorts.
+    index("content_admin_entries_org_created_idx").on(
+      t.orgId,
+      t.createdAt.desc(),
+      t.documentId.desc(),
+    ),
+    index("content_admin_entries_org_type_created_idx").on(
+      t.orgId,
+      t.type,
+      t.createdAt.desc(),
+      t.documentId.desc(),
+    ),
+    index("content_admin_entries_org_status_created_idx").on(
+      t.orgId,
+      t.status,
+      t.createdAt.desc(),
+      t.documentId.desc(),
+    ),
+    index("content_admin_entries_org_collection_created_idx").on(
+      t.orgId,
+      t.collectionId,
+      t.createdAt.desc(),
+      t.documentId.desc(),
+    ),
+    // Content type A-Z / Z-A (and a type filter followed by the id tie-breaker).
+    index("content_admin_entries_org_type_sort_idx").on(t.orgId, t.type, t.documentId),
+    index("content_admin_entries_search_vector_gin").using("gin", t.searchVector),
+    index("content_admin_entries_label_trgm").using("gin", t.label.op("gin_trgm_ops")),
   ],
 );
 

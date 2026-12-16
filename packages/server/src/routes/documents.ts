@@ -15,6 +15,8 @@ import {
  * calls under `/api/edge/redirects` (F4 D7). The second one lives here rather than in `bootstrap.ts` because it is
  * the documents domain's own projection, like `/api/storefront/content` — and because `bootstrap.ts` is a hot file
  * every lane would otherwise queue for.
+ *
+ * The admin Content entries list has its own contract mount at `/api/admin/content/entries` (same domain/store).
  */
 export function mountDocumentRoutes(
   app: Hono,
@@ -23,6 +25,7 @@ export function mountDocumentRoutes(
   },
 ): ReturnType<typeof createDocumentsDomain> {
   const docs = createDocumentsDomain(options);
+  app.route("/api/admin/content", docs.adminRoutes);
   app.route("/api/documents", docs.routes);
   app.route(
     "/api/edge/redirects",

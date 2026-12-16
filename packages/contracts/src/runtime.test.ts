@@ -3,7 +3,9 @@ import {
   runtimeRouteTable,
   stateMachineDefinitionDtoSchema,
   stateMachineInstanceDtoSchema,
+  stateMachineInstancesDtoSchema,
   stateMachinePublishDtoSchema,
+  stateMachinesDtoSchema,
 } from "./runtime";
 
 /**
@@ -59,6 +61,31 @@ describe("state machine wire shapes", () => {
 
   it("accepts an instance with its context and revision", () => {
     expect(stateMachineInstanceDtoSchema.safeParse(INSTANCE).success).toBe(true);
+  });
+
+  it("wraps the instance and definition lists in the shared strict cursor page", () => {
+    const definition = {
+      name: "cart",
+      initial: "active",
+      version: 1,
+      states: { active: { final: true } },
+    };
+    expect(stateMachineInstancesDtoSchema.parse({ items: [INSTANCE], nextCursor: "next" })).toEqual(
+      { items: [INSTANCE], nextCursor: "next" },
+    );
+    expect(stateMachinesDtoSchema.parse({ items: [definition], nextCursor: null })).toEqual({
+      items: [definition],
+      nextCursor: null,
+    });
+    // The old bare arrays and any stale page metadata are not accepted.
+    expect(stateMachineInstancesDtoSchema.safeParse([INSTANCE]).success).toBe(false);
+    expect(stateMachinesDtoSchema.safeParse([definition]).success).toBe(false);
+    expect(
+      stateMachineInstancesDtoSchema.safeParse({ items: [], nextCursor: null, total: 0 }).success,
+    ).toBe(false);
+    expect(
+      stateMachinesDtoSchema.safeParse({ items: [], nextCursor: null, offset: 0 }).success,
+    ).toBe(false);
   });
 
   it("rejects an instance whose state is not a string", () => {

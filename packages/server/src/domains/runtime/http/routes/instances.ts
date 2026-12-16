@@ -3,12 +3,20 @@ import { runtimeRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { requirePublicActor } from "../../../../kernel/auth/public-actor";
 import { ConflictError } from "../../../../kernel/errors/domain-error";
-import { parseLimitOffset } from "../../../../kernel/http/pagination";
+import { type CursorPosition, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { denyUnless } from "../../../auth/http/middleware";
+import {
+  assertStateMachineInstanceCursorPosition,
+  RUNTIME_INSTANCES_LIST_CURSOR_KIND,
+  RUNTIME_LIST_PAGE_LIMIT,
+  runtimeCursorCodec,
+  runtimeInstancesListFingerprint,
+} from "../../pagination";
+import { rejectUnknownPageQuery, runtimePageError } from "../page-errors";
 import type { RuntimeRouteDeps } from "./deps";
 
 /**
@@ -249,23 +257,30 @@ export function registerStateMachineInstanceRoutes(routes: Hono, deps: RuntimeRo
   routes.get("/instances", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.STOREFRONT_VIEW);
     if (denied) return denied;
+    const rejected = rejectUnknownPageQuery(c);
+    if (rejected) return rejected;
     const orgId = getOrgId(c);
-    const { limit = 50, offset = 0 } = parseLimitOffset(c, { defaultLimit: 50, maxLimit: 200 });
     const userId = getUserId(c)?.trim();
-    const all = await engine.listInstances(orgId);
-    const visible = all.filter(
-      (instance) =>
-        instance.stateMachine !== cartStateMachineType ||
-        (userId && canAccessCart(instance, userId)),
-    );
-    return ok(
-      c,
-      parseWire(
-        runtimeRouteTable.instances.response,
-        visible.slice(offset, offset + limit),
-        "aggregate instances",
-      ),
-    );
+    try {
+      const request = parsePageRequest<CursorPosition>(c, {
+        ...RUNTIME_LIST_PAGE_LIMIT,
+        codec: deps.cursorCodec ?? runtimeCursorCodec(),
+        kind: RUNTIME_INSTANCES_LIST_CURSOR_KIND,
+        fingerprint: runtimeInstancesListFingerprint(cartStateMachineType),
+      });
+      const position =
+        request.position === null
+          ? null
+          : assertStateMachineInstanceCursorPosition(request.position);
+      const page = await engine.listInstances(
+        orgId,
+        { cartStateMachine: cartStateMachineType, viewerUserId: userId ?? null },
+        { limit: request.limit, position },
+      );
+      return ok(c, parseWire(runtimeRouteTable.instances.response, page, "aggregate instances"));
+    } catch (cause) {
+      return runtimePageError(c, cause);
+    }
   });
 
   routes.get("/instances/:id", async (c) => {

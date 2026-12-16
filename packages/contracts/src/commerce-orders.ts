@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema } from "./pagination";
 
 /**
  * The commerce order shapes as the capability returns them (VER-06).
@@ -30,10 +31,7 @@ export const orderSummarySchema = z.object({
 });
 
 /** The search page: one page of summaries plus the cursor for the next. */
-export const orderPageSchema = z.object({
-  items: z.array(orderSummarySchema),
-  nextCursor: z.string().nullable(),
-});
+export const orderPageSchema = cursorPageSchema(orderSummarySchema);
 
 /** A single order with the evidence that explains it. */
 export const orderDetailSchema = orderSummarySchema.extend({

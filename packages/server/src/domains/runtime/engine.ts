@@ -1,3 +1,4 @@
+import type { CursorPage } from "@noname/contracts";
 import {
   ConflictError,
   ContractError,
@@ -5,13 +6,29 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { type CursorCodec, type CursorPosition, pageFromRows } from "../../kernel/http/pagination";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { postCommitHookFailures } from "../../kernel/runtime/metrics";
 import { RuntimeEvents } from "./events";
+import {
+  assertStateMachineDefinitionCursorPosition,
+  assertStateMachineInstanceCursorPosition,
+  RUNTIME_DEFINITIONS_LIST_CURSOR_KIND,
+  RUNTIME_INSTANCE_SEARCH_CURSOR_KIND,
+  RUNTIME_INSTANCES_LIST_CURSOR_KIND,
+  runtimeCursorCodec,
+  runtimeDefinitionsListFingerprint,
+  runtimeInstanceSearchFingerprint,
+  runtimeInstancesListFingerprint,
+} from "./pagination";
 import type {
   StateMachineDefinition,
+  StateMachineDefinitionCursorPosition,
+  StateMachineInstanceCursorPosition,
+  StateMachineInstanceCursorRow,
   StateMachineInstanceDTO,
   StateMachineInstancePage,
+  StateMachineInstanceSearchFilter,
   StateMachineRuntime,
   StateMachineStorage,
   TransitionResult,
@@ -71,6 +88,11 @@ export interface StateMachineRuntimeOptions {
    * doubles; production always passes it (`composition/runtime.ts`).
    */
   startPin?: StateMachineStartPin;
+  /**
+   * The shared opaque-cursor codec. Composition may inject it; absent, the lazy env-configured
+   * codec is resolved only when a page actually needs to decode or encode a cursor.
+   */
+  cursorCodec?: CursorCodec;
 }
 
 type TransitionHookContext = Parameters<
@@ -124,6 +146,29 @@ export function createStateMachineRuntime(
 ): StateMachineRuntime {
   const computer = options.computer;
   const startPin = options.startPin;
+  const resolveCursorCodec = () => options.cursorCodec ?? runtimeCursorCodec();
+
+  const buildInstancePage = (
+    rows: readonly StateMachineInstanceCursorRow[],
+    limit: number,
+    kind: string,
+    fingerprint: string,
+  ): CursorPage<StateMachineInstanceDTO> => {
+    const strip = (row: StateMachineInstanceCursorRow): StateMachineInstanceDTO => {
+      const { cursorSortAt: _cursorSortAt, ...instance } = row;
+      return instance;
+    };
+    if (rows.length <= limit) {
+      return { items: rows.map(strip), nextCursor: null };
+    }
+    const page = pageFromRows(
+      rows,
+      limit,
+      (row): StateMachineInstanceCursorPosition => [row.cursorSortAt, row.id],
+      { codec: resolveCursorCodec(), kind, fingerprint },
+    );
+    return { items: page.items.map(strip), nextCursor: page.nextCursor };
+  };
 
   const ensureDefinition = async (
     orgId: string,
@@ -154,8 +199,22 @@ export function createStateMachineRuntime(
       return saved;
     },
 
-    listDefinitions(orgId) {
-      return storage.listDefinitions(orgId);
+    async listDefinitions(orgId, page): Promise<CursorPage<StateMachineDefinition>> {
+      assertPageLimit(page.limit);
+      const position: StateMachineDefinitionCursorPosition | null =
+        page.position === null ? null : assertStateMachineDefinitionCursorPosition(page.position);
+      const rows = await storage.listDefinitions(orgId, { limit: page.limit, position });
+      if (rows.length <= page.limit) return { items: rows, nextCursor: null };
+      return pageFromRows(
+        rows,
+        page.limit,
+        (row): StateMachineDefinitionCursorPosition => [row.name, row.version ?? 1],
+        {
+          codec: resolveCursorCodec(),
+          kind: RUNTIME_DEFINITIONS_LIST_CURSOR_KIND,
+          fingerprint: runtimeDefinitionsListFingerprint(),
+        },
+      );
     },
 
     async start(orgId, stateMachine, context) {
@@ -366,20 +425,24 @@ export function createStateMachineRuntime(
       });
     },
 
-    listInstances(orgId) {
-      return storage.listInstances(orgId);
+    async listInstances(orgId, scope, page): Promise<CursorPage<StateMachineInstanceDTO>> {
+      assertPageLimit(page.limit);
+      const position: StateMachineInstanceCursorPosition | null =
+        page.position === null ? null : assertStateMachineInstanceCursorPosition(page.position);
+      const rows = await storage.listInstancePage(orgId, scope, { limit: page.limit, position });
+      return buildInstancePage(
+        rows,
+        page.limit,
+        RUNTIME_INSTANCES_LIST_CURSOR_KIND,
+        runtimeInstancesListFingerprint(scope.cartStateMachine ?? ""),
+      );
     },
 
     async searchInstances(orgId, query): Promise<StateMachineInstancePage> {
       const limit = query.limit ?? 50;
-      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-        throw new ValidationError("limit", "must be an integer between 1 and 200");
-      }
+      assertPageLimit(limit);
       if (query.search && query.search.trim().length > 200) {
         throw new ValidationError("search", "must be at most 200 characters");
-      }
-      if (query.cursor && query.cursor.length > 512) {
-        throw new ValidationError("cursor", "is too long");
       }
       if (
         (query.contextExists?.length ?? 0) > 10 ||
@@ -410,72 +473,24 @@ export function createStateMachineRuntime(
       if (contextKeys.some((key) => !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(key))) {
         throw new ValidationError("context field", "invalid field name");
       }
-      if (storage.searchInstances) {
-        return storage.searchInstances(orgId, { ...query, limit });
-      }
-      const all = await storage.listInstances(orgId);
-      const filtered = all.filter((instance) => {
-        if (query.stateMachine && instance.stateMachine !== query.stateMachine) return false;
-        if (query.states?.length && !query.states.includes(instance.currentState)) return false;
-        if (query.createdAfter && instance.createdAt < query.createdAfter) return false;
-        if (query.createdBefore && instance.createdAt > query.createdBefore) return false;
-        const contextDateValue = query.contextDateField
-          ? instance.context[query.contextDateField]
-          : undefined;
-        const parsedContextDate =
-          typeof contextDateValue === "string" ? new Date(contextDateValue) : undefined;
-        const sortDate =
-          parsedContextDate && Number.isFinite(parsedContextDate.getTime())
-            ? parsedContextDate
-            : instance.createdAt;
-        if (query.contextDateAfter && sortDate < query.contextDateAfter) return false;
-        if (query.contextDateBefore && sortDate > query.contextDateBefore) return false;
-        if (query.contextExists?.some((key) => !(key in instance.context))) {
-          return false;
-        }
-        if (
-          query.contextEquals &&
-          !Object.entries(query.contextEquals).every(
-            ([key, value]) => String(instance.context[key]) === String(value),
-          )
-        ) {
-          return false;
-        }
-        if (
-          query.contextAnyOf &&
-          !Object.entries(query.contextAnyOf).every(([key, values]) =>
-            values.some((value) => String(instance.context[key]) === String(value)),
-          )
-        ) {
-          return false;
-        }
-        if (query.search) {
-          const searchText = query.search.toLocaleLowerCase();
-          const values = [
-            instance.id,
-            ...(query.searchContextFields ?? []).map((key) => instance.context[key]),
-          ];
-          if (
-            !values.some((value) =>
-              String(value ?? "")
-                .toLocaleLowerCase()
-                .includes(searchText),
-            )
-          ) {
-            return false;
-          }
-        }
-        return true;
-      });
-      const dateValue = (instance: StateMachineInstanceDTO): number => {
-        const value = query.contextDateField ? instance.context[query.contextDateField] : undefined;
-        const parsed = typeof value === "string" ? new Date(value) : undefined;
-        return parsed && Number.isFinite(parsed.getTime())
-          ? parsed.getTime()
-          : instance.createdAt.getTime();
+      const { cursor, limit: _requestedLimit, ...rawFilter } = query;
+      const search = rawFilter.search?.trim();
+      const filter: StateMachineInstanceSearchFilter = {
+        ...rawFilter,
+        ...(search ? { search } : {}),
       };
-      filtered.sort((a, b) => dateValue(b) - dateValue(a) || b.id.localeCompare(a.id));
-      return { items: filtered.slice(0, limit), nextCursor: null };
+      if (!search) delete filter.search;
+      const fingerprint = runtimeInstanceSearchFingerprint(filter);
+      let position: StateMachineInstanceCursorPosition | null = null;
+      if (cursor) {
+        const decoded = resolveCursorCodec().decode<CursorPosition>(cursor, {
+          kind: RUNTIME_INSTANCE_SEARCH_CURSOR_KIND,
+          fingerprint,
+        });
+        position = assertStateMachineInstanceCursorPosition(decoded);
+      }
+      const rows = await storage.searchInstances(orgId, filter, { limit, position });
+      return buildInstancePage(rows, limit, RUNTIME_INSTANCE_SEARCH_CURSOR_KIND, fingerprint);
     },
 
     getInstance(orgId, id) {
@@ -493,4 +508,10 @@ function matchesExpectedParams(
     entries.length > 0 &&
     entries.every(([key, value]) => JSON.stringify(persisted[key]) === JSON.stringify(value))
   );
+}
+
+function assertPageLimit(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new ValidationError("limit", "must be an integer between 1 and 200");
+  }
 }

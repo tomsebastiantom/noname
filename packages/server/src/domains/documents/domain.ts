@@ -1,5 +1,9 @@
 import type { AuthorizationPort } from "../../kernel/auth/ports";
-import type { ContentValidator, DocumentStorage } from "../../kernel/documents/ports";
+import type {
+  ContentAdminSearchStore,
+  ContentValidator,
+  DocumentStorage,
+} from "../../kernel/documents/ports";
 import type { AssetBinaryStorage } from "./assets/binary";
 import {
   AUTH_PROVIDER_CONTENT_TYPE,
@@ -8,12 +12,18 @@ import {
 } from "./content-types/auth-provider";
 import type { DocumentsRouteDeps } from "./deps";
 import { createDocumentsRoutes } from "./http/api";
+import { createAdminContentRoutes } from "./http/routes/admin-content";
 import { createDocumentsService } from "./service";
 import { contentValidator } from "./validation/validator";
 
 export interface DocumentsDomainDeps {
   /** Built by the composition root (`bootstrap.ts`). */
   storage: DocumentStorage;
+  /**
+   * The admin Content entries read model (L10). Absent in compositions/tests that did not mount a
+   * Postgres search store: `/api/admin/content/entries` then answers 503 instead of fabricating data.
+   */
+  contentAdminSearch?: ContentAdminSearchStore;
   validator?: ContentValidator;
   /** Built by the composition root (`bootstrap.ts`). */
   assetBinary: AssetBinaryStorage;
@@ -59,5 +69,8 @@ export function createDocumentsDomain(deps: DocumentsDomainDeps) {
     deps.siteDomain,
     deps.preview,
   );
-  return { storage, service, routes };
+  const adminRoutes = createAdminContentRoutes({
+    store: deps.contentAdminSearch,
+  });
+  return { storage, service, routes, adminRoutes };
 }

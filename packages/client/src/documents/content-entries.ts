@@ -1,6 +1,12 @@
 import {
+  adminContentRouteTable,
+  type ContentAdminEntriesPageDto,
+  type ContentAdminEntryDirection,
+  type ContentAdminEntryDto,
+  type ContentAdminEntrySort,
   type ContentEntryDto,
   type ContentPublishResultDto,
+  contentAdminEntryDtoSchema,
   contentRouteTable,
   contentTypeRouteTable,
   documentAssetRouteTable,
@@ -14,6 +20,7 @@ import {
 } from "@noname/documents";
 import { coerceScalarString } from "@noname/shared";
 import { apiFetchDataOptionalParsed, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl, parseCursorPage } from "../lib/pagination";
 
 /** Fill a table path's parameters, and append a query when given (CON-01: no hand-spelled paths remain here). */
 function fillPath(
@@ -173,6 +180,58 @@ export async function listEntries(contentType: string): Promise<ContentEntryRow[
     contentRouteTable.list.response,
   );
 }
+
+/**
+ * The Content entries master-list request (L10 client wire; UI adoption is L11).
+ *
+ * `types` is the OR-list of content types; the builder sends it as the contract's deterministic
+ * comma-separated form. Omitted filter keys are absent from the URL. `cursor` is omitted on the
+ * first page and only ever comes from a previous server `nextCursor` (never an offset).
+ */
+export interface ContentEntriesPageQuery {
+  q?: string;
+  types?: readonly string[];
+  status?: "draft" | "published" | "archived";
+  /** Collection id; the server includes the whole descendant folder subtree. */
+  folder?: string;
+  sort?: ContentAdminEntrySort;
+  direction?: ContentAdminEntryDirection;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export function contentEntriesPageUrl(query: ContentEntriesPageQuery = {}): string {
+  const q = query.q?.trim();
+  const types = query.types ? [...new Set(query.types)].sort() : [];
+  return buildPageUrl(
+    adminContentRouteTable.entries.path,
+    { limit: query.limit, cursor: query.cursor },
+    {
+      q: q || undefined,
+      type: types.length > 0 ? types.join(",") : undefined,
+      status: query.status,
+      folder: query.folder,
+      sort: query.sort,
+      direction: query.direction,
+    },
+  );
+}
+
+/** Parse the unwrapped page through the shared strict cursor-page client helper. */
+export function parseContentEntriesPage(value: unknown): ContentAdminEntriesPageDto {
+  return parseCursorPage(contentAdminEntryDtoSchema, value);
+}
+
+/** One admin Content entries page: use this as a shared CursorPager `fetchPage`. */
+export async function listContentEntriesPage(
+  query: ContentEntriesPageQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<ContentAdminEntriesPageDto> {
+  const init: RequestInit = options.signal ? { signal: options.signal } : {};
+  return apiFetchDataParsed(contentEntriesPageUrl(query), { parse: parseContentEntriesPage }, init);
+}
+
+export type { ContentAdminEntryDto };
 
 /** One entry with its draft revision and per-locale publication state. */
 export async function getContentEntry(contentType: string, id: string): Promise<ContentEntryDto> {

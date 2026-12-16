@@ -34,6 +34,11 @@ import {
 } from "../schema";
 import { composePublishedBlobs } from "../shared/content-publication";
 import { normalizeAuthConfig } from "../tenant/auth-config";
+import {
+  refreshContentAdminProjection,
+  refreshContentAdminProjectionsForOrg,
+  refreshContentAdminProjectionsForType,
+} from "./content-admin";
 
 /** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
 function publishedByActor(payload: unknown): string | null {
@@ -85,19 +90,24 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
   return {
     // ---- content type schema registry ----
     async createContentType(orgId, name, schema) {
-      const [row] = await db
-        .insert(documentTypes)
-        .values({ orgId, name, schema: schema as unknown as Record<string, unknown> })
-        .onConflictDoUpdate({
-          target: [documentTypes.orgId, documentTypes.name],
-          set: {
-            schema: schema as unknown as Record<string, unknown>,
-            updated_at: new Date(),
-          },
-        })
-        .returning();
-      if (!row) throw new StorageError("Failed to create content type");
-      return mapContentType(row);
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(documentTypes)
+          .values({ orgId, name, schema: schema as unknown as Record<string, unknown> })
+          .onConflictDoUpdate({
+            target: [documentTypes.orgId, documentTypes.name],
+            set: {
+              schema: schema as unknown as Record<string, unknown>,
+              updated_at: new Date(),
+            },
+          })
+          .returning();
+        if (!row) throw new StorageError("Failed to create content type");
+        // A schema change moves the title/search-field derivation: refresh existing rows in the
+        // same transaction so labels and the stored vector never describe the old schema.
+        await refreshContentAdminProjectionsForType(tx, orgId, name);
+        return mapContentType(row);
+      });
     },
     async findContentTypes(orgId) {
       const rows = await db.select().from(documentTypes).where(eq(documentTypes.orgId, orgId));
@@ -111,13 +121,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       return row ? mapContentType(row) : null;
     },
     async updateContentType(orgId, name, schema) {
-      const [row] = await db
-        .update(documentTypes)
-        .set({ schema: schema as unknown as Record<string, unknown>, updated_at: new Date() })
-        .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.name, name)))
-        .returning();
-      if (!row) throw new NotFoundError("Content type", name);
-      return mapContentType(row);
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(documentTypes)
+          .set({ schema: schema as unknown as Record<string, unknown>, updated_at: new Date() })
+          .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.name, name)))
+          .returning();
+        if (!row) throw new NotFoundError("Content type", name);
+        await refreshContentAdminProjectionsForType(tx, orgId, name);
+        return mapContentType(row);
+      });
     },
 
     // ---- tenant settings ----
@@ -176,6 +189,11 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
             .where(eq(documents.id, existing.id))
             .returning();
           if (!row) throw new StorageError("Failed to update tenant settings");
+          // Labels are rendered at the tenant default locale. A default-locale change must rebuild
+          // every entry's label in the same transaction; unrelated settings writes do no work.
+          if (existingData.defaultLocale !== merged.defaultLocale) {
+            await refreshContentAdminProjectionsForOrg(executor, orgId);
+          }
           return toTenantSettings(row);
         }
         const [row] = await executor
@@ -189,6 +207,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           })
           .returning();
         if (!row) throw new StorageError("Failed to create tenant settings");
+        await refreshContentAdminProjectionsForOrg(executor, orgId);
         return toTenantSettings(row);
       };
 
@@ -233,6 +252,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           })
           .returning();
         if (!row) throw new StorageError("Failed to create document");
+        // Admin Content read-model maintenance commits with the draft row: no queue lag and no
+        // second source of truth. Non-content / preview rows are ignored by the helper.
+        await refreshContentAdminProjection(tx, input.orgId, row.id);
 
         if (announce) {
           // The builder receives the inserted row: the payload needs its id, which does not exist until now.
@@ -427,6 +449,10 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
             await upsertPublication(tx, input, "locale", locale.locale, locale.data, now),
           );
         }
+        // Publication changes the entry's row status / updated timestamp. The admin search text and
+        // label stay derived from the editable draft (`documents.data`), never from these slices;
+        // refreshing here only keeps the slim grid fields truthful after a publish.
+        await refreshContentAdminProjection(tx, input.orgId, input.documentId);
         return { slices, revision: row.revision, status: row.status };
       });
     },
@@ -594,21 +620,27 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
                 updated_at: new Date(),
               })
               .where(eq(documents.id, existing.id));
+            await refreshContentAdminProjection(tx, orgId, existing.id);
           } else {
-            await tx.insert(documents).values({
-              orgId,
-              type: row.type,
-              key: row.key,
-              segment: row.segment,
-              environment: "live",
-              snapshotId: null,
-              version: 1,
-              status: "published",
-              baseVersion: row.baseVersion ?? null,
-              data: row.data,
-              meta: row.meta,
-              collectionId: row.collectionId,
-            });
+            const [inserted] = await tx
+              .insert(documents)
+              .values({
+                orgId,
+                type: row.type,
+                key: row.key,
+                segment: row.segment,
+                environment: "live",
+                snapshotId: null,
+                version: 1,
+                status: "published",
+                baseVersion: row.baseVersion ?? null,
+                data: row.data,
+                meta: row.meta,
+                collectionId: row.collectionId,
+              })
+              .returning({ id: documents.id });
+            if (!inserted) throw new StorageError("Failed to promote preview document");
+            await refreshContentAdminProjection(tx, orgId, inserted.id);
           }
           promoted += 1;
         }
@@ -752,6 +784,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
           .returning();
         if (!row) throw new NotFoundError("Document", id);
+        await refreshContentAdminProjection(tx, orgId, id);
 
         if (announce) {
           await createPostgresOutboxStore(db).enqueue(tx, {
@@ -771,7 +804,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         if (!existing || existing.orgId !== orgId) throw new NotFoundError("Document", id);
 
         // Archive any currently-published sibling of the same (type, key, segment, environment).
-        await tx
+        const archivedSiblings = await tx
           .update(documents)
           .set({ status: "archived", updated_at: new Date() })
           .where(
@@ -784,7 +817,8 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
               eq(documents.status, "published"),
               sql`${documents.id} != ${id}`,
             ),
-          );
+          )
+          .returning({ id: documents.id });
 
         const [row] = await tx
           .update(documents)
@@ -792,6 +826,10 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
           .returning();
         if (!row) throw new NotFoundError("Document", id);
+        for (const sibling of archivedSiblings) {
+          await refreshContentAdminProjection(tx, orgId, sibling.id);
+        }
+        await refreshContentAdminProjection(tx, orgId, id);
 
         // What just went live, recorded immutably (SRV-CX-03): editing the row later must not rewrite history.
         await tx.insert(documentVersions).values({
@@ -860,6 +898,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
           .returning();
         if (!row) throw new NotFoundError("Document", id);
+        await refreshContentAdminProjection(tx, orgId, id);
 
         if (announce) {
           await createPostgresOutboxStore(db).enqueue(tx, {

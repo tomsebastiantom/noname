@@ -2,6 +2,7 @@ export * from "./asset-document-store";
 export * from "./assets";
 export * from "./common";
 export * from "./content";
+export * from "./content-admin-search";
 export * from "./content-collection-store";
 export * from "./content-document-store";
 export * from "./content-publication-store";

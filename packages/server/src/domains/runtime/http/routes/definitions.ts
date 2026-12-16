@@ -1,12 +1,20 @@
 import { PERMISSIONS } from "@noname/auth";
 import { runtimeRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../../kernel/http/pagination";
+import { type CursorPosition, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
+import {
+  assertStateMachineDefinitionCursorPosition,
+  RUNTIME_DEFINITIONS_LIST_CURSOR_KIND,
+  RUNTIME_LIST_PAGE_LIMIT,
+  runtimeCursorCodec,
+  runtimeDefinitionsListFingerprint,
+} from "../../pagination";
 import type { StateMachineDefinition } from "../../ports";
+import { rejectUnknownPageQuery, runtimePageError } from "../page-errors";
 import type { RuntimeRouteDeps } from "./deps";
 
 export function registerStateMachineTypeRoutes(routes: Hono, deps: RuntimeRouteDeps): void {
@@ -15,17 +23,28 @@ export function registerStateMachineTypeRoutes(routes: Hono, deps: RuntimeRouteD
   routes.get("/definitions", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RUNTIME_READ);
     if (denied) return denied;
+    const rejected = rejectUnknownPageQuery(c);
+    if (rejected) return rejected;
     const orgId = getOrgId(c);
-    const { limit = 50, offset = 0 } = parseLimitOffset(c, { defaultLimit: 50, maxLimit: 200 });
-    const all = await engine.listDefinitions(orgId);
-    return ok(
-      c,
-      parseWire(
-        runtimeRouteTable.definitions.response,
-        all.slice(offset, offset + limit),
-        "stateMachine definitions",
-      ),
-    );
+    try {
+      const request = parsePageRequest<CursorPosition>(c, {
+        ...RUNTIME_LIST_PAGE_LIMIT,
+        codec: deps.cursorCodec ?? runtimeCursorCodec(),
+        kind: RUNTIME_DEFINITIONS_LIST_CURSOR_KIND,
+        fingerprint: runtimeDefinitionsListFingerprint(),
+      });
+      const position =
+        request.position === null
+          ? null
+          : assertStateMachineDefinitionCursorPosition(request.position);
+      const page = await engine.listDefinitions(orgId, { limit: request.limit, position });
+      return ok(
+        c,
+        parseWire(runtimeRouteTable.definitions.response, page, "stateMachine definitions"),
+      );
+    } catch (cause) {
+      return runtimePageError(c, cause);
+    }
   });
 
   routes.post("/definitions", async (c) => {

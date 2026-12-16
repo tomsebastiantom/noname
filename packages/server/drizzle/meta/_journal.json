@@ -64,6 +64,13 @@
       "when": 1797445234545,
       "tag": "0008_sweep_forms_comms_keyset_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797446368187,
+      "tag": "0009_content_admin_search_index",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,17 @@
-import { and, desc, eq, inArray, isNull, lte, notInArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError, ValidationError } from "../../../kernel/errors/domain-error";
 import type {
@@ -16,8 +29,6 @@ import {
   stateMachineVersions,
 } from "../schema";
 
-const MAX_SEARCH_LIMIT = 200;
-const CURSOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CONTEXT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 
 export function createPostgresStateMachineStorage(db: Database): StateMachineStorage {
@@ -86,12 +97,21 @@ export function createPostgresStateMachineStorage(db: Database): StateMachineSto
       if (!row) throw new StorageError("Failed to save aggregate definition");
       return mapDefinition(row);
     },
-    async listDefinitions(orgId) {
+    async listDefinitions(orgId, page) {
+      const position = page.position;
       const rows = await db
         .select()
         .from(stateMachines)
-        .where(eq(stateMachines.orgId, orgId))
-        .limit(200);
+        .where(
+          and(
+            eq(stateMachines.orgId, orgId),
+            position
+              ? sql`(${stateMachines.type}, ${stateMachines.version}) > (${position[0]}, ${position[1]}::int)`
+              : undefined,
+          ),
+        )
+        .orderBy(asc(stateMachines.type), asc(stateMachines.version))
+        .limit(page.limit + 1);
       return rows.map(mapDefinition);
     },
 
@@ -212,16 +232,52 @@ export function createPostgresStateMachineStorage(db: Database): StateMachineSto
         params: (row.params ?? {}) as Record<string, unknown>,
       }));
     },
-    async listInstances(orgId) {
+    async listInstancePage(orgId, scope, page) {
+      const position = page.position;
+      const viewer = scope.viewerUserId?.trim();
+      const cartType = scope.cartStateMachine;
+      // The visibility predicate is the SQL form of the single-cart rule: a cart is visible only
+      // to its owner, or (when unowned) to a signed-in viewer it is an unclaimed guest cart.
+      const visibility = cartType
+        ? viewer
+          ? or(
+              ne(stateMachineInstances.stateMachine, cartType),
+              sql`(
+                (jsonb_typeof(${stateMachineInstances.context}->'ownerUserId') = 'string'
+                  AND ${stateMachineInstances.context}->>'ownerUserId' = ${viewer})
+                OR (
+                  (${stateMachineInstances.context}->'ownerUserId' IS NULL
+                    OR ${stateMachineInstances.context}->'ownerUserId' IN
+                      ('null'::jsonb, '""'::jsonb, 'false'::jsonb, '0'::jsonb))
+                  AND ${stateMachineInstances.context}->'guest' = 'true'::jsonb
+                )
+              )`,
+            )!
+          : ne(stateMachineInstances.stateMachine, cartType)
+        : undefined;
       const rows = await db
-        .select()
+        .select({
+          row: stateMachineInstances,
+          cursorSortAt: sql<string>`((extract(epoch from (${stateMachineInstances.created_at} AT TIME ZONE 'UTC')) * 1000000)::bigint)::text`,
+        })
         .from(stateMachineInstances)
-        .where(eq(stateMachineInstances.orgId, orgId))
-        .limit(200);
-      return rows.map(mapInstance);
+        .where(
+          and(
+            eq(stateMachineInstances.orgId, orgId),
+            visibility,
+            position
+              ? sql`(${stateMachineInstances.created_at}, ${stateMachineInstances.id}) < (
+                  timestamp '1970-01-01 00:00:00' + (${position[0]}::bigint * interval '1 microsecond'),
+                  ${position[1]}::uuid
+                )`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(stateMachineInstances.created_at), desc(stateMachineInstances.id))
+        .limit(page.limit + 1);
+      return rows.map(({ row, cursorSortAt }) => ({ ...mapInstance(row), cursorSortAt }));
     },
-    async searchInstances(orgId, query) {
-      const limit = boundedLimit(query.limit);
+    async searchInstances(orgId, query, page) {
       const conditions: SQL[] = [eq(stateMachineInstances.orgId, orgId)];
       if (query.stateMachine)
         conditions.push(eq(stateMachineInstances.stateMachine, query.stateMachine));
@@ -241,10 +297,10 @@ export function createPostgresStateMachineStorage(db: Database): StateMachineSto
             THEN (${stateMachineInstances.context}->>${query.contextDateField})::timestamptz
             ELSE ${stateMachineInstances.created_at} AT TIME ZONE 'UTC'
           END`
-        : sql`${stateMachineInstances.created_at} AT TIME ZONE 'UTC'`;
-      if (query.contextDateAfter)
+        : null;
+      if (query.contextDateAfter && contextDateExpression)
         conditions.push(sql`${contextDateExpression} >= ${query.contextDateAfter}`);
-      if (query.contextDateBefore)
+      if (query.contextDateBefore && contextDateExpression)
         conditions.push(sql`${contextDateExpression} <= ${query.contextDateBefore}`);
 
       const contextExists = query.contextExists ?? [];
@@ -293,35 +349,39 @@ export function createPostgresStateMachineStorage(db: Database): StateMachineSto
         conditions.push(or(...searchConditions)!);
       }
 
-      if (query.cursor) {
-        const cursor = decodeCursor(query.cursor);
-        const cursorDateExpression = query.contextDateField
-          ? sql`CASE
-              WHEN cursor.context->>${query.contextDateField} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
-              THEN (cursor.context->>${query.contextDateField})::timestamptz
-              ELSE cursor.created_at AT TIME ZONE 'UTC'
-            END`
-          : sql`cursor.created_at AT TIME ZONE 'UTC'`;
-        conditions.push(sql`(${contextDateExpression}, ${stateMachineInstances.id}) < (
-          SELECT ${cursorDateExpression}, cursor.id
-          FROM state_machine_instances AS cursor
-          WHERE cursor.org_id = ${orgId} AND cursor.id = ${cursor.id}::uuid
-        )`);
+      const position = page.position;
+      if (position) {
+        // Self-contained row-value keyset over the exact sort expression. The boundary values come
+        // from the authenticated cursor, never from re-reading a row that may have been deleted.
+        conditions.push(
+          contextDateExpression
+            ? sql`(${contextDateExpression}, ${stateMachineInstances.id}) < (
+                timestamptz 'epoch' + (${position[0]}::bigint * interval '1 microsecond'),
+                ${position[1]}::uuid
+              )`
+            : sql`(${stateMachineInstances.created_at}, ${stateMachineInstances.id}) < (
+                timestamp '1970-01-01 00:00:00' + (${position[0]}::bigint * interval '1 microsecond'),
+                ${position[1]}::uuid
+              )`,
+        );
       }
 
       const rows = await db
-        .select()
+        .select({
+          row: stateMachineInstances,
+          cursorSortAt: contextDateExpression
+            ? sql<string>`((extract(epoch from ${contextDateExpression}) * 1000000)::bigint)::text`
+            : sql<string>`((extract(epoch from (${stateMachineInstances.created_at} AT TIME ZONE 'UTC')) * 1000000)::bigint)::text`,
+        })
         .from(stateMachineInstances)
         .where(and(...conditions))
-        .orderBy(desc(contextDateExpression), desc(stateMachineInstances.id))
-        .limit(limit + 1);
-      const hasMore = rows.length > limit;
-      const pageRows = hasMore ? rows.slice(0, limit) : rows;
-      const last = pageRows[pageRows.length - 1];
-      return {
-        items: pageRows.map(mapInstance),
-        nextCursor: hasMore && last ? encodeCursor(last.id) : null,
-      };
+        .orderBy(
+          ...(contextDateExpression
+            ? [desc(contextDateExpression), desc(stateMachineInstances.id)]
+            : [desc(stateMachineInstances.created_at), desc(stateMachineInstances.id)]),
+        )
+        .limit(page.limit + 1);
+      return rows.map(({ row, cursorSortAt }) => ({ ...mapInstance(row), cursorSortAt }));
     },
 
     async logTransition(instanceId, event, result, params) {
@@ -383,35 +443,8 @@ export function createStateMachineInstancePinnedCounter(db: Database) {
   };
 }
 
-function boundedLimit(value: number | undefined): number {
-  if (value === undefined) return 50;
-  if (!Number.isInteger(value) || value < 1 || value > MAX_SEARCH_LIMIT) {
-    throw new ValidationError("limit", `must be an integer between 1 and ${MAX_SEARCH_LIMIT}`);
-  }
-  return value;
-}
-
 function validateContextKey(key: string): void {
   if (!CONTEXT_KEY.test(key)) throw new ValidationError("context field", "invalid field name");
-}
-
-function encodeCursor(id: string): string {
-  return Buffer.from(JSON.stringify({ id })).toString("base64url");
-}
-
-function decodeCursor(value: string): { id: string } {
-  if (value.length > 512) throw new ValidationError("cursor", "is too long");
-  try {
-    const decoded = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as {
-      id?: unknown;
-    };
-    if (typeof decoded.id !== "string" || !CURSOR_ID.test(decoded.id)) {
-      throw new ValidationError("cursor", "invalid cursor");
-    }
-    return { id: decoded.id };
-  } catch {
-    throw new ValidationError("cursor", "is invalid");
-  }
 }
 
 function mapDefinition(row: typeof stateMachines.$inferSelect): StateMachineDefinition {

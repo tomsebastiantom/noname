@@ -1,7 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type { ContentTeamScopePort } from "../../../kernel/documents/ports/content-scope";
-import { contentCollections, contentTeams, documents } from "../schema";
+import { contentAdminEntries, contentCollections, contentTeams, documents } from "../schema";
 
 /**
  * The content-scope reads and writes that other domains need, expressed as an adapter over the documents tables.
@@ -59,10 +59,25 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
     },
 
     async detachDocumentsFromCollection(collectionId) {
-      await db
-        .update(documents)
-        .set({ collectionId: null })
-        .where(eq(documents.collectionId, collectionId));
+      await db.transaction(async (tx) => {
+        const detached = await tx
+          .update(documents)
+          .set({ collectionId: null })
+          .where(eq(documents.collectionId, collectionId))
+          .returning({ id: documents.id });
+        if (detached.length === 0) return;
+        // The projection's folder is a query/sort column, so detaching a deleted folder must reach
+        // it in the same transaction rather than waiting for the next content save.
+        await tx
+          .update(contentAdminEntries)
+          .set({ collectionId: null })
+          .where(
+            inArray(
+              contentAdminEntries.documentId,
+              detached.map((row) => row.id),
+            ),
+          );
+      });
     },
 
     async deleteCollection(orgId, slug) {

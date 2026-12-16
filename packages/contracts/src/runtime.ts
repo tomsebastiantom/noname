@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema } from "./pagination";
 
 /**
  * State machines: definitions and the instances that run them (CON-01).
@@ -32,7 +33,8 @@ export const stateMachineDefinitionDtoSchema = z.object({
   version: z.number().int().nonnegative().optional(),
 });
 
-export const stateMachinesDtoSchema = z.array(stateMachineDefinitionDtoSchema);
+/** GET /api/runtime/definitions page: definitions ordered by name/version with an opaque cursor. */
+export const stateMachinesDtoSchema = cursorPageSchema(stateMachineDefinitionDtoSchema);
 
 export const stateMachineInstanceDtoSchema = z.object({
   id: z.string(),
@@ -47,7 +49,8 @@ export const stateMachineInstanceDtoSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const stateMachineInstancesDtoSchema = z.array(stateMachineInstanceDtoSchema);
+/** GET /api/runtime/instances page: visible instances with an opaque cursor. */
+export const stateMachineInstancesDtoSchema = cursorPageSchema(stateMachineInstanceDtoSchema);
 
 /**
  * The outcome of publishing a state machine version (RFC-WORKFLOW-008 §4 D4).

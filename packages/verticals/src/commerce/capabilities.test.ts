@@ -375,6 +375,7 @@ describe("commerce order capabilities", () => {
           currency: "usd",
           createdAfter: "2026-10-01T00:00:00.000Z",
           createdBefore: "2026-10-03T00:00:00.000Z",
+          cursor: "pc1.test.opaque-cursor",
           limit: 10,
         },
         { orgId: "org-1", requestId: "query-1", idempotencyKey: "query-1" },
@@ -406,6 +407,7 @@ describe("commerce order capabilities", () => {
         contextDateField: "paidAt",
         contextDateAfter: new Date("2026-10-01T00:00:00.000Z"),
         contextDateBefore: new Date("2026-10-03T00:00:00.000Z"),
+        cursor: "pc1.test.opaque-cursor",
         limit: 10,
       }),
     );

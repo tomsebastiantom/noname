@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
+import {
+  compareInstanceSearchRows,
+  instanceSearchSortMicros,
+  matchesInstanceSearch,
+} from "./instance-query";
 import type {
   PendingTransition,
   StateMachineDefinition,
   StateMachineInstanceDTO,
+  StateMachineInstanceSearchFilter,
   StateMachineStorage,
   TransitionRecord,
 } from "./ports";
@@ -72,11 +78,33 @@ export function createMemoryStateMachineStorage(
       return { ...saved };
     },
 
-    async listDefinitions(orgId) {
+    async listDefinitions(orgId, page) {
       const prefix = `${orgId}\u0000`;
-      return [...definitions.entries()]
-        .filter(([key]) => key.startsWith(prefix))
-        .flatMap(([, rows]) => rows.map((row) => ({ ...row })));
+      // `state_machines` holds one current row per name; the memory definition array keeps every
+      // saved version, so the list exposes the newest version of each name just like Postgres.
+      const current = new Map<string, StateMachineDefinition>();
+      for (const [key, rows] of definitions.entries()) {
+        if (!key.startsWith(prefix)) continue;
+        for (const row of rows) {
+          const existing = current.get(row.name);
+          if (!existing || (row.version ?? 1) > (existing.version ?? 1)) {
+            current.set(row.name, row);
+          }
+        }
+      }
+      const boundary = page.position;
+      return [...current.values()]
+        .filter((row) => {
+          if (!boundary) return true;
+          const version = row.version ?? 1;
+          return row.name > boundary[0] || (row.name === boundary[0] && version > boundary[1]);
+        })
+        .sort((left, right) => {
+          if (left.name !== right.name) return left.name < right.name ? -1 : 1;
+          return (left.version ?? 1) - (right.version ?? 1);
+        })
+        .slice(0, page.limit + 1)
+        .map((row) => ({ ...row }));
     },
 
     async createInstance(orgId, stateMachine, initialState, context, typeVersion) {
@@ -133,8 +161,58 @@ export function createMemoryStateMachineStorage(
       return saved;
     },
 
-    async listInstances(orgId) {
-      return [...instances.values()].filter((instance) => instance.orgId === orgId);
+    async listInstancePage(orgId, scope, page) {
+      const cartType = scope.cartStateMachine;
+      const viewer = scope.viewerUserId?.trim();
+      const boundary = page.position;
+      const boundaryMicros = boundary ? BigInt(boundary[0]) : null;
+      return [...instances.values()]
+        .filter((instance) => {
+          if (instance.orgId !== orgId) return false;
+          if (!cartType || instance.stateMachine !== cartType) return true;
+          if (!viewer) return false;
+          const owner = instance.context.ownerUserId;
+          if (typeof owner === "string" && owner.length > 0) return owner === viewer;
+          return !owner && instance.context.guest === true;
+        })
+        .filter((instance) => {
+          if (!boundary || boundaryMicros === null) return true;
+          const micros = BigInt(instance.createdAt.getTime()) * 1000n;
+          return (
+            micros < boundaryMicros || (micros === boundaryMicros && instance.id < boundary[1])
+          );
+        })
+        .sort((left, right) => {
+          const leftMicros = left.createdAt.getTime();
+          const rightMicros = right.createdAt.getTime();
+          if (leftMicros !== rightMicros) return rightMicros - leftMicros;
+          return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+        })
+        .slice(0, page.limit + 1)
+        .map((instance) => ({
+          ...instance,
+          cursorSortAt: (BigInt(instance.createdAt.getTime()) * 1000n).toString(),
+        }));
+    },
+
+    async searchInstances(orgId, query: StateMachineInstanceSearchFilter, page) {
+      const boundary = page.position;
+      const boundaryMicros = boundary ? BigInt(boundary[0]) : null;
+      return [...instances.values()]
+        .filter((instance) => instance.orgId === orgId && matchesInstanceSearch(instance, query))
+        .filter((instance) => {
+          if (!boundary || boundaryMicros === null) return true;
+          const micros = instanceSearchSortMicros(instance, query.contextDateField);
+          return (
+            micros < boundaryMicros || (micros === boundaryMicros && instance.id < boundary[1])
+          );
+        })
+        .sort((left, right) => compareInstanceSearchRows(left, right, query.contextDateField))
+        .slice(0, page.limit + 1)
+        .map((instance) => ({
+          ...instance,
+          cursorSortAt: instanceSearchSortMicros(instance, query.contextDateField).toString(),
+        }));
     },
 
     async logTransition(instanceId, event, result, params) {
