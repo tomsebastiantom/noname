@@ -1,9 +1,9 @@
 # UX review — workflow identity (Option A) and admin UX revamp
 
-**Status:** decision accepted by the owner (2026-12-15): **Option A only — immutable workflow id, free
-repeatable display names.** No backfill: this is a dev project, so the database is reset and reseeded.
-The UX revamp is **options for approval**, not implemented yet. **No code change in this round.**
-**Runtime:** `main @ 6a27d190`.
+**Status:** owner selected the **recommended UX package** (U1, L1, G1, E1, V1, C1) on 2026-12-15 and
+Option A is confirmed. The save model is **not confirmed**: S1 is the recommendation and is explained
+below with worked examples; the owner asked which model is best long-term. **No code change yet.**
+**Runtime:** `main @ 5218c440`.
 
 ## Decision recap (owner-approved)
 
@@ -39,7 +39,8 @@ The UX revamp is **options for approval**, not implemented yet. **No code change
    numbers next to every row.
 
 The identity fix (Option A) removes the name collision. The UX revamp below removes the rest of the
-friction. **None of the UX options below are approved yet** — pick one per group.
+friction. Owner-approved: **U1, L1, G1, E1, V1, C1**. Open: **S1 vs S2** (save model — see the focused
+explanation after the options).
 
 ---
 
@@ -172,10 +173,71 @@ template gallery (blank / templates / AI).
 - Dual code review + DDD review, `pnpm verify`, `pnpm -r build`, live browser walk on the merged SHA,
   evidence in `docs/progress/lead-workflows-ux.md` — same bar as the previous round.
 
+## Down to one decision: what Save does (S1 vs S2)
+
+Everything else is approved. Only the save model is open, and it is the one that decides what the
+Version history tab shows. Two concrete examples using the same workflow.
+
+### What each thing is in Option A
+
+- **Workflow** — one item the operator owns. Has an immutable internal id, a display name they can
+  change or repeat, a trigger, and its versions.
+- **Working draft** — the edit in progress. Only exists under S1 (under S2 every save becomes a version).
+- **Version** — a frozen snapshot. Publishing makes one.
+- **Live version** — the published version a new run starts on. A run already started keeps the
+  version it pinned, even after a new publish.
+
+### Example 1 — editing a live workflow
+
+One workflow named **Welcome email**, live at v3 (sent on Tuesday). On Wednesday the operator opens
+it and adds a "wait 2 days" step, then wants to stop for lunch.
+
+| | **S1 — one working draft, publish freezes a version (recommended)** | **S2 — every save is a version** |
+|---|---|---|
+| Save while still editing | Updates **draft v4** in place. History still shows v1, v2, v3 (live). | Creates **v4**, **v5**, **v6** on each save. History lists all three, mostly identical. |
+| List row | `Welcome email · Live v3 · draft` | `Welcome email · Live v3 · draft v5` |
+| Publish | Freezes draft v4 (or bumps to the next free number) and makes it live: `Live v4`. | Publishes the latest saved row as v6: `Live v6` |
+| A run that started Tuesday | Still pins v3. | Still pins v3. |
+| If the operator restores v2 | Copies v2 into the working draft; the live v3 is untouched until Publish. | Creates another version row (v7) from v2; live stays v3 until Publish. |
+
+Why S1 is recommended long-term: the operator thinks "I'm editing my workflow; when it's good I
+publish". Every Ctrl+S is not a permanent, numbered snapshot, so History stays meaningful ("what was
+live, when"). The draft is still validated by the server before Publish, and Publish still freezes an
+immutable version that runs pin.
+
+Trade-off S1 pays: one draft per workflow is a single shared edit; two people cannot have separate
+drafts at once (they work on the same draft). Under S2 each save is its own immutable row.
+
+### Example 2 — a brand-new workflow, never published
+
+Create **Cart reminder** with blank/template/AI → the editor opens on a **working draft** that has not
+been published yet. The list shows `Cart reminder · Draft`.
+
+- S1: Save updates that draft; the first Publish turns it into **v1 (Live)**.
+- S2: every Save produces v1, v2… as drafts; the first Publish makes the newest one Live.
+
+### What is stored in each model
+
+| | S1 | S2 |
+|---|---|---|
+| Workflow id + display name | one workflow row | one workflow row |
+| Versions table | rows only for published snapshots (v1, v2, …) + the editable draft row | one row per save |
+| "Restore old version" | copies content into the working draft | writes a new version row |
+| Runs | pin the published version | pin the published version |
+| History noise | low — real snapshots | grows with every save |
+
+### Recommendation
+
+**S1** is the better long-term model and what comparable products do: n8n keeps edits as one draft and
+publishing locks a version; Zapier keeps drafts separate from published versions. It needs owner
+sign-off because it changes today's "every save = a new version" rule. If the owner prefers not to
+change that rule, **S2** still works with everything else approved — the list just shows one row per
+workflow and History lists every saved version.
+
 ## What I need from the owner
 
-Pick one per group (or accept the recommended package): **U1/U2/U3, L1/L2/L3, G1/G2/G3, E1/E2/E3,
-V1/V2/V3, S1/S2, C1/C2/C3**. Then implementation starts from the then-current `main` HEAD.
+Pick **S1 or S2**. Everything else is approved (U1, L1, G1, E1, V1, C1) and implementation can start
+right after that answer.
 
 ## References
 
