@@ -151,11 +151,11 @@ async function collectDocumentIds(
   const headers = await orgHeaders();
   const ids = new Set<string>();
 
-  const { data: layouts } = await fetchJson<{ data: DocumentRow[] }>(
-    `${API_BASE}/api/documents/layout`,
+  const { data: layoutPage } = await fetchJson<{ data: { items: DocumentRow[] } }>(
+    `${API_BASE}/api/documents/layout?limit=200`,
     headers,
   );
-  for (const row of layouts) ids.add(row.id);
+  for (const row of layoutPage.items) ids.add(row.id);
 
   const { data: types } = await fetchJson<{ data: { name: string }[] }>(
     `${API_BASE}/api/documents/content-types`,
@@ -170,12 +170,12 @@ async function collectDocumentIds(
     for (const row of entries) ids.add(row.id);
   }
 
-  const routesRes = await fetchJsonOptional<{ data: DocumentRow[] }>(
-    `${API_BASE}/api/documents/routes`,
+  const routesRes = await fetchJsonOptional<{ data: { items: DocumentRow[] } }>(
+    `${API_BASE}/api/documents/routes?limit=200`,
     headers,
   );
   if (routesRes?.data) {
-    for (const row of routesRes.data) ids.add(row.id);
+    for (const row of routesRes.data.items) ids.add(row.id);
   }
 
   return [...ids];
@@ -280,11 +280,11 @@ export async function seedMarketingScopeDemo(options: {
     throw new Error(`Folder "${collection}" not found after create`);
   }
 
-  const { data: layouts } = await fetchJson<{ data: DocumentRow[] }>(
-    `${API_BASE}/api/documents/layout?segment=default&templateName=${template}`,
+  const { data: layoutPage } = await fetchJson<{ data: { items: DocumentRow[] } }>(
+    `${API_BASE}/api/documents/layout?limit=200&segment=default&templateName=${template}`,
     headers,
   );
-  const layout = layouts.find((row) => row.key === template);
+  const layout = layoutPage.items.find((row) => row.key === template);
   if (!layout) {
     throw new Error(`Layout "${template}" not found — run layout seed first`);
   }

@@ -3,9 +3,14 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import type { DocumentService, DocumentStorage } from "../../../../kernel/documents/ports";
+import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { orgMiddleware } from "../../../../platform/org";
 import { installTestJwks, signTestToken } from "../../../auth/testing/test-tokens";
 import type { AssetBinaryStorage } from "../../assets/binary";
+import {
+  ROUTE_LIST_CURSOR_KIND,
+  routeListFingerprint,
+} from "../../services/routes.service";
 import { createDocumentsRoutes } from "../api";
 
 /**
@@ -20,8 +25,12 @@ vi.mock("../../../../kernel/runtime/zitadel-project-id", () => ({
 installTestJwks();
 
 const ORG = "org-1";
-const ROUTE_ID = "route-row-1";
+const ROUTE_ID = "11111111-1111-4111-8111-111111111111";
 const PAGE_CONTENT_ID = "4f1a698b-da6a-4cc4-84eb-024fe80148b9";
+const CURSOR_KEY = "a".repeat(64);
+const ROUTE_UPDATED_MICROS = "1797000000000000";
+
+const testCodec = createCursorCodec({ keys: [{ version: "k1", secret: CURSOR_KEY }] });
 
 function adminToken(): string {
   return signTestToken({
@@ -102,6 +111,7 @@ function testApp() {
     publish: vi.fn(),
   };
   const routes = {
+    codec: () => testCodec,
     resolveByUrl: vi.fn(async () => ({
       routeId: ROUTE_ID,
       path: "/about",
@@ -109,7 +119,7 @@ function testApp() {
       layoutRef: "home",
       contentRef: null,
     })),
-    listRoutes: vi.fn(async () => [ROUTE]),
+    listRoutes: vi.fn(async () => ({ items: [ROUTE], nextCursor: null })),
     getRoute: vi.fn(async (_orgId: string, id: string) => (id === ROUTE_ID ? ROUTE : null)),
     createRoute: vi.fn(async (_orgId: string, input: Record<string, unknown>) => ({
       ...ROUTE,
@@ -172,7 +182,19 @@ describe("route API", () => {
 
     const list = await app.request("/api/documents/routes", { headers: authHeaders() });
     expect(list.status).toBe(200);
-    expect(routes.listRoutes).toHaveBeenCalledWith(ORG);
+    expect(routes.listRoutes).toHaveBeenCalledWith(
+      ORG,
+      { q: null, status: null, layoutRef: null },
+      { limit: 50, position: null },
+    );
+    const listed = (await list.json()) as {
+      data: { items: Array<{ id: string; updatedAt: string }>; nextCursor: string | null };
+    };
+    expect(listed.data.items.map((row) => row.id)).toEqual([ROUTE_ID]);
+    expect(listed.data.items[0]?.updatedAt).toBe(ROUTE.updatedAt);
+    expect(listed.data.nextCursor).toBeNull();
+    expect(listed.data).not.toHaveProperty("total");
+    expect(listed.data).not.toHaveProperty("nextOffset");
 
     const create = await app.request("/api/documents/routes", {
       method: "POST",
@@ -231,5 +253,103 @@ describe("route API", () => {
     const missing = await app.request("/api/documents/routes/missing", { headers: authHeaders() });
     expect(missing.status).toBe(404);
     expect(routes.getRoute).toHaveBeenCalledWith(ORG, "missing");
+  });
+
+  it("parses route list filters and sends a validated cursor page request", async () => {
+    const { app, routes } = testApp();
+    const res = await app.request(
+      "/api/documents/routes?q=about&status=published&layoutRef=home&limit=1",
+      { headers: authHeaders() },
+    );
+    expect(res.status).toBe(200);
+    expect(routes.listRoutes).toHaveBeenCalledWith(
+      ORG,
+      { q: "about", status: "published", layoutRef: "home" },
+      { limit: 1, position: null },
+    );
+  });
+
+  it("caps oversized limits and rejects non-positive/non-integer limits with named 400s", async () => {
+    const { app, routes } = testApp();
+    const capped = await app.request("/api/documents/routes?limit=999", {
+      headers: authHeaders(),
+    });
+    expect(capped.status).toBe(200);
+    expect(routes.listRoutes).toHaveBeenLastCalledWith(
+      ORG,
+      { q: null, status: null, layoutRef: null },
+      { limit: 200, position: null },
+    );
+
+    for (const limit of ["0", "-1", "1.5", "abc"]) {
+      const bad = await app.request(`/api/documents/routes?limit=${encodeURIComponent(limit)}`, {
+        headers: authHeaders(),
+      });
+      expect(bad.status).toBe(400);
+      expect((await bad.json()) as { code: string }).toMatchObject({ code: "INVALID_PAGE_LIMIT" });
+    }
+  });
+
+  it("rejects malformed, tampered, wrong-filter and wrong-shape cursors instead of restarting page one", async () => {
+    const { app, routes } = testApp();
+    const filter = { q: null, status: "published" as const, layoutRef: null };
+    const cursor = testCodec.encode({
+      kind: ROUTE_LIST_CURSOR_KIND,
+      fingerprint: routeListFingerprint(filter),
+      position: [ROUTE_UPDATED_MICROS, ROUTE_ID] as const,
+    });
+    routes.listRoutes.mockResolvedValueOnce({ items: [ROUTE], nextCursor: cursor } as never);
+
+    const first = await app.request("/api/documents/routes?status=published", {
+      headers: authHeaders(),
+    });
+    expect(first.status).toBe(200);
+    const nextCursor = ((await first.json()) as { data: { nextCursor: string } }).data.nextCursor;
+    expect(nextCursor).toBe(cursor);
+
+    const continued = await app.request(
+      `/api/documents/routes?status=published&cursor=${encodeURIComponent(cursor)}`,
+      { headers: authHeaders() },
+    );
+    expect(continued.status).toBe(200);
+    expect(routes.listRoutes).toHaveBeenLastCalledWith(
+      ORG,
+      filter,
+      { limit: 50, position: [ROUTE_UPDATED_MICROS, ROUTE_ID] },
+    );
+
+    // Keep the token's shape/length but flip one ciphertext character: the authenticated
+    // decryption must reject it as tampered rather than mistaking it for malformed.
+    const tampered = `${cursor.slice(0, -1)}${cursor.endsWith("A") ? "B" : "A"}`;
+    for (const [query, expectedReason] of [
+      ["cursor=garbage", "malformed"],
+      [`status=published&cursor=${encodeURIComponent(tampered)}`, "tampered"],
+      [`status=draft&cursor=${encodeURIComponent(cursor)}`, "wrong_query"],
+      [`q=about&status=published&cursor=${encodeURIComponent(cursor)}`, "wrong_query"],
+    ] as const) {
+      const bad = await app.request(`/api/documents/routes?${query}`, {
+        headers: authHeaders(),
+      });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({
+        code: "INVALID_CURSOR",
+        details: { reason: expectedReason },
+      });
+    }
+
+    const wrongShape = testCodec.encode({
+      kind: ROUTE_LIST_CURSOR_KIND,
+      fingerprint: routeListFingerprint(filter),
+      position: ["not-micros", ROUTE_ID] as const,
+    });
+    const badShape = await app.request(
+      `/api/documents/routes?status=published&cursor=${encodeURIComponent(wrongShape)}`,
+      { headers: authHeaders() },
+    );
+    expect(badShape.status).toBe(400);
+    expect(await badShape.json()).toMatchObject({
+      code: "INVALID_CURSOR",
+      details: { reason: "malformed" },
+    });
   });
 });

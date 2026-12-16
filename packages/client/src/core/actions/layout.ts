@@ -6,8 +6,6 @@ import {
 } from "../../data/login-branding";
 import {
   getLayoutForTemplate,
-  type LayoutSummary,
-  listLayouts,
   parseSpecJson,
   publishLayout,
   saveLayout,
@@ -17,27 +15,19 @@ import { formatCollectionId } from "../../lib/collection-id";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
-export type LayoutAdminLoaded =
-  | {
-      mode: "list";
-      loadedAt: number;
-      layouts: LayoutSummary[];
-      canPublish: boolean;
-      canManageAccess: boolean;
-    }
-  | {
-      mode: "detail";
-      loadedAt: number;
-      templateName: string;
-      segment: string;
-      layoutId: string | null;
-      status: string;
-      specJson: string;
-      contentRef: string;
-      folderInput: string;
-      canPublish: boolean;
-      canManageAccess: boolean;
-    };
+export type LayoutAdminLoaded = {
+  mode: "detail";
+  loadedAt: number;
+  templateName: string;
+  segment: string;
+  layoutId: string | null;
+  status: string;
+  specJson: string;
+  contentRef: string;
+  folderInput: string;
+  canPublish: boolean;
+  canManageAccess: boolean;
+};
 
 export type LoginBrandingLoaded = {
   loadedAt: number;
@@ -93,19 +83,11 @@ export const layoutActions = {
       const canPublish = sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH);
       const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
 
+      // The list workspace owns its paged query locally; this action loads one editor row.
       if (!templateName) {
-        const rows = await listLayouts(segment);
-        const loaded: LayoutAdminLoaded = {
-          mode: "list",
-          loadedAt: Date.now(),
-          layouts: rows,
-          canPublish,
-          canManageAccess,
-        };
-        setState(ADMIN_STATE.layout.loaded, loaded);
+        setState(ADMIN_STATE.layout.loaded, null);
         return;
       }
-
       const row = await getLayoutForTemplate(templateName, segment);
       const loaded: LayoutAdminLoaded = {
         mode: "detail",

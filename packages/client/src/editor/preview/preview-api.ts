@@ -16,6 +16,7 @@ import {
 } from "@noname/contracts/edge";
 import type { z } from "zod";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
+import { buildPageUrl } from "../../lib/pagination";
 import type { PreviewAxes } from "./preview-context";
 
 /**
@@ -73,10 +74,10 @@ export async function loadAudienceKeys(): Promise<string[]> {
 /** Open changesets, newest first. Sharing requires one: an approval has to bind to a changeset. */
 export async function loadOpenSnapshots(): Promise<Snapshot[]> {
   const body = await apiFetchDataParsed(
-    documentSnapshotRouteTable.snapshots.path,
+    buildPageUrl(documentSnapshotRouteTable.snapshots.path, { limit: 200 }),
     snapshotsDtoSchema,
   );
-  return body.snapshots;
+  return body.items;
 }
 
 export async function createReviewShare(input: {

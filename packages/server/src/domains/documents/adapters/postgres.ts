@@ -1,7 +1,23 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../drizzle";
 import type {
+  AssetListPageRequest,
+  AssetListRow,
   ContentPublicationSlice,
   ContentPublicationWrite,
   ContentSnapshotDTO,
@@ -289,6 +305,36 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .offset(offset);
       return rows.map(mapDocument);
     },
+    /**
+     * Paged Layouts admin list: ordered template name ASC, id ASC with a matching keyset
+     * predicate. The partial `documents_layouts_admin_*` indexes in the migration carry the
+     * filter/order combinations the admin list offers.
+     */
+    async listLayoutRows(orgId, filters, page) {
+      const conditions = [eq(documents.orgId, orgId), eq(documents.type, "layout")];
+      if (filters.templateName) conditions.push(eq(documents.key, filters.templateName));
+      if (filters.segment) conditions.push(eq(documents.segment, filters.segment));
+      if (filters.status) conditions.push(eq(documents.status, filters.status));
+      if (filters.q) {
+        const pattern = `%${filters.q.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+        conditions.push(
+          sql`(${documents.key} ILIKE ${pattern} ESCAPE '\\' OR coalesce(${documents.data}->>'contentRef', '') ILIKE ${pattern} ESCAPE '\\')`,
+        );
+      }
+      if (page.position) {
+        const [templateName, id] = page.position;
+        conditions.push(
+          sql`(${documents.key}, ${documents.id}) > (${templateName}::text, ${id}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(asc(documents.key), asc(documents.id))
+        .limit(page.limit + 1);
+      return rows.map(mapDocument);
+    },
     async countDocuments(orgId, filters = {}) {
       const conditions = [eq(documents.orgId, orgId)];
       if (filters.type) conditions.push(eq(documents.type, filters.type));
@@ -335,14 +381,20 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         );
         conditions.push(or(...searchPredicates) ?? sql`false`);
       }
+      if (filters.cursor) {
+        // Self-contained keyset over the deterministic `created_at DESC, id ASC` order.
+        conditions.push(
+          sql`(${documents.created_at} < ${filters.cursor.createdAt}::timestamp OR (${documents.created_at} = ${filters.cursor.createdAt}::timestamp AND ${documents.id} > ${filters.cursor.id}::uuid))`,
+        );
+      }
       const limit = Math.min(Math.max(filters.limit, 1), 101);
-      const offset = Math.max(filters.offset, 0);
       const rows = await db
         .select({
           id: documents.id,
           shared: sharedSlice.data,
           locale: localeSlice.data,
           fallback: defaultSlice.data,
+          cursorCreatedAt: sql<string>`to_char(${documents.created_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         })
         .from(documents)
         .leftJoin(
@@ -373,11 +425,11 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         )
         .where(and(...conditions))
         .orderBy(desc(documents.created_at), asc(documents.id))
-        .limit(limit)
-        .offset(offset);
+        .limit(limit);
       return rows.map(
         (row): PublishedContentRecord => ({
           id: row.id,
+          cursorCreatedAt: row.cursorCreatedAt,
           data: composePublishedBlobs(filters.fields, {
             shared: (row.shared ?? null) as Record<string, unknown> | null,
             locale: (row.locale ?? null) as Record<string, unknown> | null,
@@ -473,14 +525,26 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .limit(1);
       return row ? mapSnapshot(row) : null;
     },
-    async listSnapshots(orgId) {
+    async listSnapshots(orgId, page) {
+      const conditions = [eq(contentSnapshots.orgId, orgId)];
+      if (page.cursor) {
+        conditions.push(
+          sql`(${contentSnapshots.createdAt}, ${contentSnapshots.id}) < (${page.cursor.createdAt}::timestamptz, ${page.cursor.id}::uuid)`,
+        );
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(contentSnapshots),
+          cursorCreatedAt: sql<string>`to_char(${contentSnapshots.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
         .from(contentSnapshots)
-        .where(eq(contentSnapshots.orgId, orgId))
-        .orderBy(desc(contentSnapshots.createdAt))
-        .limit(100);
-      return rows.map(mapSnapshot);
+        .where(and(...conditions))
+        .orderBy(desc(contentSnapshots.createdAt), desc(contentSnapshots.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        ...mapSnapshot(row),
+        cursorCreatedAt,
+      }));
     },
     async publishToPreview(orgId, snapshotId, documentIds) {
       if (documentIds.length === 0) {
@@ -689,6 +753,46 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         )
         .limit(1);
       return row ? mapDocument(row) : null;
+    },
+    /**
+     * Paged Routes admin list: ordered updated_at DESC, id DESC with a matching keyset
+     * predicate. The partial `documents_routes_admin_*` indexes carry the supported order and
+     * status/layout filters. `q` is a bounded ILIKE search over path/layout/content.
+     */
+    async listRouteRows(orgId, filter, page) {
+      const conditions = [eq(documents.orgId, orgId), eq(documents.type, "route")];
+      if (filter.status) conditions.push(eq(documents.status, filter.status));
+      if (filter.layoutRef) {
+        conditions.push(sql`${documents.data}->>'layoutRef' = ${filter.layoutRef}`);
+      }
+      if (filter.q) {
+        const pattern = `%${filter.q.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+        conditions.push(
+          sql`(${documents.data}->>'path' ILIKE ${pattern} ESCAPE '\\' OR ${documents.data}->>'layoutRef' ILIKE ${pattern} ESCAPE '\\' OR coalesce(${documents.data}->>'contentRef', '') ILIKE ${pattern} ESCAPE '\\')`,
+        );
+      }
+      if (page.position) {
+        const [boundary, id] = page.position;
+        // Microseconds survive as decimal text; reconstruct the boundary without reading the
+        // (possibly deleted or moved) boundary row.
+        const boundaryTimestamp = sql`(timestamptz 'epoch' + (${boundary}::bigint * interval '1 microsecond'))`;
+        conditions.push(
+          sql`(${documents.updated_at}, ${documents.id}) < (${boundaryTimestamp}, ${id}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          document: documents,
+          cursorUpdatedAt: sql<string>`((extract(epoch from ${documents.updated_at}) * 1000000)::bigint)::text`,
+        })
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(desc(documents.updated_at), desc(documents.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({
+        ...mapDocument(row.document),
+        cursorUpdatedAt: row.cursorUpdatedAt,
+      }));
     },
     async findDocumentById(orgId, id) {
       const [row] = await db
@@ -964,6 +1068,30 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       return row ? mapDocument(row) : null;
     },
 
+    async listAssetPage(orgId, page: AssetListPageRequest): Promise<AssetListRow[]> {
+      const conditions = [eq(documents.orgId, orgId), eq(documents.type, "asset")];
+      if (page.position) {
+        // The timestamp literal is the row's stored wall-clock value (arena default UTC), so the
+        // same `::timestamp` cast round-trips it and keeps the `(org,type,created_at,id)` index usable.
+        conditions.push(
+          sql`(${documents.created_at} < ${page.position.createdAt}::timestamp OR (${documents.created_at} = ${page.position.createdAt}::timestamp AND ${documents.id} > ${page.position.id}::uuid))`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(documents),
+          cursorCreatedAt: sql<string>`to_char(${documents.created_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(desc(documents.created_at), asc(documents.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        asset: mapDocument(row),
+        cursorCreatedAt,
+      }));
+    },
+
     async findCollectionSlug(orgId, collectionId) {
       const [row] = await db
         .select({ slug: contentCollections.slug })
@@ -1048,6 +1176,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       ];
       if (input.fromVersion !== undefined) {
         conditions.push(gte(documentOps.serverVersion, input.fromVersion));
+      }
+      if (input.cursorVersion !== undefined) {
+        conditions.push(gt(documentOps.serverVersion, input.cursorVersion));
       }
 
       const rows = await db

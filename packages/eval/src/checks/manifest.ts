@@ -41,11 +41,13 @@ function unavailable(id: string, ctx: Parameters<Check["run"]>[0]): CheckResult 
 type LayoutElement = { type?: unknown; props?: unknown };
 
 type LayoutsResponse = {
-  data?: Array<{
-    key?: string;
-    status?: string;
-    data?: { spec?: { elements?: Record<string, LayoutElement> }; renderAs?: string };
-  }>;
+  data?: {
+    items?: Array<{
+      key?: string;
+      status?: string;
+      data?: { spec?: { elements?: Record<string, LayoutElement> }; renderAs?: string };
+    }>;
+  };
 };
 
 /** M5.vocabulary — every definition file is registered, and every block in a published layout is in the catalog. */
@@ -94,7 +96,7 @@ const vocabulary: Check["run"] = async (ctx) => {
     return results;
   }
 
-  const candidates = (layouts.data?.data ?? []).filter(
+  const candidates = (layouts.data?.data?.items ?? []).filter(
     (layout) =>
       layout.status === "published" || (ctx.includeDrafts === true && layout.status === "draft"),
   );

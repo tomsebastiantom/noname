@@ -283,7 +283,8 @@ function createListingRequest(props: ListingBaseProps, query: string | null = nu
     query,
     locale: null,
     limit: props.pageSize,
-    offset: 0,
+    cursor: null,
+    pageAction: "reset" as const,
     productIdField: props.productIdField,
     titleField: props.titleField,
     priceField: props.priceField,
@@ -453,7 +454,7 @@ export function SearchResults({ props }: ComponentCtx<SearchResultsProps>) {
     event.preventDefault();
     await executeRef.current({
       action: "loadPublishedContent",
-      params: { ...request, query: query.trim() || null, offset: 0 },
+      params: { ...request, query: query.trim() || null, cursor: null, pageAction: "reset" },
     });
   }
 
@@ -490,12 +491,20 @@ export function Pagination({ props }: ComponentCtx<PaginationProps>) {
   const state = useStateValue<StorefrontListingState>(`${LISTING_STATE}/${props.listingKey}`);
   if (!state) return null;
   const request = state.request;
-  const pageNumber = Math.floor(state.offset / state.limit) + 1;
+  const previousCursors = state.previousCursors;
+  const nextCursor = state.nextCursor;
+  const pageNumber = previousCursors.length + 1;
 
-  function navigate(offset: number) {
+  function navigate(pageAction: "next" | "previous") {
+    const cursor =
+      pageAction === "next"
+        ? nextCursor
+        : (previousCursors[previousCursors.length - 1] ?? null);
+    if (pageAction === "next" && cursor === null) return;
+    if (pageAction === "previous" && previousCursors.length === 0) return;
     void executeRef.current({
       action: "loadPublishedContent",
-      params: { ...request, offset },
+      params: { ...request, cursor, pageAction },
     });
   }
 
@@ -507,8 +516,8 @@ export function Pagination({ props }: ComponentCtx<PaginationProps>) {
       <button
         type="button"
         className="rounded-md border px-4 py-2 disabled:opacity-50"
-        disabled={state.loading || state.offset <= 0}
-        onClick={() => navigate(Math.max(0, state.offset - state.limit))}
+        disabled={state.loading || previousCursors.length === 0}
+        onClick={() => navigate("previous")}
       >
         {props.previousLabel}
       </button>
@@ -518,8 +527,8 @@ export function Pagination({ props }: ComponentCtx<PaginationProps>) {
       <button
         type="button"
         className="rounded-md border px-4 py-2 disabled:opacity-50"
-        disabled={state.loading || state.nextOffset === null}
-        onClick={() => navigate(state.nextOffset ?? state.offset)}
+        disabled={state.loading || nextCursor === null}
+        onClick={() => navigate("next")}
       >
         {props.nextLabel}
       </button>

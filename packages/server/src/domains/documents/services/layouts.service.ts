@@ -17,9 +17,21 @@ import type {
   DocumentVersionHistory,
   LayoutDocumentService,
   LayoutDTO,
+  LayoutCursorPosition,
+  LayoutFilters,
+  LayoutListFilter,
+  LayoutListPageRequest,
+  LayoutListStore,
   ResolvedLayout,
 } from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../../kernel/http/pagination";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { LayoutDocument } from "../entity";
 import { LayoutEvents } from "../events";
@@ -37,7 +49,7 @@ import {
 } from "./layout-helpers";
 
 /** The stores layouts actually read and write: the polymorphic row, the version history every publish appends to, and the op log (SRV-CX-02 increment 3). */
-type LayoutStores = DocumentRowStore & DocumentVersionHistory & DocumentOpLog;
+type LayoutStores = DocumentRowStore & DocumentVersionHistory & DocumentOpLog & LayoutListStore;
 
 /**
  * Refuse an org copy of a build-owned layout (admin panels, login, shells).
@@ -54,8 +66,64 @@ function assertOrgMayOwnLayout(templateName: string): void {
   }
 }
 
-export function createLayoutService(storage: LayoutStores): LayoutDocumentService {
+/** Stable collection kind for admin layout-list cursors. */
+export const LAYOUT_LIST_CURSOR_KIND = "documents.layouts.list";
+
+/**
+ * Canonical cursor binding: every filter/search in a fixed key order. `limit` and `cursor` are
+ * deliberately absent (limit may change between pages; a cursor cannot include itself).
+ */
+export function layoutListFingerprint(filter: LayoutListFilter): string {
+  return pageCursorFingerprint({
+    filters: {
+      q: filter.q,
+      templateName: filter.templateName,
+      segment: filter.segment,
+      status: filter.status,
+    },
+    sort: "templateName:asc,id:asc",
+  });
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The codec authenticates primitives; this collection owns `[templateName, id]`. */
+export function assertLayoutCursorPosition(raw: readonly unknown[]): LayoutCursorPosition {
+  if (raw.length !== 2) throw new InvalidCursorError("malformed");
+  const [templateName, id] = raw;
+  if (typeof templateName !== "string" || templateName.length === 0 || templateName.length > 512) {
+    throw new InvalidCursorError("malformed");
+  }
+  if (typeof id !== "string" || !UUID_SHAPE.test(id)) throw new InvalidCursorError("malformed");
+  return [templateName, id] as const;
+}
+
+function normalizeLayoutFilters(filters: LayoutFilters | undefined): LayoutListFilter {
+  const text = (value: string | undefined) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  };
   return {
+    templateName: text(filters?.templateName),
+    segment: text(filters?.segment),
+    status: filters?.status ?? null,
+    q: text(filters?.q),
+  };
+}
+
+export function createLayoutService(
+  storage: LayoutStores,
+  options: { cursorCodec?: CursorCodec } = {},
+): LayoutDocumentService {
+  let processCodec: CursorCodec | null = options.cursorCodec ?? null;
+  const resolveCodec = (): CursorCodec => {
+    if (!processCodec) processCodec = cursorCodecFromEnv();
+    return processCodec;
+  };
+
+  return {
+    codec: resolveCodec,
+
     async create(orgId, input) {
       validateTemplateName(input.templateName);
       assertOrgMayOwnLayout(input.templateName);
@@ -256,14 +324,23 @@ export function createLayoutService(storage: LayoutStores): LayoutDocumentServic
       return storage.versionAt(orgId, id, at);
     },
 
-    async list(orgId, filters) {
-      const rows = await storage.listDocuments(orgId, {
-        type: "layout",
-        segment: filters?.segment,
-        status: filters?.status,
-        key: filters?.templateName,
-      });
-      return rows as unknown as LayoutDTO[];
+    async list(orgId, filters: LayoutFilters, page: LayoutListPageRequest) {
+      const normalized = normalizeLayoutFilters(filters);
+      const rows = await storage.listLayoutRows(orgId, normalized, page);
+      const built = pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.key, row.id] as const,
+        {
+          codec: resolveCodec(),
+          kind: LAYOUT_LIST_CURSOR_KIND,
+          fingerprint: layoutListFingerprint(normalized),
+        },
+      );
+      return {
+        items: built.items.map((row) => row as unknown as LayoutDTO),
+        nextCursor: built.nextCursor,
+      };
     },
 
     async publish(orgId, id, audit) {

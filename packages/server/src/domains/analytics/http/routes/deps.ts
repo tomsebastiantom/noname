@@ -1,3 +1,4 @@
+import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { AnalyticsService, AudiencePerformanceLookup } from "../../ports";
 import type { ReplayIdentityResolver } from "../../replay-identity";
 import type { ReplayRetentionStore } from "../../replay-retention-store";
@@ -7,6 +8,8 @@ export interface AnalyticsRouteDeps {
   service: AnalyticsService;
   replayStorage: ReplayBlobStorage | null;
   getAudiencePerformance: AudiencePerformanceLookup;
+  /** Test/deployment injection; production resolves the shared env codec lazily. */
+  cursorCodec?: CursorCodec;
   /**
    * Replay's identity + retention collaborators.
    *

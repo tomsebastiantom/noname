@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type { DocumentService, DocumentStorage } from "../../../kernel/documents/ports";
+import type { CursorCodec } from "../../../kernel/http/pagination";
 import type { AssetBinaryStorage } from "../assets/binary";
 import type { DocumentsRouteDeps } from "../deps";
 import { registerAssetRoutes } from "./routes/assets";
@@ -21,10 +22,18 @@ export function createDocumentsRoutes(
   authorization: AuthorizationPort,
   siteDomain?: DocumentsRouteDeps["siteDomain"],
   preview?: DocumentsRouteDeps["preview"],
+  cursorCodec?: CursorCodec,
 ) {
   const routes = new Hono();
   const assetBinary = binary;
-  const deps: DocumentsRouteDeps = { service, storage, authorization, siteDomain, preview };
+  const deps: DocumentsRouteDeps = {
+    service,
+    storage,
+    authorization,
+    siteDomain,
+    preview,
+    ...(cursorCodec ? { cursorCodec } : {}),
+  };
 
   registerContentTypeRoutes(routes, deps);
   registerTenantSettingsRoutes(routes, deps);

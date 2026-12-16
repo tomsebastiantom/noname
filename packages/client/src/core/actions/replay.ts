@@ -7,8 +7,11 @@ import {
   type ReplayRetentionApply,
   type ReplayRetentionUsage,
   type ReplaySessionListFilter,
+  type ReplaySessionSummary,
+  type ReplayStorageStatus,
   saveReplayRetention,
 } from "../../data/session-replay";
+import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -23,45 +26,107 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Handler state is the nested renderer snapshot; read a slash-path without assuming the top-level key shape. */
-function stateAt<T>(state: Record<string, unknown> | undefined, path: string): T | undefined {
-  let value: unknown = state;
-  for (const segment of path.split("/").filter(Boolean)) {
-    if (value === null || typeof value !== "object") return undefined;
-    value = (value as Record<string, unknown>)[segment];
+/**
+ * Shared CursorPager (RFC-API-PAGINATION §5.1) for the replay table.
+ *
+ * The pager owns first-page omission, Next-from-`nextCursor`, Previous-from-saved-cursor-history,
+ * filter resets and stale-response discard. Domain extras (storage) stay outside the page fields.
+ */
+type ReplayFilters = Omit<ReplaySessionListFilter, "cursor" | "limit">;
+
+let replayPager: CursorPager<ReplaySessionSummary, ReplayFilters> | null = null;
+let replaySink: ((path: string, value: unknown) => void) | null = null;
+let replayUnsubscribe: (() => void) | null = null;
+let replayExtras: { storage: ReplayStorageStatus } | null = null;
+let replayQueryKey: string | null = null;
+
+function filtersOf(filter: ReplaySessionListFilter | undefined): ReplayFilters {
+  const { cursor: _cursor, limit: _limit, ...rest } = filter ?? {};
+  const out: ReplayFilters = {};
+  if (rest.userId?.trim()) out.userId = rest.userId.trim();
+  if (rest.userEmail?.trim()) out.userEmail = rest.userEmail.trim();
+  if (rest.q?.trim()) out.q = rest.q.trim();
+  if (rest.from?.trim()) out.from = rest.from.trim();
+  if (rest.to?.trim()) out.to = rest.to.trim();
+  return out;
+}
+
+function mirrorReplayState(): void {
+  if (!replayPager || !replaySink) return;
+  const state = replayPager.getState();
+  replaySink(ADMIN_STATE.replay.sessions, [...state.items]);
+  replaySink(ADMIN_STATE.replay.nextCursor, state.nextCursor);
+  replaySink(
+    ADMIN_STATE.replay.pageCursors,
+    state.currentCursor === null && state.previousCursors.length === 0
+      ? [null]
+      : [
+          ...state.previousCursors,
+          ...(state.currentCursor === null ? [] : [state.currentCursor]),
+        ],
+  );
+  replaySink(ADMIN_STATE.replay.loading, state.loading);
+  replaySink(ADMIN_STATE.replay.error, state.error ? messageOf(state.error) : null);
+  replaySink(ADMIN_STATE.replay.filters, state.query);
+  if (replayExtras) replaySink(ADMIN_STATE.replay.storage, replayExtras.storage);
+}
+
+function attachReplayPager(setState: (path: string, value: unknown) => void) {
+  replaySink = setState;
+  if (!replayPager) {
+    replayPager = new CursorPager<ReplaySessionSummary, ReplayFilters>({
+      query: {},
+      fetchPage: async ({ query, cursor, limit, signal }) => {
+        const page = await fetchReplaySessions(
+          {
+            ...query,
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          },
+          { signal },
+        );
+        replayExtras = { storage: page.storage };
+        return { items: page.items, nextCursor: page.nextCursor };
+      },
+    });
   }
-  return value as T | undefined;
+  if (!replayUnsubscribe) {
+    const pager = replayPager;
+    replayUnsubscribe = pager.subscribe(() => mirrorReplayState());
+  }
+  return replayPager;
 }
 
 async function loadSessions(
   filter: ReplaySessionListFilter | undefined,
   setState: (path: string, value: unknown) => void,
-  options: {
-    pageCursors?: Array<string | null>;
-  } = {},
+  reset = true,
 ): Promise<void> {
-  setState(ADMIN_STATE.replay.loading, true);
-  setState(ADMIN_STATE.replay.error, null);
-  const storedFilter = { ...(filter ?? {}) };
-  delete storedFilter.cursor;
-  setState(ADMIN_STATE.replay.filters, storedFilter);
-  try {
-    const page = await fetchReplaySessions(filter);
-    setState(ADMIN_STATE.replay.sessions, page.sessions);
-    setState(ADMIN_STATE.replay.nextCursor, page.nextCursor ?? null);
-    setState(ADMIN_STATE.replay.storage, page.storage);
-    setState(ADMIN_STATE.replay.pageCursors, options.pageCursors ?? [null]);
-  } catch (error) {
-    setState(ADMIN_STATE.replay.error, messageOf(error));
-    // A failed reset clears the list; a failed Next/Previous keeps the page the operator was already looking at.
-    if (!options.pageCursors) {
-      setState(ADMIN_STATE.replay.sessions, []);
-      setState(ADMIN_STATE.replay.nextCursor, null);
-      setState(ADMIN_STATE.replay.pageCursors, [null]);
-    }
-  } finally {
-    setState(ADMIN_STATE.replay.loading, false);
+  const pager = attachReplayPager(setState);
+  const query = filtersOf(filter);
+  if (!reset) {
+    await pager.reload();
+    return;
   }
+  const key = JSON.stringify(query);
+  if (key !== replayQueryKey) {
+    replayQueryKey = key;
+    await pager.setQuery(query);
+  } else {
+    // The same filter submitted again (Refresh/Clear/Search) restarts at the first page.
+    replayQueryKey = key;
+    await pager.loadFirst();
+  }
+}
+
+/** Test-only reset of the module-scoped pager between action tests. */
+export function resetReplayPagerForTests(): void {
+  replayPager?.dispose();
+  replayPager = null;
+  replaySink = null;
+  replayUnsubscribe = null;
+  replayExtras = null;
+  replayQueryKey = null;
 }
 
 export const replayActions = {
@@ -70,26 +135,15 @@ export const replayActions = {
   }) satisfies CatalogActionHandler,
 
   nextReplayPage: (async (_params, setState, state) => {
-    const nextCursor = stateAt<string>(state, ADMIN_STATE.replay.nextCursor);
-    if (!nextCursor) return;
-    const history = stateAt<Array<string | null>>(state, ADMIN_STATE.replay.pageCursors) ?? [null];
-    const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters) ?? {};
-    await loadSessions({ ...filters, cursor: nextCursor }, setState, {
-      pageCursors: [...history, nextCursor],
-    });
+    void state;
+    const pager = attachReplayPager(setState);
+    await pager.next();
   }) satisfies CatalogActionHandler,
 
   previousReplayPage: (async (_params, setState, state) => {
-    const history = stateAt<Array<string | null>>(state, ADMIN_STATE.replay.pageCursors) ?? [null];
-    if (history.length <= 1) return;
-    const previousHistory = history.slice(0, -1);
-    const previousCursor = previousHistory[previousHistory.length - 1] ?? null;
-    const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters) ?? {};
-    await loadSessions(
-      previousCursor ? { ...filters, cursor: previousCursor } : filters,
-      setState,
-      { pageCursors: previousHistory },
-    );
+    void state;
+    const pager = attachReplayPager(setState);
+    await pager.previous();
   }) satisfies CatalogActionHandler,
 
   playReplaySession: (async (params, setState) => {
@@ -138,8 +192,8 @@ export const replayActions = {
       setState(ADMIN_STATE.replay.storage, view.storage);
       setState(ADMIN_STATE.replay.retentionSaved, true);
       // The window changed, so the rows' expired badges did too: reload the table with the filters it was shown with.
-      const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters);
-      await loadSessions(filters, setState);
+      void state;
+      await loadSessions(replayPager?.getState().query, setState);
     } catch (error) {
       setState(ADMIN_STATE.replay.retentionError, messageOf(error));
     } finally {
@@ -155,8 +209,8 @@ export const replayActions = {
       setState(ADMIN_STATE.replay.retentionApplied, applied);
       const view = await fetchReplayRetention();
       setState(ADMIN_STATE.replay.retention, view);
-      const filters = stateAt<ReplaySessionListFilter>(state, ADMIN_STATE.replay.filters);
-      await loadSessions(filters, setState);
+      void state;
+      await loadSessions(replayPager?.getState().query, setState);
     } catch (error) {
       setState(ADMIN_STATE.replay.retentionError, messageOf(error));
     } finally {

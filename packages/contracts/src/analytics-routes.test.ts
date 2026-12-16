@@ -29,7 +29,7 @@ const SESSION = {
 };
 
 const REPLAY_PAGE = {
-  sessions: [SESSION],
+  items: [SESSION],
   nextCursor: null,
   retention: {
     retentionDays: 30,
@@ -73,8 +73,18 @@ describe("analytics route contracts", () => {
     expect(
       analyticsReplayRouteTable.sessions.response.safeParse({
         ...REPLAY_PAGE,
-        sessions: [{ ...SESSION, chunkCount: -1 }],
+        items: [{ ...SESSION, chunkCount: -1 }],
       }).success,
+    ).toBe(false);
+  });
+
+  it("uses the shared page envelope and refuses the replaced replay shape", () => {
+    const { items: _items, ...rest } = REPLAY_PAGE;
+    expect(
+      analyticsReplayRouteTable.sessions.response.safeParse({ ...rest, sessions: [SESSION] }).success,
+    ).toBe(false);
+    expect(
+      analyticsReplayRouteTable.sessions.response.safeParse({ ...REPLAY_PAGE, sessions: [] }).success,
     ).toBe(false);
   });
 });

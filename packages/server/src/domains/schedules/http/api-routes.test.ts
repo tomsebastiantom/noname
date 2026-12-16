@@ -56,7 +56,8 @@ describe("schedule routes satisfy their descriptors", () => {
   it("answers the list with schedules and definitions", async () => {
     const routes = app({
       list: vi.fn(async () => ({
-        schedules: [VIEW],
+        items: [VIEW],
+        nextCursor: null,
         definitions: [
           {
             name: "tenant-retention-purge",
@@ -91,7 +92,11 @@ describe("schedule routes satisfy their descriptors", () => {
   it("rejects a schedule whose paused flag is the stored text instead of a boolean", async () => {
     // The parent returned this unvalidated: a string where the wire declares a boolean.
     const routes = app({
-      list: vi.fn(async () => ({ schedules: [{ ...VIEW, paused: "false" }], definitions: [] })),
+      list: vi.fn(async () => ({
+        items: [{ ...VIEW, paused: "false" }],
+        nextCursor: null,
+        definitions: [],
+      })),
     });
 
     const response = await routes.request("/schedules");
@@ -128,6 +133,12 @@ function memoryStore(): ScheduleStore {
     async list() {
       return rows.map((row) => ({ ...row }));
     },
+    async listPage(page) {
+      return rows.slice(0, page.limit + 1).map((row) => ({
+        ...row,
+        cursorCreatedAt: row.createdAt.toISOString(),
+      }));
+    },
     async recentRuns() {
       return [];
     },
@@ -151,7 +162,7 @@ function memoryStore(): ScheduleStore {
     },
     deleteSchedule: unused,
     updateSchedule: unused,
-    runsFor: unused,
+    runsPage: unused,
     insertRun: unused,
     updateRun: unused,
     markStaleRuns: unused,
@@ -172,7 +183,7 @@ describe("the replay-retention sweep on the schedules surface", () => {
 
     const response = await app(service as unknown as Record<string, unknown>).request("/schedules");
     const payload = (await data(response)) as {
-      schedules: Array<{
+      items: Array<{
         definition: string;
         pattern: string;
         paused: boolean;
@@ -189,7 +200,7 @@ describe("the replay-retention sweep on the schedules surface", () => {
       payload.definitions.find((item) => item.name === "replay-retention-sweep"),
     ).toMatchObject({ defaultPattern: "30 4 * * *", dryRunDefault: true });
     expect(
-      payload.schedules.find((row) => row.definition === "replay-retention-sweep"),
+      payload.items.find((row) => row.definition === "replay-retention-sweep"),
     ).toMatchObject({ pattern: "30 4 * * *", paused: false, dryRun: true, available: true });
   });
 });

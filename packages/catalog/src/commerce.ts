@@ -283,7 +283,9 @@ export const commerceActionSchemas = {
       query: z.string().nullable(),
       locale: z.string().nullable(),
       limit: z.number().int().min(1).max(100),
-      offset: z.number().int().min(0),
+      /** Opaque forward cursor from the previous page; null for the first page. */
+      cursor: z.string().min(1).max(2048).nullable(),
+      pageAction: z.enum(["reset", "next", "previous"]),
       productIdField: z.string().min(1),
       titleField: z.string().min(1),
       priceField: z.string().min(1),

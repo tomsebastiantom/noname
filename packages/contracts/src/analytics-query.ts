@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { RouteDescriptor } from "./flags";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * The analytics query surface: events, aggregations, conversion rates and segment events (CON-03).
@@ -34,7 +35,53 @@ export const analyticsEventSchema = experienceAttributionDimensionsSchema.extend
   meta: z.record(z.string(), z.unknown()),
 });
 
-export const analyticsEventsSchema = z.array(analyticsEventSchema);
+/** One page of events, in the shared `{ items, nextCursor }` envelope. */
+export const analyticsEventsSchema = cursorPageSchema(analyticsEventSchema);
+
+const emptyQueryValue = (value: unknown) => (value === "" ? undefined : value);
+
+const optionalDimension = z.preprocess(emptyQueryValue, z.string().min(1).optional());
+
+/** Optional non-negative safe-integer dimension (`audienceDefinitionVersion`, `bindingVersion`). */
+const optionalVersionDimension = z.preprocess(
+  emptyQueryValue,
+  z
+    .union([z.string().regex(/^(0|[1-9]\d*)$/, "must be a non-negative integer"), z.number().int()])
+    .transform(Number)
+    .refine((value) => Number.isSafeInteger(value) && value >= 0, "must be a non-negative integer")
+    .optional(),
+);
+
+/**
+ * Query contract of `GET /api/analytics/events`: domain filters + shared `limit`/`cursor`.
+ *
+ * Strict on purpose: the old `offset` (and every other stray page parameter) is a 400, not a
+ * silently ignored compatibility knob. Filters participate in the cursor fingerprint.
+ */
+export const analyticsEventsQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+  /**
+   * Accepted but never trusted: tenancy always comes from the authenticated request context.
+   * Kept in the shape so a caller that echoes its org id is not rejected for an unrelated filter.
+   */
+  orgId: z.string().optional(),
+  eventType: optionalDimension,
+  eventSource: z.preprocess(emptyQueryValue, z.enum(["server", "frontend"]).optional()),
+  from: optionalDimension,
+  to: optionalDimension,
+  sessionId: optionalDimension,
+  schemaId: optionalDimension,
+  variantId: optionalDimension,
+  audienceKey: optionalDimension,
+  audienceDefinitionVersion: optionalVersionDimension,
+  bindingId: optionalDimension,
+  bindingVersion: optionalVersionDimension,
+  decisionId: optionalDimension,
+  pageKey: optionalDimension,
+  locale: optionalDimension,
+});
+
+export type AnalyticsEventsQuery = z.infer<typeof analyticsEventsQuerySchema>;
 
 export const aggregationResultSchema = z.object({
   key: z.string(),

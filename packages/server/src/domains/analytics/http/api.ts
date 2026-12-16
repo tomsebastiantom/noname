@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { CursorCodec } from "../../../kernel/http/pagination";
 import { noteSwallowed, noteSwallowedUnreachable } from "../../../platform/swallowed";
 import { createZitadelReplayUserDirectory } from "../adapters/zitadel-user-directory";
 import type { AnalyticsService } from "../ports";
@@ -23,12 +24,14 @@ export function createAnalyticsRoutes(
   replayStorage: ReplayBlobStorage | null,
   getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"],
   replay: AnalyticsReplayCollaborators = {},
+  options: { cursorCodec?: CursorCodec } = {},
 ) {
   const routes = new Hono();
   const deps: AnalyticsRouteDeps = {
     service,
     replayStorage,
     getAudiencePerformance,
+    ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
     replay: {
       retention: replay.retention ?? createReplayRetentionStore(replayStorage),
       identity: replay.identity ?? createReplayIdentityResolver(createZitadelReplayUserDirectory()),

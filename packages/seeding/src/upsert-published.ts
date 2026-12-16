@@ -24,6 +24,8 @@ export type BodyResolver<Row> = (existing: Row | undefined) => unknown | Promise
 export interface UpsertPublishedOptions<Row extends { id: string; status?: string }> {
   /** Where the collection is listed. */
   listPath: string;
+  /** The list endpoint answers the standard cursor page `{items, nextCursor}` instead of a bare array. */
+  listPage?: boolean;
   /** Which row this call owns. Two helpers matching differently is the whole reason this is a parameter. */
   match: (row: Row) => boolean;
   /** Where a new row is created, and what to send. A function receives the matched row (undefined when none) for payloads that depend on it. */
@@ -62,7 +64,12 @@ export async function upsertPublished<Row extends { id: string; status?: string 
   api: SeederApi,
   options: UpsertPublishedOptions<Row>,
 ): Promise<UpsertPublishedResult> {
-  const { data: rows } = await api<{ data: Row[] }>("GET", options.listPath);
+  const { data } = await api<{ data: Row[] | { items?: Row[] } }>("GET", options.listPath);
+  const rows = options.listPage
+    ? Array.isArray(data)
+      ? data
+      : (data?.items ?? [])
+    : (data as Row[]);
   const existing = rows.find(options.match);
   const resolve = async (body: unknown | BodyResolver<Row> | undefined) =>
     typeof body === "function" ? await (body as BodyResolver<Row>)(existing) : body;

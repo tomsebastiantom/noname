@@ -30,11 +30,14 @@ function context(options: {
         return {
           ok: true as const,
           data: {
-            data: (options.layouts ?? []).map((layout) => ({
-              key: layout.key,
-              status: layout.status,
-              data: { spec: { elements: layout.elements } },
-            })),
+            data: {
+              items: (options.layouts ?? []).map((layout) => ({
+                key: layout.key,
+                status: layout.status,
+                data: { spec: { elements: layout.elements } },
+              })),
+              nextCursor: null,
+            },
           } as T,
         };
       }

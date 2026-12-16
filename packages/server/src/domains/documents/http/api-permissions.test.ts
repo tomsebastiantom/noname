@@ -289,14 +289,17 @@ describe("documents API permission guards", () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { data: { documentId: string; ops: unknown[] } };
+    const body = (await res.json()) as {
+      data: { documentId: string; items: unknown[]; nextCursor: string | null };
+    };
     expect(body.data.documentId).toBe("layout-1");
-    expect(body.data.ops).toHaveLength(1);
+    expect(body.data.items).toHaveLength(1);
+    expect(body.data.nextCursor).toBeNull();
     expect(storage.listDocumentOps).toHaveBeenCalledWith({
       orgId: "org-1",
       documentId: "layout-1",
       fromVersion: 1,
-      limit: 50,
+      limit: 51,
     });
   });
 });

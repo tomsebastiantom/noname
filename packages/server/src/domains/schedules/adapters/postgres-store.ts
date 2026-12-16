@@ -1,8 +1,12 @@
-import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type {
+  ScheduleCursorRow,
   ScheduleInsert,
+  ScheduleListPosition,
+  ScheduleRunCursorRow,
+  ScheduleRunPosition,
   ScheduleRow,
   ScheduleRunInsert,
   ScheduleRunRow,
@@ -18,6 +22,30 @@ export function createScheduleStore(db: Database): ScheduleStore {
       return row ?? null;
     },
     list: () => db.select().from(schedules).orderBy(desc(schedules.createdAt)),
+    async listPage(page: {
+      limit: number;
+      position: ScheduleListPosition | null;
+    }): Promise<ScheduleCursorRow[]> {
+      const conditions = [];
+      if (page.position) {
+        conditions.push(
+          sql`(${schedules.createdAt}, ${schedules.id}) < (${page.position.createdAt}::timestamptz, ${page.position.id}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(schedules),
+          cursorCreatedAt: sql<string>`to_char(${schedules.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
+        .from(schedules)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(schedules.createdAt), desc(schedules.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        ...row,
+        cursorCreatedAt,
+      }));
+    },
     recentRuns: (limit) =>
       db.select().from(scheduleRuns).orderBy(desc(scheduleRuns.startedAt)).limit(limit),
     async insertSchedule(input: ScheduleInsert): Promise<ScheduleRow> {
@@ -32,13 +60,27 @@ export function createScheduleStore(db: Database): ScheduleStore {
     async updateSchedule(id: string, patch: Partial<ScheduleInsert>): Promise<void> {
       await db.update(schedules).set(patch).where(eq(schedules.id, id));
     },
-    runsFor: (scheduleId, limit) =>
-      db
-        .select()
+    async runsPage(
+      scheduleId: string,
+      page: { limit: number; position: ScheduleRunPosition | null },
+    ): Promise<ScheduleRunCursorRow[]> {
+      const conditions = [eq(scheduleRuns.scheduleId, scheduleId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${scheduleRuns.startedAt}, ${scheduleRuns.id}) < (${page.position.startedAt}::timestamptz, ${page.position.id}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(scheduleRuns),
+          cursorStartedAt: sql<string>`to_char(${scheduleRuns.startedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
         .from(scheduleRuns)
-        .where(eq(scheduleRuns.scheduleId, scheduleId))
-        .orderBy(desc(scheduleRuns.startedAt))
-        .limit(limit),
+        .where(and(...conditions))
+        .orderBy(desc(scheduleRuns.startedAt), desc(scheduleRuns.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorStartedAt, ...row }) => ({ ...row, cursorStartedAt }));
+    },
     async insertRun(input: ScheduleRunInsert): Promise<ScheduleRunRow> {
       const [run] = await db.insert(scheduleRuns).values(input).returning();
       if (!run) throw new StorageError("could not record the run", { table: "schedule_runs" });

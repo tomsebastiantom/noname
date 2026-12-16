@@ -76,13 +76,16 @@ const client: EvalClient = {
       return {
         ok: true as const,
         data: {
-          data: [
-            {
-              key: "home",
-              status: "published",
-              data: { spec: { elements: { a: { type: "TextBase", props: { content: "Hi" } } } } },
-            },
-          ],
+          data: {
+            items: [
+              {
+                key: "home",
+                status: "published",
+                data: { spec: { elements: { a: { type: "TextBase", props: { content: "Hi" } } } } },
+              },
+            ],
+            nextCursor: null,
+          },
         } as T,
       };
     }

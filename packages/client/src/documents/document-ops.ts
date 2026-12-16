@@ -1,5 +1,6 @@
 import { documentOpRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 import { clientOpHeaders } from "../lib/client-op";
 
 export interface DocumentOpRow {
@@ -20,24 +21,20 @@ export interface DocumentOpRow {
 
 export interface DocumentOpsResponse {
   documentId: string;
-  ops: DocumentOpRow[];
+  items: DocumentOpRow[];
+  nextCursor: string | null;
 }
 
 export async function listDocumentOps(
   documentId: string,
-  opts?: { fromVersion?: number; limit?: number },
+  opts?: { fromVersion?: number; limit?: number; cursor?: string | null },
 ): Promise<DocumentOpsResponse> {
-  const params = new URLSearchParams();
-  if (opts?.fromVersion !== undefined) {
-    params.set("from_version", String(opts.fromVersion));
-  }
-  if (opts?.limit !== undefined) {
-    params.set("limit", String(opts.limit));
-  }
-  const query = params.toString();
-  const path = `${documentOpRouteTable.documentOps.path.replace(":id", encodeURIComponent(documentId))}${query ? `?${query}` : ""}`;
-  const response = await apiFetchDataParsed(path, documentOpRouteTable.documentOps.response);
-  return response;
+  const path = buildPageUrl(
+    documentOpRouteTable.documentOps.path.replace(":id", encodeURIComponent(documentId)),
+    { limit: opts?.limit, cursor: opts?.cursor },
+    { from_version: opts?.fromVersion },
+  );
+  return apiFetchDataParsed(path, documentOpRouteTable.documentOps.response);
 }
 
 export { clientOpHeaders };

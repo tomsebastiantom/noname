@@ -1,4 +1,5 @@
-import type { DocumentDTO, DocumentEnvironment } from "./common";
+import type { CursorCodec } from "../../http/pagination";
+import type { DocumentDTO, DocumentEnvironment, DocumentStatus } from "./common";
 
 /**
  * The validated `data` of a `route` platform document.
@@ -42,6 +43,29 @@ export interface UpdateRouteInput {
   contentRef?: string | null;
 }
 
+/** Normalised route-list filter/search; every member is part of the cursor fingerprint. */
+export interface RouteListFilter {
+  q: string | null;
+  status: DocumentStatus | null;
+  layoutRef: string | null;
+}
+
+/**
+ * Self-contained keyset position: `[updatedAtMicros, id]`. The timestamp is carried as Postgres
+ * microseconds in decimal text so microsecond precision survives the JS Date/wire boundary.
+ */
+export type RouteCursorPosition = readonly [string, string];
+
+/** A route row plus the exact cursor key the store ordered it by. */
+export interface RouteListRow extends DocumentDTO {
+  cursorUpdatedAt: string;
+}
+
+export interface RouteListPageRequest {
+  limit: number;
+  position: RouteCursorPosition | null;
+}
+
 /**
  * Type-scoped read for the storefront hot path.
  *
@@ -55,11 +79,27 @@ export interface RouteDocumentStore {
     locale: string,
     environment?: DocumentEnvironment,
   ): Promise<DocumentDTO | null>;
+  /**
+   * Admin list page: at most `limit + 1` rows in the collection's total order
+   * (`updated_at DESC, id DESC`), after the optional keyset position. The store owns the SQL
+   * predicate/index; the service owns cursor encoding and the wire projection.
+   */
+  listRouteRows(
+    orgId: string,
+    filter: RouteListFilter,
+    page: RouteListPageRequest,
+  ): Promise<RouteListRow[]>;
 }
 
 export interface RouteService {
+  /** Deployment codec used by the HTTP list parser; lazily resolved from env, never hardcoded. */
+  codec(): CursorCodec;
   resolveByUrl(orgId: string, url: string, locale: string): Promise<ResolvedRoute | null>;
-  listRoutes(orgId: string): Promise<RouteDTO[]>;
+  listRoutes(
+    orgId: string,
+    filter: RouteListFilter,
+    page: RouteListPageRequest,
+  ): Promise<{ items: RouteDTO[]; nextCursor: string | null }>;
   getRoute(orgId: string, id: string): Promise<RouteDTO | null>;
   createRoute(orgId: string, input: CreateRouteInput): Promise<RouteDTO>;
   updateRoute(orgId: string, id: string, input: UpdateRouteInput): Promise<RouteDTO>;

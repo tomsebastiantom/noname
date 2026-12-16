@@ -1,3 +1,4 @@
+import type { AssetListPageRequest } from "./asset-document-store";
 import type { DocumentDTO } from "./common";
 
 /** One generated image variant of an asset, as it appears on the wire: a URL the server minted for this response. */
@@ -49,6 +50,12 @@ export interface UploadAssetInput {
   hash?: string;
 }
 
+/** One projected asset row plus the exact microsecond cursor key the store returned. */
+export interface AssetPageRow {
+  asset: AssetDTO;
+  cursorCreatedAt: string;
+}
+
 export interface AssetDocumentService {
   /**
    * Every read takes an **optional** grant: with one, draft rows project to short-TTL signed URLs; without
@@ -57,7 +64,15 @@ export interface AssetDocumentService {
    */
   create(orgId: string, input: UploadAssetInput, grant?: AssetReadGrant): Promise<AssetDTO>;
   get(orgId: string, assetId: string, grant?: AssetReadGrant): Promise<AssetDTO | null>;
-  list(orgId: string, grant?: AssetReadGrant): Promise<AssetDTO[]>;
+  /**
+   * One keyset page request over the assets ordered `createdAt DESC, id ASC`. Returns at most
+   * `limit + 1` projected rows; the HTTP layer builds the standard page/cursor.
+   */
+  list(
+    orgId: string,
+    grant: AssetReadGrant | undefined,
+    page: AssetListPageRequest,
+  ): Promise<AssetPageRow[]>;
   update(
     orgId: string,
     assetId: string,

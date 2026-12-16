@@ -48,6 +48,8 @@ type AnalyticsEventsLabels = {
   refreshLabel: string;
   refreshingLabel: string;
   forbiddenLabel: string;
+  previousPageLabel: string;
+  nextPageLabel: string;
   aggregationsTitle: string;
   aggregationsDescription: string | null;
   eventsTitle: string;
@@ -70,6 +72,11 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
     (useStateValue(ADMIN_STATE.analytics.aggregations) as AnalyticsAggregationRow[] | undefined) ??
     [];
   const loading = (useStateValue(ADMIN_STATE.analytics.loading) as boolean | undefined) ?? true;
+  const nextCursor = useStateValue(ADMIN_STATE.analytics.nextCursor) as string | null | undefined;
+  const pageCursors = useStateValue(ADMIN_STATE.analytics.pageCursors) as
+    | Array<string | null>
+    | undefined;
+  const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   const rawLoadError = useStateValue(ADMIN_STATE.analytics.error) as string | null | undefined;
   const loadError =
     rawLoadError === ANALYTICS_ERROR_CODES.load ? labels.loadFailedMessage : rawLoadError;
@@ -120,6 +127,14 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
     await execute({ action: "loadAnalyticsAdmin" });
   }
 
+  async function nextPage() {
+    await execute({ action: "nextAnalyticsEventsPage" });
+  }
+
+  async function previousPage() {
+    await execute({ action: "previousAnalyticsEventsPage" });
+  }
+
   // No route-level gate: this panel is only in the document because the edge projected it for this session
   // (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md). Analytics is read-only, so there is no write affordance to narrow.
 
@@ -131,7 +146,23 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
         </Alert>
       ) : null}
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={loading || !hasPreviousPage}
+          onClick={() => void previousPage()}
+        >
+          {labels.previousPageLabel}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={loading || !nextCursor}
+          onClick={() => void nextPage()}
+        >
+          {labels.nextPageLabel}
+        </Button>
         <Button
           type="button"
           variant="outline"

@@ -4,13 +4,6 @@ import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { LayoutAdminLoaded } from "../../../core/actions/layout";
@@ -19,11 +12,19 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { parseCollectionId } from "../../document-folder";
-import { layoutTemplateFromPath, parseSpecJson } from "../../layout-entries";
+import {
+  layoutTemplateFromPath,
+  type LayoutListQuery,
+  listLayoutsPage,
+  parseSpecJson,
+} from "../../layout-entries";
+import { formatApiError } from "../../../lib/api";
+import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
+import { useCursorPager } from "../shared/use-cursor-pager";
 
 type LayoutEntryConfig = {
   segment: string;
@@ -50,17 +51,263 @@ type LayoutEntryLabels = {
   metaSeparator: string;
   emptyLayoutsMessage: string;
   templateColumnHeader: string;
+  segmentColumnHeader: string;
   statusColumnHeader: string;
   contentRefColumnHeader: string;
   hasContentRefYes: string;
+  noContentRefLabel: string;
+  updatedColumnHeader: string;
   templateNotFoundPrefix: string;
   templateNotFoundSuffix: string;
   forbiddenLabel: string;
+  searchLabel: string;
+  searchPlaceholder: string;
+  statusFilterLabel: string;
+  allStatusesOptionLabel: string;
+  segmentFilterLabel: string;
+  segmentFilterPlaceholder: string;
+  applyFiltersLabel: string;
+  clearFiltersLabel: string;
+  previousLabel: string;
+  nextLabel: string;
+  rowsOnThisPageLabel: string;
+  retryLabel: string;
+  noMatchesMessage: string;
 } & DocumentAccessLabels;
 
 type LayoutEntryAdminProps = ComponentCtx<LayoutEntryConfig & LayoutEntryLabels>;
 
 type LayoutDetailLoaded = Extract<LayoutAdminLoaded, { mode: "detail" }>;
+
+const PAGE_SIZE = 25;
+
+type StatusFilter = "" | "draft" | "published" | "archived";
+
+type LayoutListRow = {
+  id: string;
+  key: string;
+  segment: string;
+  status: string;
+  contentRef: string | null;
+  updatedAt: string;
+};
+
+function formatUpdated(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
+  const [qDraft, setQDraft] = useState("");
+  const [statusDraft, setStatusDraft] = useState<StatusFilter>("");
+  const [segmentDraft, setSegmentDraft] = useState("");
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<StatusFilter>("");
+  const [segment, setSegment] = useState("");
+
+  const query = useMemo<LayoutListQuery>(
+    () => ({
+      ...(q ? { q } : {}),
+      ...(status ? { status } : {}),
+      ...(segment ? { segment } : {}),
+    }),
+    [q, status, segment],
+  );
+
+  const fetchPage = useMemo<CursorPageFetcher<LayoutListRow, LayoutListQuery>>(
+    () => ({ query: pageQuery, cursor, limit, signal }) =>
+      listLayoutsPage(
+        {
+          ...pageQuery,
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== null ? { cursor } : {}),
+        },
+        { signal },
+      ).then((page) => ({
+        items: page.items.map((layout) => ({
+          id: layout.id,
+          key: layout.key,
+          segment: layout.segment,
+          status: layout.status,
+          contentRef: typeof layout.data.contentRef === "string" ? layout.data.contentRef : null,
+          updatedAt: layout.updatedAt,
+        })),
+        nextCursor: page.nextCursor,
+      })),
+    [],
+  );
+
+  const { pager, state } = useCursorPager<LayoutListRow, LayoutListQuery>({
+    query,
+    limit: PAGE_SIZE,
+    fetchPage,
+  });
+
+  const hasFilters = Boolean(q || status || segment);
+  const errorText = state.error !== null ? formatApiError(state.error) : null;
+
+  function applyFilters() {
+    const nextQ = qDraft.trim();
+    const nextStatus = statusDraft;
+    const nextSegment = segmentDraft.trim();
+    if (nextQ === q && nextStatus === status && nextSegment === segment) {
+      void pager.loadFirst();
+      return;
+    }
+    setQ(nextQ);
+    setStatus(nextStatus);
+    setSegment(nextSegment);
+  }
+
+  function clearFilters() {
+    setQDraft("");
+    setStatusDraft("");
+    setSegmentDraft("");
+    if (!q && !status && !segment) {
+      void pager.loadFirst();
+      return;
+    }
+    setQ("");
+    setStatus("");
+    setSegment("");
+  }
+
+  return (
+    <section className="w-full space-y-4">
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          applyFilters();
+        }}
+      >
+        <div className="flex min-w-[220px] flex-1 flex-col gap-1.5">
+          <Label htmlFor="layouts-search">{labels.searchLabel}</Label>
+          <Input
+            id="layouts-search"
+            value={qDraft}
+            onChange={(event) => setQDraft(event.target.value)}
+            placeholder={labels.searchPlaceholder}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="layouts-status-filter">{labels.statusFilterLabel}</Label>
+          <select
+            id="layouts-status-filter"
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            value={statusDraft}
+            onChange={(event) => setStatusDraft(event.target.value as StatusFilter)}
+          >
+            <option value="">{labels.allStatusesOptionLabel}</option>
+            <option value="draft">draft</option>
+            <option value="published">published</option>
+            <option value="archived">archived</option>
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="layouts-segment-filter">{labels.segmentFilterLabel}</Label>
+          <Input
+            id="layouts-segment-filter"
+            value={segmentDraft}
+            onChange={(event) => setSegmentDraft(event.target.value)}
+            placeholder={labels.segmentFilterPlaceholder}
+            className="w-[160px]"
+          />
+        </div>
+        <Button type="submit" variant="outline">
+          {labels.applyFiltersLabel}
+        </Button>
+        <Button type="button" variant="outline" onClick={clearFilters}>
+          {labels.clearFiltersLabel}
+        </Button>
+      </form>
+
+      {errorText ? (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{errorText}</span>
+            <Button type="button" variant="outline" onClick={() => void pager.loadFirst()}>
+              {labels.retryLabel}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {state.loading && state.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
+      ) : null}
+
+      {!state.loading && !errorText && state.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {hasFilters ? labels.noMatchesMessage : labels.emptyLayoutsMessage}
+        </p>
+      ) : null}
+
+      {state.items.length > 0 ? (
+        <DataTable
+          rows={[...state.items]}
+          rowKey={(layout) => layout.id}
+          onRowClick={(layout) => {
+            window.location.href = `/admin/layout/${encodeURIComponent(layout.key)}`;
+          }}
+          columns={[
+            {
+              key: "template",
+              header: labels.templateColumnHeader,
+              cell: (layout) => <span className="font-medium">{layout.key}</span>,
+            },
+            {
+              key: "segment",
+              header: labels.segmentColumnHeader,
+              cell: (layout) => layout.segment,
+            },
+            {
+              key: "status",
+              header: labels.statusColumnHeader,
+              cell: (layout) => (
+                <Badge variant={layout.status === "published" ? "success" : "muted"}>
+                  {layout.status}
+                </Badge>
+              ),
+            },
+            {
+              key: "contentRef",
+              header: labels.contentRefColumnHeader,
+              cell: (layout) => layout.contentRef || labels.noContentRefLabel,
+            },
+            {
+              key: "updated",
+              header: labels.updatedColumnHeader,
+              cell: (layout) => formatUpdated(layout.updatedAt),
+            },
+          ]}
+        />
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={state.loading || state.previousCursors.length === 0}
+          onClick={() => void pager.previous()}
+        >
+          {labels.previousLabel}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={state.loading || state.nextCursor === null}
+          onClick={() => void pager.next()}
+        >
+          {labels.nextLabel}
+        </Button>
+        <span className="text-sm text-muted-foreground">
+          {state.items.length} {labels.rowsOnThisPageLabel}
+        </span>
+      </div>
+    </section>
+  );
+}
 
 function LayoutEntryDetailFields({
   loaded,
@@ -130,101 +377,99 @@ function LayoutEntryDetailFields({
   const displayError = mergeCatalogError(error, loadError);
 
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
+    <section className="w-full space-y-4">
       <a href="/admin/layout" className="text-sm text-muted-foreground hover:text-foreground">
         {labels.allLayoutsLinkLabel}
       </a>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description && <CardDescription>{labels.description}</CardDescription>}
-          <p className="text-xs text-muted-foreground">
-            {labels.templateMetaTemplateLabel} {templateName}
-            {labels.metaSeparator}
-            {labels.templateMetaSegmentLabel} {segment}
-            {labels.metaSeparator}
-            {labels.templateMetaStatusLabel} {status}
-          </p>
-        </CardHeader>
-        <CardContent>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSave();
-            }}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="contentRef">{labels.contentRefLabel}</Label>
-              <Input
-                id="contentRef"
-                value={contentRef}
-                onChange={(e) => setContentRef(e.target.value)}
-                placeholder={labels.contentRefPlaceholder}
-              />
-              <p className="text-xs text-muted-foreground">{labels.contentRefHint}</p>
-            </div>
+      <p className="text-xs text-muted-foreground">
+        {labels.templateMetaTemplateLabel} {templateName}
+        {labels.metaSeparator}
+        {labels.templateMetaSegmentLabel} {segment}
+        {labels.metaSeparator}
+        {labels.templateMetaStatusLabel} {status}
+      </p>
 
-            <DocumentAccessFields
-              folderFieldId="layout-entry-folder"
-              folderInput={folderInput}
-              onFolderInputChange={setFolderInput}
-              labels={labels}
-              documentId={layoutId ?? undefined}
-              showShare={loaded.canManageAccess}
-            />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleSave();
+        }}
+        className="flex w-full flex-col gap-4"
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="contentRef">{labels.contentRefLabel}</Label>
+          <Input
+            id="contentRef"
+            value={contentRef}
+            onChange={(event) => setContentRef(event.target.value)}
+            placeholder={labels.contentRefPlaceholder}
+          />
+          <p className="text-xs text-muted-foreground">{labels.contentRefHint}</p>
+        </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="specJson">{labels.specJsonLabel}</Label>
-              <textarea
-                id="specJson"
-                value={specJson}
-                onChange={(e) => setSpecJson(e.target.value)}
-                rows={24}
-                spellCheck={false}
-                className="min-h-[320px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed"
-              />
-            </div>
+        <DocumentAccessFields
+          folderFieldId="layout-entry-folder"
+          folderInput={folderInput}
+          onFolderInputChange={setFolderInput}
+          labels={labels}
+          documentId={layoutId ?? undefined}
+          showShare={loaded.canManageAccess}
+        />
 
-            {displayError && (
-              <Alert variant="destructive">
-                <AlertDescription>{displayError}</AlertDescription>
-              </Alert>
-            )}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="specJson">{labels.specJsonLabel}</Label>
+          <textarea
+            id="specJson"
+            value={specJson}
+            onChange={(event) => setSpecJson(event.target.value)}
+            rows={24}
+            spellCheck={false}
+            className="min-h-[320px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed"
+          />
+        </div>
 
-            {success && (
-              <Alert>
-                <AlertDescription>{success}</AlertDescription>
-              </Alert>
-            )}
+        {displayError && (
+          <Alert variant="destructive">
+            <AlertDescription>{displayError}</AlertDescription>
+          </Alert>
+        )}
 
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={saving || publishing}>
-                {saving ? labels.savingLabel : labels.saveLabel}
-              </Button>
-              {loaded.canPublish && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={saving || publishing}
-                  onClick={() => void onPublish()}
-                >
-                  {publishing ? labels.publishingLabel : labels.publishLabel}
-                </Button>
-              )}
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+        {success && (
+          <Alert>
+            <AlertDescription>{success}</AlertDescription>
+          </Alert>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={saving || publishing}>
+            {saving ? labels.savingLabel : labels.saveLabel}
+          </Button>
+          {loaded.canPublish && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || publishing}
+              onClick={() => void onPublish()}
+            >
+              {publishing ? labels.publishingLabel : labels.publishLabel}
+            </Button>
+          )}
+        </div>
+      </form>
+    </section>
   );
 }
 
-function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
-  const labels = props;
-  const segment = props.segment || "default";
-  const templateName = layoutTemplateFromPath(window.location.pathname);
+function LayoutDetail({
+  labels,
+  templateName,
+  segment,
+}: {
+  labels: LayoutEntryLabels;
+  templateName: string;
+  segment: string;
+}) {
   const loadParams = useMemo(() => ({ templateName, segment }), [templateName, segment]);
   useMountAction("loadLayoutAdmin", loadParams);
 
@@ -232,73 +477,24 @@ function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
   const loading = (useStateValue(ADMIN_STATE.layout.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.layout.error) as string | null | undefined;
 
-  const layouts = loaded?.mode === "list" ? loaded.layouts : [];
-
   if (loading) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (!templateName) {
-    return (
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description && <CardDescription>{labels.description}</CardDescription>}
-        </CardHeader>
-        <CardContent>
-          <DataTable
-            rows={layouts}
-            rowKey={(layout) => layout.id}
-            onRowClick={(layout) => {
-              window.location.href = `/admin/layout/${layout.templateName}`;
-            }}
-            emptyMessage={labels.emptyLayoutsMessage}
-            columns={[
-              {
-                key: "template",
-                header: labels.templateColumnHeader,
-                cell: (layout) => <span className="font-medium">{layout.templateName}</span>,
-              },
-              {
-                key: "status",
-                header: labels.statusColumnHeader,
-                cell: (layout) => (
-                  <Badge variant={layout.status === "published" ? "success" : "muted"}>
-                    {layout.status}
-                  </Badge>
-                ),
-              },
-              {
-                key: "contentRef",
-                header: labels.contentRefColumnHeader,
-                cell: (layout) => (layout.hasContentRef ? labels.hasContentRefYes : "—"),
-              },
-            ]}
-          />
-        </CardContent>
-      </Card>
-    );
+    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
   if (loaded?.mode !== "detail" || !loaded.layoutId) {
     return (
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          <CardDescription>
-            {labels.templateNotFoundPrefix} <strong>{templateName}</strong>{" "}
-            {labels.templateNotFoundSuffix}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <a
-            href="/admin/layout"
-            className="text-sm text-primary underline-offset-4 hover:underline"
-          >
-            {labels.allLayoutsLinkLabel}
-          </a>
-        </CardContent>
-      </Card>
+      <section className="w-full space-y-4">
+        <p className="text-sm text-muted-foreground">
+          {labels.templateNotFoundPrefix} <strong>{templateName}</strong>{" "}
+          {labels.templateNotFoundSuffix}
+        </p>
+        <a
+          href="/admin/layout"
+          className="text-sm text-primary underline-offset-4 hover:underline"
+        >
+          {labels.allLayoutsLinkLabel}
+        </a>
+      </section>
     );
   }
 
@@ -312,6 +508,14 @@ function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
       loadError={loadError}
     />
   );
+}
+
+function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
+  const labels = props;
+  const segment = props.segment || "default";
+  const templateName = layoutTemplateFromPath(window.location.pathname);
+  if (!templateName) return <LayoutsList labels={labels} />;
+  return <LayoutDetail labels={labels} templateName={templateName} segment={segment} />;
 }
 
 /**

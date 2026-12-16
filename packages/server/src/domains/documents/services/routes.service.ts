@@ -7,11 +7,21 @@ import type {
   RouteData,
   RouteDocumentStore,
   RouteDTO,
+  RouteCursorPosition,
+  RouteListFilter,
+  RouteListPageRequest,
   RouteService,
   TenantSettingsStore,
   UpdateRouteInput,
 } from "../../../kernel/documents/ports";
 import { ConflictError, NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../../kernel/http/pagination";
 import { RouteEvents } from "../events";
 import type { SettingsReader } from "../shared/settings-reader";
 import { storageSettingsReader } from "../shared/settings-reader";
@@ -130,6 +140,33 @@ function toRouteDTO(row: DocumentDTO): RouteDTO {
   return { ...row, type: "route", data: routeData(row) };
 }
 
+/** Stable collection kind for admin route-list cursors. */
+export const ROUTE_LIST_CURSOR_KIND = "documents.routes.list";
+
+/**
+ * Canonical cursor binding: every filter/search in a fixed key order. `limit` and `cursor` are
+ * deliberately absent (limit may change between pages; a cursor cannot include itself).
+ */
+export function routeListFingerprint(filter: RouteListFilter): string {
+  return pageCursorFingerprint({
+    filters: { q: filter.q, status: filter.status, layoutRef: filter.layoutRef },
+    sort: "updatedAt:desc,id:desc",
+  });
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The codec authenticates primitives; this collection owns `[updatedAtMicros, id]`. */
+export function assertRouteCursorPosition(raw: readonly unknown[]): RouteCursorPosition {
+  if (raw.length !== 2) throw new InvalidCursorError("malformed");
+  const [updatedAtMicros, id] = raw;
+  if (typeof updatedAtMicros !== "string" || !/^\d{1,20}$/.test(updatedAtMicros)) {
+    throw new InvalidCursorError("malformed");
+  }
+  if (typeof id !== "string" || !UUID_SHAPE.test(id)) throw new InvalidCursorError("malformed");
+  return [updatedAtMicros, id] as const;
+}
+
 function toResolvedRoute(row: DocumentDTO): ResolvedRoute {
   const data = routeData(row);
   return {
@@ -144,7 +181,14 @@ function toResolvedRoute(row: DocumentDTO): ResolvedRoute {
 export function createRoutesService(
   storage: RouteStores,
   readSettings: SettingsReader = storageSettingsReader(storage),
+  options: { cursorCodec?: CursorCodec } = {},
 ): RouteService {
+  let processCodec: CursorCodec | null = options.cursorCodec ?? null;
+  const resolveCodec = (): CursorCodec => {
+    if (!processCodec) processCodec = cursorCodecFromEnv();
+    return processCodec;
+  };
+
   async function defaultLocale(orgId: string): Promise<string> {
     const settings = await readSettings(orgId);
     return settings?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
@@ -159,6 +203,8 @@ export function createRoutesService(
   }
 
   return {
+    codec: resolveCodec,
+
     async resolveByUrl(orgId, url, locale) {
       const path = routePathFromUrl(url);
       const fallback = canonicalRouteLocale(undefined, await defaultLocale(orgId));
@@ -176,12 +222,19 @@ export function createRoutesService(
       return row ? toResolvedRoute(row) : null;
     },
 
-    async listRoutes(orgId) {
-      const rows = await storage.listDocuments(orgId, { type: "route", limit: 500 });
-      return rows
-        .filter((row) => row.type === "route")
-        .map(toRouteDTO)
-        .sort((a, b) => a.data.path.localeCompare(b.data.path) || a.data.locale.localeCompare(b.data.locale));
+    async listRoutes(orgId, filter, page: RouteListPageRequest) {
+      const rows = await storage.listRouteRows(orgId, filter, page);
+      const built = pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.cursorUpdatedAt, row.id] as const,
+        {
+          codec: resolveCodec(),
+          kind: ROUTE_LIST_CURSOR_KIND,
+          fingerprint: routeListFingerprint(filter),
+        },
+      );
+      return { items: built.items.map(toRouteDTO), nextCursor: built.nextCursor };
     },
 
     async getRoute(orgId, id) {

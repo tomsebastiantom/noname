@@ -1,22 +1,30 @@
-import { analyticsQueryRouteTable, audiencePerformanceRouteTable } from "@noname/contracts";
+import {
+  analyticsEventsQuerySchema,
+  analyticsQueryRouteTable,
+  audiencePerformanceRouteTable,
+} from "@noname/contracts";
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../../kernel/http/pagination";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { suppressSmallAudiencePerformance } from "../../audience-performance";
-import type { AnalyticsGroupBy } from "../../ports";
+import {
+  ANALYTICS_EVENTS_CURSOR_KIND,
+  type AnalyticsEventCursorPosition,
+  analyticsEventsFingerprint,
+  assertAnalyticsEventCursorPosition,
+  lazyAnalyticsCursorCodec,
+} from "../../pagination";
+import type { AnalyticsEventCursor, AnalyticsGroupBy, EventQueryFilters } from "../../ports";
 import { dateRangeFromQuery, parseLimit, parseOptionalDate } from "../query-filters";
 import { denyUnlessAnalyticsView, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";
 
-function versionQuery(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  const version = Number(value);
-  return Number.isSafeInteger(version) && version >= 0 ? version : undefined;
-}
-
 const AUDIENCE_KEY_PATTERN = /^[a-z][a-z0-9_-]{1,63}$/;
 const MAX_PERFORMANCE_RANGE_MS = 30 * 24 * 60 * 60 * 1000;
+const EVENTS_DEFAULT_LIMIT = 50;
+const EVENTS_MAX_LIMIT = 200;
 
 function performanceDateRange(
   fromRaw: string | undefined,
@@ -73,29 +81,56 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
     const orgId = requireTrustedOrgId(c);
     if (orgId instanceof Response) return orgId;
 
-    const { limit, offset } = parseLimitOffset(c);
+    const parsed = analyticsEventsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        // Re-run through the shared parser so the wire gets the named
+        // INVALID_PAGE_LIMIT / INVALID_CURSOR 400 rather than a generic validation error.
+        parsePageQuery(c, { defaultLimit: EVENTS_DEFAULT_LIMIT, maxLimit: EVENTS_MAX_LIMIT });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid analytics events query",
+      );
+    }
+    const data = parsed.data;
     const { from, to } = dateRangeFromQuery(c);
-    const filters = {
+    const filters: Omit<EventQueryFilters, "limit" | "cursor"> = {
       orgId,
-      eventType: c.req.query("eventType") || undefined,
-      eventSource: c.req.query("eventSource") as "server" | "frontend" | undefined,
+      eventType: data.eventType,
+      eventSource: data.eventSource,
       from,
       to,
-      sessionId: c.req.query("sessionId") || undefined,
-      schemaId: c.req.query("schemaId") || undefined,
-      variantId: c.req.query("variantId") || undefined,
-      audienceKey: c.req.query("audienceKey") || undefined,
-      audienceDefinitionVersion: versionQuery(c.req.query("audienceDefinitionVersion")),
-      bindingId: c.req.query("bindingId") || undefined,
-      bindingVersion: versionQuery(c.req.query("bindingVersion")),
-      decisionId: c.req.query("decisionId") || undefined,
-      pageKey: c.req.query("pageKey") || undefined,
-      locale: c.req.query("locale") || undefined,
-      limit,
-      offset,
+      sessionId: data.sessionId,
+      schemaId: data.schemaId,
+      variantId: data.variantId,
+      audienceKey: data.audienceKey,
+      audienceDefinitionVersion: data.audienceDefinitionVersion,
+      bindingId: data.bindingId,
+      bindingVersion: data.bindingVersion,
+      decisionId: data.decisionId,
+      pageKey: data.pageKey,
+      locale: data.locale,
     };
-    const events = await service.query(filters);
-    return ok(c, parseWire(analyticsQueryRouteTable.events.response, events, "analytics events"));
+    const request = parsePageRequest<AnalyticsEventCursorPosition>(c, {
+      codec: deps.cursorCodec ?? lazyAnalyticsCursorCodec,
+      kind: ANALYTICS_EVENTS_CURSOR_KIND,
+      fingerprint: analyticsEventsFingerprint(filters),
+      defaultLimit: EVENTS_DEFAULT_LIMIT,
+      maxLimit: EVENTS_MAX_LIMIT,
+    });
+    const decoded =
+      request.position === null
+        ? null
+        : assertAnalyticsEventCursorPosition(request.position);
+    const position: AnalyticsEventCursor | null = decoded
+      ? { lastTimestamp: decoded[0], eventId: decoded[1] }
+      : null;
+    const page = await service.listEvents(filters, { limit: request.limit, position });
+    return ok(c, parseWire(analyticsQueryRouteTable.events.response, page, "analytics events"));
   });
 
   routes.get("/aggregations", async (c) => {
@@ -104,7 +139,7 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
     const orgId = requireTrustedOrgId(c);
     if (orgId instanceof Response) return orgId;
 
-    const { limit } = parseLimitOffset(c, { defaultLimit: 20, maxLimit: 200 });
+    const limit = parseLimit(c.req.query("limit"), 200) ?? 20;
     const { from, to } = dateRangeFromQuery(c);
     const filters = {
       orgId,

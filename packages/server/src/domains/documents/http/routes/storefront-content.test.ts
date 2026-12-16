@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { createCursorCodec } from "../../../../kernel/http/pagination";
 import type {
   ContentTypeDocumentService,
   DocumentStorage,
@@ -8,6 +9,9 @@ import type {
 import { createStorefrontContentRoutes } from "./storefront-content";
 
 const PUBLIC_KEY = "store-key-for-org-1";
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "33".repeat(32) }],
+});
 
 function createTestApp(options: { publishableKey?: string; records?: unknown[] } = {}) {
   const contentTypes = {
@@ -63,13 +67,14 @@ function createTestApp(options: { publishableKey?: string; records?: unknown[] }
   });
   app.route(
     "/api/storefront/content",
-    createStorefrontContentRoutes({ contentTypes, storage, tenantSettings }),
+    createStorefrontContentRoutes({ contentTypes, storage, tenantSettings, cursorCodec: TEST_CURSOR_CODEC }),
   );
   return { app, contentTypes, storage, tenantSettings };
 }
 
 const record = {
   id: "product-1",
+  cursorCreatedAt: "2026-12-04T10:00:00.000001Z",
   orgId: "org-1",
   type: "product",
   status: "published",
@@ -98,16 +103,14 @@ describe("keyed storefront published-content API", () => {
   it("returns a narrow public projection and queries published tenant content with locale/search filters", async () => {
     const { app, storage } = createTestApp({ records: [record, { ...record, id: "product-2" }] });
     const response = await app.request(
-      "/api/storefront/content/product?locale=fr-CA&q=chaussure&limit=1&offset=0",
+      "/api/storefront/content/product?locale=fr-CA&q=chaussure&limit=1",
       { headers: { "x-publishable-key": PUBLIC_KEY } },
     );
     const body = (await response.json()) as {
       data: {
         items: Array<{ id: string; data: Record<string, unknown> }>;
         locale: string;
-        limit: number;
-        offset: number;
-        nextOffset: number | null;
+        nextCursor: string | null;
       };
     };
 
@@ -115,7 +118,9 @@ describe("keyed storefront published-content API", () => {
     expect(body.data.items).toEqual([
       { id: "product-1", data: { title: "Chaussures bleues", price: 99.99 } },
     ]);
-    expect(body.data).toMatchObject({ locale: "fr-CA", limit: 1, offset: 0, nextOffset: 1 });
+    expect(Object.keys(body.data).sort()).toEqual(["items", "locale", "nextCursor"]);
+    expect(body.data.locale).toBe("fr-CA");
+    expect(body.data.nextCursor).toEqual(expect.any(String));
     expect(JSON.stringify(body)).not.toContain("internalCost");
     expect(JSON.stringify(body)).not.toContain("private indexed metadata");
     expect(storage.listPublishedContent).toHaveBeenCalledWith(
@@ -126,7 +131,6 @@ describe("keyed storefront published-content API", () => {
         defaultLocale: "en-US",
         query: "chaussure",
         limit: 2,
-        offset: 0,
         searchFields: [
           { key: "title", isLocalizable: true },
           { key: "price", isLocalizable: false },
@@ -155,7 +159,10 @@ describe("keyed storefront published-content API", () => {
 
   it("bounds page size and rejects oversized search terms", async () => {
     const { app, storage } = createTestApp();
-    const bounded = await app.request("/api/storefront/content/product?limit=9999&offset=-2", {
+    const bounded = await app.request("/api/storefront/content/product?limit=9999", {
+      headers: { "x-publishable-key": PUBLIC_KEY },
+    });
+    const offsetRejected = await app.request("/api/storefront/content/product?offset=1", {
       headers: { "x-publishable-key": PUBLIC_KEY },
     });
     const rejected = await app.request(`/api/storefront/content/product?q=${"x".repeat(161)}`, {
@@ -163,9 +170,8 @@ describe("keyed storefront published-content API", () => {
     });
 
     expect(bounded.status).toBe(200);
-    expect(storage.listPublishedContent).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: 101, offset: 0 }),
-    );
+    expect(storage.listPublishedContent).toHaveBeenCalledWith(expect.objectContaining({ limit: 101 }));
+    expect(offsetRejected.status).toBe(400);
     expect(rejected.status).toBe(400);
   });
 });

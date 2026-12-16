@@ -1,361 +1,268 @@
-import { useStateValue } from "@json-render/react";
-import { useMemo, useState } from "react";
-import { useAdminRouteState } from "../../../auth/admin-access";
-import type { ContentFieldLabels } from "../../../components/content/content-entry-field-input";
-import type { MediaFieldLabels } from "../../../components/content/MediaFieldInput";
-import type { ReferenceFieldLabels } from "../../../components/content/ReferenceFieldInput";
-import type { RichTextEditorLabels } from "../../../components/rich-text/RichTextTipTapEditor";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
-import type { ContentAdminLoaded } from "../../../core/actions/content";
-import { ADMIN_STATE } from "../../../core/admin-state";
-import { useMountAction } from "../../../core/components/MountAction";
+import type { ContentAdminEntryDto } from "@noname/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
+import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
+import { fetchScopeCollections } from "../../../auth/document-scope";
+import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
+import type { FolderCatalogEntry } from "../../../data/folder-tree";
 import type { ComponentCtx } from "../../../core/components/types";
-import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
-import { emptyValuesForSchema } from "../../../lib/content-entry-values";
 import {
-  CONTENT_DEFAULT_LOCALE,
-  type ContentEntryRow,
-  contentTypeFromPath,
-  isEditableField,
-} from "../../content-entries";
-import { folderScopeIds } from "../../folder-tree";
-import { AdminWriteScope } from "../shared/AdminWriteScope";
-import { ContentEntryCreateForm } from "./content-entry-create-form";
+  type ContentTypeSummary,
+  listContentTypes,
+} from "../../../documents/content-entries";
+import { formatApiError } from "../../../lib/api";
+import { navigateApp } from "../../../platform/app-navigation";
+import {
+  buildContentAdminUrl,
+  parseContentAdminLocation,
+  type ContentAdminLocation,
+  type ContentEditorTarget,
+  type ContentListFilters,
+  withContentEditor,
+  withContentListFilters,
+} from "./content-admin-url";
 import { ContentEntryEditor } from "./content-entry-editor";
-import { ContentEntryTypeList } from "./content-entry-type-list";
-import type { ContentEntryFormLabels } from "./content-entry-types";
-import { ContentFolderNav } from "./content-folder-nav";
-import { useContentEntryAdminActions } from "./use-content-entry-actions";
+import { ContentEntryList } from "./content-entry-list";
+import type { ContentEntryAdminLabels } from "./content-entry-types";
 
 type ContentEntryConfig = {
   locale: string;
 };
 
-type ContentEntryExtraLabels = {
-  allContentTypesLinkLabel: string;
-  contentTypeNotFoundTemplate: string;
-  newEntryLabel: string;
-  cancelLabel: string;
-  foldersTitle: string;
-  foldersAllLabel: string;
-  newEntryDescriptionTemplate: string;
-  entryCardDescriptionTemplate: string;
-  entryEmptyStateLabel: string;
-  entryNewStateLabel: string;
-  contentTypeMetaTemplate: string;
-  notEditableFieldsTemplate: string;
-  contentTypesEmptyMessage: string;
-  contentTypesTypeColumnHeader: string;
-  contentTypesFieldsColumnHeader: string;
-  entryNewActionLabel: string;
-  entriesEmptyMessage: string;
-  entryColumnHeader: string;
-  entryStatusColumnHeader: string;
-  deleteBackrefsHeadingTemplate: string;
-  deleteBackrefsMoreTemplate: string;
-};
+type ContentEntryAdminInnerProps = ContentEntryConfig & ContentEntryAdminLabels;
+type ContentEntryAdminProps = ComponentCtx<ContentEntryAdminInnerProps>;
 
-type ContentEntryLabels = ContentEntryFormLabels &
-  ContentFieldLabels &
-  RichTextEditorLabels &
-  ContentEntryExtraLabels & {
-    createDraftLabel: string;
-    creatingLabel: string;
-    loadingLabel: string;
-    entryCreatedMessage: string;
-    entrySavedMessage: string;
-    entryPublishedMessage: string;
-    entryDeletedMessage: string;
-    deleteConfirmMessage: string;
-    uploadFileLabel: string;
-    uploadingLabel: string;
-    pickExistingLabel: string;
-    loadingAssetsLabel: string;
-    clearLabel: string;
-    entriesLoadingLabel: string;
-    emptyLabel: string;
-    selectedPrefix: string;
-    missingTargetMessage: string;
-    forbiddenLabel: string;
-  };
-
-function fillTemplate(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+function readLocation(): ContentAdminLocation {
+  return parseContentAdminLocation(window.location.pathname, window.location.search);
 }
 
-function entryCardDescription(
-  labels: ContentEntryLabels,
-  contentType: string,
-  entryCount: number,
-  isNewEntry: boolean,
-): string {
-  if (isNewEntry && entryCount > 0) {
-    return fillTemplate(labels.newEntryDescriptionTemplate, { contentType });
-  }
-  const entryState = entryCount === 0 ? labels.entryEmptyStateLabel : labels.entryNewStateLabel;
-  return fillTemplate(labels.entryCardDescriptionTemplate, { contentType, entryState });
+function editorIdentity(target: ContentEditorTarget | null): string {
+  if (!target) return "";
+  return target.kind === "new"
+    ? `new:${target.type}`
+    : `entry:${target.type}:${target.id}`;
 }
 
-type ContentEntryAdminProps = ComponentCtx<ContentEntryConfig & ContentEntryLabels>;
-
-type EntriesLoaded = Extract<ContentAdminLoaded, { mode: "entries" }>;
-
-function mediaLabelsFrom(labels: ContentEntryLabels): MediaFieldLabels {
-  return {
-    uploadFileLabel: labels.uploadFileLabel,
-    uploadingLabel: labels.uploadingLabel,
-    pickExistingLabel: labels.pickExistingLabel,
-    loadingAssetsLabel: labels.loadingAssetsLabel,
-    clearLabel: labels.clearLabel,
-  };
-}
-
-function referenceLabelsFrom(labels: ContentEntryLabels): ReferenceFieldLabels {
-  return {
-    entriesLoadingLabel: labels.entriesLoadingLabel,
-    emptyLabel: labels.emptyLabel,
-    selectedPrefix: labels.selectedPrefix,
-    clearLabel: labels.clearLabel,
-    missingTargetMessage: labels.missingTargetMessage,
-  };
-}
-
-function ContentEntryEntriesPanel({
-  loaded,
-  labels,
-  loadParams,
-  loadError,
+function ContentEntryAdminBody({
+  props,
+  write,
 }: {
-  loaded: EntriesLoaded;
-  labels: ContentEntryLabels;
-  loadParams: { contentType: string; locale: string };
-  loadError: string | null | undefined;
+  props: ContentEntryAdminInnerProps;
+  write: ReturnType<typeof useAdminRouteState>;
 }) {
-  const catalog = useCatalogSubmit();
-  const contentType = loaded.contentType;
-  const locale = loaded.locale;
-  const schema = loaded.schema;
+  const labels = props;
+  const fallbackLocale = props.locale || "en-US";
+  const { session } = useAdminSession();
+  const canPublish = sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH);
+  const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
+  const canCreate = write.state === "allowed";
 
-  const mediaLabels = mediaLabelsFrom(labels);
-  const referenceLabels = referenceLabelsFrom(labels);
-  const referenceOptions = loaded.referenceOptions;
-  const folders = loaded.folders;
+  const [location, setLocation] = useState<ContentAdminLocation>(() => readLocation());
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const dirtyRef = useRef(false);
+  const onDirtyChange = useCallback((dirty: boolean) => {
+    dirtyRef.current = dirty;
+  }, []);
 
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(loaded.initialSelectedId);
-  const [values, setValues] = useState<Record<string, string>>(loaded.initialValues);
-  const [folderInput, setFolderInput] = useState(loaded.initialFolderInput);
-  const [status, setStatus] = useState(loaded.initialStatus);
-  const [localEntries, setLocalEntries] = useState<ContentEntryRow[]>(loaded.entries);
-  const [saving, setSaving] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-
-  const filteredEntries = useMemo(() => {
-    if (!selectedFolderId) return localEntries;
-    const scope = folderScopeIds(folders, selectedFolderId);
-    return localEntries.filter((entry) => entry.collectionId && scope.has(entry.collectionId));
-  }, [folders, localEntries, selectedFolderId]);
-
-  async function reloadContent() {
-    await catalog.executeAction("loadContentAdmin", loadParams);
-  }
-
-  function startNewEntry() {
-    if (!schema) return;
-    setSelectedId(null);
-    setValues(emptyValuesForSchema(schema));
-    setFolderInput(selectedFolderId ?? "");
-    setStatus("draft");
-    catalog.reset();
-  }
-
-  const { selectEntry, onCreate, onSave, onPublish, onDelete } = useContentEntryAdminActions({
-    catalog,
-    contentType,
-    locale,
-    schema,
-    values,
-    folderInput,
-    selectedId,
-    localEntries,
-    messages: {
-      entryCreatedMessage: labels.entryCreatedMessage,
-      entrySavedMessage: labels.entrySavedMessage,
-      entryPublishedMessage: labels.entryPublishedMessage,
-      entryDeletedMessage: labels.entryDeletedMessage,
-      deleteConfirmMessage: labels.deleteConfirmMessage,
-      deleteBackrefsHeadingTemplate: labels.deleteBackrefsHeadingTemplate,
-      deleteBackrefsMoreTemplate: labels.deleteBackrefsMoreTemplate,
-    },
-    setCreating,
-    setSaving,
-    setPublishing,
-    setDeleting,
-    setSelectedId,
-    setStatus,
-    setLocalEntries,
-    setValues,
-    setFolderInput,
-    reloadContent,
-  });
-
-  const displayError = mergeCatalogError(catalog.error, loadError);
-  const editableFields = schema!.fields.filter((f) => isEditableField(f.type));
-  const isNewEntry = selectedId === null;
-  const showFolderNav = folders.length > 0;
-
-  const mainPanel =
-    localEntries.length === 0 || isNewEntry ? (
-      <ContentEntryCreateForm
-        entryCount={filteredEntries.length}
-        isNewEntry={isNewEntry}
-        description={entryCardDescription(labels, contentType, filteredEntries.length, isNewEntry)}
-        editableFields={editableFields}
-        values={values}
-        folderInput={folderInput}
-        locale={locale}
-        contentType={contentType}
-        mediaLabels={mediaLabels}
-        referenceLabels={referenceLabels}
-        contentFieldLabels={labels}
-        richTextLabels={labels}
-        referenceOptions={referenceOptions}
-        error={displayError}
-        success={catalog.success}
-        creating={creating}
-        labels={labels}
-        onValuesChange={setValues}
-        onFolderInputChange={setFolderInput}
-        onSubmit={() => void onCreate()}
-        onCancel={
-          isNewEntry && localEntries.length > 0
-            ? () => void selectEntry(localEntries[0]!.id)
-            : undefined
+  // History navigation is guarded before the editor unmounts: Cancel restores the editor URL
+  // without changing React state, so the unsaved values stay in the mounted editor.
+  useEffect(() => {
+    const onPopState = () => {
+      const current = locationRef.current;
+      const next = readLocation();
+      if (
+        current.editor &&
+        dirtyRef.current &&
+        editorIdentity(current.editor) !== editorIdentity(next.editor)
+      ) {
+        if (!window.confirm(labels.unsavedChangesConfirm)) {
+          window.history.pushState(null, "", buildContentAdminUrl(current));
+          return;
         }
-      />
-    ) : (
-      <ContentEntryEditor
-        contentType={contentType}
-        locale={locale}
-        status={status}
-        schema={schema!}
-        entries={filteredEntries}
-        selectedId={selectedId}
-        values={values}
-        folderInput={folderInput}
-        labels={labels}
-        mediaLabels={mediaLabels}
-        referenceLabels={referenceLabels}
-        contentFieldLabels={labels}
-        richTextLabels={labels}
-        referenceOptions={referenceOptions}
-        error={displayError}
-        success={catalog.success}
-        saving={saving}
-        publishing={publishing}
-        deleting={deleting}
-        canPublish={loaded.canPublish}
-        canManageAccess={loaded.canManageAccess}
-        onSelectEntry={(id) => void selectEntry(id)}
-        onStartNewEntry={startNewEntry}
-        onValuesChange={setValues}
-        onFolderInputChange={setFolderInput}
-        onSave={() => void onSave()}
-        onPublish={() => void onPublish()}
-        onDelete={() => void onDelete()}
-      />
-    );
+        dirtyRef.current = false;
+      }
+      setLocation(next);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [labels.unsavedChangesConfirm]);
 
-  if (!showFolderNav) {
-    return mainPanel;
-  }
+  const [types, setTypes] = useState<ContentTypeSummary[]>([]);
+  const [folders, setFolders] = useState<FolderCatalogEntry[]>([]);
+  const [metaLoading, setMetaLoading] = useState(true);
+  const [metaError, setMetaError] = useState<string | null>(null);
+  const [metaNonce, setMetaNonce] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    setMetaLoading(true);
+    setMetaError(null);
+    void Promise.all([
+      listContentTypes(),
+      fetchScopeCollections().catch(() => []),
+    ])
+      .then(([contentTypes, folderRows]) => {
+        if (cancelled) return;
+        setTypes(contentTypes);
+        setFolders(
+          folderRows.flatMap((entry) =>
+            entry.id
+              ? [
+                  {
+                    id: entry.id,
+                    slug: entry.slug,
+                    label: entry.label,
+                    parentId: entry.parentId ?? null,
+                  },
+                ]
+              : [],
+          ),
+        );
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setMetaError(formatApiError(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setMetaLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [metaNonce]);
+
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const navigate = useCallback((next: ContentAdminLocation, options?: { replace?: boolean }) => {
+    navigateApp(buildContentAdminUrl(next), options);
+  }, []);
+
+  const changeFilters = useCallback(
+    (filters: ContentListFilters) => {
+      const current = locationRef.current;
+      navigate(withContentListFilters(current, filters), { replace: true });
+    },
+    [navigate],
+  );
+
+  const openEntry = useCallback(
+    (entry: ContentAdminEntryDto) => {
+      setNotice(null);
+      navigate(
+        withContentEditor(locationRef.current, {
+          kind: "entry",
+          type: entry.type,
+          id: entry.id,
+        }),
+      );
+    },
+    [navigate],
+  );
+
+  const openNewEntry = useCallback(
+    (type: string) => {
+      setNotice(null);
+      navigate(withContentEditor(locationRef.current, { kind: "new", type }));
+    },
+    [navigate],
+  );
+
+  const closeEditor = useCallback(() => {
+    dirtyRef.current = false;
+    navigate(withContentEditor(locationRef.current, null), { replace: true });
+  }, [navigate]);
+
+  const changeLocale = useCallback(
+    (nextLocale: string) => {
+      const current = locationRef.current;
+      if (!current.editor) return;
+      const editor: ContentEditorTarget = { ...current.editor, locale: nextLocale };
+      navigate(withContentEditor(current, editor), { replace: true });
+    },
+    [navigate],
+  );
+
+  const entryCreated = useCallback(
+    (type: string, id: string) => {
+      const current = locationRef.current;
+      const editor: ContentEditorTarget = {
+        kind: "entry",
+        type,
+        id,
+        ...(current.editor?.locale ? { locale: current.editor.locale } : {}),
+      };
+      navigate(withContentEditor(current, editor), { replace: true });
+    },
+    [navigate],
+  );
+
+  const saved = useCallback(() => {
+    setRefreshToken((token) => token + 1);
+  }, []);
+
+  const deleted = useCallback(() => {
+    setNotice(labels.entryDeletedMessage);
+    setRefreshToken((token) => token + 1);
+    closeEditor();
+  }, [closeEditor, labels.entryDeletedMessage]);
+
+  const activeEditor = location.editor;
+  const backHref = useMemo(
+    () => buildContentAdminUrl(withContentEditor(location, null)),
+    [location],
+  );
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row">
-      <ContentFolderNav
+    <div className="flex min-w-0 flex-col gap-4">
+      {!activeEditor && write.state !== "allowed" ? (
+        <AdminWriteStateNotice state={write.state} onRetry={write.retry} />
+      ) : null}
+      <ContentEntryList
+        location={location}
+        hidden={activeEditor !== null}
+        types={types}
         folders={folders}
-        selectedFolderId={selectedFolderId}
-        onSelectFolder={setSelectedFolderId}
         labels={labels}
+        canCreate={canCreate}
+        metaLoading={metaLoading}
+        metaError={metaError}
+        onRetryMeta={() => setMetaNonce((nonce) => nonce + 1)}
+        refreshToken={refreshToken}
+        notice={activeEditor ? null : notice}
+        onChangeFilters={changeFilters}
+        onOpenEntry={openEntry}
+        onNewEntry={openNewEntry}
       />
-      <div className="min-w-0 flex-1">{mainPanel}</div>
+
+      {activeEditor ? (
+        <AdminWriteScope state={write.state} onRetry={write.retry}>
+          <ContentEntryEditor
+            target={activeEditor}
+            labels={labels}
+            fallbackLocale={fallbackLocale}
+            canPublish={canPublish}
+            canManageAccess={canManageAccess}
+            backHref={backHref}
+            onBack={closeEditor}
+            onLocaleChange={changeLocale}
+            onCreated={(id) => entryCreated(activeEditor.type, id)}
+            onSaved={saved}
+            onDeleted={deleted}
+            onDirtyChange={onDirtyChange}
+          />
+        </AdminWriteScope>
+      ) : null}
     </div>
   );
 }
 
-function ContentEntryAdminBody({ props }: ContentEntryAdminProps) {
-  const labels = props;
-  const locale = props.locale || CONTENT_DEFAULT_LOCALE;
-  const contentType = contentTypeFromPath(window.location.pathname);
-  const loadParams = useMemo(() => ({ contentType, locale }), [contentType, locale]);
-  useMountAction("loadContentAdmin", loadParams);
-
-  const loaded = useStateValue(ADMIN_STATE.content.loaded) as ContentAdminLoaded | null | undefined;
-  const loading = (useStateValue(ADMIN_STATE.content.loading) as boolean | undefined) ?? true;
-  const loadError = useStateValue(ADMIN_STATE.content.error) as string | null | undefined;
-
-  const types = loaded?.mode === "types" ? loaded.types : [];
-  const schema = loaded?.mode === "entries" ? (loaded.schema ?? null) : null;
-
-  if (loading) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-
-  if (!contentType) {
-    return <ContentEntryTypeList labels={labels} types={types} error={loadError} />;
-  }
-
-  if (!schema || loaded?.mode !== "entries") {
-    return (
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          <CardDescription>
-            {labels.contentTypeNotFoundTemplate.split("{contentType}")[0]}
-            <strong>{contentType}</strong>
-            {labels.contentTypeNotFoundTemplate.split("{contentType}")[1]}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <a
-            href="/admin/content"
-            className="text-sm text-primary underline-offset-4 hover:underline"
-          >
-            {labels.allContentTypesLinkLabel}
-          </a>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <ContentEntryEntriesPanel
-      key={loaded.loadedAt}
-      loaded={loaded}
-      labels={labels}
-      loadParams={loadParams}
-      loadError={loadError}
-    />
-  );
-}
-
 /**
- * The page may open whenever the projection included it; the write scope only narrows the editing surface
- * (ADMIN-ACCESS §5.1). This panel used to render a role message here whenever the second session read failed.
+ * The page may open whenever the projection included it; the write scope only narrows the editing
+ * surface (ADMIN-ACCESS §5.1). The list stays readable and filterable while the editor surfaces the
+ * shared write notice.
  */
 export function ContentEntryAdmin(props: ContentEntryAdminProps) {
   const write = useAdminRouteState("content");
-  return (
-    <AdminWriteScope state={write.state} onRetry={write.retry}>
-      <ContentEntryAdminBody {...props} />
-    </AdminWriteScope>
-  );
+  return <ContentEntryAdminBody props={props.props} write={write} />;
 }

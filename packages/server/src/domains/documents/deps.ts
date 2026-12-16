@@ -1,5 +1,6 @@
 import type { PreviewDecisionTrace } from "@noname/contracts/edge";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import type {
   DocumentService,
   DocumentStorage,
@@ -10,6 +11,8 @@ import type {
 export interface DocumentsRouteDeps {
   service: DocumentService;
   storage: DocumentStorage;
+  /** Test/deployment injection; production resolves the shared env codec lazily. */
+  cursorCodec?: CursorCodec;
   authorization: AuthorizationPort;
   /**
    * The preview **promotion guard**: the decision trace (one source of blockers, shared with the editor's

@@ -185,7 +185,12 @@ export const assetDtoSchema = platformDocumentDtoSchema
     }
   });
 
-export const assetsDtoSchema = z.array(assetDtoSchema);
+/** One page of assets, in the shared `{ items, nextCursor }` envelope. */
+export const assetsDtoSchema = cursorPageSchema(assetDtoSchema);
+
+export const documentAssetListQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
 
 /** A document that references another: where the reference lives and what it points at. */
 export const inboundRefHitDtoSchema = z.object({
@@ -221,8 +226,11 @@ export const contentSnapshotDtoSchema = z.object({
   promotedAt: z.string().nullable(),
 });
 
-export const snapshotsDtoSchema = z.object({
-  snapshots: z.array(contentSnapshotDtoSchema),
+/** One page of preview changesets, newest first by `(createdAt DESC, id DESC)`. */
+export const snapshotsDtoSchema = cursorPageSchema(contentSnapshotDtoSchema);
+
+export const snapshotListQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
 });
 
 export const snapshotPublishDtoSchema = z.object({ published: z.number().int().nonnegative() });
@@ -245,10 +253,27 @@ export const documentOpDtoSchema = z.object({
   createdAt: z.string(),
 });
 
-export const documentOpsDtoSchema = z.object({
+export const documentOpsDtoSchema = z.strictObject({
+  ...cursorPageSchema(documentOpDtoSchema).shape,
   documentId: z.string(),
-  ops: z.array(documentOpDtoSchema),
 });
+
+const optionalVersion = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z
+    .union([z.string().regex(/^(0|[1-9]\d*)$/, "must be a non-negative integer"), z.number().int()])
+    .transform(Number)
+    .refine((value) => Number.isSafeInteger(value) && value >= 0, "must be a non-negative integer")
+    .optional(),
+);
+
+/** Query contract of the edit-log page: optional `from_version` filter + shared page fields. */
+export const documentOpsQuerySchema = z.strictObject({
+  from_version: optionalVersion,
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
+
+export type DocumentOpsQuery = z.infer<typeof documentOpsQuerySchema>;
 
 /**
  * Tenant settings: the configuration the storefront reads at boot.
@@ -301,14 +326,21 @@ export const publicContentItemDtoSchema = z.object({
   data: z.record(z.string(), z.unknown()),
 });
 
-/** A page of storefront content. `nextOffset` is null on the last page. */
-export const publicContentPageDtoSchema = z.object({
-  items: z.array(publicContentItemDtoSchema),
+/** A page of storefront content; `locale` is a domain extra beside the shared page fields. */
+export const publicContentPageDtoSchema = z.strictObject({
+  ...cursorPageSchema(publicContentItemDtoSchema).shape,
   locale: z.string(),
-  limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
-  nextOffset: z.number().int().nonnegative().nullable(),
 });
+
+/** Query contract of the public storefront collection: filters + shared page fields. */
+export const storefrontContentQuerySchema = z.strictObject({
+  locale: z.string().optional(),
+  collection: z.string().optional(),
+  q: z.string().max(160).optional(),
+  ...pageQueryFields({ defaultLimit: 24, maxLimit: 100 }),
+});
+
+export type StorefrontContentQuery = z.infer<typeof storefrontContentQuerySchema>;
 
 /** Reference lookups (mounted at `/api/documents`). */
 export const documentRefRouteTable = {
@@ -656,7 +688,47 @@ export const layoutDtoSchema = platformDocumentDtoSchema.extend({
   type: z.literal("layout"),
 });
 
-export const layoutsDtoSchema = z.array(layoutDtoSchema);
+/** Trimmed optional query text: blank is the same as absent. */
+function optionalQueryText(max: number) {
+  return z.preprocess(
+    (value) =>
+      typeof value === "string" ? value.trim() || undefined : value === null ? undefined : value,
+    z.string().max(max).optional(),
+  );
+}
+
+/** Empty/absent status from an HTML select is "any status". */
+const optionalStatusQuery = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  documentStatusDtoSchema.optional(),
+);
+
+export const LAYOUT_LIST_DEFAULT_LIMIT = 50;
+export const LAYOUT_LIST_MAX_LIMIT = 200;
+
+/**
+ * Query contract for `GET /api/documents/layout`.
+ *
+ * A layout list is a standard cursor page (`limit` + opaque `cursor` -> `{items, nextCursor}`),
+ * ordered by template name ASC with the row id as tie-breaker. Domain filters: `q` (template
+ * name/content ref), `status`, `segment` and the exact `templateName` lookup the editor uses.
+ */
+export const layoutListQuerySchema = z
+  .object({
+    ...pageQueryFields({
+      defaultLimit: LAYOUT_LIST_DEFAULT_LIMIT,
+      maxLimit: LAYOUT_LIST_MAX_LIMIT,
+    }),
+    q: optionalQueryText(200),
+    templateName: optionalQueryText(200),
+    segment: optionalQueryText(100),
+    status: optionalStatusQuery,
+  })
+  .strict();
+
+export type LayoutListQuery = z.infer<typeof layoutListQuerySchema>;
+export const layoutListPageDtoSchema = cursorPageSchema(layoutDtoSchema);
+export type LayoutListPageDto = z.infer<typeof layoutListPageDtoSchema>;
 
 /** A layout resolved for a template/segment: the spec plus what it renders into. */
 export const resolvedLayoutDtoSchema = z.object({
@@ -695,7 +767,33 @@ export const routeDtoSchema = platformDocumentDtoSchema.extend({
   data: routeDataDtoSchema,
 });
 
-export const routesDtoSchema = z.array(routeDtoSchema);
+export type RouteDto = z.infer<typeof routeDtoSchema>;
+
+export const ROUTE_LIST_DEFAULT_LIMIT = 50;
+export const ROUTE_LIST_MAX_LIMIT = 200;
+
+/**
+ * Query contract for `GET /api/documents/routes`.
+ *
+ * Standard cursor page (`limit` + opaque `cursor` -> `{items, nextCursor}`), newest updated first
+ * with the row id as tie-breaker. Domain filters: `q` across path/layout/content,
+ * `status` and exact `layoutRef`.
+ */
+export const routeListQuerySchema = z
+  .object({
+    ...pageQueryFields({
+      defaultLimit: ROUTE_LIST_DEFAULT_LIMIT,
+      maxLimit: ROUTE_LIST_MAX_LIMIT,
+    }),
+    q: optionalQueryText(200),
+    status: optionalStatusQuery,
+    layoutRef: optionalQueryText(200),
+  })
+  .strict();
+
+export type RouteListQuery = z.infer<typeof routeListQuerySchema>;
+export const routeListPageDtoSchema = cursorPageSchema(routeDtoSchema);
+export type RouteListPageDto = z.infer<typeof routeListPageDtoSchema>;
 
 /**
  * The site's redirect map (F4 D7). One platform document per site, keyed `main`.
@@ -740,7 +838,7 @@ export const layoutVersionAtDtoSchema = z.object({ version: documentVersionDtoSc
 
 export const layoutRouteTable = {
   create: { method: "POST", path: "/api/documents/layout", response: layoutDtoSchema },
-  list: { method: "GET", path: "/api/documents/layout", response: layoutsDtoSchema },
+  list: { method: "GET", path: "/api/documents/layout", response: layoutListPageDtoSchema },
   get: { method: "GET", path: "/api/documents/layout/:id", response: layoutDtoSchema },
   // What was live, and when (SRV-CX-03). `?at=<iso>` asks the second question.
   versions: {
@@ -786,7 +884,7 @@ export const layoutRouteTable = {
  * documents, so this family never shadows the generic `page` content API.
  */
 export const routeRouteTable = {
-  list: { method: "GET", path: "/api/documents/routes", response: routesDtoSchema },
+  list: { method: "GET", path: "/api/documents/routes", response: routeListPageDtoSchema },
   create: { method: "POST", path: "/api/documents/routes", response: routeDtoSchema },
   resolve: {
     method: "GET",

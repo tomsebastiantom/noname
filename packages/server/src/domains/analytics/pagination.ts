@@ -1,0 +1,139 @@
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+} from "../../kernel/http/pagination";
+import type { EventQueryFilters, ReplayUserFilter } from "./ports";
+
+/**
+ * Cursor bindings and decoded-position validation for the analytics collections.
+ *
+ * The shared kernel owns the encrypted codec, kind/fingerprint binding and page builder. This
+ * module owns only the meaning of a position for each endpoint's ordered query:
+ * - events: `timestamp DESC, event_id DESC` (ClickHouse DateTime64(3), UUID tie-breaker);
+ * - replay sessions: `max(timestamp) DESC, sessionId DESC` over replay chunk events.
+ */
+export type AnalyticsEventCursorPosition = readonly [
+  lastTimestamp: string,
+  eventId: string,
+];
+export type ReplaySessionCursorPosition = readonly [
+  lastTimestamp: string,
+  sessionId: string,
+];
+
+export const ANALYTICS_EVENTS_CURSOR_KIND = "analytics.events";
+export const ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND = "analytics.replay.sessions";
+
+const EVENTS_SORT = "timestamp:desc,eventId:desc";
+const REPLAY_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
+
+function isoOrNull(value: Date | undefined): string | null {
+  return value ? value.toISOString() : null;
+}
+
+/** Fingerprint of every event filter (and the fixed total order); never includes limit/cursor. */
+export function analyticsEventsFingerprint(
+  filters: Omit<EventQueryFilters, "limit" | "cursor">,
+): string {
+  return pageCursorFingerprint({
+    filters: {
+      orgId: filters.orgId ?? null,
+      eventType: filters.eventType ?? null,
+      eventSource: filters.eventSource ?? null,
+      from: isoOrNull(filters.from),
+      to: isoOrNull(filters.to),
+      sessionId: filters.sessionId ?? null,
+      sessionIds: filters.sessionIds ?? null,
+      schemaId: filters.schemaId ?? null,
+      variantId: filters.variantId ?? null,
+      audienceKey: filters.audienceKey ?? null,
+      audienceDefinitionVersion: filters.audienceDefinitionVersion ?? null,
+      bindingId: filters.bindingId ?? null,
+      bindingVersion: filters.bindingVersion ?? null,
+      decisionId: filters.decisionId ?? null,
+      pageKey: filters.pageKey ?? null,
+      locale: filters.locale ?? null,
+    },
+    sort: EVENTS_SORT,
+  });
+}
+
+/** Fingerprint of the replay page's user/date filters and its last-activity ordering. */
+export function replaySessionsFingerprint(filters: {
+  userFilter?: ReplayUserFilter | null;
+  from?: Date | null;
+  to?: Date | null;
+}): string {
+  const user = filters.userFilter ?? null;
+  return pageCursorFingerprint({
+    filters: {
+      userId: user?.userId ?? null,
+      userEmail: user?.userEmail ?? null,
+      from: isoOrNull(filters.from ?? undefined),
+      to: isoOrNull(filters.to ?? undefined),
+    },
+    sort: REPLAY_SESSIONS_SORT,
+  });
+}
+
+const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+
+function isCursorTimestamp(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    TIMESTAMP_RE.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
+export function assertAnalyticsEventCursorPosition(
+  raw: readonly unknown[],
+): AnalyticsEventCursorPosition {
+  if (
+    raw.length !== 2 ||
+    !isCursorTimestamp(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    raw[1].length === 0 ||
+    raw[1].length > 128
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+export function assertReplaySessionCursorPosition(
+  raw: readonly unknown[],
+): ReplaySessionCursorPosition {
+  if (
+    raw.length !== 2 ||
+    !isCursorTimestamp(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    raw[1].length === 0 ||
+    raw[1].length > 128
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+let processAnalyticsCursorCodec: CursorCodec | null = null;
+
+/**
+ * Deployment codec for analytics cursors; memoised so encode/decode use the same key set.
+ * Missing/invalid `PAGINATION_CURSOR_KEYS` throws when a cursor is actually encoded/decoded.
+ */
+export function analyticsCursorCodec(): CursorCodec {
+  if (!processAnalyticsCursorCodec) processAnalyticsCursorCodec = cursorCodecFromEnv();
+  return processAnalyticsCursorCodec;
+}
+
+/**
+ * Resolve the process codec only when a token is present (decode) or a continuation exists
+ * (encode), so a first/final page without cursors does not require key material at module load.
+ */
+export const lazyAnalyticsCursorCodec: CursorCodec = {
+  encode: (input) => analyticsCursorCodec().encode(input),
+  decode: (token, binding) => analyticsCursorCodec().decode(token, binding),
+};

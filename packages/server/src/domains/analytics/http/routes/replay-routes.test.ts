@@ -2,6 +2,7 @@ import { analyticsReplayRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY, USER_ID_KEY } from "../../../../platform/org";
 import { resetReplayAvailabilityCacheForTests } from "../../replay-availability-cache";
 import {
@@ -11,6 +12,10 @@ import {
 } from "../../replay-retention-store";
 import type { ReplayBlobStorage } from "../../replay-storage";
 import { registerAnalyticsReplayRoutes } from "./replay";
+
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "33".repeat(32) }],
+});
 
 /**
  * Route-level contract tests for the replay surface.
@@ -122,6 +127,7 @@ function harness(
     service: service as never,
     replayStorage: overrides.storage === null ? null : (storage as ReplayBlobStorage),
     getAudiencePerformance: (async () => []) as never,
+    cursorCodec: TEST_CURSOR_CODEC,
     replay: {
       retention,
       identity: {
@@ -166,12 +172,12 @@ describe("GET /replay/sessions", () => {
     expect(response.status).toBe(200);
     expect(analyticsReplayRouteTable.sessions.response.safeParse(payload).success).toBe(true);
     const page = payload as {
-      sessions: Array<Record<string, unknown>>;
+      items: Array<Record<string, unknown>>;
       retention: { retentionDays: number };
       storage: { configured: boolean };
     };
-    expect(page.sessions).toHaveLength(1);
-    expect(page.sessions[0]).toMatchObject({
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
       sessionId: CHUNK_EVENT.sessionId,
       userEmail: "editor@zitadel.localhost",
       userDisplayName: "Editor",
@@ -186,10 +192,10 @@ describe("GET /replay/sessions", () => {
       storage: { headChunk: vi.fn(async () => "missing" as const) },
     });
     const response = await routes.request("/replay/sessions");
-    const payload = await data<{ sessions: unknown[] }>(response);
+    const payload = await data<{ items: unknown[] }>(response);
 
     expect(response.status).toBe(200);
-    expect(payload.sessions).toEqual([]);
+    expect(payload.items).toEqual([]);
   });
 
   it("answers 503 when replay storage is unavailable instead of pretending there are no sessions", async () => {

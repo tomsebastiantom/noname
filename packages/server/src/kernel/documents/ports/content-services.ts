@@ -2,7 +2,7 @@ import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
 import type { ContentEntryDTO, DocumentEnvironment, DocumentStatus } from "./common";
 import type { ContentContentOpts, ContentTypeDTO } from "./content";
-import type { PublishedContentRecord } from "./content-queries";
+import type { PublishedContentCursor, PublishedContentRecord } from "./content-queries";
 
 export interface ContentPublishOptions {
   /** Explicit locale selection. Mutually exclusive with `all`. */
@@ -74,7 +74,7 @@ export interface ContentDocumentService {
   listPublished(
     orgId: string,
     type: string,
-    options: { locale: string; limit?: number; offset?: number },
+    options: { locale: string; limit?: number; cursor?: PublishedContentCursor },
   ): Promise<PublishedContentRecord[]>;
   resolve(
     orgId: string,

@@ -64,16 +64,19 @@ beforeEach(() => {
 
 describe("analytics query routes satisfy their descriptors", () => {
   it("serializes an event's timestamp before validating it", async () => {
-    const routes = app({ query: vi.fn(async () => [EVENT]) });
+    const routes = app({
+      listEvents: vi.fn(async () => ({ items: [EVENT], nextCursor: null })),
+    });
 
     const response = await routes.request("/events");
     const payload = await data(response);
 
     expect(response.status).toBe(200);
     expect(analyticsQueryRouteTable.events.response.safeParse(payload).success).toBe(true);
-    expect((payload as Array<Record<string, unknown>>)[0]?.timestamp).toBe(
-      "2026-11-30T10:00:00.000Z",
-    );
+    const page = payload as { items: Array<Record<string, unknown>>; nextCursor: string | null };
+    expect(Object.keys(page).sort()).toEqual(["items", "nextCursor"]);
+    expect(page.items[0]?.timestamp).toBe("2026-11-30T10:00:00.000Z");
+    expect(page.nextCursor).toBeNull();
   });
 
   it("answers aggregations and conversions with their declared shapes", async () => {
@@ -118,7 +121,12 @@ describe("analytics query routes satisfy their descriptors", () => {
 
   it("rejects an event whose source the contract does not declare", async () => {
     // The parent returned this row unvalidated with a 200.
-    const routes = app({ query: vi.fn(async () => [{ ...EVENT, eventSource: "edge" }]) });
+    const routes = app({
+      listEvents: vi.fn(async () => ({
+        items: [{ ...EVENT, eventSource: "edge" }],
+        nextCursor: null,
+      })),
+    });
 
     const response = await routes.request("/events");
     const payload = (await response.json()) as { code?: string };

@@ -172,4 +172,22 @@ describe("upsertPublished", () => {
     const update = calls.find(([method]) => method === "PUT");
     expect(update?.[2]).toEqual({ reused: true });
   });
+
+  it("reads the standard cursor page when listPage is set", async () => {
+    const api = vi.fn(async (method: string) =>
+      method === "GET"
+        ? {
+            data: {
+              items: [{ id: "row-1", key: "home", status: "published" }],
+              nextCursor: null,
+            },
+          }
+        : { data: {} },
+    ) as unknown as SeederApi;
+
+    const result = await upsertPublished(api, { ...base, listPage: true });
+
+    expect(result).toEqual({ id: "row-1", created: false, published: false });
+    expect(api).toHaveBeenCalledTimes(1);
+  });
 });

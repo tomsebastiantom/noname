@@ -18,7 +18,7 @@ export async function registerSchedules(schedules: ScheduleService): Promise<voi
   await schedules.ensureDefaults();
 
   const queue = getScheduleQueue();
-  const { schedules: rows } = await schedules.list();
+  const rows = await schedules.listAll();
   const wanted = new Set<string>();
 
   for (const row of rows) {

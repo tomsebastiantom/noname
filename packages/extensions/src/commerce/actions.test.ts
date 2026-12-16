@@ -21,7 +21,8 @@ const params = {
   query: null,
   locale: null,
   limit: 12,
-  offset: 0,
+  cursor: null,
+  pageAction: "reset" as const,
   productIdField: "productId",
   titleField: "title",
   priceField: "price",
@@ -47,10 +48,8 @@ describe("loadPublishedContent commerce action", () => {
           },
         },
       ],
-      limit: 12,
-      offset: 0,
+      nextCursor: null,
       locale: "en-CA",
-      nextOffset: null,
     });
 
     let state: Record<string, unknown> = {};
@@ -65,7 +64,13 @@ describe("loadPublishedContent commerce action", () => {
     expect(listing.items).toMatchObject([
       { id: "entry-1", productId: "sku-1", title: "Blue Sneakers", price: 99.99 },
     ]);
-    expect(listing).toMatchObject({ loading: false, error: null, offset: 0, limit: 12 });
+    expect(listing).toMatchObject({
+      loading: false,
+      error: null,
+      currentCursor: null,
+      previousCursors: [],
+      nextCursor: null,
+    });
     expect(getCachedProduct("sku-1")).toMatchObject({
       title: "Blue Sneakers",
       price: 99.99,
@@ -77,10 +82,8 @@ describe("loadPublishedContent commerce action", () => {
   it("keeps an omitted non-public price unavailable instead of presenting zero", async () => {
     vi.mocked(fetchPublishedContent).mockResolvedValue({
       items: [{ id: "entry-private-price", data: { productId: "sku-private" } }],
-      limit: 12,
-      offset: 0,
+      nextCursor: null,
       locale: "en-CA",
-      nextOffset: null,
     });
 
     let state: Record<string, unknown> = {};

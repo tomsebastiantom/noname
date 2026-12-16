@@ -1,6 +1,16 @@
 import type { DocumentDTO } from "./common";
 import type { ContentSnapshotDTO } from "./content";
 
+/** A snapshot row plus the exact microsecond `createdAt` literal used as its cursor key. */
+export interface ContentSnapshotCursorRow extends ContentSnapshotDTO {
+  cursorCreatedAt: string;
+}
+
+export interface ContentSnapshotPageRequest {
+  limit: number;
+  cursor?: { createdAt: string; id: string };
+}
+
 /**
  * Preview changesets (`content_snapshots`) and the reads that are scoped to one.
  *
@@ -12,7 +22,14 @@ import type { ContentSnapshotDTO } from "./content";
 export interface ContentSnapshotStore {
   createSnapshot(orgId: string, label: string, createdBy: string): Promise<ContentSnapshotDTO>;
   getSnapshot(orgId: string, id: string): Promise<ContentSnapshotDTO | null>;
-  listSnapshots(orgId: string): Promise<ContentSnapshotDTO[]>;
+  /**
+   * One keyset page of the org's snapshots, newest first by `(created_at DESC, id DESC)`.
+   * Returns at most `limit + 1` rows including the exact timestamp literal for the cursor.
+   */
+  listSnapshots(
+    orgId: string,
+    page: ContentSnapshotPageRequest,
+  ): Promise<ContentSnapshotCursorRow[]>;
   /**
    * Copy the given documents into `preview` under one snapshot. The drafts are **not** mutated.
    * Archives any previously published preview sibling of the same (type, key, segment).

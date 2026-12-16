@@ -11,6 +11,7 @@ import type {
   DocumentRowStore,
   DocumentStorage,
   DocumentVersionHistory,
+  LayoutListStore,
   RouteDocumentStore,
   TenantSettingsStore,
 } from "../../../kernel/documents/ports";
@@ -50,6 +51,7 @@ interface Stores {
   ContentSnapshotStore: ContentSnapshotStore;
   DocumentVersionHistory: DocumentVersionHistory;
   DocumentOpLog: DocumentOpLog;
+  LayoutListStore: LayoutListStore;
   RouteDocumentStore: RouteDocumentStore;
 }
 
@@ -90,7 +92,7 @@ const PARTITION = {
   ContentDocumentStore: ["listPublishedContent", "findDocumentsBySearchText"],
   ContentPublicationStore: ["listContentPublications", "publishContentLocales"],
   ContentCollectionStore: ["findCollectionSlug", "findCollectionIdBySlug"],
-  AssetDocumentStore: ["findAssetByHash"],
+  AssetDocumentStore: ["findAssetByHash", "listAssetPage"],
   ContentSnapshotStore: [
     "createSnapshot",
     "getSnapshot",
@@ -103,7 +105,8 @@ const PARTITION = {
   ],
   DocumentVersionHistory: ["listVersions", "versionAt"],
   DocumentOpLog: ["recordDocumentOp", "listDocumentOps"],
-  RouteDocumentStore: ["findPublishedRouteByPath"],
+  LayoutListStore: ["listLayoutRows"],
+  RouteDocumentStore: ["findPublishedRouteByPath", "listRouteRows"],
 } as const satisfies { [N in StoreName]: readonly (keyof Stores[N])[] };
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -131,6 +134,7 @@ const disjointPairs: DisjointPairs = {
   ContentSnapshotStore: true,
   DocumentVersionHistory: true,
   DocumentOpLog: true,
+  LayoutListStore: true,
   RouteDocumentStore: true,
 };
 
@@ -161,11 +165,12 @@ describe("DocumentStorage partition", () => {
       ContentDocumentStore: 2,
       ContentPublicationStore: 2,
       ContentCollectionStore: 2,
-      AssetDocumentStore: 1,
+      AssetDocumentStore: 2,
       ContentSnapshotStore: 8,
       DocumentVersionHistory: 2,
       DocumentOpLog: 2,
-      RouteDocumentStore: 1,
+      LayoutListStore: 1,
+      RouteDocumentStore: 2,
     });
   });
 

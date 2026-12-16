@@ -1,4 +1,4 @@
-import { storefrontContentRouteTable } from "@noname/contracts";
+import { storefrontContentQuerySchema, storefrontContentRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { requirePublicActor } from "../../../../kernel/auth/public-actor";
 import type {
@@ -7,21 +7,34 @@ import type {
   PublicContentSearchField,
   TenantSettingsService,
 } from "../../../../kernel/documents/ports";
+import {
+  type CursorCodec,
+  parsePageQuery,
+  parsePageRequest,
+  pageFromRows,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { error, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
+import {
+  assertTimestampIdCursorPosition,
+  lazyDocumentsCursorCodec,
+  STOREFRONT_CONTENT_CURSOR_KIND,
+  storefrontContentFingerprint,
+  type TimestampIdCursorPosition,
+} from "../../pagination";
 
 const CONTENT_TYPE_RE = /^[a-z0-9_]{1,64}$/;
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 100;
-const MAX_OFFSET = 1_000_000;
-const MAX_QUERY_LENGTH = 160;
 
 type StorefrontContentDeps = {
   contentTypes: ContentTypeDocumentService;
   storage: Pick<DocumentStorage, "findCollectionIdBySlug" | "listPublishedContent">;
   tenantSettings: TenantSettingsService;
+  /** Test/deployment injection; production resolves the shared env codec lazily. */
+  cursorCodec?: CursorCodec;
 };
 
 function canonicalLocale(value: string | undefined): string | null {
@@ -32,16 +45,6 @@ function canonicalLocale(value: string | undefined): string | null {
     noteSwallowed("documents.storefront-content", cause);
     return null;
   }
-}
-
-function parseBoundedInteger(
-  value: string | undefined,
-  fallback: number,
-  min: number,
-  max: number,
-) {
-  if (!value || !/^\d+$/.test(value)) return fallback;
-  return Math.min(Math.max(Number(value), min), max);
 }
 
 export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
@@ -58,19 +61,35 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
     const definition = await deps.contentTypes.get(actor.orgId, type);
     if (!definition) return notFound(c);
 
+    const parsedQuery = storefrontContentQuerySchema.safeParse(c.req.query());
+    if (!parsedQuery.success) {
+      if (
+        parsedQuery.error.issues.some(
+          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
+        )
+      ) {
+        // Named INVALID_PAGE_LIMIT / INVALID_CURSOR errors from the shared parser.
+        parsePageQuery(c, { defaultLimit: DEFAULT_PAGE_SIZE, maxLimit: MAX_PAGE_SIZE });
+      }
+      const issue = parsedQuery.error.issues[0];
+      return error(c, issue?.message ?? "Invalid content query", 400, "BAD_REQUEST");
+    }
+
     const settings = await deps.tenantSettings.get(actor.orgId);
     const configuredLocales = (settings.locales ?? [])
       .map((locale) => canonicalLocale(locale))
       .filter((locale): locale is string => locale !== null);
     const defaultLocale =
       canonicalLocale(settings.defaultLocale) ?? configuredLocales[0] ?? "en-US";
-    const requestedLocale = canonicalLocale(c.req.query("locale") ?? undefined);
+    const requestedLocale = canonicalLocale(parsedQuery.data.locale ?? undefined);
     const locale =
       requestedLocale && configuredLocales.includes(requestedLocale)
         ? requestedLocale
         : defaultLocale;
 
-    const requestedCollection = c.req.query("collection")?.trim();
+    const basePage = { nextCursor: null as string | null, locale };
+
+    const requestedCollection = parsedQuery.data.collection?.trim();
     let collectionId: string | undefined;
     if (requestedCollection) {
       collectionId =
@@ -80,25 +99,14 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
           c,
           parseWire(
             storefrontContentRouteTable.list.response,
-            {
-              items: [],
-              locale,
-              limit: parseBoundedInteger(c.req.query("limit"), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE),
-              offset: parseBoundedInteger(c.req.query("offset"), 0, 0, MAX_OFFSET),
-              nextOffset: null,
-            },
+            { ...basePage, items: [] },
             "storefront content page",
           ),
         );
       }
     }
 
-    const limit = parseBoundedInteger(c.req.query("limit"), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
-    const offset = parseBoundedInteger(c.req.query("offset"), 0, 0, MAX_OFFSET);
-    const query = c.req.query("q")?.trim() ?? "";
-    if (query.length > MAX_QUERY_LENGTH) {
-      return error(c, `Search query must be at most ${MAX_QUERY_LENGTH} characters`, 400);
-    }
+    const query = parsedQuery.data.q?.trim() ?? "";
     const publicFields = definition.schema.fields.filter((field) =>
       field.permissions?.read?.includes("public"),
     );
@@ -106,6 +114,29 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       key: field.key,
       isLocalizable: field.isLocalizable,
     }));
+    const fields = publicFields.map((field) => ({
+      key: field.key,
+      isLocalizable: field.isLocalizable,
+    }));
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const fingerprint = storefrontContentFingerprint({
+      orgId: actor.orgId,
+      type,
+      ...(collectionId ? { collectionId } : {}),
+      locale,
+      defaultLocale,
+      ...(query ? { query } : {}),
+      fields: searchFields,
+    });
+    const request = parsePageRequest<TimestampIdCursorPosition>(c, {
+      codec,
+      kind: STOREFRONT_CONTENT_CURSOR_KIND,
+      fingerprint,
+      defaultLimit: DEFAULT_PAGE_SIZE,
+      maxLimit: MAX_PAGE_SIZE,
+    });
+    const decoded =
+      request.position === null ? null : assertTimestampIdCursorPosition(request.position);
     const records = await deps.storage.listPublishedContent({
       orgId: actor.orgId,
       type,
@@ -115,15 +146,17 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       query: query || undefined,
       searchFields,
       // The adapter composes these fields from published slices only (shared + locale + default).
-      fields: publicFields.map((field) => ({
-        key: field.key,
-        isLocalizable: field.isLocalizable,
-      })),
-      limit: limit + 1,
-      offset,
+      fields,
+      limit: request.limit + 1,
+      ...(decoded ? { cursor: { createdAt: decoded[0], id: decoded[1] } } : {}),
     });
-    const hasMore = records.length > limit;
-    const items = records.slice(0, limit).map((record) => {
+    const page = pageFromRows(
+      records,
+      request.limit,
+      (record) => [record.cursorCreatedAt, record.id] as const,
+      { codec, kind: STOREFRONT_CONTENT_CURSOR_KIND, fingerprint },
+    );
+    const items = page.items.map((record) => {
       const data: Record<string, unknown> = {};
       for (const field of publicFields) {
         if (Object.hasOwn(record.data, field.key) && record.data[field.key] !== undefined) {
@@ -137,7 +170,7 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       c,
       parseWire(
         storefrontContentRouteTable.list.response,
-        { items, locale, limit, offset, nextOffset: hasMore ? offset + limit : null },
+        { items, nextCursor: page.nextCursor, locale },
         "storefront content page",
       ),
     );

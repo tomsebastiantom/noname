@@ -1,5 +1,10 @@
-import { analyticsQueryRouteTable } from "@noname/contracts";
+import {
+  analyticsEventSchema,
+  analyticsQueryRouteTable,
+  type CursorPage,
+} from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
+import { buildPageUrl, parseCursorPage } from "../lib/pagination";
 
 export type AnalyticsEventRow = import("@noname/contracts").AnalyticsEvent;
 
@@ -35,18 +40,46 @@ export interface AnalyticsEventQueryFilters {
   locale?: string;
 }
 
+export interface AnalyticsEventsQuery extends AnalyticsEventQueryFilters {
+  limit?: number;
+  cursor?: string | null;
+}
+
+export type AnalyticsEventsPage = CursorPage<AnalyticsEventRow>;
+
+/** Shared `limit`/`cursor` URL builder with the event filters preserved. */
+export function analyticsEventsPageUrl(query: AnalyticsEventsQuery = {}): string {
+  return buildPageUrl(
+    analyticsQueryRouteTable.events.path,
+    { limit: query.limit, cursor: query.cursor },
+    {
+      eventType: query.eventType,
+      eventSource: query.eventSource,
+      from: query.from,
+      to: query.to,
+      sessionId: query.sessionId,
+      schemaId: query.schemaId,
+      variantId: query.variantId,
+      audienceKey: query.audienceKey,
+      audienceDefinitionVersion: query.audienceDefinitionVersion,
+      bindingId: query.bindingId,
+      bindingVersion: query.bindingVersion,
+      decisionId: query.decisionId,
+      pageKey: query.pageKey,
+      locale: query.locale,
+    },
+  );
+}
+
+/** One events page, parsed by the shared strict cursor-page helper. */
 export async function fetchAnalyticsEvents(
-  limit = 50,
-  filters: AnalyticsEventQueryFilters = {},
-): Promise<AnalyticsEventRow[]> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== "") params.set(key, String(value));
-  }
-  // The table owns the path; the schema owns the payload (CON-01).
+  query: AnalyticsEventsQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<AnalyticsEventsPage> {
   return apiFetchDataParsed(
-    `${analyticsQueryRouteTable.events.path}?${params}`,
-    analyticsQueryRouteTable.events.response,
+    analyticsEventsPageUrl(query),
+    { parse: (value) => parseCursorPage(analyticsEventSchema, value) },
+    options.signal ? { signal: options.signal } : {},
   );
 }
 

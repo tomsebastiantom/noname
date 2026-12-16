@@ -7,6 +7,7 @@ import type { ContentTypeRegistry } from "./content-type-registry";
 import type { DocumentOpLog } from "./document-op-log";
 import type { DocumentRowStore } from "./document-row-store";
 import type { DocumentVersionHistory } from "./document-version-history";
+import type { LayoutListStore } from "./layout";
 import type { RouteDocumentStore } from "./routes";
 import type { TenantSettingsStore } from "./tenant-settings-store";
 
@@ -56,4 +57,5 @@ export interface DocumentStorage
     ContentSnapshotStore,
     DocumentVersionHistory,
     DocumentOpLog,
+    LayoutListStore,
     RouteDocumentStore {}

@@ -31,7 +31,6 @@ import {
   loginBrandingLabels,
   loginViewLabels,
   pageEntryAdminLabels,
-  pageTreeAdminLabels,
   platformTenantsAdminLabels,
   schedulesAdminLabels,
   scopeAdminLabels,
@@ -686,9 +685,9 @@ export const adminLayoutSpec = adminPanelSpec(["layoutAdmin"], {
   layoutAdmin: {
     type: "LayoutEntryAdmin",
     props: panelProps(
-      { segment: "default" },
-      "Layout templates",
-      "Edit json-render specs for home, login, and other templates. Publish to update the live site.",
+      { segment: "" },
+      "Layouts",
+      "Presentation templates that render routes, with segment variants and publish state.",
       layoutAdminLabels,
     ),
   },
@@ -712,30 +711,26 @@ export const adminHomeSpec = adminPanelSpec(["loadOverview", "home"], {
   },
 });
 
-export const adminPagesSpec = adminPanelSpec(["loadPages", "pagesAdmin"], {
-  loadPages: {
-    type: "MountAction",
-    props: specProps({ action: "listRoutingPages" }, {}),
-  },
+export const adminPagesSpec = adminPanelSpec(["pagesAdmin"], {
   pagesAdmin: {
     type: "PageEntryAdmin",
     props: panelProps(
       {},
-      "Pages",
-      "Routes: a public path and locale rendered by a layout and optional content entry.",
+      "Routes",
+      "Public paths and locales, each rendered by a layout and an optional content entry.",
       pageEntryAdminLabels,
     ),
   },
 });
 
-export const adminPagesTreeSpec = adminPanelSpec(["treeAdmin"], {
-  treeAdmin: {
-    type: "PageTreeAdmin",
+export const adminPagesTreeSpec = adminPanelSpec(["pagesAdmin"], {
+  pagesAdmin: {
+    type: "PageEntryAdmin",
     props: panelProps(
-      { locale: "en-US", pageDocumentsHref: "/admin/pages" },
-      "Routes overview",
-      "All public paths with their locale, layout, optional content and status.",
-      pageTreeAdminLabels,
+      {},
+      "Routes",
+      "Public paths and locales, each rendered by a layout and an optional content entry.",
+      pageEntryAdminLabels,
     ),
   },
 });

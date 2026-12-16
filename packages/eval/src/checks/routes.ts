@@ -44,7 +44,7 @@ type LayoutRecord = {
   status?: string;
   data?: { spec?: { elements?: Record<string, LayoutElement> } };
 };
-type LayoutsResponse = { data?: LayoutRecord[] };
+type LayoutsResponse = { data?: { items?: LayoutRecord[] } };
 
 /** Identity of a resolved page: the template plus the shape of its element tree. */
 function signatureOf(response: EdgeSchemaProbe): string {
@@ -171,7 +171,7 @@ const routes: Check["run"] = async (ctx) => {
   const layouts = await ctx.client.getJson<LayoutsResponse>("/api/documents/layout");
   const rawLayoutByTemplate = layouts.ok
     ? new Map(
-        (layouts.data?.data ?? [])
+        (layouts.data?.data?.items ?? [])
           .filter(
             (layout): layout is LayoutRecord & { key: string } => typeof layout.key === "string",
           )

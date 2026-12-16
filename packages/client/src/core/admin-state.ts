@@ -85,6 +85,7 @@ export const ADMIN_STATE = {
   },
   routing: {
     pages: "/admin/routing/pages",
+    nextCursor: "/admin/routing/nextCursor",
     currentPage: "/admin/routing/currentPage",
     loading: "/admin/routing/loading",
     error: "/admin/routing/error",
@@ -160,6 +161,10 @@ export const ADMIN_STATE = {
   },
   analytics: {
     events: "/admin/analytics/events",
+    /** Opaque continuation cursor from the last events page; `null` means the final page. */
+    nextCursor: "/admin/analytics/nextCursor",
+    /** Cursor history from the shared CursorPager: `[null]` is page 1, each Next appends its cursor. */
+    pageCursors: "/admin/analytics/pageCursors",
     aggregations: "/admin/analytics/aggregations",
     loading: "/admin/analytics/loading",
     error: "/admin/analytics/error",

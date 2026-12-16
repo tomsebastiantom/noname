@@ -188,7 +188,6 @@ function createStore(initial: { locales?: string[]; defaultLocale?: string } = {
       defaultLocale: string;
       fields: Array<{ key: string; isLocalizable: boolean }>;
       limit: number;
-      offset: number;
     }) =>
       [...rows.values()]
         .filter(
@@ -199,7 +198,7 @@ function createStore(initial: { locales?: string[]; defaultLocale?: string } = {
             row.environment === "live",
         )
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
-        .slice(filters.offset, filters.offset + filters.limit)
+        .slice(0, filters.limit)
         .map((row) => ({
           id: row.id,
           data: composePublishedContent(

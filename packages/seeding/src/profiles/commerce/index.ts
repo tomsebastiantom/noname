@@ -633,6 +633,7 @@ async function publishCommerceLayout(
 ): Promise<void> {
   const result = await upsertPublished<LayoutRow>(api, {
     listPath: `/api/documents/layout?segment=default&templateName=${encodeURIComponent(templateName)}`,
+    listPage: true,
     match: (row) => row.key === templateName,
     createPath: "/api/documents/layout",
     createBody: { templateName, segment: "default", spec, renderAs: "standalone" },
@@ -672,9 +673,9 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
     { path: "/search", layoutRef: SEARCH_LAYOUT_KEY, contentRef: null },
   ];
 
-  const { data: existingRoutes } = await api<{
-    data: { id: string; data: { path: string; locale: string } }[];
-  }>("GET", "/api/documents/routes");
+  const { data: existingRoutePage } = await api<{
+    data: { items: { id: string; data: { path: string; locale: string } }[] };
+  }>("GET", "/api/documents/routes?limit=200");
 
   // The home grid and detail page bind the demo product; collection/search pages load published content.
   for (const route of routes) {
@@ -684,7 +685,7 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
       layoutRef: route.layoutRef,
       contentRef: route.contentRef,
     };
-    const existing = existingRoutes.find(
+    const existing = existingRoutePage.items.find(
       (row) => row.data.path === route.path && row.data.locale === "en-US",
     );
     if (existing) {

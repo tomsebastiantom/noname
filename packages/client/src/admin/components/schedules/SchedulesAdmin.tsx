@@ -75,7 +75,9 @@ function errorText(props: SchedulesAdminProps, error: string | null): string | n
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();
   const data = useStateValue(ADMIN_STATE.schedules.list) as {
-    schedules?: ScheduleView[];
+    items?: ScheduleView[];
+    nextCursor?: string | null;
+    pageCursors?: Array<string | null>;
     definitions?: Definition[];
   } | null;
   const loading = useStateValue(ADMIN_STATE.schedules.loading) as boolean | null;
@@ -90,8 +92,10 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
     void execute({ action, ...(params ? { params } : {}) });
   const displayNotice = notice ? noticeText(props, notice) : null;
 
-  const schedules = data?.schedules ?? [];
+  const schedules = data?.items ?? [];
   const definitions = data?.definitions ?? [];
+  const nextCursor = data?.nextCursor ?? null;
+  const hasPreviousPage = (data?.pageCursors?.length ?? 1) > 1;
 
   return (
     <section className="space-y-5">
@@ -156,6 +160,22 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
         </button>
         <button type="button" className="text-sm underline" onClick={() => run("loadSchedules")}>
           {loading ? props.refreshingLabel : props.refreshLabel}
+        </button>
+        <button
+          type="button"
+          className="text-sm underline disabled:opacity-40"
+          disabled={Boolean(loading) || !hasPreviousPage}
+          onClick={() => run("previousSchedulePage")}
+        >
+          {props.previousPageLabel}
+        </button>
+        <button
+          type="button"
+          className="text-sm underline disabled:opacity-40"
+          disabled={Boolean(loading) || !nextCursor}
+          onClick={() => run("nextSchedulePage")}
+        >
+          {props.nextPageLabel}
         </button>
       </form>
 

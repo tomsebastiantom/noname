@@ -1,12 +1,13 @@
 import {
   type LayoutDto,
+  type LayoutListPageDto,
   layoutDtoSchema,
   layoutRouteTable,
-  layoutsDtoSchema,
 } from "@noname/contracts";
 import { layoutDocumentLabels } from "@noname/layout-defaults";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
+import { buildPageUrl, parseCursorPage } from "../lib/pagination";
 
 export interface LayoutRow {
   id: string;
@@ -28,6 +29,18 @@ export interface LayoutSummary {
   status: string;
   id: string;
   hasContentRef: boolean;
+  contentRef: string | null;
+  updatedAt: string;
+}
+
+export interface LayoutListQuery {
+  /** Search template name/content ref. */
+  q?: string;
+  status?: "draft" | "published" | "archived";
+  segment?: string;
+  templateName?: string;
+  limit?: number;
+  cursor?: string | null;
 }
 
 export function layoutTemplateFromPath(pathname: string): string {
@@ -57,50 +70,109 @@ function layoutRowFromDto(dto: LayoutDto): LayoutRow {
   };
 }
 
-export async function listLayouts(segment = "default"): Promise<LayoutSummary[]> {
-  const rows = (
-    await apiFetchDataParsed(
-      `${layoutRouteTable.list.path}?segment=${encodeURIComponent(segment)}`,
-      layoutsDtoSchema,
-    )
-  ).map(layoutRowFromDto);
+function layoutSummaryFromDto(dto: LayoutDto): LayoutSummary {
+  const contentRef = typeof dto.data.contentRef === "string" ? dto.data.contentRef : null;
+  return {
+    templateName: dto.key,
+    segment: dto.segment,
+    status: dto.status,
+    id: dto.id,
+    hasContentRef: Boolean(contentRef),
+    contentRef,
+    updatedAt: dto.updatedAt,
+  };
+}
 
-  const byKey = new Map<string, LayoutRow>();
+/** Standard layouts-list URL: `limit` + opaque `cursor` through the shared client helper. */
+export function layoutListPageUrl(query: LayoutListQuery = {}): string {
+  return buildPageUrl(
+    layoutRouteTable.list.path,
+    { limit: query.limit, cursor: query.cursor },
+    {
+      q: query.q?.trim() || undefined,
+      status: query.status,
+      segment: query.segment?.trim() || undefined,
+      templateName: query.templateName?.trim() || undefined,
+    },
+  );
+}
+
+export function parseLayoutListPage(value: unknown): LayoutListPageDto {
+  return parseCursorPage(layoutDtoSchema, value);
+}
+
+/** One Layouts page: use this as the shared CursorPager `fetchPage`. */
+export async function listLayoutsPage(
+  query: LayoutListQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<LayoutListPageDto> {
+  const init: RequestInit = options.signal ? { signal: options.signal } : {};
+  return apiFetchDataParsed(layoutListPageUrl(query), { parse: parseLayoutListPage }, init);
+}
+
+/**
+ * Gather option rows for a selector by following the server cursors. This is not filtering or
+ * sorting in the browser: each page is the server's keyset page; it only collects the finite
+ * option set. Admin lists use `CursorPager` directly and never call this.
+ */
+export async function listAllLayouts(
+  query: Omit<LayoutListQuery, "limit" | "cursor"> = {},
+): Promise<LayoutDto[]> {
+  const rows: LayoutDto[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await listLayoutsPage({ ...query, limit: 200, ...(cursor ? { cursor } : {}) });
+    rows.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return rows;
+}
+
+/** One row per template (draft preferred while editing), sorted by template name for a selector. */
+export async function listLayoutOptions(
+  query: Omit<LayoutListQuery, "limit" | "cursor"> = {},
+): Promise<LayoutSummary[]> {
+  const rows = await listAllLayouts(query);
+  const byKey = new Map<string, LayoutDto>();
   for (const row of rows) {
     const existing = byKey.get(row.key);
-    if (!existing) {
-      byKey.set(row.key, row);
-      continue;
-    }
-    if (row.status === "draft" && existing.status !== "draft") {
+    if (!existing || (row.status === "draft" && existing.status !== "draft")) {
       byKey.set(row.key, row);
     }
   }
-
   return [...byKey.values()]
-    .map((row) => ({
-      templateName: row.key,
-      segment: row.segment,
-      status: row.status,
-      id: row.id,
-      hasContentRef: Boolean(row.data.contentRef),
-    }))
+    .map(layoutSummaryFromDto)
     .sort((a, b) => a.templateName.localeCompare(b.templateName));
 }
 
+async function findLayoutRow(
+  templateName: string,
+  segment: string,
+  status?: "draft" | "published",
+): Promise<LayoutRow | null> {
+  const page = await listLayoutsPage({
+    templateName,
+    segment,
+    ...(status ? { status } : {}),
+    limit: 1,
+  });
+  return page.items[0] ? layoutRowFromDto(page.items[0]) : null;
+}
+
+/**
+ * Resolve the editor row for one template+segment with the paged list endpoint. Draft wins (the
+ * editable row), then published, then any row; each status query asks for one row so the result
+ * is independent of how many versions/segments share the template.
+ */
 export async function getLayoutForTemplate(
   templateName: string,
   segment = "default",
 ): Promise<LayoutRow | null> {
-  const rows = (
-    await apiFetchDataParsed(
-      `${layoutRouteTable.list.path}?segment=${encodeURIComponent(segment)}&templateName=${encodeURIComponent(templateName)}`,
-      layoutsDtoSchema,
-    )
-  ).map(layoutRowFromDto);
-  const draft = rows.find((r) => r.status === "draft");
-  const published = rows.find((r) => r.status === "published");
-  return draft ?? published ?? rows[0] ?? null;
+  return (
+    (await findLayoutRow(templateName, segment, "draft")) ??
+    (await findLayoutRow(templateName, segment, "published")) ??
+    (await findLayoutRow(templateName, segment))
+  );
 }
 
 export function specToJson(spec: Record<string, unknown> | undefined): string {

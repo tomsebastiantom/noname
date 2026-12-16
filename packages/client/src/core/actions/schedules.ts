@@ -1,5 +1,11 @@
-import { schedulePath, scheduleRouteTable } from "@noname/contracts";
+import {
+  type ScheduleDefinitionDto,
+  type ScheduleViewDto,
+  schedulePath,
+  scheduleRouteTable,
+} from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
+import { buildPageUrl, CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
 import type { CatalogActionHandler } from "./types";
@@ -11,6 +17,78 @@ import type { CatalogActionHandler } from "./types";
  * behaviour and behaviour is reviewed. The panel says so instead of offering a form that could never be honest.
  */
 const STATE = ADMIN_STATE.schedules;
+
+type ScheduleListState = {
+  items: ScheduleViewDto[];
+  nextCursor: string | null;
+  definitions: ScheduleDefinitionDto[];
+  pageCursors: Array<string | null>;
+};
+
+let schedulePager: CursorPager<ScheduleViewDto, Record<string, never>> | null = null;
+let scheduleSink: ((path: string, value: unknown) => void) | null = null;
+let scheduleUnsubscribe: (() => void) | null = null;
+let scheduleDefinitions: ScheduleDefinitionDto[] = [];
+
+function mirrorScheduleState(): void {
+  if (!schedulePager || !scheduleSink) return;
+  const state = schedulePager.getState();
+  scheduleSink(STATE.list, {
+    items: [...state.items],
+    nextCursor: state.nextCursor,
+    definitions: scheduleDefinitions,
+    pageCursors:
+      state.currentCursor === null && state.previousCursors.length === 0
+        ? [null]
+        : [
+            ...state.previousCursors,
+            ...(state.currentCursor === null ? [] : [state.currentCursor]),
+          ],
+  } satisfies ScheduleListState);
+  scheduleSink(STATE.error, state.error ? messageOf(state.error) : null);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function attachSchedulePager(setState: (path: string, value: unknown) => void) {
+  scheduleSink = setState;
+  if (!schedulePager) {
+    schedulePager = new CursorPager<ScheduleViewDto, Record<string, never>>({
+      query: {},
+      fetchPage: async ({ cursor, limit, signal }) => {
+        const page = await apiFetchDataParsed(
+          buildPageUrl(
+            scheduleRouteTable.list.path,
+            {
+              ...(limit !== undefined ? { limit } : {}),
+              ...(cursor !== null ? { cursor } : {}),
+            },
+          ),
+          scheduleRouteTable.list.response,
+          signal ? { signal } : {},
+        );
+        scheduleDefinitions = page.definitions;
+        return { items: page.items, nextCursor: page.nextCursor };
+      },
+    });
+  }
+  if (!scheduleUnsubscribe) {
+    const pager = schedulePager;
+    scheduleUnsubscribe = pager.subscribe(() => mirrorScheduleState());
+  }
+  return schedulePager;
+}
+
+/** Test-only reset of the module-scoped pager between action tests. */
+export function resetSchedulePagerForTests(): void {
+  schedulePager?.dispose();
+  schedulePager = null;
+  scheduleSink = null;
+  scheduleUnsubscribe = null;
+  scheduleDefinitions = [];
+}
 
 /** Stable codes for failures without a server message; `SchedulesAdmin` maps them to its label props. */
 export const SCHEDULE_ERROR_CODES = {
@@ -35,23 +113,40 @@ async function loadSchedules(setState: (path: string, value: unknown) => void): 
   setState(STATE.loading, true);
   setState(STATE.error, null);
   try {
-    // The panel needs both halves: the schedules to show and the definitions it may create from.
-    const data = await apiFetchDataParsed(
-      scheduleRouteTable.list.path,
-      scheduleRouteTable.list.response,
-    );
-    setState(STATE.list, { schedules: data.schedules, definitions: data.definitions });
+    const pager = attachSchedulePager(setState);
+    await pager.loadFirst();
   } catch (cause) {
     setState(STATE.error, actionError(cause, SCHEDULE_ERROR_CODES.load));
-    setState(STATE.list, { schedules: [], definitions: [] });
+    setState(STATE.list, {
+      items: [],
+      nextCursor: null,
+      definitions: [],
+      pageCursors: [null],
+    } satisfies ScheduleListState);
   } finally {
     setState(STATE.loading, false);
   }
 }
 
+async function changeSchedulePage(
+  direction: "next" | "previous",
+  setState: (path: string, value: unknown) => void,
+): Promise<void> {
+  const pager = attachSchedulePager(setState);
+  await (direction === "next" ? pager.next() : pager.previous());
+}
+
 export const scheduleActions = {
   loadSchedules: (async (_params, setState) => {
     await loadSchedules(setState);
+  }) satisfies CatalogActionHandler,
+
+  nextSchedulePage: (async (_params, setState) => {
+    await changeSchedulePage("next", setState);
+  }) satisfies CatalogActionHandler,
+
+  previousSchedulePage: (async (_params, setState) => {
+    await changeSchedulePage("previous", setState);
   }) satisfies CatalogActionHandler,
 
   runSchedule: (async (params, setState) => {

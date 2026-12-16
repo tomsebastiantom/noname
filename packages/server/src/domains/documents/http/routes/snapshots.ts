@@ -1,16 +1,25 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
-import { documentSnapshotRouteTable } from "@noname/contracts";
+import { documentSnapshotRouteTable, snapshotListQuerySchema } from "@noname/contracts";
 import {
   type PreviewTraceBlocker,
   previewPromoteSnapshotInputSchema,
 } from "@noname/contracts/edge";
 import type { Context, Hono } from "hono";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest, pageFromRows } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, error, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "../../deps";
+import {
+  assertTimestampIdCursorPosition,
+  DOCUMENT_SNAPSHOTS_CURSOR_KIND,
+  documentSnapshotsFingerprint,
+  lazyDocumentsCursorCodec,
+  type TimestampIdCursorPosition,
+} from "../../pagination";
 
 /**
  * Preview changesets (PREVIEW-IMPLEMENTATION-PLAN §2.1).
@@ -68,11 +77,48 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
   routes.get("/snapshots", async (c) => {
     const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
     if (actor instanceof Response) return actor;
+    const parsed = snapshotListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid snapshot list query",
+      );
+    }
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const fingerprint = documentSnapshotsFingerprint(actor.orgId);
+    const request = parsePageRequest<TimestampIdCursorPosition>(c, {
+      codec,
+      kind: DOCUMENT_SNAPSHOTS_CURSOR_KIND,
+      fingerprint,
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const decoded =
+      request.position === null ? null : assertTimestampIdCursorPosition(request.position);
+    const rows = await storage.listSnapshots(actor.orgId, {
+      limit: request.limit,
+      ...(decoded ? { cursor: { createdAt: decoded[0], id: decoded[1] } } : {}),
+    });
+    const page = pageFromRows(
+      rows,
+      request.limit,
+      (row) => [row.cursorCreatedAt, row.id] as const,
+      { codec, kind: DOCUMENT_SNAPSHOTS_CURSOR_KIND, fingerprint },
+    );
     return ok(
       c,
       parseWire(
         documentSnapshotRouteTable.snapshots.response,
-        { snapshots: await storage.listSnapshots(actor.orgId) },
+        {
+          items: page.items.map(({ cursorCreatedAt: _cursor, ...snapshot }) => snapshot),
+          nextCursor: page.nextCursor,
+        },
         "snapshots",
       ),
     );

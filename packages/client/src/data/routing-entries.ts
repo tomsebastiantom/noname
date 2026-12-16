@@ -1,37 +1,70 @@
-import { routeRouteTable } from "@noname/contracts";
-import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import {
+  type RouteDto,
+  type RouteListPageDto,
+  routeDtoSchema,
+  routeRouteTable,
+} from "@noname/contracts";
+import { apiFetchDataOptionalParsed, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl, parseCursorPage } from "../lib/pagination";
 
 /** One route document: a canonical public path + locale with its layout and optional content reference. */
-export interface RouteView {
-  id: string;
-  key: string;
-  status: string;
-  data: {
-    path: string;
-    locale: string;
-    layoutRef: string;
-    contentRef: string | null;
-  };
-}
-
+export type RouteView = RouteDto;
 export type RouteViewData = RouteView["data"];
 
 export const ROUTING_DEFAULT_LOCALE = "en-US";
 
-/** The route id segment of `/admin/pages/:id`; the tree path (if still linked) is not an id. */
+export interface RouteListQuery {
+  /** Search path, layout template or content ref. */
+  q?: string;
+  status?: "draft" | "published" | "archived";
+  layoutRef?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+/** The route id segment of `/admin/pages/:id`; the tree/new paths are not ids. */
 export function routeIdFromPath(pathname: string): string {
   const match = pathname.match(/^\/admin\/pages\/?([^/]+)/);
   const segment = match?.[1]?.trim() ?? "";
-  if (!segment || segment === "tree") return "";
-  return segment;
+  if (!segment || segment === "tree" || segment === "new") return "";
+  return decodeURIComponent(segment);
 }
 
-export async function listRoutingPages(): Promise<RouteView[]> {
-  return apiFetchDataParsed(routeRouteTable.list.path, routeRouteTable.list.response);
+export function isNewRoutePath(pathname: string): boolean {
+  return /^\/admin\/pages\/new\/?$/.test(pathname);
+}
+
+/**
+ * Build the standard route-list URL: `limit` + opaque `cursor` through the shared client helper,
+ * with blank/absent filters omitted. Search is trimmed so whitespace-only text is no filter.
+ */
+export function routeListPageUrl(query: RouteListQuery = {}): string {
+  return buildPageUrl(
+    routeRouteTable.list.path,
+    { limit: query.limit, cursor: query.cursor },
+    {
+      q: query.q?.trim() || undefined,
+      status: query.status,
+      layoutRef: query.layoutRef?.trim() || undefined,
+    },
+  );
+}
+
+export function parseRouteListPage(value: unknown): RouteListPageDto {
+  return parseCursorPage(routeDtoSchema, value);
+}
+
+/** One Routes page: use this as the shared CursorPager `fetchPage`. */
+export async function listRoutesPage(
+  query: RouteListQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<RouteListPageDto> {
+  const init: RequestInit = options.signal ? { signal: options.signal } : {};
+  return apiFetchDataParsed(routeListPageUrl(query), { parse: parseRouteListPage }, init);
 }
 
 export async function loadRoutingPage(id: string): Promise<RouteView | null> {
-  return apiFetchDataParsed(
+  return apiFetchDataOptionalParsed(
     routeRouteTable.get.path.replace(":id", encodeURIComponent(id)),
     routeRouteTable.get.response,
   );
@@ -68,4 +101,30 @@ export async function deleteRoutingPage(id: string): Promise<void> {
   await apiFetchVoid(routeRouteTable.remove.path.replace(":id", encodeURIComponent(id)), {
     method: "DELETE",
   });
+}
+
+/** Browser-side mirror of the server's canonical route path rules. */
+export function normalizeRoutePathInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/[?#\s\\]/.test(trimmed)) return null;
+  const prefixed = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  const collapsed = prefixed.replace(/\/{2,}/g, "/");
+  return collapsed.replace(/\/+$/, "") || "/";
+}
+
+export type RouteLocaleResult =
+  | { ok: true; locale: string }
+  | { ok: false; reason: "required" | "invalid" };
+
+/** Canonical BCP 47 locale (same as the edge/API), or a named client-side validation failure. */
+export function canonicalizeRouteLocaleInput(raw: string): RouteLocaleResult {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: false, reason: "required" };
+  try {
+    const canonical = Intl.getCanonicalLocales(trimmed)[0];
+    return canonical ? { ok: true, locale: canonical } : { ok: false, reason: "invalid" };
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
 }

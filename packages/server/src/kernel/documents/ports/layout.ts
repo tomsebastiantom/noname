@@ -1,4 +1,6 @@
 import type { WriteAudit } from "@noname/auth";
+import type { CursorPage } from "@noname/contracts";
+import type { CursorCodec } from "../../http/pagination";
 import type { DocumentDTO, DocumentEnvironment, DocumentVersionDTO } from "./common";
 
 export type LayoutStatus = "draft" | "published" | "archived";
@@ -7,6 +9,37 @@ export interface LayoutFilters {
   templateName?: string;
   segment?: string;
   status?: LayoutStatus;
+  /** Search template name/content ref. */
+  q?: string;
+}
+
+/** Normalised layout-list filter/search; every member is part of the cursor fingerprint. */
+export interface LayoutListFilter {
+  templateName: string | null;
+  segment: string | null;
+  status: LayoutStatus | null;
+  q: string | null;
+}
+
+/** Self-contained keyset position for the layout list: `[templateName, id]`. */
+export type LayoutCursorPosition = readonly [string, string];
+
+export interface LayoutListPageRequest {
+  limit: number;
+  position: LayoutCursorPosition | null;
+}
+
+/** Type-scoped list read for the paged Layouts admin API. */
+export interface LayoutListStore {
+  /**
+   * At most `limit + 1` layout rows in the collection's total order (`key ASC, id ASC`), after
+   * the optional keyset position. The store owns the SQL predicate/index.
+   */
+  listLayoutRows(
+    orgId: string,
+    filters: LayoutListFilter,
+    page: LayoutListPageRequest,
+  ): Promise<DocumentDTO[]>;
 }
 
 export interface LayoutDTO extends DocumentDTO {
@@ -51,6 +84,8 @@ export interface ResolvedLayout {
 }
 
 export interface LayoutDocumentService {
+  /** Deployment codec used by the HTTP list parser; lazily resolved from env, never hardcoded. */
+  codec(): CursorCodec;
   create(orgId: string, input: CreateLayoutInput): Promise<LayoutDTO>;
   update(
     orgId: string,
@@ -73,8 +108,9 @@ export interface LayoutDocumentService {
   archive(orgId: string, id: string, audit?: WriteAudit): Promise<LayoutDTO>;
   list(
     orgId: string,
-    filters?: { templateName?: string; segment?: string; status?: LayoutStatus },
-  ): Promise<LayoutDTO[]>;
+    filters: LayoutFilters,
+    page: LayoutListPageRequest,
+  ): Promise<CursorPage<LayoutDTO>>;
   get(orgId: string, id: string): Promise<LayoutDTO | null>;
   resolve(
     orgId: string,

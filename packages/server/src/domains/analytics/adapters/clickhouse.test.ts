@@ -132,6 +132,38 @@ describe("ClickHouse analytics dimensions", () => {
     expect(query).toContain("audience_key = {audienceKey:String}");
     expect(query).toContain("binding_version = {bindingVersion:UInt32}");
     expect(query).not.toContain("context_hash");
+    expect(query).toContain("ORDER BY timestamp DESC, toString(event_id) DESC LIMIT 100");
+    expect(query).not.toContain("OFFSET");
+  });
+
+  it("pages events by a self-contained (timestamp, eventId) keyset without OFFSET", async () => {
+    clickhouseClient.query.mockResolvedValue({ json: vi.fn(async () => []) });
+    const storage = createClickHouseAnalyticsStorage();
+
+    await storage.query({
+      orgId: "org-1",
+      eventType: "page_view",
+      limit: 51,
+      cursor: {
+        lastTimestamp: "2026-08-01T12:00:00.000Z",
+        eventId: sampleEvent.eventId,
+      },
+    });
+
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain(
+      "(timestamp, toString(event_id)) < (toDateTime64({cursorTimestamp:String}, 3), {cursorEventId:String})",
+    );
+    expect(call.query).toContain("ORDER BY timestamp DESC, toString(event_id) DESC LIMIT 51");
+    expect(call.query).not.toContain("OFFSET");
+    expect(call.query_params).toMatchObject({
+      eventType: "page_view",
+      cursorTimestamp: "2026-08-01 12:00:00.000",
+      cursorEventId: sampleEvent.eventId,
+    });
   });
 
   it("supports named grouping and segment clusters", async () => {

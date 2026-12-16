@@ -33,8 +33,8 @@ export const contentAssetActions = {
   loadMediaAssets: (async (_params, setState) => {
     setState(ADMIN_STATE.content.mediaAssetsLoading, true);
     try {
-      const assets = await listAssets();
-      setState(ADMIN_STATE.content.mediaAssets, assets);
+      const page = await listAssets({ limit: 200 });
+      setState(ADMIN_STATE.content.mediaAssets, page.items);
     } catch (err) {
       setState(ADMIN_STATE.content.error, err instanceof Error ? err.message : String(err));
       setState(ADMIN_STATE.content.mediaAssets, [] as AssetSummary[]);

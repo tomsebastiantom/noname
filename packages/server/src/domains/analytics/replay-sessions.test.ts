@@ -1,14 +1,39 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../kernel/http/pagination";
 import type { AnalyticsEventDTO } from "./ports";
+import {
+  ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+  replaySessionsFingerprint,
+} from "./pagination";
 import { resetReplayIdentityCacheForTests } from "./replay-identity";
 import { defaultRetentionPolicy } from "./replay-retention";
 import {
-  decodeReplayCursor,
   groupReplayChunkEvents,
   listReplaySessions,
   parseReplayUserFilter,
 } from "./replay-sessions";
+
+const CODEC = createCursorCodec({ keys: [{ version: "test", secret: "33".repeat(32) }] });
+
+function decodeCursor(
+  token: string | null,
+  filters: {
+    userFilter?: { userId?: string; userEmail?: string } | null;
+    from?: Date | null;
+    to?: Date | null;
+  } = {},
+): readonly [string, string] {
+  if (!token) throw new Error("expected a continuation cursor");
+  return CODEC.decode<readonly [string, string]>(token, {
+    kind: ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+    fingerprint: replaySessionsFingerprint({
+      userFilter: filters.userFilter ?? null,
+      from: filters.from ?? null,
+      to: filters.to ?? null,
+    }),
+  });
+}
 
 beforeEach(() => {
   resetReplayIdentityCacheForTests();
@@ -145,8 +170,8 @@ describe("listReplaySessions", () => {
 
     const page = await listReplaySessions(svc, identity(), policy, "org-1", { now });
 
-    expect(page.sessions).toHaveLength(1);
-    expect(page.sessions[0]).toMatchObject({
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
       sessionId: "s1",
       userEmail: "editor@zitadel.localhost",
       userDisplayName: "Editor",
@@ -171,7 +196,7 @@ describe("listReplaySessions", () => {
     expect(svc.query).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: "org-1", sessionIds: ["s1"] }),
     );
-    expect(page.sessions[0]?.userEmail).toBe("editor@zitadel.localhost");
+    expect(page.items[0]?.userEmail).toBe("editor@zitadel.localhost");
   });
 
   it("returns an empty list when the email belongs to nobody, without querying events", async () => {
@@ -183,7 +208,7 @@ describe("listReplaySessions", () => {
       now,
     });
 
-    expect(page.sessions).toEqual([]);
+    expect(page.items).toEqual([]);
     expect(svc.query).not.toHaveBeenCalled();
   });
 
@@ -204,7 +229,7 @@ describe("listReplaySessions", () => {
 
     const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", { now });
 
-    expect(page.sessions.map((session) => session.sessionId)).toEqual(["live"]);
+    expect(page.items.map((session) => session.sessionId)).toEqual(["live"]);
   });
 
   it("returns only sessions whose first chunk is present and keeps their recording status", async () => {
@@ -229,7 +254,7 @@ describe("listReplaySessions", () => {
     });
 
     expect(isAvailable).toHaveBeenCalledTimes(2);
-    expect(page.sessions.map((session) => session.sessionId)).toEqual(["present"]);
+    expect(page.items.map((session) => session.sessionId)).toEqual(["present"]);
   });
 
   it("throws a storage-unavailable error instead of presenting an empty or stale list", async () => {
@@ -274,6 +299,7 @@ describe("listReplaySessions", () => {
 
     const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
       limit: 2,
+      cursorCodec: CODEC,
       now,
     });
 
@@ -281,15 +307,13 @@ describe("listReplaySessions", () => {
       "org-1",
       expect.objectContaining({ limit: 3 }),
     );
-    expect(page.sessions.map((session) => session.sessionId)).toEqual(["s3", "s2"]);
-    expect(decodeReplayCursor(page.nextCursor)).toEqual({
-      lastTimestamp: "2026-12-04T11:00:00.000Z",
-      sessionId: "s2",
-    });
+    expect(page.items.map((session) => session.sessionId)).toEqual(["s3", "s2"]);
+    expect(decodeCursor(page.nextCursor)).toEqual(["2026-12-04T11:00:00.000Z", "s2"]);
 
     await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
       limit: 2,
       cursor: { lastTimestamp: "2026-12-04T11:00:00.000Z", sessionId: "s2" },
+      cursorCodec: CODEC,
       now,
     });
     expect(svc.listReplaySessionRefs).toHaveBeenLastCalledWith(
@@ -321,13 +345,11 @@ describe("listReplaySessions", () => {
 
     const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
       limit: 2,
+      cursorCodec: CODEC,
       now,
     });
 
-    expect(page.sessions.map((session) => session.sessionId)).toEqual(["visible"]);
-    expect(decodeReplayCursor(page.nextCursor)).toEqual({
-      lastTimestamp: "2026-12-04T11:00:00.000Z",
-      sessionId: "keyless",
-    });
+    expect(page.items.map((session) => session.sessionId)).toEqual(["visible"]);
+    expect(decodeCursor(page.nextCursor)).toEqual(["2026-12-04T11:00:00.000Z", "keyless"]);
   });
 });

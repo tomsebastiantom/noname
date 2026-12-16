@@ -1,7 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
-import { analyticsReplayRouteTable } from "@noname/contracts";
+import { analyticsReplayRouteTable, replaySessionsQuerySchema } from "@noname/contracts";
 import type { Context, Hono } from "hono";
-import { parseLimitOffset } from "../../../../kernel/http/pagination";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { getUserId } from "../../../../platform/org";
@@ -18,7 +19,12 @@ import {
 } from "../../replay-retention";
 import { createReplayRetentionStore } from "../../replay-retention-store";
 import {
-  decodeReplayCursor,
+  ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+  assertReplaySessionCursorPosition,
+  lazyAnalyticsCursorCodec,
+  replaySessionsFingerprint,
+} from "../../pagination";
+import {
   listReplaySessions,
   parseReplayUserFilter,
 } from "../../replay-sessions";
@@ -67,30 +73,55 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     const orgId = requireTrustedOrgId(c);
     if (orgId instanceof Response) return orgId;
 
-    const { limit } = parseLimitOffset(c, { defaultLimit: 50, maxLimit: 100 });
+    const parsedQuery = replaySessionsQuerySchema.safeParse(c.req.query());
+    if (!parsedQuery.success) {
+      if (
+        parsedQuery.error.issues.some(
+          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
+        )
+      ) {
+        // Named INVALID_PAGE_LIMIT / INVALID_CURSOR errors come from the shared parser.
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
+      const issue = parsedQuery.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid replay sessions query",
+      );
+    }
     const userFilter = parseReplayUserFilter({
-      userId: c.req.query("userId"),
-      userEmail: c.req.query("userEmail"),
-      q: c.req.query("q"),
+      userId: parsedQuery.data.userId,
+      userEmail: parsedQuery.data.userEmail,
+      q: parsedQuery.data.q,
     });
     if (
-      (c.req.query("userId") || c.req.query("userEmail") || c.req.query("q")) &&
+      (parsedQuery.data.userId || parsedQuery.data.userEmail || parsedQuery.data.q) &&
       userFilter === null
     ) {
       return c.json({ error: "Invalid user search filter" }, 400);
     }
 
-    const from = c.req.query("from");
-    const to = c.req.query("to");
+    const from = parsedQuery.data.from;
+    const to = parsedQuery.data.to;
     const fromAt = from ? new Date(from) : null;
     const toAt = to ? new Date(to) : null;
     if (from && Number.isNaN(fromAt?.getTime())) return invalidDateResponse(c, "from", from);
     if (to && Number.isNaN(toAt?.getTime())) return invalidDateResponse(c, "to", to);
-    const cursorRaw = c.req.query("cursor");
-    const cursor = decodeReplayCursor(cursorRaw);
-    if (cursorRaw && !cursor) {
-      return c.json({ error: "Invalid replay cursor", code: "INVALID_CURSOR" }, 400);
-    }
+    const cursorCodec = deps.cursorCodec ?? lazyAnalyticsCursorCodec;
+    const request = parsePageRequest(c, {
+      codec: cursorCodec,
+      kind: ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+      fingerprint: replaySessionsFingerprint({ userFilter, from: fromAt, to: toAt }),
+      defaultLimit: 50,
+      maxLimit: 100,
+    });
+    const position =
+      request.position === null
+        ? null
+        : assertReplaySessionCursorPosition(request.position);
+    const cursor = position
+      ? { lastTimestamp: position[0], sessionId: position[1] }
+      : null;
 
     const storageInfo = storage();
     const blobStorage = replayStorage;
@@ -105,11 +136,12 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     }
     const policy = await retentionStore.get(orgId);
     const page = await listReplaySessions(service, identity, policy, orgId, {
-      limit,
+      limit: request.limit,
       userFilter,
       from: fromAt,
       to: toAt,
       cursor,
+      cursorCodec,
       isAvailable: (key) =>
         availabilityCache.resolve(key, (nextKey) => blobStorage.headChunk(nextKey)),
       now: now(),
@@ -120,7 +152,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       parseWire(
         analyticsReplayRouteTable.sessions.response,
         {
-          sessions: page.sessions,
+          items: page.items,
           nextCursor: page.nextCursor,
           retention: page.retention,
           storage: storageInfo,

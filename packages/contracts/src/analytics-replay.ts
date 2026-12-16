@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { RouteDescriptor } from "./flags";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * Replay session summaries, as the console lists them.
@@ -108,17 +109,24 @@ export const replayRetentionApplySchema = z.object({
   skipped: z.enum(["storage_unavailable", "no_replays"]).nullable(),
 });
 
-export const replaySessionsSchema = z.object({
-  /**
-   * One item per session, already filtered by the server to recordings it can play. Visitor grouping is not a
-   * wire concern; the console shows one row per session.
-   */
-  sessions: z.array(replaySessionSummarySchema),
-  /** Opaque keyset cursor for the next page; `null` on the final page. */
-  nextCursor: z.string().nullable(),
+export const replaySessionsSchema = z.strictObject({
+  ...cursorPageSchema(replaySessionSummarySchema).shape,
+  /** Domain extras beside the standard page fields; they never drive page navigation. */
   retention: replayRetentionPolicySchema,
   storage: replayStorageStatusSchema,
 });
+
+/** Query contract of `GET /api/analytics/replay/sessions`: user/date filters + shared page fields. */
+export const replaySessionsQuerySchema = z.strictObject({
+  userId: z.string().optional(),
+  userEmail: z.string().optional(),
+  q: z.string().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
+});
+
+export type ReplaySessionsQuery = z.infer<typeof replaySessionsQuerySchema>;
 
 /** The replay surface, as a descriptor. */
 export const analyticsReplayRouteTable = {

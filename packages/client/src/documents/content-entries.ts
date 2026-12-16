@@ -1,5 +1,6 @@
 import {
   adminContentRouteTable,
+  assetDtoSchema,
   type ContentAdminEntriesPageDto,
   type ContentAdminEntryDirection,
   type ContentAdminEntryDto,
@@ -11,6 +12,7 @@ import {
   contentTypeRouteTable,
   documentAssetRouteTable,
   documentRefRouteTable,
+  tenantSettingsRouteTable,
 } from "@noname/contracts";
 import {
   type ContentTypeSchema,
@@ -241,6 +243,24 @@ export async function getContentEntry(contentType: string, id: string): Promise<
   );
 }
 
+/**
+ * Tenant enabled locales in settings order, for new entries (an existing entry's `publication`
+ * already lists the same enabled locales plus any disabled locale that still has draft/published data).
+ */
+export async function listEnabledContentLocales(): Promise<{
+  locales: string[];
+  defaultLocale: string;
+}> {
+  const settings = await apiFetchDataParsed(
+    tenantSettingsRouteTable.tenantSettings.path,
+    tenantSettingsRouteTable.tenantSettings.response,
+  );
+  const locales = [...new Set(settings.locales.map((locale) => locale.trim()).filter(Boolean))];
+  const defaultLocale =
+    settings.defaultLocale?.trim() || locales[0] || DEFAULT_CONTENT_LOCALE;
+  return { locales, defaultLocale };
+}
+
 export async function loadEntryFields(
   contentType: string,
   id: string,
@@ -353,6 +373,16 @@ export interface AssetSummary {
   url: string | null;
 }
 
+export interface AssetListQuery {
+  limit?: number;
+  cursor?: string | null;
+}
+
+export interface AssetPage {
+  items: AssetSummary[];
+  nextCursor: string | null;
+}
+
 function assetFromRow(row: {
   id: string;
   key: string;
@@ -367,12 +397,23 @@ function assetFromRow(row: {
   };
 }
 
-export async function listAssets(): Promise<AssetSummary[]> {
-  const rows = await apiFetchDataParsed(
-    documentAssetRouteTable.list.path,
-    documentAssetRouteTable.list.response,
+/** One asset page: shared `limit`/`cursor` URL and shared strict cursor-page parser. */
+export async function listAssets(
+  query: AssetListQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<AssetPage> {
+  const page = await apiFetchDataParsed(
+    buildPageUrl(documentAssetRouteTable.list.path, {
+      limit: query.limit,
+      cursor: query.cursor,
+    }),
+    { parse: (value) => parseCursorPage(assetDtoSchema, value) },
+    options.signal ? { signal: options.signal } : {},
   );
-  return rows.map((row) => assetFromRow({ ...row, data: row.data ?? {} }));
+  return {
+    items: page.items.map((row) => assetFromRow({ ...row, data: row.data ?? {} })),
+    nextCursor: page.nextCursor,
+  };
 }
 
 export async function uploadAsset(file: File): Promise<AssetSummary> {

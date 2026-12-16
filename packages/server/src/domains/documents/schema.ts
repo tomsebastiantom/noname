@@ -177,6 +177,33 @@ export const documents = pgTable(
     routePathUnique: uniqueIndex("documents_route_path_unique")
       .on(t.orgId, t.environment, sql`(${t.data}->>'path')`, sql`(${t.data}->>'locale')`)
       .where(sql`${t.type} = 'route' AND ${t.status} <> 'archived'`),
+    /**
+     * Routes admin list: newest-updated first, row id as the tie-breaker (RFC-API-PAGINATION §4).
+     * The status and layout variants match the two offered filters; all are partial to `route`
+     * rows so the polymorphic table pays no cost for them.
+     */
+    routeListUpdated: index("documents_routes_admin_list_idx")
+      .on(t.orgId, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'route'`),
+    routeListStatus: index("documents_routes_admin_status_list_idx")
+      .on(t.orgId, t.status, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'route'`),
+    routeListLayout: index("documents_routes_admin_layout_list_idx")
+      .on(t.orgId, sql`(${t.data}->>'layoutRef')`, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'route'`),
+    /**
+     * Layouts admin list: template name ASC, row id ASC. Segment/status variants match the
+     * offered filters, all partial to `layout` rows.
+     */
+    layoutListName: index("documents_layouts_admin_list_idx")
+      .on(t.orgId, t.key, t.id)
+      .where(sql`${t.type} = 'layout'`),
+    layoutListStatus: index("documents_layouts_admin_status_list_idx")
+      .on(t.orgId, t.status, t.key, t.id)
+      .where(sql`${t.type} = 'layout'`),
+    layoutListSegment: index("documents_layouts_admin_segment_list_idx")
+      .on(t.orgId, t.segment, t.key, t.id)
+      .where(sql`${t.type} = 'layout'`),
   }),
 );
 

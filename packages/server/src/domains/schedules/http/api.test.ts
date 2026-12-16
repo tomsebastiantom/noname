@@ -30,7 +30,8 @@ const schedule = {
 
 function app() {
   const service = {
-    list: vi.fn(async () => ({ schedules: [schedule], definitions: [] })),
+    list: vi.fn(async () => ({ items: [schedule], nextCursor: null, definitions: [] })),
+    listAll: vi.fn(async () => [schedule]),
     create: vi.fn(async (input: { definition: string; pattern: string; actorId: string }) => ({
       ...schedule,
       definition: input.definition,
@@ -40,7 +41,7 @@ function app() {
     setPaused: vi.fn(async () => undefined),
     setPattern: vi.fn(async () => undefined),
     setDryRun: vi.fn(async () => undefined),
-    runs: vi.fn(async () => []),
+    runs: vi.fn(async () => ({ items: [], nextCursor: null })),
     execute: vi.fn(async () => ({ items: 3, dryRun: true })),
     ensureDefaults: vi.fn(async () => 0),
   } satisfies ScheduleService;
@@ -63,10 +64,10 @@ describe("schedules routes", () => {
   it("lists schedules and definitions together", async () => {
     const { instance } = app();
     const response = await instance.request("/schedules");
-    const body = (await response.json()) as { data: { schedules: unknown[] } };
+    const body = (await response.json()) as { data: { items: unknown[] } };
 
     expect(response.status).toBe(200);
-    expect(body.data.schedules).toHaveLength(1);
+    expect(body.data.items).toHaveLength(1);
   });
 
   it("creates a schedule for an existing definition, attributing it to the caller", async () => {

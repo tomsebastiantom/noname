@@ -1,12 +1,27 @@
 import { randomUUID } from "node:crypto";
+import type { CursorPage } from "@noname/contracts";
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import {
   SCHEDULE_DEFINITIONS,
   type ScheduleDefinition,
   type ScheduleHandler,
   type ScheduleResult,
 } from "./definitions";
-import type { ScheduleRow, ScheduleRunRow, ScheduleStore } from "./ports";
+import {
+  lazySchedulesCursorCodec,
+  SCHEDULE_LIST_CURSOR_KIND,
+  SCHEDULE_RUNS_CURSOR_KIND,
+  scheduleListFingerprint,
+  scheduleRunsFingerprint,
+} from "./pagination";
+import type {
+  ScheduleListPosition,
+  ScheduleRow,
+  ScheduleRunPosition,
+  ScheduleRunRow,
+  ScheduleStore,
+} from "./ports";
 
 /** A run may hold the schedule longer than most handlers take; the deadline is crash recovery, not a timeout. */
 const EXECUTION_LEASE_MS = 15 * 60_000;
@@ -33,8 +48,19 @@ export type ScheduleView = {
   lastRun: ScheduleRun | null;
 };
 
+export type ScheduleListPage = CursorPage<ScheduleView> & {
+  definitions: ScheduleDefinition[];
+};
+
+export interface SchedulePageRequest<TPosition> {
+  limit: number;
+  position: TPosition | null;
+}
+
 export type ScheduleService = {
-  list(): Promise<{ schedules: ScheduleView[]; definitions: ScheduleDefinition[] }>;
+  list(page?: SchedulePageRequest<ScheduleListPosition>): Promise<ScheduleListPage>;
+  /** Internal registration read: every schedule (not an HTTP collection; the API is cursor-paged). */
+  listAll(): Promise<ScheduleView[]>;
   create(input: {
     definition: string;
     pattern: string;
@@ -45,7 +71,10 @@ export type ScheduleService = {
   setPaused(id: string, paused: boolean, actorId: string): Promise<void>;
   setPattern(id: string, pattern: string, actorId: string): Promise<void>;
   setDryRun(id: string, dryRun: boolean, actorId: string): Promise<void>;
-  runs(id: string, limit?: number): Promise<ScheduleRun[]>;
+  runs(
+    id: string,
+    page?: SchedulePageRequest<ScheduleRunPosition>,
+  ): Promise<CursorPage<ScheduleRun>>;
   execute(id: string): Promise<ScheduleResult>;
   /** Creates one default schedule per definition that has none, so a capability works out of the box. */
   ensureDefaults(): Promise<number>;
@@ -68,8 +97,12 @@ export function createScheduleService(deps: {
   store: ScheduleStore;
   handlers: Record<string, ScheduleHandler>;
   onMissingHandler?: (name: string, reason: string) => void;
-}): ScheduleService {
+}, options: {
+  /** Test/deployment injection; production resolves the shared env codec lazily. */
+  cursorCodec?: CursorCodec;
+} = {}): ScheduleService {
   const { store, handlers } = deps;
+  const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec;
 
   for (const definition of SCHEDULE_DEFINITIONS) {
     if (!handlers[definition.name]) {
@@ -116,20 +149,38 @@ export function createScheduleService(deps: {
     };
   }
 
-  return {
-    async list() {
-      const rows = await store.list();
-      const recent = await store.recentRuns(400);
+  async function viewsOf(rows: ScheduleRow[]): Promise<ScheduleView[]> {
+    const recent = await store.recentRuns(400);
+    const latest = new Map<string, ScheduleRun>();
+    for (const run of recent) {
+      if (run.scheduleId && !latest.has(run.scheduleId)) latest.set(run.scheduleId, toRun(run));
+    }
+    return rows.map((row) => toView(row, latest.get(row.id) ?? null));
+  }
 
-      const latest = new Map<string, ScheduleRun>();
-      for (const run of recent) {
-        if (run.scheduleId && !latest.has(run.scheduleId)) latest.set(run.scheduleId, toRun(run));
-      }
+  return {
+    async list(page: SchedulePageRequest<ScheduleListPosition> = { limit: 50, position: null }) {
+      const rows = await store.listPage({ limit: page.limit, position: page.position });
+      const built = pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.cursorCreatedAt, row.id] as const,
+        {
+          codec: cursorCodec,
+          kind: SCHEDULE_LIST_CURSOR_KIND,
+          fingerprint: scheduleListFingerprint(),
+        },
+      );
 
       return {
-        schedules: rows.map((row) => toView(row, latest.get(row.id) ?? null)),
+        items: await viewsOf(built.items),
+        nextCursor: built.nextCursor,
         definitions: SCHEDULE_DEFINITIONS,
       };
+    },
+
+    async listAll() {
+      return viewsOf(await store.list());
     },
 
     async create({ definition, pattern, label, actorId }) {
@@ -164,10 +215,23 @@ export function createScheduleService(deps: {
       await store.updateSchedule(id, { dryRun: dryRun ? "true" : "false" });
     },
 
-    async runs(id, limit = 50) {
+    async runs(
+      id,
+      page: SchedulePageRequest<ScheduleRunPosition> = { limit: 50, position: null },
+    ) {
       const row = await rowOf(id);
-      const rows = await store.runsFor(row.id, Math.min(Math.max(limit, 1), 200));
-      return rows.map(toRun);
+      const rows = await store.runsPage(row.id, { limit: page.limit, position: page.position });
+      const built = pageFromRows(
+        rows,
+        page.limit,
+        (run) => [run.cursorStartedAt, run.id] as const,
+        {
+          codec: cursorCodec,
+          kind: SCHEDULE_RUNS_CURSOR_KIND,
+          fingerprint: scheduleRunsFingerprint(row.id),
+        },
+      );
+      return { items: built.items.map(toRun), nextCursor: built.nextCursor };
     },
 
     async execute(id) {

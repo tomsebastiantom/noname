@@ -52,11 +52,14 @@ function clientWith(options: {
         return {
           ok: true as const,
           data: {
-            data: (options.layouts ?? []).map((layout) => ({
-              key: layout.key,
-              status: "published",
-              data: { spec: { elements: layout.elements } },
-            })),
+            data: {
+              items: (options.layouts ?? []).map((layout) => ({
+                key: layout.key,
+                status: "published",
+                data: { spec: { elements: layout.elements } },
+              })),
+              nextCursor: null,
+            },
           } as T,
         };
       }

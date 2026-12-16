@@ -1,7 +1,18 @@
 import { PERMISSIONS } from "@noname/auth";
-import { layoutRouteTable } from "@noname/contracts";
+import {
+  LAYOUT_LIST_DEFAULT_LIMIT,
+  LAYOUT_LIST_MAX_LIMIT,
+  layoutListQuerySchema,
+  layoutRouteTable,
+} from "@noname/contracts";
 import type { Hono } from "hono";
-import type { CreateLayoutInput } from "../../../../kernel/documents/ports";
+import type {
+  CreateLayoutInput,
+  LayoutCursorPosition,
+  LayoutFilters,
+} from "../../../../kernel/documents/ports";
+import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
@@ -13,8 +24,12 @@ import {
 } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "../../deps";
 import { parseCollectionId } from "../../shared/document-collection";
+import {
+  assertLayoutCursorPosition,
+  LAYOUT_LIST_CURSOR_KIND,
+  layoutListFingerprint,
+} from "../../services/layouts.service";
 import { denyUnlessDocumentPublish, denyUnlessDocumentWrite } from "./document-write-guard";
-import { layoutFiltersFrom } from "./helpers";
 
 export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { layout } = deps.service;
@@ -47,14 +62,55 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
 
   routes.get("/layout", async (c) => {
     const orgId = getOrgId(c);
-    return ok(
-      c,
-      parseWire(
-        layoutRouteTable.list.response,
-        await layout.list(orgId, layoutFiltersFrom(c.req.query())),
-        "layouts",
-      ),
-    );
+    try {
+      const parsed = layoutListQuerySchema.safeParse(c.req.query());
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        if (issue?.path[0] === "limit" || issue?.path[0] === "cursor") {
+          // Re-run through the shared parser so the wire gets INVALID_PAGE_LIMIT/INVALID_CURSOR.
+          parsePageQuery(c, {
+            defaultLimit: LAYOUT_LIST_DEFAULT_LIMIT,
+            maxLimit: LAYOUT_LIST_MAX_LIMIT,
+          });
+        }
+        throw new ValidationError(
+          issue?.path.join(".") || "query",
+          issue?.message ?? "invalid layouts query",
+        );
+      }
+      const filters: LayoutFilters = {
+        q: parsed.data.q,
+        templateName: parsed.data.templateName,
+        segment: parsed.data.segment,
+        status: parsed.data.status,
+      };
+      // Fingerprint the same normalised filter the service will use (blank text is absent).
+      const normalized = {
+        q: filters.q?.trim() || null,
+        templateName: filters.templateName?.trim() || null,
+        segment: filters.segment?.trim() || null,
+        status: filters.status ?? null,
+      };
+      const request = parsePageRequest<LayoutCursorPosition>(c, {
+        codec: layout.codec(),
+        kind: LAYOUT_LIST_CURSOR_KIND,
+        fingerprint: layoutListFingerprint(normalized),
+        defaultLimit: LAYOUT_LIST_DEFAULT_LIMIT,
+        maxLimit: LAYOUT_LIST_MAX_LIMIT,
+      });
+      const position =
+        request.position === null ? null : assertLayoutCursorPosition(request.position);
+      const page = await layout.list(orgId, filters, { limit: request.limit, position });
+      return ok(c, parseWire(layoutRouteTable.list.response, page, "layouts page"));
+    } catch (cause) {
+      if (cause instanceof DomainError) {
+        return c.json(
+          { error: cause.message, code: cause.code, details: cause.details },
+          cause.httpStatus,
+        );
+      }
+      throw cause;
+    }
   });
 
   routes.get("/layout/:id", async (c) => {

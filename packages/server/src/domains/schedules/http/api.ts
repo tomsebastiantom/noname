@@ -1,11 +1,28 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
-import { scheduleRouteTable } from "@noname/contracts";
+import { scheduleListQuerySchema, scheduleRouteTable, scheduleRunsQuerySchema } from "@noname/contracts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { ok } from "../../../kernel/http/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
+import {
+  assertScheduleListCursorPosition,
+  assertScheduleRunCursorPosition,
+  lazySchedulesCursorCodec,
+  SCHEDULE_LIST_CURSOR_KIND,
+  SCHEDULE_RUNS_CURSOR_KIND,
+  type ScheduleListCursorPosition,
+  type ScheduleRunCursorPosition,
+  scheduleListFingerprint,
+  scheduleRunsFingerprint,
+} from "../pagination";
 import type { ScheduleService } from "../service";
 
 /**
@@ -14,8 +31,12 @@ import type { ScheduleService } from "../service";
  * Creating a schedule is allowed here; creating a *capability* is not. The definition is validated against
  * `SCHEDULE_DEFINITIONS`, so a schedule can only ever point at behaviour someone wrote and reviewed.
  */
-export function createScheduleRoutes(schedules: ScheduleService) {
+export function createScheduleRoutes(
+  schedules: ScheduleService,
+  options: { cursorCodec?: CursorCodec } = {},
+) {
   const routes = new Hono();
+  const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec;
 
   const guard = async (c: Context, permission: PermissionKey) => {
     const operator = await requirePlatformOperator(c);
@@ -27,7 +48,33 @@ export function createScheduleRoutes(schedules: ScheduleService) {
   routes.get("/", async (c) => {
     const operator = await guard(c, PERMISSIONS.PLATFORM_AUDIT_READ);
     if (operator instanceof Response) return operator;
-    return ok(c, parseWire(scheduleRouteTable.list.response, await schedules.list(), "schedules"));
+    const parsed = scheduleListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid schedule list query",
+      );
+    }
+    const request = parsePageRequest<ScheduleListCursorPosition>(c, {
+      codec: cursorCodec,
+      kind: SCHEDULE_LIST_CURSOR_KIND,
+      fingerprint: scheduleListFingerprint(),
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const decoded =
+      request.position === null ? null : assertScheduleListCursorPosition(request.position);
+    const page = await schedules.list({
+      limit: request.limit,
+      position: decoded ? { createdAt: decoded[0], id: decoded[1] } : null,
+    });
+    return ok(c, parseWire(scheduleRouteTable.list.response, page, "schedules"));
   });
 
   routes.post("/", async (c) => {
@@ -60,13 +107,36 @@ export function createScheduleRoutes(schedules: ScheduleService) {
   routes.get("/:id/runs", async (c) => {
     const operator = await guard(c, PERMISSIONS.PLATFORM_AUDIT_READ);
     if (operator instanceof Response) return operator;
+    const parsed = scheduleRunsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid schedule runs query",
+      );
+    }
+    const id = c.req.param("id");
+    const request = parsePageRequest<ScheduleRunCursorPosition>(c, {
+      codec: cursorCodec,
+      kind: SCHEDULE_RUNS_CURSOR_KIND,
+      fingerprint: scheduleRunsFingerprint(id),
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const decoded =
+      request.position === null ? null : assertScheduleRunCursorPosition(request.position);
+    const page = await schedules.runs(id, {
+      limit: request.limit,
+      position: decoded ? { startedAt: decoded[0], id: decoded[1] } : null,
+    });
     return ok(
       c,
-      parseWire(
-        scheduleRouteTable.runs.response,
-        { runs: await schedules.runs(c.req.param("id")) },
-        "schedule runs",
-      ),
+      parseWire(scheduleRouteTable.runs.response, page, "schedule runs"),
     );
   });
 

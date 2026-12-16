@@ -125,6 +125,8 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
           doc.data.path === path &&
           doc.data.locale === locale,
       ) ?? null,
+    listRouteRows: async () => [],
+    listLayoutRows: async () => [],
     updateDocument: async () => {
       throw new Error("not used");
     },
@@ -138,6 +140,7 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     },
     deleteDocument: async () => {},
     findAssetByHash: async () => null,
+    listAssetPage: async () => [],
     findDocumentsWithDataMentioning: async () => [],
     findDocumentsBySearchText: async () => [],
     findCollectionSlug: async () => null,
@@ -294,6 +297,7 @@ export function memoryDocumentStorage(orgId = ORG) {
     findOrgIdByOAuthConnectionId: async () => null,
     upsertTenantSettings: async () => null,
     findAssetByHash: async () => null,
+    listAssetPage: async () => [],
   };
 
   return { storage: storage as unknown as DocumentStorage, rows, ops };

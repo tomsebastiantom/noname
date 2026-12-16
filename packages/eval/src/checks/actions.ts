@@ -26,7 +26,7 @@ type LayoutRecord = {
   status?: string;
   data?: { spec?: { elements?: Record<string, LayoutElement> } };
 };
-type LayoutsResponse = { data?: LayoutRecord[] };
+type LayoutsResponse = { data?: { items?: LayoutRecord[] } };
 
 type CapabilityDescriptor = {
   name?: string;
@@ -71,7 +71,7 @@ const actions: Check["run"] = async (ctx) => {
     ];
   }
 
-  const published = (layouts.data?.data ?? []).filter(
+  const published = (layouts.data?.data?.items ?? []).filter(
     (layout) =>
       layout.status === "published" || (ctx.includeDrafts === true && layout.status === "draft"),
   );

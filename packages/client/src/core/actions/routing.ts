@@ -1,5 +1,5 @@
 import {
-  listRoutingPages,
+  listRoutesPage,
   loadRoutingPage,
   type RouteView,
   saveRoutingPage,
@@ -17,11 +17,20 @@ function withPageLoadedAt(page: RouteView): RoutingPageLoaded {
 }
 
 export const routingActions = {
-  listRoutingPages: (async (_params, setState) => {
+  listRoutingPages: (async (params, setState) => {
+    const { q, status, layoutRef, limit = 200, cursor = null } = (params ?? {}) as {
+      q?: string;
+      status?: "draft" | "published" | "archived";
+      layoutRef?: string;
+      limit?: number;
+      cursor?: string | null;
+    };
     setState(ADMIN_STATE.routing.loading, true);
     setState(ADMIN_STATE.routing.error, null);
     try {
-      setState(ADMIN_STATE.routing.pages, await listRoutingPages());
+      const page = await listRoutesPage({ q, status, layoutRef, limit, cursor });
+      setState(ADMIN_STATE.routing.pages, page.items);
+      setState(ADMIN_STATE.routing.nextCursor, page.nextCursor);
     } catch (err) {
       setState(ADMIN_STATE.routing.error, err instanceof Error ? err.message : String(err));
     } finally {

@@ -1,4 +1,3 @@
-import { layoutRouteTable } from "@noname/contracts";
 import {
   activateAudienceVersion,
   activateExperienceBinding,
@@ -12,7 +11,7 @@ import {
   listExperienceBindings,
   validateAudienceVersion,
 } from "../../data/audiences";
-import { apiFetchDataParsed } from "../../lib/api";
+import { listAllLayouts } from "../../documents/layout-entries";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
@@ -51,20 +50,22 @@ export const audienceActions = {
     try {
       const [bindings, layoutRows] = await Promise.all([
         listExperienceBindings(audienceKey),
-        apiFetchDataParsed(layoutRouteTable.list.path, layoutRouteTable.list.response),
+        listAllLayouts({ status: "published" }),
       ]);
       setState(ADMIN_STATE.audiences.bindings, bindings);
       // Only published finite variants are selectable; drafts cannot be targeted.
       setState(
         ADMIN_STATE.audiences.layouts,
         layoutRows
-          .filter((layout) => layout.status === "published")
           .map((layout) => ({
             templateName: layout.key,
             segment: layout.segment,
             status: layout.status,
             id: layout.id,
             hasContentRef: Boolean(layout.data.contentRef),
+            contentRef:
+              typeof layout.data.contentRef === "string" ? layout.data.contentRef : null,
+            updatedAt: layout.updatedAt,
           })),
       );
     } catch (error) {

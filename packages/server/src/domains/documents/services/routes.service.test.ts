@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { DocumentDTO } from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../../kernel/http/pagination";
 import { documentRow, ORG } from "../test-helpers";
 import { validateContentTypeName } from "./content-type-validation";
 import {
+  assertRouteCursorPosition,
   canonicalRouteLocale,
   canonicalRoutePath,
   createRoutesService,
   normalizeRoutePath,
+  ROUTE_LIST_CURSOR_KIND,
+  routeListFingerprint,
 } from "./routes.service";
+
+const testCodec = createCursorCodec({ keys: [{ version: "k1", secret: "a".repeat(64) }] });
 
 function row(
   id: string,
@@ -51,6 +57,42 @@ function routeStorage(initial: DocumentDTO[] = []) {
           (!filters?.type || entry.type === filters.type) &&
           (filters?.limit === undefined || filters.limit > 0),
       );
+    },
+    async listRouteRows(
+      orgId: string,
+      filter: { q: string | null; status: string | null; layoutRef: string | null },
+      page: { limit: number; position: readonly [string, string] | null },
+    ) {
+      const needle = filter.q?.toLowerCase() ?? null;
+      const cursorValue = (entry: DocumentDTO) => String(entry.updatedAt.getTime() * 1000);
+      const matches = [...rows.values()]
+        .filter(
+          (entry) =>
+            entry.orgId === orgId &&
+            entry.type === "route" &&
+            (!filter.status || entry.status === filter.status) &&
+            (!filter.layoutRef || entry.data.layoutRef === filter.layoutRef) &&
+            (!needle ||
+              [entry.data.path, entry.data.layoutRef, entry.data.contentRef ?? ""].some((value) =>
+                String(value).toLowerCase().includes(needle),
+              )),
+        )
+        .map((entry) => ({ ...entry, cursorUpdatedAt: cursorValue(entry) }))
+        .sort(
+          (left, right) =>
+            right.cursorUpdatedAt.localeCompare(left.cursorUpdatedAt) ||
+            right.id.localeCompare(left.id),
+        );
+      const after = page.position
+        ? matches.filter((entry) => {
+            const [boundary, id] = page.position as readonly [string, string];
+            return (
+              entry.cursorUpdatedAt < boundary ||
+              (entry.cursorUpdatedAt === boundary && entry.id < id)
+            );
+          })
+        : matches;
+      return after.slice(0, page.limit + 1);
     },
     async createDocument(
       input: {
@@ -189,16 +231,20 @@ describe("createRoutesService", () => {
   it("lists only `route` documents and can never see a legacy routing-shaped `page` row", async () => {
     const legacy = row("legacy-routing", "page", { layoutRef: "home", contentRef: "" });
     const { storage } = routeStorage([legacy]);
-    const routes = createRoutesService(storage);
+    const routes = createRoutesService(storage, undefined, { cursorCodec: testCodec });
     await routes.createRoute(ORG, { path: "/b", layoutRef: "home" });
     await routes.createRoute(ORG, { path: "/a", layoutRef: "home", locale: "fr-FR" });
 
-    const listed = await routes.listRoutes(ORG);
-    expect(listed.map((entry) => `${entry.data.locale}:${entry.data.path}`)).toEqual([
-      "fr-FR:/a",
-      "en-US:/b",
-    ]);
-    expect(listed.some((entry) => entry.id === legacy.id)).toBe(false);
+    const listed = await routes.listRoutes(
+      ORG,
+      { q: null, status: null, layoutRef: null },
+      { limit: 50, position: null },
+    );
+    expect(listed.items.map((entry) => `${entry.data.locale}:${entry.data.path}`).sort()).toEqual(
+      ["en-US:/b", "fr-FR:/a"],
+    );
+    expect(listed.items.some((entry) => entry.id === legacy.id)).toBe(false);
+    expect(listed.nextCursor).toBeNull();
     expect(await routes.getRoute(ORG, legacy.id)).toBeNull();
   });
 
@@ -260,4 +306,93 @@ describe("createRoutesService", () => {
     expect(await routes.getRoute(ORG, created.id)).toBeNull();
     expect(rows.get(page.id)).toEqual(page);
   });
+
+  it("pages the route list by updatedAt DESC then id DESC with a factual nextCursor", async () => {
+    const updatedAt = new Date("2026-12-16T12:00:00.000Z");
+    const micros = String(updatedAt.getTime() * 1000);
+    const seeded = ["r-c", "r-a", "r-b"].map((id) =>
+      row(
+        id,
+        "route",
+        { path: `/${id}`, locale: "en-US", layoutRef: "home", contentRef: null },
+        { updatedAt },
+      ),
+    );
+    const { storage, rows } = routeStorage(seeded);
+    const routes = createRoutesService(storage, undefined, { cursorCodec: testCodec });
+    const filter = { q: null, status: null, layoutRef: null };
+
+    const first = await routes.listRoutes(ORG, filter, { limit: 2, position: null });
+    expect(first.items.map((entry) => entry.id)).toEqual(["r-c", "r-b"]);
+    expect(first.nextCursor).not.toBeNull();
+    expect(
+      testCodec.decode<readonly [string, string]>(first.nextCursor as string, {
+        kind: ROUTE_LIST_CURSOR_KIND,
+        fingerprint: routeListFingerprint(filter),
+      }),
+    ).toEqual([micros, "r-b"]);
+
+    // A different filter/query cannot reuse the cursor position.
+    expect(() =>
+      testCodec.decode(first.nextCursor as string, {
+        kind: ROUTE_LIST_CURSOR_KIND,
+        fingerprint: routeListFingerprint({ ...filter, status: "published" }),
+      }),
+    ).toThrow();
+
+    const second = await routes.listRoutes(ORG, filter, {
+      limit: 2,
+      position: [micros, "r-b"],
+    });
+    expect(second.items.map((entry) => entry.id)).toEqual(["r-a"]);
+    expect(second.nextCursor).toBeNull();
+    expect(rows.size).toBe(3);
+  });
+
+  it("applies q/status/layout filters and refuses malformed cursor positions", async () => {
+    const seeded = [
+      row("r-1", "route", {
+        path: "/products/sneakers",
+        locale: "en-US",
+        layoutRef: "product-detail",
+        contentRef: "product:blue-sneakers",
+      }),
+      row("r-2", "route", {
+        path: "/about",
+        locale: "en-US",
+        layoutRef: "about",
+        contentRef: null,
+      }, { status: "draft" }),
+    ];
+    const { storage } = routeStorage(seeded);
+    const routes = createRoutesService(storage, undefined, { cursorCodec: testCodec });
+    const page = { limit: 50, position: null };
+
+    expect(
+      (await routes.listRoutes(ORG, { q: "sneakers", status: null, layoutRef: null }, page)).items.map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["r-1"]);
+    expect(
+      (await routes.listRoutes(ORG, { q: "product-detail", status: null, layoutRef: null }, page))
+        .items,
+    ).toHaveLength(1);
+    expect(
+      (await routes.listRoutes(ORG, { q: null, status: null, layoutRef: "about" }, page)).items.map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["r-2"]);
+    expect(
+      (await routes.listRoutes(ORG, { q: null, status: "draft", layoutRef: null }, page)).items.map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["r-2"]);
+
+    expect(() => assertRouteCursorPosition(["not-micros", "r-1"])).toThrow(/cursor/);
+    expect(() => assertRouteCursorPosition([microsForTest(), "not-a-uuid"])).toThrow(/cursor/);
+  });
 });
+
+function microsForTest(): string {
+  return "1797000000000000";
+}

@@ -13,10 +13,14 @@ import {
   documentRefRouteTable,
   documentSnapshotRouteTable,
   layoutDtoSchema,
+  layoutListPageDtoSchema,
+  layoutListQuerySchema,
   layoutRouteTable,
   resolvedContentDtoSchema,
   resolvedLayoutDtoSchema,
   routeDtoSchema,
+  routeListPageDtoSchema,
+  routeListQuerySchema,
   routeRouteTable,
   storefrontContentRouteTable,
   tenantSettingsDtoSchema,
@@ -239,6 +243,37 @@ describe("document asset wire shapes", () => {
     );
     const { conflicts: _dropped, ...withoutConflicts } = resolved;
     expect(resolvedLayoutDtoSchema.safeParse(withoutConflicts).success).toBe(false);
+  });
+
+  it("wraps layout and route lists in the standard cursor page and validates their filters", () => {
+    const layout = { ...ASSET, type: "layout", data: {} };
+    const route = {
+      ...ASSET,
+      type: "route",
+      data: { path: "/about", locale: "en-US", layoutRef: "home", contentRef: null },
+    };
+
+    expect(layoutListPageDtoSchema.safeParse({ items: [layout], nextCursor: null }).success).toBe(true);
+    expect(layoutListPageDtoSchema.safeParse([layout]).success).toBe(false);
+    expect(layoutRouteTable.list.response.safeParse({ items: [layout], nextCursor: null }).success).toBe(true);
+    expect(layoutRouteTable.list.response.safeParse([layout]).success).toBe(false);
+    expect(routeListPageDtoSchema.safeParse({ items: [route], nextCursor: "opaque" }).success).toBe(true);
+    expect(routeListPageDtoSchema.safeParse({ items: [route] }).success).toBe(false);
+    expect(routeRouteTable.list.response.safeParse({ items: [route], nextCursor: null }).success).toBe(true);
+
+    expect(
+      layoutListQuerySchema.parse({
+        limit: "999",
+        q: "  home ",
+        status: "",
+        segment: "default",
+      }),
+    ).toMatchObject({ limit: 200, q: "home", status: undefined, segment: "default" });
+    expect(
+      routeListQuerySchema.parse({ limit: "10", q: " about ", status: "published", layoutRef: "home" }),
+    ).toMatchObject({ limit: 10, q: "about", status: "published", layoutRef: "home" });
+    expect(routeListQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(routeListQuerySchema.safeParse({ unknown: "x" }).success).toBe(false);
   });
 
   it("describes the support surfaces with their methods", () => {

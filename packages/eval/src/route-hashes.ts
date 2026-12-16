@@ -101,12 +101,12 @@ export async function loadRouteHashes(
   const [tree, routing, layouts] = await Promise.all([
     client.getJson<{ data?: { pages?: TreePage[] } }>("/api/documents/page_tree/main"),
     client.getJson<{ data?: RoutingPage[] }>("/api/documents/routing/pages"),
-    client.getJson<{ data?: LayoutRecord[] }>("/api/documents/layout"),
+    client.getJson<{ data?: { items?: LayoutRecord[] } }>("/api/documents/layout"),
   ]);
   if (!tree.ok || !routing.ok || !layouts.ok) return null;
   return computeRouteHashesFromTree(
     tree.data?.data?.pages ?? [],
     routing.data?.data ?? [],
-    layouts.data?.data ?? [],
+    layouts.data?.data?.items ?? [],
   );
 }

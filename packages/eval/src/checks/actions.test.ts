@@ -44,17 +44,20 @@ function clientWith(options: {
         return {
           ok: true as const,
           data: {
-            data: options.layouts.map((layout) => ({
-              key: layout.key,
-              status: layout.status ?? "published",
-              data: {
-                spec: {
-                  elements: layout.action
-                    ? { button: { type: "MountAction", props: { action: layout.action } } }
-                    : { text: { type: "TextBase", props: { content: "Hi" } } },
+            data: {
+              items: options.layouts.map((layout) => ({
+                key: layout.key,
+                status: layout.status ?? "published",
+                data: {
+                  spec: {
+                    elements: layout.action
+                      ? { button: { type: "MountAction", props: { action: layout.action } } }
+                      : { text: { type: "TextBase", props: { content: "Hi" } } },
+                  },
                 },
-              },
-            })),
+              })),
+              nextCursor: null,
+            },
           } as T,
         };
       }

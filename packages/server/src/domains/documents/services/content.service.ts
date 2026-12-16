@@ -623,7 +623,7 @@ export function createContentService(
         searchFields: [],
         fields,
         limit: Math.min(Math.max(listOptions.limit ?? 24, 1), 101),
-        offset: Math.max(listOptions.offset ?? 0, 0),
+        ...(listOptions.cursor ? { cursor: listOptions.cursor } : {}),
       });
     },
 

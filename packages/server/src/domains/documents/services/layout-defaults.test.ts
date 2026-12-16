@@ -1,15 +1,19 @@
 import { layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import type { CreateLayoutInput, LayoutDTO } from "../../../kernel/documents/ports";
+import { createCursorCodec } from "../../../kernel/http/pagination";
 import { documentRow, ORG } from "../test-helpers";
 import { canonicalHash, ensureLayoutDefaults } from "./layout-defaults";
+
+const testCodec = createCursorCodec({ keys: [{ version: "k1", secret: "a".repeat(64) }] });
 
 function fakeLayouts(initial: LayoutDTO[] = []) {
   const rows = [...initial];
   return {
     rows,
-    async list() {
-      return rows;
+    codec: () => testCodec,
+    async list(_orgId: string, _filters: unknown, page: { limit: number }) {
+      return { items: rows.slice(0, page.limit), nextCursor: null };
     },
     async create(_orgId: string, input: CreateLayoutInput) {
       const row = {

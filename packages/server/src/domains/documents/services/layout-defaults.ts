@@ -1,11 +1,23 @@
 import { createHash } from "node:crypto";
+import type { CursorPage } from "@noname/contracts";
 import {
   LAYOUT_CATALOGUE_VERSION,
   type LayoutSurface,
   orgMayOwnLayout,
   tenantEntriesForSurface,
 } from "@noname/layout-defaults";
-import type { CreateLayoutInput, LayoutDTO } from "../../../kernel/documents/ports";
+import type {
+  CreateLayoutInput,
+  LayoutCursorPosition,
+  LayoutDTO,
+  LayoutFilters,
+  LayoutListPageRequest,
+} from "../../../kernel/documents/ports";
+import type { CursorCodec } from "../../../kernel/http/pagination";
+import {
+  LAYOUT_LIST_CURSOR_KIND,
+  layoutListFingerprint,
+} from "./layouts.service";
 
 export interface LayoutDefaultsReport {
   created: string[];
@@ -20,10 +32,45 @@ export interface LayoutDefaultsReport {
 }
 
 export type LayoutDefaultsStore = {
-  list(orgId: string): Promise<LayoutDTO[]>;
+  codec(): CursorCodec;
+  list(
+    orgId: string,
+    filters: LayoutFilters,
+    page: LayoutListPageRequest,
+  ): Promise<CursorPage<LayoutDTO>>;
   create(orgId: string, input: CreateLayoutInput): Promise<LayoutDTO>;
   publish(orgId: string, id: string): Promise<LayoutDTO>;
 };
+
+const LAYOUT_DEFAULTS_PAGE_LIMIT = 200;
+const LAYOUT_DEFAULTS_EMPTY_FILTER = {
+  q: null,
+  templateName: null,
+  segment: null,
+  status: null,
+} as const;
+
+/**
+ * Walk the standard layout pages to materialize/check the finite catalogue keys. This is an
+ * internal catalogue read (not an API array and not filter/sort simulation in the browser).
+ */
+async function listAllLayouts(layouts: LayoutDefaultsStore, orgId: string): Promise<LayoutDTO[]> {
+  const rows: LayoutDTO[] = [];
+  let position: LayoutCursorPosition | null = null;
+  for (;;) {
+    const page = await layouts.list(orgId, {}, {
+      limit: LAYOUT_DEFAULTS_PAGE_LIMIT,
+      position,
+    });
+    rows.push(...page.items);
+    if (!page.nextCursor) break;
+    position = layouts.codec().decode<LayoutCursorPosition>(page.nextCursor, {
+      kind: LAYOUT_LIST_CURSOR_KIND,
+      fingerprint: layoutListFingerprint(LAYOUT_DEFAULTS_EMPTY_FILTER),
+    });
+  }
+  return rows;
+}
 
 /**
  * Materialize every tenant-owned catalogue key for an org.
@@ -39,7 +86,7 @@ export async function ensureLayoutDefaults(
   options: { dryRun?: boolean } = {},
 ): Promise<LayoutDefaultsReport> {
   const required = tenantEntriesForSurface(surface);
-  const rows = await layouts.list(orgId);
+  const rows = await listAllLayouts(layouts, orgId);
   const index = new Map(rows.map((row) => [`${row.key}\u0000${row.segment}`, row]));
 
   const report: LayoutDefaultsReport = {
@@ -103,7 +150,7 @@ export async function ensureLayoutDefaults(
   }
 
   if (!options.dryRun) {
-    const after = await layouts.list(orgId);
+    const after = await listAllLayouts(layouts, orgId);
     const published = new Set(
       after
         .filter((row) => row.status === "published")

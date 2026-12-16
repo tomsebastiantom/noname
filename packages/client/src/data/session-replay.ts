@@ -3,6 +3,7 @@ import { sessionReplayAdminLabels } from "@noname/layout-defaults";
 import type { z } from "zod";
 import { apiHeaders } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 
 export type { ReplaySessionSummary };
 
@@ -26,7 +27,9 @@ export interface ReplaySessionListFilter {
   from?: string;
   to?: string;
   /** Opaque keyset cursor returned as `nextCursor` by the previous page. */
-  cursor?: string;
+  cursor?: string | null;
+  /** Page size; omitted uses the endpoint default (50, capped at 100). */
+  limit?: number;
 }
 
 /**
@@ -50,25 +53,29 @@ export type ReplayPlayback =
 /** What the console holds while the chunks are being read — the fourth state the UI must render, not an empty list. */
 export type ReplayPlaybackState = { status: "loading" } | ReplayPlayback;
 
-function replaySessionsQuery(filter?: ReplaySessionListFilter): string {
-  if (!filter) return "";
-  const params = new URLSearchParams();
-  if (filter.userId?.trim()) params.set("userId", filter.userId.trim());
-  if (filter.userEmail?.trim()) params.set("userEmail", filter.userEmail.trim());
-  if (filter.q?.trim()) params.set("q", filter.q.trim());
-  if (filter.from?.trim()) params.set("from", filter.from.trim());
-  if (filter.to?.trim()) params.set("to", filter.to.trim());
-  if (filter.cursor?.trim()) params.set("cursor", filter.cursor.trim());
-  const qs = params.toString();
-  return qs ? `?${qs}` : "";
+/** Standard `limit`/`cursor` request URL with the replay domain filters preserved. */
+export function replaySessionsPageUrl(filter: ReplaySessionListFilter = {}): string {
+  return buildPageUrl(
+    analyticsReplayRouteTable.sessions.path,
+    { limit: filter.limit, cursor: filter.cursor },
+    {
+      userId: filter.userId?.trim() || undefined,
+      userEmail: filter.userEmail?.trim() || undefined,
+      q: filter.q?.trim() || undefined,
+      from: filter.from?.trim() || undefined,
+      to: filter.to?.trim() || undefined,
+    },
+  );
 }
 
 export async function fetchReplaySessions(
   filter?: ReplaySessionListFilter,
+  options: { signal?: AbortSignal } = {},
 ): Promise<ReplaySessionsPage> {
   return apiFetchDataParsed(
-    `${analyticsReplayRouteTable.sessions.path}${replaySessionsQuery(filter)}`,
+    replaySessionsPageUrl(filter),
     analyticsReplayRouteTable.sessions.response,
+    options.signal ? { signal: options.signal } : {},
   );
 }
 

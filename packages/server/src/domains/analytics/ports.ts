@@ -6,6 +6,7 @@ import type {
   AudiencePerformanceSampleStatus,
   AudiencePerformanceSummary,
   ConversionResult,
+  CursorPage,
   ExperienceAttributionDimensions,
   SegmentCluster,
   SegmentEventsResult,
@@ -52,7 +53,20 @@ export interface EventQueryFilters extends Partial<ExperienceAttributionDimensio
   schemaId?: string;
   variantId?: string;
   limit?: number;
-  offset?: number;
+  /** Self-contained keyset position for `timestamp DESC, event_id DESC`; not raw HTTP input. */
+  cursor?: AnalyticsEventCursor;
+}
+
+/** Last event of the previous page: exact ClickHouse timestamp instant + UUID tie-breaker. */
+export interface AnalyticsEventCursor {
+  lastTimestamp: string;
+  eventId: string;
+}
+
+/** Typed page request for the events list; the adapter never sees cursor ciphertext. */
+export interface AnalyticsEventPageRequest {
+  limit: number;
+  position: AnalyticsEventCursor | null;
 }
 
 export interface ReplayUserFilter {
@@ -178,7 +192,13 @@ export interface AnalyticsService {
     inputs: TrackEventInput[],
   ): Promise<Array<{ eventId: string; accepted: boolean }>>;
   ingestServerEvent(eventType: string, data: Record<string, unknown>): Promise<void>;
+  /** Low-level bounded read used internally (for example replay chunk collection); not a page. */
   query(filters: EventQueryFilters): Promise<AnalyticsEventDTO[]>;
+  /** One standard cursor page of events, ordered `timestamp DESC, eventId DESC`. */
+  listEvents(
+    filters: Omit<EventQueryFilters, "limit" | "cursor">,
+    page: AnalyticsEventPageRequest,
+  ): Promise<CursorPage<AnalyticsEventDTO>>;
   aggregate(filters: AggregationFilters): Promise<AggregationResult[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;

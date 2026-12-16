@@ -74,6 +74,7 @@ function testApp(
 function replayService(overrides: Partial<AnalyticsService>): AnalyticsService {
   return {
     query: vi.fn(async () => []),
+    listEvents: vi.fn(async () => ({ items: [], nextCursor: null })),
     listReplaySessionRefs: vi.fn(async () => [
       { sessionId: "sess-1", lastTimestamp: "2026-12-04T12:00:00.000Z" },
     ]),
@@ -127,8 +128,8 @@ describe("analytics read auth", () => {
   });
 
   it("GET /events uses trusted org id for admin", async () => {
-    const query = vi.fn(async () => []);
-    const app = testApp(replayService({ query }));
+    const listEvents = vi.fn(async () => ({ items: [], nextCursor: null }));
+    const app = testApp(replayService({ listEvents }));
     const res = await app.request("/api/analytics/events?orgId=other-org&limit=5", {
       headers: {
         Authorization: `Bearer ${adminToken}`,
@@ -136,7 +137,10 @@ describe("analytics read auth", () => {
       },
     });
     expect(res.status).toBe(200);
-    expect(query).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1", limit: 5 }));
+    expect(listEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1" }),
+      { limit: 5, position: null },
+    );
   });
 
   it("GET /audiences/:key/performance returns aggregate-only metrics for the trusted tenant", async () => {
@@ -249,7 +253,7 @@ describe("analytics read auth", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       data: {
-        sessions: Array<{
+        items: Array<{
           sessionId: string;
           chunkCount: number;
           userId: string | null;
@@ -257,11 +261,11 @@ describe("analytics read auth", () => {
         }>;
       };
     };
-    expect(body.data.sessions).toHaveLength(1);
-    expect(body.data.sessions[0]?.sessionId).toBe("sess-1");
-    expect(body.data.sessions[0]?.chunkCount).toBe(1);
-    expect(body.data.sessions[0]?.userId).toBe("user-1");
-    expect(body.data.sessions[0]?.identifiedMidSession).toBe(true);
+    expect(body.data.items).toHaveLength(1);
+    expect(body.data.items[0]?.sessionId).toBe("sess-1");
+    expect(body.data.items[0]?.chunkCount).toBe(1);
+    expect(body.data.items[0]?.userId).toBe("user-1");
+    expect(body.data.items[0]?.identifiedMidSession).toBe(true);
   });
 
   it("GET /replay/sessions filters by userId via query-time stitch", async () => {

@@ -1,12 +1,17 @@
 import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@noname/contracts";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { mapWithConcurrency } from "../../platform/concurrency";
 import { noteSwallowed } from "../../platform/swallowed";
+import {
+  ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+  lazyAnalyticsCursorCodec,
+  replaySessionsFingerprint,
+} from "./pagination";
 import type {
   AnalyticsEventDTO,
   AnalyticsService,
   ReplaySessionCursor,
-  ReplaySessionRef,
 } from "./ports";
 import type { ReplayIdentityResolver } from "./replay-identity";
 import type { ReplayRetentionPolicy } from "./replay-retention";
@@ -33,6 +38,8 @@ export interface ListReplaySessionsOptions {
   to?: Date | null;
   /** Keyset position from the previous page's `nextCursor`; invalid/absent means the first page. */
   cursor?: ReplaySessionCursor | null;
+  /** Test/deployment codec injection; defaults to the shared env-configured codec lazily. */
+  cursorCodec?: CursorCodec;
   /**
    * Ask the blob store whether the first chunk still exists. Only `present` sessions are returned; a missing blob
    * hides the session. `unavailable` (or a probe exception) is an outage, not data loss: the list throws a 503 so the
@@ -43,7 +50,7 @@ export interface ListReplaySessionsOptions {
 }
 
 export interface ReplaySessionsPage {
-  sessions: ReplaySessionSummary[];
+  items: ReplaySessionSummary[];
   retention: ReplayRetentionPolicy;
   /** Opaque next-page key; `null` when this is the final page. */
   nextCursor: string | null;
@@ -53,36 +60,6 @@ const USER_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{1,253}$/;
 const DAY_MS = 86_400_000;
 const REPLAY_PROBE_CONCURRENCY = 8;
-
-/** Encode the last session of a page as an opaque keyset cursor. */
-export function encodeReplayCursor(cursor: ReplaySessionCursor): string {
-  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
-}
-
-/** Decode a cursor from the query string; anything malformed is "no cursor", never a 500. */
-export function decodeReplayCursor(value: string | null | undefined): ReplaySessionCursor | null {
-  const text = value?.trim();
-  if (!text) return null;
-  try {
-    const decoded = JSON.parse(
-      Buffer.from(text, "base64url").toString("utf8"),
-    ) as Partial<ReplaySessionCursor>;
-    if (
-      typeof decoded.lastTimestamp !== "string" ||
-      typeof decoded.sessionId !== "string" ||
-      !decoded.sessionId ||
-      Number.isNaN(Date.parse(decoded.lastTimestamp))
-    ) {
-      return null;
-    }
-    return { lastTimestamp: decoded.lastTimestamp, sessionId: decoded.sessionId };
-  } catch (cause) {
-    // Anything malformed is "no cursor" for the caller, but a corrupted cursor is still worth a counted note rather than
-    // a silent drop.
-    noteSwallowed("analytics.replay-cursor", cause);
-    return null;
-  }
-}
 
 /** Parse optional `userId`, `userEmail`, or combined `q` search params. */
 export function parseReplayUserFilter(search: {
@@ -205,11 +182,17 @@ export async function listReplaySessions(
   const limit = options.limit ?? 50;
   const now = options.now ?? new Date();
   const userFilter = options.userFilter ?? null;
+  const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec;
+  const fingerprint = replaySessionsFingerprint({
+    userFilter,
+    from: options.from ?? null,
+    to: options.to ?? null,
+  });
 
   let effectiveFilter: ReplayUserFilter | null = userFilter;
   if (userFilter?.userEmail) {
     const resolved = await identity.findIdByEmail(orgId, userFilter.userEmail);
-    if (!resolved) return { sessions: [], retention, nextCursor: null };
+    if (!resolved) return { items: [], retention, nextCursor: null };
     effectiveFilter = { userId: resolved };
   }
 
@@ -223,13 +206,19 @@ export async function listReplaySessions(
     cursor: options.cursor ?? undefined,
     userFilter: effectiveFilter ?? undefined,
   });
-  const page = pageRefs.slice(0, limit);
-  const hasMore = pageRefs.length > limit;
-  const nextCursor =
-    hasMore && page.length > 0
-      ? encodeReplayCursor(page[page.length - 1] as ReplaySessionRef)
-      : null;
-  if (page.length === 0) return { sessions: [], retention, nextCursor: null };
+  const builtPage = pageFromRows(
+    pageRefs,
+    limit,
+    (ref) => [ref.lastTimestamp, ref.sessionId] as const,
+    {
+      codec: cursorCodec,
+      kind: ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+      fingerprint,
+    },
+  );
+  const page = builtPage.items;
+  const nextCursor = builtPage.nextCursor;
+  if (page.length === 0) return { items: [], retention, nextCursor: null };
   const sessionIds = page.map((ref) => ref.sessionId);
 
   const events = await service.query({
@@ -248,7 +237,7 @@ export async function listReplaySessions(
   sessions = sessions.filter(
     (session) => session.storageKeys.length > 0 && !session.retentionExpired,
   );
-  if (sessions.length === 0) return { sessions: [], retention, nextCursor };
+  if (sessions.length === 0) return { items: [], retention, nextCursor };
 
   // A missing first chunk hides the session. A store outage (or a failed probe) is not data loss: throw 503 so the
   // console can show a storage-unavailable state instead of claiming the tenant has no recordings.
@@ -275,7 +264,7 @@ export async function listReplaySessions(
     );
     sessions = sessions.filter((_, index) => availability[index]);
   }
-  if (sessions.length === 0) return { sessions: [], retention, nextCursor };
+  if (sessions.length === 0) return { items: [], retention, nextCursor };
 
   const identities = await service.loadReplaySessionIdentities(
     orgId,
@@ -295,7 +284,7 @@ export async function listReplaySessions(
   }
 
   return {
-    sessions: sessions.map((session) => {
+    items: sessions.map((session) => {
       const identity = identities[session.sessionId];
       const userId = identity?.userId ?? null;
       const profile = userId ? (profiles[userId] ?? null) : null;

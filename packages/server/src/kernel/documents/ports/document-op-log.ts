@@ -25,6 +25,8 @@ export interface DocumentOpLog {
     orgId: string;
     documentId: string;
     fromVersion?: number;
+    /** Exclusive keyset position on the ascending `server_version` order. */
+    cursorVersion?: number;
     limit?: number;
   }): Promise<DocumentOpDTO[]>;
 }

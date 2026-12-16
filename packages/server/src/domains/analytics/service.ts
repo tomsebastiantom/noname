@@ -1,6 +1,12 @@
 import type { Queue } from "bullmq";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
+import {
+  ANALYTICS_EVENTS_CURSOR_KIND,
+  analyticsEventsFingerprint,
+  lazyAnalyticsCursorCodec,
+} from "./pagination";
 import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents } from "./queue";
 
 /**
@@ -45,8 +51,13 @@ function serverAttributionDimensions(data: Record<string, unknown>) {
 export function createAnalyticsService(
   storage: AnalyticsStorage,
   queue: Queue<AnalyticsJobData>,
+  options: {
+    /** Test/deployment injection; defaults to the shared env-configured codec lazily. */
+    cursorCodec?: CursorCodec;
+  } = {},
 ): AnalyticsService {
   type TrackInput = Parameters<AnalyticsService["track"]>[1];
+  const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec;
 
   function buildFrontendEvent(orgId: string, input: TrackInput): AnalyticsEventDTO {
     return {
@@ -114,6 +125,24 @@ export function createAnalyticsService(
 
     async query(filters) {
       return storage.query(filters);
+    },
+
+    async listEvents(filters, page) {
+      const rows = await storage.query({
+        ...filters,
+        limit: page.limit + 1,
+        ...(page.position ? { cursor: page.position } : {}),
+      });
+      return pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.timestamp.toISOString(), row.eventId] as const,
+        {
+          codec: cursorCodec,
+          kind: ANALYTICS_EVENTS_CURSOR_KIND,
+          fingerprint: analyticsEventsFingerprint(filters),
+        },
+      );
     },
 
     async aggregate(filters) {

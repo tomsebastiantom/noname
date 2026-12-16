@@ -27,9 +27,9 @@ export function useDocumentActivity(
 
     const load = async (generation: number) => {
       try {
-        const { ops } = await listDocumentOps(documentId, { limit: 10 });
+        const { items } = await listDocumentOps(documentId, { limit: 10 });
         if (cancelled || generation !== refreshKey) return;
-        const latest = pickActivityOp(ops);
+        const latest = pickActivityOp(items);
         setActivity(latest ? formatDocumentActivity(latest, labels) : null);
       } catch {
         if (!cancelled) setActivity(null);

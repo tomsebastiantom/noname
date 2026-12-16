@@ -1,11 +1,13 @@
 import { type AuthActor, PERMISSIONS } from "@noname/auth";
-import { documentAssetRouteTable } from "@noname/contracts";
+import { documentAssetListQuerySchema, documentAssetRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import type {
   AssetReadGrant,
   AssetVariantInput,
   UploadAssetInput,
 } from "../../../../kernel/documents/ports";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest, pageFromRows } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
@@ -14,6 +16,13 @@ import { grantAssetRead } from "../../assets/access";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { processImage, sha256 } from "../../assets/binary";
 import type { DocumentsRouteDeps } from "../../deps";
+import {
+  assertTimestampIdCursorPosition,
+  DOCUMENT_ASSETS_CURSOR_KIND,
+  documentAssetsFingerprint,
+  lazyDocumentsCursorCodec,
+  type TimestampIdCursorPosition,
+} from "../../pagination";
 import { asString, parseFocalPoint } from "./helpers";
 
 export function actorIdentifier(actor: AuthActor): string {
@@ -112,11 +121,45 @@ export function registerAssetRoutes(
     const grant = await authorisedAssetRead(c);
     if (grant instanceof Response) return grant;
     const orgId = getOrgId(c);
+    const parsed = documentAssetListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid asset list query",
+      );
+    }
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const fingerprint = documentAssetsFingerprint(orgId);
+    const request = parsePageRequest<TimestampIdCursorPosition>(c, {
+      codec,
+      kind: DOCUMENT_ASSETS_CURSOR_KIND,
+      fingerprint,
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const decoded =
+      request.position === null ? null : assertTimestampIdCursorPosition(request.position);
+    const rows = await assets.list(orgId, grant, {
+      limit: request.limit,
+      position: decoded ? { createdAt: decoded[0], id: decoded[1] } : null,
+    });
+    const page = pageFromRows(
+      rows,
+      request.limit,
+      (row) => [row.cursorCreatedAt, row.asset.id] as const,
+      { codec, kind: DOCUMENT_ASSETS_CURSOR_KIND, fingerprint },
+    );
     return ok(
       c,
       parseWire(
         documentAssetRouteTable.list.response,
-        await assets.list(orgId, grant),
+        { items: page.items.map((row) => row.asset), nextCursor: page.nextCursor },
         "document assets",
       ),
     );

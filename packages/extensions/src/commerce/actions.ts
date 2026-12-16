@@ -9,6 +9,8 @@ import {
 import { cacheProduct } from "./product-catalog";
 import { fetchPublishedContent } from "./product-content-api";
 
+type ListingPageAction = "reset" | "next" | "previous";
+
 type ListingRequest = {
   listingKey: string;
   contentType: string;
@@ -16,7 +18,9 @@ type ListingRequest = {
   query: string | null;
   locale: string | null;
   limit: number;
-  offset: number;
+  /** Page cursor for this request: null for the first page, otherwise a previous `nextCursor`. */
+  cursor: string | null;
+  pageAction: ListingPageAction;
   productIdField: string;
   titleField: string;
   priceField: string;
@@ -35,6 +39,9 @@ type ListingSetState = (
  * before the oldest entries stop mattering.
  */
 const MAX_LISTED_LISTINGS = 500;
+
+/** Latest request per listing, so a superseded search/page response can never paint stale items. */
+const listingRequestSeq = new Map<string, number>();
 
 function withListingState(
   previous: Record<string, unknown>,
@@ -96,13 +103,13 @@ export const commerceActions = {
   },
   loadPublishedContent: async (params: unknown, setState: ListingSetState) => {
     const request = params as ListingRequest;
+    const token = (listingRequestSeq.get(request.listingKey) ?? 0) + 1;
+    listingRequestSeq.set(request.listingKey, token);
     setState((previous) =>
       withListingState(previous, request.listingKey, {
         request,
         loading: true,
         error: null,
-        offset: request.offset,
-        limit: request.limit,
       }),
     );
     try {
@@ -112,7 +119,7 @@ export const commerceActions = {
         collectionSlug: request.collectionSlug,
         query: request.query ?? undefined,
         limit: request.limit,
-        offset: request.offset,
+        cursor: request.cursor,
       });
       const items = page.items.map((item) => {
         const productId = stringValue(item.data[request.productIdField], item.id);
@@ -135,27 +142,57 @@ export const commerceActions = {
         };
       });
       setState((previous) =>
-        withListingState(previous, request.listingKey, {
-          request: { ...request, locale: page.locale },
-          items,
-          loading: false,
-          error: null,
-          offset: page.offset,
-          limit: page.limit,
-          nextOffset: page.nextOffset,
-        }),
+        listingRequestSeq.get(request.listingKey) !== token
+          ? previous
+          : (() => {
+              const listings = previous.commerceListings as
+                | Record<string, Record<string, unknown>>
+                | undefined;
+              const prior = listings?.[request.listingKey] ?? {};
+              const priorPrevious = Array.isArray(prior.previousCursors)
+                ? (prior.previousCursors as Array<string | null>)
+                : [];
+              const priorCurrent =
+                typeof prior.currentCursor === "string" ? prior.currentCursor : null;
+              const previousCursors =
+                request.pageAction === "reset"
+                  ? []
+                  : request.pageAction === "next"
+                    ? [...priorPrevious, priorCurrent]
+                    : priorPrevious.slice(0, -1);
+              return withListingState(previous, request.listingKey, {
+                request: { ...request, locale: page.locale },
+                items,
+                loading: false,
+                error: null,
+                nextCursor: page.nextCursor,
+                currentCursor: request.cursor,
+                previousCursors,
+              });
+            })(),
       );
     } catch (err) {
       setState((previous) =>
-        withListingState(previous, request.listingKey, {
-          request,
-          items: [],
-          loading: false,
-          error: err instanceof Error ? err.message : "Could not load content",
-          offset: request.offset,
-          limit: request.limit,
-          nextOffset: null,
-        }),
+        listingRequestSeq.get(request.listingKey) !== token
+          ? previous
+          : withListingState(
+              previous,
+              request.listingKey,
+              request.pageAction === "reset"
+                ? {
+                    request,
+                    items: [],
+                    loading: false,
+                    error: err instanceof Error ? err.message : "Could not load content",
+                    nextCursor: null,
+                    currentCursor: null,
+                    previousCursors: [],
+                  }
+                : {
+                    loading: false,
+                    error: err instanceof Error ? err.message : "Could not load content",
+                  },
+            ),
       );
     }
   },
@@ -184,9 +221,12 @@ export type StorefrontListingState = {
   }>;
   loading: boolean;
   error: string | null;
-  offset: number;
-  limit: number;
-  nextOffset: number | null;
+  /** Opaque continuation from the server; null only on the final page. */
+  nextCursor: string | null;
+  /** The cursor this page was fetched with (null for page 1). */
+  currentCursor: string | null;
+  /** Saved cursors for earlier pages, managed by the action on Next/Previous/reset. */
+  previousCursors: Array<string | null>;
 };
 
 /** Test seam for the state bound: asserts the cap without rendering components. */

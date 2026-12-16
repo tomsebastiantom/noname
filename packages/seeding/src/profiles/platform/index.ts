@@ -179,6 +179,7 @@ async function upsertLayout(
   // SEED-05: the find/create/update/publish order lives in one helper; this caller only names its matcher and paths.
   const result = await upsertPublished<LayoutRow>(api, {
     listPath: `/api/documents/layout?segment=default&templateName=${templateName}`,
+    listPage: true,
     match: (row) => row.key === templateName,
     createPath: "/api/documents/layout",
     createBody: { templateName, segment: "default", spec, ...meta },
@@ -645,10 +646,12 @@ async function ensurePageRouting(pageContentId: string): Promise<void> {
     layoutRef: HOME_LAYOUT_KEY,
     contentRef: `page:${pageContentId}`,
   };
-  const { data: routes } = await api<{
-    data: { id: string; data: { path: string; locale: string } }[];
-  }>("GET", "/api/documents/routes");
-  const existing = routes.find((route) => route.data.path === "/" && route.data.locale === "en-US");
+  const { data: routePage } = await api<{
+    data: { items: { id: string; data: { path: string; locale: string } }[] };
+  }>("GET", "/api/documents/routes?limit=200");
+  const existing = routePage.items.find(
+    (route) => route.data.path === "/" && route.data.locale === "en-US",
+  );
   if (existing) {
     await api("PUT", `/api/documents/routes/${existing.id}`, body);
   } else {

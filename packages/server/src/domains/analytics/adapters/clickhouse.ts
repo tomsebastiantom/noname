@@ -297,7 +297,7 @@ function fromRow(row: Record<string, unknown>): AnalyticsEventDTO {
     orgId: String(row.org_id),
     eventType: String(row.event_type),
     eventSource: row.event_source as "server" | "frontend",
-    timestamp: new Date(String(row.timestamp)),
+    timestamp: new Date(fromClickHouseTimestamp(String(row.timestamp))),
     sessionId: String(row.session_id),
     schemaId: row.schema_id ? String(row.schema_id) : null,
     variantId: row.variant_id ? String(row.variant_id) : null,
@@ -360,13 +360,19 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       if (filters.decisionId) conditions.push(`decision_id = {decisionId:String}`);
       if (filters.pageKey) conditions.push(`page_key = {pageKey:String}`);
       if (filters.locale) conditions.push(`locale = {locale:String}`);
+      if (filters.cursor) {
+        // Self-contained composite keyset over `(timestamp, event_id)`; the tuple comparison
+        // matches the ORDER BY exactly and does not re-read the boundary row.
+        conditions.push(
+          `(timestamp, toString(event_id)) < (toDateTime64({cursorTimestamp:String}, 3), {cursorEventId:String})`,
+        );
+      }
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
       const limit = filters.limit ?? 100;
-      const offset = filters.offset ?? 0;
 
       const rs = await state.client!.query({
-        query: `SELECT * FROM analytics_events ${where} ORDER BY timestamp DESC LIMIT ${limit} OFFSET ${offset}`,
+        query: `SELECT * FROM analytics_events ${where} ORDER BY timestamp DESC, toString(event_id) DESC LIMIT ${limit}`,
         format: "JSONEachRow",
         query_params: {
           orgId: filters.orgId,
@@ -385,6 +391,10 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
           decisionId: filters.decisionId,
           pageKey: filters.pageKey,
           locale: filters.locale,
+          cursorTimestamp: filters.cursor
+            ? toClickHouseTimestamp(filters.cursor.lastTimestamp)
+            : undefined,
+          cursorEventId: filters.cursor?.eventId,
         },
       });
       const rows = await rs.json<Record<string, unknown>>();

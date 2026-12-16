@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * Schedules: the operator's view of "run this capability at this cadence" (CON-03).
@@ -36,12 +37,25 @@ export const scheduleViewDtoSchema = z.object({
   lastRun: scheduleRunDtoSchema.nullable(),
 });
 
-export const scheduleListSchema = z.object({
-  schedules: z.array(scheduleViewDtoSchema),
+/** One schedules page plus the code-defined `definitions` extra (not page metadata). */
+export const scheduleListSchema = z.strictObject({
+  ...cursorPageSchema(scheduleViewDtoSchema).shape,
   definitions: z.array(scheduleDefinitionDtoSchema),
 });
 
-export const scheduleRunsSchema = z.object({ runs: z.array(scheduleRunDtoSchema) });
+export const scheduleRunsSchema = cursorPageSchema(scheduleRunDtoSchema);
+
+/** Query contracts: shared `limit`/`cursor` only (the old limit-only list is replaced). */
+export const scheduleListQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
+
+export const scheduleRunsQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
+
+export type ScheduleListQuery = z.infer<typeof scheduleListQuerySchema>;
+export type ScheduleRunsQuery = z.infer<typeof scheduleRunsQuerySchema>;
 
 /** Pause and resume answer the same shape; one declaration keeps the two from drifting. */
 export const pausedSchema = z.object({ paused: z.boolean() });

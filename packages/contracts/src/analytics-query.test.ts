@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   analyticsEventSchema,
+  analyticsEventsQuerySchema,
+  analyticsEventsSchema,
   analyticsIngestRouteTable,
   analyticsQueryRoutes,
   analyticsQueryRouteTable,
@@ -37,6 +39,35 @@ describe("analytics query contracts", () => {
   it("accepts an event row and rejects one with an unknown source", () => {
     expect(analyticsEventSchema.safeParse(EVENT).success).toBe(true);
     expect(analyticsEventSchema.safeParse({ ...EVENT, eventSource: "edge" }).success).toBe(false);
+  });
+
+  it("wraps events in the shared page envelope and rejects the replaced bare array", () => {
+    expect(analyticsEventsSchema.safeParse({ items: [EVENT], nextCursor: null }).success).toBe(
+      true,
+    );
+    expect(analyticsEventsSchema.safeParse([EVENT]).success).toBe(false);
+    expect(
+      analyticsEventsSchema.safeParse({ items: [EVENT], nextCursor: null, total: 1 }).success,
+    ).toBe(false);
+  });
+
+  it("parses limit/cursor with a hard cap and refuses the replaced offset field", () => {
+    expect(analyticsEventsQuerySchema.parse({})).toMatchObject({ limit: 50 });
+    expect(analyticsEventsQuerySchema.parse({ limit: "500" }).limit).toBe(200);
+    expect(analyticsEventsQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(analyticsEventsQuerySchema.safeParse({ cursor: "" }).success).toBe(false);
+    expect(analyticsEventsQuerySchema.safeParse({ offset: "10" }).success).toBe(false);
+    expect(
+      analyticsEventsQuerySchema.parse({
+        eventSource: "server",
+        eventType: "page_view",
+        audienceDefinitionVersion: "3",
+      }),
+    ).toMatchObject({
+      eventSource: "server",
+      eventType: "page_view",
+      audienceDefinitionVersion: 3,
+    });
   });
 
   it("bounds a conversion rate to one", () => {
