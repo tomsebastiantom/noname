@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `535fcfa1` (master execution plan; prior localization evaluation `c433808b`; surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
-**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/MASTER-EXECUTION-PLAN.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T11:32:24-05:00
+**Branch / SHA:** main @ `f1407b04` (plan + skill resource/review gates; prior master plan `535fcfa1`; localization evaluation `c433808b`; surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
+**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/MASTER-EXECUTION-PLAN.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md`, `.dsh/skills/{backlog-coordinator,noname-backlog-coordinator,noname-dev,noname-test}/SKILL.md`, `docs/progress/lead-pagination-rfc.md`
+**Updated:** 2026-12-16T11:46:41-05:00
 
 ## Done
 
@@ -25,6 +25,7 @@
 - Commit `9625b8a1` adds scalability/flexibility check for one Route record per path/locale: more flexible than one page_tree array for concurrent edits, indexed path lookup, per-route lifecycle/history/keyset lists, advanced routing attributes later. Conditions: normalised unique path index, explicit per-route vs atomic batch publishing, refs validation, route read caching only on measured need; no microservice/DB unless measured. No product code changed.
 - Commit `c433808b` creates `docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md` and adds localization dependency to implementation sequence. Verdict: multi-locale Content needs persistent per-locale draft/published state, not UI-only publish checkboxes. Current admin hardcodes en-US, one row-level status cannot represent per-locale states; saving a published row leaves stored status published and can go live immediately (static code + walk-f evidence). Recommended: one logical entry with locale tabs, Save Draft never alters live, derived per-locale statuses, Publish dialog current/selected/all with readiness validation; shared/non-localizable fields shown once and shared changes publish globally, not for one locale accidentally. Public reads only published slices with explicit fallback. This is a proposed scope extension, evaluation only, no code changed.
 - Commit `535fcfa1` creates `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` and marks it the orchestration source in `IMPLEMENTATION-SEQUENCE.md`. It consolidates all proposals into one agent plan: approval/decision freeze A–G; Wave 1 FND shared pagination + MODEL document/route ownership in parallel; Wave 2 LOCALE model, workflow runs and SWEEP domains, Routes/Layouts; Wave 3 Postgres SEARCH + Entries API/UI and Routes/Layouts UX; Wave 4 full integration, benchmark, reviews, browser walks. Includes ownership guardrails, dependencies, gates, definition of done. Still plan only, no implementation goal active, no product code changed.
+- Commit `f1407b04` updates the master plan §3.1 and four tracked skill docs only (`backlog-coordinator`, `noname-backlog-coordinator`, `noname-dev`, `noname-test`) with coordinator-only compute ownership and mandatory review/live gates. Heavy-work budget: lanes run only scoped checks; coordinator alone controls shared API/edge/client services, database migrations/reset/seed, browsers, full tree gates/build/benchmark and final walks. Current API process is `tsx watch src/index.ts`, configured `.env PORT` currently 3300 (not legacy 3100), RUN_WORKERS=true so API+workers+scheduler share one Node process; max two scoped CPU-heavy commands globally, full-tree/benchmark/browser exclusive. Skill docs now state dual standards+spec/DDD review and real-browser live walks are required, cannot be skipped; removed `verify-ui` 6/6 script references. Plan §3.1 same.
 
 ## In flight
 
@@ -54,6 +55,7 @@
 | Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 184 lines after scalability/flexibility check; 0 trailing whitespace; 0 replacement characters |
 | Localization evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 111 lines evaluation; sequence now 112 lines; 0 trailing whitespace/replacement characters |
 | Master execution plan formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/MASTER-EXECUTION-PLAN.md docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 196-line plan; 113-line sequence; 0 trailing whitespace/replacement characters; balanced fenced diagram |
+| Resource/review-gate docs | `git diff --check` + Node trailing/replacement char checks across master plan + 4 skill files | 0 | plan 207 lines; skills 256/108/226/133 lines; no trailing whitespace or replacement chars; `git diff --stat` 5 docs changed |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -75,4 +77,4 @@
 
 ## Resume here
 
-> Start from `535fcfa1` on `main`. Read `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` first; it consolidates the pagination RFC, Content UX review, and both evaluations. Then read the linked sources as needed. Get explicit owner approval/amendments to its scope and decisions A–G before coding; no implementation goal is active. After approval, pin a run-scoped state/backlog and dispatch Wave 1 as two parallel lanes: FND shared pagination foundation and MODEL route/document ownership. Do not implement or launch agents from this plan alone.
+> Start from `f1407b04` on `main`. Read `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` first; it consolidates the pagination RFC, Content UX review, and both evaluations. Then read the linked sources as needed. Get explicit owner approval/amendments to its scope and decisions A–G before coding; no implementation goal is active. After approval, pin a run-scoped state/backlog and dispatch Wave 1 as two parallel lanes: FND shared pagination foundation and MODEL route/document ownership. Enforce §3.1: coordinator alone runs stack, full gates, benchmark, browsers; lanes scoped tests only within the heavy-work budget; dual code reviews and real-browser walks are mandatory gates. Do not implement or launch agents from this plan alone.
