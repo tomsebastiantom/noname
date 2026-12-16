@@ -55,7 +55,11 @@ export const contentSnapshots = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     promotedAt: timestamp("promoted_at", { withTimezone: true }),
   },
-  (t) => [index("content_snapshots_org_state").on(t.orgId, t.state)],
+  (t) => [
+    index("content_snapshots_org_state").on(t.orgId, t.state),
+    // Snapshot history keyset: `(org_id, created_at DESC, id DESC)` (RFC-API-PAGINATION §4).
+    index("content_snapshots_org_created_id_idx").on(t.orgId, t.createdAt.desc(), t.id.desc()),
+  ],
 );
 
 /**
@@ -154,6 +158,28 @@ export const documents = pgTable(
     snapshotIdx: index("documents_snapshot_idx").on(t.snapshotId),
     orgCollectionIdx: index("documents_org_collection_idx").on(t.orgId, t.collectionId),
     orgStatusIdx: index("documents_org_status_idx").on(t.orgId, t.status),
+    /**
+     * Asset library keyset: `org_id = ? AND type = 'asset' ORDER BY created_at DESC, id ASC`.
+     * The tie-breaker direction is part of the cursor contract, so it is indexed explicitly.
+     */
+    orgTypeCreatedId: index("documents_org_type_created_id_idx").on(
+      t.orgId,
+      t.type,
+      t.created_at.desc(),
+      t.id,
+    ),
+    /**
+     * Published storefront-content keyset: `org_id, type, status = 'published', environment = 'live'`,
+     * then `ORDER BY created_at DESC, id ASC` (with optional collection/search filters on top).
+     */
+    orgTypeStatusEnvCreatedId: index("documents_org_type_status_env_created_id_idx").on(
+      t.orgId,
+      t.type,
+      t.status,
+      t.environment,
+      t.created_at.desc(),
+      t.id,
+    ),
     /**
      * Storefront slug -> owning tenant. `findOrgIdByStoreSlug` deliberately does not filter by
      * orgId (it is the lookup that *discovers* the org), so no org-scoped index can serve it — the

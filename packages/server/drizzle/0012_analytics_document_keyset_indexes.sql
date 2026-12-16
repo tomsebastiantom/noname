@@ -1,0 +1,5 @@
+CREATE INDEX "content_snapshots_org_created_id_idx" ON "content_snapshots" USING btree ("org_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "documents_org_type_created_id_idx" ON "documents" USING btree ("org_id","type","created_at" DESC NULLS LAST,"id");--> statement-breakpoint
+CREATE INDEX "documents_org_type_status_env_created_id_idx" ON "documents" USING btree ("org_id","type","status","environment","created_at" DESC NULLS LAST,"id");--> statement-breakpoint
+CREATE INDEX "schedule_runs_schedule_started_id_idx" ON "schedule_runs" USING btree ("schedule_id","started_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "schedules_created_id_idx" ON "schedules" USING btree ("created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

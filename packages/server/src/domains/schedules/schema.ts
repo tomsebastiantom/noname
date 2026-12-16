@@ -32,7 +32,11 @@ export const schedules = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     createdBy: text("created_by"),
   },
-  (table) => [index("schedules_definition_idx").on(table.definition)],
+  (table) => [
+    index("schedules_definition_idx").on(table.definition),
+    // Platform schedule list keyset: `(created_at DESC, id DESC)` with no other filter.
+    index("schedules_created_id_idx").on(table.createdAt.desc(), table.id.desc()),
+  ],
 );
 
 /**
@@ -73,6 +77,15 @@ export const scheduleRuns = pgTable(
      * back to the definition index or a sort over every run of every schedule.
      */
     index("schedule_runs_schedule_started_idx").on(table.scheduleId, table.startedAt.desc()),
+    /**
+     * Per-schedule history keyset: `schedule_id = ? ORDER BY started_at DESC, id DESC`.
+     * The existing `(schedule_id, started_at)` index cannot satisfy the `id` tie-breaker.
+     */
+    index("schedule_runs_schedule_started_id_idx").on(
+      table.scheduleId,
+      table.startedAt.desc(),
+      table.id.desc(),
+    ),
   ],
 );
 
