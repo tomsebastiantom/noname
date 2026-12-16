@@ -28,11 +28,11 @@ const ORG = "org-attempts";
 async function runCount(
   stack: Awaited<ReturnType<typeof createCutoverTestStack>>,
 ): Promise<{ total: number; occurrenceKeys: string[] }> {
-  const page = await stack.workflowStore.listRuns(ORG, { limit: 100, offset: 0 });
-  const runs = await Promise.all(page.runs.map((run) => stack.workflowStore.getRun(ORG, run.id)));
+  const page = await stack.workflowStore.listRuns(ORG, {}, { limit: 100, position: null });
+  const runs = await Promise.all(page.map((run) => stack.workflowStore.getRun(ORG, run.id)));
 
   return {
-    total: page.total,
+    total: await stack.workflowStore.countRuns(ORG, {}),
     occurrenceKeys: runs.map((run) => String(run?.input.occurrenceKey ?? "")).sort(),
   };
 }
@@ -105,9 +105,9 @@ describe("a refused attempt costs one run and one log row, and changes nothing",
       ValidationError,
     );
 
-    const runs = await stack.workflowStore.listRuns(ORG, { limit: 10, offset: 0 });
-    expect(runs.total).toBe(1);
-    const run = await stack.workflowStore.getRun(ORG, runs.runs[0]?.id ?? "");
+    const runs = await stack.workflowStore.listRuns(ORG, {}, { limit: 10, position: null });
+    expect(await stack.workflowStore.countRuns(ORG, {})).toBe(1);
+    const run = await stack.workflowStore.getRun(ORG, runs[0]?.id ?? "");
     expect(run?.input.occurrenceKey).toBe(`${paid.id}:1`);
     expect(run?.status).toBe("failed");
 

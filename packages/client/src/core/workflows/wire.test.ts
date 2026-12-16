@@ -76,10 +76,10 @@ describe("workflow wire calls", () => {
     expect(calls[0]?.url).toBe("/api/workflows/capabilities");
   });
 
-  it("loads the run list with its query and parses { runs, total }", async () => {
+  it("loads the run list with filters and limit, omitting cursor on the first page", async () => {
     respondWith({
       data: {
-        runs: [
+        items: [
           {
             id: "run-1",
             orgId: "org-1",
@@ -98,13 +98,25 @@ describe("workflow wire calls", () => {
             error: null,
           },
         ],
-        total: 1,
+        nextCursor: "pc1.k1.opaque-next",
       },
     });
     const runs = await loadWorkflowRuns({ workflowId: "wf-1", status: "waiting", limit: 50 });
-    expect(runs.runs[0]?.nextStepAt).toBe("2026-12-07T10:00:00.000Z");
-    expect(runs.total).toBe(1);
+    expect(runs.items[0]?.nextStepAt).toBe("2026-12-07T10:00:00.000Z");
+    expect(runs.nextCursor).toBe("pc1.k1.opaque-next");
     expect(calls[0]?.url).toBe("/api/workflows/runs?workflowId=wf-1&status=waiting&limit=50");
+    expect(calls[0]?.url).not.toContain("offset");
+  });
+
+  it("sends the next cursor verbatim and rejects a response that still carries a total", async () => {
+    respondWith({ data: { items: [], nextCursor: null } });
+    await loadWorkflowRuns({ status: "failed", limit: 25, cursor: "pc1.k1.next-page" });
+    expect(calls[0]?.url).toBe(
+      "/api/workflows/runs?status=failed&limit=25&cursor=pc1.k1.next-page",
+    );
+
+    respondWith({ data: { items: [], nextCursor: null, total: 1 } });
+    await expect(loadWorkflowRuns()).rejects.toThrow();
   });
 
   it("turns the unmounted run-list route into a named, typed absence", async () => {

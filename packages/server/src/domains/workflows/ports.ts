@@ -238,6 +238,36 @@ export interface WorkflowRunSummary {
   error: string | null;
 }
 
+/** The two filters the run history and the admin overview's failed-run count share. */
+export interface WorkflowRunListFilter {
+  workflowId?: string;
+  status?: WorkflowRunStatus;
+}
+
+/**
+ * The self-contained keyset position of the run list: the exact `startedAt` value in UTC
+ * microseconds (so PostgreSQL's sub-millisecond precision is not lost) plus the row id.
+ * The order is `startedAt DESC, id DESC`, so both parts compare descending as a row value.
+ */
+export type WorkflowRunCursorPosition = readonly [startedAtMicros: string, id: string];
+
+/**
+ * The typed page request a service/adapter receives. `position` is the decoded cursor position,
+ * never raw ciphertext; `limit` is the effective limit after endpoint capping.
+ */
+export interface WorkflowRunPageRequest {
+  limit: number;
+  position: WorkflowRunCursorPosition | null;
+}
+
+/**
+ * A store row for the run list: the summary fields plus the exact sort value the service encodes
+ * as the cursor position. The extra field is internal and never projected to the wire.
+ */
+export interface WorkflowRunListRow extends WorkflowRunSummary {
+  cursorStartedAt: string;
+}
+
 export interface WorkflowRunStore {
   /**
    * Raw fixture seeding with a caller-chosen version. The store creates (if needed) the workflow row this version
@@ -276,11 +306,18 @@ export interface WorkflowRunStore {
     parentStepId: string,
   ): Promise<WorkflowRunRow | null>;
   getRun(orgId: string, id: string): Promise<WorkflowRunRow | null>;
-  /** Operator run list: a summary projection, newest first; `total` is the unpaged count. */
+  /**
+   * Operator run list: a summary projection ordered `startedAt DESC, id DESC`, filtered and
+   * keyset-restricted at the store. Returns at most `limit + 1` rows so the service can build a
+   * factual `nextCursor`; it never counts the matching set.
+   */
   listRuns(
     orgId: string,
-    filter: { workflowId?: string; status?: WorkflowRunStatus; limit: number; offset: number },
-  ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
+    filter: WorkflowRunListFilter,
+    page: WorkflowRunPageRequest,
+  ): Promise<WorkflowRunListRow[]>;
+  /** The exact count of matching runs for a summary metric (never part of the page response). */
+  countRuns(orgId: string, filter: WorkflowRunListFilter): Promise<number>;
   saveRun(run: WorkflowRunRow): Promise<void>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
   /**

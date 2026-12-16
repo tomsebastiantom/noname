@@ -398,39 +398,58 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return toRun(row);
     },
 
-    async listRuns(orgId, filter) {
+    async listRuns(orgId, filter, page) {
+      const position = page.position;
       const where = and(
         eq(workflowRuns.orgId, orgId),
         filter.workflowId ? eq(workflowRuns.workflowId, filter.workflowId) : undefined,
         filter.status ? eq(workflowRuns.status, filter.status) : undefined,
+        // Row-value keyset over the exact same order as `orderBy` below. The boundary values come
+        // from the cursor position, so deleting/changing the boundary row cannot break the next
+        // page, and PostgreSQL's microsecond `started_at` precision is preserved.
+        position
+          ? sql`(${workflowRuns.startedAt}, ${workflowRuns.id}) < (timestamptz 'epoch' + (${position[0]}::bigint * interval '1 microsecond'), ${position[1]}::uuid)`
+          : undefined,
       );
-      const [rows, [counted]] = await Promise.all([
-        db
-          .select({
-            id: workflowRuns.id,
-            orgId: workflowRuns.orgId,
-            workflowId: workflowRuns.workflowId,
-            definitionId: workflowRuns.definitionId,
-            name: workflowRuns.name,
-            version: workflowRuns.version,
-            driver: workflowRuns.driver,
-            status: workflowRuns.status,
-            currentStep: workflowRuns.currentStep,
-            nextStepAt: workflowRuns.nextStepAt,
-            attempt: workflowRuns.attempt,
-            stepCount: workflowRuns.stepCount,
-            startedAt: workflowRuns.startedAt,
-            finishedAt: workflowRuns.finishedAt,
-            error: workflowRuns.error,
-          })
-          .from(workflowRuns)
-          .where(where)
-          .orderBy(desc(workflowRuns.startedAt), desc(workflowRuns.id))
-          .limit(filter.limit)
-          .offset(filter.offset),
-        db.select({ count: sql<number>`count(*)::int` }).from(workflowRuns).where(where),
-      ]);
-      return { runs: rows, total: counted?.count ?? 0 };
+      const rows = await db
+        .select({
+          id: workflowRuns.id,
+          orgId: workflowRuns.orgId,
+          workflowId: workflowRuns.workflowId,
+          definitionId: workflowRuns.definitionId,
+          name: workflowRuns.name,
+          version: workflowRuns.version,
+          driver: workflowRuns.driver,
+          status: workflowRuns.status,
+          currentStep: workflowRuns.currentStep,
+          nextStepAt: workflowRuns.nextStepAt,
+          attempt: workflowRuns.attempt,
+          stepCount: workflowRuns.stepCount,
+          startedAt: workflowRuns.startedAt,
+          finishedAt: workflowRuns.finishedAt,
+          error: workflowRuns.error,
+          cursorMicros: sql<string>`((extract(epoch from ${workflowRuns.startedAt}) * 1000000)::bigint)::text`,
+        })
+        .from(workflowRuns)
+        .where(where)
+        .orderBy(desc(workflowRuns.startedAt), desc(workflowRuns.id))
+        // The extra row is what makes `nextCursor` factual: only the service slices to `limit`.
+        .limit(page.limit + 1);
+      return rows.map(({ cursorMicros, ...row }) => ({ ...row, cursorStartedAt: cursorMicros }));
+    },
+
+    async countRuns(orgId, filter) {
+      const [counted] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(workflowRuns)
+        .where(
+          and(
+            eq(workflowRuns.orgId, orgId),
+            filter.workflowId ? eq(workflowRuns.workflowId, filter.workflowId) : undefined,
+            filter.status ? eq(workflowRuns.status, filter.status) : undefined,
+          ),
+        );
+      return counted?.count ?? 0;
     },
 
     async getRun(orgId, id) {

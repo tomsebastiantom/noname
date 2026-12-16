@@ -64,8 +64,8 @@ describe("workflow-scoped event delivery", () => {
     );
     expect(delivered).toEqual({ delivered: 1, failed: 0 });
 
-    const runs = await service.listRuns("org-1", { limit: 50, offset: 0 });
-    const byName = new Map(runs.runs.map((run) => [run.name, run.status]));
+    const runs = await service.listRuns("org-1", {}, { limit: 50, position: null });
+    const byName = new Map(runs.items.map((run) => [run.name, run.status]));
     // `order-thanks` was resolved and ran to its end step; `welcome-series` is untouched and still parked.
     expect(byName.get("order-thanks")).toBe("done");
     expect(byName.get("welcome-series")).toBe("waiting");
@@ -77,8 +77,8 @@ describe("workflow-scoped event delivery", () => {
     const delivered = await service.deliverEvent("org-1", "payment.succeeded", {}, null, 50);
     expect(delivered).toEqual({ delivered: 2, failed: 0 });
 
-    const runs = await service.listRuns("org-1", { limit: 50, offset: 0 });
-    expect(runs.runs.every((run) => run.status === "done")).toBe(true);
+    const runs = await service.listRuns("org-1", {}, { limit: 50, position: null });
+    expect(runs.items.every((run) => run.status === "done")).toBe(true);
   });
 
   it("matches a workflow name that has no waiting run without advancing another", async () => {
@@ -94,8 +94,8 @@ describe("workflow-scoped event delivery", () => {
     );
     expect(delivered).toEqual({ delivered: 0, failed: 0 });
 
-    const runs = await service.listRuns("org-1", { limit: 50, offset: 0 });
-    expect(runs.runs.every((run) => run.status === "waiting")).toBe(true);
+    const runs = await service.listRuns("org-1", {}, { limit: 50, position: null });
+    expect(runs.items.every((run) => run.status === "waiting")).toBe(true);
   });
 
   it("does not cross the tenant boundary, even with a workflow name", async () => {

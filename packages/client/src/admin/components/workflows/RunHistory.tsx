@@ -1,17 +1,19 @@
-import { useActions, useStateValue } from "@json-render/react";
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import {
   WORKFLOW_RUN_STATUSES,
   type WorkflowDocumentDto,
   type WorkflowDto,
   type WorkflowRunDto,
-  type WorkflowRunsDto,
+  type WorkflowRunSummaryDto,
   type WorkflowRunViewDto,
 } from "@noname/contracts/workflows";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { WorkflowRunNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
-import { useMountAction } from "../../../core/components/MountAction";
 import { workflowTime } from "../../../core/workflows/grouping";
+import { isMissingRoute, loadWorkflowRuns } from "../../../core/workflows/wire";
+import { formatApiError } from "../../../lib/api";
+import { CursorPager } from "../../../lib/pagination";
 import { navigateApp } from "../../../platform/app-navigation";
 import {
   definitionForRun,
@@ -64,15 +66,20 @@ function RunStatus({ run }: Readonly<{ run: WorkflowRunDto }>) {
 
 const PAGE_SIZE = 50;
 
+/** The applied run-list filters (the pager's query identity; limit lives on the pager). */
+interface RunFilters {
+  workflowId?: string;
+  status?: string;
+}
+
 export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistoryProps>) {
   const definitions = versionRowsOf(workflows);
   const { execute } = useActions();
+  const { set: setAdminState } = useStateStore();
+  const setAdminStateRef = useRef(setAdminState);
+  setAdminStateRef.current = setAdminState;
   const executeRef = useRef(execute);
   executeRef.current = execute;
-  const runs = useStateValue<WorkflowRunsDto | null>(ADMIN_STATE.workflows.runs) ?? null;
-  const missing = useStateValue<boolean>(ADMIN_STATE.workflows.runsMissing) ?? false;
-  const error = useStateValue<string | null>(ADMIN_STATE.workflows.runsError) ?? null;
-  const loading = useStateValue<boolean>(ADMIN_STATE.workflows.runsLoading) ?? false;
   const detail = useStateValue<WorkflowRunViewDto | null>(ADMIN_STATE.workflows.runDetail) ?? null;
   const detailError = useStateValue<string | null>(ADMIN_STATE.workflows.runDetailError) ?? null;
   const detailLoading = useStateValue<boolean>(ADMIN_STATE.workflows.runDetailLoading) ?? false;
@@ -82,19 +89,66 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
   const [workflowIdFilter, setWorkflowIdFilter] = useState("");
   const [status, setStatus] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [page, setPage] = useState(0);
   const [runIdInput, setRunIdInput] = useState("");
 
-  const query = useMemo(
+  const query = useMemo<RunFilters>(
     () => ({
       ...(workflowIdFilter ? { workflowId: workflowIdFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
-      limit: PAGE_SIZE,
-      offset: page * PAGE_SIZE,
     }),
-    [workflowIdFilter, statusFilter, page],
+    [workflowIdFilter, statusFilter],
   );
-  useMountAction("loadWorkflowRuns", query);
+
+  // The shared pager owns first-page/next/previous cursor history, filter resets and stale-response
+  // discard. The wire call builds `limit`+`cursor` with the shared URL builder and parses the page.
+  const pagerRef = useRef<CursorPager<WorkflowRunSummaryDto, RunFilters> | null>(null);
+  if (pagerRef.current === null) {
+    pagerRef.current = new CursorPager<WorkflowRunSummaryDto, RunFilters>({
+      query: {},
+      limit: PAGE_SIZE,
+      fetchPage: ({ query: filters, cursor, limit, signal }) =>
+        loadWorkflowRuns(
+          {
+            ...filters,
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          },
+          { signal },
+        ),
+    });
+  }
+  const pager = pagerRef.current;
+  const subscribe = useCallback((listener: () => void) => pager.subscribe(listener), [pager]);
+  const getSnapshot = useCallback(() => pager.getState(), [pager]);
+  const pageState = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const missing = pageState.error !== null && isMissingRoute(pageState.error);
+  const error = pageState.error !== null && !missing ? formatApiError(pageState.error) : null;
+  const loading = pageState.loading;
+
+  // First load, and only the new first page when the applied filters change.
+  useEffect(() => {
+    void pager.setQuery(query);
+  }, [pager, query]);
+  useEffect(() => () => pager.dispose(), [pager]);
+
+  // Mirror the typed page and its loading/error state into the shared admin state for other readers.
+  useEffect(() => {
+    const setState = setAdminStateRef.current;
+    const pageError = pageState.error;
+    const pageMissing = pageError !== null && isMissingRoute(pageError);
+    setState(
+      ADMIN_STATE.workflows.runs,
+      pageError !== null && pageState.items.length === 0
+        ? null
+        : { items: [...pageState.items], nextCursor: pageState.nextCursor },
+    );
+    setState(ADMIN_STATE.workflows.runsLoading, pageState.loading);
+    setState(ADMIN_STATE.workflows.runsMissing, pageMissing);
+    setState(
+      ADMIN_STATE.workflows.runsError,
+      pageError !== null && !pageMissing ? formatApiError(pageError) : null,
+    );
+  }, [pageState]);
 
   const openRun = (id: string) => {
     const trimmed = id.trim();
@@ -112,7 +166,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
       action: action === "resume" ? "resumeWorkflowRun" : "cancelWorkflowRun",
       params: { id },
     });
-    await executeRef.current({ action: "loadWorkflowRuns", params: query });
+    await pager.reload();
   };
 
   const now = new Date();
@@ -137,9 +191,12 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          setWorkflowIdFilter(workflowId);
-          setStatusFilter(status);
-          setPage(0);
+          if (workflowId === workflowIdFilter && status === statusFilter) {
+            void pager.loadFirst();
+          } else {
+            setWorkflowIdFilter(workflowId);
+            setStatusFilter(status);
+          }
         }}
       >
         <label className="text-sm">
@@ -175,11 +232,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
         <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
           {labels.applyLabel}
         </button>
-        <button
-          type="button"
-          className="text-sm underline"
-          onClick={() => void executeRef.current({ action: "loadWorkflowRuns", params: query })}
-        >
+        <button type="button" className="text-sm underline" onClick={() => void pager.reload()}>
           {loading ? labels.refreshingLabel : labels.refreshLabel}
         </button>
       </form>
@@ -212,37 +265,30 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
           <p className="mt-1 text-muted-foreground">{labels.missingRunListDescription}</p>
         </div>
       ) : null}
-      {!missing && runs ? (
+      {!missing && (pageState.items.length > 0 || loading) ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>
-            {fillWorkflowLabel(labels.showingRunsTemplate, {
-              start: page * PAGE_SIZE + (runs.runs.length > 0 ? 1 : 0),
-              end: page * PAGE_SIZE + runs.runs.length,
-              total: runs.total,
-            })}
-          </span>
           <button
             type="button"
             className="underline disabled:opacity-40"
-            disabled={page === 0}
-            onClick={() => setPage((current) => Math.max(0, current - 1))}
+            disabled={pageState.previousCursors.length === 0 || loading}
+            onClick={() => void pager.previous()}
           >
             {labels.previousLabel}
           </button>
           <button
             type="button"
             className="underline disabled:opacity-40"
-            disabled={(page + 1) * PAGE_SIZE >= runs.total}
-            onClick={() => setPage((current) => current + 1)}
+            disabled={pageState.nextCursor === null || loading}
+            onClick={() => void pager.next()}
           >
             {labels.nextPageLabel}
           </button>
         </div>
       ) : null}
-      {!missing && runs && runs.runs.length === 0 ? (
+      {!missing && !loading && error === null && pageState.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{labels.noRunsLabel}</p>
       ) : null}
-      {!missing && runs && runs.runs.length > 0 ? (
+      {!missing && pageState.items.length > 0 ? (
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left">
@@ -255,7 +301,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
             </tr>
           </thead>
           <tbody>
-            {runs.runs.map((run) => (
+            {pageState.items.map((run) => (
               <tr key={run.id} className="border-t border-border align-top">
                 <td className={`py-1 ${STATUS_TONE_CLASS[runStatusTone(run.status)]}`}>
                   {run.status}

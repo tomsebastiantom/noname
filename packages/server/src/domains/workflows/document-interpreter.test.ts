@@ -131,7 +131,7 @@ function inputOf(overrides: InputOverrides = {}): TransitionInput {
 }
 
 async function runsOf(store: WorkflowRunStore) {
-  return store.listRuns(ORG, { limit: 200, offset: 0 });
+  return store.listRuns(ORG, {}, { limit: 200, position: null });
 }
 
 async function eventsOf(
@@ -373,7 +373,7 @@ describe("the document computer executes the translated document", () => {
       context: { ownerUserId: "user-1" },
     });
     expect(started).toEqual({ state: "active", context: { ownerUserId: "user-1" } });
-    expect((await runsOf(store)).total).toBe(0);
+    expect(await runsOf(store)).toHaveLength(0);
   });
 });
 
@@ -384,8 +384,8 @@ describe("the document computer's runs", () => {
     expect(computed.status).toBe("transitioned");
 
     const runs = await runsOf(store);
-    expect(runs.total).toBe(1);
-    const run = runs.runs[0];
+    expect(runs).toHaveLength(1);
+    const run = runs[0];
     if (!run) throw new Error("the computation must have created a run");
     const full = await store.getRun(ORG, run.id);
     if (!full) throw new Error("the run must be readable");

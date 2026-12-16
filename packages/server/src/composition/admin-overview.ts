@@ -25,7 +25,7 @@ import { readAdminStatus } from "./admin-status";
  *
  * The page used to fan out from the browser to every panel's list endpoint and count a capped page (`+` when the page
  * filled). This builder asks each owning service for the number the overview actually renders: grouped SQL counts
- * for deliveries/webhooks/forms, the run store's exact `total`, the org-scoped workflow backlog, document counts for
+ * for deliveries/webhooks/forms, the run store's dedicated failed-run count, the org-scoped workflow backlog, document counts for
  * the setup checklist, and the caller's own inbox. Every source checks the same authority its panel route checks; a
  * refused/absent source is `unavailable`, a failed one is `error`, and one failure never blanks the rest of the page.
  *
@@ -96,10 +96,8 @@ export type AdminOverviewDeps = {
     countFailingSubscriptions(orgId: string): Promise<number>;
   };
   workflows: {
-    listRuns(
-      orgId: string,
-      filter: { status: "failed"; limit: number; offset: number },
-    ): Promise<{ total: number }>;
+    /** Narrow exact metric: the run list page carries no total. */
+    countRuns(orgId: string, filter: { status: "failed" }): Promise<number>;
     backlog(orgId: string): Promise<{
       waiting: number;
       due: number;
@@ -273,7 +271,7 @@ export async function buildAdminOverview(input: {
       deps.webhooks.countFailingSubscriptions(orgId),
     ),
     readSource(canWorkflows, "workflow-failed", () =>
-      deps.workflows.listRuns(orgId, { status: "failed", limit: 1, offset: 0 }),
+      deps.workflows.countRuns(orgId, { status: "failed" }),
     ),
     readSource(canWorkflows, "workflow-backlog", () => deps.workflows.backlog(orgId)),
     readSource(canWorkflows, "workflow-documents", () => deps.workflows.listDocuments(orgId)),
@@ -332,7 +330,7 @@ export async function buildAdminOverview(input: {
   );
   addAttention(
     "workflow_failed",
-    workflowFailedOutcome.state === "ok" ? workflowFailedOutcome.value.total : 0,
+    workflowFailedOutcome.state === "ok" ? workflowFailedOutcome.value : 0,
     "/admin/workflows",
     workflowFailedOutcome,
   );

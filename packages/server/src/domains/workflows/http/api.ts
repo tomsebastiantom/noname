@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "@noname/contracts";
 import {
   type WorkflowRouteOperation,
   workflowCreateWorkflowBodySchema,
@@ -14,6 +15,13 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
+import { DomainError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { currentRequestId } from "../../../kernel/http/request-context";
 import { error, errorCodeForStatus, notFound, ok } from "../../../kernel/http/respond";
@@ -25,7 +33,14 @@ import type { WorkflowDocumentAudit } from "../definition-audit";
 import { recordWorkflowDocumentAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
-import type { WorkflowRunView, WorkflowService } from "../service";
+import {
+  assertWorkflowRunCursorPosition,
+  WORKFLOW_RUN_LIST_CURSOR_KIND,
+  type WorkflowRunView,
+  type WorkflowService,
+  workflowRunCursorCodec,
+  workflowRunListFingerprint,
+} from "../service";
 import { isWorkflowToken, WORKFLOW_TOKEN_MAX_TTL_MS, WORKFLOW_TOKEN_MIN_TTL_MS } from "../token";
 import { recordWorkflowTokenAudit, type WorkflowTokenAudit } from "../token-audit";
 import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../token-service";
@@ -79,12 +94,29 @@ export function createWorkflowsRoutes(
      * event because the two subjects differ (a credential vs a version); absent, a production deployment warns.
      */
     lifecycleAudit?: WorkflowDocumentAudit;
+    /**
+     * The shared opaque-cursor codec. Composition may inject it; absent, the same lazy env-configured
+     * codec the service uses is resolved on the first run-list call (no hardcoded key).
+     */
+    cursorCodec?: CursorCodec;
   } = {},
 ) {
   const routes = new Hono();
   const tokens = options.tokens;
   const audit = options.audit;
   const lifecycleAudit = options.lifecycleAudit;
+  const resolveCursorCodec = () => options.cursorCodec ?? workflowRunCursorCodec();
+
+  /** The shared cursor/limit errors keep their named code and details on the wire. */
+  const pageError = (c: Context, cause: unknown) => {
+    if (cause instanceof DomainError) {
+      return c.json(
+        { error: cause.message, code: cause.code, details: cause.details },
+        cause.httpStatus,
+      );
+    }
+    throw cause;
+  };
 
   // A production deployment that forgot a sink should be visible at boot, not silently unaudited (the capability
   // route's rule, applied to the credential surface and to the lifecycle).
@@ -416,7 +448,20 @@ export function createWorkflowsRoutes(
     const caller = await resolveWorkflowCaller(c, { session: "reader", scope: "read", tokens });
     if (caller instanceof Response) return caller;
     const parsed = workflowRunListQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) return error(c, "Invalid run query", 400, "BAD_REQUEST");
+    if (!parsed.success) {
+      // Invalid limit/cursor keep the shared named 400 codes; unknown legacy fields such as
+      // `offset` (and invalid filters) are a plain bad request because the strict query refuses them.
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        try {
+          parsePageQuery(c, { defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT });
+        } catch (cause) {
+          return pageError(c, cause);
+        }
+      }
+      return error(c, "Invalid run query", 400, "BAD_REQUEST");
+    }
     if (caller.kind === "token") {
       if (parsed.data.workflowId && parsed.data.workflowId !== caller.workflowId) {
         return error(
@@ -429,7 +474,26 @@ export function createWorkflowsRoutes(
       // Applied, not trusted to the caller: a token's list is its own workflow's, always.
       parsed.data.workflowId = caller.workflowId;
     }
-    return answer(c, "runs", projectRunList(await service.listRuns(caller.orgId, parsed.data)));
+    const filter = {
+      ...(parsed.data.workflowId ? { workflowId: parsed.data.workflowId } : {}),
+      ...(parsed.data.status ? { status: parsed.data.status } : {}),
+    };
+    let page: Awaited<ReturnType<typeof service.listRuns>>;
+    try {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: resolveCursorCodec(),
+        kind: WORKFLOW_RUN_LIST_CURSOR_KIND,
+        fingerprint: workflowRunListFingerprint(filter),
+        defaultLimit: DEFAULT_PAGE_LIMIT,
+        maxLimit: MAX_PAGE_LIMIT,
+      });
+      const position =
+        request.position === null ? null : assertWorkflowRunCursorPosition(request.position);
+      page = await service.listRuns(caller.orgId, filter, { limit: request.limit, position });
+    } catch (cause) {
+      return pageError(c, cause);
+    }
+    return answer(c, "runs", projectRunList(page));
   });
 
   routes.get("/runs/:id", async (c) => {

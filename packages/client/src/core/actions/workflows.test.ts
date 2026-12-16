@@ -226,4 +226,27 @@ describe("workflow admin actions", () => {
     expect(state[ADMIN_STATE.workflows.runs]).toBeNull();
     expect(state[ADMIN_STATE.workflows.runsLoading]).toBe(false);
   });
+
+  it("passes the cursor page request through and persists the typed page", async () => {
+    const page = {
+      items: [{ id: "run-1", status: "failed" }],
+      nextCursor: "pc1.k1.next",
+    };
+    vi.mocked(wire.loadWorkflowRuns).mockResolvedValue(page as never);
+    const { state, setState } = harness();
+
+    await workflowActions.loadWorkflowRuns(
+      { status: "failed", limit: 25, cursor: "pc1.k1.first" },
+      setState,
+    );
+
+    expect(wire.loadWorkflowRuns).toHaveBeenCalledWith({
+      status: "failed",
+      limit: 25,
+      cursor: "pc1.k1.first",
+    });
+    expect(state[ADMIN_STATE.workflows.runs]).toEqual(page);
+    expect(state[ADMIN_STATE.workflows.runsError]).toBeNull();
+    expect(state[ADMIN_STATE.workflows.runsLoading]).toBe(false);
+  });
 });

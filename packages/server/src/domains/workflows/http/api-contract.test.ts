@@ -1,6 +1,7 @@
 import { workflowRouteTable } from "@noname/contracts/workflows";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCursorCodec } from "../../../kernel/http/pagination";
 import * as EventQueue from "../event-queue";
 import type { WorkflowService } from "../service";
 import { definitionRow, runView, workflowView } from "../testing/rows";
@@ -48,7 +49,7 @@ function harness() {
     })),
     getDocument: vi.fn(async () => definitionRow()),
     listDocuments: vi.fn(async () => [definitionRow()]),
-    listRuns: vi.fn(async () => ({ runs: [], total: 0 })),
+    listRuns: vi.fn(async () => ({ items: [], nextCursor: null })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => runView()),
     resumeRun: vi.fn(async () => ({ ok: true, value: runView() })),
@@ -57,7 +58,10 @@ function harness() {
     backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null, parkedOnChild: 0 })),
   } as unknown as WorkflowService;
 
-  const router = createWorkflowsRoutes(service, { tokens });
+  const router = createWorkflowsRoutes(service, {
+    tokens,
+    cursorCodec: createCursorCodec({ keys: [{ version: "test", secret: "22".repeat(32) }] }),
+  });
   const app = new Hono();
   app.use("*", async (c, next) => {
     c.set("orgId", "org-1");

@@ -175,6 +175,9 @@ export function projectBacklog(backlog: {
   };
 }
 
-export function projectRunList(result: { runs: readonly WorkflowRunSummary[]; total: number }) {
-  return { runs: result.runs.map(projectRunSummary), total: result.total };
+export function projectRunList(result: {
+  items: readonly WorkflowRunSummary[];
+  nextCursor: string | null;
+}) {
+  return { items: result.items.map(projectRunSummary), nextCursor: result.nextCursor };
 }

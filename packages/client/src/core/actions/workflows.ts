@@ -244,6 +244,8 @@ export const workflowActions = {
   }) satisfies CatalogActionHandler,
 
   loadWorkflowRuns: (async (params, setState) => {
+    // The page request is `{workflowId?, status?, limit?, cursor?}`; the response is the typed
+    // cursor page `{items, nextCursor}`. Navigation/cursor history belongs to RunHistory's pager.
     const query = (params ?? {}) as RunListQuery;
     setState(STATE.runsLoading, true);
     setState(STATE.runsError, null);

@@ -1,7 +1,12 @@
 import { workflowRouteTable } from "@noname/contracts/workflows";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkflowService } from "../service";
+import { createCursorCodec } from "../../../kernel/http/pagination";
+import {
+  WORKFLOW_RUN_LIST_CURSOR_KIND,
+  type WorkflowService,
+  workflowRunListFingerprint,
+} from "../service";
 import {
   definitionRow,
   eventRow,
@@ -24,6 +29,10 @@ import {
   projectWorkflows,
 } from "./projection";
 
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "11".repeat(32) }],
+});
+
 const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
   requireAuthMock: vi.fn(),
   requireActorPermissionMock: vi.fn(),
@@ -40,7 +49,10 @@ function app(service?: WorkflowService) {
     c.set("orgId", "org-1");
     await next();
   });
-  routes.route("/api/workflows", createWorkflowsRoutes(service));
+  routes.route(
+    "/api/workflows",
+    createWorkflowsRoutes(service, { cursorCodec: TEST_CURSOR_CODEC }),
+  );
   return routes;
 }
 
@@ -181,7 +193,7 @@ describe("workflow definitions and runs (P1)", () => {
       },
     })),
     getDocument: vi.fn(async () => definitionRow()),
-    listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
+    listRuns: vi.fn(async () => ({ items: [summaryRow()], nextCursor: null })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => runView()),
     resumeRun: vi.fn(async () => ({ ok: true, value: runView() })),
@@ -332,17 +344,76 @@ describe("workflow definitions and runs (P1)", () => {
     expect(other.status).toBe(404);
   });
 
-  it("lists runs with filters and rejects an out-of-range limit", async () => {
+  it("lists runs with filters as a cursor page and rejects invalid limits and legacy offset", async () => {
     const list = await app(service).request("/api/workflows/runs?workflowId=wf-1&limit=10");
     expect(list.status).toBe(200);
-    expect(service.listRuns).toHaveBeenCalledWith("org-1", {
-      workflowId: "wf-1",
-      limit: 10,
-      offset: 0,
-    });
+    expect(service.listRuns).toHaveBeenCalledWith(
+      "org-1",
+      {
+        workflowId: "wf-1",
+      },
+      {
+        limit: 10,
+        position: null,
+      },
+    );
+    const body = (await list.json()) as {
+      data: { items: unknown[]; nextCursor: string | null };
+    };
+    expect(body.data.items).toHaveLength(1);
+    expect(body.data.nextCursor).toBeNull();
+    expect(body.data).not.toHaveProperty("total");
+    expect(body.data).not.toHaveProperty("runs");
 
-    const bad = await app(service).request("/api/workflows/runs?limit=500");
+    const bad = await app(service).request("/api/workflows/runs?limit=0");
     expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { code: string }).code).toBe("INVALID_PAGE_LIMIT");
+
+    const offset = await app(service).request("/api/workflows/runs?offset=50");
+    expect(offset.status).toBe(400);
+
+    const corrupt = await app(service).request("/api/workflows/runs?cursor=not-a-token");
+    expect(corrupt.status).toBe(400);
+    expect(((await corrupt.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+
+    // A valid limit above the endpoint cap is capped, not rejected.
+    const capped = await app(service).request("/api/workflows/runs?limit=500");
+    expect(capped.status).toBe(200);
+    expect(service.listRuns).toHaveBeenLastCalledWith("org-1", {}, { limit: 200, position: null });
+  });
+
+  it("decodes a bound run cursor into a typed position and refuses a cursor for another query", async () => {
+    const position = ["1790000000000000", "11111111-1111-4111-8111-111111111111"] as const;
+    const token = TEST_CURSOR_CODEC.encode({
+      kind: WORKFLOW_RUN_LIST_CURSOR_KIND,
+      fingerprint: workflowRunListFingerprint({ workflowId: "wf-1" }),
+      position,
+    });
+    const list = await app(service).request(
+      `/api/workflows/runs?workflowId=wf-1&cursor=${encodeURIComponent(token)}`,
+    );
+    expect(list.status).toBe(200);
+    expect(service.listRuns).toHaveBeenLastCalledWith(
+      "org-1",
+      { workflowId: "wf-1" },
+      { limit: 50, position },
+    );
+    // Limit is outside the fingerprint: changing it continues from the same position.
+    const smaller = await app(service).request(
+      `/api/workflows/runs?workflowId=wf-1&limit=10&cursor=${encodeURIComponent(token)}`,
+    );
+    expect(smaller.status).toBe(200);
+    expect(service.listRuns).toHaveBeenLastCalledWith(
+      "org-1",
+      { workflowId: "wf-1" },
+      { limit: 10, position },
+    );
+
+    const wrongQuery = await app(service).request(
+      `/api/workflows/runs?workflowId=wf-2&cursor=${encodeURIComponent(token)}`,
+    );
+    expect(wrongQuery.status).toBe(400);
+    expect(((await wrongQuery.json()) as { code: string }).code).toBe("INVALID_CURSOR");
   });
 
   it("starts a run and reads it back", async () => {
@@ -576,7 +647,7 @@ describe("projections: engine internals never reach the wire", () => {
       }),
     ),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
-    listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
+    listRuns: vi.fn(async () => ({ items: [summaryRow()], nextCursor: null })),
   } as unknown as WorkflowService;
 
   beforeEach(() => {
@@ -610,10 +681,10 @@ describe("projections: engine internals never reach the wire", () => {
 
   it("publishes a summary shape from the list route (no facts, no input)", async () => {
     const response = await app(service).request("/api/workflows/runs");
-    const body = (await response.json()) as { data: { runs: Record<string, unknown>[] } };
-    expect(body.data.runs[0]).not.toHaveProperty("facts");
-    expect(body.data.runs[0]).not.toHaveProperty("input");
-    expect(body.data.runs[0]).not.toHaveProperty("leaseToken");
+    const body = (await response.json()) as { data: { items: Record<string, unknown>[] } };
+    expect(body.data.items[0]).not.toHaveProperty("facts");
+    expect(body.data.items[0]).not.toHaveProperty("input");
+    expect(body.data.items[0]).not.toHaveProperty("leaseToken");
   });
 
   it("strips internals from every write route's view, not just the read", async () => {
@@ -700,7 +771,10 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
         callers: { published: 0, names: [] },
       }),
     );
-    assertProjectionFits("runs", projectRunList({ runs: [summaryRow()], total: 1 }));
+    assertProjectionFits(
+      "runs",
+      projectRunList({ items: [summaryRow()], nextCursor: "pc1.k1.next" }),
+    );
     assertProjectionFits("run", projectRunView(view));
     assertProjectionFits("startRun", projectRunView(view));
     assertProjectionFits("resumeRun", projectRunView(view));

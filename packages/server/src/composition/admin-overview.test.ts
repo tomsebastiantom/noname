@@ -88,7 +88,7 @@ function makeDeps(overrides: Partial<AdminOverviewDeps> = {}): AdminOverviewDeps
       countFailingSubscriptions: async () => 1,
     },
     workflows: {
-      listRuns: async () => ({ total: 205 }),
+      countRuns: async () => 205,
       backlog: async () => ({
         waiting: 4,
         due: 1,
@@ -278,7 +278,7 @@ describe("buildAdminOverview", () => {
     const listScheduled = vi.fn(deps.notifications.listScheduled);
     const countFailedOutboundDeliveries = vi.fn(deps.webhooks.countFailedOutboundDeliveries);
     const countFailingSubscriptions = vi.fn(deps.webhooks.countFailingSubscriptions);
-    const listRuns = vi.fn(deps.workflows.listRuns);
+    const countRuns = vi.fn(deps.workflows.countRuns);
     const backlog = vi.fn(deps.workflows.backlog);
     const listDocuments = vi.fn(deps.workflows.listDocuments);
     const counts = vi.fn(deps.forms.counts);
@@ -300,7 +300,7 @@ describe("buildAdminOverview", () => {
           countFailedOutboundDeliveries,
           countFailingSubscriptions,
         },
-        workflows: { ...deps.workflows, listRuns, backlog, listDocuments },
+        workflows: { ...deps.workflows, countRuns, backlog, listDocuments },
         forms: { ...deps.forms, counts, countPublished },
         content: { countPublishedByType },
         audit: { listVisible },
@@ -313,7 +313,7 @@ describe("buildAdminOverview", () => {
     expect(listScheduled).not.toHaveBeenCalled();
     expect(countFailedOutboundDeliveries).not.toHaveBeenCalled();
     expect(countFailingSubscriptions).not.toHaveBeenCalled();
-    expect(listRuns).not.toHaveBeenCalled();
+    expect(countRuns).not.toHaveBeenCalled();
     expect(backlog).not.toHaveBeenCalled();
     expect(listDocuments).not.toHaveBeenCalled();
     expect(counts).not.toHaveBeenCalled();
@@ -471,7 +471,7 @@ describe("buildAdminOverview", () => {
         },
         workflows: {
           ...deps.workflows,
-          listRuns: async () => {
+          countRuns: async () => {
             throw new Error("down");
           },
           backlog: async () => {

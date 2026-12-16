@@ -1,5 +1,13 @@
 import type { PermissionName } from "@noname/auth";
+import type { CursorPage } from "@noname/contracts";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../kernel/http/pagination";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import { noteSwallowed } from "../../platform/swallowed";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
@@ -27,10 +35,13 @@ import {
   sameSource,
   type WorkflowDocumentRow,
   type WorkflowDocumentSource,
+  type WorkflowRunCursorPosition,
   type WorkflowRunEventRow,
+  type WorkflowRunListFilter,
+  type WorkflowRunListRow,
   type WorkflowRunnerPorts,
+  type WorkflowRunPageRequest,
   type WorkflowRunRow,
-  type WorkflowRunStatus,
   type WorkflowRunStore,
   type WorkflowRunSummary,
   type WorkflowView,
@@ -212,11 +223,18 @@ export interface WorkflowService {
   listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
   /** One version by id (history/compile pin). */
   getDocument(orgId: string, definitionId: string): Promise<WorkflowDocumentRow | null>;
-  /** Operator run list (the A2 history half): a summary projection, newest first. */
+  /**
+   * Operator run list (the A2 history half): one cursor page of the summary projection, newest
+   * first (`startedAt DESC, id DESC`). The request carries the effective limit and decoded keyset
+   * position only; the response has no total.
+   */
   listRuns(
     orgId: string,
-    filter: { workflowId?: string; status?: WorkflowRunStatus; limit: number; offset: number },
-  ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
+    filter: WorkflowRunListFilter,
+    page: WorkflowRunPageRequest,
+  ): Promise<CursorPage<WorkflowRunSummary>>;
+  /** Exact count of runs matching the filters — for narrow summary metrics, never a page total. */
+  countRuns(orgId: string, filter: WorkflowRunListFilter): Promise<number>;
   startRun(
     orgId: string,
     actor: WorkflowActor,
@@ -274,6 +292,63 @@ export interface WorkflowServiceDeps {
    * says `null` ("not measured") rather than an empty list.
    */
   stateMachineInstances?: StateMachineRetirementBlastRadiusPort;
+  /**
+   * The shared opaque-cursor codec. Composition injects the deployment codec; tests inject a fixed
+   * key. Absent, the process reads `PAGINATION_CURSOR_KEYS` lazily on the first run-list use (never
+   * a hardcoded key) and fails loud when the deployment has not provisioned it.
+   */
+  cursorCodec?: CursorCodec;
+}
+
+/**
+ * The workflow run list's cursor binding. The kind and fingerprint must match between the HTTP
+ * parser and the service page builder; they live here so both use one declaration.
+ */
+export const WORKFLOW_RUN_LIST_CURSOR_KIND = "workflows.runs";
+export const WORKFLOW_RUN_LIST_SORT = "startedAt:desc,id:desc";
+
+/** Canonical binding of the run-list filters (never `limit` or the cursor itself). */
+export function workflowRunListFingerprint(filter: WorkflowRunListFilter): string {
+  return pageCursorFingerprint({
+    filters: {
+      workflowId: filter.workflowId ?? null,
+      status: filter.status ?? null,
+    },
+    sort: WORKFLOW_RUN_LIST_SORT,
+  });
+}
+
+let processRunCursorCodec: CursorCodec | null = null;
+
+/**
+ * The deployment codec for workflow run cursors. Memoised so encode and decode always use the
+ * same configured key set within one process; the first use throws when env config is missing.
+ */
+export function workflowRunCursorCodec(): CursorCodec {
+  if (!processRunCursorCodec) processRunCursorCodec = cursorCodecFromEnv();
+  return processRunCursorCodec;
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Validate the decoded position tuple. The codec authenticates but treats positions as opaque
+ * primitives; this collection owns the meaning `[startedAtMicros, id]` and refuses anything else
+ * as a malformed cursor instead of letting a bad value reach BigInt/UUID casts.
+ */
+export function assertWorkflowRunCursorPosition(
+  raw: readonly unknown[],
+): WorkflowRunCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    !/^\d{1,20}$/.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    !UUID_SHAPE.test(raw[1])
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
 }
 
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
@@ -362,6 +437,7 @@ export function decideChildRun(
 
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
+  const runCursorCodec = () => deps.cursorCodec ?? workflowRunCursorCodec();
 
   async function runView(
     orgId: string,
@@ -1108,8 +1184,26 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return deps.store.getDocument(orgId, definitionId);
     },
 
-    listRuns(orgId, filter) {
-      return deps.store.listRuns(orgId, filter);
+    async listRuns(orgId, filter, page) {
+      const position =
+        page.position === null ? null : assertWorkflowRunCursorPosition(page.position);
+      // The store returns at most `limit + 1` rows; only the first `limit` are serialized and the
+      // continuation is encoded from the last returned row only when the extra row exists.
+      const rows = await deps.store.listRuns(orgId, filter, { limit: page.limit, position });
+      const positionOf = (row: WorkflowRunListRow) => [row.cursorStartedAt, row.id] as const;
+      // Final/short/empty pages need no cursor, so they must not force cursor-key provisioning.
+      if (rows.length <= page.limit) {
+        return { items: rows, nextCursor: null };
+      }
+      return pageFromRows(rows, page.limit, positionOf, {
+        codec: runCursorCodec(),
+        kind: WORKFLOW_RUN_LIST_CURSOR_KIND,
+        fingerprint: workflowRunListFingerprint(filter),
+      });
+    },
+
+    countRuns(orgId, filter) {
+      return deps.store.countRuns(orgId, filter);
     },
 
     async startRun(orgId, actor, input, actorPermissions) {

@@ -12,6 +12,7 @@ import {
   workflowRouteTable,
   workflowRunEventsDtoSchema,
   workflowRunEventsQuerySchema,
+  workflowRunListQuerySchema,
   workflowRunsDtoSchema,
   workflowRunViewDtoSchema,
   workflowsDtoSchema,
@@ -131,7 +132,7 @@ describe("workflow wire contract", () => {
     expect(parsed.run).not.toHaveProperty("leaseExpiresAt");
   });
 
-  it("parses the run list handoff shape ({ runs, total })", () => {
+  it("parses the run list as one strict cursor page ({ items, nextCursor })", () => {
     const summary = {
       id: "run-1",
       orgId: "org-1",
@@ -149,9 +150,35 @@ describe("workflow wire contract", () => {
       finishedAt: "2026-12-05T10:00:04.000Z",
       error: null,
     };
-    const parsed = workflowRunsDtoSchema.parse({ runs: [summary], total: 1 });
-    expect(parsed.runs[0]?.stepCount).toBe(4);
-    expect(parsed.total).toBe(1);
+    const parsed = workflowRunsDtoSchema.parse({ items: [summary], nextCursor: "pc1.k1.next" });
+    expect(parsed.items[0]?.stepCount).toBe(4);
+    expect(parsed.nextCursor).toBe("pc1.k1.next");
+    // The old offset/total envelope is not accepted as an extension of the standard page.
+    expect(() => workflowRunsDtoSchema.parse({ runs: [summary], total: 1 })).toThrow();
+    expect(() =>
+      workflowRunsDtoSchema.parse({ items: [summary], nextCursor: null, total: 1 }),
+    ).toThrow();
+  });
+
+  it("accepts only the strict cursor query with default 50 / max 200 and no offset", () => {
+    const defaults = workflowRunListQuerySchema.parse({});
+    expect(defaults).toMatchObject({ limit: 50 });
+    expect(defaults).not.toHaveProperty("offset");
+
+    const capped = workflowRunListQuerySchema.parse({ limit: "500", cursor: "pc1.k1.next" });
+    expect(capped).toMatchObject({ limit: 200, cursor: "pc1.k1.next" });
+    expect(workflowRunListQuerySchema.parse({ limit: "25", status: "failed" })).toMatchObject({
+      limit: 25,
+      status: "failed",
+    });
+
+    for (const bad of [{ limit: "0" }, { limit: -1 }, { limit: "abc" }, { cursor: "" }]) {
+      expect(workflowRunListQuerySchema.safeParse(bad).success).toBe(false);
+    }
+    // No compatibility offset/page fields.
+    expect(workflowRunListQuerySchema.safeParse({ offset: 50 }).success).toBe(false);
+    expect(workflowRunListQuerySchema.safeParse({ page: 2 }).success).toBe(false);
+    expect(workflowRunListQuerySchema.safeParse({ offset: 0, limit: 50 }).success).toBe(false);
   });
 
   it("parses a capabilities manifest whose step parameters are JSON Schema", () => {

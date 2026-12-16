@@ -276,35 +276,57 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return row;
     },
 
-    async listRuns(orgId, filter) {
+    async listRuns(orgId, filter, page) {
+      // Mirror the Postgres order `startedAt DESC, id DESC` exactly. UUIDs are compared by code
+      // unit (hex digits only), which is the same byte order PostgreSQL's uuid type uses; the
+      // earlier `localeCompare` could disagree with the database on the id tie-breaker.
+      const boundary = page.position;
+      const boundaryMicros = boundary ? BigInt(boundary[0]) : null;
       const matching = runs
-        .filter(
-          (entry) =>
-            entry.orgId === orgId &&
-            (!filter.workflowId || entry.workflowId === filter.workflowId) &&
-            (!filter.status || entry.status === filter.status),
+        .filter((entry) => {
+          if (entry.orgId !== orgId) return false;
+          if (filter.workflowId && entry.workflowId !== filter.workflowId) return false;
+          if (filter.status && entry.status !== filter.status) return false;
+          if (!boundary || boundaryMicros === null) return true;
+          const micros = BigInt(entry.startedAt.getTime()) * 1000n;
+          // Descending row-value keyset over (startedAt, id): keep rows strictly after the position.
+          return micros < boundaryMicros || (micros === boundaryMicros && entry.id < boundary[1]);
+        })
+        .sort(
+          (a, b) =>
+            b.startedAt.getTime() - a.startedAt.getTime() ||
+            (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
         )
-        .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.id.localeCompare(a.id));
-      return {
-        runs: matching.slice(filter.offset, filter.offset + filter.limit).map((entry) => ({
-          id: entry.id,
-          orgId: entry.orgId,
-          workflowId: entry.workflowId,
-          definitionId: entry.definitionId,
-          name: entry.name,
-          version: entry.version,
-          driver: entry.driver,
-          status: entry.status,
-          currentStep: entry.currentStep,
-          nextStepAt: entry.nextStepAt,
-          attempt: entry.attempt,
-          stepCount: entry.stepCount,
-          startedAt: entry.startedAt,
-          finishedAt: entry.finishedAt,
-          error: entry.error,
-        })),
-        total: matching.length,
-      };
+        .slice(0, page.limit + 1);
+      return matching.map((entry) => ({
+        id: entry.id,
+        orgId: entry.orgId,
+        workflowId: entry.workflowId,
+        definitionId: entry.definitionId,
+        name: entry.name,
+        version: entry.version,
+        driver: entry.driver,
+        status: entry.status,
+        currentStep: entry.currentStep,
+        nextStepAt: entry.nextStepAt,
+        attempt: entry.attempt,
+        stepCount: entry.stepCount,
+        startedAt: entry.startedAt,
+        finishedAt: entry.finishedAt,
+        error: entry.error,
+        // Memory timestamps only have millisecond precision; encode them in the same microsecond
+        // unit as the Postgres adapter so both positions are one typed shape.
+        cursorStartedAt: (BigInt(entry.startedAt.getTime()) * 1000n).toString(),
+      }));
+    },
+
+    async countRuns(orgId, filter) {
+      return runs.filter(
+        (entry) =>
+          entry.orgId === orgId &&
+          (!filter.workflowId || entry.workflowId === filter.workflowId) &&
+          (!filter.status || entry.status === filter.status),
+      ).length;
     },
 
     async getRun(orgId, id) {

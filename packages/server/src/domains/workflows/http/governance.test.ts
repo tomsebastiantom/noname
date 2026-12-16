@@ -95,7 +95,7 @@ function service(): WorkflowService {
       definitionRow(),
       definitionRow({ id: "def-2", version: 2, status: "archived" }),
     ]),
-    listRuns: vi.fn(async () => ({ runs: [], total: 0 })),
+    listRuns: vi.fn(async () => ({ items: [], nextCursor: null })),
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => null),
     resumeRun: vi.fn(async () => ({ ok: false, status: 409, error: "not settled" })),

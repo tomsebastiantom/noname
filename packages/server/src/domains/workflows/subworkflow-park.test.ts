@@ -315,7 +315,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     // Still exactly one child for the step, still the same one: the refusal cannot fork the call.
     const again = await linkedChild(harness.store, parent);
     expect(again.id).toBe(child.id);
-    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+    expect(await harness.store.countRuns(ORG, {})).toBe(2);
   });
 
   it("still refuses a self-call at publish", async () => {
@@ -366,9 +366,9 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     expect(started.value.run.error).toContain("depth limit 5");
 
     // Six runs exist (chain-0 … chain-5); the refused callee (chain-6) was never created.
-    const runs = await harness.store.listRuns(ORG, { limit: 100, offset: 0 });
-    expect(runs.total).toBe(6);
-    expect(runs.runs.some((run) => run.name === "chain-6")).toBe(false);
+    const runs = await harness.store.listRuns(ORG, {}, { limit: 100, position: null });
+    expect(await harness.store.countRuns(ORG, {})).toBe(6);
+    expect(runs.some((run) => run.name === "chain-6")).toBe(false);
   });
 
   it("keeps the inline driver refusing what parks: a wait, and a callee that waits", async () => {
@@ -441,7 +441,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     const secondChild = await linkedChild(harness.store, retried as WorkflowRunRow);
     expect(secondChild.id).not.toBe(firstChild.id);
     expect(secondChild.status).toBe("waiting");
-    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(3);
+    expect(await harness.store.countRuns(ORG, {})).toBe(3);
   });
 
   it("advances the parent once when an event and a deadline sweep race for the same child", async () => {
@@ -661,7 +661,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     expect(failed?.run.status).toBe("failed");
     expect(failed?.run.error).toContain("refusing to start a second child");
     // One child only: a corrupt link is not a licence to call the callee again.
-    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+    expect(await harness.store.countRuns(ORG, {})).toBe(2);
     expect((await harness.store.getRun(ORG, child.id))?.status).toBe("waiting");
   });
 
@@ -687,7 +687,7 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
     await harness.service.resumeDue();
 
     expect((await harness.store.getRun(ORG, parent.id))?.status).toBe("waiting");
-    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+    expect(await harness.store.countRuns(ORG, {})).toBe(2);
   });
 
   it("counts a parent parked on a child in the backlog without calling it due", async () => {
@@ -837,6 +837,6 @@ describe("A4: a callee that parks parks the parent, and its terminal state drive
       link: { childRunId: child.id, name: child.name, workflowId: child.workflowId },
     });
     // One child, and it is the same one: the recovery did not fork the call.
-    expect((await harness.store.listRuns(ORG, { limit: 100, offset: 0 })).total).toBe(2);
+    expect(await harness.store.countRuns(ORG, {})).toBe(2);
   });
 });

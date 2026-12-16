@@ -162,8 +162,22 @@ export const workflowRuns = pgTable(
     error: text("error"),
   },
   (table) => [
-    index("workflow_runs_org_status").on(table.orgId, table.status),
-    index("workflow_runs_org_workflow").on(table.orgId, table.workflowId),
+    // Keyset indexes matching the only public run-list order (`startedAt DESC, id DESC`) and its
+    // two filters. The old (org,status)/(org,workflow) indexes are prefixes of these and were
+    // dropped in 0006 so the list never scans/sorts outside an index.
+    index("workflow_runs_org_started").on(table.orgId, table.startedAt.desc(), table.id.desc()),
+    index("workflow_runs_org_workflow_started").on(
+      table.orgId,
+      table.workflowId,
+      table.startedAt.desc(),
+      table.id.desc(),
+    ),
+    index("workflow_runs_org_status_started").on(
+      table.orgId,
+      table.status,
+      table.startedAt.desc(),
+      table.id.desc(),
+    ),
     index("workflow_runs_due").on(table.status, table.nextStepAt),
     index("workflow_runs_lease").on(table.status, table.leaseExpiresAt),
     index("workflow_runs_parent").on(table.parentRunId),

@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  cursorPageSchema,
+  DEFAULT_PAGE_LIMIT,
+  MAX_PAGE_LIMIT,
+  pageQueryFields,
+} from "./pagination";
 
 /**
  * Workflows, as they cross the HTTP boundary (WORKFLOW-BUILD-SEQUENCE P4, CON-03).
@@ -302,11 +308,13 @@ export const workflowRunSummaryDtoSchema = z.object({
 
 export type WorkflowRunSummaryDto = z.infer<typeof workflowRunSummaryDtoSchema>;
 
-/** `{ runs, total }`: `total` is the unpaged count, so the panel can say "showing 50 of 214". */
-export const workflowRunsDtoSchema = z.object({
-  runs: z.array(workflowRunSummaryDtoSchema),
-  total: z.number().int().nonnegative(),
-});
+/**
+ * The run list is one standard cursor page: newest first by `startedAt DESC, id DESC`.
+ *
+ * There is deliberately no total or offset: the continuation is `nextCursor`, and the only exact
+ * failed-run count the product shows lives on the admin overview via its dedicated counter.
+ */
+export const workflowRunsDtoSchema = cursorPageSchema(workflowRunSummaryDtoSchema);
 
 export type WorkflowRunsDto = z.infer<typeof workflowRunsDtoSchema>;
 
@@ -358,12 +366,16 @@ export const workflowRunEventsQuerySchema = z.object({
 
 export type WorkflowRunEventsQuery = z.infer<typeof workflowRunEventsQuerySchema>;
 
-/** Query string of the run list (the panel's filters, as the server parses them). */
-export const workflowRunListQuerySchema = z.object({
+/**
+ * Query string of the run list (the panel's filters, as the server parses them).
+ *
+ * Strict on purpose: the old `offset` (and any other stray page field) is a request error, not a
+ * silently ignored compatibility parameter.
+ */
+export const workflowRunListQuerySchema = z.strictObject({
   workflowId: z.string().min(1).optional(),
   status: workflowRunStatusSchema.optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
+  ...pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
 });
 
 export type WorkflowRunListQuery = z.infer<typeof workflowRunListQuerySchema>;

@@ -18,6 +18,7 @@ import {
   workflowValidateBodySchema,
 } from "@noname/contracts/workflows";
 import { ApiFailureError, apiFetchDataParsed } from "../../lib/api";
+import { buildPageUrl } from "../../lib/pagination";
 import type { AudienceOption } from "./model";
 
 /**
@@ -149,22 +150,27 @@ export interface RunListQuery {
   workflowId?: string;
   status?: string;
   limit?: number;
-  offset?: number;
+  cursor?: string | null;
 }
 
 /**
- * The run list. `limit` defaults to 50 on the server; the panel passes it explicitly so "showing 50 of N" is honest.
+ * The run list: one standard cursor page, built and parsed through the shared pagination helpers.
+ * `limit` defaults to 50 on the server; the panel passes it explicitly. The first page omits
+ * `cursor`, and later pages carry the server's opaque `nextCursor` verbatim.
  */
-export function loadWorkflowRuns(query: RunListQuery = {}): Promise<WorkflowRunsDto> {
-  const params = new URLSearchParams();
-  if (query.workflowId) params.set("workflowId", query.workflowId);
-  if (query.status) params.set("status", query.status);
-  if (query.limit) params.set("limit", String(query.limit));
-  if (query.offset) params.set("offset", String(query.offset));
-  const search = params.toString();
+export function loadWorkflowRuns(
+  query: RunListQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<WorkflowRunsDto> {
+  const url = buildPageUrl(
+    workflowRouteTable.runs.path,
+    { limit: query.limit, cursor: query.cursor },
+    { workflowId: query.workflowId, status: query.status },
+  );
   return apiFetchDataParsed(
-    `${workflowRouteTable.runs.path}${search ? `?${search}` : ""}`,
+    url,
     workflowRouteTable.runs.response,
+    options.signal ? { signal: options.signal } : {},
   );
 }
 

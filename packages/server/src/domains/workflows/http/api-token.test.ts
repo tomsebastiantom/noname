@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCursorCodec } from "../../../kernel/http/pagination";
 import type { WorkflowService } from "../service";
 import { definitionRow, runView, summaryRow, workflowView } from "../testing/rows";
 import { createWorkflowTokenService, type WorkflowTokenService } from "../token-service";
@@ -38,7 +39,7 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
       ok: true,
       value: runView({ run: { status: "cancelled" as const } }),
     })),
-    listRuns: vi.fn(async () => ({ runs: [summaryRow()], total: 1 })),
+    listRuns: vi.fn(async () => ({ items: [summaryRow()], nextCursor: null })),
     listWorkflows: vi.fn(async () => [workflowView()]),
     // The mint route resolves the workflow id against the tenant's workflows (a credential for an id that cannot
     // exist is refused at the mint, not discovered at the first start).
@@ -54,7 +55,13 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
     c.set("orgId", "org-1");
     await next();
   });
-  routes.route("/api/workflows", createWorkflowsRoutes(service, { tokens }));
+  routes.route(
+    "/api/workflows",
+    createWorkflowsRoutes(service, {
+      tokens,
+      cursorCodec: createCursorCodec({ keys: [{ version: "test", secret: "33".repeat(32) }] }),
+    }),
+  );
   return { routes, service, tokens, store };
 }
 
@@ -145,6 +152,7 @@ describe("scoped workflow token accepted", () => {
     expect(service.listRuns).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({ workflowId: WF }),
+      { limit: 50, position: null },
     );
   });
 

@@ -357,8 +357,7 @@ describe("the money path over the real HTTP routes, on the document computer", (
     expect(cleared.status).toBe(200);
 
     // Each attempt is a run: two `addToCart` mutations and one `clear` wrote three.
-    const runs = await test.stack.workflowStore.listRuns(ORG, { limit: 20, offset: 0 });
-    expect(runs.total).toBe(3);
+    expect(await test.stack.workflowStore.countRuns(ORG, {})).toBe(3);
   });
 
   it("refuses a start with the operator action when no version is published", async () => {
