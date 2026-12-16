@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `991d5293` (content-surface evaluation commit; previous sequencing doc `038332a9`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
+**Branch / SHA:** main @ `1f43e9c0` (surface evaluation rationale added; original surface evaluation `991d5293`; previous sequencing doc `038332a9`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
 **Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T10:39:01-05:00
+**Updated:** 2026-12-16T10:42:45-05:00
 
 ## Done
 
@@ -18,6 +18,7 @@
 - Commit `7ae64b55` adds client delivery as an explicit required part of the pagination RFC: a shared typed client request builder/parser and paging state/history helper, reset on filter/search/sort changes, stale-response protection, Next/Previous without offsets or totals, updating every consuming client API/UI with its server contract, client tests and browser walks. Server-only conversion is declared incomplete. Still **Proposed**, not approval and no product code changed.
 - Commit `038332a9` creates `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`: evaluation-only sequencing across both proposals. Verdict: pagination foundation first, Content Postgres/search model and endpoint next, Content UX after/staggered with it; workflow and other domains run parallel on disjoint paths. Records the overlap freeze, dependency graph, 1M Benchmark gate, no-compat/backfill rule, integration risks and what agents can/can't parallelise. Verified clean tree at `fefc2d1a` during evaluation; no product code changed and neither RFC is approved.
 - Commit `991d5293` creates `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` and adds its prerequisite note to the sequence evaluation. Verdict: Content entries, routing Pages, Layout templates and URL tree are different resources/jobs and should not be merged into one record table. They should share UX patterns/primitives under one Content-style navigation area (Entries / Routes / Layouts; URL mapping with Routes). Critical finding: routing Pages and content type `page` both currently use documents type `page`; `listRoutingPages` filters all type-page documents by `data.layoutRef` and `upsertPage` writes only `{layoutRef,contentRef}`. Recommend splitting routing storage from content entries before building the Content search projection, clean migration with no shim/backfill. Static review only; no runtime/data corruption verified and no product code changed.
+- Commit `1f43e9c0` appends long-term rationale and alternatives to that evaluation: why polymorphic documents led to the collision, why one type value must own one invariant, how separation protects search/write rules/permissions/APIs/scale, guardrail for reserved content type names, and why UI grouping is a separate lower-confidence choice. Confidence: high on resource ownership separation; medium on exact `page_route` doc-kind vs dedicated table and navigation grouping. No product code changed.
 
 ## In flight
 
@@ -44,7 +45,7 @@
 |---|---|---|---|
 | RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 208 lines after client-scope addition; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
 | Sequencing document formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 109 lines after surface-prereq note; 0 trailing whitespace; 0 replacement characters |
-| Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 104 lines; 0 trailing whitespace; 0 replacement characters |
+| Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 141 lines after long-term rationale; 0 trailing whitespace; 0 replacement characters |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -66,4 +67,4 @@
 
 ## Resume here
 
-> Start from `991d5293` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. If approved, resolve the routing-page/content-page storage collision before Stage 2A search projection, and treat Routes/Layouts UX as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
+> Start from `1f43e9c0` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. If approved, resolve the routing-page/content-page storage collision before Stage 2A search projection, and treat Routes/Layouts UX as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
