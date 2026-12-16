@@ -134,7 +134,7 @@ export function registerAssetRoutes(
         issue?.message ?? "invalid asset list query",
       );
     }
-    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec();
     const fingerprint = documentAssetsFingerprint(orgId);
     const request = parsePageRequest<TimestampIdCursorPosition>(c, {
       codec,

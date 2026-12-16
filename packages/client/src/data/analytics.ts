@@ -1,10 +1,16 @@
 import {
   analyticsEventSchema,
   analyticsQueryRouteTable,
+  type AnalyticsEventsQuery,
   type CursorPage,
 } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
 import { buildPageUrl, parseCursorPage } from "../lib/pagination";
+
+export type { AnalyticsEventsQuery } from "@noname/contracts";
+
+/** Client-side request input: every contract field is optional before the server applies defaults. */
+export type AnalyticsEventsQueryInput = Partial<AnalyticsEventsQuery>;
 
 export type AnalyticsEventRow = import("@noname/contracts").AnalyticsEvent;
 
@@ -23,32 +29,10 @@ export type AnalyticsGroupBy =
   | "pageKey"
   | "locale";
 
-export interface AnalyticsEventQueryFilters {
-  eventType?: string;
-  eventSource?: "server" | "frontend";
-  from?: string;
-  to?: string;
-  sessionId?: string;
-  schemaId?: string;
-  variantId?: string;
-  audienceKey?: string;
-  audienceDefinitionVersion?: number;
-  bindingId?: string;
-  bindingVersion?: number;
-  decisionId?: string;
-  pageKey?: string;
-  locale?: string;
-}
-
-export interface AnalyticsEventsQuery extends AnalyticsEventQueryFilters {
-  limit?: number;
-  cursor?: string | null;
-}
-
 export type AnalyticsEventsPage = CursorPage<AnalyticsEventRow>;
 
 /** Shared `limit`/`cursor` URL builder with the event filters preserved. */
-export function analyticsEventsPageUrl(query: AnalyticsEventsQuery = {}): string {
+export function analyticsEventsPageUrl(query: AnalyticsEventsQueryInput = {}): string {
   return buildPageUrl(
     analyticsQueryRouteTable.events.path,
     { limit: query.limit, cursor: query.cursor },
@@ -73,7 +57,7 @@ export function analyticsEventsPageUrl(query: AnalyticsEventsQuery = {}): string
 
 /** One events page, parsed by the shared strict cursor-page helper. */
 export async function fetchAnalyticsEvents(
-  query: AnalyticsEventsQuery = {},
+  query: AnalyticsEventsQueryInput = {},
   options: { signal?: AbortSignal } = {},
 ): Promise<AnalyticsEventsPage> {
   return apiFetchDataParsed(

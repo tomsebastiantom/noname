@@ -90,7 +90,7 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
         issue?.message ?? "invalid snapshot list query",
       );
     }
-    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec();
     const fingerprint = documentSnapshotsFingerprint(actor.orgId);
     const request = parsePageRequest<TimestampIdCursorPosition>(c, {
       codec,

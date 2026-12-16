@@ -357,15 +357,12 @@ export function assertWorkflowListCursorPosition(
   return [raw[0], raw[1].toLowerCase()] as const;
 }
 
-let processRunCursorCodec: CursorCodec | null = null;
-
 /**
- * The deployment codec for workflow run cursors. Memoised so encode and decode always use the
- * same configured key set within one process; the first use throws when env config is missing.
+ * Fresh env-configured deployment codec for workflow run cursors; callers resolve it once in their
+ * own consumer scope. Missing env configuration throws on resolution.
  */
 export function workflowRunCursorCodec(): CursorCodec {
-  if (!processRunCursorCodec) processRunCursorCodec = cursorCodecFromEnv();
-  return processRunCursorCodec;
+  return cursorCodecFromEnv();
 }
 
 /** The same deployment codec serves every workflow collection; cursors stay bound by kind+fingerprint. */

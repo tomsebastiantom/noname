@@ -20,9 +20,9 @@
     "parsed": 9
   },
   "packages/server/src/domains/ai-generation/http/routes.ts": {
-    "routes": 1,
-    "responders": 1,
-    "parsed": 1
+    "routes": 2,
+    "responders": 2,
+    "parsed": 2
   },
   "packages/server/src/domains/analytics/http/routes/ingest.ts": {
     "routes": 4,
@@ -80,19 +80,19 @@
     "parsed": 0
   },
   "packages/server/src/domains/auth/http/routes/scope.ts": {
-    "routes": 24,
-    "responders": 24,
-    "parsed": 0
+    "routes": 25,
+    "responders": 25,
+    "parsed": 1
   },
   "packages/server/src/domains/auth/http/routes/session.ts": {
     "routes": 1,
     "responders": 1,
-    "parsed": 0
+    "parsed": 1
   },
   "packages/server/src/domains/auth/http/routes/team.ts": {
-    "routes": 3,
-    "responders": 3,
-    "parsed": 0
+    "routes": 14,
+    "responders": 12,
+    "parsed": 10
   },
   "packages/server/src/domains/auth/platform-access/http/api.ts": {
     "routes": 2,
@@ -109,6 +109,11 @@
     "responders": 2,
     "parsed": 0
   },
+  "packages/server/src/domains/documents/http/routes/admin-content.ts": {
+    "routes": 1,
+    "responders": 1,
+    "parsed": 1
+  },
   "packages/server/src/domains/documents/http/routes/assets.ts": {
     "routes": 6,
     "responders": 6,
@@ -120,9 +125,9 @@
     "parsed": 4
   },
   "packages/server/src/domains/documents/http/routes/content.ts": {
-    "routes": 8,
-    "responders": 7,
-    "parsed": 7
+    "routes": 7,
+    "responders": 6,
+    "parsed": 6
   },
   "packages/server/src/domains/documents/http/routes/document-ops.ts": {
     "routes": 1,
@@ -134,15 +139,25 @@
     "responders": 10,
     "parsed": 10
   },
-  "packages/server/src/domains/documents/http/routes/pages.ts": {
-    "routes": 6,
-    "responders": 6,
-    "parsed": 6
+  "packages/server/src/domains/documents/http/routes/redirects-edge.ts": {
+    "routes": 1,
+    "responders": 2,
+    "parsed": 2
+  },
+  "packages/server/src/domains/documents/http/routes/redirects.ts": {
+    "routes": 3,
+    "responders": 3,
+    "parsed": 3
   },
   "packages/server/src/domains/documents/http/routes/refs.ts": {
     "routes": 2,
     "responders": 2,
     "parsed": 2
+  },
+  "packages/server/src/domains/documents/http/routes/routes.ts": {
+    "routes": 6,
+    "responders": 5,
+    "parsed": 5
   },
   "packages/server/src/domains/documents/http/routes/snapshots.ts": {
     "routes": 4,
@@ -172,12 +187,12 @@
   "packages/server/src/domains/evidence/http/platform-audit.ts": {
     "routes": 1,
     "responders": 1,
-    "parsed": 0
+    "parsed": 1
   },
   "packages/server/src/domains/evidence/http/routes.ts": {
     "routes": 3,
     "responders": 4,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/flags/http/routes/crud.ts": {
     "routes": 7,
@@ -259,6 +274,11 @@
     "responders": 10,
     "parsed": 10
   },
+  "packages/server/src/domains/runtime/http/routes/publish.ts": {
+    "routes": 1,
+    "responders": 1,
+    "parsed": 1
+  },
   "packages/server/src/domains/schedules/http/api.ts": {
     "routes": 8,
     "responders": 8,
@@ -312,10 +332,10 @@
   "packages/server/src/domains/webhooks/http/routes/subscriptions.ts": {
     "routes": 7,
     "responders": 7,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/workflows/http/api.ts": {
-    "routes": 18,
+    "routes": 19,
     "responders": 2,
     "parsed": 2
   }

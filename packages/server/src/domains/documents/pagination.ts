@@ -2,6 +2,7 @@ import {
   type CursorCodec,
   cursorCodecFromEnv,
   InvalidCursorError,
+  lazyCursorCodecFromEnv,
   pageCursorFingerprint,
 } from "../../kernel/http/pagination";
 
@@ -109,15 +110,12 @@ export function assertDocumentOpsCursorPosition(
   return [raw[0]] as const;
 }
 
-let processDocumentsCursorCodec: CursorCodec | null = null;
-
-/** Deployment codec for document cursors, resolved lazily so first/final pages need no key. */
+/** Fresh env-configured deployment codec for document cursors. */
 export function documentsCursorCodec(): CursorCodec {
-  if (!processDocumentsCursorCodec) processDocumentsCursorCodec = cursorCodecFromEnv();
-  return processDocumentsCursorCodec;
+  return cursorCodecFromEnv();
 }
 
-export const lazyDocumentsCursorCodec: CursorCodec = {
-  encode: (input) => documentsCursorCodec().encode(input),
-  decode: (token, binding) => documentsCursorCodec().decode(token, binding),
-};
+/** Per-consumer lazy deployment codec; first/final pages need no cursor key. */
+export function lazyDocumentsCursorCodec(): CursorCodec {
+  return lazyCursorCodecFromEnv();
+}

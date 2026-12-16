@@ -14,7 +14,7 @@ import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-s
 import { parseCollectionId } from "../../document-folder";
 import {
   layoutTemplateFromPath,
-  type LayoutListQuery,
+  type LayoutListQueryInput,
   listLayoutsPage,
   parseSpecJson,
 } from "../../layout-entries";
@@ -105,7 +105,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
   const [status, setStatus] = useState<StatusFilter>("");
   const [segment, setSegment] = useState("");
 
-  const query = useMemo<LayoutListQuery>(
+  const query = useMemo<LayoutListQueryInput>(
     () => ({
       ...(q ? { q } : {}),
       ...(status ? { status } : {}),
@@ -114,7 +114,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
     [q, status, segment],
   );
 
-  const fetchPage = useMemo<CursorPageFetcher<LayoutListRow, LayoutListQuery>>(
+  const fetchPage = useMemo<CursorPageFetcher<LayoutListRow, LayoutListQueryInput>>(
     () => ({ query: pageQuery, cursor, limit, signal }) =>
       listLayoutsPage(
         {
@@ -137,7 +137,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
     [],
   );
 
-  const { pager, state } = useCursorPager<LayoutListRow, LayoutListQuery>({
+  const { pager, state } = useCursorPager<LayoutListRow, LayoutListQueryInput>({
     query,
     limit: PAGE_SIZE,
     fetchPage,

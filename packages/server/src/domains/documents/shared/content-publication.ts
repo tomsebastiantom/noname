@@ -6,6 +6,7 @@ import type {
   ContentSharedPublication,
   LocalePublicationState,
 } from "../../../kernel/documents/ports";
+import { noteSwallowed } from "../../../platform/swallowed";
 
 /**
  * Pure localized-publication rules, shared by the content service and every publication store.
@@ -21,7 +22,8 @@ export function canonicalLocale(raw: string | null | undefined): string | null {
   if (!trimmed) return null;
   try {
     return Intl.getCanonicalLocales(trimmed)[0] ?? null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("documents.content-publication.locale", cause);
     return null;
   }
 }

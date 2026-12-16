@@ -28,7 +28,13 @@ export const routingActions = {
     setState(ADMIN_STATE.routing.loading, true);
     setState(ADMIN_STATE.routing.error, null);
     try {
-      const page = await listRoutesPage({ q, status, layoutRef, limit, cursor });
+      const page = await listRoutesPage({
+        q,
+        status,
+        layoutRef,
+        limit,
+        ...(cursor !== null ? { cursor } : {}),
+      });
       setState(ADMIN_STATE.routing.pages, page.items);
       setState(ADMIN_STATE.routing.nextCursor, page.nextCursor);
     } catch (err) {

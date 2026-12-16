@@ -2,6 +2,7 @@ import {
   type CursorCodec,
   cursorCodecFromEnv,
   InvalidCursorError,
+  lazyCursorCodecFromEnv,
   pageCursorFingerprint,
 } from "../../kernel/http/pagination";
 
@@ -65,14 +66,12 @@ export function assertScheduleRunCursorPosition(
   return [raw[0], raw[1]] as const;
 }
 
-let processScheduleCursorCodec: CursorCodec | null = null;
-
+/** Fresh env-configured deployment codec; composition may inject one instead of this default. */
 export function schedulesCursorCodec(): CursorCodec {
-  if (!processScheduleCursorCodec) processScheduleCursorCodec = cursorCodecFromEnv();
-  return processScheduleCursorCodec;
+  return cursorCodecFromEnv();
 }
 
-export const lazySchedulesCursorCodec: CursorCodec = {
-  encode: (input) => schedulesCursorCodec().encode(input),
-  decode: (token, binding) => schedulesCursorCodec().decode(token, binding),
-};
+/** Per-consumer lazy deployment codec; first/final pages need no cursor key. */
+export function lazySchedulesCursorCodec(): CursorCodec {
+  return lazyCursorCodecFromEnv();
+}

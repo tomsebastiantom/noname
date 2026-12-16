@@ -76,14 +76,11 @@ export function assertNotificationCursorPosition(
   return [raw[0], raw[1]] as const;
 }
 
-let processNotificationCursorCodec: CursorCodec | null = null;
-
 /**
- * The deployment codec for notification cursors; memoised so encode and decode use the same key set.
- * Missing/invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key codec
- * at route/service construction.
+ * The deployment codec for notification cursors. Each call returns a fresh env-configured codec;
+ * missing/invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key
+ * codec at route/service construction.
  */
 export function notificationCursorCodec(): CursorCodec {
-  if (!processNotificationCursorCodec) processNotificationCursorCodec = cursorCodecFromEnv();
-  return processNotificationCursorCodec;
+  return cursorCodecFromEnv();
 }

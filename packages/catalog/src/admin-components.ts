@@ -481,6 +481,8 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       forbiddenLabel: z.string(),
       registrySectionTitle: z.string(),
       registrySectionDescription: z.string(),
@@ -567,6 +569,8 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       forbiddenLabel: z.string(),
       draftsSectionTitle: z.string(),
       draftsSectionDescription: z.string(),

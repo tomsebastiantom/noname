@@ -240,7 +240,7 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
                 disabled={loading || draftsCursors.length <= 1}
                 onClick={previousDraftsPage}
               >
-                Previous
+                {labels.previousLabel}
               </Button>
               <Button
                 type="button"
@@ -249,7 +249,7 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
                 disabled={loading || !draftsNextCursor}
                 onClick={nextDraftsPage}
               >
-                Next
+                {labels.nextLabel}
               </Button>
             </div>
           ) : null}
@@ -540,7 +540,7 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
                 disabled={approvalsLoading || approvalQueueCursors.length <= 1}
                 onClick={previousApprovalQueuePage}
               >
-                Previous
+                {labels.previousLabel}
               </Button>
               <Button
                 type="button"
@@ -549,7 +549,7 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
                 disabled={approvalsLoading || !approvalQueueNextCursor}
                 onClick={nextApprovalQueuePage}
               >
-                Next
+                {labels.nextLabel}
               </Button>
             </div>
           ) : null}

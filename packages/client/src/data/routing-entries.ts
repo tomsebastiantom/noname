@@ -1,26 +1,23 @@
 import {
   type RouteDto,
   type RouteListPageDto,
+  type RouteListQuery,
   routeDtoSchema,
   routeRouteTable,
 } from "@noname/contracts";
 import { apiFetchDataOptionalParsed, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { buildPageUrl, parseCursorPage } from "../lib/pagination";
 
+export type { RouteListQuery } from "@noname/contracts";
+
+/** Client-side request input: every contract field is optional before the server applies defaults. */
+export type RouteListQueryInput = Partial<RouteListQuery>;
+
 /** One route document: a canonical public path + locale with its layout and optional content reference. */
 export type RouteView = RouteDto;
 export type RouteViewData = RouteView["data"];
 
 export const ROUTING_DEFAULT_LOCALE = "en-US";
-
-export interface RouteListQuery {
-  /** Search path, layout template or content ref. */
-  q?: string;
-  status?: "draft" | "published" | "archived";
-  layoutRef?: string;
-  limit?: number;
-  cursor?: string | null;
-}
 
 /** The route id segment of `/admin/pages/:id`; the tree/new paths are not ids. */
 export function routeIdFromPath(pathname: string): string {
@@ -38,7 +35,7 @@ export function isNewRoutePath(pathname: string): boolean {
  * Build the standard route-list URL: `limit` + opaque `cursor` through the shared client helper,
  * with blank/absent filters omitted. Search is trimmed so whitespace-only text is no filter.
  */
-export function routeListPageUrl(query: RouteListQuery = {}): string {
+export function routeListPageUrl(query: RouteListQueryInput = {}): string {
   return buildPageUrl(
     routeRouteTable.list.path,
     { limit: query.limit, cursor: query.cursor },
@@ -56,7 +53,7 @@ export function parseRouteListPage(value: unknown): RouteListPageDto {
 
 /** One Routes page: use this as the shared CursorPager `fetchPage`. */
 export async function listRoutesPage(
-  query: RouteListQuery = {},
+  query: RouteListQueryInput = {},
   options: { signal?: AbortSignal } = {},
 ): Promise<RouteListPageDto> {
   const init: RequestInit = options.signal ? { signal: options.signal } : {};

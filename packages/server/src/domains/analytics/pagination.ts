@@ -2,6 +2,7 @@ import {
   type CursorCodec,
   cursorCodecFromEnv,
   InvalidCursorError,
+  lazyCursorCodecFromEnv,
   pageCursorFingerprint,
 } from "../../kernel/http/pagination";
 import type { EventQueryFilters, ReplayUserFilter } from "./ports";
@@ -118,22 +119,18 @@ export function assertReplaySessionCursorPosition(
   return [raw[0], raw[1]] as const;
 }
 
-let processAnalyticsCursorCodec: CursorCodec | null = null;
-
 /**
- * Deployment codec for analytics cursors; memoised so encode/decode use the same key set.
- * Missing/invalid `PAGINATION_CURSOR_KEYS` throws when a cursor is actually encoded/decoded.
+ * Fresh env-configured deployment codec for analytics cursors. Missing/invalid
+ * `PAGINATION_CURSOR_KEYS` throws when a cursor is actually encoded or decoded.
  */
 export function analyticsCursorCodec(): CursorCodec {
-  if (!processAnalyticsCursorCodec) processAnalyticsCursorCodec = cursorCodecFromEnv();
-  return processAnalyticsCursorCodec;
+  return cursorCodecFromEnv();
 }
 
 /**
- * Resolve the process codec only when a token is present (decode) or a continuation exists
- * (encode), so a first/final page without cursors does not require key material at module load.
+ * Per-consumer lazy codec: resolve the deployment codec only when a token is present (decode) or
+ * a continuation exists (encode), so a first/final page without cursors needs no key material.
  */
-export const lazyAnalyticsCursorCodec: CursorCodec = {
-  encode: (input) => analyticsCursorCodec().encode(input),
-  decode: (token, binding) => analyticsCursorCodec().decode(token, binding),
-};
+export function lazyAnalyticsCursorCodec(): CursorCodec {
+  return lazyCursorCodecFromEnv();
+}

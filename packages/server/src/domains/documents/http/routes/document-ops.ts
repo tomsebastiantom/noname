@@ -56,7 +56,7 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       );
     }
     const { from_version: fromVersion } = parsed.data;
-    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec();
     const fingerprint = documentOpsFingerprint({
       orgId,
       documentId,

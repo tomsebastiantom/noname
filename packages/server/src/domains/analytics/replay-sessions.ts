@@ -182,7 +182,7 @@ export async function listReplaySessions(
   const limit = options.limit ?? 50;
   const now = options.now ?? new Date();
   const userFilter = options.userFilter ?? null;
-  const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec;
+  const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec();
   const fingerprint = replaySessionsFingerprint({
     userFilter,
     from: options.from ?? null,

@@ -16,6 +16,8 @@ import type {
   TenantSettingsStore,
 } from "../../../kernel/documents/ports";
 import { REFS_READER_MEMBERS } from "../../../kernel/documents/ports";
+import type { FormListStore } from "../../forms/ports";
+import type { WorkflowTokenDocumentStore } from "../../workflows";
 import { createPostgresDocumentStorage } from "./postgres";
 
 /**
@@ -112,6 +114,33 @@ const PARTITION = {
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type KeysOf<N extends StoreName> = keyof Stores[N];
 
+/**
+ * The shared Postgres adapter also serves the narrow list stores owned by the forms and workflow-token
+ * domains. Those methods are deliberately **not** members of `DocumentStorage` (storage.ts: a new storage
+ * method belongs to the interface of the aggregate that owns it; the forms/workflow domains pass their own
+ * port to their service). The adapter exposes the intersection, and this closed ledger names each
+ * extension's owning domain port so the surface cannot grow silently.
+ */
+interface AdapterExtensions {
+  FormListStore: Pick<FormListStore, "listFormRows">;
+  WorkflowTokenDocumentStore: Pick<WorkflowTokenDocumentStore, "listWorkflowTokenRows">;
+}
+
+const EXTENSION_LEDGER = {
+  FormListStore: ["listFormRows"],
+  WorkflowTokenDocumentStore: ["listWorkflowTokenRows"],
+} as const satisfies {
+  [N in keyof AdapterExtensions]: readonly (keyof AdapterExtensions[N])[];
+};
+
+type ExtensionKeys = { [N in keyof AdapterExtensions]: keyof AdapterExtensions[N] }[keyof AdapterExtensions];
+const _extensionsAreOwnedByDomainPorts: Equal<
+  ExtensionKeys,
+  (typeof EXTENSION_LEDGER)[keyof typeof EXTENSION_LEDGER][number]
+> = true;
+const _extensionsAreOutsideTheComposite: Equal<ExtensionKeys & keyof DocumentStorage, never> = true;
+void [_extensionsAreOwnedByDomainPorts, _extensionsAreOutsideTheComposite];
+
 // (3a) The composite is exactly the union of the stores: no member of its own.
 type AllStoreKeys = { [N in StoreName]: KeysOf<N> }[StoreName];
 const _compositeIsExactlyTheStores: Equal<keyof DocumentStorage, AllStoreKeys> = true;
@@ -141,7 +170,7 @@ const disjointPairs: DisjointPairs = {
 /** The surface the real adapter publishes: the ground truth for "what `DocumentStorage` is". */
 const storage = createPostgresDocumentStorage({} as unknown as Database);
 const adapterKeys = Object.keys(storage).sort();
-const declaredKeys = Object.values(PARTITION).flat();
+const declaredKeys = [...Object.values(PARTITION).flat(), ...Object.values(EXTENSION_LEDGER).flat()];
 
 describe("DocumentStorage partition", () => {
   it("claims every method in exactly one store", () => {
@@ -149,9 +178,10 @@ describe("DocumentStorage partition", () => {
     expect(duplicates).toEqual([]);
   });
 
-  it("covers the composite, and the composite only", () => {
-    // Sorted set equality, so a method added to the adapter (and therefore to the composite)
-    // without a store to own it fails here, as does a store key the adapter cannot serve.
+  it("covers the composite plus the explicit domain-owned list stores, and nothing else", () => {
+    // Sorted set equality, so a method added to the adapter without a store to own it fails here,
+    // as does a store key the adapter cannot serve. Domain-owned extension methods must appear in
+    // EXTENSION_LEDGER above; they are not smuggled into DocumentStorage by this guard.
     expect([...new Set(declaredKeys)].sort()).toEqual(adapterKeys);
   });
 
@@ -176,6 +206,14 @@ describe("DocumentStorage partition", () => {
 
   it("keeps the stores pairwise disjoint", () => {
     expect(Object.values(disjointPairs)).toEqual(Object.values(disjointPairs).map(() => true));
+  });
+
+  it("keeps the adapter's domain-owned list stores explicit", () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(EXTENSION_LEDGER).map(([store, keys]) => [store, keys.length]),
+      ),
+    ).toEqual({ FormListStore: 1, WorkflowTokenDocumentStore: 1 });
   });
 });
 

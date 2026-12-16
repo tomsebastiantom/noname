@@ -294,7 +294,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                     disabled={loading || tasksCursors.length <= 1}
                     onClick={previousTasksPage}
                   >
-                    Previous
+                    {labels.previousLabel}
                   </Button>
                   <Button
                     type="button"
@@ -303,7 +303,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                     disabled={loading || !tasksNextCursor}
                     onClick={nextTasksPage}
                   >
-                    Next
+                    {labels.nextLabel}
                   </Button>
                 </div>
               ) : null}

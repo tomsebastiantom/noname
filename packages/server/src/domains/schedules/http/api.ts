@@ -36,7 +36,7 @@ export function createScheduleRoutes(
   options: { cursorCodec?: CursorCodec } = {},
 ) {
   const routes = new Hono();
-  const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec;
+  const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec();
 
   const guard = async (c: Context, permission: PermissionKey) => {
     const operator = await requirePlatformOperator(c);

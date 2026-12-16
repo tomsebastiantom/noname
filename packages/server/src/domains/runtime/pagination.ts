@@ -20,16 +20,13 @@ export const RUNTIME_DEFINITION_LIST_SORT = "name:asc,version:asc";
 
 export const RUNTIME_LIST_PAGE_LIMIT = { defaultLimit: 50, maxLimit: 200 } as const;
 
-let processRuntimeCursorCodec: CursorCodec | null = null;
-
 /**
- * The deployment codec for runtime cursors. Memoised so encode and decode use the same configured
- * key set within a process; the first use throws when env configuration is missing. Tests and
- * composition may inject a codec instead.
+ * The deployment codec for runtime cursors. Each call returns a fresh env-configured codec; tests
+ * and composition may inject a codec instead. Callers that want one codec per consumer resolve it
+ * once in their own scope rather than sharing module state.
  */
 export function runtimeCursorCodec(): CursorCodec {
-  if (!processRuntimeCursorCodec) processRuntimeCursorCodec = cursorCodecFromEnv();
-  return processRuntimeCursorCodec;
+  return cursorCodecFromEnv();
 }
 
 /** Binding of the instance list's visibility scope and fixed order (never `limit` or the cursor). */

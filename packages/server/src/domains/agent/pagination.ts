@@ -82,13 +82,10 @@ export function assertAgentListCursorPosition(
   return [raw[0], raw[1]] as const;
 }
 
-let processAgentCursorCodec: CursorCodec | null = null;
-
 /**
- * The deployment codec for agent cursors; memoised so encode and decode use the same key set.
- * Missing/invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key codec.
+ * The deployment codec for agent cursors. Each call returns a fresh env-configured codec; missing
+ * or invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key codec.
  */
 export function agentCursorCodec(): CursorCodec {
-  if (!processAgentCursorCodec) processAgentCursorCodec = cursorCodecFromEnv();
-  return processAgentCursorCodec;
+  return cursorCodecFromEnv();
 }

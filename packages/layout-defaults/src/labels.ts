@@ -1448,6 +1448,8 @@ export const scopeAdminLabels = {
 
 export const agentsAdminLabels = {
   loadingLabel: "Loading agents…",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   forbiddenLabel: "Agents require content draft access.",
   registrySectionTitle: "Registered agents",
   registrySectionDescription:
@@ -1985,6 +1987,8 @@ export const agentDraftsAdminLabels = {
   description:
     "Every change an agent proposed, with the structural diff against live state. Approve, then apply — a drifted draft is refused instead of overwriting someone else's edit.",
   loadingLabel: "Loading draft reviews…",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   forbiddenLabel: "Draft review requires a draft-writing, runtime or agent-management permission.",
   draftsSectionTitle: "Pending drafts",
   draftsSectionDescription:

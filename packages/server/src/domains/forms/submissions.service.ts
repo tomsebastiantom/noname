@@ -248,12 +248,9 @@ export function formSubmissionListFingerprint(filters: SubmissionListFilters): s
   });
 }
 
-let processSubmissionCursorCodec: CursorCodec | null = null;
-
-/** The deployment codec for submission cursors; memoised so encode and decode use the same key set. */
+/** Fresh env-configured deployment codec for submission cursors. */
 export function formSubmissionCursorCodec(): CursorCodec {
-  if (!processSubmissionCursorCodec) processSubmissionCursorCodec = cursorCodecFromEnv();
-  return processSubmissionCursorCodec;
+  return cursorCodecFromEnv();
 }
 
 const SUBMISSION_CURSOR_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;

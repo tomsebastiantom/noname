@@ -18,7 +18,7 @@ import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import {
   ROUTING_DEFAULT_LOCALE,
-  type RouteListQuery,
+  type RouteListQueryInput,
   type RouteView,
   canonicalizeRouteLocaleInput,
   isNewRoutePath,
@@ -140,7 +140,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
   const [layoutRef, setLayoutRef] = useState("");
   const [layouts, setLayouts] = useState<LayoutSummary[]>([]);
 
-  const query = useMemo<RouteListQuery>(
+  const query = useMemo<RouteListQueryInput>(
     () => ({
       ...(q ? { q } : {}),
       ...(status ? { status } : {}),
@@ -149,16 +149,20 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
     [q, status, layoutRef],
   );
 
-  const fetchPage = useMemo<CursorPageFetcher<RouteView, RouteListQuery>>(
+  const fetchPage = useMemo<CursorPageFetcher<RouteView, RouteListQueryInput>>(
     () => ({ query: pageQuery, cursor, limit, signal }) =>
       listRoutesPage(
-        { ...pageQuery, ...(limit !== undefined ? { limit } : {}), cursor },
+        {
+          ...pageQuery,
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== null ? { cursor } : {}),
+        },
         { signal },
       ),
     [],
   );
 
-  const { pager, state } = useCursorPager<RouteView, RouteListQuery>({
+  const { pager, state } = useCursorPager<RouteView, RouteListQueryInput>({
     query,
     limit: PAGE_SIZE,
     fetchPage,

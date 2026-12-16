@@ -126,12 +126,9 @@ export function assertWorkflowTokenCursorPosition(
   return [raw[0], raw[1].toLowerCase()] as const;
 }
 
-let processTokenListCursorCodec: CursorCodec | null = null;
-
-/** The deployment codec for token-list cursors; same env key set as every other collection. */
+/** Fresh env-configured codec for token-list cursors; same env key set as every other collection. */
 export function workflowTokenListCursorCodec(): CursorCodec {
-  if (!processTokenListCursorCodec) processTokenListCursorCodec = cursorCodecFromEnv();
-  return processTokenListCursorCodec;
+  return cursorCodecFromEnv();
 }
 
 const INVALID: WorkflowTokenAuthorization = {

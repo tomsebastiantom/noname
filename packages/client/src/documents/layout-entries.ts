@@ -1,6 +1,7 @@
 import {
   type LayoutDto,
   type LayoutListPageDto,
+  type LayoutListQuery,
   layoutDtoSchema,
   layoutRouteTable,
 } from "@noname/contracts";
@@ -8,6 +9,11 @@ import { layoutDocumentLabels } from "@noname/layout-defaults";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
 import { buildPageUrl, parseCursorPage } from "../lib/pagination";
+
+export type { LayoutListQuery } from "@noname/contracts";
+
+/** Client-side request input: every contract field is optional before the server applies defaults. */
+export type LayoutListQueryInput = Partial<LayoutListQuery>;
 
 export interface LayoutRow {
   id: string;
@@ -31,16 +37,6 @@ export interface LayoutSummary {
   hasContentRef: boolean;
   contentRef: string | null;
   updatedAt: string;
-}
-
-export interface LayoutListQuery {
-  /** Search template name/content ref. */
-  q?: string;
-  status?: "draft" | "published" | "archived";
-  segment?: string;
-  templateName?: string;
-  limit?: number;
-  cursor?: string | null;
 }
 
 export function layoutTemplateFromPath(pathname: string): string {
@@ -84,7 +80,7 @@ function layoutSummaryFromDto(dto: LayoutDto): LayoutSummary {
 }
 
 /** Standard layouts-list URL: `limit` + opaque `cursor` through the shared client helper. */
-export function layoutListPageUrl(query: LayoutListQuery = {}): string {
+export function layoutListPageUrl(query: LayoutListQueryInput = {}): string {
   return buildPageUrl(
     layoutRouteTable.list.path,
     { limit: query.limit, cursor: query.cursor },
@@ -103,7 +99,7 @@ export function parseLayoutListPage(value: unknown): LayoutListPageDto {
 
 /** One Layouts page: use this as the shared CursorPager `fetchPage`. */
 export async function listLayoutsPage(
-  query: LayoutListQuery = {},
+  query: LayoutListQueryInput = {},
   options: { signal?: AbortSignal } = {},
 ): Promise<LayoutListPageDto> {
   const init: RequestInit = options.signal ? { signal: options.signal } : {};

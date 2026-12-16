@@ -2,6 +2,8 @@ export type AgentsAdminLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  previousLabel: string;
+  nextLabel: string;
   forbiddenLabel: string;
   registrySectionTitle: string;
   registrySectionDescription: string;

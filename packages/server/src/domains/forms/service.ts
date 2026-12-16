@@ -56,12 +56,9 @@ export function formListFingerprint(): string {
   });
 }
 
-let processFormListCursorCodec: CursorCodec | null = null;
-
-/** The deployment codec for the form-list cursor; memoised so encode and decode use the same key set. */
+/** Fresh env-configured deployment codec for the form-list cursor. */
 export function formListCursorCodec(): CursorCodec {
-  if (!processFormListCursorCodec) processFormListCursorCodec = cursorCodecFromEnv();
-  return processFormListCursorCodec;
+  return cursorCodecFromEnv();
 }
 
 const LIST_CURSOR_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;

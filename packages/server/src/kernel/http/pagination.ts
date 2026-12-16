@@ -100,6 +100,17 @@ export class InvalidCursorError extends DomainError {
   }
 }
 
+/**
+ * Server-side cursor key/codec configuration is missing or invalid. This is our deployment fault,
+ * never a client-shaped 400, so it stays inside the error taxonomy as a named 500.
+ */
+export class CursorConfigurationError extends DomainError {
+  constructor(message: string) {
+    super(message, "CURSOR_CONFIG_INVALID", 500);
+    this.name = "CursorConfigurationError";
+  }
+}
+
 /** Primitive sort-key values; domains map Dates to ISO strings/epoch numbers before encoding. */
 export type CursorValue = string | number | boolean | null;
 
@@ -200,7 +211,7 @@ function validatePosition(value: unknown): CursorPosition {
 function normalizeKeySecret(secret: string | Uint8Array, version: string): Buffer {
   if (typeof secret !== "string") {
     if (!(secret instanceof Uint8Array) || secret.byteLength !== 32) {
-      throw new Error(`cursor key "${version}" must be exactly 32 bytes`);
+      throw new CursorConfigurationError(`cursor key "${version}" must be exactly 32 bytes`);
     }
     return Buffer.from(secret);
   }
@@ -211,7 +222,7 @@ function normalizeKeySecret(secret: string | Uint8Array, version: string): Buffe
     if (decoded.length === 32) return decoded;
   }
   if (text.length >= 32) return createHash("sha256").update(text, "utf8").digest();
-  throw new Error(
+  throw new CursorConfigurationError(
     `cursor key "${version}" must be 32 bytes, 64 hex chars, base64url of 32 bytes, or a passphrase of at least 32 chars`,
   );
 }
@@ -231,26 +242,31 @@ function cursorAad(keyVersion: string): Buffer {
  */
 export function createCursorCodec(options: CursorCodecOptions): CursorCodec {
   if (!options || !Array.isArray(options.keys) || options.keys.length === 0) {
-    throw new Error("cursor codec requires at least one key");
+    throw new CursorConfigurationError("cursor codec requires at least one key");
   }
   const keys = new Map<string, Buffer>();
   for (const item of options.keys) {
     if (!CURSOR_KEY_VERSION_RE.test(item.version)) {
-      throw new Error(
+      throw new CursorConfigurationError(
         "cursor key version must be 1..32 characters of letters, digits, underscore or hyphen",
       );
     }
-    if (keys.has(item.version)) throw new Error(`duplicate cursor key version "${item.version}"`);
+    if (keys.has(item.version))
+      throw new CursorConfigurationError(`duplicate cursor key version "${item.version}"`);
     keys.set(item.version, normalizeKeySecret(item.secret, item.version));
   }
   const onlyKey = options.keys.length === 1 ? options.keys[0] : undefined;
   const activeKeyVersion = options.activeKeyVersion ?? onlyKey?.version;
   if (!activeKeyVersion) {
-    throw new Error("cursor codec activeKeyVersion is required when more than one key is supplied");
+    throw new CursorConfigurationError(
+      "cursor codec activeKeyVersion is required when more than one key is supplied",
+    );
   }
   const activeKey = keys.get(activeKeyVersion);
   if (!activeKey)
-    throw new Error(`cursor active key version "${activeKeyVersion}" is not configured`);
+    throw new CursorConfigurationError(
+      `cursor active key version "${activeKeyVersion}" is not configured`,
+    );
 
   return {
     encode<TPosition extends CursorPosition>(
@@ -534,7 +550,7 @@ export function cursorCodecFromEnv(
 ): CursorCodec {
   const rawKeys = env[PAGE_CURSOR_KEYS_ENV]?.trim();
   if (!rawKeys) {
-    throw new Error(
+    throw new CursorConfigurationError(
       `${PAGE_CURSOR_KEYS_ENV} is required: a JSON object mapping cursor key versions to secrets`,
     );
   }
@@ -542,24 +558,27 @@ export function cursorCodecFromEnv(
   try {
     parsed = JSON.parse(rawKeys);
   } catch {
-    throw new Error(`${PAGE_CURSOR_KEYS_ENV} must be valid JSON`);
+    throw new CursorConfigurationError(`${PAGE_CURSOR_KEYS_ENV} must be valid JSON`);
   }
   if (!isRecord(parsed)) {
-    throw new Error(`${PAGE_CURSOR_KEYS_ENV} must be a JSON object mapping version to secret`);
+    throw new CursorConfigurationError(
+      `${PAGE_CURSOR_KEYS_ENV} must be a JSON object mapping version to secret`,
+    );
   }
   const keys: CursorKeyConfig[] = [];
   for (const [version, secret] of Object.entries(parsed)) {
     if (typeof secret !== "string" || secret.trim().length === 0) {
-      throw new Error(
+      throw new CursorConfigurationError(
         `${PAGE_CURSOR_KEYS_ENV} secret for key "${version}" must be a non-empty string`,
       );
     }
     keys.push({ version, secret });
   }
-  if (keys.length === 0) throw new Error(`${PAGE_CURSOR_KEYS_ENV} must contain at least one key`);
+  if (keys.length === 0)
+    throw new CursorConfigurationError(`${PAGE_CURSOR_KEYS_ENV} must contain at least one key`);
   const activeKeyVersion = env[PAGE_CURSOR_ACTIVE_KEY_ENV]?.trim() || undefined;
   if (!activeKeyVersion && keys.length > 1) {
-    throw new Error(
+    throw new CursorConfigurationError(
       `${PAGE_CURSOR_ACTIVE_KEY_ENV} is required when ${PAGE_CURSOR_KEYS_ENV} contains more than one key`,
     );
   }
@@ -567,4 +586,24 @@ export function cursorCodecFromEnv(
     keys,
     ...(activeKeyVersion ? { activeKeyVersion } : {}),
   });
+}
+
+/**
+ * One lazily-resolved deployment codec for one consumer (a service instance, route registration or
+ * request). The resolved codec lives in this closure, never in module state: composition and tests
+ * can inject another codec, and a fresh consumer starts from the current environment.
+ *
+ * The first encode/decode resolves `cursorCodecFromEnv()`, so a first/final page with no cursor
+ * never requires key material.
+ */
+export function lazyCursorCodecFromEnv(): CursorCodec {
+  let resolved: CursorCodec | null = null;
+  const resolve = (): CursorCodec => {
+    if (!resolved) resolved = cursorCodecFromEnv();
+    return resolved;
+  };
+  return {
+    encode: (input) => resolve().encode(input),
+    decode: (token, binding) => resolve().decode(token, binding),
+  };
 }

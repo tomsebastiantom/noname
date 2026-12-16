@@ -57,7 +57,7 @@ export function createAnalyticsService(
   } = {},
 ): AnalyticsService {
   type TrackInput = Parameters<AnalyticsService["track"]>[1];
-  const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec;
+  const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec();
 
   function buildFrontendEvent(orgId: string, input: TrackInput): AnalyticsEventDTO {
     return {

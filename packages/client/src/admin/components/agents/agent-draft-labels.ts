@@ -8,6 +8,8 @@ export type AgentDraftsAdminLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  previousLabel: string;
+  nextLabel: string;
   forbiddenLabel: string;
 
   draftsSectionTitle: string;

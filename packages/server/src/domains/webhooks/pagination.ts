@@ -47,13 +47,10 @@ export function assertWebhookCursorPosition(
   return [raw[0], raw[1]] as const;
 }
 
-let processWebhookCursorCodec: CursorCodec | null = null;
-
 /**
- * The deployment codec for webhook cursors; memoised so encode and decode use the same key set.
- * Missing/invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key codec.
+ * The deployment codec for webhook cursors. Each call returns a fresh env-configured codec; missing
+ * or invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key codec.
  */
 export function webhookCursorCodec(): CursorCodec {
-  if (!processWebhookCursorCodec) processWebhookCursorCodec = cursorCodecFromEnv();
-  return processWebhookCursorCodec;
+  return cursorCodecFromEnv();
 }

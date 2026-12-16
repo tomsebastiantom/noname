@@ -102,7 +102,7 @@ export function createScheduleService(deps: {
   cursorCodec?: CursorCodec;
 } = {}): ScheduleService {
   const { store, handlers } = deps;
-  const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec;
+  const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec();
 
   for (const definition of SCHEDULE_DEFINITIONS) {
     if (!handlers[definition.name]) {

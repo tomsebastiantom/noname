@@ -107,7 +107,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     const toAt = to ? new Date(to) : null;
     if (from && Number.isNaN(fromAt?.getTime())) return invalidDateResponse(c, "from", from);
     if (to && Number.isNaN(toAt?.getTime())) return invalidDateResponse(c, "to", to);
-    const cursorCodec = deps.cursorCodec ?? lazyAnalyticsCursorCodec;
+    const cursorCodec = deps.cursorCodec ?? lazyAnalyticsCursorCodec();
     const request = parsePageRequest(c, {
       codec: cursorCodec,
       kind: ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,

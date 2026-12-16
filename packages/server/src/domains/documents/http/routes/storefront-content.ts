@@ -118,7 +118,7 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       key: field.key,
       isLocalizable: field.isLocalizable,
     }));
-    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec;
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec();
     const fingerprint = storefrontContentFingerprint({
       orgId: actor.orgId,
       type,

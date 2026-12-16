@@ -22,7 +22,9 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../../kernel/http/pagination";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { RouteEvents } from "../events";
+import { canonicalLocale } from "../shared/content-publication";
 import type { SettingsReader } from "../shared/settings-reader";
 import { storageSettingsReader } from "../shared/settings-reader";
 import { DEFAULT_DEFAULT_LOCALE } from "./constants";
@@ -49,7 +51,8 @@ export function normalizeRoutePath(url: string): string {
 export function routePathFromUrl(url: string): string {
   try {
     return normalizeRoutePath(new URL(url, "http://localhost").pathname);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("documents.route-path-from-url", cause);
     return normalizeRoutePath(url.split(/[?#]/, 1)[0] ?? "/");
   }
 }
@@ -80,7 +83,8 @@ export function canonicalRouteLocale(raw: unknown, fallback: string): string {
   let canonical: string | undefined;
   try {
     canonical = Intl.getCanonicalLocales(candidate)[0];
-  } catch {
+  } catch (cause) {
+    noteSwallowed("documents.route-locale", cause);
     canonical = undefined;
   }
   if (!canonical) throw new ValidationError("locale", `'${candidate}' is not a valid locale`);
@@ -208,13 +212,8 @@ export function createRoutesService(
     async resolveByUrl(orgId, url, locale) {
       const path = routePathFromUrl(url);
       const fallback = canonicalRouteLocale(undefined, await defaultLocale(orgId));
-      let requested: string;
-      try {
-        requested = canonicalRouteLocale(locale, fallback);
-      } catch {
-        // A malformed request locale is not a route identity; the tenant default is the only safe lookup.
-        requested = fallback;
-      }
+      // A malformed request locale is not a route identity; the tenant default is the only safe lookup.
+      const requested = canonicalLocale(locale) ?? fallback;
       let row = await storage.findPublishedRouteByPath(orgId, path, requested);
       if (!row && requested !== fallback) {
         row = await storage.findPublishedRouteByPath(orgId, path, fallback);

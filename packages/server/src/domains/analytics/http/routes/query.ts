@@ -116,7 +116,7 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
       locale: data.locale,
     };
     const request = parsePageRequest<AnalyticsEventCursorPosition>(c, {
-      codec: deps.cursorCodec ?? lazyAnalyticsCursorCodec,
+      codec: deps.cursorCodec ?? lazyAnalyticsCursorCodec(),
       kind: ANALYTICS_EVENTS_CURSOR_KIND,
       fingerprint: analyticsEventsFingerprint(filters),
       defaultLimit: EVENTS_DEFAULT_LIMIT,

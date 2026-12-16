@@ -468,16 +468,19 @@ describe("workflow token store (documents row)", () => {
   });
 
   it("pages the document-backed list without letting an unreadable row hide a readable one", async () => {
-    const mintedToken = await minted(tokens);
     await minted(tokens);
-    // Corrupt the newest row (mint #2 sorts first): the first page must still return mint #1.
-    const newest = [...storage.rows.values()].sort((a, b) =>
-      String(b.data.createdAt).localeCompare(String(a.data.createdAt)) || b.key.localeCompare(a.key),
-    )[0];
-    if (!newest) throw new Error("fixture missing");
+    await minted(tokens);
+    // The injected clock is fixed, so equal createdAt values are ordered by the random key: corrupt
+    // whichever row the store actually orders first, then require the other readable row.
+    const rows = [...storage.rows.values()].sort(
+      (a, b) =>
+        String(b.data.createdAt).localeCompare(String(a.data.createdAt)) || b.key.localeCompare(a.key),
+    );
+    const [newest, readable] = rows;
+    if (!newest || !readable) throw new Error("fixture missing");
     newest.data = { version: 2, nonsense: true };
     const page = await tokens.list("org-1", { limit: 1, position: null });
-    expect(page.items.map((row) => row.id)).toEqual([mintedToken.record.id]);
+    expect(page.items.map((row) => row.id)).toEqual([readable.key]);
     expect(page.nextCursor).toBeNull();
   });
 });
