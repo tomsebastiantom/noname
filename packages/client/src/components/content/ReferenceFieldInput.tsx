@@ -1,15 +1,12 @@
-import { useStateValue } from "@json-render/react";
-import { type ReactNode, useMemo } from "react";
-import type { ReferenceFieldOptions } from "../../core/actions/content";
-import { ADMIN_STATE, contentReferenceOptionsPath } from "../../core/admin-state";
-import { useMountAction } from "../../core/components/MountAction";
+import { type ReactNode, useEffect, useState } from "react";
 import {
-  type ContentEntryRow,
-  type ContentTypeSchema,
+  type ContentAdminEntryDto,
   documentIdFromFieldValue,
-  entryLabel,
+  listContentEntriesPage,
 } from "../../documents/content-entries";
+import { formatApiError } from "../../lib/api";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 
 export type ReferenceFieldLabels = {
@@ -18,31 +15,38 @@ export type ReferenceFieldLabels = {
   selectedPrefix: string;
   clearLabel: string;
   missingTargetMessage: string;
+  referenceSearchLabel: string;
+  referenceSearchPlaceholder: string;
+  referencePreviousLabel: string;
+  referenceNextLabel: string;
+  referenceNoMatchesLabel: string;
 };
 
-type LoadedReferenceOptions = ReferenceFieldOptions & {
-  contentType: string;
-  loadedAt: number;
-  error: string | null;
+type LoadedReferenceOptions = {
+  entries: ContentAdminEntryDto[];
+  nextCursor: string | null;
 };
+
+const REFERENCE_PAGE_SIZE = 20;
 
 function entryPickerBody(options: {
   loading: boolean;
-  entries: ContentEntryRow[];
+  entries: ContentAdminEntryDto[];
   targetContentType: string;
-  targetSchema: ContentTypeSchema | null;
-  locale: string;
   selectedDocumentId: string | null;
   labels: ReferenceFieldLabels;
   onChange: (value: string) => void;
+  filtered: boolean;
 }): ReactNode {
-  if (options.loading) {
+  if (options.loading && options.entries.length === 0) {
     return <p className="text-sm text-muted-foreground">{options.labels.entriesLoadingLabel}</p>;
   }
   if (options.entries.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        {options.labels.emptyLabel.replace("{type}", options.targetContentType)}
+        {options.filtered
+          ? options.labels.referenceNoMatchesLabel
+          : options.labels.emptyLabel.replace("{type}", options.targetContentType)}
       </p>
     );
   }
@@ -59,9 +63,7 @@ function entryPickerBody(options: {
               : "rounded px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted/60"
           }
         >
-          {options.targetSchema
-            ? entryLabel(entry, options.targetSchema, options.locale)
-            : entry.id}
+          {entry.label}
           <span className="ml-2 text-xs uppercase">{entry.status}</span>
         </button>
       ))}
@@ -74,11 +76,9 @@ export function ReferenceFieldInput({
   required,
   requiredSuffix,
   targetContentType,
-  locale,
   value,
   onChange,
   labels,
-  referenceOptions,
 }: Readonly<{
   label: string;
   required: boolean;
@@ -88,27 +88,65 @@ export function ReferenceFieldInput({
   value: string;
   onChange: (value: string) => void;
   labels: ReferenceFieldLabels;
-  referenceOptions?: ReferenceFieldOptions;
 }>) {
-  const loadParams = useMemo(
-    () => (referenceOptions ? null : { contentType: targetContentType }),
-    [referenceOptions, targetContentType],
-  );
-  useMountAction("loadContentReferenceOptions", loadParams);
-  const loaded = useStateValue(
-    targetContentType
-      ? contentReferenceOptionsPath(targetContentType)
-      : ADMIN_STATE.content.referenceOptions,
-  ) as LoadedReferenceOptions | undefined;
-  const activeLoaded = loaded?.contentType === targetContentType ? loaded : undefined;
-  const entries = referenceOptions?.entries ?? activeLoaded?.entries ?? [];
-  const targetSchema = referenceOptions?.schema ?? activeLoaded?.schema ?? null;
-  const loading = !referenceOptions && targetContentType !== "" && activeLoaded === undefined;
-  const error = referenceOptions ? null : (activeLoaded?.error ?? null);
+  const [draftQuery, setDraftQuery] = useState("");
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [previousCursors, setPreviousCursors] = useState<Array<string | null>>([]);
+  const [loaded, setLoaded] = useState<LoadedReferenceOptions>({ entries: [], nextCursor: null });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!targetContentType) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void listContentEntriesPage({
+      types: [targetContentType],
+      ...(query ? { q: query } : {}),
+      limit: REFERENCE_PAGE_SIZE,
+      ...(cursor !== null ? { cursor } : {}),
+    })
+      .then((page) => {
+        if (cancelled) return;
+        setLoaded({ entries: page.items, nextCursor: page.nextCursor });
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setLoaded({ entries: [], nextCursor: null });
+        setError(formatApiError(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetContentType, query, cursor]);
+
+  function applySearch() {
+    setCursor(null);
+    setPreviousCursors([]);
+    setQuery(draftQuery.trim());
+  }
+
+  function nextPage() {
+    if (loaded.nextCursor === null) return;
+    setPreviousCursors((stack) => [...stack, cursor]);
+    setCursor(loaded.nextCursor);
+  }
+
+  function previousPage() {
+    if (previousCursors.length === 0) return;
+    const target = previousCursors[previousCursors.length - 1] ?? null;
+    setPreviousCursors((stack) => stack.slice(0, -1));
+    setCursor(target);
+  }
 
   const selectedDocumentId = documentIdFromFieldValue(value);
   const selectedEntry = selectedDocumentId
-    ? entries.find((entry) => entry.id === selectedDocumentId)
+    ? loaded.entries.find((entry) => entry.id === selectedDocumentId)
     : undefined;
 
   if (!targetContentType) {
@@ -129,22 +167,67 @@ export function ReferenceFieldInput({
         </span>
       </Label>
 
-      {selectedEntry && targetSchema && (
+      {selectedEntry && (
         <p className="text-sm text-muted-foreground">
-          {labels.selectedPrefix} {entryLabel(selectedEntry, targetSchema, locale)}
+          {labels.selectedPrefix} {selectedEntry.label}
         </p>
       )}
 
+      <div className="flex items-end gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Label htmlFor={`reference-search-${label}`} className="text-xs">
+            {labels.referenceSearchLabel}
+          </Label>
+          <Input
+            id={`reference-search-${label}`}
+            value={draftQuery}
+            onChange={(event) => setDraftQuery(event.target.value)}
+            placeholder={labels.referenceSearchPlaceholder}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applySearch();
+              }
+            }}
+          />
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={applySearch}>
+          {labels.referenceSearchLabel}
+        </Button>
+      </div>
+
       {entryPickerBody({
         loading,
-        entries,
+        entries: loaded.entries,
         targetContentType,
-        targetSchema,
-        locale,
         selectedDocumentId,
         labels,
         onChange,
+        filtered: query !== "",
       })}
+
+      {previousCursors.length > 0 || loaded.nextCursor !== null ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading || previousCursors.length === 0}
+            onClick={previousPage}
+          >
+            {labels.referencePreviousLabel}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading || loaded.nextCursor === null}
+            onClick={nextPage}
+          >
+            {labels.referenceNextLabel}
+          </Button>
+        </div>
+      ) : null}
 
       {selectedDocumentId && (
         <Button

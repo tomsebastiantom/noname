@@ -1,7 +1,14 @@
 import { PERMISSIONS } from "@noname/auth";
-import { contentPublishRequestSchema, contentRouteTable } from "@noname/contracts";
+import {
+  CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
+  CONTENT_ENTRY_LIST_MAX_LIMIT,
+  contentEntriesQuerySchema,
+  contentPublishRequestSchema,
+  contentRouteTable,
+} from "@noname/contracts";
 import type { Hono } from "hono";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
@@ -56,18 +63,39 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const reader = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (reader instanceof Response) return reader;
     const orgId = getOrgId(c);
-    const limit = parsePageLimit(c.req.query("limit"));
-    const offset = parsePageOffset(c.req.query("offset"));
-    const entries = await content.findByType(orgId, c.req.param("type"), { limit, offset });
-    // The adapter used to cut at 200 without telling anyone; say so in the response headers.
-    c.header("x-content-limit", String(limit));
-    c.header("x-content-offset", String(offset));
-    if (entries.length >= limit) c.header("x-content-truncated", "true");
+    // The old list accepted `offset` and answered with headers. This endpoint is now strictly the
+    // shared cursor query: an old `offset` request fails loudly instead of silently being ignored.
+    const parsedQuery = contentEntriesQuerySchema.safeParse(c.req.query());
+    if (!parsedQuery.success) {
+      if (
+        parsedQuery.error.issues.some(
+          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
+        )
+      ) {
+        parsePageQuery(c, {
+          defaultLimit: CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
+          maxLimit: CONTENT_ENTRY_LIST_MAX_LIMIT,
+        });
+      }
+      const issue = parsedQuery.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid content entries query",
+      );
+    }
+    const page = parsePageQuery(c, {
+      defaultLimit: CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
+      maxLimit: CONTENT_ENTRY_LIST_MAX_LIMIT,
+    });
+    const entries = await content.listEntriesPage(orgId, c.req.param("type"), {
+      limit: page.limit,
+      cursor: page.cursor,
+    });
     return ok(
       c,
       parseWire(
         contentRouteTable.list.response,
-        entries.map(redactAuthProviderSecrets),
+        { ...entries, items: entries.items.map(redactAuthProviderSecrets) },
         "content entries",
       ),
     );
@@ -214,6 +242,7 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const published = await content.publish(orgId, type, id, {
       locales: parsed.data.locales,
       all: parsed.data.all,
+      shared: parsed.data.shared,
       expectedRevision: parsed.data.expectedRevision,
       audit: auditFromContext(c, actor),
     });
@@ -226,26 +255,4 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
       ),
     );
   });
-}
-
-const CONTENT_LIST_MAX = 500;
-const CONTENT_LIST_DEFAULT = 200;
-
-/** `limit` from the query: positive integer, capped. Absent keeps the historical default. */
-function parsePageLimit(raw: string | undefined): number {
-  if (!raw) return CONTENT_LIST_DEFAULT;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    throw new ValidationError("limit", "limit must be a positive integer");
-  }
-  return Math.min(value, CONTENT_LIST_MAX);
-}
-
-function parsePageOffset(raw: string | undefined): number {
-  if (!raw) return 0;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0) {
-    throw new ValidationError("offset", "offset must be a non-negative integer");
-  }
-  return value;
 }

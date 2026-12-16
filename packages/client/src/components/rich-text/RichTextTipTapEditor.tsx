@@ -1,6 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import {
-  DEFAULT_CONTENT_LOCALE,
   emptyRichTextDocument,
   parseRichTextConstraints,
   parseRichTextFieldValue,
@@ -18,16 +17,16 @@ import Underline from "@tiptap/extension-underline";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RichTextPickerLoaded } from "../../core/actions/content-assets";
 import { ADMIN_STATE } from "../../core/admin-state";
 import { useMountAction } from "../../core/components/MountAction";
 import { createContentAssetUploader } from "../../core/uploads/content/content-asset-uploader";
 import {
   type AssetSummary,
-  type ContentEntryRow,
-  entryLabel,
+  type ContentAdminEntryDto,
+  listContentEntriesPage,
 } from "../../documents/content-entries";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { shouldEnableCollab } from "./collab-scope";
 import "./rich-text-editor.css";
@@ -74,6 +73,13 @@ export type RichTextEditorLabels = {
   richTextInsertInlineEntryTitle: string;
   richTextCloseLabel: string;
   richTextEntryTypePlaceholder: string;
+  richTextEntrySearchLabel: string;
+  richTextEntrySearchPlaceholder: string;
+  richTextEntryLoadingLabel: string;
+  richTextEntryEmptyLabel: string;
+  richTextEntryNoMatchesLabel: string;
+  richTextEntryPreviousLabel: string;
+  richTextEntryNextLabel: string;
   richTextCollabOfflineNote: string;
   richTextCollabConnectingLabel: string;
   richTextCollabLiveNote: string;
@@ -750,15 +756,55 @@ function EntryPicker({
   onClose: () => void;
   onPick: (documentId: string) => void;
 }>) {
-  const loaded = useStateValue(ADMIN_STATE.content.richTextPicker) as
-    | RichTextPickerLoaded
-    | null
-    | undefined;
-  const entries: ContentEntryRow[] = loaded?.entries ?? [];
-  const entrySchema = loaded?.schema ?? null;
   const trimmed = entryType.trim();
-  const loadParams = useMemo(() => ({ contentType: trimmed }), [trimmed]);
-  useMountAction("loadContentPickerOptions", loadParams);
+  const [draftQuery, setDraftQuery] = useState("");
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [previousCursors, setPreviousCursors] = useState<Array<string | null>>([]);
+  const [entries, setEntries] = useState<ContentAdminEntryDto[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!trimmed) {
+      setEntries([]);
+      setNextCursor(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void listContentEntriesPage({
+      types: [trimmed],
+      ...(query ? { q: query } : {}),
+      limit: 20,
+      ...(cursor !== null ? { cursor } : {}),
+    })
+      .then((page) => {
+        if (cancelled) return;
+        setEntries(page.items);
+        setNextCursor(page.nextCursor);
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setEntries([]);
+        setNextCursor(null);
+        setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trimmed, query, cursor]);
+
+  function applySearch() {
+    setCursor(null);
+    setPreviousCursors([]);
+    setQuery(draftQuery.trim());
+  }
 
   return (
     <div className="space-y-2 rounded-md border border-input bg-muted/20 p-3">
@@ -774,7 +820,37 @@ function EntryPicker({
         placeholder={labels.richTextEntryTypePlaceholder}
         className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
       />
+      <div className="flex items-end gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Label htmlFor="entry-picker-search" className="text-xs">
+            {labels.richTextEntrySearchLabel}
+          </Label>
+          <Input
+            id="entry-picker-search"
+            value={draftQuery}
+            onChange={(event) => setDraftQuery(event.target.value)}
+            placeholder={labels.richTextEntrySearchPlaceholder}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applySearch();
+              }
+            }}
+          />
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={applySearch}>
+          {labels.richTextEntrySearchLabel}
+        </Button>
+      </div>
       <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+        {loading && entries.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{labels.richTextEntryLoadingLabel}</p>
+        ) : null}
+        {!loading && entries.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {query ? labels.richTextEntryNoMatchesLabel : labels.richTextEntryEmptyLabel}
+          </p>
+        ) : null}
         {entries.map((entry) => (
           <button
             key={entry.id}
@@ -782,10 +858,41 @@ function EntryPicker({
             className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
             onClick={() => onPick(entry.id)}
           >
-            {entrySchema ? entryLabel(entry, entrySchema.schema, DEFAULT_CONTENT_LOCALE) : entry.id}
+            {entry.label}
           </button>
         ))}
       </div>
+      {previousCursors.length > 0 || nextCursor !== null ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading || previousCursors.length === 0}
+            onClick={() => {
+              const target = previousCursors[previousCursors.length - 1] ?? null;
+              setPreviousCursors((stack) => stack.slice(0, -1));
+              setCursor(target);
+            }}
+          >
+            {labels.richTextEntryPreviousLabel}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading || nextCursor === null}
+            onClick={() => {
+              if (nextCursor === null) return;
+              setPreviousCursors((stack) => [...stack, cursor]);
+              setCursor(nextCursor);
+            }}
+          >
+            {labels.richTextEntryNextLabel}
+          </Button>
+        </div>
+      ) : null}
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }

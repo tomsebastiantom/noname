@@ -4,7 +4,11 @@ import { type Context, Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../kernel/http/pagination";
-import { evidenceRecordsFingerprint } from "../pagination";
+import {
+  EVIDENCE_LINKS_CURSOR_KIND,
+  evidenceLinksFingerprint,
+  evidenceRecordsFingerprint,
+} from "../pagination";
 import type { EvidenceAuditEvent, EvidenceRecord, EvidenceService } from "../ports";
 import { createEvidenceRoutes, type EvidenceRouteOptions } from "./routes";
 
@@ -100,7 +104,7 @@ function service(): EvidenceService {
     listRecords: vi.fn(async () => []),
     listRecordsPage: vi.fn(async () => ({ items: [], nextCursor: null })),
     findRecord: vi.fn(async () => null),
-    listLinks: vi.fn(async () => []),
+    listLinksPage: vi.fn(async () => ({ items: [], nextCursor: null })),
     listAudit: vi.fn(async () => []),
     listAuditPage: vi.fn(async () => ({ items: [], nextCursor: null })),
     listAuditAcross: vi.fn(async () => []),
@@ -229,44 +233,78 @@ describe("evidence routes", () => {
     const linkResponse = await app.request("/evidence/links/00000000-0000-4000-8000-000000000001");
     expect(recordResponse.status).toBe(403);
     expect(linkResponse.status).toBe(403);
-    expect(evidence.listLinks).not.toHaveBeenCalled();
+    expect(evidence.listLinksPage).not.toHaveBeenCalled();
   });
 
-  it("does not reveal protected order endpoints through public Evidence links", async () => {
+  it("passes permission-derived endpoint exclusions to the link page query", async () => {
     const evidence = service();
-    vi.mocked(evidence.findRecord).mockImplementation(async (_orgId, id) => {
-      if (id === "public-record") {
-        return record({ id, subjectType: "note" });
-      }
-      if (id === "order-record") {
-        return record({
-          id,
-          type: "commerce.order.created",
-          subjectType: "commerce.order",
-          subjectId: "order-1",
-        });
-      }
-      return null;
-    });
-    vi.mocked(evidence.listLinks).mockResolvedValue([
-      {
-        id: "link-1",
-        orgId: "org-test",
-        fromId: "public-record",
-        toId: "order-record",
-        relation: "references",
-        metadata: {},
-        createdAt: new Date("2026-12-05T00:00:00.000Z"),
-      },
-    ]);
+    const recordId = "00000000-0000-4000-8000-000000000001";
     const app = createTestApp(evidence, {
       permissionsByRecordType: { "commerce.order.created": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
       permissionsBySubjectType: { "commerce.order": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
     });
 
-    const response = await app.request("/evidence/links/00000000-0000-4000-8000-000000000001");
+    const response = await app.request(`/evidence/links/${recordId}?limit=5`);
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ data: [] });
+    expect(evidence.listLinksPage).toHaveBeenCalledWith(
+      "org-test",
+      recordId,
+      {
+        excludeRecordTypes: ["commerce.order.created"],
+        excludeSubjectTypes: ["commerce.order"],
+      },
+      { limit: 5, position: null },
+    );
+    await expect(response.json()).resolves.toMatchObject({
+      data: { items: [], nextCursor: null },
+    });
+  });
+
+  it("pages links with a record-bound cursor and refuses another record's or query's cursor", async () => {
+    const evidence = service();
+    const recordId = "00000000-0000-4000-8000-000000000001";
+    const otherRecordId = "00000000-0000-4000-8000-000000000002";
+    const position = ["2026-12-05T00:00:00.000000", "00000000-0000-4000-8000-000000000003"] as const;
+    const app = createTestApp(evidence);
+
+    const otherRecordCursor = TEST_CODEC.encode({
+      kind: EVIDENCE_LINKS_CURSOR_KIND,
+      fingerprint: evidenceLinksFingerprint(otherRecordId),
+      position: [...position],
+    });
+    const wrongRecord = await app.request(
+      `/evidence/links/${recordId}?cursor=${otherRecordCursor}`,
+    );
+    expect(wrongRecord.status).toBe(400);
+    expect(((await wrongRecord.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
+
+    const cursor = TEST_CODEC.encode({
+      kind: EVIDENCE_LINKS_CURSOR_KIND,
+      fingerprint: evidenceLinksFingerprint(recordId),
+      position: [...position],
+    });
+    const response = await app.request(`/evidence/links/${recordId}?limit=10&cursor=${cursor}`);
+    expect(response.status).toBe(200);
+    expect(evidence.listLinksPage).toHaveBeenCalledWith(
+      "org-test",
+      recordId,
+      { excludeRecordTypes: [], excludeSubjectTypes: [] },
+      { limit: 10, position: [...position] },
+    );
+  });
+
+  it("refuses legacy offset params and names an invalid link limit", async () => {
+    const evidence = service();
+    const app = createTestApp(evidence);
+    const recordId = "00000000-0000-4000-8000-000000000001";
+
+    const legacy = await app.request(`/evidence/links/${recordId}?offset=5`);
+    expect(legacy.status).toBe(400);
+    expect(((await legacy.json()) as { code?: string }).code).toBe("VALIDATION_ERROR");
+
+    const invalidLimit = await app.request(`/evidence/links/${recordId}?limit=0`);
+    expect(invalidLimit.status).toBe(400);
+    expect(((await invalidLimit.json()) as { code?: string }).code).toBe("INVALID_PAGE_LIMIT");
   });
 
   it("allows authorized users to retrieve protected Commerce Evidence", async () => {

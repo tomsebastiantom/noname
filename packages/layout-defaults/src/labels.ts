@@ -228,6 +228,11 @@ export const referenceFieldLabels = {
   selectedPrefix: "Selected:",
   missingTargetMessage:
     'Reference field "{label}" is missing schema references (target content type).',
+  referenceSearchLabel: "Search entries",
+  referenceSearchPlaceholder: "Search entries…",
+  referencePreviousLabel: "Previous",
+  referenceNextLabel: "Next",
+  referenceNoMatchesLabel: "No entries match this search.",
 };
 
 /** Copy for the CMS entry field controls (plain fields, JSON lists, and the email-spec editor). */
@@ -278,6 +283,13 @@ export const richTextEditorLabels = {
   richTextInsertInlineEntryTitle: "Insert inline entry",
   richTextCloseLabel: "Close",
   richTextEntryTypePlaceholder: "Content type (e.g. callout)",
+  richTextEntrySearchLabel: "Search entries",
+  richTextEntrySearchPlaceholder: "Search entries…",
+  richTextEntryLoadingLabel: "Loading entries…",
+  richTextEntryEmptyLabel: "No entries of this type yet.",
+  richTextEntryNoMatchesLabel: "No entries match this search.",
+  richTextEntryPreviousLabel: "Previous",
+  richTextEntryNextLabel: "Next",
   richTextCollabOfflineNote: "Collab offline — editing locally",
   richTextCollabConnectingLabel: "Connecting to live editing…",
   richTextCollabLiveNote: "Live collab",
@@ -319,7 +331,9 @@ export const contentAdminExtraLabels = {
   sortNewestCreatedLabel: "Newest created",
   sortOldestCreatedLabel: "Oldest created",
   sortContentTypeLabel: "Content type A–Z",
+  sortNameLabel: "Name A–Z",
   sortRelevanceLabel: "Relevance",
+  rowsPerPageLabel: "Rows per page",
   clearAllLabel: "Clear all",
   clearFiltersLabel: "Clear filters",
   noMatchingEntriesLabel: "No entries match these filters.",
@@ -377,13 +391,14 @@ export const contentAdminExtraLabels = {
   publishConfirmSelectedSharedTemplate: "Publish {count} locales + shared changes",
   publishConfirmAllLabel: "Publish all locales",
   publishConfirmAllSharedLabel: "Publish all locales + shared changes",
+  publishSharedScopeLabel: "Shared fields only",
+  publishConfirmSharedLabel: "Publish shared changes",
   publishResultPublishedTemplate: "Published: {locales}.",
   publishResultSharedTemplate: "Shared changes are now live for all published locales.",
   publishResultRemainingTemplate: "Still in draft: {locales}.",
   publishResultNoRemainingLabel: "No draft changes remain.",
   localeMissingFieldsTemplate: "Missing required fields: {fields}",
   localeChangedFieldsTemplate: "Changed fields: {fields}",
-  localeRowPublishWithSharedLabel: "Publishes shared changes",
   publishNoSelectableLocalesLabel: "No locale can be published right now.",
   deleteBackrefsHeadingTemplate: "{count} document(s) still reference it:",
   deleteBackrefsMoreTemplate: "…and {count} more",
@@ -953,6 +968,11 @@ export const pageEntryAdminLabels = {
   optionsLoadingLabel: "Loading options…",
   contentOptionsErrorLabel:
     "Content options could not be loaded. You can keep or clear the current content entry.",
+  contentSearchLabel: "Search content",
+  contentSearchPlaceholder: "Search entries…",
+  contentNoMatchesLabel: "No entries match this search.",
+  contentPreviousLabel: "Previous",
+  contentNextLabel: "Next",
   currentLayoutLabel: "Current layout:",
   currentContentLabel: "Current content:",
   pathRequiredError: "Enter a path.",
@@ -980,13 +1000,6 @@ export const pageEntryAdminLabels = {
   updatedColumnHeader: "Updated",
   pageNotFoundPrefix: "Route",
   pageNotFoundSuffix: "not found.",
-};
-
-export const pageTreeAdminLabels = {
-  pageDocumentsLinkLabel: "← Routes",
-  treeLoadingLabel: "Loading routes…",
-  forbiddenLabel: "Routes overview requires draft write access.",
-  emptyMessage: "No routes yet. Create one from Routes.",
 };
 
 export const featureFlagsAdminLabels = {
@@ -2059,6 +2072,8 @@ export const agentPolicyAdminLabels = {
   spendLabel: "Tokens spent / monthly budget",
   budgetStateLabel: "Budget state",
   periodStartLabel: "Period started",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   policySectionTitle: "Effective policy per agent",
   policySectionDescription:
     "A blank field inherits: the org policy for budget and ceiling, the platform default for actions and rate. An override names only the caps it changes.",

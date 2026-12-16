@@ -15,6 +15,7 @@ This file was first written after evaluating the three libraries the owner linke
 - **Radix Themes is a polished, restrained smaller option; daisyUI is a pure-CSS theme refresh; Aceternity UI is an accent only.** Radix Themes is already in the same Radix family the app uses but has fewer complex components and slower release cadence. daisyUI has 43k stars but no React component logic/accessibility. Aceternity's 118+ free components are copy-paste Tailwind + Motion landing-page blocks, not a dense-product system.
 - **Do not add several libraries at once.** Pick one design system, one token source, and migrate surface by surface.
 - **Most important finding: the library is not the whole cause of the dated look.** Noname already sits on a modern-enough stack (Tailwind 4 + shadcn-style components + React 19). The default theme is the old light-only shadcn palette, the legacy base blocks use hard-coded inline px/hex styles, and the default home is two text blocks. Without fixing those, a new library will modernize only the screens touched by it.
+- **Vision-enabled check (16:45 ET):** the live home/docs captures support that order — Astryx looks the most distinctive/premium, HeroUI the friendliest modern alternative, and Mantine the most conventional of the three. The latest shadcn/ui site also looks far more current than Noname's inherited theme. See "Visual check" below for the contact sheets and observations.
 
 ## Current state — measured from the repo
 
@@ -125,6 +126,30 @@ The owner asked for other well-established open-source options, not only the ori
 - **Mantine:** `npm i @mantine/core @mantine/hooks`; dev deps `postcss-preset-mantine postcss-simple-vars`; add both to the existing PostCSS config (currently only Tailwind); import `@mantine/core/styles.css`; wrap the root in `MantineProvider`. Additional packages (`@mantine/dates`, `@mantine/notifications`, `@mantine/spotlight`, etc.) are imported only where used.
 - **Radix Themes:** `npm i @radix-ui/themes`; import `@radix-ui/themes/styles.css`; wrap the root in `<Theme>`. Lowest setup cost among the new shortlist, smallest component surface.
 
+## Visual check — vision-enabled pass, 2026-12-16 ~16:45 ET
+
+I previously said I could not view screenshots. After the owner enabled an image-capable model, I checked the pages with vision: the DSH sidebar-browser screenshot tool worked (it reads the active tab; the tab at that moment was shadcn/ui "Pagination" — `https://ui.shadcn.com/docs/components/base/pagination#`), and I also captured the live pages in headless Chromium at 1440×1000. I viewed the existing Noname admin screenshot from 2026-12-14 as the baseline.
+
+Evidence:
+
+- [Six homepages — contact sheet](evidence/UI-LIBRARY-homes-2026-12-16.png)
+- [Six Button docs pages — contact sheet](evidence/UI-LIBRARY-buttons-2026-12-16.png)
+- [Noname admin baseline — 2026-12-14](evidence/UI-LIBRARY-noname-admin-before.png)
+
+What I actually saw (light theme, default library look):
+
+- **Astryx — the most designed and premium of the six.** Home: warm cream background, a huge cobalt geometric wordmark, big rounded display type, a pastel yellow/pink glow, and floating product/chat/checkout cards with soft shadows. Button docs: black primary, pale-gray secondary, ghost, and soft red destructive buttons with medium rounded corners on a clean white page. It reads brand-led and editorial rather than "admin template". Its component controls themselves are restrained, not flashy — the premium feel comes from typography, spacing, warm neutral surface and coherent details.
+- **HeroUI — friendly, modern, consumer-SaaS.** Home: near-white background, very large black/gray headline with small playful robot/phone icons, black pill CTA, blue/purple gradient Pro promo. Button docs: bright blue rounded-pill button, soft-gray demo panels, clean sidebar. Feels current and approachable; slightly more generic than Astryx, and the Pro promo intrudes in docs.
+- **Mantine — clean but the most conventional-looking of the top three.** Home: large black headline, bright Mantine-blue CTA, pale product screenshots. Button docs: classic docs layout, blue medium-radius button, dense demo controls/colour pickers. Competent and calm, but "default component library" rather than a distinctive modern brand.
+- **Radix Themes — restrained, typographic, professional.** The docs are compact and text-led with periwinkle/indigo accents; the Button sample is small and neutral. Polished but quiet, not a strong "wow" direction.
+- **Chakra UI — clean and spacious.** Home: teal accent, big headline with highlight, generous whitespace, live component cards (slider, pin input, tabs). Button docs: black button on white. Modern but more conventional; less identity than Astryx or HeroUI.
+- **shadcn/ui (latest 2026 site) — very current.** Home: monochrome black/white, massive black display type, columns of mini-UI cards (forms, charts, QR) with black primary buttons and subtle radii. It looks more modern than the theme currently in Noname, which confirms the stale shadcn version/default theme is a large part of the "dated" impression.
+- **Noname today (existing Dec 14 admin screenshot).** Gray sidebar, thin low-contrast borders, small text, plain blue links, large uniform white cards and lots of empty vertical space. It reads like an enterprise starter template from an earlier era. This is a typography/hierarchy/spacing/contrast gap, not just which component package is underneath.
+
+Visual read: this pass supports the design-first order — **Astryx for the strongest distinct identity, HeroUI as the closest modern alternative, Mantine as the mature but visually safest/default option.** It also reinforces that upgrading the current shadcn theme (or replacing it with a strong theme) is necessary even after switching libraries.
+
+Caveats: one screenshot per site (home + Button docs, light theme only); not a full audit of every component, dark mode, motion, or mobile. Marketing pages and docs-site chrome differ from real product screens; the Button pages are the fairer component comparison. Screenshots are from 2026-12-16 and the sites can change.
+
 ## If Astryx — how I would adopt it
 
 Treat it as a product-shell + primitive migration, not a global find/replace and not a full-app rewrite.
@@ -203,3 +228,20 @@ Treat it as a product-shell + primitive migration, not a global find/replace and
 - Is a paid Pro tier acceptable for some app-level components (HeroUI Pro) or must every component we adopt be free/open source?
 - Is the intended scope the whole client (platform renderer + admin + editor + extension blocks) or only the tenant-facing public pages?
 - Any brand/design direction already decided (fonts, colour, radius, dark mode)? Without it, any library will reproduce the same generic look.
+
+## Owner preference and follow-up check (2026-12-16, later)
+
+The owner prefers **shadcn/ui latest** — the black-and-white, large-type site feels right — and is wary of HeroUI's paid Pro components and of libraries replacing Noname-owned behaviors such as commerce pagination. No code was changed in this pass.
+
+Verified:
+
+- **shadcn/ui is MIT and free.** The `shadcn-ui/ui` GitHub repo reports MIT and 130,780 stars; the official components are source you copy into the app. The official components have no Pro/paid gate. The project is **already on a shadcn-shaped stack**, but not the latest site look: `packages/client/package.json` uses `@json-render/shadcn` **0.20.0**, while npm's latest is **0.24.0**. The 8 local `components/ui` primitives are hand-rolled shadcn-style components. The current shadcn docs also offer Base UI / React Aria / Radix UI flavors.
+- **HeroUI licensing is not a blocker, but there is an open-core split.** The open-source `@heroui/react` core is Apache-2.0 (free for commercial/open-source use); HeroUI **Pro** is a separate paid product. The free core covers buttons, inputs, forms, dates, overlays, navigation and a free Table (sorting/selection/resizing/virtualization). AppLayout, Command, DataGrid and Kanban are Pro. If the product rule is "all UI must be OSS with no paid tier", the free core is still legal to use, but we would lose those app-level extras and need our own equivalents. This is a product-fit constraint, not an open-source-license failure.
+- **"Most libraries have their own Pagination" — true.** Docs pages for Pagination exist for Astryx, HeroUI, Mantine, Chakra and shadcn; Radix Themes' Pagination URL returned 404 (it has no Pagination page in its Themes docs). Those are generic page-number/previous-next controls.
+- **Noname's Pagination is not a generic component and is not client-side list slicing.** It is a commerce-extension contract that deliberately overrides shadcn's generic `Pagination` (the pinned name collision in `catalog-vocabulary.test.ts`). `packages/catalog/src/commerce.ts:230-238` declares only `listingKey`, previous/next/page labels; `packages/extensions/src/commerce/storefront-components.tsx:485-537` renders previous/next controls that call the `loadPublishedContent` action with a cursor and `pageAction`; `packages/extensions/src/commerce/actions.ts:104-172` fetches the next page with the cursor, records the server's `nextCursor` and maintains `previousCursors`. State is in the browser; the data pagination is **cursor-based on the server**. A library's built-in Pagination can never replace this behavior — only supply visual styling for the buttons.
+
+Conclusion for the owner's preference:
+
+1. **Pick shadcn/ui as the direction.** It is MIT/free, matches the existing 36-type renderer vocabulary and local primitives, and has the cleanest path to a current look. Keep using shadcn's Button/Card/Input/etc. and keep Noname's `Pagination` as the domain-specific override.
+2. **"shadcn/ui" is not a switch that by itself modernizes the app.** We still need to refresh the theme (old light-only `:root` palette), typography/spacing hierarchy, legacy inline `*Base` blocks and default layouts — and likely move `@json-render/shadcn` 0.20 → 0.24 with its migration. The latest shadcn site screenshot is evidence that this styling work is the main lever.
+3. **HeroUI is now not the pick** given the preference for an uncomplicated free OSS stack. Astryx and Mantine remain fully MIT alternatives, but they are different design systems and would be a larger detour from the shadcn-shaped codebase.

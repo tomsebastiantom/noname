@@ -71,6 +71,16 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     | undefined;
   const tasksCursors =
     (useStateValue(ADMIN_STATE.agents.tasksCursors) as Array<string | null> | undefined) ?? [null];
+  const registryNextCursor = useStateValue(ADMIN_STATE.agents.registryNextCursor) as
+    | string
+    | null
+    | undefined;
+  const registryCursors =
+    (useStateValue(ADMIN_STATE.agents.registryCursors) as Array<string | null> | undefined) ??
+    [null];
+  // Server-scoped one-row probe: a non-admin with no owned agent gets the ownership notice.
+  const hasOwnedAgents =
+    (useStateValue(ADMIN_STATE.agents.hasOwnedAgents) as boolean | undefined) ?? false;
   const loading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
   const mintedToken = useStateValue(ADMIN_STATE.agents.mintedToken) as string | null | undefined;
@@ -104,15 +114,15 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
       ),
     [registry, session?.userId],
   );
-  const canSeeTasks = canManageAllTasks || ownedAgentIds.size > 0;
-  const canCreateTask = canManageAllTasks || ownedAgentIds.size > 0;
+  const canSeeTasks = canManageAllTasks || hasOwnedAgents;
+  const canCreateTask = canSeeTasks;
   const creatableAgents = useMemo(
     () => (canManageAllTasks ? registry : registry.filter((agent) => ownedAgentIds.has(agent.id))),
     [canManageAllTasks, registry, ownedAgentIds],
   );
-  const canReviewTask = (task: AgentTask): boolean =>
-    canManageAllTasks ||
-    (task.registeredAgentId !== null && ownedAgentIds.has(task.registeredAgentId));
+  // The server scopes a non-admin's task list to owned agents; ownership itself now comes from the
+  // registry's `mine` probe, not from whichever registry page happened to be loaded.
+  const canReviewTask = (_task: AgentTask): boolean => canSeeTasks;
   const folderCatalog = useMemo(
     () =>
       folders
@@ -166,7 +176,12 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     if (!tasksNextCursor) return;
     void execute({
       action: "loadAgentsAdmin",
-      params: { cursor: tasksNextCursor, cursors: [...tasksCursors, tasksNextCursor] },
+      params: {
+        cursor: tasksNextCursor,
+        cursors: [...tasksCursors, tasksNextCursor],
+        registryCursor: registryCursors[registryCursors.length - 1] ?? null,
+        registryCursors,
+      },
     });
   }
 
@@ -175,7 +190,39 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     const history = tasksCursors.slice(0, -1);
     void execute({
       action: "loadAgentsAdmin",
-      params: { cursor: history[history.length - 1] ?? null, cursors: history },
+      params: {
+        cursor: history[history.length - 1] ?? null,
+        cursors: history,
+        registryCursor: registryCursors[registryCursors.length - 1] ?? null,
+        registryCursors,
+      },
+    });
+  }
+
+  function nextRegistryPage(): void {
+    if (!registryNextCursor) return;
+    void execute({
+      action: "loadAgentsAdmin",
+      params: {
+        cursor: tasksCursors[tasksCursors.length - 1] ?? null,
+        cursors: tasksCursors,
+        registryCursor: registryNextCursor,
+        registryCursors: [...registryCursors, registryNextCursor],
+      },
+    });
+  }
+
+  function previousRegistryPage(): void {
+    if (registryCursors.length <= 1) return;
+    const history = registryCursors.slice(0, -1);
+    void execute({
+      action: "loadAgentsAdmin",
+      params: {
+        cursor: tasksCursors[tasksCursors.length - 1] ?? null,
+        cursors: tasksCursors,
+        registryCursor: history[history.length - 1] ?? null,
+        registryCursors: history,
+      },
     });
   }
 
@@ -253,6 +300,11 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
         setFolderSlug={setFolderSlug}
         folderCatalog={folderCatalog}
         folderOptions={folderOptions}
+        registryNextCursor={registryNextCursor}
+        registryCursors={registryCursors}
+        loading={loading}
+        onNextRegistryPage={nextRegistryPage}
+        onPreviousRegistryPage={previousRegistryPage}
       />
 
       <Card>

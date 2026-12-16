@@ -206,6 +206,8 @@ export const CONTRACTED_DOMAINS = [
   "packages/server/src/domains/agent/http",
   "packages/server/src/domains/documents/http",
   "packages/server/src/domains/notifications/http",
+  // Evidence audit and links: the shared cursor-page conversions added descriptors for every JSON responder.
+  "packages/server/src/domains/evidence/http",
   // Preview (L6, 2026-12-05): the session, review-share and approval JSON responders all validate against
   // the edge contract. The reviewer's HTML pages are not JSON responders (`c.html`), so they are outside
   // this census by construction.

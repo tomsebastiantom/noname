@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 // The shape is a kernel port (SRV-C-08): the guard asks for these fields, and this adapter's rows must satisfy them. Re-exported for the domain's own callers.
 import type { RegisteredAgentRow } from "../../../kernel/auth/agent-registry-resolver";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
+import type { AgentRegistryPageRequest } from "../pagination";
 import { agentTokenGrants, registeredAgents } from "../schema";
 
 export type { RegisteredAgentRow };
@@ -64,12 +65,32 @@ export function createAgentRegistryStorage(db: Database) {
       return rowToDto(row);
     },
 
-    async list(orgId: string): Promise<RegisteredAgentRow[]> {
+    /**
+     * Return at most `limit + 1` rows in `slug ASC, id ASC` order, strictly after the keyset position.
+     * The id tie-break is part of the order even though `(org_id, slug)` is unique: the cursor contract
+     * requires a unique total order, and the store must not sort in JS after an unbounded read.
+     */
+    async list(
+      orgId: string,
+      page: AgentRegistryPageRequest,
+      filter: { ownerUserId?: string } = {},
+    ): Promise<RegisteredAgentRow[]> {
+      const conditions = [eq(registeredAgents.orgId, orgId)];
+      if (filter.ownerUserId) {
+        conditions.push(eq(registeredAgents.ownerUserId, filter.ownerUserId));
+      }
+      if (page.position) {
+        conditions.push(
+          sql`(${registeredAgents.slug}, ${registeredAgents.id}) > (${page.position[0]}, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
         .select()
         .from(registeredAgents)
-        .where(eq(registeredAgents.orgId, orgId));
-      return rows.map(rowToDto).sort((a, b) => a.slug.localeCompare(b.slug));
+        .where(and(...conditions))
+        .orderBy(asc(registeredAgents.slug), asc(registeredAgents.id))
+        .limit(page.limit + 1);
+      return rows.map(rowToDto);
     },
 
     async findById(orgId: string, id: string): Promise<RegisteredAgentRow | null> {

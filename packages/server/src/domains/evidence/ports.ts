@@ -120,6 +120,15 @@ export type EvidenceAuditListQuery = {
   excludeSubjectTypes?: string[];
 };
 
+/**
+ * Record-link visibility: a link is visible only when neither endpoint is a protected record the
+ * caller may not read. The exclusions are applied as store predicates before the page boundary.
+ */
+export type EvidenceLinkQuery = {
+  excludeRecordTypes?: string[];
+  excludeSubjectTypes?: string[];
+};
+
 export interface EvidenceService {
   appendRecord(input: EvidenceRecordInput): Promise<EvidenceRecord>;
   appendActivity(input: EvidenceActivityInput): Promise<EvidenceActivity>;
@@ -134,7 +143,17 @@ export interface EvidenceService {
     page: EvidencePageRequest,
   ): Promise<CursorPage<EvidenceRecord>>;
   findRecord(orgId: string, recordId: string): Promise<EvidenceRecord | null>;
-  listLinks(orgId: string, recordId: string): Promise<EvidenceLink[]>;
+  /**
+   * One cursor page of links touching the record (from or to), newest first
+   * (`createdAt DESC, id DESC`). Endpoint visibility exclusions run in the store query so the
+   * page is never shortened by dropping already-sliced rows in memory.
+   */
+  listLinksPage(
+    orgId: string,
+    recordId: string,
+    query: EvidenceLinkQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceLink>>;
   /** Internal bounded top-N audit read (admin overview, previews, chain helpers). */
   listAudit(orgId: string, subjectType?: string, subjectId?: string): Promise<EvidenceAuditEvent[]>;
   listAuditPage(

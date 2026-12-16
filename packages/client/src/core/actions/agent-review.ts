@@ -55,7 +55,10 @@ async function refreshApprovalQueue(
   const page = await fetchAgentTasks("awaiting_approval", undefined, cursor);
   const tasks = page.items;
   const decisions = await Promise.all(
-    tasks.map(async (task) => [task.id, await fetchToolApprovals(task.id)] as const),
+    tasks.map(
+      async (task) =>
+        [task.id, (await fetchToolApprovals(task.id, 100)).items] as const,
+    ),
   );
   setState(ADMIN_STATE.agentReview.approvalQueue, tasks);
   setState(ADMIN_STATE.agentReview.approvalQueueNextCursor, page.nextCursor);
@@ -268,8 +271,8 @@ export const agentReviewActions = {
       const [budget, stored, switches, registry] = await Promise.allSettled([
         loadAgentBudget(),
         fetchAgentPolicies(),
-        fetchAgentKillSwitches(),
-        fetchRegisteredAgents(),
+        fetchAgentKillSwitches(100),
+        fetchRegisteredAgents(100),
       ]);
       if (budget.status === "fulfilled") {
         setState(ADMIN_STATE.agentPolicy.budget, budget.value);
@@ -282,19 +285,44 @@ export const agentReviewActions = {
         stored.status === "fulfilled" ? stored.value : {},
       );
       if (switches.status === "fulfilled") {
-        setState(ADMIN_STATE.agentPolicy.killSwitches, switches.value);
+        setState(ADMIN_STATE.agentPolicy.killSwitches, switches.value.items);
+        setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, switches.value.nextCursor);
+        setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
       } else {
         setState(ADMIN_STATE.agentPolicy.killSwitches, []);
+        setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, null);
+        setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
         setState(ADMIN_STATE.agentPolicy.killSwitchesError, message(switches.reason));
       }
       // The registry is a label source (agent id → name) and the per-agent `paused` flag; a refusal degrades labels,
       // never the numbers.
       setState(
         ADMIN_STATE.agentPolicy.registry,
-        registry.status === "fulfilled" ? registry.value : [],
+        registry.status === "fulfilled" ? registry.value.items : [],
       );
     } finally {
       setState(ADMIN_STATE.agentPolicy.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  /** Page the kill-switch table (tenant row first, then per-agent switches). */
+  loadAgentPolicyKillSwitches: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
+    const history = Array.isArray(cursors) && cursors.length > 0 ? cursors : [null];
+    setState(ADMIN_STATE.agentPolicy.killSwitchesError, null);
+    try {
+      const page = await fetchAgentKillSwitches(100, cursor ?? null);
+      setState(ADMIN_STATE.agentPolicy.killSwitches, page.items);
+      setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, page.nextCursor);
+      setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, history);
+    } catch (error) {
+      setState(ADMIN_STATE.agentPolicy.killSwitches, []);
+      setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, null);
+      setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
+      setState(ADMIN_STATE.agentPolicy.killSwitchesError, message(error));
     }
   }) satisfies CatalogActionHandler,
 
@@ -333,6 +361,9 @@ export const agentReviewActions = {
       ...(agentId ? { agentId } : {}),
       ...(reason ? { reason } : {}),
     });
-    setState(ADMIN_STATE.agentPolicy.killSwitches, await fetchAgentKillSwitches());
+    const page = await fetchAgentKillSwitches(100);
+    setState(ADMIN_STATE.agentPolicy.killSwitches, page.items);
+    setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, page.nextCursor);
+    setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, [null]);
   }) satisfies CatalogActionHandler,
 };

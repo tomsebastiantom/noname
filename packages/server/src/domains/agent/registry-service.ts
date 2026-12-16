@@ -4,7 +4,7 @@ import {
   PERMISSIONS,
   type PermissionKey,
 } from "@noname/auth";
-import { agentCatalogueEntry } from "@noname/contracts";
+import { agentCatalogueEntry, type CursorPage } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import {
   exchangeDelegatedToken,
@@ -20,10 +20,18 @@ import {
 } from "../../kernel/errors/domain-error";
 import { recordAgentTokenRateLimited } from "../../kernel/runtime/metrics";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { orgScopedAgentSlug } from "./agent-slug";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
+import {
+  AGENT_REGISTRY_CURSOR_KIND,
+  type AgentRegistryPageRequest,
+  agentCursorCodec,
+  agentRegistryFingerprint,
+  assertAgentRegistryCursorPosition,
+} from "./pagination";
 import type { AgentProvisionerPort } from "./ports";
 import { createFixedWindowLimiter } from "./rate-limit";
 
@@ -81,6 +89,8 @@ export function createAgentRegistryService(deps: {
   resolveCreatorPermissions: (userId: string, userToken: string) => Promise<PermissionKey[]>;
   /** ZITADEL machine-user provisioning; built by `bootstrap.ts`, required so a mis-wire fails to compile. */
   provisioner: AgentProvisionerPort;
+  /** Shared opaque cursor codec; absent resolves the env-configured codec lazily (only when a cursor is built). */
+  cursorCodec?: CursorCodec;
 }) {
   async function assertCreatorScope(
     _orgId: string,
@@ -124,8 +134,26 @@ export function createAgentRegistryService(deps: {
   }
 
   return {
-    list(orgId: string): Promise<RegisteredAgentRow[]> {
-      return deps.storage.list(orgId);
+    async list(
+      orgId: string,
+      pageRequest: AgentRegistryPageRequest,
+      filter: { ownerUserId?: string } = {},
+    ): Promise<CursorPage<RegisteredAgentRow>> {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertAgentRegistryCursorPosition(pageRequest.position);
+      const rows = await deps.storage.list(
+        orgId,
+        { limit: pageRequest.limit, position },
+        filter,
+      );
+      if (rows.length <= pageRequest.limit) return { items: rows, nextCursor: null };
+      return pageFromRows(rows, pageRequest.limit, (row) => [row.slug, row.id] as const, {
+        codec: deps.cursorCodec ?? agentCursorCodec(),
+        kind: AGENT_REGISTRY_CURSOR_KIND,
+        fingerprint: agentRegistryFingerprint(filter),
+      });
     },
 
     async register(

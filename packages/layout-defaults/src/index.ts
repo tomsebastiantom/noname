@@ -35,7 +35,6 @@ import {
   adminIntegrationsSpec,
   adminLayoutSpec,
   adminPagesSpec,
-  adminPagesTreeSpec,
   adminPlatformSpec,
   adminReplaySpec,
   adminScopeSpec,
@@ -420,7 +419,8 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
   {
     key: "admin_pages_tree",
     owner: "product",
-    spec: adminPagesTreeSpec,
+    // Legacy alias URL only: it renders the same Routes workspace, never the retired URL-tree view.
+    spec: adminPagesSpec,
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],

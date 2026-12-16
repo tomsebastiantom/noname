@@ -52,34 +52,39 @@ export function documentTypeRuleFor(type: string): DocumentTypeRule | undefined 
 }
 
 /**
- * Every platform-owned document type (`documents.type`).
+ * Platform-owned document kinds that are **not** tenant-registrable schema content types.
  *
- * This is the closed vocabulary the platform discriminates on. Authored content type `page` is deliberately NOT in
- * this list: it is a tenant content type and may never be confused with routing again. `route` and `layout` are
- * platform kinds, so a tenant content type can never take either name.
+ * These are the one namespace guard for `POST/PUT /api/documents/content-types`. Authored content type `page` is
+ * deliberately NOT in this list: it is a tenant content type and may never be confused with routing again.
+ * `route` and `layout` are platform kinds, so a tenant content type can never take either name. The retired
+ * `page_tree` kind stays reserved so a tenant type can never revive the old routing namespace.
  */
-export const PLATFORM_DOCUMENT_TYPES: readonly string[] = Object.freeze([
+export const RESERVED_CONTENT_TYPE_NAMES: readonly string[] = Object.freeze([
   "content",
   "content_type",
   "route",
-  // Retired storage kind, still reserved so a tenant type can never revive the old routing namespace.
   "page_tree",
   "tenant_settings",
   "asset",
   "layout",
   "backend-logic",
-  "auth_provider",
   "form",
   "form_version",
-  "notification_email",
   REDIRECT_DOCUMENT_TYPE,
 ]);
 
 /**
- * Names a tenant content type may not take.
+ * Every platform-owned document type (`documents.type`).
  *
- * A tenant-created content type named `route`, `layout` or `redirect` would shadow a platform type and silently make
- * every write land in a field-schema the platform never reads. Refusing the name at registration is the one place
- * that collision can be prevented; the alternative is a write path that forks on which registry answers first.
+ * This is the platform's closed vocabulary, not the content-type reservation list. `auth_provider` and
+ * `notification_email` are platform-seeded **schema content types**: they are registered through the ordinary
+ * content-type API, validated by their schema and field rules, and read by their specialised runtime. They must
+ * therefore remain registrable and visible in the Content entries read model; only the kinds above are forbidden
+ * names. A tenant-created content type named `route`, `layout` or `redirect` would shadow a platform kind and
+ * silently make every write land in a field-schema the platform never reads.
  */
-export const RESERVED_CONTENT_TYPE_NAMES: readonly string[] = PLATFORM_DOCUMENT_TYPES;
+export const PLATFORM_DOCUMENT_TYPES: readonly string[] = Object.freeze([
+  ...RESERVED_CONTENT_TYPE_NAMES,
+  "auth_provider",
+  "notification_email",
+]);

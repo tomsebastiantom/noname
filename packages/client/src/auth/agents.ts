@@ -14,7 +14,6 @@ import {
   mintedAgentTokenDtoSchema,
   type RegisteredAgentDto,
   registeredAgentDtoSchema,
-  registeredAgentsDtoSchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
 import type { z } from "zod";
@@ -65,8 +64,17 @@ export type AgentTask = AgentTaskDto;
 /** Epoch seconds on the wire; the interface that said `string` here was wrong (CON-01). */
 export type MintedAgentToken = { token: string; expiresAt: number; permissions: string[] };
 
-export async function fetchRegisteredAgents(): Promise<RegisteredAgent[]> {
-  return apiFetchDataParsed(agentRouteTable.registry.path, registeredAgentsDtoSchema);
+export async function fetchRegisteredAgents(
+  limit?: number,
+  cursor?: string | null,
+  filters: { mine?: boolean } = {},
+): Promise<CursorPage<RegisteredAgent>> {
+  const url = buildPageUrl(
+    agentRouteTable.registry.path,
+    { limit, cursor },
+    { mine: filters.mine ? "true" : undefined },
+  );
+  return apiFetchDataParsed(url, agentRouteTable.registry.response);
 }
 
 export async function registerAgent(input: {
@@ -204,13 +212,17 @@ export type ToolApproval = {
   createdAt: Date;
 };
 
-/** A tool's decisions for one run (SRV-EX-08). */
-export async function fetchToolApprovals(taskId: string): Promise<ToolApproval[]> {
-  const payload: { approvals: ToolApproval[] } = await apiFetchDataParsed(
+/** One cursor page of a tool's decisions for one run (SRV-EX-08), newest first. */
+export async function fetchToolApprovals(
+  taskId: string,
+  limit?: number,
+  cursor?: string | null,
+): Promise<CursorPage<ToolApproval>> {
+  const url = buildPageUrl(
     agentRouteTable.toolApprovals.path.replace(":id", encodeURIComponent(taskId)),
-    agentRouteTable.toolApprovals.response,
+    { limit, cursor },
   );
-  return payload.approvals;
+  return apiFetchDataParsed(url, agentRouteTable.toolApprovals.response);
 }
 
 /** Record a person's decision about one tool on one run. */
@@ -323,12 +335,12 @@ export async function rejectAgentDraft(draftId: string, reason?: string): Promis
 }
 
 /** The tenant and per-agent stops (F2). Requires `agent:manage`; callers treat a 403 as "not readable". */
-export async function fetchAgentKillSwitches(): Promise<AgentKillSwitch[]> {
-  const payload: { switches: AgentKillSwitch[] } = await apiFetchDataParsed(
-    agentRouteTable.killSwitches.path,
-    agentRouteTable.killSwitches.response,
-  );
-  return payload.switches;
+export async function fetchAgentKillSwitches(
+  limit?: number,
+  cursor?: string | null,
+): Promise<CursorPage<AgentKillSwitch>> {
+  const url = buildPageUrl(agentRouteTable.killSwitches.path, { limit, cursor });
+  return apiFetchDataParsed(url, agentRouteTable.killSwitches.response);
 }
 
 export async function setAgentKillSwitch(input: {

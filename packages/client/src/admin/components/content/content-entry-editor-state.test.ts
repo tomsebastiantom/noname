@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPublishPlan,
   type ContentLocalePublication,
   type ContentPublication,
-  buildPublishPlan,
   editorValuesForLocale,
   localizableFallbackHints,
   publishLocalesForScope,
@@ -141,27 +141,42 @@ describe("publish scope planning", () => {
     expect(publishLocalesForScope(plan, "all", new Set())).toBeNull();
   });
 
-  it("unlocks valid enabled rows as shared-change carriers when shared fields are pending", () => {
+  it("plans an explicit shared-only publish when only shared fields are pending", () => {
+    const frClean = locale({ locale: "fr-FR" });
     const plan = buildPublishPlan(
-      publication([en, fr], { hasDraftChanges: true, changedFields: ["price"] }),
+      publication([en, frClean], { hasDraftChanges: true, changedFields: ["price"] }),
       "en-US",
     );
     expect(plan.sharedHasDraftChanges).toBe(true);
     expect(plan.sharedChangedFields).toEqual(["price"]);
     expect(plan.sharedBlocksPublish).toBe(false);
     expect(plan.nothingToPublish).toBe(false);
-    expect(plan.rows.every((row) => row.selectable)).toBe(true);
-    expect(plan.rows.map((row) => [row.locale, row.sharedCarrier])).toEqual([
-      ["en-US", true],
-      ["fr-FR", false],
-    ]);
-    expect(plan.defaultScope).toBe("current");
-    expect(plan.currentEligible).toBe(true);
+    // No locale is needed as a carrier: unchanged locale rows are not selectable.
+    expect(plan.rows.some((row) => row.selectable)).toBe(false);
+    expect(plan.defaultScope).toBe("shared");
+    expect(plan.sharedEligible).toBe(true);
+    expect(plan.currentEligible).toBe(false);
     expect(plan.allEligible).toBe(true);
-    expect(publishLocalesForScope(plan, "current", new Set())).toEqual(["en-US"]);
-    expect(publishLocalesForScope(plan, "selected", new Set(["fr-FR"]))).toEqual(["fr-FR"]);
+    expect(publishLocalesForScope(plan, "shared", new Set())).toBe("shared");
+    expect(publishLocalesForScope(plan, "current", new Set())).toBeNull();
+    expect(publishLocalesForScope(plan, "selected", new Set(["fr-FR"]))).toBeNull();
     expect(publishLocalesForScope(plan, "selected", new Set())).toBeNull();
     expect(publishLocalesForScope(plan, "all", new Set())).toBe("all");
+  });
+
+  it("keeps locale scopes for local changes while shared-only stays available", () => {
+    const plan = buildPublishPlan(
+      publication([en, fr], { hasDraftChanges: true, changedFields: ["price"] }),
+      "fr-FR",
+    );
+    expect(plan.defaultScope).toBe("current");
+    expect(plan.rows.map((row) => [row.locale, row.selectable])).toEqual([
+      ["en-US", false],
+      ["fr-FR", true],
+    ]);
+    expect(plan.sharedEligible).toBe(true);
+    expect(publishLocalesForScope(plan, "current", new Set())).toEqual(["fr-FR"]);
+    expect(publishLocalesForScope(plan, "shared", new Set())).toBe("shared");
   });
 
   it("blocks every scope when shared required fields are missing", () => {
@@ -176,6 +191,8 @@ describe("publish scope planning", () => {
     expect(plan.rows.some((row) => row.selectable)).toBe(false);
     expect(plan.currentEligible).toBe(false);
     expect(plan.allEligible).toBe(false);
+    expect(plan.sharedEligible).toBe(false);
+    expect(publishLocalesForScope(plan, "shared", new Set())).toBeNull();
     expect(publishLocalesForScope(plan, "current", new Set())).toBeNull();
     expect(publishLocalesForScope(plan, "selected", new Set(["en-US"]))).toBeNull();
     expect(publishLocalesForScope(plan, "all", new Set())).toBeNull();
@@ -198,11 +215,7 @@ describe("publish scope planning", () => {
     expect(remainingDraftLocales(publication([en, fr, de]))).toEqual(["fr-FR", "de-DE"]);
     expect(
       remainingDraftLocales(
-        publication([
-          en,
-          { ...de, enabled: false },
-          { ...fr, hasDraftChanges: false },
-        ]),
+        publication([en, { ...de, enabled: false }, { ...fr, hasDraftChanges: false }]),
       ),
     ).toEqual([]);
     expect(remainingDraftLocales(undefined)).toEqual([]);

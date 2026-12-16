@@ -431,6 +431,7 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
     // SEED-05: one procedure per template, its own matcher (the key lives inside `data` for content entries).
     const result = await upsertPublished<ContentEntryRow>(api, {
       listPath: "/api/documents/notification_email",
+      listPage: true,
       match: (entry) =>
         String(entry.data.template_key ?? "")
           .trim()
@@ -524,6 +525,7 @@ async function ensureBuiltinAuthProviders(options: { googleEnabled: boolean }): 
     // SEED-05: the payload depends on the row that already exists — an attached icon is reused instead of re-uploaded for every run.
     const result = await upsertPublished<ContentEntryRow>(api, {
       listPath: "/api/documents/auth_provider",
+      listPage: true,
       match: (entry) => String(entry.data.provider_key ?? "").toLowerCase() === builtin.key,
       createPath: "/api/documents/auth_provider",
       createBody: async (existing: ContentEntryRow | undefined) => {
@@ -622,6 +624,7 @@ async function ensurePageContentType(): Promise<void> {
 async function ensureDemoPageEntry(): Promise<string> {
   const result = await upsertPublished<{ id: string; status?: string; revision: number }>(api, {
     listPath: "/api/documents/page",
+    listPage: true,
     // The demo owns the page that is already live; a draft is completed rather than duplicated.
     match: (row) => row.status === "published",
     createPath: "/api/documents/page?locale=en-US",
@@ -682,8 +685,7 @@ async function ensureWorkflowFlow(): Promise<void> {
         const response = await api<{
           data: { items: SeededWorkflowDocument[]; nextCursor: string | null };
         }>("GET", `/api/workflows?${query}`);
-        const data: { items: SeededWorkflowDocument[]; nextCursor: string | null } =
-          response.data;
+        const data: { items: SeededWorkflowDocument[]; nextCursor: string | null } = response.data;
         workflows.push(...data.items);
         if (!data.nextCursor) break;
         cursor = data.nextCursor;

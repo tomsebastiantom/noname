@@ -296,6 +296,13 @@ export function contentAdminEntriesWhere(
           ? sql`(${contentAdminEntries.type}, ${contentAdminEntries.documentId}) < (${boundaryType}::text, ${id}::uuid)`
           : sql`(${contentAdminEntries.type}, ${contentAdminEntries.documentId}) > (${boundaryType}::text, ${id}::uuid)`,
       );
+    } else if (filters.sort === "label") {
+      const boundaryLabel = String(boundary);
+      conditions.push(
+        isDesc
+          ? sql`(${contentAdminEntries.label}, ${contentAdminEntries.documentId}) < (${boundaryLabel}::text, ${id}::uuid)`
+          : sql`(${contentAdminEntries.label}, ${contentAdminEntries.documentId}) > (${boundaryLabel}::text, ${id}::uuid)`,
+      );
     } else {
       const sortColumn =
         filters.sort === "updatedAt"
@@ -328,6 +335,11 @@ export function contentAdminEntriesOrderBy(filters: ContentAdminEntryFilters): S
     return isDesc
       ? [desc(contentAdminEntries.type), desc(id)]
       : [asc(contentAdminEntries.type), asc(id)];
+  }
+  if (filters.sort === "label") {
+    return isDesc
+      ? [desc(contentAdminEntries.label), desc(id)]
+      : [asc(contentAdminEntries.label), asc(id)];
   }
   const sortColumn =
     filters.sort === "updatedAt" ? contentAdminEntries.updatedAt : contentAdminEntries.createdAt;

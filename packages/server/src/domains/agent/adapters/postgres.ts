@@ -256,13 +256,39 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return rows.map((row) => row.tool);
     },
 
-    async listToolApprovals(orgId, taskId) {
+    async listToolApprovals(orgId, taskId, page) {
+      const conditions = [eq(agentApprovals.orgId, orgId), eq(agentApprovals.taskId, taskId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${agentApprovals.createdAt}, ${agentApprovals.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(agentApprovals),
+          cursorCreatedAt: sql<string>`to_char(${agentApprovals.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(agentApprovals)
-        .where(and(eq(agentApprovals.orgId, orgId), eq(agentApprovals.taskId, taskId)))
-        .orderBy(desc(agentApprovals.createdAt));
-      return rows.map(mapApproval);
+        .where(and(...conditions))
+        .orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...mapApproval(row), cursorCreatedAt: row.cursorCreatedAt }));
+    },
+
+    async rejectedTools(orgId, taskId, tools) {
+      if (tools.length === 0) return [];
+      const rows = await db
+        .select({ tool: agentApprovals.tool })
+        .from(agentApprovals)
+        .where(
+          and(
+            eq(agentApprovals.orgId, orgId),
+            eq(agentApprovals.taskId, taskId),
+            eq(agentApprovals.decision, "rejected"),
+            inArray(agentApprovals.tool, [...tools]),
+          ),
+        );
+      return rows.map((row) => row.tool);
     },
 
     async reclaimStale(olderThan, limit = 50) {
@@ -504,12 +530,48 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapKillSwitch(row) : null;
     },
 
-    async listKillSwitches(orgId) {
+    async listKillSwitches(orgId, page) {
+      const conditions = [eq(agentKillSwitches.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${agentKillSwitches.scope} < ${page.position[0]} OR (${agentKillSwitches.scope} = ${page.position[0]} AND (${agentKillSwitches.createdAt}, ${agentKillSwitches.id}) > (${page.position[1]}::timestamp, ${page.position[2]}::uuid)))`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(agentKillSwitches),
+          cursorCreatedAt: sql<string>`to_char(${agentKillSwitches.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
+        .from(agentKillSwitches)
+        .where(and(...conditions))
+        .orderBy(
+          desc(agentKillSwitches.scope),
+          asc(agentKillSwitches.createdAt),
+          asc(agentKillSwitches.id),
+        )
+        .limit(page.limit + 1);
+      return rows.map((row) => ({
+        ...mapKillSwitch(row),
+        id: row.id,
+        cursorCreatedAt: row.cursorCreatedAt,
+      }));
+    },
+
+    async listActiveKillSwitches(orgId, agentIds) {
+      if (agentIds.length === 0) return [];
       const rows = await db
         .select()
         .from(agentKillSwitches)
-        .where(eq(agentKillSwitches.orgId, orgId))
-        .orderBy(asc(agentKillSwitches.scope), asc(agentKillSwitches.createdAt));
+        .where(
+          and(
+            eq(agentKillSwitches.orgId, orgId),
+            eq(agentKillSwitches.enabled, true),
+            or(
+              eq(agentKillSwitches.scope, "tenant"),
+              inArray(agentKillSwitches.agentId, [...agentIds]),
+            ),
+          ),
+        );
       return rows.map(mapKillSwitch);
     },
 

@@ -29,6 +29,11 @@ type RegistryCardProps = {
   setFolderSlug: (value: string) => void;
   folderCatalog: FolderCatalogEntry[];
   folderOptions: FolderSelectOption[];
+  registryNextCursor: string | null | undefined;
+  registryCursors: Array<string | null>;
+  loading: boolean;
+  onNextRegistryPage: () => void;
+  onPreviousRegistryPage: () => void;
 };
 
 export function RegistryCard({
@@ -45,6 +50,11 @@ export function RegistryCard({
   setFolderSlug,
   folderCatalog,
   folderOptions,
+  registryNextCursor,
+  registryCursors,
+  loading,
+  onNextRegistryPage,
+  onPreviousRegistryPage,
 }: RegistryCardProps) {
   const { submit, pending, reset } = catalog;
 
@@ -141,6 +151,28 @@ export function RegistryCard({
           rowKey={(row) => row.id}
           emptyMessage={labels.emptyRegistryMessage}
         />
+        {registry.length > 0 || registryCursors.length > 1 ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || registryCursors.length <= 1}
+              onClick={onPreviousRegistryPage}
+            >
+              {labels.previousLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || !registryNextCursor}
+              onClick={onNextRegistryPage}
+            >
+              {labels.nextLabel}
+            </Button>
+          </div>
+        ) : null}
 
         {registry.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2">

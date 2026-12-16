@@ -603,6 +603,7 @@ const demoProductDescription = {
 async function seedDemoProduct(): Promise<string> {
   const result = await upsertPublished<ContentEntryRow>(api, {
     listPath: "/api/documents/product",
+    listPage: true,
     // The demo owns whichever product is already live.
     match: (row) => row.status === "published",
     createPath: "/api/documents/product?locale=en-US",

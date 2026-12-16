@@ -76,6 +76,13 @@ export function assertContentAdminCursorPosition(
     }
     return [key, id] as const;
   }
+  if (sort === "label") {
+    // Labels are schema-derived display names: arbitrary text, bounded by the projection column.
+    if (typeof key !== "string" || key.length > 4096) {
+      throw new InvalidCursorError("malformed");
+    }
+    return [key, id] as const;
+  }
   // updatedAt / createdAt: Postgres microseconds since the Unix epoch, carried as decimal text so
   // microsecond precision survives the JS number/Date boundary.
   if (typeof key !== "string" || !/^\d{1,20}$/.test(key)) {
@@ -87,6 +94,7 @@ export function assertContentAdminCursorPosition(
 function rowPosition(row: ContentAdminEntryRow, sort: ContentAdminSort): CursorPosition {
   if (sort === "relevance") return [row.rank, row.id] as const;
   if (sort === "type") return [row.type, row.id] as const;
+  if (sort === "label") return [row.label, row.id] as const;
   if (sort === "updatedAt") return [row.cursorUpdatedAt, row.id] as const;
   return [row.cursorCreatedAt, row.id] as const;
 }

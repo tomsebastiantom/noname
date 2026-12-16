@@ -108,6 +108,7 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     findOrgIdByOAuthConnectionId: async () => null,
     upsertTenantSettings: async () => tenantSettings,
     listDocuments: async () => [],
+    listContentEntryRows: async () => [],
     countDocuments: async () => 0,
     listPublishedContent: async () => [],
     listContentPublications: async () => [],
@@ -242,6 +243,7 @@ export function memoryDocumentStorage(orgId = ORG) {
       [...rows.values()].filter(
         (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),
       ),
+    listContentEntryRows: async () => [],
     countDocuments: async (rowOrgId: string, filters?: { type?: string }) =>
       [...rows.values()].filter(
         (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),

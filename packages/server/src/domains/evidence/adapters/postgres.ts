@@ -1,5 +1,22 @@
 import type { CursorPage } from "@noname/contracts";
-import { and, asc, desc, eq, getTableColumns, gt, gte, isNotNull, like, lt, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  like,
+  lt,
+  notExists,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type { AuditExecutor } from "../../../kernel/audit/ports";
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
@@ -8,9 +25,11 @@ import { nextAuditLink } from "../chain";
 import { evidenceRecordIntegrityHash } from "../integrity";
 import {
   EVIDENCE_AUDIT_CURSOR_KIND,
+  EVIDENCE_LINKS_CURSOR_KIND,
   EVIDENCE_RECORDS_CURSOR_KIND,
   evidenceAuditFingerprint,
   evidenceCursorCodec,
+  evidenceLinksFingerprint,
   evidenceRecordsFingerprint,
   PLATFORM_AUDIT_CURSOR_KIND,
   platformAuditFingerprint,
@@ -24,6 +43,7 @@ import type {
   EvidenceAuditQuery,
   EvidenceLink,
   EvidenceLinkInput,
+  EvidenceLinkQuery,
   EvidenceListQuery,
   EvidenceRecord,
   EvidenceRecordInput,
@@ -280,6 +300,78 @@ export function createEvidencePostgresService(
     };
   };
 
+  const listLinksPage = async (
+    orgId: string,
+    recordId: string,
+    query: EvidenceLinkQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceLink>> => {
+    const conditions = [
+      eq(evidenceLinks.orgId, orgId),
+      // A link is visible from either endpoint. One predicate over both indexed columns keeps the
+      // order and the page boundary in a single statement (a row touching the record twice counts once).
+      or(eq(evidenceLinks.fromId, recordId), eq(evidenceLinks.toId, recordId))!,
+    ];
+    const hiddenRecordConditions: SQL[] = [];
+    if (query.excludeRecordTypes?.length) {
+      hiddenRecordConditions.push(
+        inArray(evidenceRecords.type, query.excludeRecordTypes),
+      );
+    }
+    if (query.excludeSubjectTypes?.length) {
+      hiddenRecordConditions.push(
+        inArray(evidenceRecords.subjectType, query.excludeSubjectTypes),
+      );
+    }
+    if (hiddenRecordConditions.length > 0) {
+      // A protected endpoint hidden from this caller hides the whole link, before the limit is applied.
+      const hiddenAt = (endpoint: typeof evidenceLinks.fromId | typeof evidenceLinks.toId) =>
+        db
+          .select({ id: evidenceRecords.id })
+          .from(evidenceRecords)
+          .where(
+            and(
+              eq(evidenceRecords.orgId, orgId),
+              eq(evidenceRecords.id, endpoint),
+              or(...hiddenRecordConditions),
+            ),
+          );
+      conditions.push(notExists(hiddenAt(evidenceLinks.fromId)));
+      conditions.push(notExists(hiddenAt(evidenceLinks.toId)));
+    }
+    if (page.position) {
+      conditions.push(
+        sql`(${evidenceLinks.createdAt}, ${evidenceLinks.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+      );
+    }
+    const rows = await db
+      .select({
+        ...getTableColumns(evidenceLinks),
+        cursorCreatedAt: sql<string>`to_char(${evidenceLinks.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+      })
+      .from(evidenceLinks)
+      .where(and(...conditions))
+      .orderBy(desc(evidenceLinks.createdAt), desc(evidenceLinks.id))
+      .limit(page.limit + 1);
+    const built =
+      rows.length <= page.limit
+        ? { items: rows, nextCursor: null }
+        : pageFromRows(
+            rows,
+            page.limit,
+            (row) => [row.cursorCreatedAt, row.id] as const,
+            {
+              codec: resolveCursorCodec(),
+              kind: EVIDENCE_LINKS_CURSOR_KIND,
+              fingerprint: evidenceLinksFingerprint(recordId),
+            },
+          );
+    return {
+      items: built.items.map(({ cursorCreatedAt: _cursor, ...row }) => mapLink(row)),
+      nextCursor: built.nextCursor,
+    };
+  };
+
   return {
     async appendRecord(input) {
       const occurredAt = input.occurredAt ?? new Date();
@@ -399,24 +491,7 @@ export function createEvidencePostgresService(
       return row ? mapRecord(row) : null;
     },
 
-    async listLinks(orgId, recordId) {
-      const rows = await db
-        .select()
-        .from(evidenceLinks)
-        .where(
-          and(
-            eq(evidenceLinks.orgId, orgId),
-            // A link is visible from either endpoint.
-            // The two queries keep the index usage explicit.
-            eq(evidenceLinks.fromId, recordId),
-          ),
-        );
-      const reverse = await db
-        .select()
-        .from(evidenceLinks)
-        .where(and(eq(evidenceLinks.orgId, orgId), eq(evidenceLinks.toId, recordId)));
-      return [...rows, ...reverse].map(mapLink);
-    },
+    listLinksPage,
 
     async listAudit(orgId, subjectType, subjectId) {
       // Internal bounded top-N read (admin overview, previews); not the browser pagination API.

@@ -1,18 +1,32 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  agentKillSwitchListQuerySchema,
   agentKillSwitchDtoSchema,
   agentKillSwitchScopeSchema,
   agentRouteTable,
 } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { NotFoundError } from "../../../../kernel/errors/domain-error";
+import { NotFoundError, ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
+import {
+  AGENT_KILL_SWITCHES_CURSOR_KIND,
+  type AgentKillSwitchPageRequest,
+  agentCursorCodec,
+  agentKillSwitchesFingerprint,
+  assertAgentKillSwitchCursorPosition,
+} from "../../pagination";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
 
 const setKillSwitchSchema = z.object({
@@ -31,16 +45,51 @@ const setKillSwitchSchema = z.object({
  */
 export function registerAgentKillSwitchRoutes(
   routes: Hono,
-  deps: { service: AgentKillSwitchService; registryStorage: AgentRegistryStorage },
+  deps: {
+    service: AgentKillSwitchService;
+    registryStorage: AgentRegistryStorage;
+    /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
+    cursorCodec?: CursorCodec;
+  },
 ): void {
   routes.get("/kill-switches", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.AGENT_MANAGE);
     if (auth instanceof Response) return auth;
+    const parsed = agentKillSwitchListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "agent kill switches query",
+        issue?.message ?? "Invalid agent kill switches query",
+      );
+    }
+    let pageRequest: AgentKillSwitchPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: deps.cursorCodec ?? agentCursorCodec(),
+        kind: AGENT_KILL_SWITCHES_CURSOR_KIND,
+        fingerprint: agentKillSwitchesFingerprint(),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null
+            ? null
+            : assertAgentKillSwitchCursorPosition(request.position),
+      };
+    }
     return ok(
       c,
       parseWire(
         agentRouteTable.killSwitches.response,
-        { switches: await deps.service.list(getOrgId(c)) },
+        await deps.service.list(getOrgId(c), pageRequest),
         "agent kill switches",
       ),
     );

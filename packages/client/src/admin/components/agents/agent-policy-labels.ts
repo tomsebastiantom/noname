@@ -5,6 +5,9 @@
  * (props-contract).
  */
 export type AgentPolicyAdminLabels = {
+  /** Cursor pager for the kill-switch table. */
+  previousLabel: string;
+  nextLabel: string;
   title: string;
   description: string | null;
   loadingLabel: string;

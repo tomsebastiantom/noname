@@ -12,6 +12,18 @@ import {
 } from "./pagination";
 import type { AgentTaskDTO, AgentTaskListRow, AgentTaskStorage } from "./ports";
 import { createAgentService } from "./service";
+import type {
+  AgentKillSwitchDTO,
+  AgentKillSwitchListRow,
+  AgentKillSwitchStorage,
+} from "./kill-switch/ports";
+import { createAgentKillSwitchService } from "./kill-switch/service";
+import {
+  AGENT_KILL_SWITCHES_CURSOR_KIND,
+  type AgentKillSwitchCursorPosition,
+  type AgentKillSwitchPageRequest,
+  agentKillSwitchesFingerprint,
+} from "./pagination";
 
 /**
  * Service-level cursor paging over an in-memory store shaped like the Postgres adapter: exact
@@ -186,5 +198,115 @@ describe("agent list cursor pages", () => {
       });
     }
     expect(seen).toEqual([B, A, C]);
+  });
+});
+
+describe("kill-switch cursor pages", () => {
+  it("walks tied agent switches in tenant-first scope order without gaps or duplicates", async () => {
+    const rows: AgentKillSwitchListRow[] = [
+      {
+        id: A,
+        orgId: "org-1",
+        scope: "tenant",
+        agentId: null,
+        enabled: true,
+        reason: "tenant",
+        updatedBy: "user-1",
+        updatedAt: new Date("2026-12-05T00:00:00Z"),
+        cursorCreatedAt: "2026-12-05T00:00:00.000000",
+      },
+      {
+        id: B,
+        orgId: "org-1",
+        scope: "agent",
+        agentId: "agent-1",
+        enabled: true,
+        reason: "agent-b",
+        updatedBy: "user-1",
+        updatedAt: new Date("2026-12-05T00:00:01Z"),
+        cursorCreatedAt: "2026-12-05T00:00:01.000000",
+      },
+      {
+        id: C,
+        orgId: "org-1",
+        scope: "agent",
+        agentId: "agent-2",
+        enabled: true,
+        reason: "agent-c",
+        updatedBy: "user-1",
+        updatedAt: new Date("2026-12-05T00:00:01Z"),
+        cursorCreatedAt: "2026-12-05T00:00:01.000000",
+      },
+    ];
+    const slice = (page: AgentKillSwitchPageRequest): AgentKillSwitchListRow[] => {
+      const sorted = [...rows].sort((left, right) => {
+        if (left.scope !== right.scope) return left.scope < right.scope ? 1 : -1;
+        if (left.cursorCreatedAt !== right.cursorCreatedAt) {
+          return left.cursorCreatedAt < right.cursorCreatedAt ? -1 : 1;
+        }
+        return left.id < right.id ? -1 : 1;
+      });
+      return sorted
+        .filter((row) => {
+          if (!page.position) return true;
+          const [scope, at, id] = page.position;
+          if (row.scope !== scope) return row.scope < scope;
+          if (row.cursorCreatedAt !== at) return row.cursorCreatedAt > at;
+          return row.id > id;
+        })
+        .slice(0, page.limit + 1);
+    };
+    const storage: AgentKillSwitchStorage = {
+      getKillSwitch: async () => null,
+      listKillSwitches: async (_orgId, page) => slice(page),
+      listActiveKillSwitches: async () => [],
+      upsertKillSwitch: async () => rows[0] as AgentKillSwitchDTO,
+    };
+    const service = createAgentKillSwitchService({ storage, cursorCodec: CODEC });
+
+    const seen: string[] = [];
+    let position: AgentKillSwitchCursorPosition | null = null;
+    for (let guard = 0; guard < 10; guard += 1) {
+      const page = await service.list("org-1", { limit: 1, position });
+      seen.push(...page.items.map((row) => row.reason ?? ""));
+      if (page.nextCursor === null) break;
+      position = CODEC.decode<AgentKillSwitchCursorPosition>(page.nextCursor, {
+        kind: AGENT_KILL_SWITCHES_CURSOR_KIND,
+        fingerprint: agentKillSwitchesFingerprint(),
+      });
+    }
+    expect(seen).toEqual(["tenant", "agent-b", "agent-c"]);
+
+    await expect(
+      service.list("org-1", { limit: 1, position: ["agent", "not-a-time", A] as never }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+  });
+
+  it("derives paused ids from the tenant row or the enabled switches for the supplied page ids", async () => {
+    const listed = vi.fn(async () => [
+      {
+        orgId: "org-1",
+        scope: "agent" as const,
+        agentId: A,
+        enabled: true,
+        reason: null,
+        updatedBy: "user-1",
+        updatedAt: new Date("2026-12-05T00:00:00Z"),
+      },
+    ]);
+    const service = createAgentKillSwitchService({
+      storage: {
+        getKillSwitch: async () => null,
+        listKillSwitches: async () => [],
+        listActiveKillSwitches: listed,
+        upsertKillSwitch: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+    expect(await service.pausedAgentIds("org-1", [])).toEqual(new Set());
+    expect(listed).not.toHaveBeenCalled();
+    expect(await service.pausedAgentIds("org-1", [A, B])).toEqual(new Set([A]));
+    expect(listed).toHaveBeenCalledWith("org-1", [A, B]);
   });
 });

@@ -19,7 +19,9 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     cursorCodec: deps.cursorCodec,
   });
   if (deps.registry) {
-    registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches);
+    registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches, {
+      ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+    });
   }
   // Drafts and switches need the registry to know whose work a reviewer may decide; both routes return 503 when
   // their service is not wired (a deployment without the migration, or a test that only exercises tasks).
@@ -34,6 +36,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     registerAgentKillSwitchRoutes(routes, {
       service: deps.killSwitches,
       registryStorage: deps.registryStorage,
+      ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
   }
 

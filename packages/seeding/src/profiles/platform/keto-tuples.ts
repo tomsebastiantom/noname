@@ -163,11 +163,18 @@ async function collectDocumentIds(
   );
   for (const type of types) {
     if (type.name === "content_type") continue;
-    const { data: entries } = await fetchJson<{ data: DocumentRow[] }>(
-      `${API_BASE}/api/documents/${encodeURIComponent(type.name)}`,
-      headers,
-    );
-    for (const row of entries) ids.add(row.id);
+    // The per-type content list is a standard cursor page. Seeding must link every row, so it
+    // follows the server's cursors (a seed script, never a UI filtering loop).
+    let cursor: string | null = null;
+    do {
+      const query: string = `limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const response = await fetchJson<{
+        data: { items: DocumentRow[]; nextCursor: string | null };
+      }>(`${API_BASE}/api/documents/${encodeURIComponent(type.name)}?${query}`, headers);
+      const page: { items: DocumentRow[]; nextCursor: string | null } = response.data;
+      for (const row of page.items) ids.add(row.id);
+      cursor = page.nextCursor;
+    } while (cursor);
   }
 
   const routesRes = await fetchJsonOptional<{ data: { items: DocumentRow[] } }>(

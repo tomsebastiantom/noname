@@ -1,5 +1,6 @@
 import { contentRouteTable } from "@noname/contracts";
 import { sessionUserId } from "../auth/session";
+import { listEntriesPage } from "../documents/content-entries";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import {
   EDITOR_LAYOUT_DEFAULTS,
@@ -128,16 +129,19 @@ function parseEditorPrefsData(
   };
 }
 
-async function listEditorPrefsEntries(): Promise<EditorPrefsEntry[]> {
-  return apiFetchDataParsed(
-    contentRouteTable.list.path.replace(":type", encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE)),
-    contentRouteTable.list.response,
-  ) as Promise<EditorPrefsEntry[]>;
-}
-
 async function findPrefsEntryForUser(userId: string): Promise<EditorPrefsEntry | null> {
-  const rows = await listEditorPrefsEntries();
-  return rows.find((row) => row.data.userId === userId) ?? null;
+  // The per-type list is a standard cursor page. Editor preferences have no server-side field
+  // filter, so walk the cursor pages until this user's row is found (never an offset loop).
+  let cursor: string | null = null;
+  do {
+    const page = await listEntriesPage(EDITOR_PREFS_CONTENT_TYPE, { limit: 200, cursor });
+    const found = page.items.find(
+      (row) => (row.data as EditorPrefsEntry["data"] | undefined)?.userId === userId,
+    );
+    if (found) return found as unknown as EditorPrefsEntry;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return null;
 }
 
 /** Load all editor prefs for the signed-in user. */

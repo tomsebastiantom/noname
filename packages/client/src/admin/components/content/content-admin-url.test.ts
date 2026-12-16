@@ -20,6 +20,7 @@ describe("content admin URL state", () => {
       status: "",
       folder: "",
       sort: "updated_desc",
+      pageSize: 50,
     });
     expect(location.editor).toBeNull();
   });
@@ -35,6 +36,7 @@ describe("content admin URL state", () => {
       status: "draft",
       folder: "f1",
       sort: "relevance_desc",
+      pageSize: 50,
     });
     expect(location.editor).toEqual({
       kind: "entry",
@@ -64,10 +66,7 @@ describe("content admin URL state", () => {
     );
     const url = buildContentAdminUrl(location);
     expect(url).toBe("/admin/content/page?q=shoe&entry=page%3Ae1&locale=fr-FR");
-    const parsed = parseContentAdminLocation(
-      "/admin/content/page",
-      url.slice(url.indexOf("?")),
-    );
+    const parsed = parseContentAdminLocation("/admin/content/page", url.slice(url.indexOf("?")));
     expect(parsed.filters).toEqual(location.filters);
     expect(parsed.editor).toEqual(location.editor);
   });
@@ -80,12 +79,12 @@ describe("content admin URL state", () => {
         filters: { ...initial.filters, types: ["page", "product"] },
       }),
     ).toBe("/admin/content?type=page%2Cproduct");
-    expect(
-      buildContentAdminUrl({ ...initial, filters: { ...initial.filters, types: [] } }),
-    ).toBe("/admin/content");
+    expect(buildContentAdminUrl({ ...initial, filters: { ...initial.filters, types: [] } })).toBe(
+      "/admin/content",
+    );
   });
 
-  it("builds the same API query the pager uses and never includes cursor/limit in filters", () => {
+  it("builds the same API query the pager uses with the page size and never a cursor", () => {
     expect(
       contentEntriesPagerQuery({
         q: "shoe",
@@ -93,6 +92,7 @@ describe("content admin URL state", () => {
         status: "published",
         folder: "f1",
         sort: "created_asc",
+        pageSize: 50,
       }),
     ).toEqual({
       q: "shoe",
@@ -101,6 +101,7 @@ describe("content admin URL state", () => {
       folder: "f1",
       sort: "createdAt",
       direction: "asc",
+      limit: 50,
     });
     expect(
       contentEntriesPagerQuery({
@@ -109,8 +110,19 @@ describe("content admin URL state", () => {
         status: "",
         folder: "",
         sort: "type_asc",
+        pageSize: 25,
       }),
-    ).toEqual({ sort: "type", direction: "asc" });
+    ).toEqual({ sort: "type", direction: "asc", limit: 25 });
+    expect(
+      contentEntriesPagerQuery({
+        q: "",
+        types: [],
+        status: "",
+        folder: "",
+        sort: "label_asc",
+        pageSize: 100,
+      }),
+    ).toEqual({ sort: "label", direction: "asc", limit: 100 });
   });
 
   it("switches to relevance as the search default, keeps explicit sorts, and restores the default on clear", () => {
@@ -120,6 +132,7 @@ describe("content admin URL state", () => {
       status: "" as const,
       folder: "",
       sort: "updated_desc" as const,
+      pageSize: 50 as const,
     };
     expect(withContentSearch(base, "shoe").sort).toBe("relevance_desc");
     const explicit = { ...base, sort: "created_desc" as const };
@@ -142,6 +155,7 @@ describe("content admin URL state", () => {
       status: "" as const,
       folder: "",
       sort: "created_asc" as const,
+      pageSize: 50 as const,
     };
     expect(hasContentListCriteria(searched)).toBe(true);
     expect(hasContentListCriteria(clearContentListFilters(searched))).toBe(false);
@@ -151,6 +165,18 @@ describe("content admin URL state", () => {
       status: "",
       folder: "",
       sort: "updated_desc",
+      pageSize: 50,
     });
+  });
+
+  it("parses a valid page size, ignores an invalid one, and round-trips a non-default size", () => {
+    expect(parseContentAdminLocation("/admin/content", "?limit=100").filters.pageSize).toBe(100);
+    expect(parseContentAdminLocation("/admin/content", "?limit=37").filters.pageSize).toBe(50);
+    const location = parseContentAdminLocation("/admin/content/page", "?limit=25&sort=label_asc");
+    expect(location.filters).toMatchObject({ pageSize: 25, sort: "label_asc" });
+    expect(buildContentAdminUrl(location)).toBe("/admin/content/page?sort=label_asc&limit=25");
+    expect(
+      buildContentAdminUrl({ ...location, filters: { ...location.filters, pageSize: 50 } }),
+    ).toBe("/admin/content/page?sort=label_asc");
   });
 });

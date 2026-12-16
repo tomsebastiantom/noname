@@ -27,6 +27,14 @@ export function TaskDetail({
   // The decisions recorded for this run; loaded on open and after each decision, because the run's toolset depends on them (SRV-EX-08).
   const storedApprovals =
     (useStateValue(ADMIN_STATE.agents.taskApprovals) as ToolApproval[] | undefined) ?? [];
+  const approvalsNextCursor = useStateValue(ADMIN_STATE.agents.taskApprovalsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const approvalsCursors =
+    (useStateValue(ADMIN_STATE.agents.taskApprovalsCursors) as
+      | Array<string | null>
+      | undefined) ?? [null];
   const approvals = storedApprovals.filter((approval) => approval.taskId === taskId);
   const [deciding, setDeciding] = useState<string | null>(null);
   const loadParams = useMemo(() => ({ taskId }), [taskId]);
@@ -43,6 +51,27 @@ export function TaskDetail({
       setDeciding(null);
     }
   };
+
+  function nextApprovalsPage(): void {
+    if (!approvalsNextCursor) return;
+    void execute({
+      action: "loadAgentTaskApprovals",
+      params: {
+        taskId,
+        cursor: approvalsNextCursor,
+        cursors: [...approvalsCursors, approvalsNextCursor],
+      },
+    });
+  }
+
+  function previousApprovalsPage(): void {
+    if (approvalsCursors.length <= 1) return;
+    const history = approvalsCursors.slice(0, -1);
+    void execute({
+      action: "loadAgentTaskApprovals",
+      params: { taskId, cursor: history[history.length - 1] ?? null, cursors: history },
+    });
+  }
 
   return (
     <div className="space-y-4 rounded-lg border p-4">
@@ -103,6 +132,28 @@ export function TaskDetail({
             );
           })}
         </ul>
+        {approvals.length > 0 || approvalsCursors.length > 1 ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={approvalsCursors.length <= 1}
+              onClick={previousApprovalsPage}
+            >
+              {labels.previousLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!approvalsNextCursor}
+              onClick={nextApprovalsPage}
+            >
+              {labels.nextLabel}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {orchestrateOutput ? (

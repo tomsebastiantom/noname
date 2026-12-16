@@ -1,6 +1,7 @@
 import type { AssetDocumentStore } from "./asset-document-store";
 import type { ContentCollectionStore } from "./content-collection-store";
 import type { ContentDocumentStore } from "./content-document-store";
+import type { ContentEntryListStore } from "./content-entry-list";
 import type { ContentPublicationStore } from "./content-publication-store";
 import type { ContentSnapshotStore } from "./content-snapshot-store";
 import type { ContentTypeRegistry } from "./content-type-registry";
@@ -51,6 +52,7 @@ export interface DocumentStorage
     TenantSettingsStore,
     DocumentRowStore,
     ContentDocumentStore,
+    ContentEntryListStore,
     ContentPublicationStore,
     ContentCollectionStore,
     AssetDocumentStore,

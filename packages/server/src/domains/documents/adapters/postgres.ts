@@ -4,8 +4,8 @@ import {
   desc,
   eq,
   getTableColumns,
-  gte,
   gt,
+  gte,
   inArray,
   isNotNull,
   lte,
@@ -19,6 +19,7 @@ import type { Database } from "../../../drizzle";
 import type {
   AssetListPageRequest,
   AssetListRow,
+  ContentEntryListRow,
   ContentPublicationSlice,
   ContentPublicationWrite,
   ContentSnapshotDTO,
@@ -320,6 +321,37 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         .limit(limit)
         .offset(offset);
       return rows.map(mapDocument);
+    },
+    /**
+     * Per-type content-entry page: live rows in `created_at DESC, id ASC` order — the exact
+     * `documents_org_type_created_id_idx` order. The microsecond key is selected as text so the
+     * cursor is self-contained even though `DocumentDTO.createdAt` keeps milliseconds only.
+     */
+    async listContentEntryRows(orgId, type, page): Promise<ContentEntryListRow[]> {
+      const conditions: SQL[] = [
+        eq(documents.orgId, orgId),
+        eq(documents.type, type),
+        eq(documents.environment, "live"),
+      ];
+      if (page.position) {
+        const boundary = sql`(timestamptz 'epoch' + (${page.position[0]}::bigint * interval '1 microsecond'))`;
+        // Mixed order: created_at DESC, id ASC. The equivalent row comparison is:
+        // created_at < boundary OR (created_at = boundary AND id > boundary id).
+        conditions.push(
+          sql`(${documents.created_at} < ${boundary} OR (${documents.created_at} = ${boundary} AND ${documents.id} > ${page.position[1]}::uuid))`,
+        );
+      }
+      const cursorCreatedAt = sql<string>`((extract(epoch from ${documents.created_at}) * 1000000)::bigint)::text`;
+      const rows = await db
+        .select({ ...getTableColumns(documents), cursorCreatedAt })
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(desc(documents.created_at), asc(documents.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt: cursor, ...row }) => ({
+        ...mapDocument(row),
+        cursorCreatedAt: cursor,
+      }));
     },
     /**
      * Paged admin forms list: archived forms excluded, ordered `updated_at DESC, id DESC`, keyset position

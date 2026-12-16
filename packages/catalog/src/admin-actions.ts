@@ -87,15 +87,6 @@ export const adminActionSchemas = {
   loadAuthSettings: {
     description: "Load auth configuration and provider state for admin settings",
   },
-  loadContentAdmin: {
-    params: z
-      .object({
-        contentType: z.string().optional(),
-        locale: z.string().optional(),
-      })
-      .optional(),
-    description: "Load content types list or entries for one content type",
-  },
   loadLayoutAdmin: {
     params: z
       .object({
@@ -210,12 +201,6 @@ export const adminActionSchemas = {
     }),
     description: "Delete a CMS content entry",
   },
-  listContentEntries: {
-    params: z.object({
-      contentType: z.string().min(1),
-    }),
-    description: "Reload one content type's entries after a content-admin write",
-  },
   loadContentEntryFields: {
     params: z.object({
       contentType: z.string().min(1),
@@ -261,18 +246,6 @@ export const adminActionSchemas = {
       assetId: z.string(),
     }),
     description: "Load one media asset's preview metadata for a media field",
-  },
-  loadContentReferenceOptions: {
-    params: z.object({
-      contentType: z.string(),
-    }),
-    description: "Load a reference target's schema and entries for the reference field picker",
-  },
-  loadContentPickerOptions: {
-    params: z.object({
-      contentType: z.string(),
-    }),
-    description: "Load a content type schema and its entries for the rich-text entry picker",
   },
   uploadContentAsset: {
     params: z.object({
@@ -351,9 +324,6 @@ export const adminActionSchemas = {
     params: z.object({ displayName: z.string().trim().min(1).max(200) }),
     description:
       "Change the signed-in person's own display name — the target is the session, not a parameter",
-  },
-  listRoutingPages: {
-    description: "List route documents",
   },
   loadRoutingPage: {
     params: z.object({

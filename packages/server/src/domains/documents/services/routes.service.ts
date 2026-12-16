@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { layoutEntry, orgMayOwnLayout } from "@noname/layout-defaults";
 import type {
   CreateRouteInput,
   DocumentDTO,
   DocumentRowStore,
   ResolvedRoute,
+  RouteCursorPosition,
   RouteData,
   RouteDocumentStore,
   RouteDTO,
-  RouteCursorPosition,
   RouteListFilter,
   RouteListPageRequest,
   RouteService,
@@ -25,6 +26,7 @@ import {
 import { noteSwallowed } from "../../../platform/swallowed";
 import { RouteEvents } from "../events";
 import { canonicalLocale } from "../shared/content-publication";
+import { isPublished } from "../shared/document-status";
 import type { SettingsReader } from "../shared/settings-reader";
 import { storageSettingsReader } from "../shared/settings-reader";
 import { DEFAULT_DEFAULT_LOCALE } from "./constants";
@@ -44,7 +46,9 @@ type RouteStores = DocumentRowStore &
 export function normalizeRoutePath(url: string): string {
   if (!url || url === "/") return "/";
   const path = url.startsWith("/") ? url : `/${url}`;
-  return path.replace(/\/+$/, "") || "/";
+  // Collapse duplicate slashes here too: this is the one spelling used by both writes (through
+  // canonicalRoutePath) and `/routes/resolve` lookups, so `/a//b` cannot miss a stored `/a/b`.
+  return path.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
 }
 
 /** The request URL may be absolute or relative: match by its pathname, never its query or hash. */
@@ -74,7 +78,7 @@ export function canonicalRoutePath(raw: unknown): string {
       "path must be a URL path without query, fragment, whitespace or backslashes",
     );
   }
-  return normalizeRoutePath(trimmed.replace(/\/{2,}/g, "/"));
+  return normalizeRoutePath(trimmed);
 }
 
 /** Canonical BCP 47 locale (the same spelling the edge resolves), or the tenant's default locale when omitted. */
@@ -120,6 +124,62 @@ function validateRouteShape(input: {
     layoutRef: canonicalLayoutRef(input.layoutRef),
     contentRef: canonicalContentRef(input.contentRef),
   };
+}
+
+/** Parse `product:uuid` into type + document id. Malformed refs are a validation error, never a skipped target. */
+function routeContentTarget(ref: string): { type: string; id: string } | null {
+  const colon = ref.indexOf(":");
+  if (colon <= 0 || colon === ref.length - 1) return null;
+  return { type: ref.slice(0, colon), id: ref.slice(colon + 1) };
+}
+
+/**
+ * Route targets must exist, have the right type, and be live+published when a route is written.
+ *
+ * - `layoutRef` is a layout template name: a build-owned catalogue layout is always available;
+ *   an org-owned/tenant-created layout needs a published `layout` row for the default segment.
+ * - `contentRef` is `type:id`: the row must be that content type, live and published.
+ *
+ * Retirement is deliberately not cascaded: deleting/archiving/unpublishing a target later leaves
+ * the route row unchanged. The storefront then resolves the layout or content as missing (layout:
+ * no page; optional content: layout renders without the content merge). A later route update
+ * re-runs this validation, so a retired target cannot be saved as-is.
+ */
+async function assertRouteTargets(
+  storage: RouteStores,
+  orgId: string,
+  data: RouteData,
+): Promise<void> {
+  const builtInProductLayout =
+    layoutEntry(data.layoutRef) !== undefined && !orgMayOwnLayout(data.layoutRef);
+  if (!builtInProductLayout) {
+    const layout = await storage.findDocument(orgId, "layout", data.layoutRef, "default", "live");
+    if (!layout || layout.orgId !== orgId || layout.type !== "layout" || !isPublished(layout)) {
+      throw new ValidationError(
+        "layoutRef",
+        `layout '${data.layoutRef}' does not exist as a published live layout`,
+      );
+    }
+  }
+  if (data.contentRef) {
+    const target = routeContentTarget(data.contentRef);
+    if (!target) {
+      throw new ValidationError("contentRef", "contentRef must be the form '<type>:<document id>'");
+    }
+    const content = await storage.findDocumentById(orgId, target.id);
+    if (
+      !content ||
+      content.orgId !== orgId ||
+      content.type !== target.type ||
+      content.environment !== "live" ||
+      !isPublished(content)
+    ) {
+      throw new ValidationError(
+        "contentRef",
+        `content '${data.contentRef}' does not exist as a published live entry of type '${target.type}'`,
+      );
+    }
+  }
 }
 
 /** Reads a stored route's validated data. A row whose stored shape is not a route is a server bug, not a miss. */
@@ -250,6 +310,7 @@ export function createRoutesService(
         contentRef: input.contentRef,
         defaultLocale: await defaultLocale(orgId),
       });
+      await assertRouteTargets(storage, orgId, data);
       const duplicate = await storage.findPublishedRouteByPath(orgId, data.path, data.locale);
       if (duplicate) {
         throw new ConflictError(`A route already exists for ${data.path} (${data.locale})`, {
@@ -286,6 +347,7 @@ export function createRoutesService(
         contentRef: input.contentRef === undefined ? current.contentRef : input.contentRef,
         defaultLocale: await defaultLocale(orgId),
       });
+      await assertRouteTargets(storage, orgId, data);
       if (data.path !== current.path || data.locale !== current.locale) {
         const duplicate = await storage.findPublishedRouteByPath(orgId, data.path, data.locale);
         if (duplicate && duplicate.id !== existing.id) {
@@ -295,10 +357,17 @@ export function createRoutesService(
           });
         }
       }
-      const updated = await storage.updateDocument(orgId, existing.id, { ...data }, existing.meta, undefined, {
-        topic: RouteEvents.UPDATED,
-        payload: { orgId, id: existing.id, path: data.path, locale: data.locale },
-      });
+      const updated = await storage.updateDocument(
+        orgId,
+        existing.id,
+        { ...data },
+        existing.meta,
+        undefined,
+        {
+          topic: RouteEvents.UPDATED,
+          payload: { orgId, id: existing.id, path: data.path, locale: data.locale },
+        },
+      );
       if (updated.status !== "published") {
         const published = await storage.publishDocument(orgId, existing.id, {
           topic: RouteEvents.PUBLISHED,

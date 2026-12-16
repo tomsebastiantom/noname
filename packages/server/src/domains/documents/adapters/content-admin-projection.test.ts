@@ -113,6 +113,27 @@ describe("content admin projection maintenance", () => {
     expect(deletes).toHaveLength(1);
   });
 
+  it("projects the platform-seeded schema content types auth_provider and notification_email", async () => {
+    for (const type of ["auth_provider", "notification_email"]) {
+      const { db, inserts, deletes } = fakeDb({
+        document: documentRow({
+          type,
+          data: { title: { "en-US": `A ${type} entry` }, name: "Provider" },
+        }),
+        schema: {
+          fields: [
+            { key: "title", type: "text", required: false, isLocalizable: true, label: "Title" },
+            { key: "name", type: "text", required: false, isLocalizable: false, label: "Name" },
+          ],
+        },
+      });
+      await refreshContentAdminProjection(db, "org-1", ID);
+      expect(deletes).toHaveLength(0);
+      expect(inserts).toHaveLength(1);
+      expect(inserts[0]).toMatchObject({ type, documentId: ID, orgId: "org-1" });
+    }
+  });
+
   it("drops the projection for a preview copy", async () => {
     const { db, inserts, deletes } = fakeDb({
       document: documentRow({ environment: "preview" }),

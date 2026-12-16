@@ -3,20 +3,21 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import type { ContentTypeSchema } from "../../content-entries";
 import { fillContentTemplate, joinFieldNames, localeDisplayName } from "./content-admin-format";
-import { ContentModal } from "./content-modal";
 import {
+  buildPublishPlan,
   type ContentLocalePublication,
   type ContentPublication,
-  type PublishScope,
-  buildPublishPlan,
   fieldDisplayName,
+  type PublishScope,
   publishLocalesForScope,
 } from "./content-entry-editor-state";
 import type { ContentEntryAdminLabels } from "./content-entry-types";
+import { ContentModal } from "./content-modal";
 
 export interface PublishRequest {
   locales?: string[];
   all?: boolean;
+  shared?: boolean;
 }
 
 export interface ContentPublishDialogProps {
@@ -35,10 +36,7 @@ function localeOptionLabel(locale: string): string {
   return friendly === locale ? locale : `${friendly} (${locale})`;
 }
 
-function localeStateLabel(
-  row: ContentLocalePublication,
-  labels: ContentEntryAdminLabels,
-): string {
+function localeStateLabel(row: ContentLocalePublication, labels: ContentEntryAdminLabels): string {
   switch (row.state) {
     case "published":
       return labels.localeStatePublishedCurrentLabel;
@@ -90,6 +88,8 @@ export function ContentPublishDialog({
     confirmLabel = sharedPending
       ? labels.publishConfirmAllSharedLabel
       : labels.publishConfirmAllLabel;
+  } else if (chosen === "shared") {
+    confirmLabel = labels.publishConfirmSharedLabel;
   } else if (chosen !== null) {
     if (scope === "current" || chosen.length === 1) {
       const locale = localeOptionLabel(chosen[0] as string);
@@ -103,7 +103,8 @@ export function ContentPublishDialog({
     }
   }
 
-  const noSelectable = plan.enabledRows.length === 0 || !plan.enabledRows.some((row) => row.selectable);
+  const noSelectable =
+    plan.enabledRows.length === 0 || !plan.enabledRows.some((row) => row.selectable);
 
   return (
     <ContentModal
@@ -121,7 +122,13 @@ export function ContentPublishDialog({
             disabled={busy || chosen === null}
             onClick={() => {
               if (chosen === null) return;
-              onPublish(chosen === "all" ? { all: true } : { locales: chosen });
+              onPublish(
+                chosen === "all"
+                  ? { all: true }
+                  : chosen === "shared"
+                    ? { shared: true }
+                    : { locales: chosen },
+              );
             }}
           >
             {busy ? labels.publishingLabel : confirmLabel}
@@ -173,6 +180,16 @@ export function ContentPublishDialog({
         <legend className="mb-1 text-sm font-medium">{labels.publishScopeLegend}</legend>
 
         <div className="flex flex-col gap-1.5 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="content-publish-scope"
+              checked={scope === "shared"}
+              disabled={!plan.sharedEligible}
+              onChange={() => setScope("shared")}
+            />
+            <span>{labels.publishSharedScopeLabel}</span>
+          </label>
           <label className="flex items-center gap-2">
             <input
               type="radio"
@@ -260,10 +277,6 @@ export function ContentPublishDialog({
                           fields: joinFieldNames(changed),
                         })}
                       </span>
-                    ) : row.sharedCarrier ? (
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {labels.localeRowPublishWithSharedLabel}
-                      </span>
                     ) : null}
                     {missing.length > 0 ? (
                       <span className="mt-0.5 block text-xs text-destructive">
@@ -284,7 +297,7 @@ export function ContentPublishDialog({
           })}
         </ul>
 
-        {plan.nothingToPublish ? null : noSelectable ? (
+        {plan.nothingToPublish || plan.sharedEligible ? null : noSelectable ? (
           <p className="text-sm text-muted-foreground">{labels.publishNoSelectableLocalesLabel}</p>
         ) : null}
       </fieldset>

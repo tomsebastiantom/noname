@@ -19,26 +19,25 @@ import {
 import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
 import { CursorPager } from "../../../lib/pagination";
-import {
-  buildContentAdminUrl,
-  clearContentListFilters,
-  contentEntriesPagerQuery,
-  hasContentListCriteria,
-  type ContentAdminLocation,
-  type ContentListFilters,
-} from "./content-admin-url";
+import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import {
   fillContentTemplate,
   formatFullTimestamp,
   humanizeContentName,
   titleCaseStatus,
 } from "./content-admin-format";
-import { ContentModal } from "./content-modal";
+import {
+  buildContentAdminUrl,
+  type ContentAdminLocation,
+  type ContentListFilters,
+  clearContentListFilters,
+  contentEntriesPagerQuery,
+  hasContentListCriteria,
+} from "./content-admin-url";
 import { ContentEntryToolbar } from "./content-entry-toolbar";
 import type { ContentEntryAdminLabels } from "./content-entry-types";
-import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { ContentModal } from "./content-modal";
 
-const PAGE_SIZE = 50;
 const SKELETON_ROWS = 6;
 
 export interface ContentEntryListProps {
@@ -88,13 +87,13 @@ export function ContentEntryList({
 }: ContentEntryListProps) {
   const filters = location.filters;
   const [chooserOpen, setChooserOpen] = useState(false);
-  const pagerRef = useRef<CursorPager<ContentAdminEntryDto, ReturnType<typeof contentEntriesPagerQuery>> | null>(
-    null,
-  );
+  const pagerRef = useRef<CursorPager<
+    ContentAdminEntryDto,
+    ReturnType<typeof contentEntriesPagerQuery>
+  > | null>(null);
   if (pagerRef.current === null) {
     pagerRef.current = new CursorPager({
       query: contentEntriesPagerQuery(filters),
-      limit: PAGE_SIZE,
       fetchPage: ({ query, cursor, limit, signal }) =>
         listContentEntriesPage(
           {
@@ -107,10 +106,7 @@ export function ContentEntryList({
     });
   }
   const pager = pagerRef.current;
-  const subscribe = useCallback(
-    (listener: () => void) => pager.subscribe(listener),
-    [pager],
-  );
+  const subscribe = useCallback((listener: () => void) => pager.subscribe(listener), [pager]);
   const getSnapshot = useCallback(() => pager.getState(), [pager]);
   const pageState = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const query = useMemo(() => contentEntriesPagerQuery(filters), [filters]);
@@ -157,7 +153,13 @@ export function ContentEntryList({
             href={href}
             className="font-medium underline-offset-4 hover:underline"
             onClick={(event) => {
-              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
                 return;
               }
               event.preventDefault();
@@ -297,7 +299,10 @@ export function ContentEntryList({
         aria-busy={pageState.loading}
       >
         {loadingWithRows ? (
-          <div className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-primary" aria-hidden />
+          <div
+            className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-primary"
+            aria-hidden
+          />
         ) : null}
         {initialLoading ? (
           <div role="status" aria-label={labels.loadingLabel} className="p-3">
@@ -349,10 +354,10 @@ export function ContentEntryList({
             onRowClick={(entry) => openEntry(entry)}
           />
         ) : !pageError && !metaError ? (
-            <div className="flex flex-col items-start gap-3 p-6">
-              {emptyWorkspace ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
+          <div className="flex flex-col items-start gap-3 p-6">
+            {emptyWorkspace ? (
+              <>
+                <p className="text-sm text-muted-foreground">
                   {types.length === 0 && !metaLoading
                     ? labels.noContentTypesLabel
                     : labels.entriesEmptyMessage}

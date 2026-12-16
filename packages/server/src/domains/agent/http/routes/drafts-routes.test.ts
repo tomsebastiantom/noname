@@ -122,7 +122,7 @@ function app(withDrafts = true, withSwitches = false) {
     ),
   };
   const killSwitchService = {
-    list: vi.fn(async () => []),
+    list: vi.fn(async () => ({ items: [], nextCursor: null })),
     set: vi.fn(async (_orgId: string, input: { scope: string; enabled: boolean }) =>
       draft({
         orgId: "org-1",
@@ -145,6 +145,7 @@ function app(withDrafts = true, withSwitches = false) {
     registerAgentKillSwitchRoutes(routes, {
       service: killSwitchService as never,
       registryStorage: REGISTRY as never,
+      cursorCodec: TEST_CODEC,
     });
   }
   routes.onError((error, c) => {
@@ -345,6 +346,26 @@ describe("kill-switch routes", () => {
     permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
     const response = await routes.request("/kill-switches");
     expect(response.status).toBe(403);
+  });
+
+  it("returns the standard page envelope and refuses offset, bad limits and malformed cursors", async () => {
+    const { routes, killSwitchService } = app(false, true);
+    const page = await routes.request("/kill-switches?limit=2");
+    expect(page.status).toBe(200);
+    expect(killSwitchService.list).toHaveBeenCalledWith("org-1", { limit: 2, position: null });
+    await expect(page.json()).resolves.toMatchObject({ data: { items: [], nextCursor: null } });
+
+    const legacy = await routes.request("/kill-switches?offset=10");
+    expect(legacy.status).toBe(400);
+    expect(((await legacy.json()) as { code?: string }).code).toBe("VALIDATION_ERROR");
+
+    const invalidLimit = await routes.request("/kill-switches?limit=0");
+    expect(invalidLimit.status).toBe(400);
+    expect(((await invalidLimit.json()) as { code?: string }).code).toBe("INVALID_PAGE_LIMIT");
+
+    const malformed = await routes.request("/kill-switches?cursor=not-a-page-cursor");
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
   });
 
   it("sets the tenant stop with the acting user as the audit actor", async () => {

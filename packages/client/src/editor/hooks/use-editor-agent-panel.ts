@@ -101,8 +101,9 @@ export function useEditorAgentPanel({
     if (!enabled) return;
     setLoadingAgents(true);
     setError(null);
-    void fetchRegisteredAgents()
-      .then((rows) => {
+    void fetchRegisteredAgents(100)
+      .then((page) => {
+        const rows = page.items;
         setAgents(rows);
         setAgentId((current) => {
           if (current) return current;

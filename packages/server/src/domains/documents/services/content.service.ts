@@ -8,6 +8,8 @@ import type {
   ContentContentOpts,
   ContentDocumentService,
   ContentDocumentStore,
+  ContentEntryCursorPosition,
+  ContentEntryListStore,
   ContentPublicationStore,
   ContentPublicationSummary,
   ContentSnapshotStore,
@@ -18,10 +20,19 @@ import type {
   RefsReader,
   TenantSettingsStore,
 } from "../../../kernel/documents/ports";
+import { CONTENT_ENTRY_LIST_CURSOR_KIND } from "../../../kernel/documents/ports";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../../kernel/http/pagination";
 
 type ContentStores = ContentTypeRegistry &
   DocumentRowStore &
   ContentDocumentStore &
+  ContentEntryListStore &
   ContentPublicationStore &
   ContentSnapshotStore &
   DocumentOpLog &
@@ -68,6 +79,29 @@ export interface ContentServiceOptions {
     data: Record<string, unknown>,
     actorId: string,
   ) => Promise<Record<string, unknown>>;
+  /** Test/deployment injection; production resolves the shared env-configured codec lazily. */
+  cursorCodec?: CursorCodec;
+}
+
+/** Stable cursor binding for the per-type content-entry list. */
+export function contentEntryListFingerprint(type: string): string {
+  return pageCursorFingerprint({ filters: { type }, sort: "createdAt:desc,id:asc" });
+}
+
+const MICROS_RE = /^\d{1,20}$/;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Authenticated cursor payload is `[createdAtMicros, id]`; anything else is a malformed cursor. */
+export function assertContentEntryCursorPosition(
+  raw: readonly unknown[],
+): ContentEntryCursorPosition {
+  if (raw.length !== 2) throw new InvalidCursorError("malformed");
+  const [createdAtMicros, id] = raw;
+  if (typeof createdAtMicros !== "string" || !MICROS_RE.test(createdAtMicros)) {
+    throw new InvalidCursorError("malformed");
+  }
+  if (typeof id !== "string" || !UUID_SHAPE.test(id)) throw new InvalidCursorError("malformed");
+  return [createdAtMicros, id] as const;
 }
 
 export function createContentService(
@@ -76,6 +110,11 @@ export function createContentService(
   options: ContentServiceOptions = {},
 ): ContentDocumentService {
   const readSettings = options.getSettings ?? storageSettingsReader(storage);
+  let processCodec: CursorCodec | null = options.cursorCodec ?? null;
+  const resolveCodec = (): CursorCodec => {
+    if (!processCodec) processCodec = cursorCodecFromEnv();
+    return processCodec;
+  };
 
   /** Runs the configured write hook when there is one; identity otherwise. */
   async function persistReady(
@@ -282,13 +321,42 @@ export function createContentService(
       const rows = await storage.listDocuments(orgId, {
         type,
         ...(page?.limit !== undefined ? { limit: page.limit } : {}),
-        ...(page?.offset !== undefined ? { offset: page.offset } : {}),
       });
       const summaries = await summariesFor(orgId, type, rows);
       return rows.map((row) => {
         const publication = summaries.get(row.id);
         return publication ? { ...row, publication } : row;
       });
+    },
+
+    listEntriesPage: async (orgId, type, request) => {
+      const binding = {
+        kind: CONTENT_ENTRY_LIST_CURSOR_KIND,
+        fingerprint: contentEntryListFingerprint(type),
+      };
+      const position =
+        request.cursor === null
+          ? null
+          : assertContentEntryCursorPosition(resolveCodec().decode(request.cursor, binding));
+      const rows = await storage.listContentEntryRows(orgId, type, {
+        limit: request.limit,
+        position,
+      });
+      const built = pageFromRows(
+        rows,
+        request.limit,
+        (row) => [row.cursorCreatedAt, row.id] as const,
+        { codec: resolveCodec(), ...binding },
+      );
+      const entries: DocumentDTO[] = built.items.map(({ cursorCreatedAt: _cursor, ...row }) => row);
+      const summaries = await summariesFor(orgId, type, entries);
+      return {
+        items: entries.map((row) => {
+          const publication = summaries.get(row.id);
+          return publication ? { ...row, publication } : row;
+        }),
+        nextCursor: built.nextCursor,
+      };
     },
 
     countPublishedByType: (orgId, type) =>
@@ -453,10 +521,11 @@ export function createContentService(
       }
       const hasLocales = publishOptions.locales !== undefined;
       const wantsAll = publishOptions.all === true;
-      if (hasLocales === wantsAll) {
+      const wantsShared = publishOptions.shared === true;
+      if (Number(hasLocales) + Number(wantsAll) + Number(wantsShared) !== 1) {
         throw new ValidationError(
           "locales",
-          "provide either an explicit locales selection or all: true",
+          "provide exactly one of an explicit locales selection, all: true, or shared: true",
         );
       }
 
@@ -464,7 +533,7 @@ export function createContentService(
       if (wantsAll) {
         // "all" expands the tenant's enabled locales deterministically, in settings order.
         selected = enabled;
-      } else {
+      } else if (hasLocales) {
         const requested = publishOptions.locales ?? [];
         if (!Array.isArray(requested) || requested.length === 0) {
           throw new ValidationError("locales", "locales must be a non-empty list");
@@ -489,8 +558,11 @@ export function createContentService(
             selected.push(canonical);
           }
         }
+      } else {
+        // Shared-only publish: the shared slice goes live without a locale carrier.
+        selected = [];
       }
-      if (selected.length === 0) {
+      if (wantsAll && selected.length === 0) {
         throw new ValidationError("locales", "no enabled locales to publish");
       }
 
@@ -527,6 +599,22 @@ export function createContentService(
         if (!verdict.valid) {
           for (const error of verdict.errors ?? ["invalid value"]) {
             errors.push(`${locale}: ${error}`);
+          }
+        }
+      }
+      if (wantsShared) {
+        // The shared slice is validated on its own: the required shared fields and their schema
+        // values. Localized fields are not part of this publish and may stay incomplete drafts.
+        const sharedDraft: Record<string, unknown> = {};
+        for (const field of schemaRow.schema.fields) {
+          if (!field.isLocalizable && existing.data[field.key] !== undefined) {
+            sharedDraft[field.key] = existing.data[field.key];
+          }
+        }
+        const verdict = validator.validate(schemaRow.schema, sharedDraft, []);
+        if (!verdict.valid) {
+          for (const error of verdict.errors ?? ["invalid value"]) {
+            errors.push(`shared: ${error}`);
           }
         }
       }

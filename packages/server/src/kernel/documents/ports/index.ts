@@ -5,6 +5,7 @@ export * from "./content";
 export * from "./content-admin-search";
 export * from "./content-collection-store";
 export * from "./content-document-store";
+export * from "./content-entry-list";
 export * from "./content-publication-store";
 export * from "./content-queries";
 export * from "./content-services";

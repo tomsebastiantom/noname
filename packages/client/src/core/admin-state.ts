@@ -88,8 +88,6 @@ export const ADMIN_STATE = {
     error: "/admin/team/error",
   },
   routing: {
-    pages: "/admin/routing/pages",
-    nextCursor: "/admin/routing/nextCursor",
     currentPage: "/admin/routing/currentPage",
     loading: "/admin/routing/loading",
     error: "/admin/routing/error",
@@ -142,9 +140,6 @@ export const ADMIN_STATE = {
     mediaAssetsLoading: "/admin/content/mediaAssetsLoading",
     /** One media asset's preview metadata, keyed by asset id (the field reads it instead of calling the API). */
     assetPreviews: "/admin/content/assetPreviews",
-    /** One reference target's entries + schema, keyed by content type. */
-    referenceOptions: "/admin/content/referenceOptions",
-    richTextPicker: "/admin/content/richTextPicker",
     assetUploads: "/admin/content/assetUploads",
     entries: "/admin/content/entries",
     entryFields: "/admin/content/entryFields",
@@ -238,6 +233,11 @@ export const ADMIN_STATE = {
   },
   agents: {
     registry: "/admin/agents/registry",
+    registryNextCursor: "/admin/agents/registryNextCursor",
+    /** Cursor history for the registry table: first page is `null`, Next pushes `nextCursor`. */
+    registryCursors: "/admin/agents/registryCursors",
+    /** Whether the signed-in (non-admin) user owns at least one registered agent. */
+    hasOwnedAgents: "/admin/agents/hasOwnedAgents",
     tasks: "/admin/agents/tasks",
     tasksNextCursor: "/admin/agents/tasksNextCursor",
     /** Cursor history for the tasks table: first page is `null`, Next pushes `nextCursor`. */
@@ -253,6 +253,8 @@ export const ADMIN_STATE = {
     budgetSaved: "/admin/agents/budgetSaved",
     /** The open task's per-tool decisions (SRV-EX-08), loaded by a catalog action. */
     taskApprovals: "/admin/agents/taskApprovals",
+    taskApprovalsNextCursor: "/admin/agents/taskApprovalsNextCursor",
+    taskApprovalsCursors: "/admin/agents/taskApprovalsCursors",
   },
   /**
    * The F4 human half (L37): drafts a person reviews and the per-task tool decisions that unblock a parked run.
@@ -281,6 +283,8 @@ export const ADMIN_STATE = {
     budget: "/admin/agent-policy/budget",
     storedPolicies: "/admin/agent-policy/stored-policies",
     killSwitches: "/admin/agent-policy/kill-switches",
+    killSwitchesNextCursor: "/admin/agent-policy/kill-switches-next-cursor",
+    killSwitchesCursors: "/admin/agent-policy/kill-switches-cursors",
     killSwitchesError: "/admin/agent-policy/kill-switches-error",
     registry: "/admin/agent-policy/registry",
     loading: "/admin/agent-policy/loading",
@@ -341,9 +345,4 @@ export function contentAssetUploadPath(requestId: string): string {
 /** One media asset's preview metadata, keyed by the asset id the field holds. */
 export function contentAssetPreviewPath(assetId: string): string {
   return `${ADMIN_STATE.content.assetPreviews}/${assetId}`;
-}
-
-/** One reference target's picker rows + schema, keyed by content type. */
-export function contentReferenceOptionsPath(contentType: string): string {
-  return `${ADMIN_STATE.content.referenceOptions}/${contentType}`;
 }

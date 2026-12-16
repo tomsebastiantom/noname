@@ -1,12 +1,30 @@
 import { isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
-import { agentOkDtoSchema, agentRouteTable } from "@noname/contracts";
+import {
+  agentOkDtoSchema,
+  agentRegistryListQuerySchema,
+  agentRouteTable,
+} from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
+import {
+  AGENT_REGISTRY_CURSOR_KIND,
+  type AgentRegistryPageRequest,
+  agentCursorCodec,
+  agentRegistryFingerprint,
+  assertAgentRegistryCursorPosition,
+} from "../../pagination";
 import type { AgentRegistryService } from "../../registry-service";
 
 const registerAgentSchema = z.object({
@@ -25,31 +43,65 @@ export function registerAgentRegistryRoutes(
   routes: Hono,
   registry: AgentRegistryService,
   killSwitches?: {
-    list(
-      orgId: string,
-    ): Promise<Array<{ scope: string; agentId: string | null; enabled: boolean }>>;
+    pausedAgentIds(orgId: string, agentIds: readonly string[]): Promise<Set<string>>;
   },
+  options: { cursorCodec?: CursorCodec } = {},
 ): void {
   routes.get("/registry", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
-    const agents = await registry.list(orgId);
-    // F2 visibility: an agent's own row says it is stopped, not only the switch table. One read for the org.
-    let paused: (agent: { id: string }) => boolean = () => false;
-    if (killSwitches) {
-      const switches = await killSwitches.list(orgId);
-      const tenantStopped = switches.some((row) => row.scope === "tenant" && row.enabled);
-      const stoppedAgents = new Set(
-        switches.filter((row) => row.scope === "agent" && row.enabled).map((row) => row.agentId),
+    const parsed = agentRegistryListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "agent registry query",
+        issue?.message ?? "Invalid agent registry query",
       );
-      paused = (agent) => tenantStopped || stoppedAgents.has(agent.id);
     }
+    // The owner scope is a store predicate before the page boundary (used by non-admin writers to
+    // know whether they own any agent without reading the whole registry). It is part of the cursor
+    // binding, so a cursor from the unscoped list cannot be replayed under `mine=true`.
+    const filter = parsed.data.mine ? { ownerUserId: auth.userId } : {};
+    let pageRequest: AgentRegistryPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: options.cursorCodec ?? agentCursorCodec(),
+        kind: AGENT_REGISTRY_CURSOR_KIND,
+        fingerprint: agentRegistryFingerprint(filter),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertAgentRegistryCursorPosition(request.position),
+      };
+    }
+    const page = await registry.list(orgId, pageRequest, filter);
+    // F2 visibility: an agent's own row says it is stopped, not only the switch table. The lookup is
+    // bounded by this page's agent ids (the tenant row + matching per-agent rows), never the whole table.
+    const pausedIds = killSwitches
+      ? await killSwitches.pausedAgentIds(
+          orgId,
+          page.items.map((agent) => agent.id),
+        )
+      : null;
     return ok(
       c,
       parseWire(
         agentRouteTable.registry.response,
-        agents.map((agent) => ({ ...agent, paused: paused(agent) })),
+        {
+          items: page.items.map((agent) =>
+            pausedIds ? { ...agent, paused: pausedIds.has(agent.id) } : agent,
+          ),
+          nextCursor: page.nextCursor,
+        },
         "agent registry",
       ),
     );

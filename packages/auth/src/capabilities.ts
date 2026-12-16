@@ -76,7 +76,6 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminHome: { any: STAFF_PERMISSION_ANY },
 
   // content, pages, layouts
-  PageTreeAdmin: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
   PageEntryAdmin: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
   ContentEntryAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   LayoutEntryAdmin: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },

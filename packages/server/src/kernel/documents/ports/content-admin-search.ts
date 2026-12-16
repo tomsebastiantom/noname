@@ -8,7 +8,7 @@ import type { DocumentStatus } from "./common";
  * owns the keyset predicate and index-friendly ordering; the service owns cursor encoding and the
  * strict wire projection.
  */
-export type ContentAdminSort = "updatedAt" | "createdAt" | "type" | "relevance";
+export type ContentAdminSort = "updatedAt" | "createdAt" | "type" | "label" | "relevance";
 
 export type ContentAdminDirection = "asc" | "desc";
 

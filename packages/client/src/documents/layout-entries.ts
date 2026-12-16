@@ -107,28 +107,14 @@ export async function listLayoutsPage(
 }
 
 /**
- * Gather option rows for a selector by following the server cursors. This is not filtering or
- * sorting in the browser: each page is the server's keyset page; it only collects the finite
- * option set. Admin lists use `CursorPager` directly and never call this.
+ * One bounded page of layout selector options (never a client loop over all cursors). One row per
+ * template; callers that need more express the narrowing through the server `q`/filters.
  */
-export async function listAllLayouts(
-  query: Omit<LayoutListQuery, "limit" | "cursor"> = {},
-): Promise<LayoutDto[]> {
-  const rows: LayoutDto[] = [];
-  let cursor: string | null = null;
-  do {
-    const page = await listLayoutsPage({ ...query, limit: 200, ...(cursor ? { cursor } : {}) });
-    rows.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return rows;
-}
-
-/** One row per template (draft preferred while editing), sorted by template name for a selector. */
-export async function listLayoutOptions(
-  query: Omit<LayoutListQuery, "limit" | "cursor"> = {},
+export async function listLayoutSummaries(
+  query: LayoutListQueryInput = {},
 ): Promise<LayoutSummary[]> {
-  const rows = await listAllLayouts(query);
+  const page = await listLayoutsPage({ ...query, limit: Math.min(query.limit ?? 200, 200) });
+  const rows = page.items;
   const byKey = new Map<string, LayoutDto>();
   for (const row of rows) {
     const existing = byKey.get(row.key);

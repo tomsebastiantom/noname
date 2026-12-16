@@ -372,6 +372,15 @@ export const contentAdminEntries = pgTable(
     ),
     // Content type A-Z / Z-A (and a type filter followed by the id tie-breaker).
     index("content_admin_entries_org_type_sort_idx").on(t.orgId, t.type, t.documentId),
+    // Name/label A-Z / Z-A, with the unique id tie-breaker matching the keyset comparison.
+    index("content_admin_entries_org_label_idx").on(t.orgId, t.label, t.documentId),
+    index("content_admin_entries_org_type_label_idx").on(t.orgId, t.type, t.label, t.documentId),
+    index("content_admin_entries_org_status_label_idx").on(
+      t.orgId,
+      t.status,
+      t.label,
+      t.documentId,
+    ),
     index("content_admin_entries_search_vector_gin").using("gin", t.searchVector),
     index("content_admin_entries_label_trgm").using("gin", t.label.op("gin_trgm_ops")),
   ],

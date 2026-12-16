@@ -6,6 +6,7 @@ import {
 } from "@noname/auth";
 import {
   APPROVAL_GUARDED_TOOLS,
+  agentToolApprovalListQuerySchema,
   agentTaskListQuerySchema,
   agentRouteTable,
   agentTaskRejectionDtoSchema,
@@ -14,6 +15,7 @@ import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import {
   type CursorPosition,
+  pageFromRows,
   parsePageQuery,
   parsePageRequest,
 } from "../../../../kernel/http/pagination";
@@ -24,8 +26,10 @@ import { requireActorPermission } from "../../../auth/http/middleware";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import {
   AGENT_TASKS_CURSOR_KIND,
+  AGENT_TOOL_APPROVALS_CURSOR_KIND,
   type AgentListPageRequest,
   agentCursorCodec,
+  agentToolApprovalsFingerprint,
   agentTasksFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
@@ -263,10 +267,58 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     const orgId = getOrgId(c);
     const task = await service.get(orgId, c.req.param("id"));
     if (!task) return c.json({ error: "Not found" }, 404);
-    const approvals = await taskStorage.listToolApprovals(orgId, task.id);
+    const parsed = agentToolApprovalListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "agent tool approvals query",
+        issue?.message ?? "Invalid agent tool approvals query",
+      );
+    }
+    let pageRequest: AgentListPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: deps.cursorCodec ?? agentCursorCodec(),
+        kind: AGENT_TOOL_APPROVALS_CURSOR_KIND,
+        fingerprint: agentToolApprovalsFingerprint({ taskId: task.id }),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertAgentListCursorPosition(request.position),
+      };
+    }
+    const rows = await taskStorage.listToolApprovals(orgId, task.id, pageRequest);
+    const page =
+      rows.length <= pageRequest.limit
+        ? { items: rows, nextCursor: null }
+        : pageFromRows(
+            rows,
+            pageRequest.limit,
+            (row) => [row.cursorCreatedAt, row.id] as const,
+            {
+              codec: deps.cursorCodec ?? agentCursorCodec(),
+              kind: AGENT_TOOL_APPROVALS_CURSOR_KIND,
+              fingerprint: agentToolApprovalsFingerprint({ taskId: task.id }),
+            },
+          );
     return ok(
       c,
-      parseWire(agentRouteTable.toolApprovals.response, { approvals }, "tool approvals"),
+      parseWire(
+        agentRouteTable.toolApprovals.response,
+        {
+          items: page.items.map(({ cursorCreatedAt: _cursor, ...row }) => row),
+          nextCursor: page.nextCursor,
+        },
+        "tool approvals",
+      ),
     );
   });
 
@@ -301,12 +353,13 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     // Resume the run if nothing it needs is still outstanding; a parked run becomes claimable again (SRV-EX-08).
     if (task.status === "awaiting_approval") {
       const approvedNow = await taskStorage.approvedTools(orgId, task.id);
-      const decisions = await taskStorage.listToolApprovals(orgId, task.id);
       // Blocked means: a guarded tool was decided against and is still not approved. Nothing else keeps a parked run parked.
-      const stillBlocked = decisions
-        .filter((row) => row.decision === "rejected")
-        .map((row) => row.tool)
-        .filter((tool) => APPROVAL_GUARDED_TOOLS.includes(tool) && !approvedNow.includes(tool));
+      const rejected = await taskStorage.rejectedTools(
+        orgId,
+        task.id,
+        APPROVAL_GUARDED_TOOLS,
+      );
+      const stillBlocked = rejected.filter((tool) => !approvedNow.includes(tool));
       if (stillBlocked.length === 0) {
         const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
         // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through

@@ -1,4 +1,4 @@
-import { useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
 import { AGENT_CATALOGUE, type AgentPolicies } from "@noname/contracts";
 import { useMemo, useState } from "react";
 import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
@@ -52,6 +52,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
   const labels = props;
   const catalog = useCatalogSubmit();
   const { submit, error, success } = catalog;
+  const { execute } = useActions();
   const { loading: sessionLoading, session, retry: retrySession } = useAdminSession();
 
   const budget = useStateValue(ADMIN_STATE.agentPolicy.budget) as
@@ -62,6 +63,14 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
     (useStateValue(ADMIN_STATE.agentPolicy.storedPolicies) as AgentPolicies | undefined) ?? {};
   const killSwitches =
     (useStateValue(ADMIN_STATE.agentPolicy.killSwitches) as AgentKillSwitch[] | undefined) ?? [];
+  const killSwitchesNextCursor = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesNextCursor) as
+    | string
+    | null
+    | undefined;
+  const killSwitchesCursors =
+    (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesCursors) as
+      | Array<string | null>
+      | undefined) ?? [null];
   const killSwitchesError = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesError) as
     | string
     | null
@@ -213,6 +222,26 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
     : null;
   const editingEffective = editingEntry ? effectivePolicy(budget, editingEntry.type) : null;
   const tenant = tenantSwitch(killSwitches);
+
+  function nextSwitchesPage(): void {
+    if (!killSwitchesNextCursor) return;
+    void execute({
+      action: "loadAgentPolicyKillSwitches",
+      params: {
+        cursor: killSwitchesNextCursor,
+        cursors: [...killSwitchesCursors, killSwitchesNextCursor],
+      },
+    });
+  }
+
+  function previousSwitchesPage(): void {
+    if (killSwitchesCursors.length <= 1) return;
+    const history = killSwitchesCursors.slice(0, -1);
+    void execute({
+      action: "loadAgentPolicyKillSwitches",
+      params: { cursor: history[history.length - 1] ?? null, cursors: history },
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -478,6 +507,28 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
             rowKey={(row) => row.id}
             emptyMessage={labels.emptyKillSwitchesLabel}
           />
+          {killSwitches.length > 0 || killSwitchesCursors.length > 1 ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={killSwitchesCursors.length <= 1}
+                onClick={previousSwitchesPage}
+              >
+                {labels.previousLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!killSwitchesNextCursor}
+                onClick={nextSwitchesPage}
+              >
+                {labels.nextLabel}
+              </Button>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
             <div>

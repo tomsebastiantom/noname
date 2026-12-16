@@ -1,4 +1,5 @@
 import type { WriteAudit } from "@noname/auth";
+import type { CursorPage } from "@noname/contracts";
 import type { ContentTypeSchema } from "@noname/documents";
 import type { ContentEntryDTO, DocumentEnvironment, DocumentStatus } from "./common";
 import type { ContentContentOpts, ContentTypeDTO } from "./content";
@@ -9,6 +10,8 @@ export interface ContentPublishOptions {
   locales?: string[];
   /** Publish every locale enabled in tenant settings. Mutually exclusive with `locales`. */
   all?: boolean;
+  /** Publish only the entry-wide shared slice; no locale is selected or written. Mutually exclusive with `locales`/`all`. */
+  shared?: boolean;
   /** The draft revision the editor reviewed. Required for tenant content entries. */
   expectedRevision?: number;
   audit?: WriteAudit;
@@ -42,11 +45,16 @@ export interface ContentDocumentService {
     data: Record<string, unknown>,
     opts?: ContentContentOpts,
   ): Promise<ContentEntryDTO>;
-  findByType(
+  findByType(orgId: string, type: string, page?: { limit?: number }): Promise<ContentEntryDTO[]>;
+  /**
+   * Standard cursor page over one content type: live full entry rows, `created_at DESC, id ASC`.
+   * Internal callers that need every row keep using `findByType`; HTTP list reads use this method.
+   */
+  listEntriesPage(
     orgId: string,
     type: string,
-    page?: { limit?: number; offset?: number },
-  ): Promise<ContentEntryDTO[]>;
+    request: { limit: number; cursor: string | null },
+  ): Promise<CursorPage<ContentEntryDTO>>;
   /** Exact number of published entries of one content type (setup-checklist existence check). */
   countPublishedByType(orgId: string, type: string): Promise<number>;
   search(orgId: string, type: string, query: string): Promise<ContentEntryDTO[]>;

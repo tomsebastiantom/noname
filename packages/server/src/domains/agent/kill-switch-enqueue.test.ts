@@ -48,6 +48,7 @@ function storage(): AgentTaskStorage & { create: ReturnType<typeof vi.fn> } {
     resumeFromApproval: vi.fn(async () => {}),
     approvedTools: vi.fn(async () => []),
     listToolApprovals: vi.fn(async () => []),
+    rejectedTools: vi.fn(async () => []),
   } as unknown as AgentTaskStorage & { create: ReturnType<typeof vi.fn> };
 }
 

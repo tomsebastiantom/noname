@@ -1,18 +1,19 @@
 // @vitest-environment happy-dom
+
+import type { ContentEntryDto } from "@noname/contracts";
 import { layoutEntry } from "@noname/layout-defaults";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContentEditorTarget } from "./content-admin-url";
-import type { ContentEntryDto } from "@noname/contracts";
-import type { ContentEntryAdminLabels } from "./content-entry-types";
 import type { ContentLocalePublication, ContentPublication } from "./content-entry-editor-state";
+import type { ContentEntryAdminLabels } from "./content-entry-types";
 
 const api = vi.hoisted(() => ({
   getContentType: vi.fn(),
   getContentEntry: vi.fn(),
   listEnabledContentLocales: vi.fn(),
-  listEntries: vi.fn(),
+  listContentEntriesPage: vi.fn(),
   saveContentEntry: vi.fn(),
   publishContentEntry: vi.fn(),
   createContentEntry: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock("../../../documents/content-entries", async (importOriginal) => {
     getContentType: api.getContentType,
     getContentEntry: api.getContentEntry,
     listEnabledContentLocales: api.listEnabledContentLocales,
-    listEntries: api.listEntries,
+    listContentEntriesPage: api.listContentEntriesPage,
     saveContentEntry: api.saveContentEntry,
     publishContentEntry: api.publishContentEntry,
     createContentEntry: api.createContentEntry,
@@ -167,26 +168,28 @@ beforeEach(() => {
     locales: ["en-US", "fr-FR"],
     defaultLocale: "en-US",
   });
-  api.listEntries.mockResolvedValue([]);
+  api.listContentEntriesPage.mockResolvedValue({ items: [], nextCursor: null });
   api.fetchScopeCollections.mockResolvedValue([]);
   api.fetchRefBackrefs.mockResolvedValue([]);
-  api.saveContentEntry.mockImplementation(async (input: { values: Record<string, string>; locale: string }) => {
-    const entry = baseEntry();
-    const title = entry.data.title as Record<string, string>;
-    return {
-      ...entry,
-      revision: 3,
-      data: {
-        ...entry.data,
-        title: { ...title, [input.locale]: input.values.title },
-        price: input.values.price,
-      },
-      publication: publication(entry.publication!.locales, {
-        hasDraftChanges: true,
-        changedFields: ["price"],
-      }),
-    };
-  });
+  api.saveContentEntry.mockImplementation(
+    async (input: { values: Record<string, string>; locale: string }) => {
+      const entry = baseEntry();
+      const title = entry.data.title as Record<string, string>;
+      return {
+        ...entry,
+        revision: 3,
+        data: {
+          ...entry.data,
+          title: { ...title, [input.locale]: input.values.title },
+          price: input.values.price,
+        },
+        publication: publication(entry.publication!.locales, {
+          hasDraftChanges: true,
+          changedFields: ["price"],
+        }),
+      };
+    },
+  );
   api.publishContentEntry.mockResolvedValue({
     entry: {
       ...baseEntry(),
@@ -280,7 +283,7 @@ async function renderHarness(initialLocale?: string) {
     root.render(<EditorHarness initialLocale={initialLocale} />);
   });
   await flush();
-  await waitFor(() => container.querySelector('input#title') !== null, "editor field did not load");
+  await waitFor(() => container.querySelector("input#title") !== null, "editor field did not load");
 }
 
 function titleInput(): HTMLInputElement {
@@ -297,8 +300,8 @@ function typeInto(input: HTMLInputElement, value: string) {
 }
 
 function tab(localeCode: string): HTMLButtonElement {
-  const button = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((candidate) =>
-    candidate.textContent?.includes(localeCode),
+  const button = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (candidate) => candidate.textContent?.includes(localeCode),
   );
   if (!button) throw new Error(`no locale tab for ${localeCode}`);
   return button;
@@ -311,17 +314,21 @@ describe("ContentEntryEditor locale tabs, shared section and dirty guard", () =>
     expect(container.textContent).toContain(LABELS.sharedFieldsHeading);
     expect(container.querySelectorAll("input#price")).toHaveLength(1);
     expect(container.querySelectorAll("input#title")).toHaveLength(1);
-    expect([...container.querySelectorAll('[role="tab"]')].map((node) => node.getAttribute("aria-selected"))).toEqual([
-      "true",
-      "false",
-    ]);
+    expect(
+      [...container.querySelectorAll('[role="tab"]')].map((node) =>
+        node.getAttribute("aria-selected"),
+      ),
+    ).toEqual(["true", "false"]);
     expect(titleInput().value).toBe("Hello");
 
     await act(async () => {
       tab("fr-FR").click();
     });
     await flush();
-    await waitFor(() => tab("fr-FR").getAttribute("aria-selected") === "true", "locale did not switch");
+    await waitFor(
+      () => tab("fr-FR").getAttribute("aria-selected") === "true",
+      "locale did not switch",
+    );
     await waitFor(() => titleInput().value === "", "empty French title was not loaded");
     expect(container.querySelector<HTMLInputElement>("input#price")?.value).toBe("10");
     expect(container.textContent).toContain("Falls back");

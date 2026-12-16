@@ -23,7 +23,9 @@ export interface EvidencePageRequest {
 export const EVIDENCE_RECORDS_CURSOR_KIND = "evidence.records";
 export const EVIDENCE_AUDIT_CURSOR_KIND = "evidence.audit";
 export const PLATFORM_AUDIT_CURSOR_KIND = "platform.audit";
+export const EVIDENCE_LINKS_CURSOR_KIND = "evidence.links";
 export const EVIDENCE_LIST_SORT = "recordedAt:desc,id:desc";
+export const EVIDENCE_LINK_SORT = "createdAt:desc,id:desc";
 
 export interface EvidenceRecordListFilter {
   type?: string;
@@ -56,6 +58,14 @@ export function evidenceAuditFingerprint(filter: EvidenceAuditListFilter): strin
       subjectId: filter.subjectId ?? null,
     },
     sort: EVIDENCE_LIST_SORT,
+  });
+}
+
+/** A record's links are always scoped to that record, so a cursor from another record is refused. */
+export function evidenceLinksFingerprint(recordId: string): string {
+  return pageCursorFingerprint({
+    filters: { recordId },
+    sort: EVIDENCE_LINK_SORT,
   });
 }
 

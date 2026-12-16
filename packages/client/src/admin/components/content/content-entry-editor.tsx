@@ -1,10 +1,9 @@
 import type { ContentEntryDto } from "@noname/contracts";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ContentEntryFieldInput } from "../../../components/content/content-entry-field-input";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import { ContentEntryFieldInput } from "../../../components/content/content-entry-field-input";
-import type { ReferenceFieldOptions } from "../../../core/actions/content";
 import {
   CONTENT_DEFAULT_LOCALE,
   type ContentPublishResult,
@@ -17,13 +16,12 @@ import {
   getContentType,
   isEditableField,
   listEnabledContentLocales,
-  listEntries,
   publishContentEntry,
   saveContentEntry,
 } from "../../../documents/content-entries";
-import { formatCollectionId, parseCollectionId } from "../../document-folder";
 import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
+import { formatCollectionId, parseCollectionId } from "../../document-folder";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
 import {
   fillContentTemplate,
@@ -60,8 +58,6 @@ export interface ContentEntryEditorProps {
   onDirtyChange: (dirty: boolean) => void;
 }
 
-type LoadedReferenceOptions = Record<string, ReferenceFieldOptions>;
-
 function localeName(locale: string): string {
   const friendly = localeDisplayName(locale);
   return friendly === locale ? locale : `${friendly} (${locale})`;
@@ -84,30 +80,6 @@ function publicationStateLabel(
     default:
       return labels.localeStateDisabledLabel;
   }
-}
-
-async function loadReferenceOptions(
-  schema: ContentTypeSchema,
-): Promise<LoadedReferenceOptions> {
-  const referenceTypes = [
-    ...new Set(
-      schema.fields
-        .filter((field) => field.type === "reference" && field.references)
-        .map((field) => field.references as string),
-    ),
-  ];
-  const pairs = await Promise.all(
-    referenceTypes.map(async (refType): Promise<[string, ReferenceFieldOptions]> => {
-      try {
-        const [entries, typeDef] = await Promise.all([listEntries(refType), getContentType(refType)]);
-        return [refType, { entries, schema: typeDef?.schema ?? null }];
-      } catch {
-        // A reference target the operator cannot read must not block editing the entry itself.
-        return [refType, { entries: [], schema: null }];
-      }
-    }),
-  );
-  return Object.fromEntries(pairs);
 }
 
 function activeLocaleFor(
@@ -173,7 +145,6 @@ export function ContentEntryEditor({
   const [disabledLocales, setDisabledLocales] = useState<string[]>([]);
   const [values, setValues] = useState<ContentEditorValues>({});
   const [baseline, setBaseline] = useState<ContentEditorValues>({});
-  const [referenceOptions, setReferenceOptions] = useState<LoadedReferenceOptions>({});
   const [folderInput, setFolderInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -208,8 +179,6 @@ export function ContentEntryEditor({
         );
       }
       const typeSchema = typeDef.schema;
-      const referencePromise = loadReferenceOptions(typeSchema);
-
       let rawEntry: ContentEntryDto | null = null;
       let locales: string[];
       let nextDefaultLocale: string;
@@ -220,9 +189,7 @@ export function ContentEntryEditor({
         const publication = rawEntry.publication;
         if (publication) {
           locales = publication.locales.filter((item) => item.enabled).map((item) => item.locale);
-          disabled = publication.locales
-            .filter((item) => !item.enabled)
-            .map((item) => item.locale);
+          disabled = publication.locales.filter((item) => !item.enabled).map((item) => item.locale);
           nextDefaultLocale = publication.defaultLocale;
         } else {
           const settings = await listEnabledContentLocales().catch(() => ({
@@ -246,8 +213,6 @@ export function ContentEntryEditor({
       }
       const active = activeLocaleFor(target.locale, locales, nextDefaultLocale);
       const nextValues = editorValuesForLocale(rawEntry, typeSchema, active);
-      const refs = await referencePromise;
-      if (cancelled) return;
       loadedKeyRef.current = targetKey;
       setSchema(typeSchema);
       setEntry(rawEntry);
@@ -257,7 +222,6 @@ export function ContentEntryEditor({
       setDisabledLocales(disabled);
       setValues(nextValues);
       setBaseline(nextValues);
-      setReferenceOptions(refs);
       setFolderInput(formatCollectionId(rawEntry?.collectionId));
       setPhase("ready");
     };
@@ -273,8 +237,7 @@ export function ContentEntryEditor({
   }, [targetKey, loadNonce]);
 
   const fallbackHints = useMemo(
-    () =>
-      schema ? localizableFallbackHints(entry, schema, locale, defaultLocale) : {},
+    () => (schema ? localizableFallbackHints(entry, schema, locale, defaultLocale) : {}),
     [entry, schema, locale, defaultLocale],
   );
 
@@ -500,11 +463,12 @@ export function ContentEntryEditor({
   const localizableFields = editableFields.filter((field) => field.isLocalizable);
   const skippedFields = (schema?.fields ?? []).filter((field) => !isEditableField(field.type));
   const isNew = target.kind === "new" || !entry;
-  const title = entry && schema
-    ? entryLabel(entry, schema, locale, defaultLocale) || labels.untitledEntryLabel
-    : isNew
-      ? labels.newEntryLabel
-      : labels.untitledEntryLabel;
+  const title =
+    entry && schema
+      ? entryLabel(entry, schema, locale, defaultLocale) || labels.untitledEntryLabel
+      : isNew
+        ? labels.newEntryLabel
+        : labels.untitledEntryLabel;
   const publicationForLocale = (candidate: string) =>
     entry?.publication?.locales.find((item) => item.locale === candidate);
 
@@ -549,7 +513,11 @@ export function ContentEntryEditor({
             <AlertDescription>{loadError ?? labels.entryNotFoundLabel}</AlertDescription>
           </Alert>
           <div>
-            <Button type="button" variant="outline" onClick={() => setLoadNonce((nonce) => nonce + 1)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLoadNonce((nonce) => nonce + 1)}
+            >
               {labels.retryLabel}
             </Button>
           </div>
@@ -668,7 +636,6 @@ export function ContentEntryEditor({
                     referenceLabels={labels}
                     contentFieldLabels={labels}
                     richTextLabels={labels}
-                    referenceOptions={referenceOptions}
                     contentDocumentId={entry?.id ?? null}
                   />
                 ))}
@@ -713,7 +680,6 @@ export function ContentEntryEditor({
                         referenceLabels={labels}
                         contentFieldLabels={labels}
                         richTextLabels={labels}
-                        referenceOptions={referenceOptions}
                         contentDocumentId={entry?.id ?? null}
                       />
                       {hintText ? (

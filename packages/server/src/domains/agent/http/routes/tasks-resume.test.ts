@@ -106,17 +106,7 @@ describe("resume a parked run", () => {
     const resumed = task({ status: "pending" });
     const storage = {
       approvedTools: vi.fn(async () => ["generateLayoutDraft"]),
-      listToolApprovals: vi.fn(async () => [
-        {
-          id: "a1",
-          taskId: "task-1",
-          tool: "generateLayoutDraft",
-          decision: "approved",
-          reason: null,
-          actorId: "user-1",
-          createdAt: new Date(),
-        },
-      ]),
+      rejectedTools: vi.fn(async () => []),
       resumeFromApproval: vi.fn(async () => resumed),
       recordToolApproval: vi.fn(async () => ({
         id: "a1",
@@ -150,7 +140,7 @@ describe("resume a parked run", () => {
   it("does not enqueue when the run did not actually resume", async () => {
     const storage = {
       approvedTools: vi.fn(async () => []),
-      listToolApprovals: vi.fn(async () => []),
+      rejectedTools: vi.fn(async () => []),
       // The row was no longer parked (a completed run); the CAS returned null.
       resumeFromApproval: vi.fn(async () => null),
       recordToolApproval: vi.fn(async () => ({

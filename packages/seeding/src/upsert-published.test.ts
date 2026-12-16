@@ -190,4 +190,26 @@ describe("upsertPublished", () => {
     expect(result).toEqual({ id: "row-1", created: false, published: false });
     expect(api).toHaveBeenCalledTimes(1);
   });
+
+  it("follows listPage cursors until the matching row is found", async () => {
+    const pages = [
+      { items: [{ id: "row-1", key: "other", status: "published" }], nextCursor: "next-1" },
+      { items: [{ id: "row-2", key: "home", status: "published" }], nextCursor: null },
+    ];
+    const api = vi.fn(async (method: string, path: string) => {
+      if (method !== "GET") return { data: {} };
+      const index = path.includes("cursor=next-1") ? 1 : 0;
+      return { data: pages[index] };
+    }) as unknown as SeederApi;
+
+    const result = await upsertPublished(api, { ...base, listPage: true });
+
+    expect(result).toEqual({ id: "row-2", created: false, published: false });
+    expect(api).toHaveBeenCalledWith("GET", `${base.listPath}&limit=200`);
+    expect(api).toHaveBeenCalledWith(
+      "GET",
+      `${base.listPath}&limit=200&cursor=next-1`,
+    );
+    expect(api).not.toHaveBeenCalledWith("POST", base.createPath, expect.anything());
+  });
 });

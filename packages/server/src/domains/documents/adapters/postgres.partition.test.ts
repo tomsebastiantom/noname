@@ -4,6 +4,7 @@ import type {
   AssetDocumentStore,
   ContentCollectionStore,
   ContentDocumentStore,
+  ContentEntryListStore,
   ContentPublicationStore,
   ContentSnapshotStore,
   ContentTypeRegistry,
@@ -47,6 +48,7 @@ interface Stores {
   TenantSettingsStore: TenantSettingsStore;
   DocumentRowStore: DocumentRowStore;
   ContentDocumentStore: ContentDocumentStore;
+  ContentEntryListStore: ContentEntryListStore;
   ContentPublicationStore: ContentPublicationStore;
   ContentCollectionStore: ContentCollectionStore;
   AssetDocumentStore: AssetDocumentStore;
@@ -92,6 +94,7 @@ const PARTITION = {
     "findDocumentsWithDataMentioning",
   ],
   ContentDocumentStore: ["listPublishedContent", "findDocumentsBySearchText"],
+  ContentEntryListStore: ["listContentEntryRows"],
   ContentPublicationStore: ["listContentPublications", "publishContentLocales"],
   ContentCollectionStore: ["findCollectionSlug", "findCollectionIdBySlug"],
   AssetDocumentStore: ["findAssetByHash", "listAssetPage"],
@@ -133,7 +136,9 @@ const EXTENSION_LEDGER = {
   [N in keyof AdapterExtensions]: readonly (keyof AdapterExtensions[N])[];
 };
 
-type ExtensionKeys = { [N in keyof AdapterExtensions]: keyof AdapterExtensions[N] }[keyof AdapterExtensions];
+type ExtensionKeys = {
+  [N in keyof AdapterExtensions]: keyof AdapterExtensions[N];
+}[keyof AdapterExtensions];
 const _extensionsAreOwnedByDomainPorts: Equal<
   ExtensionKeys,
   (typeof EXTENSION_LEDGER)[keyof typeof EXTENSION_LEDGER][number]
@@ -157,6 +162,7 @@ const disjointPairs: DisjointPairs = {
   TenantSettingsStore: true,
   DocumentRowStore: true,
   ContentDocumentStore: true,
+  ContentEntryListStore: true,
   ContentPublicationStore: true,
   ContentCollectionStore: true,
   AssetDocumentStore: true,
@@ -170,7 +176,10 @@ const disjointPairs: DisjointPairs = {
 /** The surface the real adapter publishes: the ground truth for "what `DocumentStorage` is". */
 const storage = createPostgresDocumentStorage({} as unknown as Database);
 const adapterKeys = Object.keys(storage).sort();
-const declaredKeys = [...Object.values(PARTITION).flat(), ...Object.values(EXTENSION_LEDGER).flat()];
+const declaredKeys = [
+  ...Object.values(PARTITION).flat(),
+  ...Object.values(EXTENSION_LEDGER).flat(),
+];
 
 describe("DocumentStorage partition", () => {
   it("claims every method in exactly one store", () => {
@@ -193,6 +202,7 @@ describe("DocumentStorage partition", () => {
       TenantSettingsStore: 4,
       DocumentRowStore: 11,
       ContentDocumentStore: 2,
+      ContentEntryListStore: 1,
       ContentPublicationStore: 2,
       ContentCollectionStore: 2,
       AssetDocumentStore: 2,

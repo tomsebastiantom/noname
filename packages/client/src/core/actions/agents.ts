@@ -20,17 +20,25 @@ import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 async function loadAgentsPage(
   setState: (path: string, value: unknown) => void,
-  cursor: string | null = null,
-  cursors: Array<string | null> = [null],
+  taskCursor: string | null = null,
+  taskCursors: Array<string | null> = [null],
+  registryCursor: string | null = null,
+  registryCursors: Array<string | null> = [null],
 ): Promise<void> {
-  const [registry, page] = await Promise.all([
-    fetchRegisteredAgents(),
-    fetchAgentTasks(undefined, undefined, cursor),
+  const [registryPage, page, minePage] = await Promise.all([
+    fetchRegisteredAgents(undefined, registryCursor),
+    fetchAgentTasks(undefined, undefined, taskCursor),
+    // Non-admin writers may create/review only their own agents' runs. The registry is paged now,
+    // so "do I own any agent?" is a one-row server-scoped query, not a derivation from one page.
+    fetchRegisteredAgents(1, null, { mine: true }),
   ]);
-  setState(ADMIN_STATE.agents.registry, registry);
+  setState(ADMIN_STATE.agents.registry, registryPage.items);
+  setState(ADMIN_STATE.agents.registryNextCursor, registryPage.nextCursor);
+  setState(ADMIN_STATE.agents.registryCursors, registryCursors);
+  setState(ADMIN_STATE.agents.hasOwnedAgents, minePage.items.length > 0);
   setState(ADMIN_STATE.agents.tasks, page.items);
   setState(ADMIN_STATE.agents.tasksNextCursor, page.nextCursor);
-  setState(ADMIN_STATE.agents.tasksCursors, cursors);
+  setState(ADMIN_STATE.agents.tasksCursors, taskCursors);
 }
 
 /** After a write the table reloads its first page and drops the old cursor history. */
@@ -38,20 +46,32 @@ async function refreshAgents(setState: (path: string, value: unknown) => void): 
   await loadAgentsPage(setState);
 }
 
-async function refreshTaskApprovals(setState: CatalogSetState, taskId: string): Promise<void> {
+async function refreshTaskApprovals(
+  setState: CatalogSetState,
+  taskId: string,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
   try {
-    setState(ADMIN_STATE.agents.taskApprovals, await fetchToolApprovals(taskId));
+    const page = await fetchToolApprovals(taskId, undefined, cursor);
+    setState(ADMIN_STATE.agents.taskApprovals, page.items);
+    setState(ADMIN_STATE.agents.taskApprovalsNextCursor, page.nextCursor);
+    setState(ADMIN_STATE.agents.taskApprovalsCursors, cursors);
   } catch {
     // A run with no decisions answers with an empty list; a real failure leaves the surface empty rather than blocking the panel.
     setState(ADMIN_STATE.agents.taskApprovals, []);
+    setState(ADMIN_STATE.agents.taskApprovalsNextCursor, null);
+    setState(ADMIN_STATE.agents.taskApprovalsCursors, [null]);
   }
 }
 
 export const agentActions = {
   loadAgentsAdmin: (async (params, setState) => {
-    const { cursor, cursors } = (params ?? {}) as {
+    const { cursor, cursors, registryCursor, registryCursors } = (params ?? {}) as {
       cursor?: string | null;
       cursors?: Array<string | null>;
+      registryCursor?: string | null;
+      registryCursors?: Array<string | null>;
     };
     setState(ADMIN_STATE.agents.loading, true);
     setState(ADMIN_STATE.agents.error, null);
@@ -60,12 +80,18 @@ export const agentActions = {
         setState,
         cursor ?? null,
         Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+        registryCursor ?? null,
+        Array.isArray(registryCursors) && registryCursors.length > 0 ? registryCursors : [null],
       );
     } catch (err) {
       setState(ADMIN_STATE.agents.error, err instanceof Error ? err.message : String(err));
       setState(ADMIN_STATE.agents.tasks, []);
       setState(ADMIN_STATE.agents.tasksNextCursor, null);
       setState(ADMIN_STATE.agents.tasksCursors, [null]);
+      setState(ADMIN_STATE.agents.registry, []);
+      setState(ADMIN_STATE.agents.registryNextCursor, null);
+      setState(ADMIN_STATE.agents.registryCursors, [null]);
+      setState(ADMIN_STATE.agents.hasOwnedAgents, false);
     } finally {
       setState(ADMIN_STATE.agents.loading, false);
     }
@@ -128,8 +154,17 @@ export const agentActions = {
   }) satisfies CatalogActionHandler,
 
   loadAgentTaskApprovals: (async (params, setState) => {
-    const { taskId } = params as { taskId: string };
-    await refreshTaskApprovals(setState, taskId);
+    const { taskId, cursor, cursors } = params as {
+      taskId: string;
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
+    await refreshTaskApprovals(
+      setState,
+      taskId,
+      cursor ?? null,
+      Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+    );
   }) satisfies CatalogActionHandler,
 
   recordAgentTaskToolApproval: (async (params, setState) => {

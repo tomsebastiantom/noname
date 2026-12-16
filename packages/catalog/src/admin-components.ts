@@ -628,6 +628,8 @@ export const adminComponentSchemas = {
   AgentPolicyForm: {
     props: z.object({
       ...panelLabels,
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       loadingLabel: z.string(),
       forbiddenLabel: z.string(),
       spendSectionTitle: z.string(),
@@ -1145,18 +1147,6 @@ export const adminComponentSchemas = {
     description:
       "Admin overview: attention items, setup, metrics, activity, notifications, scheduled work and system status",
   },
-  PageTreeAdmin: {
-    props: z.object({
-      ...panelLabels,
-      forbiddenLabel: z.string(),
-      pageDocumentsLinkLabel: z.string(),
-      treeLoadingLabel: z.string(),
-      emptyMessage: z.string(),
-      pageDocumentsHref: z.string(),
-      locale: z.string(),
-    }),
-    description: "Routes overview: public path, locale, layout, optional content and status",
-  },
   PageEntryAdmin: {
     props: z.object({
       ...panelLabels,
@@ -1189,6 +1179,11 @@ export const adminComponentSchemas = {
       clearContentLabel: z.string(),
       optionsLoadingLabel: z.string(),
       contentOptionsErrorLabel: z.string(),
+      contentSearchLabel: z.string(),
+      contentSearchPlaceholder: z.string(),
+      contentNoMatchesLabel: z.string(),
+      contentPreviousLabel: z.string(),
+      contentNextLabel: z.string(),
       currentLayoutLabel: z.string(),
       currentContentLabel: z.string(),
       pathRequiredError: z.string(),
@@ -1217,7 +1212,8 @@ export const adminComponentSchemas = {
       pageNotFoundPrefix: z.string(),
       pageNotFoundSuffix: z.string(),
     }),
-    description: "Routes workspace: searchable cursor-paged list and route editor with layout/content selectors",
+    description:
+      "Routes workspace: searchable cursor-paged list and route editor with layout/content selectors",
   },
   TracesAdmin: {
     props: z.object({

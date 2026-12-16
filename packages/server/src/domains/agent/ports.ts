@@ -85,6 +85,9 @@ export interface ToolApprovalDTO {
   createdAt: Date;
 }
 
+/** A decision row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
+export type ToolApprovalListRow = ToolApprovalDTO & { cursorCreatedAt: string };
+
 export interface AgentTaskStorage {
   create(orgId: string, input: AgentTaskDTO): Promise<AgentTaskDTO>;
   findById(orgId: string, id: string): Promise<AgentTaskDTO | null>;
@@ -135,8 +138,20 @@ export interface AgentTaskStorage {
   resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
   /** The tool names a person has approved for this run — exactly what the executor may use. */
   approvedTools(orgId: string, taskId: string): Promise<string[]>;
-  /** Every decision recorded for a run, newest first (the admin's view). */
-  listToolApprovals(orgId: string, taskId: string): Promise<ToolApprovalDTO[]>;
+  /**
+   * At most `limit + 1` decisions for a run, newest first (`createdAt DESC, id DESC`), strictly
+   * after `page.position`. The HTTP list pages this; no caller reads the table unbounded.
+   */
+  listToolApprovals(
+    orgId: string,
+    taskId: string,
+    page: AgentListPageRequest,
+  ): Promise<ToolApprovalListRow[]>;
+  /**
+   * The rejected tools among a caller-supplied bounded tool list (the guarded catalogue tools).
+   * Used when resuming a parked run: the answer is bounded by `tools.length`, never by history.
+   */
+  rejectedTools(orgId: string, taskId: string, tools: readonly string[]): Promise<string[]>;
 }
 
 export interface AgentService {

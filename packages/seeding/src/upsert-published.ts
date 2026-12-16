@@ -64,12 +64,32 @@ export async function upsertPublished<Row extends { id: string; status?: string 
   api: SeederApi,
   options: UpsertPublishedOptions<Row>,
 ): Promise<UpsertPublishedResult> {
-  const { data } = await api<{ data: Row[] | { items?: Row[] } }>("GET", options.listPath);
-  const rows = options.listPage
-    ? Array.isArray(data)
-      ? data
-      : (data?.items ?? [])
-    : (data as Row[]);
+  let rows: Row[];
+  if (options.listPage) {
+    // Follow the server's cursors until the row is found (or the list is exhausted). A seed run
+    // must stay idempotent when a type has more than one page of entries.
+    rows = [];
+    let cursor: string | null = null;
+    do {
+      const separator = options.listPath.includes("?") ? "&" : "?";
+      const pageQuery: string = `limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const response = await api<{
+        data: Row[] | { items?: Row[]; nextCursor?: string | null };
+      }>("GET", `${options.listPath}${separator}${pageQuery}`);
+      const data: Row[] | { items?: Row[]; nextCursor?: string | null } = response.data;
+      if (Array.isArray(data)) {
+        rows.push(...data);
+        cursor = null;
+      } else {
+        rows.push(...(data?.items ?? []));
+        cursor = data?.nextCursor ?? null;
+      }
+      if (rows.some(options.match)) break;
+    } while (cursor);
+  } else {
+    const { data } = await api<{ data: Row[] | { items?: Row[] } }>("GET", options.listPath);
+    rows = Array.isArray(data) ? data : (data?.items ?? []);
+  }
   const existing = rows.find(options.match);
   const resolve = async (body: unknown | BodyResolver<Row> | undefined) =>
     typeof body === "function" ? await (body as BodyResolver<Row>)(existing) : body;

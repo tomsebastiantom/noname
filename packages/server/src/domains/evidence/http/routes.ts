@@ -2,6 +2,8 @@ import type { PermissionName } from "@noname/auth";
 import {
   evidenceAuditListQuerySchema,
   evidenceAuditPageSchema,
+  evidenceLinkListQuerySchema,
+  evidenceLinksPageSchema,
   evidenceRecordListQuerySchema,
   evidenceRecordsPageSchema,
 } from "@noname/contracts";
@@ -21,10 +23,12 @@ import { getOrgId } from "../../../platform/org";
 import { requireActorPermission, requirePermission } from "../../auth/http/middleware";
 import {
   EVIDENCE_AUDIT_CURSOR_KIND,
+  EVIDENCE_LINKS_CURSOR_KIND,
   EVIDENCE_RECORDS_CURSOR_KIND,
   type EvidencePageRequest,
   evidenceAuditFingerprint,
   evidenceCursorCodec,
+  evidenceLinksFingerprint,
   evidenceRecordsFingerprint,
   assertEvidenceCursorPosition,
 } from "../pagination";
@@ -133,31 +137,56 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
         if (denied instanceof Response) return denied;
       }
     }
-    const links = await service.listLinks(orgId, recordId);
-    if (!options.permissionsByRecordType && !options.permissionsBySubjectType) {
-      return ok(c, links);
-    }
-    const permissionCache = new Map<PermissionName, boolean>();
-    const visible = [];
-    for (const link of links) {
-      const [from, to] = await Promise.all([
-        service.findRecord(orgId, link.fromId),
-        service.findRecord(orgId, link.toId),
-      ]);
-      const endpoints = [from, to].filter((endpoint) => endpoint !== null);
-      let allowed = true;
-      for (const endpoint of endpoints) {
-        const permission =
-          options.permissionsByRecordType?.[endpoint.type] ??
-          options.permissionsBySubjectType?.[endpoint.subjectType];
-        if (permission && !(await hasEvidencePermission(c, permission, permissionCache))) {
-          allowed = false;
-          break;
-        }
+    const parsed = evidenceLinkListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
       }
-      if (allowed) visible.push(link);
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "evidence links query",
+        issue?.message ?? "Invalid evidence links query",
+      );
     }
-    return ok(c, visible);
+    // Permission-derived endpoint exclusions are store predicates: a protected endpoint hides its
+    // links before the page boundary, so a page is never short because rows were dropped in memory.
+    const permissionCache = new Map<PermissionName, boolean>();
+    const excludeRecordTypes: string[] = [];
+    for (const [recordType, permission] of Object.entries(options.permissionsByRecordType ?? {})) {
+      if (!(await hasEvidencePermission(c, permission, permissionCache))) {
+        excludeRecordTypes.push(recordType);
+      }
+    }
+    const excludeSubjectTypes: string[] = [];
+    for (const [entryType, permission] of Object.entries(options.permissionsBySubjectType ?? {})) {
+      if (!(await hasEvidencePermission(c, permission, permissionCache))) {
+        excludeSubjectTypes.push(entryType);
+      }
+    }
+    let pageRequest: EvidencePageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: options.cursorCodec ?? evidenceCursorCodec(),
+        kind: EVIDENCE_LINKS_CURSOR_KIND,
+        fingerprint: evidenceLinksFingerprint(recordId),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertEvidenceCursorPosition(request.position),
+      };
+    }
+    const page = await service.listLinksPage(
+      orgId,
+      recordId,
+      { excludeRecordTypes, excludeSubjectTypes },
+      pageRequest,
+    );
+    return ok(c, parseWire(evidenceLinksPageSchema, page, "evidence links"));
   });
 
   routes.get("/audit", async (c) => {

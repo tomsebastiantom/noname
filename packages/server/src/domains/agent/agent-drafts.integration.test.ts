@@ -211,7 +211,7 @@ describe.skipIf(!databaseUrl)("agent drafts and kill switches against a real dat
     expect(second.enabled).toBe(false);
     expect(second.updatedBy).toBe("user-2");
 
-    const rows = await storage.listKillSwitches(ORG);
+    const rows = await storage.listKillSwitches(ORG, { limit: 100, position: null });
     expect(rows.filter((row) => row.scope === "tenant")).toHaveLength(1);
   });
 

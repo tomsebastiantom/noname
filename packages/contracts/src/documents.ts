@@ -65,18 +65,28 @@ export const contentPublicationDtoSchema = z.object({
   shared: contentSharedPublicationDtoSchema,
 });
 
-/** The body of `PUT /api/documents/:type/:id/publish`: an explicit locale set OR `all`, plus the reviewed revision. */
+/**
+ * The body of `PUT /api/documents/:type/:id/publish`: an explicit locale set, `all`, or
+ * `shared: true` (publish only the entry-wide shared slice, without selecting a locale carrier),
+ * plus the reviewed revision.
+ */
 export const contentPublishRequestSchema = z
   .object({
     locales: z.array(z.string().min(1)).min(1).optional(),
     all: z.literal(true).optional(),
+    shared: z.literal(true).optional(),
     expectedRevision: z.number().int().positive(),
   })
   .strict()
-  .refine((value) => (value.locales !== undefined) !== (value.all === true), {
-    message: "provide either locales or all: true (not both, not neither)",
-    path: ["locales"],
-  });
+  .refine(
+    (value) =>
+      [value.locales !== undefined, value.all === true, value.shared === true].filter(Boolean)
+        .length === 1,
+    {
+      message: "provide exactly one of locales, all: true, or shared: true",
+      path: ["locales"],
+    },
+  );
 
 /** The row every document type shares. */
 const documentRowSchema = z.object({
@@ -493,7 +503,17 @@ export const contentTypeDtoSchema = z.object({
 
 export const contentTypesDtoSchema = z.array(contentTypeDtoSchema);
 
-export const contentEntriesDtoSchema = z.array(contentEntryDtoSchema);
+/** `GET /api/documents/:type` is a standard cursor page; there is no offset/limit-array shape. */
+export const CONTENT_ENTRY_LIST_DEFAULT_LIMIT = 50;
+export const CONTENT_ENTRY_LIST_MAX_LIMIT = 200;
+export const contentEntriesQuerySchema = z.strictObject(
+  pageQueryFields({
+    defaultLimit: CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
+    maxLimit: CONTENT_ENTRY_LIST_MAX_LIMIT,
+  }),
+);
+export const contentEntriesPageDtoSchema = cursorPageSchema(contentEntryDtoSchema);
+export type ContentEntriesPageDto = z.infer<typeof contentEntriesPageDtoSchema>;
 
 /**
  * The Content entries admin list (L10, Content UX D4/D5).
@@ -513,7 +533,13 @@ export const contentAdminEntryDtoSchema = z.strictObject({
 
 export type ContentAdminEntryDto = z.infer<typeof contentAdminEntryDtoSchema>;
 
-export const contentAdminEntrySortSchema = z.enum(["updatedAt", "createdAt", "type", "relevance"]);
+export const contentAdminEntrySortSchema = z.enum([
+  "updatedAt",
+  "createdAt",
+  "type",
+  "label",
+  "relevance",
+]);
 export type ContentAdminEntrySort = z.infer<typeof contentAdminEntrySortSchema>;
 
 export const contentAdminEntryDirectionSchema = z.enum(["asc", "desc"]);
@@ -551,7 +577,7 @@ function normalizeAdminEntryTypes(value: unknown): unknown {
  * - `status` is the entry row status (`draft | published | archived`).
  * - `folder` is a collection id; the store includes its whole descendant subtree.
  * - `sort` defaults to `updatedAt`; with `q` the default is `relevance` (forbidden without `q`).
- * - `direction` defaults to DESC, except `type` defaults to ASC (A-Z).
+ * - `direction` defaults to DESC, except `type` and `label` default to ASC (A-Z).
  * - `limit` defaults 50, valid larger values cap at 100; `cursor` is opaque and bound to
  *   the normalised filters/search/sort (never to limit).
  */
@@ -593,7 +619,9 @@ export const contentAdminEntriesQuerySchema = z
   .transform((value) => {
     const q = value.q ?? null;
     const sort = value.sort ?? (q ? ("relevance" as const) : ("updatedAt" as const));
-    const direction = value.direction ?? (sort === "type" ? ("asc" as const) : ("desc" as const));
+    const direction =
+      value.direction ??
+      (sort === "type" || sort === "label" ? ("asc" as const) : ("desc" as const));
     return {
       q,
       types: value.type ?? [],
@@ -655,7 +683,11 @@ export const contentTypeRouteTable = {
 /** The content entries API (mounted at `/api/documents`; `:type` is the tenant's content type). */
 export const contentRouteTable = {
   create: { method: "POST", path: "/api/documents/:type", response: contentEntryDtoSchema },
-  list: { method: "GET", path: "/api/documents/:type", response: contentEntriesDtoSchema },
+  list: {
+    method: "GET",
+    path: "/api/documents/:type",
+    response: contentEntriesPageDtoSchema,
+  },
   get: { method: "GET", path: "/api/documents/:type/:id", response: contentEntryDtoSchema },
   resolve: {
     method: "GET",

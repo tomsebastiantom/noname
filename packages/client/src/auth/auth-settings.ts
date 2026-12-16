@@ -2,10 +2,10 @@ import {
   authAccountPath,
   authAccountRouteTable,
   authConfigSchema,
-  contentRouteTable,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
 import { coerceScalarString } from "@noname/shared";
+import { listEntriesPage } from "../documents/content-entries";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
@@ -42,11 +42,19 @@ function idpConfigured(
 }
 
 export async function loadAuthProviderEntries(): Promise<AuthProviderEntryState[]> {
-  // The provider rows are content documents: the content table owns the path, and each row's payload is read field by field below.
-  const rows = await apiFetchDataParsed(
-    contentRouteTable.list.path.replace(":type", "auth_provider"),
-    contentRouteTable.list.response,
-  ).catch(() => []);
+  // The provider rows are content documents read through the standard cursor page; collect the
+  // bounded provider set (the built-in providers are three) without any offset compatibility.
+  const rows: Awaited<ReturnType<typeof listEntriesPage>>["items"] = [];
+  try {
+    let cursor: string | null = null;
+    do {
+      const page = await listEntriesPage("auth_provider", { limit: 200, cursor });
+      rows.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+  } catch {
+    return [];
+  }
 
   const entries: AuthProviderEntryState[] = [];
   for (const row of rows) {

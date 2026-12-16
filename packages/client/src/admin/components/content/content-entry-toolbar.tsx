@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import type { ContentTypeSummary } from "../../../documents/content-entries";
 import type { FolderCatalogEntry } from "../../../data/folder-tree";
+import type { ContentTypeSummary } from "../../../documents/content-entries";
+import { fillContentTemplate, humanizeContentName, titleCaseStatus } from "./content-admin-format";
 import {
-  hasContentListCriteria,
-  hasNonDefaultContentSort,
   type ContentListFilters,
   type ContentListSort,
   type ContentListStatus,
   clearContentListFilters,
   defaultContentListSort,
+  hasContentListCriteria,
+  hasNonDefaultContentSort,
   withContentSearch,
 } from "./content-admin-url";
-import {
-  fillContentTemplate,
-  humanizeContentName,
-  titleCaseStatus,
-} from "./content-admin-format";
 import type { ContentEntryAdminLabels } from "./content-entry-types";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -27,6 +23,7 @@ function sortOptions(filters: ContentListFilters, labels: ContentEntryAdminLabel
     { value: "created_desc", label: labels.sortNewestCreatedLabel },
     { value: "created_asc", label: labels.sortOldestCreatedLabel },
     { value: "type_asc", label: labels.sortContentTypeLabel },
+    { value: "label_asc", label: labels.sortNameLabel },
   ];
   if (filters.q) options.push({ value: "relevance_desc", label: labels.sortRelevanceLabel });
   return options;
@@ -95,6 +92,7 @@ export function ContentEntryToolbar({
       next.status === filters.status &&
       next.folder === filters.folder &&
       next.sort === filters.sort &&
+      next.pageSize === filters.pageSize &&
       next.types.join(",") === filters.types.join(",")
     ) {
       return;
@@ -162,7 +160,8 @@ export function ContentEntryToolbar({
       : filters.types.length === 1
         ? humanizeContentName(filters.types[0] as string)
         : `${labels.contentTypeFilterLabel}: ${filters.types.length}`;
-  const canClearAll = hasChips || hasContentListCriteria(filters) || hasNonDefaultContentSort(filters);
+  const canClearAll =
+    hasChips || hasContentListCriteria(filters) || hasNonDefaultContentSort(filters);
 
   return (
     <div
@@ -203,7 +202,9 @@ export function ContentEntryToolbar({
           </summary>
           <div className="absolute right-0 z-20 mt-1 max-h-72 w-72 overflow-auto rounded-md border border-border bg-background p-2 shadow-lg">
             {types.length === 0 ? (
-              <p className="px-1 py-2 text-xs text-muted-foreground">{labels.noContentTypesLabel}</p>
+              <p className="px-1 py-2 text-xs text-muted-foreground">
+                {labels.noContentTypesLabel}
+              </p>
             ) : (
               types.map((type) => (
                 <label
@@ -267,15 +268,33 @@ export function ContentEntryToolbar({
           <span className="mr-1 text-muted-foreground">{labels.sortByLabel}</span>
           <select
             value={filters.sort}
-            onChange={(event) =>
-              apply({ ...filters, sort: event.target.value as ContentListSort })
-            }
+            onChange={(event) => apply({ ...filters, sort: event.target.value as ContentListSort })}
             aria-label={labels.sortByLabel}
             className="h-9 rounded-md border border-input bg-background px-2"
           >
             {sortOptions(filters, labels).map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="mr-1 text-muted-foreground">{labels.rowsPerPageLabel}</span>
+          <select
+            value={filters.pageSize}
+            onChange={(event) =>
+              apply({
+                ...filters,
+                pageSize: Number(event.target.value) as ContentListFilters["pageSize"],
+              })
+            }
+            aria-label={labels.rowsPerPageLabel}
+            className="h-9 rounded-md border border-input bg-background px-2"
+          >
+            {[25, 50, 100].map((size) => (
+              <option key={size} value={size}>
+                {size}
               </option>
             ))}
           </select>

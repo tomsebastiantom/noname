@@ -371,6 +371,55 @@ describe("localized content publishing", () => {
     });
   });
 
+  it("publishes shared-only changes without choosing a locale carrier", async () => {
+    const { content, publications } = setup();
+    const created = await createEntry(content);
+    await content.publish(ORG, TYPE, created.id, {
+      locales: ["en-US"],
+      expectedRevision: 1,
+    });
+    // Shared change only: no locale has a localized draft edit.
+    await draftShared(content, created.id, { price: 25, sku: "B2" });
+    const revision = (await content.findById(ORG, created.id))?.revision ?? 2;
+    const before = (await content.findById(ORG, created.id))?.publication;
+    expect(before?.locales.every((locale) => !locale.hasDraftChanges)).toBe(true);
+    expect(before?.shared.hasDraftChanges).toBe(true);
+
+    const published = await content.publish(ORG, TYPE, created.id, {
+      shared: true,
+      expectedRevision: revision,
+    });
+    expect(published.publishedLocales).toEqual([]);
+    expect(published.sharedPublished).toBe(true);
+    expect(published.entry.publication?.shared.hasDraftChanges).toBe(false);
+    // Only the shared slice changed: no locale slice was selected or written.
+    const slices = publications.get(created.id) ?? [];
+    expect(slices.filter((slice) => slice.scope === "locale").map((slice) => slice.locale)).toEqual(
+      ["en-US"],
+    );
+    expect(slices.find((slice) => slice.scope === "shared")?.data).toEqual({
+      price: 25,
+      sku: "B2",
+    });
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).toMatchObject({
+      title: "Hello",
+      price: 25,
+      sku: "B2",
+    });
+    expect(await content.resolve(ORG, TYPE, created.id, "fr-FR")).toMatchObject({
+      title: "Hello",
+      price: 25,
+    });
+
+    await expect(
+      content.publish(ORG, TYPE, created.id, {
+        shared: true,
+        all: true,
+        expectedRevision: revision + 1,
+      }),
+    ).rejects.toThrow(/exactly one/);
+  });
+
   it("expands all to the enabled locales, rejects an invalid locale atomically, and reports it", async () => {
     const { content } = setup();
     const created = await createEntry(content);

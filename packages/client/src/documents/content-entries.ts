@@ -5,6 +5,7 @@ import {
   type ContentAdminEntryDirection,
   type ContentAdminEntryDto,
   type ContentAdminEntrySort,
+  type ContentEntriesPageDto,
   type ContentEntryDto,
   type ContentPublishResultDto,
   contentAdminEntryDtoSchema,
@@ -176,9 +177,19 @@ export async function getContentType(name: string): Promise<ContentTypeSummary |
   return row ? { name: row.name, schema: row.schema } : null;
 }
 
-export async function listEntries(contentType: string): Promise<ContentEntryRow[]> {
+/**
+ * One standard cursor page of full content entries for one type (the admin Content workspace uses
+ * the slim `listContentEntriesPage` instead). There is no offset, total or unbounded array shape.
+ */
+export async function listEntriesPage(
+  contentType: string,
+  query: { limit?: number; cursor?: string | null } = {},
+): Promise<ContentEntriesPageDto> {
   return apiFetchDataParsed(
-    fillPath(contentRouteTable.list, { type: contentType }),
+    buildPageUrl(fillPath(contentRouteTable.list, { type: contentType }), {
+      limit: query.limit,
+      cursor: query.cursor,
+    }),
     contentRouteTable.list.response,
   );
 }
@@ -256,8 +267,7 @@ export async function listEnabledContentLocales(): Promise<{
     tenantSettingsRouteTable.tenantSettings.response,
   );
   const locales = [...new Set(settings.locales.map((locale) => locale.trim()).filter(Boolean))];
-  const defaultLocale =
-    settings.defaultLocale?.trim() || locales[0] || DEFAULT_CONTENT_LOCALE;
+  const defaultLocale = settings.defaultLocale?.trim() || locales[0] || DEFAULT_CONTENT_LOCALE;
   return { locales, defaultLocale };
 }
 
@@ -324,12 +334,12 @@ export async function saveContentEntry(input: {
 export async function publishContentEntry(
   contentType: string,
   id: string,
-  options: { locales?: string[]; all?: boolean; expectedRevision: number },
+  options: { locales?: string[]; all?: boolean; shared?: boolean; expectedRevision: number },
 ): Promise<ContentPublishResultDto> {
-  const body =
-    options.locales !== undefined
-      ? { locales: options.locales, expectedRevision: options.expectedRevision }
-      : { all: options.all ?? true, expectedRevision: options.expectedRevision };
+  const body: Record<string, unknown> = { expectedRevision: options.expectedRevision };
+  if (options.shared === true) body.shared = true;
+  else if (options.locales !== undefined) body.locales = options.locales;
+  else body.all = options.all ?? true;
   return apiFetchDataParsed(
     fillPath(contentRouteTable.publish, { type: contentType, id }),
     contentRouteTable.publish.response,

@@ -83,6 +83,9 @@ describe("the admin content entries Postgres query", () => {
     for (const platform of ["route", "layout", "tenant_settings", "page_tree"]) {
       expect(query.where.params).toContain(platform);
     }
+    // Platform-seeded schema content types belong in Entries: only non-schema platform kinds are excluded.
+    expect(query.where.params).not.toContain("auth_provider");
+    expect(query.where.params).not.toContain("notification_email");
     expect(query.join.sql).toContain("document_types");
     expect(query.join.sql).toContain('"document_types"."name" = "content_admin_entries"."type"');
     expect(query.order).toContain('"updated_at" desc');
@@ -150,6 +153,17 @@ describe("the admin content entries Postgres query", () => {
     );
     expect(byType.order).toContain('"type" asc');
     expect(byType.order).toContain('"document_id" asc');
+
+    const byLabel = await capture(filter({ sort: "label", direction: "asc" }), {
+      limit: 10,
+      position: ["Blue sneakers", ID],
+    });
+    expect(byLabel.where.sql).toContain(
+      '("content_admin_entries"."label", "content_admin_entries"."document_id") >',
+    );
+    expect(byLabel.where.params).toEqual(expect.arrayContaining(["Blue sneakers", ID]));
+    expect(byLabel.order).toContain('"label" asc');
+    expect(byLabel.order).toContain('"document_id" asc');
   });
 
   it("orders relevance by ts_rank_cd and uses the same rank in its keyset comparison", async () => {
@@ -187,6 +201,17 @@ describe("the admin content entries Postgres query", () => {
       "content_admin_entries_org_type_sort_idx",
     ]) {
       expect(migration).toContain(index);
+    }
+    const labelMigration = fs.readFileSync(
+      path.join(process.cwd(), "packages/server/drizzle/0014_content_admin_label_sort_indexes.sql"),
+      "utf8",
+    );
+    for (const index of [
+      "content_admin_entries_org_label_idx",
+      "content_admin_entries_org_type_label_idx",
+      "content_admin_entries_org_status_label_idx",
+    ]) {
+      expect(labelMigration).toContain(index);
     }
   });
 });

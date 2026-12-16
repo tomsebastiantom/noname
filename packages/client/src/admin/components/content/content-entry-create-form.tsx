@@ -12,7 +12,6 @@ import {
   CardHeader,
   CardTitle,
 } from "../../../components/ui/card";
-import type { ReferenceFieldOptions } from "../../../core/actions/content";
 import type { ContentFieldSchema } from "../../content-entries";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
@@ -30,7 +29,6 @@ export function ContentEntryCreateForm({
   referenceLabels,
   contentFieldLabels,
   richTextLabels,
-  referenceOptions,
   error,
   success,
   creating,
@@ -52,7 +50,6 @@ export function ContentEntryCreateForm({
   referenceLabels: ReferenceFieldLabels;
   contentFieldLabels: ContentFieldLabels;
   richTextLabels: RichTextEditorLabels;
-  referenceOptions?: Record<string, ReferenceFieldOptions>;
   error: string | null;
   success: string | null;
   creating: boolean;
@@ -101,7 +98,6 @@ export function ContentEntryCreateForm({
                 referenceLabels={referenceLabels}
                 contentFieldLabels={contentFieldLabels}
                 richTextLabels={richTextLabels}
-                referenceOptions={referenceOptions}
               />
             ))}
 

@@ -107,7 +107,18 @@ export const registeredAgentDtoSchema = z.object({
   createdAt: z.string(),
 });
 
-export const registeredAgentsDtoSchema = z.array(registeredAgentDtoSchema);
+/** One cursor page of registered agents, ordered `slug ASC, id ASC`. */
+export const registeredAgentsPageSchema = cursorPageSchema(registeredAgentDtoSchema);
+
+/**
+ * The registry list query: an optional `mine` scope (the caller's owned agents, for the
+ * non-admin "can I create a run?" check) plus the standard `limit`/`cursor` fields. Strict:
+ * `offset` is refused.
+ */
+export const agentRegistryListQuerySchema = z.strictObject({
+  mine: z.literal("true").optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
+});
 
 /** A minted delegated token: the credential, when it expires, and what it may do. */
 export const mintedAgentTokenDtoSchema = z.object({
@@ -360,8 +371,12 @@ export const agentKillSwitchDtoSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const agentKillSwitchesDtoSchema = z.object({
-  switches: z.array(agentKillSwitchDtoSchema),
+/** One cursor page of kill switches, ordered `scope DESC, createdAt ASC, id ASC` (tenant row first). */
+export const agentKillSwitchesPageSchema = cursorPageSchema(agentKillSwitchDtoSchema);
+
+/** The kill-switch list query: the standard `limit`/`cursor` fields only. Strict: `offset` is refused. */
+export const agentKillSwitchListQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
 });
 
 /**
@@ -416,8 +431,12 @@ export const agentToolApprovalDtoSchema = z.object({
   createdAt: z.coerce.date(),
 });
 
-export const agentToolApprovalsDtoSchema = z.object({
-  approvals: z.array(agentToolApprovalDtoSchema),
+/** One cursor page of a task's tool decisions, newest first (`createdAt DESC, id DESC`). */
+export const agentToolApprovalsPageSchema = cursorPageSchema(agentToolApprovalDtoSchema);
+
+/** The tool-approvals query: the standard `limit`/`cursor` fields only. Strict: `offset` is refused. */
+export const agentToolApprovalListQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
 });
 
 /** The tenant's spend situation for the current period (SRV-EX-09). */
@@ -442,7 +461,8 @@ export const agentRouteTable = {
   registry: {
     method: "GET",
     path: "/api/agents/registry",
-    response: registeredAgentsDtoSchema,
+    query: agentRegistryListQuerySchema,
+    response: registeredAgentsPageSchema,
   },
   register: {
     method: "POST",
@@ -459,7 +479,8 @@ export const agentRouteTable = {
   toolApprovals: {
     method: "GET",
     path: "/api/agents/tasks/:id/tool-approvals",
-    response: agentToolApprovalsDtoSchema,
+    query: agentToolApprovalListQuerySchema,
+    response: agentToolApprovalsPageSchema,
   },
   recordToolApproval: {
     method: "PUT",
@@ -531,7 +552,8 @@ export const agentRouteTable = {
   killSwitches: {
     method: "GET",
     path: "/api/agents/kill-switches",
-    response: agentKillSwitchesDtoSchema,
+    query: agentKillSwitchListQuerySchema,
+    response: agentKillSwitchesPageSchema,
   },
   setKillSwitch: {
     method: "PUT",

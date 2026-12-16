@@ -1,9 +1,4 @@
-import {
-  listRoutesPage,
-  loadRoutingPage,
-  type RouteView,
-  saveRoutingPage,
-} from "../../data/routing-entries";
+import { loadRoutingPage, type RouteView, saveRoutingPage } from "../../data/routing-entries";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -17,33 +12,6 @@ function withPageLoadedAt(page: RouteView): RoutingPageLoaded {
 }
 
 export const routingActions = {
-  listRoutingPages: (async (params, setState) => {
-    const { q, status, layoutRef, limit = 200, cursor = null } = (params ?? {}) as {
-      q?: string;
-      status?: "draft" | "published" | "archived";
-      layoutRef?: string;
-      limit?: number;
-      cursor?: string | null;
-    };
-    setState(ADMIN_STATE.routing.loading, true);
-    setState(ADMIN_STATE.routing.error, null);
-    try {
-      const page = await listRoutesPage({
-        q,
-        status,
-        layoutRef,
-        limit,
-        ...(cursor !== null ? { cursor } : {}),
-      });
-      setState(ADMIN_STATE.routing.pages, page.items);
-      setState(ADMIN_STATE.routing.nextCursor, page.nextCursor);
-    } catch (err) {
-      setState(ADMIN_STATE.routing.error, err instanceof Error ? err.message : String(err));
-    } finally {
-      setState(ADMIN_STATE.routing.loading, false);
-    }
-  }) satisfies CatalogActionHandler,
-
   loadRoutingPage: (async (params, setState) => {
     const { id } = params as { id: string };
     setState(ADMIN_STATE.routing.loading, true);

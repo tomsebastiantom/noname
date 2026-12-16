@@ -1,4 +1,3 @@
-import type { ReferenceFieldOptions } from "../../core/actions/content";
 import type { ContentFieldSchema } from "../../documents/content-entries";
 import type { RichTextEditorLabels } from "../rich-text/RichTextTipTapEditor";
 import { Input } from "../ui/input";
@@ -27,7 +26,6 @@ export function ContentEntryFieldInput({
   referenceLabels,
   contentFieldLabels,
   richTextLabels,
-  referenceOptions,
   contentDocumentId,
   collab,
   onFieldFocus,
@@ -41,7 +39,6 @@ export function ContentEntryFieldInput({
   referenceLabels: ReferenceFieldLabels;
   contentFieldLabels: ContentFieldLabels;
   richTextLabels: RichTextEditorLabels;
-  referenceOptions?: Record<string, ReferenceFieldOptions>;
   contentDocumentId?: string | null;
   /** Live collaboration is opt-in by the surface that renders the field — see shouldEnableCollab. */
   collab?: boolean;
@@ -117,7 +114,6 @@ export function ContentEntryFieldInput({
         value={value}
         onChange={onChange}
         labels={referenceLabels}
-        referenceOptions={targetContentType ? referenceOptions?.[targetContentType] : undefined}
       />
     );
   }

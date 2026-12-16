@@ -3,14 +3,12 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import type { DocumentService, DocumentStorage } from "../../../../kernel/documents/ports";
+import { DomainError } from "../../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { orgMiddleware } from "../../../../platform/org";
 import { installTestJwks, signTestToken } from "../../../auth/testing/test-tokens";
 import type { AssetBinaryStorage } from "../../assets/binary";
-import {
-  ROUTE_LIST_CURSOR_KIND,
-  routeListFingerprint,
-} from "../../services/routes.service";
+import { ROUTE_LIST_CURSOR_KIND, routeListFingerprint } from "../../services/routes.service";
 import { createDocumentsRoutes } from "../api";
 
 /**
@@ -100,6 +98,10 @@ function testApp() {
   const content = {
     create: vi.fn(),
     findByType: vi.fn(async () => []),
+    listEntriesPage: vi.fn(async () => ({
+      items: [documentRow(PAGE_CONTENT_ID, "page", { title: { "en-US": "Authored page" } })],
+      nextCursor: "next-cursor",
+    })),
     search: vi.fn(async () => []),
     findById: vi.fn(async () => null),
     resolve: vi.fn(async () => null),
@@ -134,6 +136,15 @@ function testApp() {
   const service = { content, routes } as unknown as DocumentService;
   const app = new Hono();
   app.use("*", orgMiddleware);
+  app.onError((cause, c) => {
+    if (cause instanceof DomainError) {
+      return c.json(
+        { error: cause.message, code: cause.code, details: cause.details },
+        cause.httpStatus,
+      );
+    }
+    return c.json({ error: "internal" }, 500);
+  });
   app.route(
     "/api/documents",
     createDocumentsRoutes(service, mockStorage(), mockAssetBinary, mockAuthorization()),
@@ -175,6 +186,38 @@ describe("route API", () => {
     );
     expect(routes.updateRoute).not.toHaveBeenCalled();
     expect(routes.createRoute).not.toHaveBeenCalled();
+  });
+
+  it("lists one content type as a shared cursor page and rejects the retired offset shape", async () => {
+    const { app, content } = testApp();
+    const first = await app.request("/api/documents/page", { headers: authHeaders() });
+    expect(first.status).toBe(200);
+    expect(content.findByType).not.toHaveBeenCalled();
+    expect(content.listEntriesPage).toHaveBeenLastCalledWith(ORG, "page", {
+      limit: 50,
+      cursor: null,
+    });
+    expect(await first.json()).toMatchObject({
+      data: { nextCursor: "next-cursor", items: [{ id: PAGE_CONTENT_ID, type: "page" }] },
+    });
+    expect(first.headers.get("x-content-limit")).toBeNull();
+    expect(first.headers.get("x-content-offset")).toBeNull();
+    expect(first.headers.get("x-content-truncated")).toBeNull();
+
+    const sized = await app.request("/api/documents/page?limit=25", { headers: authHeaders() });
+    expect(sized.status).toBe(200);
+    expect(content.listEntriesPage).toHaveBeenLastCalledWith(ORG, "page", {
+      limit: 25,
+      cursor: null,
+    });
+
+    const offset = await app.request("/api/documents/page?offset=10", { headers: authHeaders() });
+    expect(offset.status).toBe(400);
+    const invalidLimit = await app.request("/api/documents/page?limit=0", {
+      headers: authHeaders(),
+    });
+    expect(invalidLimit.status).toBe(400);
+    expect(content.listEntriesPage).toHaveBeenCalledTimes(2);
   });
 
   it("lists, creates, reads, updates and deletes routes through `/routes`", async () => {
@@ -312,11 +355,10 @@ describe("route API", () => {
       { headers: authHeaders() },
     );
     expect(continued.status).toBe(200);
-    expect(routes.listRoutes).toHaveBeenLastCalledWith(
-      ORG,
-      filter,
-      { limit: 50, position: [ROUTE_UPDATED_MICROS, ROUTE_ID] },
-    );
+    expect(routes.listRoutes).toHaveBeenLastCalledWith(ORG, filter, {
+      limit: 50,
+      position: [ROUTE_UPDATED_MICROS, ROUTE_ID],
+    });
 
     // Keep the token's shape/length but flip one ciphertext character: the authenticated
     // decryption must reject it as tampered rather than mistaking it for malformed.

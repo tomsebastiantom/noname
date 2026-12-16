@@ -2,7 +2,7 @@ import type { ContentAdminEntryDto } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import type { ContentEntriesPageQuery } from "../../../documents/content-entries";
 import { CursorPager } from "../../../lib/pagination";
-import { contentEntriesPagerQuery, type ContentListFilters } from "./content-admin-url";
+import { type ContentListFilters, contentEntriesPagerQuery } from "./content-admin-url";
 
 function row(index: number): ContentAdminEntryDto {
   return {
@@ -17,7 +17,15 @@ function row(index: number): ContentAdminEntryDto {
 }
 
 function filters(overrides: Partial<ContentListFilters> = {}): ContentListFilters {
-  return { q: "", types: [], status: "", folder: "", sort: "updated_desc", ...overrides };
+  return {
+    q: "",
+    types: [],
+    status: "",
+    folder: "",
+    sort: "updated_desc",
+    pageSize: 50,
+    ...overrides,
+  };
 }
 
 function deferred<T>() {
@@ -34,7 +42,9 @@ describe("Content entries list pager state", () => {
       query: ContentEntriesPageQuery;
       cursor: string | null;
       signal: AbortSignal;
-      response: ReturnType<typeof deferred<{ items: ContentAdminEntryDto[]; nextCursor: string | null }>>;
+      response: ReturnType<
+        typeof deferred<{ items: ContentAdminEntryDto[]; nextCursor: string | null }>
+      >;
     }[] = [];
     const pager = new CursorPager<ContentAdminEntryDto, ContentEntriesPageQuery>({
       query: {},
@@ -69,6 +79,7 @@ describe("Content entries list pager state", () => {
       status: "published",
       sort: "type",
       direction: "asc",
+      limit: 50,
     });
     expect(pager.getState().items).toEqual([]);
     expect(pager.getState().previousCursors).toEqual([]);
@@ -84,7 +95,9 @@ describe("Content entries list pager state", () => {
     const calls: {
       query: ContentEntriesPageQuery;
       signal: AbortSignal;
-      response: ReturnType<typeof deferred<{ items: ContentAdminEntryDto[]; nextCursor: string | null }>>;
+      response: ReturnType<
+        typeof deferred<{ items: ContentAdminEntryDto[]; nextCursor: string | null }>
+      >;
     }[] = [];
     const pager = new CursorPager<ContentAdminEntryDto, ContentEntriesPageQuery>({
       query: {},
@@ -109,6 +122,30 @@ describe("Content entries list pager state", () => {
     expect(pager.getState().query.q).toBe("sneaker");
     expect(pager.getState().nextCursor).toBeNull();
 
+    pager.dispose();
+  });
+
+  it("resets to page one when only the page size changes", async () => {
+    const calls: { query: ContentEntriesPageQuery; cursor: string | null }[] = [];
+    const pager = new CursorPager<ContentAdminEntryDto, ContentEntriesPageQuery>({
+      query: {},
+      fetchPage: ({ query, cursor }) => {
+        calls.push({ query, cursor });
+        return Promise.resolve({
+          items: [row(calls.length)],
+          nextCursor: calls.length === 1 ? "cursor-a" : null,
+        });
+      },
+    });
+    await pager.setQuery(contentEntriesPagerQuery(filters()));
+    await pager.next();
+    expect(pager.getState().pageIndex).toBe(1);
+
+    await pager.setQuery(contentEntriesPagerQuery(filters({ pageSize: 25 })));
+    expect(calls[2]?.cursor).toBeNull();
+    expect(calls[2]?.query.limit).toBe(25);
+    expect(pager.getState().pageIndex).toBe(0);
+    expect(pager.getState().previousCursors).toEqual([]);
     pager.dispose();
   });
 });

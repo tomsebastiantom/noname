@@ -1,6 +1,7 @@
 import type { AssetDocumentStore } from "./asset-document-store";
 import type { ContentCollectionStore } from "./content-collection-store";
 import type { ContentDocumentStore } from "./content-document-store";
+import type { ContentEntryListStore } from "./content-entry-list";
 import type { ContentPublicationStore } from "./content-publication-store";
 import type { ContentSnapshotStore } from "./content-snapshot-store";
 import type { ContentTypeRegistry } from "./content-type-registry";
@@ -34,6 +35,7 @@ export type DocumentStores = {
   tenantSettings: TenantSettingsStore;
   rows: DocumentRowStore;
   content: ContentDocumentStore;
+  contentEntryList: ContentEntryListStore;
   contentPublications: ContentPublicationStore;
   collections: ContentCollectionStore;
   assets: AssetDocumentStore;
@@ -65,6 +67,7 @@ const shape: { [K in keyof DocumentStores]: DocumentStores[K] | DocumentStorage 
   tenantSettings: null as unknown as DocumentStorage,
   rows: null as unknown as DocumentStorage,
   content: null as unknown as DocumentStorage,
+  contentEntryList: null as unknown as DocumentStorage,
   contentPublications: null as unknown as DocumentStorage,
   collections: null as unknown as DocumentStorage,
   assets: null as unknown as DocumentStorage,

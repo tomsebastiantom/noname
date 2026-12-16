@@ -17,9 +17,13 @@ export type ContentListSort =
   | "created_desc"
   | "created_asc"
   | "type_asc"
+  | "label_asc"
   | "relevance_desc";
 
 export type ContentListStatus = "" | "draft" | "published" | "archived";
+
+export type ContentListPageSize = 25 | 50 | 100;
+export const DEFAULT_CONTENT_LIST_PAGE_SIZE: ContentListPageSize = 50;
 
 export interface ContentListFilters {
   q: string;
@@ -27,6 +31,7 @@ export interface ContentListFilters {
   status: ContentListStatus;
   folder: string;
   sort: ContentListSort;
+  pageSize: ContentListPageSize;
 }
 
 export type ContentEditorTarget =
@@ -46,9 +51,11 @@ const SORTS = new Set<ContentListSort>([
   "created_desc",
   "created_asc",
   "type_asc",
+  "label_asc",
   "relevance_desc",
 ]);
 const STATUSES = new Set<ContentListStatus>(["draft", "published", "archived"]);
+const PAGE_SIZES = new Set<number>([25, 50, 100]);
 
 export function defaultContentListSort(q: string): ContentListSort {
   return q.trim() ? "relevance_desc" : "updated_desc";
@@ -80,10 +87,7 @@ function parseEditor(params: URLSearchParams): ContentEditorTarget | null {
   return { kind: "entry", type, id, ...(locale ? { locale } : {}) };
 }
 
-export function parseContentAdminLocation(
-  pathname: string,
-  search: string,
-): ContentAdminLocation {
+export function parseContentAdminLocation(pathname: string, search: string): ContentAdminLocation {
   const baseType = contentTypeFromPath(pathname);
   const params = new URLSearchParams(search);
   const q = params.get("q")?.trim() ?? "";
@@ -95,6 +99,11 @@ export function parseContentAdminLocation(
   const statusParam = params.get("status") as ContentListStatus | null;
   const status = statusParam && STATUSES.has(statusParam) ? statusParam : "";
   const folder = params.get("folder")?.trim() ?? "";
+  const limitParam = Number(params.get("limit"));
+  const pageSize =
+    Number.isInteger(limitParam) && PAGE_SIZES.has(limitParam)
+      ? (limitParam as ContentListPageSize)
+      : DEFAULT_CONTENT_LIST_PAGE_SIZE;
   return {
     baseType,
     filters: {
@@ -103,6 +112,7 @@ export function parseContentAdminLocation(
       status,
       folder,
       sort,
+      pageSize,
     },
     editor: parseEditor(params),
   };
@@ -121,6 +131,8 @@ function sortToApi(sort: ContentListSort): {
       return { sort: "createdAt", direction: "asc" };
     case "type_asc":
       return { sort: "type", direction: "asc" };
+    case "label_asc":
+      return { sort: "label", direction: "asc" };
     case "relevance_desc":
       return { sort: "relevance", direction: "desc" };
     default:
@@ -128,7 +140,7 @@ function sortToApi(sort: ContentListSort): {
   }
 }
 
-/** The pager query. Cursor and limit belong to CursorPager, never to the filter identity. */
+/** The pager query. The cursor stays in CursorPager history; page size is part of query identity. */
 export function contentEntriesPagerQuery(filters: ContentListFilters): ContentEntriesPageQuery {
   const apiSort = sortToApi(filters.sort);
   return {
@@ -138,6 +150,9 @@ export function contentEntriesPagerQuery(filters: ContentListFilters): ContentEn
     ...(filters.folder ? { folder: filters.folder } : {}),
     sort: apiSort.sort,
     direction: apiSort.direction,
+    // Page size is part of the query identity so changing it resets to page one; the cursor
+    // itself is still owned by CursorPager.
+    limit: filters.pageSize,
   };
 }
 
@@ -171,6 +186,9 @@ export function buildContentAdminUrl(location: ContentAdminLocation): string {
   if (filters.status) params.set("status", filters.status);
   if (filters.folder) params.set("folder", filters.folder);
   if (filters.sort !== defaultContentListSort(q)) params.set("sort", filters.sort);
+  if (filters.pageSize !== DEFAULT_CONTENT_LIST_PAGE_SIZE) {
+    params.set("limit", String(filters.pageSize));
+  }
   if (editor) {
     if (editor.kind === "new") params.set("new", editor.type);
     else params.set("entry", `${editor.type}:${editor.id}`);
@@ -195,17 +213,21 @@ export function withContentEditor(
 }
 
 export function clearContentListFilters(filters: ContentListFilters): ContentListFilters {
-  return { q: "", types: [], status: "", folder: "", sort: defaultContentListSort("") };
+  return {
+    q: "",
+    types: [],
+    status: "",
+    folder: "",
+    sort: defaultContentListSort(""),
+    pageSize: filters.pageSize,
+  };
 }
 
 /**
  * Apply a new search query. Relevance becomes the default sort while searching only if the operator
  * had not chosen a different sort; clearing the query returns a relevance sort to the default.
  */
-export function withContentSearch(
-  filters: ContentListFilters,
-  q: string,
-): ContentListFilters {
+export function withContentSearch(filters: ContentListFilters, q: string): ContentListFilters {
   const next = q.trim();
   if (next === filters.q) return filters;
   let sort = filters.sort;

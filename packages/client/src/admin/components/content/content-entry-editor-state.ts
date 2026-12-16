@@ -1,6 +1,6 @@
 import type { ContentEntryRow } from "../../../documents/content-entries";
-import type { ContentFieldSchema, ContentTypeSchema } from "../../content-entries";
 import { emptyValuesForSchema } from "../../../lib/content-entry-values";
+import type { ContentFieldSchema, ContentTypeSchema } from "../../content-entries";
 
 /** Values used by one editor view: shared fields plus the active locale's localizable fields. */
 export type ContentEditorValues = Record<string, string>;
@@ -108,7 +108,7 @@ export function fieldDisplayName(schema: ContentTypeSchema, key: string): string
   return field?.label?.trim() || key;
 }
 
-export type PublishScope = "current" | "selected" | "all";
+export type PublishScope = "current" | "selected" | "all" | "shared";
 
 export type ContentPublication = NonNullable<ContentEntryRow["publication"]>;
 export type ContentLocalePublication = ContentPublication["locales"][number];
@@ -123,10 +123,8 @@ export interface PublishLocaleRow {
   changedFields: string[];
   missingRequiredFields: string[];
   errors: string[];
-  /** Selectable in the "Selected locales" scope. Shared changes unlock otherwise unchanged rows. */
+  /** Selectable in the "Selected locales" scope: only locales with their own draft changes. */
   selectable: boolean;
-  /** This row has no local changes but is a carrier for pending shared changes. */
-  sharedCarrier: boolean;
 }
 
 export interface ContentPublishPlan {
@@ -147,6 +145,8 @@ export interface ContentPublishPlan {
   defaultSelected: string[];
   currentEligible: boolean;
   allEligible: boolean;
+  /** The shared slice has publishable draft changes and can be published without a locale. */
+  sharedEligible: boolean;
 }
 
 export function buildPublishPlan(
@@ -158,17 +158,8 @@ export function buildPublishPlan(
   const sharedBlocksPublish = sharedMissing.length > 0 || sharedErrors.length > 0;
   const sharedHasDraftChanges = publication.shared.hasDraftChanges;
   const rows: PublishLocaleRow[] = publication.locales.map((locale) => {
-    const sharedCarrier =
-      sharedHasDraftChanges &&
-      !locale.hasDraftChanges &&
-      locale.enabled &&
-      locale.canPublish &&
-      !sharedBlocksPublish;
     const selectable =
-      locale.enabled &&
-      locale.canPublish &&
-      !sharedBlocksPublish &&
-      (locale.hasDraftChanges || sharedHasDraftChanges);
+      locale.enabled && locale.canPublish && !sharedBlocksPublish && locale.hasDraftChanges;
     return {
       locale: locale.locale,
       enabled: locale.enabled,
@@ -180,7 +171,6 @@ export function buildPublishPlan(
       missingRequiredFields: [...locale.missingRequiredFields],
       errors: [...locale.errors],
       selectable,
-      sharedCarrier,
     };
   });
   const enabledRows = rows.filter((row) => row.enabled);
@@ -189,6 +179,7 @@ export function buildPublishPlan(
   const nothingToPublish = !sharedHasDraftChanges && !anyLocaleChanges;
   const currentRow = rows.find((row) => row.locale === currentLocale);
   const currentEligible = Boolean(currentRow?.selectable);
+  const sharedEligible = sharedHasDraftChanges && !sharedBlocksPublish;
   const allEligible =
     !sharedBlocksPublish &&
     enabledRows.length > 0 &&
@@ -213,10 +204,11 @@ export function buildPublishPlan(
     sharedBlocksPublish,
     anyLocaleChanges,
     nothingToPublish,
-    defaultScope: currentEligible ? "current" : "selected",
+    defaultScope: currentEligible ? "current" : sharedEligible ? "shared" : "selected",
     defaultSelected,
     currentEligible,
     allEligible,
+    sharedEligible,
   };
 }
 
@@ -225,8 +217,9 @@ export function publishLocalesForScope(
   plan: ContentPublishPlan,
   scope: PublishScope,
   selected: ReadonlySet<string>,
-): string[] | "all" | null {
+): string[] | "all" | "shared" | null {
   if (plan.nothingToPublish || plan.sharedBlocksPublish) return null;
+  if (scope === "shared") return plan.sharedEligible ? "shared" : null;
   if (scope === "all") return plan.allEligible ? "all" : null;
   if (scope === "current") {
     return plan.currentEligible ? [plan.currentLocale] : null;

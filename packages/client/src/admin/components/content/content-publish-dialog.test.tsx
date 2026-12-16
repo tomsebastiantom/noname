@@ -153,7 +153,7 @@ describe("ContentPublishDialog scope selection", () => {
     expect(onPublish).toHaveBeenCalledWith({ locales: ["fr-FR"] });
   });
 
-  it("names the shared-change consequence and offers all-enabled publish when every locale is valid", async () => {
+  it("defaults a shared-only change to the shared scope and still offers all-enabled publish", async () => {
     const onPublish = vi.fn();
     const en = locale({ locale: "en-US" });
     const fr = locale({ locale: "fr-FR" });
@@ -175,11 +175,12 @@ describe("ContentPublishDialog scope selection", () => {
 
     expect(container.textContent).toContain("Shared changes (Price)");
     expect(container.textContent).toContain("all published locales");
-    const currentConfirm = buttonWithText("+ shared changes");
+    expect(radioFor("Shared fields only").checked).toBe(true);
+    const sharedConfirm = buttonWithText("Publish shared changes");
     await act(async () => {
-      currentConfirm.click();
+      sharedConfirm.click();
     });
-    expect(onPublish).toHaveBeenLastCalledWith({ locales: ["en-US"] });
+    expect(onPublish).toHaveBeenLastCalledWith({ shared: true });
 
     await act(async () => {
       radioFor("All enabled locales").click();

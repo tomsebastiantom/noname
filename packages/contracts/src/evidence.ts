@@ -55,6 +55,8 @@ export const evidenceAuditEventSchema = z.object({
 
 export const evidenceRecordsPageSchema = cursorPageSchema(evidenceRecordSchema);
 export const evidenceAuditPageSchema = cursorPageSchema(evidenceAuditEventSchema);
+/** One cursor page of a record's links, newest first (`createdAt DESC, id DESC`). */
+export const evidenceLinksPageSchema = cursorPageSchema(evidenceLinkSchema);
 
 export type EvidenceRecordDto = z.infer<typeof evidenceRecordSchema>;
 export type EvidenceLinkDto = z.infer<typeof evidenceLinkSchema>;
@@ -71,6 +73,11 @@ export const evidenceRecordListQuerySchema = z.strictObject({
 export const evidenceAuditListQuerySchema = z.strictObject({
   subjectType: z.string().trim().min(1).optional(),
   subjectId: z.string().trim().min(1).optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
+});
+
+/** The record-links query: the standard `limit`/`cursor` fields only. Strict: `offset` is refused. */
+export const evidenceLinkListQuerySchema = z.strictObject({
   ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
 });
 

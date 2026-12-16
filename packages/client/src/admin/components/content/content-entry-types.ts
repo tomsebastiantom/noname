@@ -67,7 +67,9 @@ export type ContentEntryAdminLabels = DocumentAccessLabels &
     sortNewestCreatedLabel: string;
     sortOldestCreatedLabel: string;
     sortContentTypeLabel: string;
+    sortNameLabel: string;
     sortRelevanceLabel: string;
+    rowsPerPageLabel: string;
     clearAllLabel: string;
     clearFiltersLabel: string;
     noMatchingEntriesLabel: string;
@@ -124,13 +126,14 @@ export type ContentEntryAdminLabels = DocumentAccessLabels &
     publishConfirmSelectedSharedTemplate: string;
     publishConfirmAllLabel: string;
     publishConfirmAllSharedLabel: string;
+    publishSharedScopeLabel: string;
+    publishConfirmSharedLabel: string;
     publishResultPublishedTemplate: string;
     publishResultSharedTemplate: string;
     publishResultRemainingTemplate: string;
     publishResultNoRemainingLabel: string;
     localeMissingFieldsTemplate: string;
     localeChangedFieldsTemplate: string;
-    localeRowPublishWithSharedLabel: string;
     publishNoSelectableLocalesLabel: string;
   };
 

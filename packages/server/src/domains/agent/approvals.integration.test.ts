@@ -79,7 +79,9 @@ describe.skipIf(!databaseUrl)("agent tool approvals against a real database", ()
     });
 
     expect(await storage.approvedTools(ORG, taskId)).toEqual([]);
-    const listed = await storage.listToolApprovals(ORG, taskId);
+    const listed = (
+      await storage.listToolApprovals(ORG, taskId, { limit: 100, position: null })
+    ).map((row) => row);
     const forTool = listed.filter((row) => row.tool === "generateLayoutDraft");
     expect(forTool).toHaveLength(1);
     expect(forTool[0]?.decision).toBe("rejected");

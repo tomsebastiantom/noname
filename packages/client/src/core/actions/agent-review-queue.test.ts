@@ -106,8 +106,8 @@ function stubWire(input: { taskStatuses: Status[]; approvals: string[] }) {
           },
         });
       }
-      if (url === DECISION_PATH && method === "GET") {
-        return json({ data: { approvals: input.approvals.map(approval) } });
+      if (url.startsWith(`${DECISION_PATH}?`) && method === "GET") {
+        return json({ data: { items: input.approvals.map(approval), nextCursor: null } });
       }
       return json({ error: `unexpected ${method} ${url}` }, 404);
     }),

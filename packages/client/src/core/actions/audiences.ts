@@ -11,7 +11,7 @@ import {
   listExperienceBindings,
   validateAudienceVersion,
 } from "../../data/audiences";
-import { listAllLayouts } from "../../documents/layout-entries";
+import { listLayoutSummaries } from "../../documents/layout-entries";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
@@ -50,24 +50,11 @@ export const audienceActions = {
     try {
       const [bindings, layoutRows] = await Promise.all([
         listExperienceBindings(audienceKey),
-        listAllLayouts({ status: "published" }),
+        listLayoutSummaries({ status: "published" }),
       ]);
       setState(ADMIN_STATE.audiences.bindings, bindings);
       // Only published finite variants are selectable; drafts cannot be targeted.
-      setState(
-        ADMIN_STATE.audiences.layouts,
-        layoutRows
-          .map((layout) => ({
-            templateName: layout.key,
-            segment: layout.segment,
-            status: layout.status,
-            id: layout.id,
-            hasContentRef: Boolean(layout.data.contentRef),
-            contentRef:
-              typeof layout.data.contentRef === "string" ? layout.data.contentRef : null,
-            updatedAt: layout.updatedAt,
-          })),
-      );
+      setState(ADMIN_STATE.audiences.layouts, layoutRows);
     } catch (error) {
       setState(ADMIN_STATE.audiences.bindings, []);
       setState(ADMIN_STATE.audiences.layouts, []);

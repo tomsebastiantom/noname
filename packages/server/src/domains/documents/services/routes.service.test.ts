@@ -25,7 +25,10 @@ function row(
   return { ...documentRow(id, type), data, status: "published", ...patch };
 }
 
-function routeStorage(initial: DocumentDTO[] = []) {
+function routeStorage(
+  initial: DocumentDTO[] = [],
+  layoutStates: Record<string, "published" | "draft" | "archived" | "missing"> = {},
+) {
   const rows = new Map(initial.map((entry) => [entry.id, entry]));
   let sequence = 0;
   const lookups: Array<{ orgId: string; path: string; locale: string }> = [];
@@ -49,6 +52,23 @@ function routeStorage(initial: DocumentDTO[] = []) {
     async findDocumentById(orgId: string, id: string) {
       const entry = rows.get(id);
       return entry && entry.orgId === orgId ? entry : null;
+    },
+    async findDocument(
+      orgId: string,
+      type: string,
+      key: string,
+      segment = "default",
+      environment = "live",
+    ) {
+      if (type !== "layout") return null;
+      const state = layoutStates[key] ?? "published";
+      if (state === "missing") return null;
+      return row(
+        `layout-${key}`,
+        "layout",
+        { spec: { root: "", elements: {} } },
+        { orgId, key, segment, environment, status: state },
+      );
     },
     async listDocuments(orgId: string, filters?: { type?: string }) {
       return [...rows.values()].filter(
@@ -142,8 +162,10 @@ describe("route path and locale canonicalization", () => {
   it("normalizes leading/trailing and duplicate slashes; keeps root", () => {
     expect(normalizeRoutePath("about/")).toBe("/about");
     expect(normalizeRoutePath("/about/")).toBe("/about");
+    expect(normalizeRoutePath("/a//b")).toBe("/a/b");
     expect(canonicalRoutePath("/about/")).toBe("/about");
     expect(canonicalRoutePath(" /products//demo/ ")).toBe("/products/demo");
+    expect(canonicalRoutePath("/a//b")).toBe("/a/b");
     expect(canonicalRoutePath("/")).toBe("/");
   });
 
@@ -162,11 +184,21 @@ describe("route path and locale canonicalization", () => {
 
 describe("reserved document namespace", () => {
   it("refuses tenant content types named like platform kinds, but keeps authored `page`", () => {
-    for (const reserved of ["route", "layout", "page_tree", "redirect", "asset", "tenant_settings"]) {
+    for (const reserved of [
+      "route",
+      "layout",
+      "page_tree",
+      "redirect",
+      "asset",
+      "tenant_settings",
+    ]) {
       expect(() => validateContentTypeName(reserved)).toThrow(ValidationError);
     }
     expect(() => validateContentTypeName("page")).not.toThrow();
     expect(() => validateContentTypeName("product")).not.toThrow();
+    // Platform-seeded schema content types: specialised rules/runtime, but registrable through the ordinary API.
+    expect(() => validateContentTypeName("auth_provider")).not.toThrow();
+    expect(() => validateContentTypeName("notification_email")).not.toThrow();
   });
 });
 
@@ -207,9 +239,9 @@ describe("createRoutesService", () => {
     const created = await routes.createRoute(ORG, { path: "/", layoutRef: "home" });
     expect(created.data.locale).toBe("en-US");
 
-    await expect(routes.createRoute(ORG, { path: "/a?b=1", layoutRef: "home" })).rejects.toBeInstanceOf(
-      ValidationError,
-    );
+    await expect(
+      routes.createRoute(ORG, { path: "/a?b=1", layoutRef: "home" }),
+    ).rejects.toBeInstanceOf(ValidationError);
     await expect(
       routes.createRoute(ORG, { path: "/ok", locale: "not a locale", layoutRef: "home" }),
     ).rejects.toBeInstanceOf(ValidationError);
@@ -222,9 +254,9 @@ describe("createRoutesService", () => {
     const { storage, rows } = routeStorage();
     const routes = createRoutesService(storage);
     await routes.createRoute(ORG, { path: "/about", layoutRef: "home" });
-    await expect(routes.createRoute(ORG, { path: "/about/", layoutRef: "other" })).rejects.toBeInstanceOf(
-      ConflictError,
-    );
+    await expect(
+      routes.createRoute(ORG, { path: "/about/", layoutRef: "other" }),
+    ).rejects.toBeInstanceOf(ConflictError);
     expect(rows.size).toBe(1);
   });
 
@@ -240,16 +272,18 @@ describe("createRoutesService", () => {
       { q: null, status: null, layoutRef: null },
       { limit: 50, position: null },
     );
-    expect(listed.items.map((entry) => `${entry.data.locale}:${entry.data.path}`).sort()).toEqual(
-      ["en-US:/b", "fr-FR:/a"],
-    );
+    expect(listed.items.map((entry) => `${entry.data.locale}:${entry.data.path}`).sort()).toEqual([
+      "en-US:/b",
+      "fr-FR:/a",
+    ]);
     expect(listed.items.some((entry) => entry.id === legacy.id)).toBe(false);
     expect(listed.nextCursor).toBeNull();
     expect(await routes.getRoute(ORG, legacy.id)).toBeNull();
   });
 
   it("resolves the storefront URL through the indexed path+locale lookup, with default-locale fallback", async () => {
-    const { storage, lookups } = routeStorage();
+    const aboutPage = row("about", "page", { title: { "en-US": "About" } });
+    const { storage, lookups } = routeStorage([aboutPage]);
     const routes = createRoutesService(storage);
     await routes.createRoute(ORG, {
       path: "/about",
@@ -275,6 +309,104 @@ describe("createRoutesService", () => {
     expect(await routes.resolveByUrl(ORG, "/missing", "en-US")).toBeNull();
   });
 
+  it("looks a stored canonical path up through the same duplicate-slash spelling", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+    await routes.createRoute(ORG, { path: "/a/b", layoutRef: "home" });
+    expect(await routes.resolveByUrl(ORG, "/a//b", "en-US")).toMatchObject({ path: "/a/b" });
+  });
+
+  it("rejects missing or unpublished layout/content targets on create and update", async () => {
+    const page = row("page-1", "page", { title: { "en-US": "Live" } });
+    const draftPage = row(
+      "page-draft",
+      "page",
+      { title: { "en-US": "Draft" } },
+      { status: "draft" },
+    );
+    const archivedPage = row(
+      "page-archived",
+      "page",
+      { title: { "en-US": "Archived" } },
+      { status: "archived" },
+    );
+    const product = row("product-1", "product", { title: { "en-US": "Product" } });
+    const { storage } = routeStorage([page, draftPage, archivedPage, product], {
+      "missing-layout": "missing",
+      "draft-layout": "draft",
+    });
+    const routes = createRoutesService(storage);
+
+    await expect(
+      routes.createRoute(ORG, { path: "/missing-layout", layoutRef: "missing-layout" }),
+    ).rejects.toMatchObject({ details: { field: "layoutRef" } });
+    await expect(
+      routes.createRoute(ORG, { path: "/draft-layout", layoutRef: "draft-layout" }),
+    ).rejects.toMatchObject({ details: { field: "layoutRef" } });
+    await expect(
+      routes.createRoute(ORG, {
+        path: "/missing-content",
+        layoutRef: "home",
+        contentRef: "page:nope",
+      }),
+    ).rejects.toMatchObject({ details: { field: "contentRef" } });
+    await expect(
+      routes.createRoute(ORG, {
+        path: "/wrong-type",
+        layoutRef: "home",
+        contentRef: "page:product-1",
+      }),
+    ).rejects.toMatchObject({ details: { field: "contentRef" } });
+    await expect(
+      routes.createRoute(ORG, {
+        path: "/draft-content",
+        layoutRef: "home",
+        contentRef: "page:page-draft",
+      }),
+    ).rejects.toMatchObject({ details: { field: "contentRef" } });
+    await expect(
+      routes.createRoute(ORG, {
+        path: "/archived-content",
+        layoutRef: "home",
+        contentRef: "page:page-archived",
+      }),
+    ).rejects.toMatchObject({ details: { field: "contentRef" } });
+    await expect(
+      routes.createRoute(ORG, { path: "/malformed", layoutRef: "home", contentRef: "page-only" }),
+    ).rejects.toMatchObject({ details: { field: "contentRef" } });
+
+    const created = await routes.createRoute(ORG, {
+      path: "/live",
+      layoutRef: "home",
+      contentRef: "page:page-1",
+    });
+    await expect(
+      routes.updateRoute(ORG, created.id, { contentRef: "page:page-draft" }),
+    ).rejects.toMatchObject({ details: { field: "contentRef" } });
+    expect((await routes.getRoute(ORG, created.id))?.data.contentRef).toBe("page:page-1");
+  });
+
+  it("leaves a route row intact when its target is retired later; resolution reports the binding", async () => {
+    const page = row("page-1", "page", { title: { "en-US": "Live" } });
+    const { storage, rows } = routeStorage([page]);
+    const routes = createRoutesService(storage);
+    const created = await routes.createRoute(ORG, {
+      path: "/retired",
+      layoutRef: "home",
+      contentRef: "page:page-1",
+    });
+    // Retirement is a later lifecycle event, not cascaded into the route table.
+    rows.set("page-1", { ...page, status: "archived" });
+    const resolved = await routes.resolveByUrl(ORG, "/retired", "en-US");
+    expect(resolved).toMatchObject({ routeId: created.id, contentRef: "page:page-1" });
+    // A later save is refused until the reference is repaired.
+    await expect(routes.updateRoute(ORG, created.id, { path: "/retired-2" })).rejects.toMatchObject(
+      {
+        details: { field: "contentRef" },
+      },
+    );
+  });
+
   it("updates in place without changing the opaque key and rejects a move onto another route", async () => {
     const { storage, rows } = routeStorage();
     const routes = createRoutesService(storage);
@@ -294,7 +426,9 @@ describe("createRoutesService", () => {
       routes.updateRoute(ORG, first.id, { path: "/two", locale: "en-US" }),
     ).rejects.toBeInstanceOf(ConflictError);
     expect(rows.get(first.id)?.data.path).toBe("/one-renamed");
-    await expect(routes.updateRoute(ORG, "missing", { path: "/x" })).rejects.toThrow("Route not found");
+    await expect(routes.updateRoute(ORG, "missing", { path: "/x" })).rejects.toThrow(
+      "Route not found",
+    );
   });
 
   it("deletes a route row and leaves content pages alone", async () => {
@@ -357,21 +491,26 @@ describe("createRoutesService", () => {
         layoutRef: "product-detail",
         contentRef: "product:blue-sneakers",
       }),
-      row("r-2", "route", {
-        path: "/about",
-        locale: "en-US",
-        layoutRef: "about",
-        contentRef: null,
-      }, { status: "draft" }),
+      row(
+        "r-2",
+        "route",
+        {
+          path: "/about",
+          locale: "en-US",
+          layoutRef: "about",
+          contentRef: null,
+        },
+        { status: "draft" },
+      ),
     ];
     const { storage } = routeStorage(seeded);
     const routes = createRoutesService(storage, undefined, { cursorCodec: testCodec });
     const page = { limit: 50, position: null };
 
     expect(
-      (await routes.listRoutes(ORG, { q: "sneakers", status: null, layoutRef: null }, page)).items.map(
-        (entry) => entry.id,
-      ),
+      (
+        await routes.listRoutes(ORG, { q: "sneakers", status: null, layoutRef: null }, page)
+      ).items.map((entry) => entry.id),
     ).toEqual(["r-1"]);
     expect(
       (await routes.listRoutes(ORG, { q: "product-detail", status: null, layoutRef: null }, page))

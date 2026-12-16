@@ -1,4 +1,13 @@
+import type { CursorPage } from "@noname/contracts";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import {
+  AGENT_KILL_SWITCHES_CURSOR_KIND,
+  type AgentKillSwitchPageRequest,
+  agentCursorCodec,
+  agentKillSwitchesFingerprint,
+  assertAgentKillSwitchCursorPosition,
+} from "../pagination";
 import type {
   AgentKillSwitchDTO,
   AgentKillSwitchStorage,
@@ -22,10 +31,20 @@ export interface AgentKillSwitchServiceDeps {
   storage: AgentKillSwitchStorage;
   audit?: AgentKillSwitchAudit;
   now?: () => Date;
+  /** Shared opaque cursor codec; absent resolves the env-configured codec lazily when a cursor is built. */
+  cursorCodec?: CursorCodec;
 }
 
 export interface AgentKillSwitchService {
-  list(orgId: string): Promise<AgentKillSwitchDTO[]>;
+  list(
+    orgId: string,
+    pageRequest: AgentKillSwitchPageRequest,
+  ): Promise<CursorPage<AgentKillSwitchDTO>>;
+  /**
+   * Which of the supplied registry-page agent ids are stopped right now: every id when the tenant
+   * switch is on, otherwise those with an enabled per-agent switch. The id list is the caller's page.
+   */
+  pausedAgentIds(orgId: string, agentIds: readonly string[]): Promise<Set<string>>;
   set(orgId: string, input: SetAgentKillSwitchInput): Promise<AgentKillSwitchDTO>;
   /**
    * The stop that applies to a run starting now, or null when nothing is stopped.
@@ -67,7 +86,46 @@ export function createAgentKillSwitchService(
   }
 
   return {
-    list: (orgId) => deps.storage.listKillSwitches(orgId),
+    async list(orgId, pageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertAgentKillSwitchCursorPosition(pageRequest.position);
+      const rows = await deps.storage.listKillSwitches(orgId, {
+        limit: pageRequest.limit,
+        position,
+      });
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.scope, row.cursorCreatedAt, row.id] as const,
+              {
+                codec: deps.cursorCodec ?? agentCursorCodec(),
+                kind: AGENT_KILL_SWITCHES_CURSOR_KIND,
+                fingerprint: agentKillSwitchesFingerprint(),
+              },
+            );
+      return {
+        items: page.items.map(
+          ({ cursorCreatedAt: _cursor, id: _id, ...row }) => row as AgentKillSwitchDTO,
+        ),
+        nextCursor: page.nextCursor,
+      };
+    },
+
+    async pausedAgentIds(orgId, agentIds) {
+      if (agentIds.length === 0) return new Set();
+      const stops = await deps.storage.listActiveKillSwitches(orgId, agentIds);
+      if (stops.some((row) => row.scope === "tenant" && row.enabled)) return new Set(agentIds);
+      return new Set(
+        stops
+          .filter((row) => row.scope === "agent" && row.enabled && row.agentId !== null)
+          .map((row) => row.agentId as string),
+      );
+    },
 
     async set(orgId, input) {
       if (input.scope === "agent" && !input.agentId) {

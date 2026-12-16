@@ -723,18 +723,6 @@ export const adminPagesSpec = adminPanelSpec(["pagesAdmin"], {
   },
 });
 
-export const adminPagesTreeSpec = adminPanelSpec(["pagesAdmin"], {
-  pagesAdmin: {
-    type: "PageEntryAdmin",
-    props: panelProps(
-      {},
-      "Routes",
-      "Public paths and locales, each rendered by a layout and an optional content entry.",
-      pageEntryAdminLabels,
-    ),
-  },
-});
-
 export const adminPlatformSpec = adminPanelSpec(
   ["loadPlatformTenants", "loadSchedules", "platformTenants", "schedules"],
   {
