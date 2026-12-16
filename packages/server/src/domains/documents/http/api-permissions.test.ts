@@ -117,7 +117,7 @@ function testApp(authorization: AuthorizationPort) {
   };
   const content = {
     updateById: vi.fn(async () => ({ id: "entry-1" })),
-    findByType: vi.fn(async () => []),
+    listEntriesPage: vi.fn(async () => ({ items: [], nextCursor: null })),
     search: vi.fn(async () => []),
     findById: vi.fn(async () => null),
     resolve: vi.fn(async () => null),
@@ -145,15 +145,15 @@ describe("documents API permission guards", () => {
     });
 
     expect(publicRead.status).toBe(401);
-    expect(content.findByType).not.toHaveBeenCalled();
+    expect(content.listEntriesPage).not.toHaveBeenCalled();
 
     const staffRead = await app.request("/api/documents/product", {
       headers: { "x-org-id": "org-1", Authorization: `Bearer ${editorToken()}` },
     });
     expect(staffRead.status).toBe(200);
-    expect(content.findByType).toHaveBeenCalledWith("org-1", "product", {
-      limit: 200,
-      offset: 0,
+    expect(content.listEntriesPage).toHaveBeenCalledWith("org-1", "product", {
+      limit: 50,
+      cursor: null,
     });
   });
 

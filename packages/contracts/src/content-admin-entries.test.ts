@@ -85,7 +85,6 @@ describe("admin content entries query", () => {
       { type: "page,../x" },
       { status: "deleted" },
       { folder: "not-a-uuid" },
-      { sort: "label" },
       { direction: "up" },
       { limit: "0" },
       { limit: "1.5" },
