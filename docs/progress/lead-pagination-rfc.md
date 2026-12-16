@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `7ae64b55` (client-scope RFC commit; original RFC `ccd986af`; base `dee1a086`)
-**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T10:12:56-05:00
+**Branch / SHA:** main @ `038332a9` (sequencing evaluation commit; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
+**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/progress/lead-pagination-rfc.md`
+**Updated:** 2026-12-16T10:31:51-05:00
 
 ## Done
 
@@ -16,6 +16,7 @@
 - Additional audit findings recorded in RFC: forms submissions' `nextBefore` createdAt-only cursor skips equal-timestamp rows while ordering also by id; runtime instances/definitions load and slice in JS from a capped DB list; runtime/commerce cursor stores only an id and re-reads the boundary row, so deleting it empties the next page; replay has a good composite ClickHouse cursor but its own plain base64 shape; notifications, documents, webhooks, agent, analytics, storefront expose several other shapes.
 - Owner clarification at `1136ac8c`: recorded prominently at the top of the pagination RFC that the pre-release dev product needs no backward compatibility — no versioned/legacy endpoints in parallel, compatibility methods/facades, old method names/aliases, deprecation/release rollover path, dual read/write or fallback modes, or data backfill. The contract, implementations, callers and tests change directly; a forward schema migration with dev reset/recreate and seed is allowed. This remains a design instruction only, **not implementation approval**.
 - Commit `7ae64b55` adds client delivery as an explicit required part of the pagination RFC: a shared typed client request builder/parser and paging state/history helper, reset on filter/search/sort changes, stale-response protection, Next/Previous without offsets or totals, updating every consuming client API/UI with its server contract, client tests and browser walks. Server-only conversion is declared incomplete. Still **Proposed**, not approval and no product code changed.
+- Commit `038332a9` creates `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`: evaluation-only sequencing across both proposals. Verdict: pagination foundation first, Content Postgres/search model and endpoint next, Content UX after/staggered with it; workflow and other domains run parallel on disjoint paths. Records the overlap freeze, dependency graph, 1M Benchmark gate, no-compat/backfill rule, integration risks and what agents can/can't parallelise. Verified clean tree at `fefc2d1a` during evaluation; no product code changed and neither RFC is approved.
 
 ## In flight
 
@@ -41,6 +42,7 @@
 | Gate | Command | Exit | Result |
 |---|---|---|---|
 | RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 208 lines after client-scope addition; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
+| Sequencing document formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 106 lines; 0 trailing whitespace; 0 replacement characters |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -53,6 +55,7 @@
 - Primary guidance read 2026-12-16: [Google AIP-158 Pagination](https://google.aip.dev/158), [PostgreSQL LIMIT and OFFSET](https://www.postgresql.org/docs/current/queries-limit.html), [Contentful collection/cursor guidance](https://www.contentful.com/developers/docs/references/content-delivery-api/). `web_search` was unavailable (quota); official pages fetched directly with `read_page`.
 - Commit `ccd986af` is docs-only. Unrelated workflow files in the shared working tree remain uncommitted and were not included.
 - Commit `1136ac8c` adds the explicit owner no-backward-compatibility/direct-replacement direction to the pagination RFC (docs only; 5 insertions, 3 deletions). No product code was written or changed.
+- Sequencing evaluation: `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` at `038332a9`. Verified main `fefc2d1a` with clean tree before writing; both RFCs `Proposed`. No test/build was run because only documentation changed.
 
 ## Blockers
 
@@ -60,4 +63,4 @@
 
 ## Resume here
 
-> Start from `7ae64b55` on `main`. Read `docs/2026-12-16/RFC-API-PAGINATION.md` and get explicit approval/amendments to P1–P6. Until then **do not implement**; this RFC is the requested proposal and the prior misunderstood implementation goal was stopped without code changes. After explicit approval, run `git status --short` (expect unrelated workflow edits), create an implementation lane record, and implement the shared cursor contract/conformance suite plus workflow-run migration and new content list first — server and client together.
+> Start from `038332a9` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments to P1–P6 and D1–D6 before coding. Until then **do not implement**; no implementation goal is active. After explicit approval, freeze the overlapping Content list contract, create an implementation lane record, and start Stage 1 shared pagination foundation; then fan out Content Postgres/search and workflow/remaining domains on disjoint paths, followed/overlapped by Content UX on the real contract, and finish all gates together.
