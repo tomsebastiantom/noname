@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `302f33c9` (shared-store/dedicated-type clarification; previous surface rationale `1f43e9c0`; original surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
+**Branch / SHA:** main @ `bbc1bbbf` (route terminology clarification; previous shared-store clarification `302f33c9`; original surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
 **Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T10:48:11-05:00
+**Updated:** 2026-12-16T10:51:12-05:00
 
 ## Done
 
@@ -20,6 +20,7 @@
 - Commit `991d5293` creates `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` and adds its prerequisite note to the sequence evaluation. Verdict: Content entries, routing Pages, Layout templates and URL tree are different resources/jobs and should not be merged into one record table. They should share UX patterns/primitives under one Content-style navigation area (Entries / Routes / Layouts; URL mapping with Routes). Critical finding: routing Pages and content type `page` both currently use documents type `page`; `listRoutingPages` filters all type-page documents by `data.layoutRef` and `upsertPage` writes only `{layoutRef,contentRef}`. Recommend splitting routing storage from content entries before building the Content search projection, clean migration with no shim/backfill. Static review only; no runtime/data corruption verified and no product code changed.
 - Commit `1f43e9c0` appends long-term rationale and alternatives to that evaluation: why polymorphic documents led to the collision, why one type value must own one invariant, how separation protects search/write rules/permissions/APIs/scale, guardrail for reserved content type names, and why UI grouping is a separate lower-confidence choice. Confidence: high on resource ownership separation; medium on exact `page_route` doc-kind vs dedicated table and navigation grouping. No product code changed.
 - Commit `302f33c9` clarifies the preferred model: keep the shared `documents` table/infrastructure; give each document family a dedicated `type` with one owner/contract. `page_route` is a new reserved value in the existing `type` discriminator, not a new storage layer/table/service. The separate-table option is explicitly secondary/future-only if justified. This aligns with the original polymorphic-document architecture; the defect was reusing `page` for two semantic families. Still evaluation-only, no code changed.
+- Commit `bbc1bbbf` refines operator terminology after owner question: **Route** is the URL mapping (path + locale -> page target), currently stored as `page_tree/main` / shown as “URL tree”. The binding-only record (`layoutRef`, `contentRef`) is a **page target**, not the whole route. A route row should present path, target, layout, content, status; binding-only UI becomes page targets (secondary/shared). Notes that naming alone doesn't make the single-document array independently paged: for scale, individually addressable route records in the shared document store are the clean target when justified. Evaluation-only, no code changed.
 
 ## In flight
 
@@ -46,7 +47,7 @@
 |---|---|---|---|
 | RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 208 lines after client-scope addition; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
 | Sequencing document formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 109 lines after surface-prereq note; 0 trailing whitespace; 0 replacement characters |
-| Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 152 lines after shared-store clarification; 0 trailing whitespace; 0 replacement characters |
+| Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 158 lines after route terminology clarification; 0 trailing whitespace; 0 replacement characters |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -68,4 +69,4 @@
 
 ## Resume here
 
-> Start from `302f33c9` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. If approved, keep the shared documents store and give routing rows a dedicated reserved type in it before Stage 2A search projection; treat Routes/Layouts UX as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
+> Start from `bbc1bbbf` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. If approved, keep shared documents with dedicated type ownership: Routes are URL path mappings, page targets are their binding records. Resolve the page/content collision before Stage 2A search projection; treat Routes/Layouts UX as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
