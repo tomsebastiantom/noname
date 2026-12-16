@@ -15,7 +15,18 @@ Do Layout templates and Pages have the same problem as Content entries? Are they
 
 There is, however, a real underlying model collision today: **routing Pages and CMS `page` content entries are both stored as documents with type `page`**. That ambiguity should be removed before building a unified content search index or a polished entries list. The right direction is:
 
-> **Split the storage concepts cleanly, then group the screens under one Content-style navigation area with separate Entries, Routes and Layouts workspaces. Share patterns and primitives, not one heterogeneous row list.**
+> **Keep one shared `documents` store, but give each document family its own dedicated `type` and owning contract. Routing pages become a distinct reserved type in that same store, not another table or service. Then present separate Entries, Routes and Layouts workspaces that share the shell, patterns and primitives — not one heterogeneous row list.**
+
+## Shared store, dedicated type — what “split” means
+
+The original polymorphic-document idea is the right long-term foundation: **one document envelope/infrastructure, with each `type` identifying one clearly owned shape**. We do not need a new database, a new document subsystem, or a table per content type. For this product the best default is:
+
+- keep the existing shared `documents` row and its shared identity/org/version/status/placement machinery;
+- use distinct type names for distinct document families — for example schema-driven content `page` / `product`, presentation `layout`, route binding `page_route`, mapping document `page_tree`, and so on;
+- let each type have one owning service/validator/read DTO/editor; only that owner writes its `data`;
+- reserve platform-owned type names so a tenant content type registration can never claim `page_route`, `layout`, `page_tree` or another system type.
+
+In this vocabulary, `page_route` is **not a new infrastructure “document type layer”**; it is one new reserved value in the existing `documents.type` discriminator, with its own small definition and owner. The split we recommend is therefore about **semantic ownership**, not physical separation. A dedicated relational table is an optional future choice only if routing gains enough relational constraints to justify it; it is not required for the long-term model. The earlier “or its own first-class table” wording was an option, not the recommendation.
 
 ## What the four things actually are
 
@@ -42,7 +53,7 @@ This is static-code evidence, not just naming:
 
 ### Recommendation: split the model first, not the UI only
 
-- Make a routing page its own document kind (for example a dedicated `page_route` type, or its own first-class table) with `pageKey`, `layoutRef`, `contentRef`, status/ownership as appropriate. Reserve content type `page` for actual schema-defined page content entries.
+- Make a routing page its own reserved document kind in the existing shared `documents` store — for example `page_route` — with `pageKey`, `layoutRef`, `contentRef`, status/ownership as appropriate. Reserve content type `page` for actual schema-defined page content entries. Do not create a parallel table/service unless a later requirement justifies it.
 - Make the URL tree and layouts continue to refer to that routing resource by stable identity; update resolver, content save/list endpoints, seeds, contracts and tests together. Remove the old path. The owner has already ruled out compatibility shims or backfill for this pre-release dev work: a forward migration with deliberate dev reset/recreate and seed is acceptable.
 - Build the Content search projection after this split, so it indexes only real content entries. Do not special-case away routing rows inside the search query; fix the ownership.
 - A later route editor should use layout/content pickers instead of a raw text `layoutRef`/`contentRef` input. That is a separate UX improvement, not required to establish the model boundary.
