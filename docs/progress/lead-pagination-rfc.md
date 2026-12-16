@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `ccd986af` (RFC commit; base `dee1a086`)
+**Branch / SHA:** main @ `1136ac8c` (RFC clarification commit; original RFC `ccd986af`; base `dee1a086`)
 **Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T10:01:40-05:00
+**Updated:** 2026-12-16T10:07:20-05:00
 
 ## Done
 
@@ -14,6 +14,7 @@
 - Workflow verdict: current run list is the strongest existing implementation (validated limit/max, deterministic startedAt+id order, memory parity) but `offset` + always-on `count(*)`/total is not best at scale and has shifting-page and count-consistency limits. RFC proposes migrating runs to cursor now, keeping `afterSeq` timeline live-tail as a specialized stream, adding a narrow `countRuns` for overview metrics, and bringing unbounded workflow/token lists under the same policy.
 - Content verdict: existing list is worse (no ORDER BY, silent default 200/max500 cap, unread header heuristic, no UI paging). Its new read model uses the common cursor contract from the start; no cursor bolted onto old behavior.
 - Additional audit findings recorded in RFC: forms submissions' `nextBefore` createdAt-only cursor skips equal-timestamp rows while ordering also by id; runtime instances/definitions load and slice in JS from a capped DB list; runtime/commerce cursor stores only an id and re-reads the boundary row, so deleting it empties the next page; replay has a good composite ClickHouse cursor but its own plain base64 shape; notifications, documents, webhooks, agent, analytics, storefront expose several other shapes.
+- Owner clarification at `1136ac8c`: recorded prominently at the top of the pagination RFC that the pre-release dev product needs no backward compatibility — no versioned/legacy endpoints in parallel, compatibility methods/facades, old method names/aliases, deprecation/release rollover path, dual read/write or fallback modes, or data backfill. The contract, implementations, callers and tests change directly; a forward schema migration with dev reset/recreate and seed is allowed. This remains a design instruction only, **not implementation approval**.
 
 ## In flight
 
@@ -32,13 +33,13 @@
 | 2026-12-16 | Shared boundary — **proposed** | one helper per domain; universal ORM pagination abstraction; shared protocol + adapter primitives | Shared contracts/parser/codec/page/client/tests; adapters supply keyset predicate + index | One wire contract and codec without pretending Postgres/ClickHouse/memory share a query engine | Can revisit after conformance results, before code |
 | 2026-12-16 | Workflow runs — **proposed** | keep offset+total; new cursor page; support both | Migrate to common cursor page; no total; dedicated count for overview | Existing offset pattern is normal for small lists but not best for scale. Timeline `afterSeq` remains a separate live-tail semantic | Breaking dev cutover; no compatibility layer |
 | 2026-12-16 | Total/count — **proposed** | exact total every page; no total in page; separate counts/estimates | No total in standard page | Repeated full count is costly and can disagree with row page; AIP/Contentful allow omitting; overview/forms metrics remain separate | Add separately designed count metric later if required |
-| 2026-12-16 | Adoption/cutover — **proposed** | incremental shims/two modes; clean breaking replacement | All growing collections use the standard; workflow runs and content first; old offset/total fields removed together with clients | Owner allowed disruptive pre-release changes; avoids permanent compatibility and untested fallback branches | No data backfill needed to change a derived cursor |
+| 2026-12-16 | Adoption/cutover — **proposed** | incremental shims/two modes/backward-compatible versions; clean breaking replacement | All growing collections use the standard; workflow runs and content first; old offset/total fields and methods removed together with clients | Owner explicitly requires no compatibility shims, methods or release paths in this pre-release dev product; avoids permanent compatibility and untested fallback branches | No data backfill needed to change a derived cursor |
 
 ## Gates
 
 | Gate | Command | Exit | Result |
 |---|---|---|---|
-| RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 190 lines; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
+| RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 192 lines after clarification; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -50,6 +51,7 @@
 - Kernel helper: `packages/server/src/kernel/http/pagination.ts:15-41` (only numeric parser/fallback, no common contract). Audit found `parseLimitOffset` used by analytics/runtime, plus local implementations in forms, documents, notifications, webhooks, agent.
 - Primary guidance read 2026-12-16: [Google AIP-158 Pagination](https://google.aip.dev/158), [PostgreSQL LIMIT and OFFSET](https://www.postgresql.org/docs/current/queries-limit.html), [Contentful collection/cursor guidance](https://www.contentful.com/developers/docs/references/content-delivery-api/). `web_search` was unavailable (quota); official pages fetched directly with `read_page`.
 - Commit `ccd986af` is docs-only. Unrelated workflow files in the shared working tree remain uncommitted and were not included.
+- Commit `1136ac8c` adds the explicit owner no-backward-compatibility/direct-replacement direction to the pagination RFC (docs only; 5 insertions, 3 deletions). No product code was written or changed.
 
 ## Blockers
 
@@ -57,4 +59,4 @@
 
 ## Resume here
 
-> Start from `ccd986af` on `main`. Read `docs/2026-12-16/RFC-API-PAGINATION.md` and get explicit approval/amendments to P1–P6. Until then **do not implement**; this RFC is the requested proposal. After approval, run `git status --short` (expect unrelated workflow edits), create an implementation lane record, and implement the shared cursor contract/conformance suite plus workflow-run migration and new content list first.
+> Start from `1136ac8c` on `main`. Read `docs/2026-12-16/RFC-API-PAGINATION.md` and get explicit approval/amendments to P1–P6. Until then **do not implement**; this RFC is the requested proposal and the prior misunderstood implementation goal was stopped without code changes. After explicit approval, run `git status --short` (expect unrelated workflow edits), create an implementation lane record, and implement the shared cursor contract/conformance suite plus workflow-run migration and new content list first.
