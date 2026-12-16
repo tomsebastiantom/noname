@@ -1,0 +1,4 @@
+DROP INDEX "state_machine_instances_org_type_state_created_idx";--> statement-breakpoint
+CREATE INDEX "state_machine_instances_org_created_keyset_idx" ON "state_machine_instances" USING btree ("org_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "state_machine_instances_org_type_created_keyset_idx" ON "state_machine_instances" USING btree ("org_id","state_machine","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "state_machine_instances_org_type_state_created_keyset_idx" ON "state_machine_instances" USING btree ("org_id","state_machine","current_state","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

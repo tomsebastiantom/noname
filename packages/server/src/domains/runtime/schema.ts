@@ -104,12 +104,26 @@ export const stateMachineInstances = pgTable(
   (t) => ({
     orgTypeIdx: index("state_machine_instances_org_type_idx").on(t.orgId, t.stateMachine),
     orgIdx: index("state_machine_instances_org_idx").on(t.orgId),
-    orgTypeStateCreatedIdx: index("state_machine_instances_org_type_state_created_idx").on(
+    // Keyset indexes for the runtime list/search orders: `created_at DESC, id DESC`, with the
+    // org+stateMachine and org+stateMachine+currentState filter prefixes matching the SQL order.
+    // The old ascending org/type/state/created index is replaced by the DESC variant in 0010.
+    orgCreatedKeysetIdx: index("state_machine_instances_org_created_keyset_idx").on(
+      t.orgId,
+      t.created_at.desc(),
+      t.id.desc(),
+    ),
+    orgTypeCreatedKeysetIdx: index("state_machine_instances_org_type_created_keyset_idx").on(
+      t.orgId,
+      t.stateMachine,
+      t.created_at.desc(),
+      t.id.desc(),
+    ),
+    orgTypeStateCreatedIdx: index("state_machine_instances_org_type_state_created_keyset_idx").on(
       t.orgId,
       t.stateMachine,
       t.currentState,
-      t.created_at,
-      t.id,
+      t.created_at.desc(),
+      t.id.desc(),
     ),
   }),
 );
