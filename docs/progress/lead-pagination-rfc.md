@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `1136ac8c` (RFC clarification commit; original RFC `ccd986af`; base `dee1a086`)
+**Branch / SHA:** main @ `7ae64b55` (client-scope RFC commit; original RFC `ccd986af`; base `dee1a086`)
 **Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T10:07:20-05:00
+**Updated:** 2026-12-16T10:12:56-05:00
 
 ## Done
 
@@ -15,6 +15,7 @@
 - Content verdict: existing list is worse (no ORDER BY, silent default 200/max500 cap, unread header heuristic, no UI paging). Its new read model uses the common cursor contract from the start; no cursor bolted onto old behavior.
 - Additional audit findings recorded in RFC: forms submissions' `nextBefore` createdAt-only cursor skips equal-timestamp rows while ordering also by id; runtime instances/definitions load and slice in JS from a capped DB list; runtime/commerce cursor stores only an id and re-reads the boundary row, so deleting it empties the next page; replay has a good composite ClickHouse cursor but its own plain base64 shape; notifications, documents, webhooks, agent, analytics, storefront expose several other shapes.
 - Owner clarification at `1136ac8c`: recorded prominently at the top of the pagination RFC that the pre-release dev product needs no backward compatibility — no versioned/legacy endpoints in parallel, compatibility methods/facades, old method names/aliases, deprecation/release rollover path, dual read/write or fallback modes, or data backfill. The contract, implementations, callers and tests change directly; a forward schema migration with dev reset/recreate and seed is allowed. This remains a design instruction only, **not implementation approval**.
+- Commit `7ae64b55` adds client delivery as an explicit required part of the pagination RFC: a shared typed client request builder/parser and paging state/history helper, reset on filter/search/sort changes, stale-response protection, Next/Previous without offsets or totals, updating every consuming client API/UI with its server contract, client tests and browser walks. Server-only conversion is declared incomplete. Still **Proposed**, not approval and no product code changed.
 
 ## In flight
 
@@ -39,7 +40,7 @@
 
 | Gate | Command | Exit | Result |
 |---|---|---|---|
-| RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 192 lines after clarification; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
+| RFC formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/RFC-API-PAGINATION.md` | 0 | 208 lines after client-scope addition; 0 trailing whitespace; 0 replacement characters; balanced fenced blocks |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -59,4 +60,4 @@
 
 ## Resume here
 
-> Start from `1136ac8c` on `main`. Read `docs/2026-12-16/RFC-API-PAGINATION.md` and get explicit approval/amendments to P1–P6. Until then **do not implement**; this RFC is the requested proposal and the prior misunderstood implementation goal was stopped without code changes. After explicit approval, run `git status --short` (expect unrelated workflow edits), create an implementation lane record, and implement the shared cursor contract/conformance suite plus workflow-run migration and new content list first.
+> Start from `7ae64b55` on `main`. Read `docs/2026-12-16/RFC-API-PAGINATION.md` and get explicit approval/amendments to P1–P6. Until then **do not implement**; this RFC is the requested proposal and the prior misunderstood implementation goal was stopped without code changes. After explicit approval, run `git status --short` (expect unrelated workflow edits), create an implementation lane record, and implement the shared cursor contract/conformance suite plus workflow-run migration and new content list first — server and client together.
