@@ -7,6 +7,7 @@ import {
   type GuardTranslation,
 } from "./compile";
 import type { WorkflowDocument } from "./document";
+import { sameSource, type WorkflowDocumentSource } from "./ports";
 
 /**
  * RFC-WORKFLOW-006 §7 / RFC-WORKFLOW-008 §4 — the **estate translation plan**: a dry run, as a pure function.
@@ -49,6 +50,8 @@ export interface CompilationTarget {
   /** `fingerprintOf(document)` of the version already stored. */
   fingerprint: string;
   published: boolean;
+  /** The stored row's provenance. A content match from another source version is not this document. */
+  source: WorkflowDocumentSource | null;
 }
 
 export type CompilationAction = "create" | "new-version" | "publish" | "reuse";
@@ -70,6 +73,8 @@ export interface PlannedDocument {
   reason: string;
   /** The document that would be authored (absent for `reuse`/`publish`: the stored one is identical). */
   document?: WorkflowDocument;
+  /** The exact provenance this planned document carries. A reused or published row must match it. */
+  source: WorkflowDocumentSource;
 }
 
 export interface RefusedDefinition {
@@ -205,8 +210,16 @@ export function buildCompilationPlan(
         ...plannedSame.map((document) => document.version),
       ];
       const nextVersion = (knownVersions.length > 0 ? Math.max(...knownVersions) : 0) + 1;
+      const plannedSource: WorkflowDocumentSource = {
+        stateMachine: source.name,
+        stateMachineVersion: source.version,
+        event: entry.event,
+      };
       const sameFingerprint = stored
-        .filter((target) => target.fingerprint === entry.fingerprint)
+        .filter(
+          (target) =>
+            target.fingerprint === entry.fingerprint && sameSource(target.source, plannedSource),
+        )
         .sort((left, right) => right.version - left.version);
 
       const decision = decide({
@@ -229,6 +242,7 @@ export function buildCompilationPlan(
         fingerprint: entry.fingerprint,
         action: decision.action,
         reason: decision.reason,
+        source: plannedSource,
         ...(decision.authored ? { document: entry.document } : {}),
       };
       documents.push(plan);

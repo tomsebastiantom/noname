@@ -47,6 +47,7 @@ function rowFromPlan(document: {
   documentName: string;
   version: number;
   document?: { name: string };
+  source: WorkflowDocumentRow["source"];
 }): WorkflowDocumentRow {
   return {
     id: `definition-${document.documentName}-v${document.version}`,
@@ -58,7 +59,7 @@ function rowFromPlan(document: {
     createdBy: "backfill",
     createdAt: new Date("2026-12-08T12:00:00.000Z"),
     publishedAt: new Date("2026-12-08T12:00:00.000Z"),
-    source: null,
+    source: document.source,
   };
 }
 

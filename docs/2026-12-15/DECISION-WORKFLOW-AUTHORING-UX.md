@@ -102,3 +102,9 @@ and a dialog-driven editor).
 - Storage refuses a partial provenance triple with a check constraint (`workflow_documents_source_triple_check`,
   migration `0002_whole_moon_knight.sql`), in addition to the read-path `StorageError`.
 - `compile-apply` verifies the stored row's source on both the crash-window `publish` arm and the `reuse` arm.
+- The **plan** is provenance-aware as well: `CompilationTarget` carries the stored row's `source`, and a fingerprint
+  match is only reused/published when its source triple equals the planned `(machine, machineVersion, event)`.
+  Before this, an unchanged event across state-machine versions planned `reuse` of the older compiled row, and the
+  apply's source check refused the whole plan; now it is planned as `new-version` with its own provenance.
+- AI prompt rejection is target-specific: `/generate-workflow` answers `WORKFLOW_PROMPT_REJECTED` (422), while
+  `/generate-form` keeps `FORM_PROMPT_REJECTED`. The injection scan covers the `base` draft as well as the prompt.

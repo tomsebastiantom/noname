@@ -75,10 +75,20 @@ export class FormGenerationError extends DomainError {
   }
 }
 
-/** `FORM_PROMPT_REJECTED` — the description tried to instruct the model rather than describe a form. */
+/**
+ * The operator's description tried to instruct the model rather than describe a form or a workflow.
+ *
+ * The code names the target (`FORM_PROMPT_REJECTED` / `WORKFLOW_PROMPT_REJECTED`) so a client branching on `code`
+ * does not read a workflow refusal as a form one. The default keeps existing form callers unchanged.
+ */
 export class FormPromptRejectedError extends DomainError {
-  constructor(reason: string) {
-    super(`the description was rejected: ${reason}`, "FORM_PROMPT_REJECTED", 422, { reason });
+  constructor(reason: string, target: "form" | "workflow" = "form") {
+    super(
+      `the description was rejected: ${reason}`,
+      target === "workflow" ? "WORKFLOW_PROMPT_REJECTED" : "FORM_PROMPT_REJECTED",
+      422,
+      { reason },
+    );
   }
 }
 

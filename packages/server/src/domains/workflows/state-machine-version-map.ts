@@ -98,6 +98,7 @@ export async function buildStateMachineVersionMap(
       version: definition.version,
       fingerprint: fingerprintOf(definition.document),
       published: definition.status === "published",
+      source: definition.source,
     })),
     deps.guards ? { guards: deps.guards } : {},
   );

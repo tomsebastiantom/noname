@@ -118,6 +118,7 @@ export function compilationTargets(
     version: definition.version,
     fingerprint: fingerprintOf(definition.document),
     published: definition.status === "published",
+    source: definition.source,
   }));
 }
 

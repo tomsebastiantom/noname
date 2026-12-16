@@ -6,6 +6,7 @@ import {
   type CompilationSource,
   type CompilationTarget,
   formatCompilationPlan,
+  type PlannedDocument,
 } from "./compile-plan-build";
 import { COMMERCE_GUARD_TRANSLATIONS } from "./compile-test-helpers";
 
@@ -36,6 +37,17 @@ function sources(version = 1): CompilationSource[] {
   }));
 }
 
+function targetOf(document: PlannedDocument, published: boolean): CompilationTarget {
+  return {
+    orgId: document.orgId,
+    name: document.documentName,
+    version: document.version,
+    fingerprint: document.fingerprint,
+    published,
+    source: document.source,
+  };
+}
+
 describe("planning the aggregate → workflow backfill", () => {
   it("plans one document per aggregate event and never writes", () => {
     const plan = buildCompilationPlan(sources(), [], { guards: COMMERCE_GUARDS });
@@ -61,13 +73,9 @@ describe("planning the aggregate → workflow backfill", () => {
 
   it("is idempotent: a re-run against the published results reuses everything", () => {
     const first = buildCompilationPlan(sources(), [], { guards: COMMERCE_GUARDS });
-    const published: CompilationTarget[] = first.documents.map((document) => ({
-      orgId: document.orgId,
-      name: document.documentName,
-      version: document.version,
-      fingerprint: document.fingerprint,
-      published: true,
-    }));
+    const published: CompilationTarget[] = first.documents.map((document) =>
+      targetOf(document, true),
+    );
     const second = buildCompilationPlan(sources(), published, { guards: COMMERCE_GUARDS });
 
     expect(second.counts).toEqual({
@@ -81,6 +89,23 @@ describe("planning the aggregate → workflow backfill", () => {
     expect(second.documents.every((document) => document.action === "reuse")).toBe(true);
     // A reused document carries no payload: there is nothing to author.
     expect(second.documents.every((document) => document.document === undefined)).toBe(true);
+  });
+
+  it("does not reuse identical content that carries another source version's provenance", () => {
+    const first = buildCompilationPlan(sources(), [], { guards: COMMERCE_GUARDS });
+    const stored = first.documents.map((document) => targetOf(document, true));
+    const [firstTarget] = stored;
+    if (!firstTarget?.source) throw new Error("the fixture must carry provenance");
+    // Same fingerprint, but the stored row was compiled from another state-machine version: reusing it would attribute
+    // v1's artifact to v2 (and the compile-apply provenance check would refuse the whole plan).
+    firstTarget.source = { ...firstTarget.source, stateMachineVersion: 2 };
+
+    const second = buildCompilationPlan(sources(), stored, { guards: COMMERCE_GUARDS });
+    expect(second.counts.reuse).toBe(first.documents.length - 1);
+    expect(second.counts["new-version"]).toBe(1);
+    const revised = second.documents.find((document) => document.documentName === firstTarget.name);
+    expect(revised?.action).toBe("new-version");
+    expect(revised?.source.stateMachineVersion).toBe(1);
   });
 
   it("plans two pinned versions of one aggregate as two versions of the same documents, not two creates", () => {
@@ -133,13 +158,9 @@ describe("planning the aggregate → workflow backfill", () => {
     // The crash window is two writes: author succeeds, publish does not. The next run must not mint a v2 for content
     // that already exists at v1 — that is the convergence RFC-006 §4 D6 relies on.
     const first = buildCompilationPlan(sources(), [], { guards: COMMERCE_GUARDS });
-    const authoredOnly: CompilationTarget[] = first.documents.map((document) => ({
-      orgId: document.orgId,
-      name: document.documentName,
-      version: document.version,
-      fingerprint: document.fingerprint,
-      published: false,
-    }));
+    const authoredOnly: CompilationTarget[] = first.documents.map((document) =>
+      targetOf(document, false),
+    );
     const recovery = buildCompilationPlan(sources(), authoredOnly, { guards: COMMERCE_GUARDS });
 
     expect(recovery.counts.publish).toBe(17);
@@ -158,7 +179,14 @@ describe("planning the aggregate → workflow backfill", () => {
 
   it("authors a new version when the stored document's content differs", () => {
     const published: CompilationTarget[] = [
-      { orgId: "org-1", name: "cart-addtocart", version: 2, fingerprint: "stale", published: true },
+      {
+        orgId: "org-1",
+        name: "cart-addtocart",
+        version: 2,
+        fingerprint: "stale",
+        published: true,
+        source: null,
+      },
     ];
     const plan = buildCompilationPlan(sources(), published, { guards: COMMERCE_GUARDS });
     const entry = plan.documents.find((document) => document.documentName === "cart-addtocart");

@@ -79,6 +79,11 @@ function definitionRow(
   id: string,
   status: WorkflowDocumentRow["status"] = "published",
   document: WorkflowDocumentRow["document"] = paidDocument,
+  source: WorkflowDocumentRow["source"] = {
+    stateMachine: "cart",
+    stateMachineVersion: version,
+    event: "PAYMENT_SUCCEEDED",
+  },
 ): WorkflowDocumentRow {
   return {
     id,
@@ -90,6 +95,7 @@ function definitionRow(
     createdBy: "backfill",
     createdAt: new Date("2026-12-08T12:00:00.000Z"),
     publishedAt: status === "published" ? new Date("2026-12-08T12:00:00.000Z") : null,
+    source,
   };
 }
 
@@ -365,6 +371,7 @@ describe("the map's start answer (P1-4)", () => {
         `${idPrefix}-${entry.event}`,
         status,
         entry.document,
+        { stateMachine: source.name, stateMachineVersion: source.version, event: entry.event },
       ),
     );
   }
@@ -485,6 +492,7 @@ describe("the start answer refreshes inside its TTL", () => {
         version: 1,
         document: entry.document,
         createdBy: "start-pin-refresh",
+        source: { stateMachine: "cart", stateMachineVersion: 1, event: entry.event },
       });
       await store.markPublished("org-1", row.id, new Date(clock));
     }
@@ -573,6 +581,7 @@ describe("a document-name collision is never startable", () => {
               createdBy: "collision",
               createdAt: new Date("2026-12-08T12:00:00.000Z"),
               publishedAt: new Date("2026-12-08T12:00:00.000Z"),
+              source: { stateMachine: "a", stateMachineVersion: 1, event: only.event },
             },
           ];
         },

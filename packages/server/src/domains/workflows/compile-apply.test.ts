@@ -238,7 +238,8 @@ describe("the apply path publishes through the lifecycle", () => {
     const target = plan.plan.documents.find((document) => document.document);
     if (!target?.document) throw new Error("the plan must carry a document to author");
 
-    // The same content, authored by hand: the plan sees a matching fingerprint and says `publish` or `reuse`.
+    // The same content, authored by hand: the planner will not treat it as a compiled document (the provenance differs),
+    // so it plans a new compiled version; the guarded write then refuses the family's mixed origin.
     const drafted = await service.createDraft(ORG, OPERATOR, target.document);
     expect(drafted.ok).toBe(true);
 
@@ -246,11 +247,11 @@ describe("the apply path publishes through the lifecycle", () => {
     const entry = rePlanned.plan.documents.find(
       (document) => document.documentName === target.documentName,
     );
-    expect(entry?.action === "publish" || entry?.action === "reuse").toBe(true);
+    expect(entry?.action).toBe("new-version");
 
     const applied = await applyCompilation({ result: rePlanned, service, actor: OPERATOR });
     expect(applied.ok).toBe(false);
-    if (!applied.ok) expect(applied.reason).toContain("source");
+    if (!applied.ok) expect(applied.reason).toContain("hand-authored");
     const rows = (await publishedRows(store)).filter((row) => row.name === target.documentName);
     expect(rows.every((row) => row.status === "draft" && row.source === null)).toBe(true);
   });

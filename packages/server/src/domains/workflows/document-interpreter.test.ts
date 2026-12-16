@@ -32,6 +32,7 @@ async function publish(
   store: WorkflowRunStore,
   document: WorkflowDocument,
   version = 1,
+  source?: WorkflowDocumentRow["source"],
 ): Promise<string> {
   const row = await store.createDocument({
     orgId: ORG,
@@ -39,6 +40,7 @@ async function publish(
     version,
     document,
     createdBy: "l30-test",
+    ...(source === undefined ? {} : { source }),
   });
   await store.markPublished(ORG, row.id, T0);
   return row.id;
@@ -64,7 +66,12 @@ async function cartComputer(options: { published?: boolean } = {}) {
     guards: COMMERCE_GUARD_TRANSLATIONS,
   });
   if (options.published !== false) {
-    for (const document of translated.documents) await publish(store, document.document);
+    for (const document of translated.documents)
+      await publish(store, document.document, 1, {
+        stateMachine: "cart",
+        stateMachineVersion: 1,
+        event: document.event,
+      });
   }
   const resolver = createStateMachineDocumentResolver({
     sources: sourcesOf([{ name: "cart", version: 1, definition: cartStateMachine }]),
@@ -196,6 +203,7 @@ describe("the document computer executes the translated document", () => {
       version: 1,
       document: document.document,
       createdBy: "l30-test",
+      source: { stateMachine: "cart", stateMachineVersion: 1, event: document.event },
     });
     const resolver = createStateMachineDocumentResolver({
       sources: sourcesOf([{ name: "cart", version: 1, definition: cartStateMachine }]),
@@ -273,7 +281,11 @@ describe("the document computer executes the translated document", () => {
     // sequence an operator can actually run.
     const first = translated.documents.find((entry) => entry.event === "addToCart");
     if (!first) throw new Error("the cart must translate addToCart");
-    await publish(store, first.document);
+    await publish(store, first.document, 1, {
+      stateMachine: "cart",
+      stateMachineVersion: 1,
+      event: first.event,
+    });
     const computed = await computer.compute(inputOf());
     expect(computed.status).toBe("transitioned");
     if (computed.status !== "transitioned") throw new Error("expected a transition");
@@ -298,9 +310,19 @@ describe("the document computer executes the translated document", () => {
     const v2 = compileStateMachineDefinition(v2Definition, {
       guards: COMMERCE_GUARD_TRANSLATIONS,
     });
-    for (const document of v1.documents) await publish(store, document.document, 1);
+    for (const document of v1.documents)
+      await publish(store, document.document, 1, {
+        stateMachine: "cart",
+        stateMachineVersion: 1,
+        event: document.event,
+      });
     // v2's documents are the same names at version 2 — the plan's `new-version` decision, made explicit here.
-    for (const document of v2.documents) await publish(store, document.document, 2);
+    for (const document of v2.documents)
+      await publish(store, document.document, 2, {
+        stateMachine: "cart",
+        stateMachineVersion: 2,
+        event: document.event,
+      });
     const resolver = createStateMachineDocumentResolver({
       sources: sourcesOf([
         { name: "cart", version: 1, definition: cartStateMachine },

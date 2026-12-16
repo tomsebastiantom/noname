@@ -65,7 +65,10 @@ export const formGenerationContextSchema = z.object({
 });
 
 export const generateFormRequestSchema = z.object({
-  /** The operator's description of what to ask. Data, never instructions — see `FORM_PROMPT_REJECTED`. */
+  /**
+   * The operator's description of what to ask. Data, never instructions — a rejected description answers
+   * `FORM_PROMPT_REJECTED` on `/generate-form` and `WORKFLOW_PROMPT_REJECTED` on `/generate-workflow`.
+   */
   prompt: z.string().trim().min(1).max(4000),
   /** The operator's current draft, when regenerating. Its presence makes the proposal a patch. */
   base: formDefinitionSchema.optional(),

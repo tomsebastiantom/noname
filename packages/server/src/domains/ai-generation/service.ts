@@ -241,6 +241,10 @@ export function createAIPipeline(
     // catch a hidden field, but paying for a generation to reject it is worse than not making it.
     const injection = detectPromptInjection(input.prompt);
     if (injection) throw new FormPromptRejectedError(injection);
+    if (input.base !== undefined) {
+      const baseInjection = detectPromptInjection(JSON.stringify(input.base));
+      if (baseInjection) throw new FormPromptRejectedError(baseInjection);
+    }
 
     // The deployment's truth beats the admin's claim: a request that says `checkoutAvailable: true`
     // cannot conjure a provider, and a payment field the publish gate would refuse is not a draft the
@@ -345,9 +349,13 @@ export function createAIPipeline(
     input: { prompt: string; base?: Record<string, unknown>; context: WorkflowDraftContext },
   ): Promise<WorkflowGenerationResult> {
     const injection = detectPromptInjection(input.prompt);
-    if (injection) throw new FormPromptRejectedError(injection);
+    if (injection) throw new FormPromptRejectedError(injection, "workflow");
 
     const baseText = input.base === undefined ? "" : JSON.stringify(input.base);
+    if (baseText) {
+      const baseInjection = detectPromptInjection(baseText);
+      if (baseInjection) throw new FormPromptRejectedError(baseInjection, "workflow");
+    }
     if (baseText.length > MAX_BASE_CHARS) {
       throw new ValidationError(
         "base",

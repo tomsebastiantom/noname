@@ -23,8 +23,9 @@
 
 | Gate | Command | Exit / result |
 |---|---|---|
-| Full verify | `pnpm verify` | **PASS** — 885 files passed, 21 skipped; 5982 tests passed, 70 skipped; exit 0 after the final review-nits edits (job `pwsh-6e0ada9af83f44c4`). |
-| Full build | `pnpm -r build` | **PASS** — exit 0, warnings only (browser-sdk import.meta, client bundle size) — job `pwsh-9903ebb932cf45c4`. |
+| Full verify | `pnpm verify` | **PASS** — 885 files passed, 21 skipped; **5985 tests passed**, 70 skipped; exit 0 after the DDD-review fixes (job `pwsh-102eef2c85624d71`). The earlier post-review run (`pwsh-6e0ada9af83f44c4`) was 5982 passed. |
+| Full build | `pnpm -r build` | **PASS** — exit 0, warnings only (browser-sdk import.meta, client bundle size) — final job `pwsh-da73c7e09dc446dc` (after DDD fixes). |
+| DDD-fix targeted suites | `pnpm exec vitest run packages/server/src/domains/ai-generation packages/server/src/domains/workflows packages/server/src/domains/runtime/http/routes/publish.test.ts packages/server/src/domains/runtime/cutover.test.ts` | exit 0 — 51 files passed, 4 skipped; **546 tests passed**, 19 skipped |
 | Targeted client + server workflow/AI tests | `pnpm exec vitest run packages/client/src/core/workflows packages/client/src/admin/components/workflows packages/client/src/core/actions/workflows.test.ts packages/server/src/domains/workflows packages/server/src/domains/ai-generation` | exit 0 — 60 files passed, 4 DB-gated skipped; 640 passed, 19 skipped |
 | Typecheck | `pnpm --filter @noname/{client,catalog,layout-defaults,server} typecheck` | exit 0 each |
 | DB migrate | `pnpm --filter @noname/server db:migrate` | 0000, 0001, 0002 applied to the dev DB |
@@ -59,10 +60,21 @@ After the commit was pushed (`ff481d39`, `HEAD == origin/main`), `pnpm -r typech
 - `welcome-series` Edit as draft: Validating → Publishable; `Validate now` opened a **Validation result** modal that showed `Validating…` then `Publishable`, with a single **Done** button; Done restored focus to `Validate now`. AI panel "Generate a draft" remains inside the editor.
 - Follow-up tweak committed separately: the canvas view now keeps the selected step's parameters visible below the canvas (`WorkflowBuilder.tsx`), and the select-step hint says "inspect" (label default). Checked: `pnpm --filter @noname/client typecheck` exit 0, `pnpm --filter @noname/layout-defaults typecheck` exit 0, `pnpm exec vitest run packages/client/src/admin/components/workflows packages/client/src/core/workflows packages/layout-defaults/src` 13 files / 117 tests passed, `pnpm --filter @noname/client build` exit 0.
 
+### DDD review pass (after merge, before final close)
+
+`review-ddd` reviewed the server diff (`993b0ccc..ff481d39`) and found:
+
+1. **P1 — plan/apply provenance mismatch across machine versions.** The planner reused a stale compiled row by content fingerprint for a new machine version, and compile-apply's exact-source check then refused the entire apply. Reproduced with a `cart` v1 → v2 script (plan `reuse`, apply refused). Fixed at root cause: `CompilationTarget` now carries `source`, the planner only matches targets whose source equals the planned `(machine, version, event)`, and `PlannedDocument` carries `source`. Test: `compile-plan-build.test.ts` — identical content with another version's provenance plans `new-version`; all affected fixtures/tests updated (workflow 51 files / 546 tests passed incl. AI, plus publish/cutover).
+2. **P2 — form-specific error code on workflow prompt rejection.** `FormPromptRejectedError` now takes a target (`form` | `workflow`); `/generate-workflow` answers `WORKFLOW_PROMPT_REJECTED` (422), forms keep `FORM_PROMPT_REJECTED`. Tests in service and route suites. The comments in `contracts/src/ai.ts` and `form-generation.ts` say which code each target returns.
+3. **P3 — prompt-injection scan did not cover `base`.** Both `generateForm` and `generateWorkflow` now scan `base` too; workflow test added. (Forms share the same detector.)
+4. **P3 judgement — compile-only publish gate is data equality, not a capability.** Accepted as-is: the source triple is the compile path's evidence and the HTTP route never supplies it; no separate capability token was invented. Recorded here so a future caller does not mistake it for an authorization check.
+
+Final gates after these fixes: `pnpm verify` (exit 0, 885 files / 5985 tests) and `pnpm -r build` (exit 0), recorded in the Gates table. The fixes are committed and pushed as the commit after `c4c44421`.
+
 ## Blockers
 
 - None for code. Live AI generation cannot be exercised in this environment because the configured OpenRouter model returns 404; the route, validation, mock mode and error path were exercised. The live provider config is environment, not a code change in scope.
 
 ## Resume here
 
-> Branch `main`. The main change is merged and pushed at `ff481d39`; the post-merge walk is recorded above; the canvas-selected-params tweak plus this doc update are committed as the next `main` commit and pushed. Next action: confirm `HEAD == origin/main` and a clean tree; if the canvas tweak commit is the HEAD, no further code work remains. Start SHA: `ff481d39`.
+> Branch `main`. The main change is merged at `ff481d39`, the canvas tweak at `c4c44421`, and the DDD-review fixes (provenance-aware plan, workflow prompt code, base injection scan) are the next `main` commit + push. Next action: run the per-merge regression (`pnpm -r typecheck`, `pnpm check:contracts`, `pnpm check`), confirm `HEAD == origin/main` and a clean tree, and live-smoke the workflow admin page (the server dev watcher reloads the new code). Start SHA: `c4c44421`.
