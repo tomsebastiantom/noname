@@ -4,6 +4,7 @@
 **Date:** 2026-12-16 (America/New_York).
 **Verified baseline:** `main @ fefc2d1a`, working tree clean at review time.
 **Inputs:** [Pagination RFC](./RFC-API-PAGINATION.md) (P1–P6) and [Content entries UX review](./UX-REVIEW-CONTENT-ENTRIES.md) (D1–D6). Both remain **Proposed for owner approval**.
+**Orchestration:** [Master execution plan](./MASTER-EXECUTION-PLAN.md) consolidates this sequencing evaluation with later document-ownership and localization findings. Use the master plan for lane dispatch and gates; this document remains the rationale for the original pagination/search/UX ordering.
 **Follow-up evaluation:** [Pages, Layout templates and Content entries](./EVALUATION-CONTENT-SURFACES.md) — separate models, shared UX; identifies a routing/content `page` storage collision that must be resolved before the Content search projection.
 **Localization scope evaluation:** [Localized editing and per-locale publishing UX](./EVALUATION-LOCALIZED-PUBLISHING.md) — a publish scope/all-vs-selected-locale choice requires persistent per-locale publication state, not just new buttons.
 
