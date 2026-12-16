@@ -26,18 +26,19 @@ function message(error: unknown): string {
 }
 
 /**
- * The draft statuses a reviewer still has to act on.
- *
- * `draft` needs approve/reject; `approved` still needs apply or reject. Applied/rejected are history, and listing them
- * as "pending" would make the queue look like work nobody did.
+ * The draft queue is one server page, newest first. It deliberately lists every lifecycle status:
+ * the server cannot merge two per-status pages while keeping a single deterministic order, and
+ * the row's status badge tells the reviewer what is still actionable. Writes reset to page one.
  */
-const REVIEW_STATUSES = ["draft", "approved"] as const;
-
-async function refreshDrafts(setState: CatalogSetState): Promise<void> {
-  const lists = await Promise.all(
-    REVIEW_STATUSES.map((status) => fetchAgentDrafts({ status, limit: 100 })),
-  );
-  setState(ADMIN_STATE.agentReview.drafts, lists.flat());
+async function refreshDrafts(
+  setState: CatalogSetState,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
+  const page = await fetchAgentDrafts({ cursor });
+  setState(ADMIN_STATE.agentReview.drafts, page.items);
+  setState(ADMIN_STATE.agentReview.draftsNextCursor, page.nextCursor);
+  setState(ADMIN_STATE.agentReview.draftsCursors, cursors);
 }
 
 /**
@@ -46,12 +47,19 @@ async function refreshDrafts(setState: CatalogSetState): Promise<void> {
  * One read per parked run is what makes the surface actionable: the approval row is per `(task, tool)`, so a run's
  * pending tools cannot be derived from the run alone.
  */
-async function refreshApprovalQueue(setState: CatalogSetState): Promise<void> {
-  const tasks = await fetchAgentTasks("awaiting_approval");
+async function refreshApprovalQueue(
+  setState: CatalogSetState,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
+  const page = await fetchAgentTasks("awaiting_approval", undefined, cursor);
+  const tasks = page.items;
   const decisions = await Promise.all(
     tasks.map(async (task) => [task.id, await fetchToolApprovals(task.id)] as const),
   );
   setState(ADMIN_STATE.agentReview.approvalQueue, tasks);
+  setState(ADMIN_STATE.agentReview.approvalQueueNextCursor, page.nextCursor);
+  setState(ADMIN_STATE.agentReview.approvalQueueCursors, cursors);
   setState(ADMIN_STATE.agentReview.approvals, Object.fromEntries(decisions));
 }
 
@@ -147,13 +155,23 @@ async function refreshPolicy(setState: CatalogSetState): Promise<void> {
 }
 
 export const agentReviewActions = {
-  loadAgentReview: (async (_params, setState) => {
+  loadAgentReview: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
     setState(ADMIN_STATE.agentReview.loading, true);
     setState(ADMIN_STATE.agentReview.error, null);
     try {
-      await refreshDrafts(setState);
+      await refreshDrafts(
+        setState,
+        cursor ?? null,
+        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+      );
     } catch (error) {
       setState(ADMIN_STATE.agentReview.drafts, []);
+      setState(ADMIN_STATE.agentReview.draftsNextCursor, null);
+      setState(ADMIN_STATE.agentReview.draftsCursors, [null]);
       setState(ADMIN_STATE.agentReview.error, message(error));
     } finally {
       setState(ADMIN_STATE.agentReview.loading, false);
@@ -165,13 +183,23 @@ export const agentReviewActions = {
    * `content:draft_write`, while reviewing drafts needs any draft-kind permission. A reviewer without the former must
    * still get the drafts surface, so a refusal here degrades one section instead of blanking the panel.
    */
-  loadAgentApprovalQueue: (async (_params, setState) => {
+  loadAgentApprovalQueue: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
     setState(ADMIN_STATE.agentReview.approvalsLoading, true);
     setState(ADMIN_STATE.agentReview.approvalsError, null);
     try {
-      await refreshApprovalQueue(setState);
+      await refreshApprovalQueue(
+        setState,
+        cursor ?? null,
+        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+      );
     } catch (error) {
       setState(ADMIN_STATE.agentReview.approvalQueue, []);
+      setState(ADMIN_STATE.agentReview.approvalQueueNextCursor, null);
+      setState(ADMIN_STATE.agentReview.approvalQueueCursors, [null]);
       setState(ADMIN_STATE.agentReview.approvals, {});
       setState(ADMIN_STATE.agentReview.approvalsError, message(error));
     } finally {

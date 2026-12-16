@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { WorkflowRunNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { workflowTime } from "../../../core/workflows/grouping";
-import { isMissingRoute, loadWorkflowRuns } from "../../../core/workflows/wire";
+import { isMissingRoute, loadWorkflow, loadWorkflowRuns } from "../../../core/workflows/wire";
 import { formatApiError } from "../../../lib/api";
 import { CursorPager } from "../../../lib/pagination";
 import { navigateApp } from "../../../platform/app-navigation";
@@ -73,7 +73,6 @@ interface RunFilters {
 }
 
 export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistoryProps>) {
-  const definitions = versionRowsOf(workflows);
   const { execute } = useActions();
   const { set: setAdminState } = useStateStore();
   const setAdminStateRef = useRef(setAdminState);
@@ -90,6 +89,19 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
   const [status, setStatus] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [runIdInput, setRunIdInput] = useState("");
+  /**
+   * A run can belong to a workflow that is not on the currently loaded workflow-list page.
+   * Read that one workflow by id so its filter option and pinned definition remain available;
+   * never walk the workflow pages to rebuild an unbounded list in the browser.
+   */
+  const [detailWorkflow, setDetailWorkflow] = useState<WorkflowDto | null>(null);
+  const availableWorkflows = useMemo(() => {
+    const byId = new Map<string, WorkflowDto>();
+    for (const workflow of workflows) byId.set(workflow.id, workflow);
+    if (detailWorkflow) byId.set(detailWorkflow.id, detailWorkflow);
+    return [...byId.values()];
+  }, [workflows, detailWorkflow]);
+  const definitions = versionRowsOf(availableWorkflows);
 
   const query = useMemo<RunFilters>(
     () => ({
@@ -130,6 +142,23 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
     void pager.setQuery(query);
   }, [pager, query]);
   useEffect(() => () => pager.dispose(), [pager]);
+
+  useEffect(() => {
+    if (!detail) return;
+    const targetId = detail.run.workflowId;
+    if (availableWorkflows.some((workflow) => workflow.id === targetId)) return;
+    let active = true;
+    void loadWorkflow(targetId)
+      .then((loaded) => {
+        if (active) setDetailWorkflow(loaded);
+      })
+      .catch(() => {
+        // The run stays readable from its recorded events/facts when the definition lookup fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [detail, availableWorkflows]);
 
   // Mirror the typed page and its loading/error state into the shared admin state for other readers.
   useEffect(() => {
@@ -173,7 +202,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
   const selectedDefinition = detail ? definitionForRun(definitions, detail.run) : null;
   // §8: a run keeps the name frozen on its pinned version, but the operator follows the workflow it belongs to by id.
   const currentWorkflow = detail
-    ? (workflows.find((workflow) => workflow.id === detail.run.workflowId) ?? null)
+    ? (availableWorkflows.find((workflow) => workflow.id === detail.run.workflowId) ?? null)
     : null;
   const factRows = detail
     ? stepFactRows(selectedDefinition, detail.run, labels, detail.events)
@@ -207,7 +236,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
             onChange={(event) => setWorkflowId(event.target.value)}
           >
             <option value="">{labels.anyWorkflowOptionLabel}</option>
-            {workflows.map((workflow) => (
+            {availableWorkflows.map((workflow) => (
               <option key={workflow.id} value={workflow.id}>
                 {workflow.name}
               </option>

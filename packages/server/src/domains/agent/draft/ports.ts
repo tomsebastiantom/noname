@@ -1,5 +1,6 @@
 import type { WriteAudit } from "@noname/auth";
 import type { AgentDraftKind, AgentDraftStatus } from "@noname/contracts";
+import type { AgentListPageRequest } from "../pagination";
 import type { TaskAuditRecord } from "../ports";
 
 export type { AgentDraftKind, AgentDraftStatus };
@@ -52,19 +53,30 @@ export interface AgentDraftFilters {
   kind?: AgentDraftKind;
   taskId?: string;
   /**
+   * Restrict the page to drafts of registered agents this user owns. Applied by the store as a
+   * query predicate (subquery), so it scopes rows before the page boundary.
+   */
+  ownerUserId?: string;
+  /**
    * Restricts the list to these registered agents. Set by the route for a caller who is not a store agent admin,
    * so a content writer cannot read another owner's drafts — the same scoping rule the task list applies.
    */
   registeredAgentIds?: string[];
-  /** Newest-first cap; the review UI asks for one task's drafts. */
-  limit?: number;
 }
+
+/** A draft list row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
+export type AgentDraftListRow = AgentDraftDTO & { cursorCreatedAt: string };
 
 export interface AgentDraftStorage {
   /** Prefixed so one Postgres adapter can implement the task, draft and kill-switch ports at once. */
   createDraft(orgId: string, input: AgentDraftDTO): Promise<AgentDraftDTO>;
   findDraftById(orgId: string, id: string): Promise<AgentDraftDTO | null>;
-  listDrafts(orgId: string, filters?: AgentDraftFilters): Promise<AgentDraftDTO[]>;
+  /** Returns at most `limit + 1` rows in `createdAt DESC, id DESC` order, keyset after `position`. */
+  listDrafts(
+    orgId: string,
+    filters: AgentDraftFilters | undefined,
+    page: AgentListPageRequest,
+  ): Promise<AgentDraftListRow[]>;
   /**
    * Compare-and-swap a transition. Returns null when the row is no longer in one of `expected.statuses` (or is
    * claimed, when `expected.unclaimed`), which the service maps to a 409. Read-check-write on `id` alone let a

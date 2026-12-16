@@ -3,7 +3,12 @@ import { agentCatalogueDtoSchema, agentDraftDtoSchema } from "@noname/contracts"
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
+import {
+  AGENT_DRAFTS_CURSOR_KIND,
+  agentDraftsFingerprint,
+} from "../../pagination";
 import { registerAgentDraftRoutes } from "./drafts";
 import { registerAgentKillSwitchRoutes } from "./kill-switches";
 
@@ -14,6 +19,10 @@ import { registerAgentKillSwitchRoutes } from "./kill-switches";
  * dynamic per-kind permission rather than "the middleware was called".
  */
 let permissions: PermissionKey[] = [];
+
+const TEST_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "pagination-test-secret-32-characters" }],
+});
 
 vi.mock("../../../auth/http/middleware", () => ({
   requireAuthenticatedActor: vi.fn(async () => {
@@ -103,7 +112,7 @@ function app(withDrafts = true, withSwitches = false) {
         truncated: false,
       },
     })),
-    list: vi.fn(async () => [draft()]),
+    list: vi.fn(async () => ({ items: [draft()], nextCursor: null })),
     apply: vi.fn(async () => draft({ status: "applied", appliedRef: "receipt-flow" })),
     approve: vi.fn(async () => draft({ status: "approved" })),
     reject: vi.fn(async () => draft({ status: "rejected" })),
@@ -129,6 +138,7 @@ function app(withDrafts = true, withSwitches = false) {
     registerAgentDraftRoutes(routes, {
       draftService: draftService as never,
       registryStorage: REGISTRY as never,
+      cursorCodec: TEST_CODEC,
     });
   }
   if (withSwitches) {
@@ -184,7 +194,48 @@ describe("draft routes", () => {
 
     expect(response.status).toBe(200);
     // The registry's only agent is owned by someone else, so a non-admin sees nothing rather than everything.
-    expect(draftService.list).toHaveBeenCalledWith("org-1", { registeredAgentIds: [] });
+    expect(draftService.list).toHaveBeenCalledWith(
+      "org-1",
+      { ownerUserId: "user-1" },
+      { limit: 50, position: null },
+    );
+  });
+
+  it("returns the standard cursor page envelope", async () => {
+    const { routes } = app();
+    const response = await routes.request("/drafts?status=draft&limit=1");
+    const payload = (await data(response)) as { items: unknown[]; nextCursor: string | null };
+
+    expect(response.status).toBe(200);
+    expect(payload.items).toHaveLength(1);
+    expect(payload.nextCursor).toBeNull();
+  });
+
+  it("refuses legacy offset/unknown params and names an invalid limit", async () => {
+    const { routes } = app();
+    const legacy = await routes.request("/drafts?offset=10");
+    const invalidLimit = await routes.request("/drafts?limit=0");
+
+    expect(legacy.status).toBe(400);
+    expect(((await legacy.json()) as { code?: string }).code).toBe("VALIDATION_ERROR");
+    expect(invalidLimit.status).toBe(400);
+    expect(((await invalidLimit.json()) as { code?: string }).code).toBe("INVALID_PAGE_LIMIT");
+  });
+
+  it("refuses a malformed cursor and a cursor bound to another query", async () => {
+    const { routes } = app();
+    const malformed = await routes.request("/drafts?cursor=not-a-page-cursor");
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
+
+    const otherQuery = TEST_CODEC.encode({
+      kind: AGENT_DRAFTS_CURSOR_KIND,
+      fingerprint: agentDraftsFingerprint({}),
+      position: ["2026-12-05T00:00:00.000000", "00000000-0000-4000-8000-000000000001"],
+    });
+    const wrongQuery = await routes.request(`/drafts?status=draft&cursor=${otherQuery}`);
+    expect(wrongQuery.status).toBe(400);
+    expect(((await wrongQuery.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
   });
 
   it("lets a runtime-only reviewer read the review surface", async () => {

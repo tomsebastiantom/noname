@@ -46,6 +46,9 @@ type WebhookSubscriptionsLabels = {
   deliveriesEmptyLabel: string;
   retryLabel: string;
   retryingLabel: string;
+  /** Optional so an older seed without these keys falls back to the English label. */
+  previousPageLabel?: string;
+  nextPageLabel?: string;
   columns: {
     url: string;
     events: string;
@@ -207,6 +210,13 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
       | WebhookSubscriptionRow[]
       | null
       | undefined) ?? [];
+  const subscriptionsNextCursor = useStateValue(
+    ADMIN_STATE.integrations.webhooks.nextCursor,
+  ) as string | null | undefined;
+  const subscriptionsCursors =
+    (useStateValue(ADMIN_STATE.integrations.webhooks.cursors) as
+      | Array<string | null>
+      | undefined) ?? [null];
   const deliveriesLoading =
     (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.loading) as boolean | undefined) ??
     true;
@@ -219,6 +229,13 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
       | WebhookOutboundDeliveryRow[]
       | null
       | undefined) ?? [];
+  const deliveriesNextCursor = useStateValue(
+    ADMIN_STATE.integrations.webhookDeliveries.nextCursor,
+  ) as string | null | undefined;
+  const deliveriesCursors =
+    (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.cursors) as
+      | Array<string | null>
+      | undefined) ?? [null];
 
   const [url, setUrl] = useState("");
   const [eventTypes, setEventTypes] = useState(labels.eventTypesDefault);
@@ -233,6 +250,40 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
       executeAction("loadWebhookSubscriptions"),
       executeAction("loadWebhookOutboundDeliveries"),
     ]);
+  }
+
+  function nextSubscriptionsPage(): void {
+    if (!subscriptionsNextCursor) return;
+    void executeAction("loadWebhookSubscriptions", {
+      cursor: subscriptionsNextCursor,
+      cursors: [...subscriptionsCursors, subscriptionsNextCursor],
+    });
+  }
+
+  function previousSubscriptionsPage(): void {
+    if (subscriptionsCursors.length <= 1) return;
+    const history = subscriptionsCursors.slice(0, -1);
+    void executeAction("loadWebhookSubscriptions", {
+      cursor: history[history.length - 1] ?? null,
+      cursors: history,
+    });
+  }
+
+  function nextDeliveriesPage(): void {
+    if (!deliveriesNextCursor) return;
+    void executeAction("loadWebhookOutboundDeliveries", {
+      cursor: deliveriesNextCursor,
+      cursors: [...deliveriesCursors, deliveriesNextCursor],
+    });
+  }
+
+  function previousDeliveriesPage(): void {
+    if (deliveriesCursors.length <= 1) return;
+    const history = deliveriesCursors.slice(0, -1);
+    void executeAction("loadWebhookOutboundDeliveries", {
+      cursor: history[history.length - 1] ?? null,
+      cursors: history,
+    });
   }
 
   async function handleCreate(e: React.FormEvent) {
@@ -339,12 +390,36 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
           {loading ? (
             <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
           ) : (
-            <SubscriptionsTable
-              rows={subscriptions}
-              labels={labels}
-              onDelete={(id) => void handleDelete(id)}
-              deletingId={deletingId}
-            />
+            <>
+              <SubscriptionsTable
+                rows={subscriptions}
+                labels={labels}
+                onDelete={(id) => void handleDelete(id)}
+                deletingId={deletingId}
+              />
+              {subscriptions.length > 0 || subscriptionsCursors.length > 1 ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading || subscriptionsCursors.length <= 1}
+                    onClick={previousSubscriptionsPage}
+                  >
+                    {labels.previousPageLabel ?? "Previous"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading || !subscriptionsNextCursor}
+                    onClick={nextSubscriptionsPage}
+                  >
+                    {labels.nextPageLabel ?? "Next"}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
 
@@ -358,14 +433,38 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
           {deliveriesLoading ? (
             <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
           ) : (
-            <OutboundDeliveriesTable
-              rows={deliveries}
-              labels={labels}
-              loading={deliveriesLoading}
-              retryingId={retryingId}
-              error={retryError}
-              onRetry={(id) => void handleRetry(id)}
-            />
+            <>
+              <OutboundDeliveriesTable
+                rows={deliveries}
+                labels={labels}
+                loading={deliveriesLoading}
+                retryingId={retryingId}
+                error={retryError}
+                onRetry={(id) => void handleRetry(id)}
+              />
+              {deliveries.length > 0 || deliveriesCursors.length > 1 ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={deliveriesLoading || deliveriesCursors.length <= 1}
+                    onClick={previousDeliveriesPage}
+                  >
+                    {labels.previousPageLabel ?? "Previous"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={deliveriesLoading || !deliveriesNextCursor}
+                    onClick={nextDeliveriesPage}
+                  >
+                    {labels.nextPageLabel ?? "Next"}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </CardContent>

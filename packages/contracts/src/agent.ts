@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * AI agent tasks and registered agents (CON-01).
@@ -14,25 +15,32 @@ export const agentTaskAuditDtoSchema = z.object({
   at: z.string(),
 });
 
+export const agentTaskTypeSchema = z.enum([
+  "generate_layout",
+  "generate_content",
+  "generate_aggregate_type",
+  "analyze_analytics",
+  "orchestrate",
+]);
+
+export const agentTaskStatusSchema = z.enum([
+  "pending",
+  "running",
+  "awaiting_approval",
+  "completed",
+  "failed",
+  "approved",
+  "rejected",
+]);
+
+export type AgentTaskTypeDto = z.infer<typeof agentTaskTypeSchema>;
+export type AgentTaskStatusDto = z.infer<typeof agentTaskStatusSchema>;
+
 export const agentTaskDtoSchema = z.object({
   id: z.string(),
   orgId: z.string(),
-  type: z.enum([
-    "generate_layout",
-    "generate_content",
-    "generate_aggregate_type",
-    "analyze_analytics",
-    "orchestrate",
-  ]),
-  status: z.enum([
-    "pending",
-    "running",
-    "awaiting_approval",
-    "completed",
-    "failed",
-    "approved",
-    "rejected",
-  ]),
+  type: agentTaskTypeSchema,
+  status: agentTaskStatusSchema,
   prompt: z.string(),
   input: z.record(z.string(), z.unknown()),
   output: z.record(z.string(), z.unknown()).nullable(),
@@ -58,7 +66,16 @@ export const agentTaskDtoSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const agentTasksDtoSchema = z.array(agentTaskDtoSchema);
+/** One cursor page of agent tasks, newest first (`createdAt DESC, id DESC`). */
+export const agentTaskPageSchema = cursorPageSchema(agentTaskDtoSchema);
+
+/** The task-list query: domain filters plus the standard `limit`/`cursor` fields. Strict: `offset` is refused. */
+export const agentTaskListQuerySchema = z.strictObject({
+  status: agentTaskStatusSchema.optional(),
+  type: agentTaskTypeSchema.optional(),
+  layoutDocumentId: z.string().trim().min(1).max(128).optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
+});
 
 /** One layout restored by a rejection: the document, its restored spec, and a label for the operator. */
 export const agentRevertedLayoutDtoSchema = z.object({
@@ -315,7 +332,15 @@ export const agentDraftDtoSchema = z.object({
   diff: agentDraftDiffDtoSchema.nullable().optional(),
 });
 
-export const agentDraftsDtoSchema = z.array(agentDraftDtoSchema);
+/** One cursor page of agent drafts, newest first (`createdAt DESC, id DESC`). */
+export const agentDraftPageSchema = cursorPageSchema(agentDraftDtoSchema);
+
+export const agentDraftListQuerySchema = z.strictObject({
+  status: agentDraftStatusSchema.optional(),
+  kind: agentDraftKindSchema.optional(),
+  taskId: z.string().trim().min(1).optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
+});
 
 /**
  * A kill switch is on when `enabled` is true; a missing row is the current behaviour (nothing stopped).
@@ -457,7 +482,12 @@ export const agentRouteTable = {
     response: agentOkDtoSchema,
   },
   createTask: { method: "POST", path: "/api/agents/tasks", response: agentTaskDtoSchema },
-  tasks: { method: "GET", path: "/api/agents/tasks", response: agentTasksDtoSchema },
+  tasks: {
+    method: "GET",
+    path: "/api/agents/tasks",
+    query: agentTaskListQuerySchema,
+    response: agentTaskPageSchema,
+  },
   task: { method: "GET", path: "/api/agents/tasks/:id", response: agentTaskDtoSchema },
   approveTask: {
     method: "PUT",
@@ -475,7 +505,12 @@ export const agentRouteTable = {
     path: "/api/agents/catalogue",
     response: agentCatalogueDtoSchema,
   },
-  drafts: { method: "GET", path: "/api/agents/drafts", response: agentDraftsDtoSchema },
+  drafts: {
+    method: "GET",
+    path: "/api/agents/drafts",
+    query: agentDraftListQuerySchema,
+    response: agentDraftPageSchema,
+  },
   draft: { method: "GET", path: "/api/agents/drafts/:id", response: agentDraftDtoSchema },
   approveDraft: {
     method: "POST",
@@ -505,7 +540,12 @@ export const agentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    response: z.ZodTypeAny;
+    query?: z.ZodTypeAny;
+  }
 >;
 
 /**

@@ -2,17 +2,27 @@ import { randomBytes } from "node:crypto";
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import type { Queue } from "bullmq";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
 import { toOutboundDeliveryDTO, toSubscriptionDTO } from "./adapters/postgres";
 import { buildOutboundWebhookBody } from "./envelope";
+import {
+  assertWebhookCursorPosition,
+  WEBHOOK_DELIVERIES_CURSOR_KIND,
+  WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+  webhookCursorCodec,
+  webhookListFingerprint,
+} from "./pagination";
 import type { WebhookOutboundJobData, WebhooksService } from "./ports";
 
 export function createWebhooksService(deps: {
   storage: WebhooksStorage;
   outboundQueue: Queue<WebhookOutboundJobData>;
   secrets: Pick<SecretsService, "putOrgSecret" | "hasOrgSecret">;
+  /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
+  cursorCodec?: CursorCodec;
 }): WebhooksService {
   const { storage, outboundQueue, secrets } = deps;
 
@@ -26,13 +36,37 @@ export function createWebhooksService(deps: {
   }
 
   return {
-    async listSubscriptions(orgId) {
-      const rows = await storage.listSubscriptions(orgId);
-      return Promise.all(
-        rows.map(async (row) =>
-          toSubscriptionDTO(row, await secrets.hasOrgSecret(orgId, "webhooks", row.id)),
+    async listSubscriptions(orgId, pageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertWebhookCursorPosition(pageRequest.position);
+      const rows = await storage.listSubscriptions(orgId, {
+        limit: pageRequest.limit,
+        position,
+      });
+      // The store returns at most `limit + 1`; only resolve cursor keys when a continuation exists.
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorCreatedAt, row.id] as const,
+              {
+                codec: deps.cursorCodec ?? webhookCursorCodec(),
+                kind: WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+                fingerprint: webhookListFingerprint(),
+              },
+            );
+      return {
+        items: await Promise.all(
+          page.items.map(async ({ cursorCreatedAt: _cursor, ...row }) =>
+            toSubscriptionDTO(row, await secrets.hasOrgSecret(orgId, "webhooks", row.id)),
+          ),
         ),
-      );
+        nextCursor: page.nextCursor,
+      };
     },
 
     async upsertSubscription(orgId, subscriptionId, input, _actorId) {
@@ -148,9 +182,34 @@ export function createWebhooksService(deps: {
       return { deliveryIds };
     },
 
-    async listOutboundDeliveries(orgId, limit) {
-      const rows = await storage.listOutboundDeliveries(orgId, limit);
-      return rows.map(toOutboundDeliveryDTO);
+    async listOutboundDeliveries(orgId, pageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertWebhookCursorPosition(pageRequest.position);
+      const rows = await storage.listOutboundDeliveries(orgId, {
+        limit: pageRequest.limit,
+        position,
+      });
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorCreatedAt, row.id] as const,
+              {
+                codec: deps.cursorCodec ?? webhookCursorCodec(),
+                kind: WEBHOOK_DELIVERIES_CURSOR_KIND,
+                fingerprint: webhookListFingerprint(),
+              },
+            );
+      return {
+        items: page.items.map(({ cursorCreatedAt: _cursor, ...row }) =>
+          toOutboundDeliveryDTO(row),
+        ),
+        nextCursor: page.nextCursor,
+      };
     },
 
     countFailedOutboundDeliveries(orgId) {

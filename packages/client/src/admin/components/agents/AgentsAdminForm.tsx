@@ -65,6 +65,12 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   const registry =
     (useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined) ?? [];
   const tasks = (useStateValue(ADMIN_STATE.agents.tasks) as AgentTask[] | undefined) ?? [];
+  const tasksNextCursor = useStateValue(ADMIN_STATE.agents.tasksNextCursor) as
+    | string
+    | null
+    | undefined;
+  const tasksCursors =
+    (useStateValue(ADMIN_STATE.agents.tasksCursors) as Array<string | null> | undefined) ?? [null];
   const loading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
   const mintedToken = useStateValue(ADMIN_STATE.agents.mintedToken) as string | null | undefined;
@@ -155,6 +161,23 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     }, 2000);
     return () => window.clearInterval(timer);
   }, [execute, selectedTaskDetail?.status, selectedTaskId]);
+
+  function nextTasksPage(): void {
+    if (!tasksNextCursor) return;
+    void execute({
+      action: "loadAgentsAdmin",
+      params: { cursor: tasksNextCursor, cursors: [...tasksCursors, tasksNextCursor] },
+    });
+  }
+
+  function previousTasksPage(): void {
+    if (tasksCursors.length <= 1) return;
+    const history = tasksCursors.slice(0, -1);
+    void execute({
+      action: "loadAgentsAdmin",
+      params: { cursor: history[history.length - 1] ?? null, cursors: history },
+    });
+  }
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
@@ -262,6 +285,28 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                 rowKey={(row) => row.id}
                 emptyMessage={labels.emptyTasksMessage}
               />
+              {tasks.length > 0 || tasksCursors.length > 1 ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading || tasksCursors.length <= 1}
+                    onClick={previousTasksPage}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading || !tasksNextCursor}
+                    onClick={nextTasksPage}
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : null}
 
               {selectedTaskDetail ? (
                 <TaskDetail

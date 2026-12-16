@@ -18,10 +18,24 @@ import {
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
-async function refreshAgents(setState: (path: string, value: unknown) => void): Promise<void> {
-  const [registry, tasks] = await Promise.all([fetchRegisteredAgents(), fetchAgentTasks()]);
+async function loadAgentsPage(
+  setState: (path: string, value: unknown) => void,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
+  const [registry, page] = await Promise.all([
+    fetchRegisteredAgents(),
+    fetchAgentTasks(undefined, undefined, cursor),
+  ]);
   setState(ADMIN_STATE.agents.registry, registry);
-  setState(ADMIN_STATE.agents.tasks, tasks);
+  setState(ADMIN_STATE.agents.tasks, page.items);
+  setState(ADMIN_STATE.agents.tasksNextCursor, page.nextCursor);
+  setState(ADMIN_STATE.agents.tasksCursors, cursors);
+}
+
+/** After a write the table reloads its first page and drops the old cursor history. */
+async function refreshAgents(setState: (path: string, value: unknown) => void): Promise<void> {
+  await loadAgentsPage(setState);
 }
 
 async function refreshTaskApprovals(setState: CatalogSetState, taskId: string): Promise<void> {
@@ -34,13 +48,24 @@ async function refreshTaskApprovals(setState: CatalogSetState, taskId: string): 
 }
 
 export const agentActions = {
-  loadAgentsAdmin: (async (_params, setState) => {
+  loadAgentsAdmin: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
     setState(ADMIN_STATE.agents.loading, true);
     setState(ADMIN_STATE.agents.error, null);
     try {
-      await refreshAgents(setState);
+      await loadAgentsPage(
+        setState,
+        cursor ?? null,
+        Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+      );
     } catch (err) {
       setState(ADMIN_STATE.agents.error, err instanceof Error ? err.message : String(err));
+      setState(ADMIN_STATE.agents.tasks, []);
+      setState(ADMIN_STATE.agents.tasksNextCursor, null);
+      setState(ADMIN_STATE.agents.tasksCursors, [null]);
     } finally {
       setState(ADMIN_STATE.agents.loading, false);
     }

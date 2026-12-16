@@ -1,6 +1,7 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
+import type { WebhookListPageRequest } from "../pagination";
 import type { WebhookOutboundDeliveryDTO, WebhookSubscriptionDTO } from "../ports";
 
 import { webhookOutboundDeliveries, webhookSubscriptions } from "../schema";
@@ -32,8 +33,22 @@ export interface WebhookOutboundDeliveryRow {
   deliveredAt: Date | null;
 }
 
+/** A subscription list row with its exact sort key for the cursor position. */
+export interface WebhookSubscriptionListRow extends WebhookSubscriptionRow {
+  cursorCreatedAt: string;
+}
+
+/** An outbound-delivery list row with its exact sort key for the cursor position. */
+export interface WebhookOutboundDeliveryListRow extends WebhookOutboundDeliveryRow {
+  cursorCreatedAt: string;
+}
+
 export interface WebhooksStorage {
-  listSubscriptions(orgId: string): Promise<WebhookSubscriptionRow[]>;
+  /** At most `limit + 1` rows in `createdAt DESC, id DESC` order, keyset after `position`. */
+  listSubscriptions(
+    orgId: string,
+    page: WebhookListPageRequest,
+  ): Promise<WebhookSubscriptionListRow[]>;
   findSubscription(orgId: string, id: string): Promise<WebhookSubscriptionRow | null>;
   insertSubscription(
     input: Omit<WebhookSubscriptionRow, "createdAt" | "updatedAt" | "consecutiveFailures">,
@@ -81,7 +96,11 @@ export interface WebhooksStorage {
   ): Promise<void>;
   findOutboundDelivery(id: string): Promise<WebhookOutboundDeliveryRow | null>;
   findOutboundDeliveryForOrg(orgId: string, id: string): Promise<WebhookOutboundDeliveryRow | null>;
-  listOutboundDeliveries(orgId: string, limit?: number): Promise<WebhookOutboundDeliveryRow[]>;
+  /** At most `limit + 1` rows in `createdAt DESC, id DESC` order, keyset after `position`. */
+  listOutboundDeliveries(
+    orgId: string,
+    page: WebhookListPageRequest,
+  ): Promise<WebhookOutboundDeliveryListRow[]>;
   /** Exact failed outbound-delivery count for one org (admin overview attention). */
   countFailedOutboundDeliveries(orgId: string): Promise<number>;
   /** Exact count of subscriptions with at least one failure in a row. */
@@ -123,14 +142,23 @@ function mapOutbound(
 
 export function createWebhooksStorage(db: Database): WebhooksStorage {
   return {
-    async listSubscriptions(orgId) {
+    async listSubscriptions(orgId, page) {
+      const conditions = [eq(webhookSubscriptions.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${webhookSubscriptions.createdAt}, ${webhookSubscriptions.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(webhookSubscriptions),
+          cursorCreatedAt: sql<string>`to_char(${webhookSubscriptions.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(webhookSubscriptions)
-        .where(eq(webhookSubscriptions.orgId, orgId))
-        .orderBy(desc(webhookSubscriptions.createdAt))
-        .limit(200);
-      return rows.map(mapSubscription);
+        .where(and(...conditions))
+        .orderBy(desc(webhookSubscriptions.createdAt), desc(webhookSubscriptions.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...mapSubscription(row), cursorCreatedAt: row.cursorCreatedAt }));
     },
 
     async findSubscription(orgId, id) {
@@ -253,14 +281,23 @@ export function createWebhooksStorage(db: Database): WebhooksStorage {
       return row ? mapOutbound(row) : null;
     },
 
-    async listOutboundDeliveries(orgId, limit = 50) {
+    async listOutboundDeliveries(orgId, page) {
+      const conditions = [eq(webhookOutboundDeliveries.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${webhookOutboundDeliveries.createdAt}, ${webhookOutboundDeliveries.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(webhookOutboundDeliveries),
+          cursorCreatedAt: sql<string>`to_char(${webhookOutboundDeliveries.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(webhookOutboundDeliveries)
-        .where(eq(webhookOutboundDeliveries.orgId, orgId))
-        .orderBy(desc(webhookOutboundDeliveries.createdAt))
-        .limit(Math.min(limit, 200));
-      return rows.map(mapOutbound);
+        .where(and(...conditions))
+        .orderBy(desc(webhookOutboundDeliveries.createdAt), desc(webhookOutboundDeliveries.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...mapOutbound(row), cursorCreatedAt: row.cursorCreatedAt }));
     },
 
     async countFailedOutboundDeliveries(orgId) {

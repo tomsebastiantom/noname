@@ -49,6 +49,12 @@ export const workflows = pgTable(
   },
   (table) => [
     index("workflows_org").on(table.orgId),
+    /** Workflow management list keyset/order: `(org_id, updated_at DESC, id DESC)`. */
+    index("workflows_org_updated_id_idx").on(
+      table.orgId,
+      table.updatedAt.desc(),
+      table.id.desc(),
+    ),
     // One generated workflow per event, ever: the machine version is provenance on a version, not a new workflow.
     uniqueIndex("workflows_org_source").on(
       table.orgId,

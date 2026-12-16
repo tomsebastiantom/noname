@@ -18,7 +18,10 @@ import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
  * In-memory store for runner/service tests. It mirrors the Postgres adapter's contract, including the
  * two behaviours the engine depends on: events get a monotonic `seq`, and a terminal run is immutable.
  */
-export function createMemoryWorkflowStore(): WorkflowRunStore {
+export function createMemoryWorkflowStore(
+  options: { now?: () => Date } = {},
+): WorkflowRunStore {
+  const clock = options.now ?? (() => new Date());
   const workflows: WorkflowRow[] = [];
   const definitions: WorkflowDocumentRow[] = [];
   const runs: WorkflowRunRow[] = [];
@@ -58,8 +61,8 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         status: "draft",
         document: input.document as WorkflowDocument,
         createdBy: input.createdBy,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: clock(),
+        updatedAt: clock(),
         publishedAt: null,
         source: input.source ?? null,
       };
@@ -70,8 +73,35 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
     async listWorkflows(orgId) {
       return workflows
         .filter((entry) => entry.orgId === orgId)
-        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+        .sort(
+          (a, b) =>
+            b.updatedAt.getTime() - a.updatedAt.getTime() ||
+            (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+        )
         .map((entry) => ({ ...entry }));
+    },
+
+    async listWorkflowPage(orgId, page) {
+      const position = page.position;
+      return workflows
+        .filter((entry) => entry.orgId === orgId)
+        .map((entry) => {
+          const cursorUpdatedAt = String(entry.updatedAt.getTime() * 1000);
+          return { entry, cursorUpdatedAt };
+        })
+        .filter(({ entry, cursorUpdatedAt }) => {
+          if (!position) return true;
+          const boundary = BigInt(position[0]);
+          const own = BigInt(cursorUpdatedAt);
+          return own < boundary || (own === boundary && entry.id < position[1]);
+        })
+        .sort(
+          (a, b) =>
+            b.entry.updatedAt.getTime() - a.entry.updatedAt.getTime() ||
+            (a.entry.id < b.entry.id ? 1 : a.entry.id > b.entry.id ? -1 : 0),
+        )
+        .slice(0, page.limit + 1)
+        .map(({ entry, cursorUpdatedAt }) => ({ ...entry, cursorUpdatedAt }));
     },
 
     async getWorkflow(orgId, workflowId) {
@@ -126,7 +156,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
             id: existing.id,
           });
       }
-      const at = new Date();
+      const at = clock();
       const workflow: WorkflowRow = {
         id: randomUUID(),
         orgId: input.orgId,
@@ -162,7 +192,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
     async saveDraft(orgId, workflowId, input) {
       const workflow = workflows.find((entry) => entry.orgId === orgId && entry.id === workflowId);
       if (!workflow) return null;
-      const at = new Date();
+      const at = clock();
       const draft = definitions.find(
         (entry) =>
           entry.orgId === orgId && entry.workflowId === workflowId && entry.status === "draft",

@@ -130,7 +130,9 @@ describe("calls the routes the table names", () => {
   });
 
   it("sends the session's tenant header when the credential is a session", async () => {
-    const { fetch, calls } = transport({ body: { data: { tokens: [] } } });
+    const { fetch, calls } = transport({
+      body: { data: { items: [], nextCursor: null } },
+    });
     const api = createWorkflowClient({
       baseUrl: "https://acme.example",
       credential: { kind: "session", token: "eyJhbGciOi", orgId: "org-1" },

@@ -1,12 +1,14 @@
 import {
-  webhookOutboundDeliveriesSchema,
+  type CursorPage,
+  webhookOutboundDeliveriesPageSchema,
   webhookRetryResultSchema,
   webhookSubscriptionSchema,
-  webhookSubscriptionsSchema,
+  webhookSubscriptionsPageSchema,
   webhooksPath,
   webhooksRouteTable,
 } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 
 /** The shapes live in `@noname/contracts` now; these names stay for the components that imported them (CON-01). */
 export type WebhookSubscriptionRow = import("zod").infer<typeof webhookSubscriptionSchema>;
@@ -14,9 +16,18 @@ export type WebhookOutboundDeliveryRow = import("zod").infer<
   typeof import("@noname/contracts").webhookOutboundDeliverySchema
 >;
 
-export async function loadWebhookSubscriptions(): Promise<WebhookSubscriptionRow[]> {
+export async function loadWebhookSubscriptions(
+  query: { limit?: number; cursor?: string | null } = {},
+): Promise<CursorPage<WebhookSubscriptionRow>> {
   // Parsed through the contract; the `?? []` fallback went with the cast.
-  return apiFetchDataParsed(webhooksRouteTable.subscriptions.path, webhookSubscriptionsSchema);
+  return apiFetchDataParsed(
+    buildPageUrl(
+      webhooksRouteTable.subscriptions.path,
+      { limit: query.limit, cursor: query.cursor },
+      {},
+    ),
+    webhookSubscriptionsPageSchema,
+  );
 }
 
 export async function createWebhookSubscription(input: {
@@ -65,11 +76,15 @@ export async function deleteWebhookSubscription(subscriptionId: string): Promise
 }
 
 export async function loadWebhookOutboundDeliveries(
-  limit = 50,
-): Promise<WebhookOutboundDeliveryRow[]> {
+  query: { limit?: number; cursor?: string | null } = {},
+): Promise<CursorPage<WebhookOutboundDeliveryRow>> {
   return apiFetchDataParsed(
-    webhooksPath(webhooksRouteTable.outboundDeliveries, {}, { limit }),
-    webhookOutboundDeliveriesSchema,
+    buildPageUrl(
+      webhooksRouteTable.outboundDeliveries.path,
+      { limit: query.limit, cursor: query.cursor },
+      {},
+    ),
+    webhookOutboundDeliveriesPageSchema,
   );
 }
 

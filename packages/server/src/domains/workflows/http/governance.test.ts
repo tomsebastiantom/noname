@@ -13,7 +13,7 @@ import {
   projectDocument,
   projectRetireResult,
   projectWorkflow,
-  projectWorkflows,
+  projectWorkflowList,
 } from "./projection";
 
 /**
@@ -79,6 +79,7 @@ function draftView() {
 function service(): WorkflowService {
   return {
     listWorkflows: vi.fn(async () => [workflowView()]),
+    listWorkflowPage: vi.fn(async () => ({ items: [workflowView()], nextCursor: null })),
     getWorkflow: vi.fn(async () => workflowView()),
     createWorkflow: vi.fn(async () => ({ ok: true, value: draftView() })),
     saveDraft: vi.fn(async () => ({ ok: true, value: draftView() })),
@@ -325,19 +326,22 @@ describe("the governance routes", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      data: { workflows: { versions: { status: string }[] }[] };
+      data: { items: { versions: { status: string }[] }[]; nextCursor: string | null };
     };
-    expect(body.data.workflows[0]?.versions.map((version) => version.status)).toEqual([
+    expect(body.data.items[0]?.versions.map((version) => version.status)).toEqual([
       "published",
     ]);
+    expect(body.data.nextCursor).toBeNull();
 
     // "Without engine internals" is checked as a key set, not by eye: the projection's keys are exactly the contract's.
     const projected = projectDocument(definitionRow({ status: "archived" }));
     const dtoKeys = Object.keys(workflowDocumentDtoSchema.shape).sort();
     expect(Object.keys(projected).sort()).toEqual(dtoKeys);
-    expect(Object.keys(projectWorkflows([workflowView()]).workflows[0] ?? {}).sort()).toEqual(
-      Object.keys(workflowView()).sort(),
-    );
+    expect(
+      Object.keys(
+        projectWorkflowList({ items: [workflowView()], nextCursor: null }).items[0] ?? {},
+      ).sort(),
+    ).toEqual(Object.keys(workflowView()).sort());
     expect(Object.keys(projectWorkflow(workflowView())).sort()).toEqual(
       Object.keys(workflowView()).sort(),
     );

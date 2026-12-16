@@ -69,6 +69,22 @@ export interface WorkflowView extends WorkflowRow {
   versions: WorkflowDocumentRow[];
 }
 
+/**
+ * Self-contained keyset position for the workflow management list:
+ * `[updatedAtMicros, id]`, both compared DESC.
+ */
+export type WorkflowListCursorPosition = readonly [updatedAtMicros: string, id: string];
+
+export interface WorkflowListPageRequest {
+  limit: number;
+  position: WorkflowListCursorPosition | null;
+}
+
+/** A workflow list row plus the exact microsecond sort value the service encodes in the cursor. */
+export interface WorkflowListRow extends WorkflowRow {
+  cursorUpdatedAt: string;
+}
+
 export interface CreateWorkflowInput {
   orgId: string;
   name: string;
@@ -274,8 +290,13 @@ export interface WorkflowRunStore {
    * belongs to from `input.workflowId`; a missing workflow is an error, not an implicit name-keyed family.
    */
   createDocument(input: CreateDocumentInput): Promise<WorkflowDocumentRow>;
-  /** All workflows of a tenant, newest first. */
+  /** Internal complete reader (validators/authoring helpers), newest first. */
   listWorkflows(orgId: string): Promise<WorkflowRow[]>;
+  /**
+   * Management list: `updatedAt DESC, id DESC`, keyset-filtered at the store, at most
+   * `limit + 1` rows. The extra row is what makes `nextCursor` factual; this never counts.
+   */
+  listWorkflowPage(orgId: string, page: WorkflowListPageRequest): Promise<WorkflowListRow[]>;
   getWorkflow(orgId: string, workflowId: string): Promise<WorkflowRow | null>;
   /** The stable generated-workflow identity: one workflow per (org, state machine, event), across machine versions. */
   findWorkflowByOrigin(orgId: string, origin: WorkflowOrigin): Promise<WorkflowRow | null>;

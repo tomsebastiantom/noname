@@ -60,6 +60,13 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
   const { execute } = useActions();
 
   const drafts = (useStateValue(ADMIN_STATE.agentReview.drafts) as AgentDraft[] | undefined) ?? [];
+  const draftsNextCursor = useStateValue(ADMIN_STATE.agentReview.draftsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const draftsCursors =
+    (useStateValue(ADMIN_STATE.agentReview.draftsCursors) as Array<string | null> | undefined) ??
+    [null];
   const selectedDraftId = useStateValue(ADMIN_STATE.agentReview.selectedDraftId) as
     | string
     | null
@@ -73,6 +80,13 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
 
   const approvalQueue =
     (useStateValue(ADMIN_STATE.agentReview.approvalQueue) as AgentTask[] | undefined) ?? [];
+  const approvalQueueNextCursor = useStateValue(
+    ADMIN_STATE.agentReview.approvalQueueNextCursor,
+  ) as string | null | undefined;
+  const approvalQueueCursors =
+    (useStateValue(ADMIN_STATE.agentReview.approvalQueueCursors) as
+      | Array<string | null>
+      | undefined) ?? [null];
   const approvals =
     (useStateValue(ADMIN_STATE.agentReview.approvals) as
       | Record<string, ToolApproval[]>
@@ -142,6 +156,43 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
     [labels, selectedDraftId, submit, catalog.pending],
   );
 
+  function nextDraftsPage(): void {
+    if (!draftsNextCursor) return;
+    void execute({
+      action: "loadAgentReview",
+      params: { cursor: draftsNextCursor, cursors: [...draftsCursors, draftsNextCursor] },
+    });
+  }
+
+  function previousDraftsPage(): void {
+    if (draftsCursors.length <= 1) return;
+    const history = draftsCursors.slice(0, -1);
+    void execute({
+      action: "loadAgentReview",
+      params: { cursor: history[history.length - 1] ?? null, cursors: history },
+    });
+  }
+
+  function nextApprovalQueuePage(): void {
+    if (!approvalQueueNextCursor) return;
+    void execute({
+      action: "loadAgentApprovalQueue",
+      params: {
+        cursor: approvalQueueNextCursor,
+        cursors: [...approvalQueueCursors, approvalQueueNextCursor],
+      },
+    });
+  }
+
+  function previousApprovalQueuePage(): void {
+    if (approvalQueueCursors.length <= 1) return;
+    const history = approvalQueueCursors.slice(0, -1);
+    void execute({
+      action: "loadAgentApprovalQueue",
+      params: { cursor: history[history.length - 1] ?? null, cursors: history },
+    });
+  }
+
   if (loading) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
@@ -180,6 +231,28 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
             rowKey={(row) => row.id}
             emptyMessage={labels.emptyDraftsLabel}
           />
+          {drafts.length > 0 || draftsCursors.length > 1 ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || draftsCursors.length <= 1}
+                onClick={previousDraftsPage}
+              >
+                Previous
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || !draftsNextCursor}
+                onClick={nextDraftsPage}
+              >
+                Next
+              </Button>
+            </div>
+          ) : null}
 
           {selectedDraft ? (
             <div className="space-y-4 rounded-lg border p-4">
@@ -458,6 +531,28 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
               </div>
             );
           })}
+          {approvalQueue.length > 0 || approvalQueueCursors.length > 1 ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={approvalsLoading || approvalQueueCursors.length <= 1}
+                onClick={previousApprovalQueuePage}
+              >
+                Previous
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={approvalsLoading || !approvalQueueNextCursor}
+                onClick={nextApprovalQueuePage}
+              >
+                Next
+              </Button>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

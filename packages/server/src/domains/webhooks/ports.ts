@@ -34,7 +34,10 @@ export interface WebhookOutboundDeliveryDTO {
 }
 
 export interface WebhooksService {
-  listSubscriptions(orgId: string): Promise<WebhookSubscriptionDTO[]>;
+  listSubscriptions(
+    orgId: string,
+    page: WebhookListPageRequest,
+  ): Promise<CursorPage<WebhookSubscriptionDTO>>;
   upsertSubscription(
     orgId: string,
     subscriptionId: string | null,
@@ -48,7 +51,10 @@ export interface WebhooksService {
     payload: Record<string, unknown>,
     eventId?: string,
   ): Promise<{ deliveryIds: string[] }>;
-  listOutboundDeliveries(orgId: string, limit?: number): Promise<WebhookOutboundDeliveryDTO[]>;
+  listOutboundDeliveries(
+    orgId: string,
+    page: WebhookListPageRequest,
+  ): Promise<CursorPage<WebhookOutboundDeliveryDTO>>;
   /** Exact failed outbound-delivery count for one org. */
   countFailedOutboundDeliveries(orgId: string): Promise<number>;
   /** Exact count of subscriptions with at least one failure in a row. */
@@ -68,3 +74,5 @@ export interface WebhookOutboundJobData {
   eventId: string;
   body: string;
 }
+import type { CursorPage } from "@noname/contracts";
+import type { WebhookListPageRequest } from "./pagination";

@@ -30,14 +30,6 @@ import type { DocumentRowStore } from "../../kernel/documents/ports/document-row
 
 export const WORKFLOW_TOKEN_DOCUMENT_TYPE = "workflow_token";
 
-/**
- * How many rows the management list returns — a stated bound, not a silent truncation.
- *
- * A tenant has a handful of credentials per workflow, so the list is not a paging API; the cap exists so an
- * accidental bulk mint cannot make a management read unbounded. Growing past it is the signal to add `offset` (the
- * contract DTO and this constant are the two places that would change).
- */
-export const WORKFLOW_TOKEN_LIST_LIMIT = 200;
 /** One segment, like review shares: tokens are not content and have no `default`/alternate variants. */
 const WORKFLOW_TOKEN_SEGMENT = "default";
 
@@ -61,13 +53,30 @@ export const workflowTokenRecordSchema = z.object({
 
 export type WorkflowTokenRecord = z.infer<typeof workflowTokenRecordSchema>;
 
+/** Self-contained keyset position of the token list: `[createdAt, id]`, both ordered DESC. */
+export type WorkflowTokenListCursorPosition = readonly [createdAt: string, id: string];
+
+export interface WorkflowTokenPageRequest {
+  limit: number;
+  position: WorkflowTokenListCursorPosition | null;
+}
+
+/** A listed token plus the exact sort value the service encodes into the cursor. */
+export interface WorkflowTokenListRow extends WorkflowTokenRecord {
+  id: string;
+  cursorCreatedAt: string;
+}
+
 /** The store a token service needs. Four operations: mint, look up, list, revoke. */
 export interface WorkflowTokenStore {
   create(record: WorkflowTokenRecord & { id: string }): Promise<void>;
   /** `orgId` is part of the identity: a token id from another tenant is a miss. */
   find(orgId: string, id: string): Promise<WorkflowTokenRecord | null>;
-  /** Every token of this tenant, newest first. */
-  list(orgId: string): Promise<Array<WorkflowTokenRecord & { id: string }>>;
+  /**
+   * One keyset page of this tenant's tokens ordered `createdAt DESC, id DESC`, returning at most
+   * `limit + 1` valid rows. The extra row makes the service's `nextCursor` factual.
+   */
+  list(orgId: string, page: WorkflowTokenPageRequest): Promise<WorkflowTokenListRow[]>;
   /** Sets `revokedAt` once; a second call returns the row unchanged (idempotent). Null when it does not exist. */
   revoke(orgId: string, id: string, at: Date): Promise<WorkflowTokenRecord | null>;
 }
@@ -75,8 +84,17 @@ export interface WorkflowTokenStore {
 /** The document-row methods a token store uses. Narrow on purpose: the adapter owns no adapter of its own. */
 export type WorkflowTokenDocumentStore = Pick<
   DocumentRowStore,
-  "createDocument" | "findDocument" | "listDocuments" | "updateDocument"
->;
+  "createDocument" | "findDocument" | "updateDocument"
+> & {
+  /**
+   * The store-side keyset read: token rows only, ordered by the record's displayed `createdAt`
+   * (`data->>'createdAt'`) DESC and the token id (`key`) DESC, at most `limit + 1` rows.
+   */
+  listWorkflowTokenRows(
+    orgId: string,
+    page: { limit: number; position: WorkflowTokenListCursorPosition | null },
+  ): Promise<Array<DocumentDTO & { cursorCreatedAt: string }>>;
+};
 
 function recordOf(row: DocumentDTO): WorkflowTokenRecord | null {
   const parsed = workflowTokenRecordSchema.safeParse(row.data);
@@ -110,18 +128,26 @@ export function createDocumentWorkflowTokenStore(
       return row ? recordOf(row) : null;
     },
 
-    async list(orgId) {
-      const rows = await storage.listDocuments(orgId, {
-        type: WORKFLOW_TOKEN_DOCUMENT_TYPE,
-        limit: WORKFLOW_TOKEN_LIST_LIMIT,
-      });
-      return rows
-        .map((row) => {
+    async list(orgId, page) {
+      const collected: WorkflowTokenListRow[] = [];
+      let position = page.position;
+      for (;;) {
+        const rows = await storage.listWorkflowTokenRows(orgId, { limit: page.limit, position });
+        for (const row of rows) {
           const record = recordOf(row);
-          return record ? { ...record, id: row.key } : null;
-        })
-        .filter((entry): entry is WorkflowTokenRecord & { id: string } => entry !== null)
-        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+          if (record) {
+            collected.push({ ...record, id: row.key, cursorCreatedAt: row.cursorCreatedAt });
+          }
+        }
+        // An unreadable row is not a credential, but it must not consume a page slot and hide a
+        // readable row behind it: continue after the last raw row considered until the page is
+        // full or storage is exhausted.
+        if (collected.length > page.limit || rows.length <= page.limit) break;
+        const last = rows[rows.length - 1];
+        if (!last) break;
+        position = [last.cursorCreatedAt, last.key];
+      }
+      return collected.slice(0, page.limit + 1);
     },
 
     async revoke(orgId, id, at) {
@@ -159,11 +185,23 @@ export function createMemoryWorkflowTokenStore(): WorkflowTokenStore {
       return row ? { ...row } : null;
     },
 
-    async list(orgId) {
+    async list(orgId, page) {
+      const position = page.position;
       return [...rows.values()]
         .filter((row) => row.orgId === orgId)
-        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
-        .map((row) => ({ ...row }));
+        .filter((row) =>
+          position === null
+            ? true
+            : row.createdAt < position[0] ||
+              (row.createdAt === position[0] && row.id < position[1]),
+        )
+        .sort(
+          (a, b) =>
+            (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0) ||
+            (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+        )
+        .slice(0, page.limit + 1)
+        .map((row) => ({ ...row, cursorCreatedAt: row.createdAt }));
     },
 
     async revoke(orgId, id, at) {

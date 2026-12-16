@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
@@ -68,7 +68,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapTask(row) : null;
     },
 
-    async list(orgId, filters = {}) {
+    async list(orgId, filters = {}, page) {
       if (filters.registeredAgentIds?.length === 0) return [];
       const conditions = [eq(agentTasks.orgId, orgId)];
       if (filters.status) conditions.push(eq(agentTasks.status, filters.status));
@@ -76,26 +76,44 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       if (filters.registeredAgentIds?.length) {
         conditions.push(inArray(agentTasks.registeredAgentId, filters.registeredAgentIds));
       }
+      if (filters.ownerUserId) {
+        // Owner scoping is a query predicate, so it runs before the page boundary. The subquery is
+        // tenant-scoped too: an agent id from another org must never make its tasks visible.
+        conditions.push(
+          inArray(
+            agentTasks.registeredAgentId,
+            db
+              .select({ id: registeredAgents.id })
+              .from(registeredAgents)
+              .where(
+                and(
+                  eq(registeredAgents.orgId, orgId),
+                  eq(registeredAgents.ownerUserId, filters.ownerUserId),
+                ),
+              ),
+          ),
+        );
+      }
       if (filters.targetLayoutDocumentId) {
         conditions.push(
           sql`${agentTasks.input}->>'targetLayoutDocumentId' = ${filters.targetLayoutDocumentId}`,
         );
       }
-      if (filters.limit) {
-        const rows = await db
-          .select()
-          .from(agentTasks)
-          .where(and(...conditions))
-          .orderBy(desc(agentTasks.created_at))
-          .limit(filters.limit);
-        return [...rows].reverse().map(mapTask);
+      if (page.position) {
+        conditions.push(
+          sql`(${agentTasks.created_at}, ${agentTasks.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
       }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(agentTasks),
+          cursorCreatedAt: sql<string>`to_char(${agentTasks.created_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(agentTasks)
         .where(and(...conditions))
-        .orderBy(asc(agentTasks.created_at));
-      return rows.map(mapTask);
+        .orderBy(desc(agentTasks.created_at), desc(agentTasks.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...mapTask(row), cursorCreatedAt: row.cursorCreatedAt }));
     },
 
     async update(orgId, id, patch) {
@@ -305,7 +323,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapDraft(row) : null;
     },
 
-    async listDrafts(orgId, filters = {}) {
+    async listDrafts(orgId, filters = {}, page) {
       if (filters.registeredAgentIds?.length === 0) return [];
       const conditions = [eq(agentDrafts.orgId, orgId)];
       if (filters.status) conditions.push(eq(agentDrafts.status, filters.status));
@@ -314,13 +332,37 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       if (filters.registeredAgentIds?.length) {
         conditions.push(inArray(agentDrafts.registeredAgentId, filters.registeredAgentIds));
       }
+      if (filters.ownerUserId) {
+        conditions.push(
+          inArray(
+            agentDrafts.registeredAgentId,
+            db
+              .select({ id: registeredAgents.id })
+              .from(registeredAgents)
+              .where(
+                and(
+                  eq(registeredAgents.orgId, orgId),
+                  eq(registeredAgents.ownerUserId, filters.ownerUserId),
+                ),
+              ),
+          ),
+        );
+      }
+      if (page.position) {
+        conditions.push(
+          sql`(${agentDrafts.createdAt}, ${agentDrafts.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(agentDrafts),
+          cursorCreatedAt: sql<string>`to_char(${agentDrafts.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
         .from(agentDrafts)
         .where(and(...conditions))
-        .orderBy(desc(agentDrafts.createdAt))
-        .limit(filters.limit ?? 100);
-      return rows.map(mapDraft);
+        .orderBy(desc(agentDrafts.createdAt), desc(agentDrafts.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...mapDraft(row), cursorCreatedAt: row.cursorCreatedAt }));
     },
 
     async updateDraft(orgId, id, patch, expected) {

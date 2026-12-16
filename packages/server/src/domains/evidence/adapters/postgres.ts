@@ -1,19 +1,33 @@
-import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, sql } from "drizzle-orm";
+import type { CursorPage } from "@noname/contracts";
+import { and, asc, desc, eq, getTableColumns, gt, gte, isNotNull, like, lt, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type { AuditExecutor } from "../../../kernel/audit/ports";
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { nextAuditLink } from "../chain";
 import { evidenceRecordIntegrityHash } from "../integrity";
+import {
+  EVIDENCE_AUDIT_CURSOR_KIND,
+  EVIDENCE_RECORDS_CURSOR_KIND,
+  evidenceAuditFingerprint,
+  evidenceCursorCodec,
+  evidenceRecordsFingerprint,
+  PLATFORM_AUDIT_CURSOR_KIND,
+  platformAuditFingerprint,
+  type EvidencePageRequest,
+} from "../pagination";
 import type {
   EvidenceActivity,
   EvidenceActivityInput,
   EvidenceAuditEvent,
   EvidenceAuditInput,
+  EvidenceAuditQuery,
   EvidenceLink,
   EvidenceLinkInput,
   EvidenceListQuery,
   EvidenceRecord,
   EvidenceRecordInput,
+  EvidenceRecordQuery,
   EvidenceService,
 } from "../ports";
 import { evidenceActivities, evidenceAuditEvents, evidenceLinks, evidenceRecords } from "../schema";
@@ -34,7 +48,11 @@ function insertConflict(
   });
 }
 
-export function createEvidencePostgresService(db: Database): EvidenceService {
+export function createEvidencePostgresService(
+  db: Database,
+  options: { cursorCodec?: CursorCodec } = {},
+): EvidenceService {
+  const resolveCursorCodec = () => options.cursorCodec ?? evidenceCursorCodec();
   const assertEndpoint = async (orgId: string, id: string) => {
     const [record] = await db
       .select({ id: evidenceRecords.id })
@@ -111,6 +129,155 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
       .limit(1);
     if (!existing) throw insertConflict("audit", input);
     return mapAudit(existing);
+  };
+
+  const listRecordsPage = async (
+    query: EvidenceRecordQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceRecord>> => {
+    const conditions = [eq(evidenceRecords.orgId, query.orgId)];
+    if (query.type) conditions.push(eq(evidenceRecords.type, query.type));
+    if (query.subjectType) conditions.push(eq(evidenceRecords.subjectType, query.subjectType));
+    if (query.subjectId) conditions.push(eq(evidenceRecords.subjectId, query.subjectId));
+    if (query.correlationId) {
+      conditions.push(eq(evidenceRecords.correlationId, query.correlationId));
+    }
+    // Permission-derived exclusions run in SQL before the page boundary, so a page is never
+    // shortened by dropping already-sliced rows in memory.
+    if (query.excludeTypes?.length) {
+      conditions.push(notInArray(evidenceRecords.type, query.excludeTypes));
+    }
+    if (query.excludeSubjectTypes?.length) {
+      conditions.push(notInArray(evidenceRecords.subjectType, query.excludeSubjectTypes));
+    }
+    if (page.position) {
+      conditions.push(
+        sql`(${evidenceRecords.recordedAt}, ${evidenceRecords.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+      );
+    }
+    const rows = await db
+      .select({
+        ...getTableColumns(evidenceRecords),
+        cursorRecordedAt: sql<string>`to_char(${evidenceRecords.recordedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+      })
+      .from(evidenceRecords)
+      .where(and(...conditions))
+      .orderBy(desc(evidenceRecords.recordedAt), desc(evidenceRecords.id))
+      .limit(page.limit + 1);
+    const built =
+      rows.length <= page.limit
+        ? { items: rows, nextCursor: null }
+        : pageFromRows(
+            rows,
+            page.limit,
+            (row) => [row.cursorRecordedAt, row.id] as const,
+            {
+              codec: resolveCursorCodec(),
+              kind: EVIDENCE_RECORDS_CURSOR_KIND,
+              fingerprint: evidenceRecordsFingerprint(query),
+            },
+          );
+    return {
+      items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapRecord(row)),
+      nextCursor: built.nextCursor,
+    };
+  };
+
+  const listAuditPage = async (
+    orgId: string,
+    query: {
+      subjectType?: string;
+      subjectId?: string;
+      excludeSubjectTypes?: string[];
+    },
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceAuditEvent>> => {
+    const conditions = [eq(evidenceAuditEvents.orgId, orgId)];
+    if (query.subjectType) conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
+    if (query.subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, query.subjectId));
+    if (query.excludeSubjectTypes?.length) {
+      conditions.push(notInArray(evidenceAuditEvents.subjectType, query.excludeSubjectTypes));
+    }
+    if (page.position) {
+      conditions.push(
+        sql`(${evidenceAuditEvents.recordedAt}, ${evidenceAuditEvents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+      );
+    }
+    const rows = await db
+      .select({
+        ...getTableColumns(evidenceAuditEvents),
+        cursorRecordedAt: sql<string>`to_char(${evidenceAuditEvents.recordedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+      })
+      .from(evidenceAuditEvents)
+      .where(and(...conditions))
+      .orderBy(desc(evidenceAuditEvents.recordedAt), desc(evidenceAuditEvents.id))
+      .limit(page.limit + 1);
+    const built =
+      rows.length <= page.limit
+        ? { items: rows, nextCursor: null }
+        : pageFromRows(
+            rows,
+            page.limit,
+            (row) => [row.cursorRecordedAt, row.id] as const,
+            {
+              codec: resolveCursorCodec(),
+              kind: EVIDENCE_AUDIT_CURSOR_KIND,
+              fingerprint: evidenceAuditFingerprint(query),
+            },
+          );
+    return {
+      items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapAudit(row)),
+      nextCursor: built.nextCursor,
+    };
+  };
+
+  const listAuditAcrossPage = async (
+    query: EvidenceAuditQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceAuditEvent>> => {
+    const conditions = [];
+    if (query.orgId) conditions.push(eq(evidenceAuditEvents.orgId, query.orgId));
+    if (query.action) conditions.push(eq(evidenceAuditEvents.action, query.action));
+    if (query.actionPrefix)
+      conditions.push(like(evidenceAuditEvents.action, `${query.actionPrefix}%`));
+    if (query.actorType) conditions.push(eq(evidenceAuditEvents.actorType, query.actorType));
+    if (query.actorId) conditions.push(eq(evidenceAuditEvents.actorId, query.actorId));
+    if (query.subjectType)
+      conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
+    if (query.subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, query.subjectId));
+    if (query.from) conditions.push(gte(evidenceAuditEvents.recordedAt, query.from));
+    if (query.to) conditions.push(lt(evidenceAuditEvents.recordedAt, query.to));
+    if (page.position) {
+      conditions.push(
+        sql`(${evidenceAuditEvents.recordedAt}, ${evidenceAuditEvents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+      );
+    }
+    const rows = await db
+      .select({
+        ...getTableColumns(evidenceAuditEvents),
+        cursorRecordedAt: sql<string>`to_char(${evidenceAuditEvents.recordedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+      })
+      .from(evidenceAuditEvents)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(evidenceAuditEvents.recordedAt), desc(evidenceAuditEvents.id))
+      .limit(page.limit + 1);
+    const built =
+      rows.length <= page.limit
+        ? { items: rows, nextCursor: null }
+        : pageFromRows(
+            rows,
+            page.limit,
+            (row) => [row.cursorRecordedAt, row.id] as const,
+            {
+              codec: resolveCursorCodec(),
+              kind: PLATFORM_AUDIT_CURSOR_KIND,
+              fingerprint: platformAuditFingerprint(query),
+            },
+          );
+    return {
+      items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapAudit(row)),
+      nextCursor: built.nextCursor,
+    };
   };
 
   return {
@@ -215,22 +382,13 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
     },
 
     async listRecords(query) {
+      // Internal top-N read: one bounded first page, never a browsable pagination API.
       const limit = Math.min(Math.max(query.limit ?? 50, 1), MAX_LIMIT);
-      const conditions = [eq(evidenceRecords.orgId, query.orgId)];
-      if (query.type) conditions.push(eq(evidenceRecords.type, query.type));
-      if (query.subjectType) conditions.push(eq(evidenceRecords.subjectType, query.subjectType));
-      if (query.subjectId) conditions.push(eq(evidenceRecords.subjectId, query.subjectId));
-      if (query.correlationId) {
-        conditions.push(eq(evidenceRecords.correlationId, query.correlationId));
-      }
-      const rows = await db
-        .select()
-        .from(evidenceRecords)
-        .where(and(...conditions))
-        .orderBy(desc(evidenceRecords.recordedAt))
-        .limit(limit);
-      return rows.map(mapRecord);
+      const page = await listRecordsPage(query, { limit, position: null });
+      return page.items;
     },
+
+    listRecordsPage,
 
     async findRecord(orgId, recordId) {
       const [row] = await db
@@ -261,17 +419,19 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
     },
 
     async listAudit(orgId, subjectType, subjectId) {
-      const conditions = [eq(evidenceAuditEvents.orgId, orgId)];
-      if (subjectType) conditions.push(eq(evidenceAuditEvents.subjectType, subjectType));
-      if (subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, subjectId));
-      const rows = await db
-        .select()
-        .from(evidenceAuditEvents)
-        .where(and(...conditions))
-        .orderBy(desc(evidenceAuditEvents.recordedAt))
-        .limit(MAX_LIMIT);
-      return rows.map(mapAudit);
+      // Internal bounded top-N read (admin overview, previews); not the browser pagination API.
+      const page = await listAuditPage(
+        orgId,
+        {
+          ...(subjectType ? { subjectType } : {}),
+          ...(subjectId ? { subjectId } : {}),
+        },
+        { limit: MAX_LIMIT, position: null },
+      );
+      return page.items;
     },
+
+    listAuditPage,
 
     /**
      * Cross-org audit query — the platform audit surface only.
@@ -297,27 +457,13 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
     },
 
     async listAuditAcross(query) {
-      const conditions = [];
-      if (query.orgId) conditions.push(eq(evidenceAuditEvents.orgId, query.orgId));
-      if (query.action) conditions.push(eq(evidenceAuditEvents.action, query.action));
-      if (query.actionPrefix)
-        conditions.push(like(evidenceAuditEvents.action, `${query.actionPrefix}%`));
-      if (query.actorType) conditions.push(eq(evidenceAuditEvents.actorType, query.actorType));
-      if (query.actorId) conditions.push(eq(evidenceAuditEvents.actorId, query.actorId));
-      if (query.subjectType)
-        conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
-      if (query.subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, query.subjectId));
-      if (query.from) conditions.push(gte(evidenceAuditEvents.recordedAt, query.from));
-      if (query.to) conditions.push(lt(evidenceAuditEvents.recordedAt, query.to));
-
-      const rows = await db
-        .select()
-        .from(evidenceAuditEvents)
-        .where(conditions.length > 0 ? and(...conditions) : undefined)
-        .orderBy(desc(evidenceAuditEvents.recordedAt))
-        .limit(Math.min(Math.max(query.limit ?? 200, 1), MAX_LIMIT));
-      return rows.map(mapAudit);
+      // Internal bounded top-N read; the platform audit HTTP route uses the cursor page method.
+      const limit = Math.min(Math.max(query.limit ?? 200, 1), MAX_LIMIT);
+      const page = await listAuditAcrossPage(query, { limit, position: null });
+      return page.items;
     },
+
+    listAuditAcrossPage,
   };
 }
 

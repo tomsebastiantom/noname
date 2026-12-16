@@ -1,4 +1,5 @@
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
+import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "../../ports";
@@ -28,4 +29,6 @@ export interface AgentRouteDeps {
   drafts?: AgentDraftService;
   /** F2: the operator's stop surface. */
   killSwitches?: AgentKillSwitchService;
+  /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
+  cursorCodec?: CursorCodec;
 }

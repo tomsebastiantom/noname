@@ -1,22 +1,23 @@
 import { PERMISSIONS } from "@noname/auth";
+import { evidenceAuditPageSchema, platformAuditQuerySchema } from "@noname/contracts";
 import { Hono } from "hono";
-import { z } from "zod";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
+import { parseWire } from "../../../kernel/http/parsed-response";
 import { ok } from "../../../kernel/http/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
+import {
+  assertEvidenceCursorPosition,
+  PLATFORM_AUDIT_CURSOR_KIND,
+  platformAuditFingerprint,
+  evidenceCursorCodec,
+  type EvidencePageRequest,
+} from "../pagination";
 import type { EvidenceService } from "../ports";
-
-const querySchema = z.object({
-  orgId: z.string().min(1).optional(),
-  action: z.string().min(1).optional(),
-  actorType: z.enum(["user", "service", "provider", "system"]).optional(),
-  actorId: z.string().min(1).optional(),
-  subjectType: z.string().min(1).optional(),
-  subjectId: z.string().min(1).optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-  limit: z.coerce.number().int().min(1).max(1000).optional(),
-  format: z.enum(["json", "ndjson"]).optional(),
-});
 
 /**
  * Platform audit stream — roadmap step 7.
@@ -25,7 +26,10 @@ const querySchema = z.object({
  * is the question an SOC 2 auditor asks about a wave. It is platform-only in three independent ways: the platform
  * org, the `platform_operator` role, and `PLATFORM_AUDIT_READ` (which no tenant role may hold).
  */
-export function createPlatformAuditRoutes(evidence: EvidenceService) {
+export function createPlatformAuditRoutes(
+  evidence: EvidenceService,
+  options: { cursorCodec?: CursorCodec } = {},
+) {
   const routes = new Hono();
 
   routes.get("/", async (c) => {
@@ -35,13 +39,18 @@ export function createPlatformAuditRoutes(evidence: EvidenceService) {
       return c.json({ error: "Forbidden" }, 403);
     }
 
-    const parsed = querySchema.safeParse(c.req.query());
+    const parsed = platformAuditQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
       return c.json({ error: "Invalid query", details: parsed.error.flatten() }, 400);
     }
-    const { format, ...filters } = parsed.data;
+    const { format, limit: parsedLimit, ...filters } = parsed.data;
 
-    const events = await evidence.listAuditAcross({
+    const filter = {
       ...(filters.orgId ? { orgId: filters.orgId } : {}),
       ...(filters.action ? { action: filters.action } : {}),
       ...(filters.actorType ? { actorType: filters.actorType } : {}),
@@ -50,19 +59,36 @@ export function createPlatformAuditRoutes(evidence: EvidenceService) {
       ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
       ...(filters.from ? { from: filters.from } : {}),
       ...(filters.to ? { to: filters.to } : {}),
-      ...(filters.limit ? { limit: filters.limit } : {}),
-    });
+    };
+    let pageRequest: EvidencePageRequest = { limit: parsedLimit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: options.cursorCodec ?? evidenceCursorCodec(),
+        kind: PLATFORM_AUDIT_CURSOR_KIND,
+        fingerprint: platformAuditFingerprint(filter),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertEvidenceCursorPosition(request.position),
+      };
+    }
+    const page = await evidence.listAuditAcrossPage(filter, pageRequest);
 
     if (format !== "ndjson") {
-      return ok(c, { count: events.length, events });
+      return ok(c, parseWire(evidenceAuditPageSchema, page, "platform audit"));
     }
 
     // NDJSON: one JSON object per line, which is what SIEM ingestion and `jq -c` expect. Nothing else may be
-    // written to the body — a trailing summary would corrupt the stream.
-    const body = events.map((event) => JSON.stringify(event)).join("\n");
-    return c.body(events.length > 0 ? `${body}\n` : "", 200, {
+    // written to the body — a trailing summary would corrupt the stream. It exports one cursor page (the
+    // hard bound is the endpoint's max limit); the next page is carried by the `x-next-cursor` header.
+    const body = page.items.map((event) => JSON.stringify(event)).join("\n");
+    return c.body(page.items.length > 0 ? `${body}\n` : "", 200, {
       "content-type": "application/x-ndjson; charset=utf-8",
       "content-disposition": `attachment; filename="platform-audit-${new Date().toISOString().slice(0, 10)}.ndjson"`,
+      ...(page.nextCursor ? { "x-next-cursor": page.nextCursor } : {}),
     });
   });
 

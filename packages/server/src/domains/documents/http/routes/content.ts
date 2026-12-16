@@ -73,22 +73,6 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     );
   });
 
-  routes.get("/:type/search", async (c) => {
-    const reader = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
-    if (reader instanceof Response) return reader;
-    const orgId = getOrgId(c);
-    const query = c.req.query("q") ?? "";
-    const found = await content.search(orgId, c.req.param("type"), query);
-    return ok(
-      c,
-      parseWire(
-        contentRouteTable.search.response,
-        found.map(redactAuthProviderSecrets),
-        "content entries",
-      ),
-    );
-  });
-
   routes.get("/:type/:id", async (c) => {
     const reader = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (reader instanceof Response) return reader;

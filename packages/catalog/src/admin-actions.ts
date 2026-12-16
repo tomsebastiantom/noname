@@ -572,9 +572,21 @@ export const adminActionSchemas = {
     description: "Mark an in-app inbox item as read",
   },
   loadWebhookSubscriptions: {
+    params: z
+      .object({
+        cursor: z.string().min(1).max(2048).nullable().optional(),
+        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+      })
+      .optional(),
     description: "Load outbound webhook subscriptions for this org",
   },
   loadWebhookOutboundDeliveries: {
+    params: z
+      .object({
+        cursor: z.string().min(1).max(2048).nullable().optional(),
+        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+      })
+      .optional(),
     description: "Load outbound webhook delivery log for this org",
   },
   createWebhookSubscription: {
@@ -621,6 +633,12 @@ export const adminActionSchemas = {
     description: "Load teams, tags and access bindings for this org",
   },
   loadAgentsAdmin: {
+    params: z
+      .object({
+        cursor: z.string().min(1).max(2048).nullable().optional(),
+        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+      })
+      .optional(),
     description: "Load registered agents and their access grants",
   },
   loadAgentBudget: {
@@ -653,9 +671,21 @@ export const adminActionSchemas = {
   // F4 G7 (L37): the review and policy panels' vocabulary. Drafts go through the existing lifecycle routes; policy
   // through the existing settings route and switches through the existing kill-switch route — no new endpoint.
   loadAgentReview: {
+    params: z
+      .object({
+        cursor: z.string().min(1).max(2048).nullable().optional(),
+        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+      })
+      .optional(),
     description: "Load the pending agent drafts the reviewer still has to act on",
   },
   loadAgentApprovalQueue: {
+    params: z
+      .object({
+        cursor: z.string().min(1).max(2048).nullable().optional(),
+        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+      })
+      .optional(),
     description: "Load parked agent runs and the per-tool decisions already recorded for them",
   },
   selectAgentDraft: {
@@ -930,6 +960,12 @@ export const adminActionSchemas = {
     description: "Apply a regeneration to the draft it was derived from and save it",
   },
   loadWorkflowsAdmin: {
+    params: z
+      .object({
+        cursor: z.string().min(1).max(2048).nullable().optional(),
+        cursors: z.array(z.string().min(1).max(2048).nullable()).optional(),
+      })
+      .optional(),
     description: "Load workflow capabilities, the workflow list and the audience list",
   },
   refreshWorkflows: {
@@ -979,7 +1015,7 @@ export const adminActionSchemas = {
         workflowId: z.string().optional(),
         status: z.string().optional(),
         limit: z.number().int().positive().optional(),
-        offset: z.number().int().nonnegative().optional(),
+        cursor: z.string().min(1).max(2048).nullable().optional(),
       })
       .optional(),
     description: "Load the workflow run list",

@@ -74,16 +74,17 @@ export const overviewActions = {
       const extras: OverviewExtraAttention[] = [];
 
       if (awaitingTasks.state === "ok") {
+        const awaiting = awaitingTasks.value;
         extras.push({
           state: "ok",
           items:
-            awaitingTasks.value.length > 0
+            awaiting.items.length > 0
               ? [
                   {
                     id: "agents_awaiting",
-                    count: awaitingTasks.value.length,
+                    count: awaiting.items.length,
                     href: "/admin/settings/agents/review",
-                    hasMore: awaitingTasks.value.length >= PROBE_PAGE,
+                    hasMore: awaiting.nextCursor !== null,
                   },
                 ]
               : [],
@@ -95,11 +96,11 @@ export const overviewActions = {
       const draftOk = reviewDrafts.some((entry) => entry.state === "ok");
       const draftError = reviewDrafts.some((entry) => entry.state === "error");
       const draftCount = reviewDrafts.reduce(
-        (sum, entry) => sum + (entry.state === "ok" ? entry.value.length : 0),
+        (sum, entry) => sum + (entry.state === "ok" ? entry.value.items.length : 0),
         0,
       );
       const draftsCapped = reviewDrafts.some(
-        (entry) => entry.state === "ok" && entry.value.length >= PROBE_PAGE,
+        (entry) => entry.state === "ok" && entry.value.nextCursor !== null,
       );
       extras.push({
         state: draftOk ? "ok" : draftError ? "error" : "unavailable",

@@ -6,17 +6,29 @@ import {
 } from "@noname/auth";
 import {
   APPROVAL_GUARDED_TOOLS,
+  agentTaskListQuerySchema,
   agentRouteTable,
   agentTaskRejectionDtoSchema,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
-import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
+import {
+  AGENT_TASKS_CURSOR_KIND,
+  type AgentListPageRequest,
+  agentCursorCodec,
+  agentTasksFingerprint,
+  assertAgentListCursorPosition,
+} from "../../pagination";
 import { boundPrompt } from "../../prompt-bounds";
 import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
@@ -60,38 +72,6 @@ async function requireTaskActorAccess(c: Context): Promise<TaskRouteAuth | Respo
     // Copied into a mutable array: the actor's list is readonly and the task input must be serialisable as-is.
     verticalPermissions: [...(actor.verticalPermissions ?? [])],
   };
-}
-
-async function listFiltersForActor(
-  orgId: string,
-  auth: TaskRouteAuth,
-  registry: AgentRegistryStorage,
-  query: Record<string, string | undefined>,
-): Promise<AgentTaskFilters> {
-  const filters: AgentTaskFilters = {};
-  if (query.status) filters.status = query.status as AgentTaskFilters["status"];
-  if (query.type) filters.type = query.type as AgentTaskFilters["type"];
-  const layoutDocumentId = query.layoutDocumentId?.trim();
-  if (layoutDocumentId) {
-    if (layoutDocumentId.length > 128) {
-      throw new ValidationError("layoutDocumentId", "layoutDocumentId too long");
-    }
-    filters.targetLayoutDocumentId = layoutDocumentId;
-  }
-  if (query.limit) {
-    const parsed = Number.parseInt(query.limit, 10);
-    if (!Number.isFinite(parsed) || parsed < 1) {
-      throw new ValidationError("limit", "invalid limit");
-    }
-    filters.limit = Math.min(parsed, 100);
-  }
-  if (isStoreAgentAdmin(auth.permissions)) return filters;
-
-  const ownedAgentIds = (await registry.list(orgId))
-    .filter((agent) => agent.ownerUserId === auth.userId)
-    .map((agent) => agent.id);
-  filters.registeredAgentIds = ownedAgentIds;
-  return filters;
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
@@ -190,15 +170,51 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     const auth = await requireTaskListAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
-    let filters: AgentTaskFilters;
-    try {
-      filters = await listFiltersForActor(orgId, auth, registryStorage, c.req.query());
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Invalid query";
-      return c.json({ error: message }, 400);
+    const parsed = agentTaskListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "agent tasks query",
+        issue?.message ?? "Invalid agent tasks query",
+      );
     }
-    const tasks = await service.list(orgId, filters);
-    return ok(c, parseWire(agentRouteTable.tasks.response, tasks, "agent tasks"));
+    const filters: AgentTaskFilters = {};
+    if (parsed.data.status) filters.status = parsed.data.status;
+    if (parsed.data.type) filters.type = parsed.data.type;
+    if (parsed.data.layoutDocumentId) filters.targetLayoutDocumentId = parsed.data.layoutDocumentId;
+    // Non-admins see only their own agents' runs. The owner scope is a store query predicate so
+    // pagination applies after authorization, never before it.
+    if (!isStoreAgentAdmin(auth.permissions)) filters.ownerUserId = auth.userId;
+    let pageRequest: AgentListPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      // Resolve the codec and decode only when a cursor is supplied: first/final pages need no keys.
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: deps.cursorCodec ?? agentCursorCodec(),
+        kind: AGENT_TASKS_CURSOR_KIND,
+        fingerprint: agentTasksFingerprint({
+          ...(parsed.data.status ? { status: parsed.data.status } : {}),
+          ...(parsed.data.type ? { type: parsed.data.type } : {}),
+          ...(parsed.data.layoutDocumentId
+            ? { targetLayoutDocumentId: parsed.data.layoutDocumentId }
+            : {}),
+          ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
+        }),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertAgentListCursorPosition(request.position),
+      };
+    }
+    const page = await service.list(orgId, filters, pageRequest);
+    return ok(c, parseWire(agentRouteTable.tasks.response, page, "agent tasks"));
   });
 
   routes.get("/tasks/:id", async (c) => {

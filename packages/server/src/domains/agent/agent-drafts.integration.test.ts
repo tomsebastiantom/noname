@@ -85,15 +85,31 @@ describe.skipIf(!databaseUrl)("agent drafts and kill switches against a real dat
     expect(created.createdBy?.actorType).toBe("agent");
     expect(created.applyClaimedAt).toBeNull();
 
-    expect((await storage.listDrafts(ORG, { taskId: TASK_ID })).map((row) => row.id)).toContain(
-      input.id,
-    );
+    expect(
+      (
+        await storage.listDrafts(ORG, { taskId: TASK_ID }, { limit: 50, position: null })
+      ).map((row) => row.id),
+    ).toContain(input.id);
     // The scoped list: an agent id filter that matches nothing returns nothing, not the org's drafts.
-    expect(await storage.listDrafts(ORG, { registeredAgentIds: [] })).toEqual([]);
-    expect(await storage.listDrafts(ORG, { registeredAgentIds: [randomUUID()] })).toEqual([]);
+    expect(
+      await storage.listDrafts(
+        ORG,
+        { registeredAgentIds: [] },
+        { limit: 50, position: null },
+      ),
+    ).toEqual([]);
+    expect(
+      await storage.listDrafts(
+        ORG,
+        { registeredAgentIds: [randomUUID()] },
+        { limit: 50, position: null },
+      ),
+    ).toEqual([]);
     // Another tenant cannot see it, even with the id.
     expect(await storage.findDraftById(OTHER_ORG, input.id)).toBeNull();
-    expect(await storage.listDrafts(OTHER_ORG)).toEqual([]);
+    expect(await storage.listDrafts(OTHER_ORG, undefined, { limit: 50, position: null })).toEqual(
+      [],
+    );
   });
 
   it("compare-and-swaps a transition and returns null when it loses", async () => {

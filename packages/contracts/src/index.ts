@@ -36,21 +36,6 @@ export {
 } from "./admin-overview";
 export * from "./agent";
 export {
-  type AgentTaskDto,
-  agentOkDtoSchema,
-  agentRevertedLayoutDtoSchema,
-  agentRouteTable,
-  agentTaskAuditDtoSchema,
-  agentTaskDtoSchema,
-  agentTaskRejectionDtoSchema,
-  agentTasksDtoSchema,
-  type MintedAgentTokenDto,
-  mintedAgentTokenDtoSchema,
-  type RegisteredAgentDto,
-  registeredAgentDtoSchema,
-  registeredAgentsDtoSchema,
-} from "./agent";
-export {
   type AggregationResult,
   type AnalyticsEvent,
   type AnalyticsEventSource,
@@ -272,6 +257,7 @@ export {
   apiSuccessSchema,
   parseApiData,
 } from "./envelope";
+export * from "./evidence";
 export type { RouteDescriptor } from "./flags";
 export {
   type EvaluationBatchEntry,

@@ -3,8 +3,10 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCursorCodec } from "../../../kernel/http/pagination";
 import {
+  WORKFLOW_LIST_CURSOR_KIND,
   WORKFLOW_RUN_LIST_CURSOR_KIND,
   type WorkflowService,
+  workflowListFingerprint,
   workflowRunListFingerprint,
 } from "../service";
 import {
@@ -26,7 +28,7 @@ import {
   projectRunSummary,
   projectRunView,
   projectWorkflow,
-  projectWorkflows,
+  projectWorkflowList,
 } from "./projection";
 
 const TEST_CURSOR_CODEC = createCursorCodec({
@@ -181,6 +183,7 @@ describe("workflow contract routes (P0)", () => {
 describe("workflow definitions and runs (P1)", () => {
   const service = {
     listWorkflows: vi.fn(async () => [workflowView()]),
+    listWorkflowPage: vi.fn(async () => ({ items: [workflowView()], nextCursor: null })),
     getWorkflow: vi.fn(async () => workflowView()),
     createWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
     saveDraft: vi.fn(async () => ({ ok: true, value: workflowView() })),
@@ -278,16 +281,69 @@ describe("workflow definitions and runs (P1)", () => {
     expect(body.data.issues[0]?.path).toBe("steps[0].params.workflowId");
   });
 
-  it("lists one row per workflow with its versions nested, newest first", async () => {
-    const response = await app(service).request("/api/workflows");
+  it("lists one cursor page of workflows with versions nested, newest first", async () => {
+    const response = await app(service).request("/api/workflows?limit=10");
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      data: { workflows: { id: string; name: string; versions: { version: number }[] }[] };
+      data: {
+        items: { id: string; name: string; versions: { version: number }[] }[];
+        nextCursor: string | null;
+      };
     };
-    expect(body.data.workflows[0]?.id).toBe("wf-1");
-    expect(body.data.workflows[0]?.name).toBe("order-thanks");
-    expect(body.data.workflows[0]?.versions.map((version) => version.version)).toEqual([1]);
-    expect(service.listWorkflows).toHaveBeenCalledWith("org-1");
+    expect(body.data.items[0]?.id).toBe("wf-1");
+    expect(body.data.items[0]?.name).toBe("order-thanks");
+    expect(body.data.items[0]?.versions.map((version) => version.version)).toEqual([1]);
+    expect(body.data.nextCursor).toBeNull();
+    expect(body.data).not.toHaveProperty("workflows");
+    expect(service.listWorkflowPage).toHaveBeenCalledWith("org-1", {
+      limit: 10,
+      position: null,
+    });
+  });
+
+  it("decodes a bound workflow cursor, continues with a new limit, and refuses legacy/invalid page requests", async () => {
+    const position = ["1790000000000000", "11111111-1111-4111-8111-111111111111"] as const;
+    const token = TEST_CURSOR_CODEC.encode({
+      kind: WORKFLOW_LIST_CURSOR_KIND,
+      fingerprint: workflowListFingerprint(),
+      position,
+    });
+    const next = await app(service).request(
+      `/api/workflows?limit=10&cursor=${encodeURIComponent(token)}`,
+    );
+    expect(next.status).toBe(200);
+    expect(service.listWorkflowPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 10,
+      position,
+    });
+
+    const offset = await app(service).request("/api/workflows?offset=50");
+    expect(offset.status).toBe(400);
+    const badLimit = await app(service).request("/api/workflows?limit=0");
+    expect(badLimit.status).toBe(400);
+    expect(((await badLimit.json()) as { code: string }).code).toBe("INVALID_PAGE_LIMIT");
+    const corrupt = await app(service).request("/api/workflows?cursor=not-a-token");
+    expect(corrupt.status).toBe(400);
+    expect(((await corrupt.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+
+    // A cursor from another collection is refused even though the codec verifies it.
+    const wrongKind = TEST_CURSOR_CODEC.encode({
+      kind: WORKFLOW_RUN_LIST_CURSOR_KIND,
+      fingerprint: workflowRunListFingerprint({}),
+      position: ["1790000000000000"],
+    });
+    const refused = await app(service).request(
+      `/api/workflows?cursor=${encodeURIComponent(wrongKind)}`,
+    );
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+
+    const capped = await app(service).request("/api/workflows?limit=500");
+    expect(capped.status).toBe(200);
+    expect(service.listWorkflowPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 200,
+      position: null,
+    });
   });
 
   it("reads one workflow by id and answers a coded 404 when it is not this tenant's", async () => {
@@ -759,7 +815,10 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
         parkedOnChild: 2,
       }),
     );
-    assertProjectionFits("workflows", projectWorkflows([workflowView()]));
+    assertProjectionFits(
+      "workflows",
+      projectWorkflowList({ items: [workflowView()], nextCursor: "pc1.k1.next" }),
+    );
     assertProjectionFits("workflow", projectWorkflow(workflowView()));
     assertProjectionFits("createWorkflow", projectWorkflow(workflowView()));
     assertProjectionFits("saveWorkflowDraft", projectWorkflow(workflowView()));
@@ -804,7 +863,7 @@ describe("every projected field is in the contract (the P1-1 guard)", () => {
       expiresAt: "2026-12-12T10:00:00.000Z",
       revokedAt: "2026-12-06T10:00:00.000Z",
     });
-    assertProjectionFits("tokens", { tokens: [] });
+    assertProjectionFits("tokens", { items: [], nextCursor: null });
     // A canary: the helper is not vacuous — a key the schema does not describe is caught here.
     expect(() => assertProjectionFits("backlog", { waiting: 1, parkedOnChildToo: 2 })).toThrow();
   });

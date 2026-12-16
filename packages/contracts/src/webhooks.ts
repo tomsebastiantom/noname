@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /** A subscription as the wire carries it (CON-01): `hasSigningSecret`, never the secret. */
 export const webhookSubscriptionSchema = z.object({
@@ -14,7 +15,11 @@ export const webhookSubscriptionSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const webhookSubscriptionsSchema = z.array(webhookSubscriptionSchema);
+/** One cursor page of subscriptions, newest first (`createdAt DESC, id DESC`). */
+export const webhookSubscriptionsPageSchema = cursorPageSchema(webhookSubscriptionSchema);
+export const webhookSubscriptionListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 /** One outbound delivery attempt record. */
 export const webhookOutboundDeliverySchema = z.object({
@@ -31,17 +36,33 @@ export const webhookOutboundDeliverySchema = z.object({
   deliveredAt: z.string().nullable(),
 });
 
-export const webhookOutboundDeliveriesSchema = z.array(webhookOutboundDeliverySchema);
+/** One cursor page of outbound deliveries, newest first (`createdAt DESC, id DESC`). */
+export const webhookOutboundDeliveriesPageSchema = cursorPageSchema(
+  webhookOutboundDeliverySchema,
+);
+export const webhookOutboundDeliveryListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 /** What a retry answers. */
 export const webhookRetryResultSchema = z.object({ deliveryId: z.string(), jobId: z.string() });
 
 export const webhooksRouteTable = {
-  subscriptions: { method: "GET", path: "/api/webhooks/subscriptions" },
+  subscriptions: {
+    method: "GET",
+    path: "/api/webhooks/subscriptions",
+    query: webhookSubscriptionListQuerySchema,
+    response: webhookSubscriptionsPageSchema,
+  },
   createSubscription: { method: "POST", path: "/api/webhooks/subscriptions" },
   subscription: { method: "PUT", path: "/api/webhooks/subscriptions/:subscriptionId" },
   deleteSubscription: { method: "DELETE", path: "/api/webhooks/subscriptions/:subscriptionId" },
-  outboundDeliveries: { method: "GET", path: "/api/webhooks/outbound/deliveries" },
+  outboundDeliveries: {
+    method: "GET",
+    path: "/api/webhooks/outbound/deliveries",
+    query: webhookOutboundDeliveryListQuerySchema,
+    response: webhookOutboundDeliveriesPageSchema,
+  },
   retryDelivery: {
     method: "POST",
     path: "/api/webhooks/outbound/deliveries/:deliveryId/retry",

@@ -3,6 +3,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
@@ -11,6 +12,12 @@ import type { AgentRunStop } from "./kill-switch/ports";
 import { agentPausedError } from "./kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { enqueueAgentTask } from "./queue";
+import {
+  AGENT_TASKS_CURSOR_KIND,
+  agentCursorCodec,
+  agentTasksFingerprint,
+  assertAgentListCursorPosition,
+} from "./pagination";
 import { createFixedWindowLimiter } from "./rate-limit";
 import {
   type AgentBudgetPolicy,
@@ -57,6 +64,8 @@ export function createAgentService(
   killSwitch?: AgentKillSwitchGuard,
   /** F4 §5.4's `runsPerMinute` window. Injected so a test does not have to wait a minute for the second refusal. */
   runLimiter: ReturnType<typeof createFixedWindowLimiter> = createFixedWindowLimiter(),
+  /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
+  cursorCodec?: CursorCodec,
 ): AgentService {
   return {
     async create(orgId, input, audit) {
@@ -173,8 +182,41 @@ export function createAgentService(
       return saved;
     },
 
-    async list(orgId, filters) {
-      return storage.list(orgId, filters);
+    async list(orgId, filters, pageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertAgentListCursorPosition(pageRequest.position);
+      const rows = await storage.list(orgId, filters, {
+        limit: pageRequest.limit,
+        position,
+      });
+      // The store returns at most `limit + 1`; only resolve cursor keys when a continuation exists.
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorCreatedAt, row.id] as const,
+              {
+                codec: cursorCodec ?? agentCursorCodec(),
+                kind: AGENT_TASKS_CURSOR_KIND,
+                fingerprint: agentTasksFingerprint({
+                  ...(filters.status ? { status: filters.status } : {}),
+                  ...(filters.type ? { type: filters.type } : {}),
+                  ...(filters.targetLayoutDocumentId
+                    ? { targetLayoutDocumentId: filters.targetLayoutDocumentId }
+                    : {}),
+                  ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
+                }),
+              },
+            );
+      // Drop the internal exact sort key before any DTO leaves the domain.
+      return {
+        items: page.items.map(({ cursorCreatedAt: _cursor, ...task }) => task),
+        nextCursor: page.nextCursor,
+      };
     },
 
     get: (orgId, id) => requireAgentTask(storage, orgId, id),

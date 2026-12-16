@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isPermissionKey, type PermissionName } from "@noname/auth";
-import { and, asc, desc, eq, gt, inArray, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lte, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
 import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
@@ -101,6 +101,28 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         .where(eq(workflows.orgId, orgId))
         .orderBy(desc(workflows.updatedAt), desc(workflows.id));
       return rows.map(toWorkflow);
+    },
+
+    async listWorkflowPage(orgId, page) {
+      const where = and(
+        eq(workflows.orgId, orgId),
+        page.position
+          ? sql`(${workflows.updatedAt}, ${workflows.id}) < (timestamptz 'epoch' + (${page.position[0]}::bigint * interval '1 microsecond'), ${page.position[1]}::uuid)`
+          : undefined,
+      );
+      const rows = await db
+        .select({
+          ...getTableColumns(workflows),
+          cursorUpdatedAt: sql<string>`((extract(epoch from ${workflows.updatedAt}) * 1000000)::bigint)::text`,
+        })
+        .from(workflows)
+        .where(where)
+        .orderBy(desc(workflows.updatedAt), desc(workflows.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorUpdatedAt, ...row }) => ({
+        ...toWorkflow(row),
+        cursorUpdatedAt,
+      }));
     },
 
     async getWorkflow(orgId, workflowId) {

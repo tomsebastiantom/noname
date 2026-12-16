@@ -1,0 +1,3 @@
+CREATE INDEX "documents_forms_admin_updated_id_idx" ON "documents" USING btree ("org_id","updated_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "documents"."type" = 'form' AND "documents"."status" <> 'archived';--> statement-breakpoint
+CREATE INDEX "documents_workflow_tokens_admin_list_idx" ON "documents" USING btree ("org_id",("data"->>'createdAt') DESC NULLS LAST,"key" DESC NULLS LAST) WHERE "documents"."type" = 'workflow_token';--> statement-breakpoint
+CREATE INDEX "workflows_org_updated_id_idx" ON "workflows" USING btree ("org_id","updated_at" DESC NULLS LAST,"id" DESC NULLS LAST);

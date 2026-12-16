@@ -35,6 +35,9 @@ import {
   sameSource,
   type WorkflowDocumentRow,
   type WorkflowDocumentSource,
+  type WorkflowListCursorPosition,
+  type WorkflowListPageRequest,
+  type WorkflowListRow,
   type WorkflowRunCursorPosition,
   type WorkflowRunEventRow,
   type WorkflowRunListFilter,
@@ -218,6 +221,11 @@ export interface WorkflowService {
   ): Promise<WorkflowOperation<RetireResult>>;
   /** Every workflow of the tenant with its versions (newest first): one row per workflow, never per version. */
   listWorkflows(orgId: string): Promise<WorkflowView[]>;
+  /**
+   * Operator workflow management list: one cursor page ordered `updatedAt DESC, id DESC`, each
+   * item keeping the detail shape (all versions newest first). No total or offset.
+   */
+  listWorkflowPage(orgId: string, page: WorkflowListPageRequest): Promise<CursorPage<WorkflowView>>;
   /** One workflow (id is the identity; display names repeat). */
   getWorkflow(orgId: string, workflowId: string): Promise<WorkflowView | null>;
   listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
@@ -318,6 +326,37 @@ export function workflowRunListFingerprint(filter: WorkflowRunListFilter): strin
   });
 }
 
+/** The workflow management list's cursor binding: one order, no filters. */
+export const WORKFLOW_LIST_CURSOR_KIND = "workflows.list";
+export const WORKFLOW_LIST_SORT = "updatedAt:desc,id:desc";
+
+export function workflowListFingerprint(): string {
+  return pageCursorFingerprint({
+    filters: {},
+    sort: WORKFLOW_LIST_SORT,
+  });
+}
+
+/**
+ * Validate a decoded workflow-list position. The codec authenticates primitives only; the
+ * collection owns the meaning `[updatedAtMicros, id]` and refuses anything else as malformed
+ * before it can reach BigInt/UUID casts.
+ */
+export function assertWorkflowListCursorPosition(
+  raw: readonly unknown[],
+): WorkflowListCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    !/^\d{1,20}$/.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    !UUID_SHAPE.test(raw[1])
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1].toLowerCase()] as const;
+}
+
 let processRunCursorCodec: CursorCodec | null = null;
 
 /**
@@ -327,6 +366,11 @@ let processRunCursorCodec: CursorCodec | null = null;
 export function workflowRunCursorCodec(): CursorCodec {
   if (!processRunCursorCodec) processRunCursorCodec = cursorCodecFromEnv();
   return processRunCursorCodec;
+}
+
+/** The same deployment codec serves every workflow collection; cursors stay bound by kind+fingerprint. */
+export function workflowListCursorCodec(): CursorCodec {
+  return workflowRunCursorCodec();
 }
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1170,6 +1214,43 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         }
         return views;
       });
+    },
+
+    async listWorkflowPage(orgId, page) {
+      const position =
+        page.position === null ? null : assertWorkflowListCursorPosition(page.position);
+      const entries: Array<{ view: WorkflowView; row: WorkflowListRow }> = [];
+      let cursor: WorkflowListCursorPosition | null = position;
+      for (;;) {
+        const rows = await deps.store.listWorkflowPage(orgId, {
+          limit: page.limit,
+          position: cursor,
+        });
+        for (const row of rows) {
+          const view = await deps.store.getWorkflowView(orgId, row.id);
+          if (view) entries.push({ view, row });
+        }
+        // A row deleted by another writer between the page read and the hydration read must not
+        // shorten the page and hide the tail. Continue after the last raw row considered.
+        if (entries.length > page.limit || rows.length <= page.limit) break;
+        const last = rows[rows.length - 1];
+        if (!last) break;
+        cursor = [last.cursorUpdatedAt, last.id];
+      }
+      if (entries.length <= page.limit) {
+        return { items: entries.map((entry) => entry.view), nextCursor: null };
+      }
+      const result = pageFromRows(
+        entries,
+        page.limit,
+        ({ row }) => [row.cursorUpdatedAt, row.id] as const,
+        {
+          codec: runCursorCodec(),
+          kind: WORKFLOW_LIST_CURSOR_KIND,
+          fingerprint: workflowListFingerprint(),
+        },
+      );
+      return { items: result.items.map((entry) => entry.view), nextCursor: result.nextCursor };
     },
 
     getWorkflow(orgId, workflowId) {

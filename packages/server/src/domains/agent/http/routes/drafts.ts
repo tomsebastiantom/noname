@@ -2,13 +2,18 @@ import { hasPermission, PERMISSIONS, type PermissionKey, writeAuditFromActor } f
 import {
   AGENT_CATALOGUE,
   AGENT_DRAFT_KINDS,
+  agentDraftListQuerySchema,
   agentDraftDtoSchema,
-  agentDraftKindSchema,
-  agentDraftStatusSchema,
   agentRouteTable,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorPosition,
+  type CursorCodec,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
@@ -16,6 +21,13 @@ import { requireAuthenticatedActor, requireHumanPermission } from "../../../auth
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftFilters } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
+import {
+  AGENT_DRAFTS_CURSOR_KIND,
+  type AgentListPageRequest,
+  agentCursorCodec,
+  agentDraftsFingerprint,
+  assertAgentListCursorPosition,
+} from "../../pagination";
 import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard";
 
 type DraftRouteAuth = {
@@ -61,6 +73,8 @@ export function registerAgentDraftRoutes(
   deps: {
     draftService: AgentDraftService;
     registryStorage: AgentRegistryStorage;
+    /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
+    cursorCodec?: CursorCodec;
   },
 ): void {
   const { draftService, registryStorage } = deps;
@@ -82,38 +96,50 @@ export function registerAgentDraftRoutes(
   routes.get("/drafts", async (c) => {
     const auth = await requireDraftAccess(c);
     if (auth instanceof Response) return auth;
-    const query = c.req.query();
+    const orgId = getOrgId(c);
+    const parsed = agentDraftListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "agent drafts query",
+        issue?.message ?? "Invalid agent drafts query",
+      );
+    }
     const filters: AgentDraftFilters = {};
-    if (query.status) {
-      const status = agentDraftStatusSchema.safeParse(query.status);
-      if (!status.success) throw new ValidationError("status", "unknown draft status");
-      filters.status = status.data;
-    }
-    if (query.kind) {
-      const kind = agentDraftKindSchema.safeParse(query.kind);
-      if (!kind.success) throw new ValidationError("kind", "unknown draft kind");
-      filters.kind = kind.data;
-    }
-    if (query.taskId?.trim()) filters.taskId = query.taskId.trim();
-    if (query.limit) {
-      const limit = Number.parseInt(query.limit, 10);
-      if (!Number.isFinite(limit) || limit < 1) throw new ValidationError("limit", "invalid limit");
-      filters.limit = Math.min(limit, 100);
-    }
+    if (parsed.data.status) filters.status = parsed.data.status;
+    if (parsed.data.kind) filters.kind = parsed.data.kind;
+    if (parsed.data.taskId) filters.taskId = parsed.data.taskId;
     // Same scoping as the task list: a writer sees the drafts of the agents they own, not every agent's work.
-    if (!isStoreAgentAdmin(auth.permissions)) {
-      const owned = (await registryStorage.list(getOrgId(c)))
-        .filter((agent) => agent.ownerUserId === auth.userId)
-        .map((agent) => agent.id);
-      filters.registeredAgentIds = owned;
+    if (!isStoreAgentAdmin(auth.permissions)) filters.ownerUserId = auth.userId;
+    let pageRequest: AgentListPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: deps.cursorCodec ?? agentCursorCodec(),
+        kind: AGENT_DRAFTS_CURSOR_KIND,
+        fingerprint: agentDraftsFingerprint({
+          ...(parsed.data.status ? { status: parsed.data.status } : {}),
+          ...(parsed.data.kind ? { kind: parsed.data.kind } : {}),
+          ...(parsed.data.taskId ? { taskId: parsed.data.taskId } : {}),
+          ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
+        }),
+        defaultLimit: 50,
+        maxLimit: 100,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position:
+          request.position === null ? null : assertAgentListCursorPosition(request.position),
+      };
     }
+    const page = await draftService.list(orgId, filters, pageRequest);
     return ok(
       c,
-      parseWire(
-        agentRouteTable.drafts.response,
-        await draftService.list(getOrgId(c), filters),
-        "agent drafts",
-      ),
+      parseWire(agentRouteTable.drafts.response, page, "agent drafts"),
     );
   });
 

@@ -40,8 +40,8 @@ function memoryDraftStorage(): AgentDraftStorage & { rows: Map<string, AgentDraf
       const row = rows.get(id);
       return row && row.orgId === orgId ? clone(row) : null;
     },
-    async listDrafts(orgId) {
-      return [...rows.values()].filter((row) => row.orgId === orgId).map(clone);
+    async listDrafts() {
+      return [];
     },
     async updateDraft(_orgId, id, patch, expected) {
       const row = rows.get(id);

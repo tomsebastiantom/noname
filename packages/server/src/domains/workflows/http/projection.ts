@@ -59,8 +59,12 @@ export function projectWorkflow(view: import("../ports").WorkflowView) {
   };
 }
 
-export function projectWorkflows(views: readonly import("../ports").WorkflowView[]) {
-  return { workflows: views.map(projectWorkflow) };
+/** One standard cursor page of workflow items; the detail/workflow shape of each item is unchanged. */
+export function projectWorkflowList(page: {
+  items: readonly import("../ports").WorkflowView[];
+  nextCursor: string | null;
+}) {
+  return { items: page.items.map(projectWorkflow), nextCursor: page.nextCursor };
 }
 
 /**

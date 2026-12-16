@@ -230,6 +230,20 @@ export const documents = pgTable(
     layoutListSegment: index("documents_layouts_admin_segment_list_idx")
       .on(t.orgId, t.segment, t.key, t.id)
       .where(sql`${t.type} = 'layout'`),
+    /**
+     * Forms admin list: non-archived forms, newest updated first with the row id tie-breaker.
+     * Partial to form rows so the polymorphic table pays no cost for other document families.
+     */
+    formListUpdated: index("documents_forms_admin_updated_id_idx")
+      .on(t.orgId, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'form' AND ${t.status} <> 'archived'`),
+    /**
+     * Workflow token management list: the displayed record `createdAt` DESC, token id DESC.
+     * The expression matches the SQL keyset query exactly and is partial to token rows.
+     */
+    workflowTokenList: index("documents_workflow_tokens_admin_list_idx")
+      .on(t.orgId, sql`(${t.data}->>'createdAt') DESC NULLS LAST`, t.key.desc())
+      .where(sql`${t.type} = 'workflow_token'`),
   }),
 );
 

@@ -50,7 +50,12 @@ export type WorkflowRunNotice = "resumed" | "cancelled";
 
 export const workflowActions = {
   /** The list page: capabilities, one row per workflow, and the audiences the builder's picker offers. */
-  loadWorkflowsAdmin: (async (_params, setState) => {
+  loadWorkflowsAdmin: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
+    const history = Array.isArray(cursors) && cursors.length > 0 ? cursors : [null];
     setState(STATE.loading, true);
     setState(STATE.error, null);
     setState(STATE.errorCode, null);
@@ -60,10 +65,12 @@ export const workflowActions = {
         try {
           const [capabilities, workflows] = await Promise.all([
             loadWorkflowCapabilities(),
-            loadWorkflows(),
+            loadWorkflows(cursor !== undefined ? { cursor } : {}),
           ]);
           setState(STATE.capabilities, capabilities);
-          setState(STATE.workflows, workflows.workflows);
+          setState(STATE.workflows, workflows.items);
+          setState(STATE.listNextCursor, workflows.nextCursor);
+          setState(STATE.listCursors, history);
         } catch (cause) {
           setState(STATE.error, formatApiError(cause));
         }
@@ -84,7 +91,9 @@ export const workflowActions = {
     setState(STATE.error, null);
     try {
       const workflows = await loadWorkflows();
-      setState(STATE.workflows, workflows.workflows);
+      setState(STATE.workflows, workflows.items);
+      setState(STATE.listNextCursor, workflows.nextCursor);
+      setState(STATE.listCursors, [null]);
     } catch (cause) {
       setState(STATE.error, formatApiError(cause));
       setState(STATE.errorCode, refusalCode(cause));

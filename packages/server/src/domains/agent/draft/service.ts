@@ -1,5 +1,5 @@
 import { hasPermission, type PermissionKey, type WriteAudit } from "@noname/auth";
-import { type AgentDraftKind, agentCatalogueEntry } from "@noname/contracts";
+import { type AgentDraftKind, agentCatalogueEntry, type CursorPage } from "@noname/contracts";
 import { hasDocumentEditGrant } from "../../../kernel/auth/document-edit";
 import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
@@ -10,8 +10,16 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { isStoreAdmin } from "../../auth/http/middleware";
+import {
+  AGENT_DRAFTS_CURSOR_KIND,
+  agentCursorCodec,
+  agentDraftsFingerprint,
+  type AgentListPageRequest,
+  assertAgentListCursorPosition,
+} from "../pagination";
 import type { AgentDraftApplier } from "./appliers";
 import { type AgentDraftDiff, buildAgentDraftDiff, hashAgentDraftValue } from "./diff";
 import type {
@@ -51,6 +59,8 @@ export interface AgentDraftServiceDeps {
   documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;
   evidence?: AgentDraftEvidenceAudit;
   now?: () => Date;
+  /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
+  cursorCodec?: CursorCodec;
 }
 
 export interface AgentDraftService {
@@ -61,7 +71,11 @@ export interface AgentDraftService {
     audit?: AgentDraftAudit,
   ): Promise<AgentDraftDTO>;
   get(orgId: string, id: string): Promise<AgentDraftDTO | null>;
-  list(orgId: string, filters?: AgentDraftFilters): Promise<AgentDraftDTO[]>;
+  list(
+    orgId: string,
+    filters: AgentDraftFilters,
+    pageRequest: AgentListPageRequest,
+  ): Promise<CursorPage<AgentDraftDTO>>;
   /** The review read: the draft plus its diff against live state. */
   review(orgId: string, id: string): Promise<AgentDraftDTO & { diff: AgentDraftDiff }>;
   approve(
@@ -305,7 +319,40 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
       return saved;
     },
 
-    list: (orgId, filters) => deps.storage.listDrafts(orgId, filters),
+    async list(orgId, filters, pageRequest) {
+      const position =
+        pageRequest.position === null
+          ? null
+          : assertAgentListCursorPosition(pageRequest.position);
+      const rows = await deps.storage.listDrafts(orgId, filters, {
+        limit: pageRequest.limit,
+        position,
+      });
+      // The store returns at most `limit + 1`; only resolve cursor keys when a continuation exists.
+      const page =
+        rows.length <= pageRequest.limit
+          ? { items: rows, nextCursor: null }
+          : pageFromRows(
+              rows,
+              pageRequest.limit,
+              (row) => [row.cursorCreatedAt, row.id] as const,
+              {
+                codec: deps.cursorCodec ?? agentCursorCodec(),
+                kind: AGENT_DRAFTS_CURSOR_KIND,
+                fingerprint: agentDraftsFingerprint({
+                  ...(filters.status ? { status: filters.status } : {}),
+                  ...(filters.kind ? { kind: filters.kind } : {}),
+                  ...(filters.taskId ? { taskId: filters.taskId } : {}),
+                  ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
+                }),
+              },
+            );
+      // Drop the internal exact sort key before any DTO leaves the domain.
+      return {
+        items: page.items.map(({ cursorCreatedAt: _cursor, ...draft }) => draft),
+        nextCursor: page.nextCursor,
+      };
+    },
 
     get: (orgId, id) => deps.storage.findDraftById(orgId, id),
 

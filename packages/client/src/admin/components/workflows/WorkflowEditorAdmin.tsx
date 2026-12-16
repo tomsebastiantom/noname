@@ -461,7 +461,11 @@ export function WorkflowEditorAdmin({
                 </button>
               </div>
               <RunHistory
-                workflows={workflows ?? [workflow]}
+                workflows={
+                  workflows?.some((entry) => entry.id === workflow.id)
+                    ? workflows
+                    : [workflow, ...(workflows ?? [])]
+                }
                 openRunId={startedRunId}
                 labels={labels}
               />

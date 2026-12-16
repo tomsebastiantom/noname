@@ -3,12 +3,14 @@ import {
   type WorkflowRouteOperation,
   workflowCreateWorkflowBodySchema,
   workflowDeliverEventBodySchema,
+  workflowListQuerySchema,
   workflowRouteTable,
   workflowRunEventsQuerySchema,
   workflowRunListQuerySchema,
   workflowSaveDraftBodySchema,
   workflowStartRunBodySchema,
   workflowTokenMintBodySchema,
+  workflowTokenListQuerySchema,
   workflowValidateBodySchema,
 } from "@noname/contracts/workflows";
 import type { Context } from "hono";
@@ -34,16 +36,25 @@ import { recordWorkflowDocumentAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
 import {
+  assertWorkflowListCursorPosition,
   assertWorkflowRunCursorPosition,
+  WORKFLOW_LIST_CURSOR_KIND,
   WORKFLOW_RUN_LIST_CURSOR_KIND,
   type WorkflowRunView,
   type WorkflowService,
+  workflowListFingerprint,
   workflowRunCursorCodec,
   workflowRunListFingerprint,
 } from "../service";
 import { isWorkflowToken, WORKFLOW_TOKEN_MAX_TTL_MS, WORKFLOW_TOKEN_MIN_TTL_MS } from "../token";
 import { recordWorkflowTokenAudit, type WorkflowTokenAudit } from "../token-audit";
-import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../token-service";
+import {
+  assertWorkflowTokenCursorPosition,
+  WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+  WORKFLOW_TOKEN_STORE_UNAVAILABLE,
+  type WorkflowTokenService,
+  workflowTokenListFingerprint,
+} from "../token-service";
 import {
   denyTokenCaller,
   resolveWorkflowCaller,
@@ -57,7 +68,7 @@ import {
   projectRunList,
   projectRunView,
   projectWorkflow,
-  projectWorkflows,
+  projectWorkflowList,
 } from "./projection";
 
 /**
@@ -320,7 +331,42 @@ export function createWorkflowsRoutes(
     if (!service) return unavailable(c);
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
-    return answer(c, "workflows", projectWorkflows(await service.listWorkflows(caller.orgId)));
+    const parsed = workflowListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        try {
+          parsePageQuery(c, { defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT });
+        } catch (cause) {
+          return pageError(c, cause);
+        }
+      }
+      return error(c, "Invalid workflow query", 400, "BAD_REQUEST");
+    }
+    try {
+      let limit = parsed.data.limit;
+      let position: ReturnType<typeof assertWorkflowListCursorPosition> | null = null;
+      if (parsed.data.cursor !== undefined) {
+        const request = parsePageRequest<CursorPosition>(c, {
+          codec: resolveCursorCodec(),
+          kind: WORKFLOW_LIST_CURSOR_KIND,
+          fingerprint: workflowListFingerprint(),
+          defaultLimit: DEFAULT_PAGE_LIMIT,
+          maxLimit: MAX_PAGE_LIMIT,
+        });
+        limit = request.limit;
+        position =
+          request.position === null ? null : assertWorkflowListCursorPosition(request.position);
+      }
+      const page = await service.listWorkflowPage(caller.orgId, {
+        limit,
+        position,
+      });
+      return answer(c, "workflows", projectWorkflowList(page));
+    } catch (cause) {
+      return pageError(c, cause);
+    }
   });
 
   routes.post("/", async (c) => {
@@ -663,9 +709,54 @@ export function createWorkflowsRoutes(
     const caller = await sessionCaller(c, "reader");
     if (caller instanceof Response) return caller;
     if (!tokens) return tokenStoreUnavailable(c);
-    const listed = await withTokenStore(c, "list", () => tokens.list(caller.orgId));
-    if (listed instanceof Response) return listed;
-    return answer(c, "tokens", { tokens: listed });
+    const parsed = workflowTokenListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        try {
+          parsePageQuery(c, { defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT });
+        } catch (cause) {
+          return pageError(c, cause);
+        }
+      }
+      return error(c, "Invalid token query", 400, "BAD_REQUEST");
+    }
+    try {
+      let limit = parsed.data.limit;
+      let position: ReturnType<typeof assertWorkflowTokenCursorPosition> | null = null;
+      if (parsed.data.cursor !== undefined) {
+        const request = parsePageRequest<CursorPosition>(c, {
+          codec: resolveCursorCodec(),
+          kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+          fingerprint: workflowTokenListFingerprint(),
+          defaultLimit: DEFAULT_PAGE_LIMIT,
+          maxLimit: MAX_PAGE_LIMIT,
+        });
+        limit = request.limit;
+        position =
+          request.position === null ? null : assertWorkflowTokenCursorPosition(request.position);
+      }
+      const listed = await withTokenStore(c, "list", () =>
+        tokens.list(caller.orgId, { limit, position }),
+      );
+      if (listed instanceof Response) return listed;
+      return answer(c, "tokens", {
+        items: listed.items.map((row) => ({
+          id: row.id,
+          orgId: row.orgId,
+          workflowId: row.workflowId,
+          scopes: row.scopes,
+          createdBy: row.createdBy,
+          createdAt: row.createdAt,
+          expiresAt: row.expiresAt,
+          revokedAt: row.revokedAt,
+        })),
+        nextCursor: listed.nextCursor,
+      });
+    } catch (cause) {
+      return pageError(c, cause);
+    }
   });
 
   routes.delete("/tokens/:id", async (c) => {

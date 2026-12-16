@@ -4,12 +4,13 @@ import {
   type AgentPolicies,
   type AgentPolicy,
   type AgentTaskDto,
+  type CursorPage,
   agentDraftDtoSchema,
-  agentDraftsDtoSchema,
+  agentDraftPageSchema,
   agentRouteTable,
   agentTaskDtoSchema,
+  agentTaskPageSchema,
   agentTaskRejectionDtoSchema,
-  agentTasksDtoSchema,
   mintedAgentTokenDtoSchema,
   type RegisteredAgentDto,
   registeredAgentDtoSchema,
@@ -18,6 +19,7 @@ import {
 } from "@noname/contracts";
 import type { z } from "zod";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 
 export type RegisteredAgent = RegisteredAgentDto;
 
@@ -111,30 +113,22 @@ export async function grantAgentCollectionEditor(
 export async function fetchAgentTasks(
   status?: AgentTaskStatus,
   limit?: number,
-): Promise<AgentTask[]> {
-  const query = new URLSearchParams();
-  if (status) query.set("status", status);
-  if (limit !== undefined) query.set("limit", String(limit));
-  const search = query.toString();
-  return apiFetchDataParsed(
-    `${agentRouteTable.tasks.path}${search ? `?${search}` : ""}`,
-    agentTasksDtoSchema,
-  );
+  cursor?: string | null,
+): Promise<CursorPage<AgentTask>> {
+  const url = buildPageUrl(agentRouteTable.tasks.path, { limit, cursor }, { status });
+  return apiFetchDataParsed(url, agentTaskPageSchema);
 }
 
 export async function fetchAgentTasksForLayout(
   layoutDocumentId: string,
   limit = 50,
-): Promise<AgentTask[]> {
-  const params = new URLSearchParams({
-    type: "orchestrate",
-    layoutDocumentId,
-    limit: String(limit),
-  });
-  return apiFetchDataParsed(
-    `${agentRouteTable.tasks.path}?${params.toString()}`,
-    agentTasksDtoSchema,
+): Promise<CursorPage<AgentTask>> {
+  const url = buildPageUrl(
+    agentRouteTable.tasks.path,
+    { limit },
+    { type: "orchestrate", layoutDocumentId },
   );
+  return apiFetchDataParsed(url, agentTaskPageSchema);
 }
 
 export async function fetchAgentTaskById(taskId: string): Promise<AgentTask> {
@@ -276,19 +270,19 @@ export type AgentDraftFilters = {
   status?: AgentDraftStatus;
   kind?: AgentDraftKind;
   limit?: number;
+  cursor?: string | null;
 };
 
 /** Pending proposals, newest first. The server scopes a non-admin reviewer to the agents they own. */
-export async function fetchAgentDrafts(filters: AgentDraftFilters = {}): Promise<AgentDraft[]> {
-  const query = new URLSearchParams();
-  if (filters.status) query.set("status", filters.status);
-  if (filters.kind) query.set("kind", filters.kind);
-  if (filters.limit !== undefined) query.set("limit", String(filters.limit));
-  const search = query.toString();
-  return apiFetchDataParsed(
-    `${agentRouteTable.drafts.path}${search ? `?${search}` : ""}`,
-    agentDraftsDtoSchema,
+export async function fetchAgentDrafts(
+  filters: AgentDraftFilters = {},
+): Promise<CursorPage<AgentDraft>> {
+  const url = buildPageUrl(
+    agentRouteTable.drafts.path,
+    { limit: filters.limit, cursor: filters.cursor },
+    { status: filters.status, kind: filters.kind },
   );
+  return apiFetchDataParsed(url, agentDraftPageSchema);
 }
 
 /** One draft **with** its structural diff against live state, which is what a reviewer acts on. */

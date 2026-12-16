@@ -39,8 +39,9 @@ function memoryStorage(): MemoryStorage {
       const row = rows.get(id);
       return row && row.orgId === orgId ? clone(row) : null;
     },
-    async listDrafts(orgId) {
-      return [...rows.values()].filter((row) => row.orgId === orgId).map(clone);
+    async listDrafts() {
+      // The lifecycle tests never list; the pagination tests drive the store contract.
+      return [];
     },
     async updateDraft(_orgId, id, patch, expected) {
       const row = rows.get(id);

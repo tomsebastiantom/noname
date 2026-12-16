@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
+import type { CursorPage } from "@noname/contracts";
 import {
   WORKFLOW_TOKEN_DEFAULT_SCOPES,
   type WorkflowTokenErrorCode,
   type WorkflowTokenScope,
 } from "@noname/contracts/workflows";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import {
   signWorkflowToken,
@@ -14,7 +22,13 @@ import {
   WORKFLOW_TOKEN_MIN_TTL_MS,
   type WorkflowTokenClaims,
 } from "./token";
-import type { WorkflowTokenRecord, WorkflowTokenStore } from "./token-store";
+import type {
+  WorkflowTokenListCursorPosition,
+  WorkflowTokenListRow,
+  WorkflowTokenPageRequest,
+  WorkflowTokenRecord,
+  WorkflowTokenStore,
+} from "./token-store";
 
 /**
  * The token *service*: the one place that turns a credential into an authorized (tenant, workflow, scopes) fact.
@@ -66,7 +80,8 @@ export interface WorkflowTokenService {
     credential: string,
     required: { scope: WorkflowTokenScope; claimedOrgId?: string | null },
   ): Promise<WorkflowTokenAuthorization>;
-  list(orgId: string): Promise<Array<WorkflowTokenRecord & { id: string }>>;
+  /** One cursor page of this tenant's tokens, newest first (`createdAt DESC, id DESC`). */
+  list(orgId: string, page: WorkflowTokenPageRequest): Promise<CursorPage<WorkflowTokenListRow>>;
   /** Idempotent; null means "no such token in this tenant". */
   revoke(orgId: string, id: string): Promise<WorkflowTokenRecord | null>;
 }
@@ -74,6 +89,49 @@ export interface WorkflowTokenService {
 export interface WorkflowTokenServiceDeps {
   store: WorkflowTokenStore;
   now?: () => Date;
+  /** Shared opaque cursor codec; absent, the env-configured deployment codec is resolved lazily. */
+  cursorCodec?: CursorCodec;
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TOKEN_CREATED_AT_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** The token management list's cursor binding: one order, no filters. */
+export const WORKFLOW_TOKEN_LIST_CURSOR_KIND = "workflows.tokens";
+export const WORKFLOW_TOKEN_LIST_SORT = "createdAt:desc,id:desc";
+
+export function workflowTokenListFingerprint(): string {
+  return pageCursorFingerprint({
+    filters: {},
+    sort: WORKFLOW_TOKEN_LIST_SORT,
+  });
+}
+
+/**
+ * Validate a decoded token-list position. The codec authenticates primitives only; the token
+ * collection owns the meaning `[createdAt, id]` and refuses anything else as malformed.
+ */
+export function assertWorkflowTokenCursorPosition(
+  raw: readonly unknown[],
+): WorkflowTokenListCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    !TOKEN_CREATED_AT_SHAPE.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    !UUID_SHAPE.test(raw[1])
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1].toLowerCase()] as const;
+}
+
+let processTokenListCursorCodec: CursorCodec | null = null;
+
+/** The deployment codec for token-list cursors; same env key set as every other collection. */
+export function workflowTokenListCursorCodec(): CursorCodec {
+  if (!processTokenListCursorCodec) processTokenListCursorCodec = cursorCodecFromEnv();
+  return processTokenListCursorCodec;
 }
 
 const INVALID: WorkflowTokenAuthorization = {
@@ -100,6 +158,7 @@ function scopesDisagree(
 
 export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): WorkflowTokenService {
   const now = () => deps.now?.() ?? new Date();
+  const cursorCodec = () => deps.cursorCodec ?? workflowTokenListCursorCodec();
 
   return {
     async mint(input) {
@@ -222,13 +281,27 @@ export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): Work
       return { ok: true, claims: { ...claims, scopes: effective }, scopes: effective };
     },
 
-    async list(orgId) {
+    async list(orgId, page) {
+      const position =
+        page.position === null ? null : assertWorkflowTokenCursorPosition(page.position);
+      let rows: WorkflowTokenListRow[];
       try {
-        return await deps.store.list(orgId);
+        rows = await deps.store.list(orgId, { limit: page.limit, position });
       } catch (cause) {
         noteSwallowed("workflows.token.list", cause);
         throw new ServiceUnavailableError("The workflow token store could not list credentials");
       }
+      if (rows.length <= page.limit) return { items: rows, nextCursor: null };
+      return pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.cursorCreatedAt, row.id] as const,
+        {
+          codec: cursorCodec(),
+          kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+          fingerprint: workflowTokenListFingerprint(),
+        },
+      );
     },
 
     async revoke(orgId, id) {

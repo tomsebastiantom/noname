@@ -16,6 +16,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     budget: deps.budget,
     now: deps.now,
     drafts: deps.drafts,
+    cursorCodec: deps.cursorCodec,
   });
   if (deps.registry) {
     registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches);
@@ -26,6 +27,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     registerAgentDraftRoutes(routes, {
       draftService: deps.drafts,
       registryStorage: deps.registryStorage,
+      ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
   }
   if (deps.killSwitches && deps.registryStorage) {

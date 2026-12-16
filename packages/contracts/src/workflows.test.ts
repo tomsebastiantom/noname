@@ -8,6 +8,8 @@ import {
   workflowDeliverEventBodySchema,
   workflowDocumentDtoSchema,
   workflowDtoSchema,
+  workflowListPageDtoSchema,
+  workflowListQuerySchema,
   workflowPath,
   workflowRouteTable,
   workflowRunEventsDtoSchema,
@@ -15,10 +17,10 @@ import {
   workflowRunListQuerySchema,
   workflowRunsDtoSchema,
   workflowRunViewDtoSchema,
-  workflowsDtoSchema,
   workflowTokenDtoSchema,
+  workflowTokenListPageDtoSchema,
+  workflowTokenListQuerySchema,
   workflowTokenMintBodySchema,
-  workflowTokensDtoSchema,
   workflowValidationDtoSchema,
 } from "./workflows";
 
@@ -84,7 +86,7 @@ const run = {
 };
 
 describe("workflow wire contract", () => {
-  it("parses a workflow list: one item with its versions newest first, document opaque", () => {
+  it("parses a workflow list page: one item with its versions newest first, document opaque", () => {
     const workflow = {
       id: "wf-1",
       orgId: "org-1",
@@ -95,11 +97,29 @@ describe("workflow wire contract", () => {
       source: null,
       versions: [definition],
     };
-    const parsed = workflowsDtoSchema.parse({ workflows: [workflow] });
-    expect(parsed.workflows[0]?.versions[0]?.status).toBe("published");
-    expect(parsed.workflows[0]?.versions[0]?.version).toBe(1);
-    expect(parsed.workflows[0]?.versions[0]?.document).toEqual(definition.document);
+    const parsed = workflowListPageDtoSchema.parse({
+      items: [workflow],
+      nextCursor: "pc1.k1.next",
+    });
+    expect(parsed.items[0]?.versions[0]?.status).toBe("published");
+    expect(parsed.items[0]?.versions[0]?.version).toBe(1);
+    expect(parsed.items[0]?.versions[0]?.document).toEqual(definition.document);
+    expect(parsed.nextCursor).toBe("pc1.k1.next");
     expect(workflowDtoSchema.parse(workflow).id).toBe("wf-1");
+  });
+
+  it("declares strict workflow management list queries and rejects the old array/page shapes", () => {
+    expect(workflowListQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(workflowListQuerySchema.parse({ limit: "500", cursor: "pc1.k1.next" })).toEqual({
+      limit: 200,
+      cursor: "pc1.k1.next",
+    });
+    expect(workflowListQuerySchema.safeParse({ offset: 50 }).success).toBe(false);
+    expect(workflowListQuerySchema.safeParse({ limit: 0 }).success).toBe(false);
+    expect(workflowListPageDtoSchema.safeParse({ workflows: [] }).success).toBe(false);
+    expect(
+      workflowListPageDtoSchema.safeParse({ items: [], nextCursor: null, total: 1 }).success,
+    ).toBe(false);
   });
 
   it("parses a version by itself and requires its workflow id", () => {
@@ -399,8 +419,8 @@ describe("workflow API contract (A3)", () => {
     });
     expect(minted.token).toBe("nnwf_abc.def");
 
-    const list = workflowTokensDtoSchema.parse({
-      tokens: [
+    const list = workflowTokenListPageDtoSchema.parse({
+      items: [
         {
           id: "tok-1",
           orgId: "org-1",
@@ -412,9 +432,13 @@ describe("workflow API contract (A3)", () => {
           revokedAt: null,
         },
       ],
+      nextCursor: null,
     });
     // The summary has no `token` field at all: a list read cannot hand out a working credential.
-    expect(list.tokens[0]).not.toHaveProperty("token");
+    expect(list.items[0]).not.toHaveProperty("token");
+    expect(workflowTokenListQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(workflowTokenListQuerySchema.safeParse({ offset: 10 }).success).toBe(false);
+    expect(workflowTokenListPageDtoSchema.safeParse({ tokens: [] }).success).toBe(false);
   });
 
   it("declares every refusal a token caller may have to branch on", () => {

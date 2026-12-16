@@ -1,4 +1,6 @@
+import type { CursorPage } from "@noname/contracts";
 import type { AuditExecutor } from "../../kernel/audit/ports";
+import type { EvidencePageRequest } from "./pagination";
 
 export type EvidenceRecordInput = {
   orgId: string;
@@ -92,7 +94,7 @@ export type EvidenceAuditQuery = {
   limit?: number;
 };
 
-export type EvidenceListQuery = {
+export type EvidenceRecordQuery = {
   orgId: string;
   type?: string;
   subjectType?: string;
@@ -102,8 +104,20 @@ export type EvidenceListQuery = {
    * a record is about, the correlation is the process that produced it. Both are indexed.
    */
   correlationId?: string;
-  limit?: number;
-  cursor?: string;
+  /** Record types the caller's permission set excludes (applied as a store predicate). */
+  excludeTypes?: string[];
+  /** Subject types the caller's permission set excludes (applied as a store predicate). */
+  excludeSubjectTypes?: string[];
+};
+
+/** Internal top-N read; bounded and not a pagination API. */
+export type EvidenceListQuery = EvidenceRecordQuery & { limit?: number };
+
+/** Tenant audit page filters. `excludeSubjectTypes` is the permission-derived row scope. */
+export type EvidenceAuditListQuery = {
+  subjectType?: string;
+  subjectId?: string;
+  excludeSubjectTypes?: string[];
 };
 
 export interface EvidenceService {
@@ -113,12 +127,28 @@ export interface EvidenceService {
   audit(input: EvidenceAuditInput): Promise<EvidenceAuditEvent>;
   /** Write the audit row on the caller's transaction; state and audit commit or roll back together. */
   auditInTransaction(tx: AuditExecutor, input: EvidenceAuditInput): Promise<EvidenceAuditEvent>;
+  /** Internal top-N read, bounded to the adapter's hard cap. Not a browser pagination API. */
   listRecords(query: EvidenceListQuery): Promise<EvidenceRecord[]>;
+  listRecordsPage(
+    query: EvidenceRecordQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceRecord>>;
   findRecord(orgId: string, recordId: string): Promise<EvidenceRecord | null>;
   listLinks(orgId: string, recordId: string): Promise<EvidenceLink[]>;
+  /** Internal bounded top-N audit read (admin overview, previews, chain helpers). */
   listAudit(orgId: string, subjectType?: string, subjectId?: string): Promise<EvidenceAuditEvent[]>;
+  listAuditPage(
+    orgId: string,
+    query: EvidenceAuditListQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceAuditEvent>>;
   /** Cross-org audit query. Only the platform audit surface may call this. */
   listAuditAcross(query: EvidenceAuditQuery): Promise<EvidenceAuditEvent[]>;
+  /** Cursor page of the cross-org audit query, for the platform audit surface. */
+  listAuditAcrossPage(
+    query: EvidenceAuditQuery,
+    page: EvidencePageRequest,
+  ): Promise<CursorPage<EvidenceAuditEvent>>;
   /**
    * Audit rows for one org with `sequence > afterSequence`, ascending — the chain verifier pages forward from 1.
    * Rows written before the chain existed (no sequence) are excluded.

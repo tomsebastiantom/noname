@@ -33,6 +33,10 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   const { set } = useStateStore();
 
   const workflows = useStateValue<WorkflowDto[] | null>(ADMIN_STATE.workflows.workflows) ?? null;
+  const listNextCursor =
+    useStateValue<string | null>(ADMIN_STATE.workflows.listNextCursor) ?? null;
+  const listCursors =
+    useStateValue<Array<string | null>>(ADMIN_STATE.workflows.listCursors) ?? [null];
   const loading = useStateValue<boolean>(ADMIN_STATE.workflows.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.workflows.error) ?? null;
   const notice = useStateValue<WorkflowNotice | null>(ADMIN_STATE.workflows.notice) ?? null;
@@ -82,6 +86,30 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
 
   const openWorkflow = (workflow: WorkflowDto) => {
     navigateApp(`/admin/workflows/${workflow.id}`);
+  };
+
+  /** Next/Previous follow the shared cursor contract; Previous replays a cursor saved by a Next. */
+  const nextWorkflowsPage = () => {
+    if (!listNextCursor) return;
+    void executeRef.current({
+      action: "loadWorkflowsAdmin",
+      params: {
+        cursor: listNextCursor,
+        cursors: [...listCursors, listNextCursor],
+      },
+    });
+  };
+
+  const previousWorkflowsPage = () => {
+    if (listCursors.length <= 1) return;
+    const history = listCursors.slice(0, -1);
+    void executeRef.current({
+      action: "loadWorkflowsAdmin",
+      params: {
+        cursor: history[history.length - 1] ?? null,
+        cursors: history,
+      },
+    });
   };
 
   const noticeText = notice?.kind === "savedDraft" ? labels.draftSavedNotice : null;
@@ -253,6 +281,27 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
           )}
         </div>
       )}
+
+      {tab !== "runs" ? (
+        <nav className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <button
+            type="button"
+            className="underline disabled:opacity-40"
+            disabled={listCursors.length <= 1 || loading}
+            onClick={previousWorkflowsPage}
+          >
+            {labels.previousLabel}
+          </button>
+          <button
+            type="button"
+            className="underline disabled:opacity-40"
+            disabled={listNextCursor === null || loading}
+            onClick={nextWorkflowsPage}
+          >
+            {labels.nextPageLabel}
+          </button>
+        </nav>
+      ) : null}
 
       {copying ? (
         <ModalDialog

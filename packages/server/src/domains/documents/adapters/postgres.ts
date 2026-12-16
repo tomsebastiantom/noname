@@ -103,14 +103,22 @@ export function mergeTenantSettingsData(
   };
 }
 
-export type DocumentStorageWithFormList = DocumentStorage & {
+export type DocumentStorageWithListQueries = DocumentStorage & {
   listFormRows(
     orgId: string,
     page: { limit: number; position: readonly [string, string] | null },
   ): Promise<Array<DocumentDTO & { cursorUpdatedAt: string }>>;
+  /**
+   * Workflow token management list: `workflow_token` rows ordered by the record's displayed
+   * `createdAt` DESC and token id (`key`) DESC, with a self-contained keyset cursor.
+   */
+  listWorkflowTokenRows(
+    orgId: string,
+    page: { limit: number; position: readonly [string, string] | null },
+  ): Promise<Array<DocumentDTO & { cursorCreatedAt: string }>>;
 };
 
-export function createPostgresDocumentStorage(db: Database): DocumentStorageWithFormList {
+export function createPostgresDocumentStorage(db: Database): DocumentStorageWithListQueries {
   return {
     // ---- content type schema registry ----
     async createContentType(orgId, name, schema) {
@@ -344,6 +352,35 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       return rows.map(({ cursorUpdatedAt, ...row }) => ({
         ...mapDocument(row),
         cursorUpdatedAt,
+      }));
+    },
+    async listWorkflowTokenRows(
+      orgId: string,
+      page: { limit: number; position: readonly [string, string] | null },
+    ) {
+      const createdAt = sql<string>`(${documents.data}->>'createdAt')`;
+      const clauses = [
+        eq(documents.orgId, orgId),
+        eq(documents.type, "workflow_token"),
+        sql`${createdAt} IS NOT NULL`,
+      ];
+      if (page.position) {
+        clauses.push(
+          sql`(${createdAt}, ${documents.key}) < (${page.position[0]}::text, ${page.position[1]}::text)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(documents),
+          cursorCreatedAt: createdAt,
+        })
+        .from(documents)
+        .where(and(...clauses))
+        .orderBy(sql`${createdAt} DESC NULLS LAST`, desc(documents.key))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        ...mapDocument(row),
+        cursorCreatedAt,
       }));
     },
     /**

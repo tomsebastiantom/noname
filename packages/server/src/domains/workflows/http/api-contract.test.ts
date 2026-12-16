@@ -30,12 +30,17 @@ vi.mock("../../../kernel/auth/http/guards", () => ({
 
 function harness() {
   const store = createMemoryWorkflowTokenStore();
+  const cursorCodec = createCursorCodec({
+    keys: [{ version: "test", secret: "22".repeat(32) }],
+  });
   const tokens = createWorkflowTokenService({
     store,
     now: () => new Date("2026-12-05T10:00:00.000Z"),
+    cursorCodec,
   });
   const service = {
     listWorkflows: vi.fn(async () => [workflowView()]),
+    listWorkflowPage: vi.fn(async () => ({ items: [workflowView()], nextCursor: null })),
     getWorkflow: vi.fn(async () => workflowView()),
     createWorkflow: vi.fn(async () => ({ ok: true, value: workflowView() })),
     saveDraft: vi.fn(async () => ({ ok: true, value: workflowView() })),
@@ -60,7 +65,7 @@ function harness() {
 
   const router = createWorkflowsRoutes(service, {
     tokens,
-    cursorCodec: createCursorCodec({ keys: [{ version: "test", secret: "22".repeat(32) }] }),
+    cursorCodec,
   });
   const app = new Hono();
   app.use("*", async (c, next) => {

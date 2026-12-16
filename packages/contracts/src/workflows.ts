@@ -178,8 +178,21 @@ export const workflowDtoSchema = z.object({
 
 export type WorkflowDto = z.infer<typeof workflowDtoSchema>;
 
-export const workflowsDtoSchema = z.object({ workflows: z.array(workflowDtoSchema) });
-export type WorkflowsDto = z.infer<typeof workflowsDtoSchema>;
+/**
+ * The operator's workflow management list: one standard cursor page ordered by
+ * `updatedAt DESC, id DESC`. The items keep the detail shape (all versions, newest first) so
+ * opening a row never needs a second read just to recover its versions.
+ *
+ * Strict on purpose: the old `{ workflows: [...] }` list envelope and legacy `offset` are a
+ * request/response error, not a silently ignored compatibility shape.
+ */
+export const workflowListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
+);
+export type WorkflowListQuery = z.infer<typeof workflowListQuerySchema>;
+
+export const workflowListPageDtoSchema = cursorPageSchema(workflowDtoSchema);
+export type WorkflowListPageDto = z.infer<typeof workflowListPageDtoSchema>;
 
 /**
  * A retirement's answer (RFC-WORKFLOW-005 §D3): the retired version and its **blast radius**.
@@ -470,11 +483,17 @@ export const workflowTokenSummaryDtoSchema = z.object({
 
 export type WorkflowTokenSummaryDto = z.infer<typeof workflowTokenSummaryDtoSchema>;
 
-export const workflowTokensDtoSchema = z.object({
-  tokens: z.array(workflowTokenSummaryDtoSchema),
-});
+/**
+ * The token management list: one standard cursor page ordered by `createdAt DESC, id DESC`
+ * (the displayed creation timestamp is the sort key; id is the immutable token id).
+ */
+export const workflowTokenListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: DEFAULT_PAGE_LIMIT, maxLimit: MAX_PAGE_LIMIT }),
+);
+export type WorkflowTokenListQuery = z.infer<typeof workflowTokenListQuerySchema>;
 
-export type WorkflowTokensDto = z.infer<typeof workflowTokensDtoSchema>;
+export const workflowTokenListPageDtoSchema = cursorPageSchema(workflowTokenSummaryDtoSchema);
+export type WorkflowTokenListPageDto = z.infer<typeof workflowTokenListPageDtoSchema>;
 
 /**
  * The event-name grammar, mirrored here so a client (and the SDK's typed body) refuses an invalid name before a
@@ -663,12 +682,16 @@ export const workflowRouteTable = {
     body: workflowValidateBodySchema,
     response: workflowValidationDtoSchema,
   },
-  /** Every workflow of the tenant, each with its versions (newest first). One row per workflow, never per version. */
+  /**
+   * One cursor page of the tenant's workflows, each with its versions (newest first). One row per
+   * workflow, never per version; ordered `updatedAt DESC, id DESC` with no total or offset.
+   */
   workflows: {
     method: "GET",
     auth: "session",
     path: "/api/workflows",
-    response: workflowsDtoSchema,
+    query: workflowListQuerySchema,
+    response: workflowListPageDtoSchema,
   },
   /** Create a workflow with its first working draft. A repeated name is allowed and gets a new id. */
   createWorkflow: {
@@ -789,7 +812,8 @@ export const workflowRouteTable = {
     method: "GET",
     auth: "session",
     path: "/api/workflows/tokens",
-    response: workflowTokensDtoSchema,
+    query: workflowTokenListQuerySchema,
+    response: workflowTokenListPageDtoSchema,
   },
   revokeToken: {
     method: "DELETE",

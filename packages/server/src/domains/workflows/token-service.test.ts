@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createWorkflowTokenService, type WorkflowTokenService } from "./token-service";
+import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
+import {
+  createWorkflowTokenService,
+  WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+  type WorkflowTokenService,
+  workflowTokenListFingerprint,
+} from "./token-service";
 import {
   createDocumentWorkflowTokenStore,
   createMemoryWorkflowTokenStore,
@@ -16,6 +22,9 @@ import {
  */
 
 const NOW = new Date("2026-12-05T10:00:00.000Z");
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "44".repeat(32) }],
+});
 
 function service(overrides: { now?: () => Date } = {}): {
   tokens: WorkflowTokenService;
@@ -25,6 +34,7 @@ function service(overrides: { now?: () => Date } = {}): {
   const tokens = createWorkflowTokenService({
     store,
     now: overrides.now ?? (() => NOW),
+    cursorCodec: TEST_CURSOR_CODEC,
   });
   return { tokens, store };
 }
@@ -93,8 +103,8 @@ describe("workflow token service", () => {
       claimedOrgId: null,
     });
     expect(verdict.ok).toBe(true);
-    const otherTenant = await tokens.list("org-2");
-    expect(otherTenant).toEqual([]);
+    const otherTenant = await tokens.list("org-2", { limit: 50, position: null });
+    expect(otherTenant).toEqual({ items: [], nextCursor: null });
   });
 
   it("lets the row narrow a credential but never widen it", async () => {
@@ -243,11 +253,42 @@ describe("workflow token service", () => {
     const first = await minted(tokens);
     await minted(tokens, { workflowId: "welcome-series" });
 
-    const listed = await tokens.list("org-1");
-    expect(listed.map((row) => row.workflowId).sort()).toEqual(["order-thanks", "welcome-series"]);
-    for (const row of listed) {
+    const listed = await tokens.list("org-1", { limit: 50, position: null });
+    expect(listed.items.map((row) => row.workflowId).sort()).toEqual([
+      "order-thanks",
+      "welcome-series",
+    ]);
+    for (const row of listed.items) {
       expect(JSON.stringify(row)).not.toContain(first.token);
     }
+  });
+
+  it("walks a tied token list with page size 1 and refuses a malformed position tuple", async () => {
+    const { tokens } = service();
+    const entries = [await minted(tokens), await minted(tokens), await minted(tokens)];
+    const expected = entries.map((entry) => entry.record.id).sort().reverse();
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 4; page += 1) {
+      const result = await tokens.list("org-1", {
+        limit: 1,
+        position: cursor === null
+          ? null
+          : TEST_CURSOR_CODEC.decode(cursor, {
+              kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+              fingerprint: workflowTokenListFingerprint(),
+            }) as readonly [string, string],
+      });
+      seen.push(...result.items.map((row) => row.id));
+      cursor = result.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen).toEqual(expected);
+    expect(new Set(seen).size).toBe(3);
+
+    await expect(
+      tokens.list("org-1", { limit: 1, position: ["not-a-time", "x"] }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 
   it("revokes idempotently and reports an unknown id as absent", async () => {
@@ -328,11 +369,30 @@ function fakeDocumentStore(): WorkflowTokenDocumentStore & {
         updatedAt: new Date(),
       } as Awaited<ReturnType<WorkflowTokenDocumentStore["findDocument"]>>;
     },
-    async listDocuments(orgId) {
+    async listWorkflowTokenRows(orgId, page) {
+      const position = page.position;
       return [...rows.entries()]
         .filter(([key]) => key.startsWith(`${orgId}:`))
+        .map(([, row]) => ({ row, createdAt: String(row.data.createdAt ?? "") }))
+        .filter(({ createdAt }) => createdAt.length > 0)
+        .filter(
+          ({ row, createdAt }) =>
+            position === null ||
+            createdAt < position[0] ||
+            (createdAt === position[0] && row.key < position[1]),
+        )
+        .sort(
+          (left, right) =>
+            (left.createdAt < right.createdAt
+              ? 1
+              : left.createdAt > right.createdAt
+                ? -1
+                : 0) ||
+            (left.row.key < right.row.key ? 1 : left.row.key > right.row.key ? -1 : 0),
+        )
+        .slice(0, page.limit + 1)
         .map(
-          ([, row]) =>
+          ({ row, createdAt }) =>
             ({
               id: row.id,
               orgId,
@@ -350,7 +410,10 @@ function fakeDocumentStore(): WorkflowTokenDocumentStore & {
               collectionId: null,
               createdAt: new Date(),
               updatedAt: new Date(),
-            }) as Awaited<ReturnType<WorkflowTokenDocumentStore["listDocuments"]>>[number],
+              cursorCreatedAt: createdAt,
+            }) as Awaited<
+              ReturnType<WorkflowTokenDocumentStore["listWorkflowTokenRows"]>
+            >[number],
         );
     },
     async updateDocument(_orgId, id, data) {
@@ -373,6 +436,7 @@ describe("workflow token store (documents row)", () => {
     tokens = createWorkflowTokenService({
       store: createDocumentWorkflowTokenStore(storage),
       now: () => NOW,
+      cursorCodec: TEST_CURSOR_CODEC,
     });
   });
 
@@ -401,5 +465,19 @@ describe("workflow token store (documents row)", () => {
     const verdict = await tokens.authorize(mintedToken.token, { scope: "start" });
     expect(verdict.ok).toBe(false);
     if (!verdict.ok) expect(verdict.code).toBe("WORKFLOW_TOKEN_INVALID");
+  });
+
+  it("pages the document-backed list without letting an unreadable row hide a readable one", async () => {
+    const mintedToken = await minted(tokens);
+    await minted(tokens);
+    // Corrupt the newest row (mint #2 sorts first): the first page must still return mint #1.
+    const newest = [...storage.rows.values()].sort((a, b) =>
+      String(b.data.createdAt).localeCompare(String(a.data.createdAt)) || b.key.localeCompare(a.key),
+    )[0];
+    if (!newest) throw new Error("fixture missing");
+    newest.data = { version: 2, nonsense: true };
+    const page = await tokens.list("org-1", { limit: 1, position: null });
+    expect(page.items.map((row) => row.id)).toEqual([mintedToken.record.id]);
+    expect(page.nextCursor).toBeNull();
   });
 });

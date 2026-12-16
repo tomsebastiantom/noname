@@ -7,10 +7,11 @@ import {
 import {
   type WorkflowCapabilitiesDto,
   type WorkflowDto,
+  type WorkflowListPageDto,
   type WorkflowRetireResultDto,
   type WorkflowRunsDto,
   type WorkflowRunViewDto,
-  type WorkflowsDto,
+  type WorkflowTokenListPageDto,
   type WorkflowValidationDto,
   workflowPath,
   workflowRouteTable,
@@ -47,11 +48,50 @@ export function loadWorkflowCapabilities(): Promise<WorkflowCapabilitiesDto> {
   );
 }
 
-/** Every workflow of the tenant, each with its versions newest first. One row per workflow, never per version. */
-export function loadWorkflows(): Promise<WorkflowsDto> {
-  return apiFetchDataParsed(
+export interface WorkflowListQuery {
+  limit?: number;
+  cursor?: string | null;
+}
+
+/**
+ * One cursor page of the tenant's workflows, each with its versions newest first. The first page
+ * omits `cursor`; later pages pass the server's opaque `nextCursor` verbatim.
+ */
+export function loadWorkflows(
+  query: WorkflowListQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<WorkflowListPageDto> {
+  const url = buildPageUrl(
     workflowRouteTable.workflows.path,
+    { limit: query.limit, cursor: query.cursor },
+    {},
+  );
+  return apiFetchDataParsed(
+    url,
     workflowRouteTable.workflows.response,
+    options.signal ? { signal: options.signal } : {},
+  );
+}
+
+export interface WorkflowTokenListQuery {
+  limit?: number;
+  cursor?: string | null;
+}
+
+/** One cursor page of the tenant's workflow-token summaries (never the credentials themselves). */
+export function loadWorkflowTokens(
+  query: WorkflowTokenListQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<WorkflowTokenListPageDto> {
+  const url = buildPageUrl(
+    workflowRouteTable.tokens.path,
+    { limit: query.limit, cursor: query.cursor },
+    {},
+  );
+  return apiFetchDataParsed(
+    url,
+    workflowRouteTable.tokens.response,
+    options.signal ? { signal: options.signal } : {},
   );
 }
 

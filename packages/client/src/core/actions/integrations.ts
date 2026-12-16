@@ -34,36 +34,51 @@ export type IntegrationsLlmLoaded = LlmIntegrationState & { loadedAt: number };
 export type IntegrationsCommsLoaded = CommsIntegrationState & { loadedAt: number };
 export type IntegrationsOAuthLoaded = OAuthConnectionsState & { loadedAt: number };
 
-async function loadWebhookSubscriptionsInto(setState: CatalogSetState): Promise<void> {
+async function loadWebhookSubscriptionsInto(
+  setState: CatalogSetState,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
   setState(ADMIN_STATE.integrations.webhooks.loading, true);
   setState(ADMIN_STATE.integrations.webhooks.error, null);
   try {
-    setState(ADMIN_STATE.integrations.webhooks.loaded, await loadWebhookSubscriptions());
+    const page = await loadWebhookSubscriptions({ cursor });
+    setState(ADMIN_STATE.integrations.webhooks.loaded, page.items);
+    setState(ADMIN_STATE.integrations.webhooks.nextCursor, page.nextCursor);
+    setState(ADMIN_STATE.integrations.webhooks.cursors, cursors);
   } catch (err) {
     setState(
       ADMIN_STATE.integrations.webhooks.error,
       err instanceof Error ? err.message : String(err),
     );
     setState(ADMIN_STATE.integrations.webhooks.loaded, null);
+    setState(ADMIN_STATE.integrations.webhooks.nextCursor, null);
+    setState(ADMIN_STATE.integrations.webhooks.cursors, [null]);
   } finally {
     setState(ADMIN_STATE.integrations.webhooks.loading, false);
   }
 }
 
-async function loadWebhookDeliveriesInto(setState: CatalogSetState): Promise<void> {
+async function loadWebhookDeliveriesInto(
+  setState: CatalogSetState,
+  cursor: string | null = null,
+  cursors: Array<string | null> = [null],
+): Promise<void> {
   setState(ADMIN_STATE.integrations.webhookDeliveries.loading, true);
   setState(ADMIN_STATE.integrations.webhookDeliveries.error, null);
   try {
-    setState(
-      ADMIN_STATE.integrations.webhookDeliveries.loaded,
-      await loadWebhookOutboundDeliveries(50),
-    );
+    const page = await loadWebhookOutboundDeliveries({ cursor, limit: 50 });
+    setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, page.items);
+    setState(ADMIN_STATE.integrations.webhookDeliveries.nextCursor, page.nextCursor);
+    setState(ADMIN_STATE.integrations.webhookDeliveries.cursors, cursors);
   } catch (err) {
     setState(
       ADMIN_STATE.integrations.webhookDeliveries.error,
       err instanceof Error ? err.message : String(err),
     );
     setState(ADMIN_STATE.integrations.webhookDeliveries.loaded, null);
+    setState(ADMIN_STATE.integrations.webhookDeliveries.nextCursor, null);
+    setState(ADMIN_STATE.integrations.webhookDeliveries.cursors, [null]);
   } finally {
     setState(ADMIN_STATE.integrations.webhookDeliveries.loading, false);
   }
@@ -314,12 +329,28 @@ export const integrationsActions = {
     setState(ADMIN_STATE.integrations.commsInbox.loaded, page);
   }) satisfies CatalogActionHandler,
 
-  loadWebhookSubscriptions: (async (_params, setState) => {
-    await loadWebhookSubscriptionsInto(setState);
+  loadWebhookSubscriptions: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
+    await loadWebhookSubscriptionsInto(
+      setState,
+      cursor ?? null,
+      Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+    );
   }) satisfies CatalogActionHandler,
 
-  loadWebhookOutboundDeliveries: (async (_params, setState) => {
-    await loadWebhookDeliveriesInto(setState);
+  loadWebhookOutboundDeliveries: (async (params, setState) => {
+    const { cursor, cursors } = (params ?? {}) as {
+      cursor?: string | null;
+      cursors?: Array<string | null>;
+    };
+    await loadWebhookDeliveriesInto(
+      setState,
+      cursor ?? null,
+      Array.isArray(cursors) && cursors.length > 0 ? cursors : [null],
+    );
   }) satisfies CatalogActionHandler,
 
   createWebhookSubscription: (async (params, setState) => {

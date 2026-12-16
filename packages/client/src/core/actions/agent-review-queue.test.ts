@@ -97,10 +97,13 @@ function stubWire(input: { taskStatuses: Status[]; approvals: string[] }) {
       }
       if (url === QUEUE_PATH && method === "GET") {
         return json({
-          data:
-            currentStatus === "awaiting_approval"
-              ? [task(currentStatus, "Awaiting approval for: generateContentDraft")]
-              : [],
+          data: {
+            items:
+              currentStatus === "awaiting_approval"
+                ? [task(currentStatus, "Awaiting approval for: generateContentDraft")]
+                : [],
+            nextCursor: null,
+          },
         });
       }
       if (url === DECISION_PATH && method === "GET") {

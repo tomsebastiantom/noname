@@ -9,11 +9,15 @@ import {
   agentCatalogueDtoSchema,
   agentDraftDiffDtoSchema,
   agentDraftDtoSchema,
+  agentDraftListQuerySchema,
+  agentDraftPageSchema,
   agentKillSwitchDtoSchema,
   agentPoliciesSchema,
   agentPolicySchema,
   agentRouteTable,
   agentTaskDtoSchema,
+  agentTaskListQuerySchema,
+  agentTaskPageSchema,
   agentTaskRejectionDtoSchema,
   LIVE_WRITE_TOOLS,
   registeredAgentDtoSchema,
@@ -57,6 +61,22 @@ describe("agent wire shapes", () => {
     expect(agentRouteTable.mintToken.path).toBe("/api/agents/registry/:id/token");
     expect(agentRouteTable.tasks.path).toBe("/api/agents/tasks");
     expect(agentRouteTable.approveTask.path).toBe("/api/agents/tasks/:id/approve");
+  });
+
+  it("describes the task and draft lists as strict standard cursor pages", () => {
+    expect(agentRouteTable.tasks.response).toBe(agentTaskPageSchema);
+    expect(agentRouteTable.drafts.response).toBe(agentDraftPageSchema);
+    expect(agentTaskPageSchema.safeParse({ items: [TASK], nextCursor: "next" }).success).toBe(true);
+    expect(agentTaskPageSchema.safeParse({ items: [], nextCursor: null, total: 1 }).success).toBe(
+      false,
+    );
+    expect(agentTaskListQuerySchema.safeParse({}).data).toEqual({ limit: 50 });
+    expect(agentTaskListQuerySchema.safeParse({ limit: "500" }).data).toEqual({ limit: 100 });
+    expect(agentTaskListQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(agentTaskListQuerySchema.safeParse({ offset: "10" }).success).toBe(false);
+    expect(agentDraftListQuerySchema.safeParse({ offset: "10" }).success).toBe(false);
+    expect(agentDraftListQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(agentDraftListQuerySchema.safeParse({ limit: "500" }).data).toEqual({ limit: 100 });
   });
 
   it("accepts a task with its audit record", () => {

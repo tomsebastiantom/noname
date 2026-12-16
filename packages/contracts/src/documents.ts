@@ -656,11 +656,6 @@ export const contentTypeRouteTable = {
 export const contentRouteTable = {
   create: { method: "POST", path: "/api/documents/:type", response: contentEntryDtoSchema },
   list: { method: "GET", path: "/api/documents/:type", response: contentEntriesDtoSchema },
-  search: {
-    method: "GET",
-    path: "/api/documents/:type/search",
-    response: contentEntriesDtoSchema,
-  },
   get: { method: "GET", path: "/api/documents/:type/:id", response: contentEntryDtoSchema },
   resolve: {
     method: "GET",

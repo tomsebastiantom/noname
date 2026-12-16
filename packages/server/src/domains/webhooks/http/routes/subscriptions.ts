@@ -1,10 +1,32 @@
 import { PERMISSIONS } from "@noname/auth";
+import {
+  webhookOutboundDeliveriesPageSchema,
+  webhookOutboundDeliveryListQuerySchema,
+  webhookSubscriptionListQuerySchema,
+  webhookSubscriptionsPageSchema,
+} from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  type CursorPosition,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
+import {
+  assertWebhookCursorPosition,
+  type WebhookListPageRequest,
+  WEBHOOK_DELIVERIES_CURSOR_KIND,
+  WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+  webhookCursorCodec,
+  webhookListFingerprint,
+} from "../../pagination";
 import type { WebhooksService } from "../../ports";
 
 const upsertSubscriptionSchema = z.object({
@@ -21,13 +43,46 @@ const deliverOutboundSchema = z.object({
   eventId: z.string().trim().min(1).max(128).optional(),
 });
 
-export function registerWebhookSubscriptionRoutes(routes: Hono, service: WebhooksService): void {
+export function registerWebhookSubscriptionRoutes(
+  routes: Hono,
+  service: WebhooksService,
+  options: { cursorCodec?: CursorCodec } = {},
+): void {
   routes.get("/subscriptions", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, await service.listSubscriptions(orgId));
+    const parsed = webhookSubscriptionListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "webhook subscriptions query",
+        issue?.message ?? "Invalid webhook subscriptions query",
+      );
+    }
+    let pageRequest: WebhookListPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      // Decode only when a cursor is supplied: first/final pages need no cursor keys.
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: options.cursorCodec ?? webhookCursorCodec(),
+        kind: WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+        fingerprint: webhookListFingerprint(),
+        defaultLimit: 50,
+        maxLimit: 200,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position: request.position === null ? null : assertWebhookCursorPosition(request.position),
+      };
+    }
+    const page = await service.listSubscriptions(orgId, pageRequest);
+    return ok(c, parseWire(webhookSubscriptionsPageSchema, page, "webhook subscriptions"));
   });
 
   routes.post("/subscriptions", async (c) => {
@@ -92,8 +147,35 @@ export function registerWebhookSubscriptionRoutes(routes: Hono, service: Webhook
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
 
-    const limit = Number(c.req.query("limit") ?? "50");
-    return ok(c, await service.listOutboundDeliveries(orgId, limit));
+    const parsed = webhookOutboundDeliveryListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "webhook outbound deliveries query",
+        issue?.message ?? "Invalid webhook outbound deliveries query",
+      );
+    }
+    let pageRequest: WebhookListPageRequest = { limit: parsed.data.limit, position: null };
+    if (parsed.data.cursor !== undefined) {
+      const request = parsePageRequest<CursorPosition>(c, {
+        codec: options.cursorCodec ?? webhookCursorCodec(),
+        kind: WEBHOOK_DELIVERIES_CURSOR_KIND,
+        fingerprint: webhookListFingerprint(),
+        defaultLimit: 50,
+        maxLimit: 200,
+      });
+      pageRequest = {
+        limit: request.limit,
+        position: request.position === null ? null : assertWebhookCursorPosition(request.position),
+      };
+    }
+    const page = await service.listOutboundDeliveries(orgId, pageRequest);
+    return ok(c, parseWire(webhookOutboundDeliveriesPageSchema, page, "webhook outbound deliveries"));
   });
 
   routes.post("/outbound/deliveries", async (c) => {

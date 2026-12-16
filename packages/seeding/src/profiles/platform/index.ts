@@ -673,11 +673,22 @@ export { runPlatformSeed };
 async function ensureWorkflowFlow(): Promise<void> {
   const outcome = await seedWelcomeSeries({
     listWorkflows: async () => {
-      const { data } = await api<{ data: { workflows: SeededWorkflowDocument[] } }>(
-        "GET",
-        "/api/workflows",
-      );
-      return data.workflows;
+      // The management list is a cursor page; the seeder follows its own continuation to find
+      // its seedKey (never by display name). This is a seed script, not a UI filtering path.
+      const workflows: SeededWorkflowDocument[] = [];
+      let cursor: string | null = null;
+      for (;;) {
+        const query: string = `limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+        const response = await api<{
+          data: { items: SeededWorkflowDocument[]; nextCursor: string | null };
+        }>("GET", `/api/workflows?${query}`);
+        const data: { items: SeededWorkflowDocument[]; nextCursor: string | null } =
+          response.data;
+        workflows.push(...data.items);
+        if (!data.nextCursor) break;
+        cursor = data.nextCursor;
+      }
+      return workflows;
     },
     createWorkflow: async (document, seedKey) => {
       const { data } = await api<{ data: SeededWorkflowDocument }>("POST", "/api/workflows", {

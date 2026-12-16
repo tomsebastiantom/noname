@@ -269,7 +269,7 @@ export const SDK_RESPONSE_SCHEMAS = {
 export type SdkCallInputMap = {
   capabilities: never;
   validate: { body: z.input<typeof workflowRouteTable.validate.body> };
-  workflows: never;
+  workflows: { query?: z.input<typeof workflowRouteTable.workflows.query> };
   createWorkflow: { body: z.input<typeof workflowRouteTable.createWorkflow.body> };
   workflow: { params: { workflowId: string } };
   saveWorkflowDraft: {
@@ -287,7 +287,7 @@ export type SdkCallInputMap = {
   deliverEvent: { body: z.input<typeof workflowRouteTable.deliverEvent.body> };
   backlog: never;
   mintToken: { body: z.input<typeof workflowRouteTable.mintToken.body> };
-  tokens: never;
+  tokens: { query?: z.input<typeof workflowRouteTable.tokens.query> };
   revokeToken: { params: { id: string } };
 };
 

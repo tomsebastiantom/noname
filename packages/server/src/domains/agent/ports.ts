@@ -1,5 +1,7 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
+import type { CursorPage } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
+import type { AgentListPageRequest } from "./pagination";
 
 export interface TaskAuditRecord {
   actorType: ActorType;
@@ -59,12 +61,19 @@ export interface CreateAgentTaskInput {
 export interface AgentTaskFilters {
   status?: AgentTaskStatus;
   type?: AgentTaskType;
+  /**
+   * Restrict the page to tasks of registered agents this user owns. The store applies it as a
+   * query predicate (a subquery), never as an in-memory row filter after a broad read.
+   */
+  ownerUserId?: string;
+  /** Internal callers that already hold an explicit agent-id allow-list. */
   registeredAgentIds?: string[];
   /** Matches `input.targetLayoutDocumentId` (editor agent thread restore). */
   targetLayoutDocumentId?: string;
-  /** When set, returns the N most recent tasks (ascending by createdAt for display). */
-  limit?: number;
 }
+
+/** A task list row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
+export type AgentTaskListRow = AgentTaskDTO & { cursorCreatedAt: string };
 
 export interface ToolApprovalDTO {
   id: string;
@@ -79,7 +88,12 @@ export interface ToolApprovalDTO {
 export interface AgentTaskStorage {
   create(orgId: string, input: AgentTaskDTO): Promise<AgentTaskDTO>;
   findById(orgId: string, id: string): Promise<AgentTaskDTO | null>;
-  list(orgId: string, filters?: AgentTaskFilters): Promise<AgentTaskDTO[]>;
+  /** Returns at most `limit + 1` rows in `createdAt DESC, id DESC` order, keyset after `position`. */
+  list(
+    orgId: string,
+    filters: AgentTaskFilters | undefined,
+    page: AgentListPageRequest,
+  ): Promise<AgentTaskListRow[]>;
   update(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO>;
   /**
    * Record that a running task is still being worked on (SRV-EX-01).
@@ -127,7 +141,11 @@ export interface AgentTaskStorage {
 
 export interface AgentService {
   create(orgId: string, input: CreateAgentTaskInput, audit?: WriteAudit): Promise<AgentTaskDTO>;
-  list(orgId: string, filters?: AgentTaskFilters): Promise<AgentTaskDTO[]>;
+  list(
+    orgId: string,
+    filters: AgentTaskFilters,
+    page: AgentListPageRequest,
+  ): Promise<CursorPage<AgentTaskDTO>>;
   get(orgId: string, id: string): Promise<AgentTaskDTO | null>;
   approve(orgId: string, id: string, audit?: WriteAudit): Promise<AgentTaskDTO>;
   reject(orgId: string, id: string, audit?: WriteAudit): Promise<AgentTaskDTO>;

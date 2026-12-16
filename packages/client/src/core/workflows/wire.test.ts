@@ -170,15 +170,20 @@ describe("workflow wire calls", () => {
   });
 
   it("lists workflows and reads one by its immutable id", async () => {
-    respondWith({ data: { workflows: [workflowView()] } });
+    respondWith({ data: { items: [workflowView()], nextCursor: "pc1.k1.next" } });
     const listed = await loadWorkflows();
-    expect(listed.workflows[0]?.id).toBe("wf-2");
+    expect(listed.items[0]?.id).toBe("wf-2");
+    expect(listed.nextCursor).toBe("pc1.k1.next");
     expect(calls[0]?.url).toBe("/api/workflows");
+
+    respondWith({ data: { items: [workflowView()], nextCursor: null } });
+    await loadWorkflows({ limit: 25, cursor: "pc1.k1.next" });
+    expect(calls[1]?.url).toBe("/api/workflows?limit=25&cursor=pc1.k1.next");
 
     respondWith({ data: workflowView() });
     const one = await loadWorkflow("wf-2");
     expect(one.versions[0]?.workflowId).toBe("wf-2");
-    expect(calls[1]?.url).toBe("/api/workflows/wf-2");
+    expect(calls[2]?.url).toBe("/api/workflows/wf-2");
   });
 
   it("creates a workflow, saves its one draft in place and publishes it by id", async () => {

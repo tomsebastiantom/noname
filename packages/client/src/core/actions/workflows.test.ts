@@ -76,7 +76,10 @@ beforeEach(() => {
 describe("workflow admin actions", () => {
   it("loads capabilities, the workflow list and audiences on mount", async () => {
     vi.mocked(wire.loadWorkflowCapabilities).mockResolvedValue(CAPABILITIES);
-    vi.mocked(wire.loadWorkflows).mockResolvedValue({ workflows: [WORKFLOW] });
+    vi.mocked(wire.loadWorkflows).mockResolvedValue({
+      items: [WORKFLOW],
+      nextCursor: "pc1.k1.next",
+    });
     vi.mocked(wire.loadWorkflowAudiences).mockResolvedValue([
       { key: "repeatBuyer", status: "active", activeVersion: 1 },
     ]);
@@ -86,11 +89,32 @@ describe("workflow admin actions", () => {
 
     expect(state[ADMIN_STATE.workflows.capabilities]).toEqual(CAPABILITIES);
     expect(state[ADMIN_STATE.workflows.workflows]).toEqual([WORKFLOW]);
+    expect(state[ADMIN_STATE.workflows.listNextCursor]).toBe("pc1.k1.next");
+    expect(state[ADMIN_STATE.workflows.listCursors]).toEqual([null]);
     expect(state[ADMIN_STATE.workflows.audiences]).toEqual([
       { key: "repeatBuyer", status: "active", activeVersion: 1 },
     ]);
     expect(state[ADMIN_STATE.workflows.loading]).toBe(false);
     expect(state[ADMIN_STATE.workflows.error]).toBeNull();
+  });
+
+  it("requests a workflow cursor page with the history it was given", async () => {
+    vi.mocked(wire.loadWorkflowCapabilities).mockResolvedValue(CAPABILITIES);
+    vi.mocked(wire.loadWorkflows).mockResolvedValue({
+      items: [WORKFLOW],
+      nextCursor: null,
+    });
+    vi.mocked(wire.loadWorkflowAudiences).mockResolvedValue([]);
+    const { state, setState } = harness();
+
+    await workflowActions.loadWorkflowsAdmin(
+      { cursor: "pc1.k1.second", cursors: [null, "pc1.k1.second"] },
+      setState,
+    );
+
+    expect(wire.loadWorkflows).toHaveBeenCalledWith({ cursor: "pc1.k1.second" });
+    expect(state[ADMIN_STATE.workflows.listNextCursor]).toBeNull();
+    expect(state[ADMIN_STATE.workflows.listCursors]).toEqual([null, "pc1.k1.second"]);
   });
 
   it("loads one workflow by id for the editor page", async () => {

@@ -225,16 +225,23 @@ export const ADMIN_STATE = {
       loaded: "/admin/integrations/webhooks/loaded",
       loading: "/admin/integrations/webhooks/loading",
       error: "/admin/integrations/webhooks/error",
+      nextCursor: "/admin/integrations/webhooks/nextCursor",
+      cursors: "/admin/integrations/webhooks/cursors",
     },
     webhookDeliveries: {
       loaded: "/admin/integrations/webhook-deliveries/loaded",
       loading: "/admin/integrations/webhook-deliveries/loading",
       error: "/admin/integrations/webhook-deliveries/error",
+      nextCursor: "/admin/integrations/webhook-deliveries/nextCursor",
+      cursors: "/admin/integrations/webhook-deliveries/cursors",
     },
   },
   agents: {
     registry: "/admin/agents/registry",
     tasks: "/admin/agents/tasks",
+    tasksNextCursor: "/admin/agents/tasksNextCursor",
+    /** Cursor history for the tasks table: first page is `null`, Next pushes `nextCursor`. */
+    tasksCursors: "/admin/agents/tasksCursors",
     loading: "/admin/agents/loading",
     error: "/admin/agents/error",
     mintedToken: "/admin/agents/mintedToken",
@@ -255,11 +262,16 @@ export const ADMIN_STATE = {
    */
   agentReview: {
     drafts: "/admin/agent-review/drafts",
+    draftsNextCursor: "/admin/agent-review/draftsNextCursor",
+    /** Cursor history for the draft queue: first page is `null`, Next pushes `nextCursor`. */
+    draftsCursors: "/admin/agent-review/draftsCursors",
     selectedDraftId: "/admin/agent-review/selectedDraftId",
     selectedDraft: "/admin/agent-review/selectedDraft",
     loading: "/admin/agent-review/loading",
     error: "/admin/agent-review/error",
     approvalQueue: "/admin/agent-review/approval-queue",
+    approvalQueueNextCursor: "/admin/agent-review/approval-queue-next-cursor",
+    approvalQueueCursors: "/admin/agent-review/approval-queue-cursors",
     approvals: "/admin/agent-review/approvals",
     approvalsLoading: "/admin/agent-review/approvals-loading",
     approvalsError: "/admin/agent-review/approvals-error",
@@ -279,6 +291,10 @@ export const ADMIN_STATE = {
     capabilities: "/admin/workflows/capabilities",
     /** One row per workflow (id, display label, versions newest first). */
     workflows: "/admin/workflows/list",
+    /** The server's opaque continuation for the current workflow list page. */
+    listNextCursor: "/admin/workflows/listNextCursor",
+    /** Cursor history for the workflow list: first page is `null`, Next pushes `nextCursor`. */
+    listCursors: "/admin/workflows/listCursors",
     /** The workflow the editor page is showing (id-addressed). */
     current: "/admin/workflows/current",
     currentLoading: "/admin/workflows/currentLoading",

@@ -177,8 +177,9 @@ export function useEditorAgentPanel({
     setLoadingThread(true);
     setError(null);
     void fetchAgentTasksForLayout(layoutDocumentId)
-      .then((tasks) => {
+      .then((page) => {
         if (cancelled) return;
+        const tasks = page.items;
         const visible = filterAgentTasksSince(tasks, chatClearedAt);
         const { thread: restored, tasksById: restoredTasks } = agentThreadFromTasks(visible);
         setThread(restored);

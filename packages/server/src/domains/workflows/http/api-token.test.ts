@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCursorCodec } from "../../../kernel/http/pagination";
 import type { WorkflowService } from "../service";
 import { definitionRow, runView, summaryRow, workflowView } from "../testing/rows";
-import { createWorkflowTokenService, type WorkflowTokenService } from "../token-service";
+import {
+  createWorkflowTokenService,
+  WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+  type WorkflowTokenService,
+  workflowTokenListFingerprint,
+} from "../token-service";
 import { createMemoryWorkflowTokenStore } from "../token-store";
 import { createWorkflowsRoutes } from "./api";
 
@@ -30,7 +35,12 @@ const NOW = new Date("2026-12-05T10:00:00.000Z");
 
 function harness(options: { tokens?: WorkflowTokenService } = {}) {
   const store = createMemoryWorkflowTokenStore();
-  const tokens = options.tokens ?? createWorkflowTokenService({ store, now: () => NOW });
+  const cursorCodec = createCursorCodec({
+    keys: [{ version: "test", secret: "33".repeat(32) }],
+  });
+  const tokens =
+    options.tokens ??
+    createWorkflowTokenService({ store, now: () => NOW, cursorCodec });
   const service = {
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => runView()),
@@ -41,6 +51,7 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
     })),
     listRuns: vi.fn(async () => ({ items: [summaryRow()], nextCursor: null })),
     listWorkflows: vi.fn(async () => [workflowView()]),
+    listWorkflowPage: vi.fn(async () => ({ items: [workflowView()], nextCursor: null })),
     // The mint route resolves the workflow id against the tenant's workflows (a credential for an id that cannot
     // exist is refused at the mint, not discovered at the first start).
     getWorkflow: vi.fn(async () => workflowView()),
@@ -59,10 +70,10 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
     "/api/workflows",
     createWorkflowsRoutes(service, {
       tokens,
-      cursorCodec: createCursorCodec({ keys: [{ version: "test", secret: "33".repeat(32) }] }),
+      cursorCodec,
     }),
   );
-  return { routes, service, tokens, store };
+  return { routes, service, tokens, store, cursorCodec };
 }
 
 /** The workflow id the default fixtures (token and run) agree on. */
@@ -379,10 +390,74 @@ describe("token management routes (session only)", () => {
 
     const list = await get(routes, "/api/workflows/tokens");
     expect(list.status).toBe(200);
-    const listBody = (await list.json()) as { data: { tokens: Record<string, unknown>[] } };
-    expect(listBody.data.tokens).toHaveLength(1);
+    const listBody = (await list.json()) as {
+      data: { items: Record<string, unknown>[]; nextCursor: string | null };
+    };
+    expect(listBody.data.items).toHaveLength(1);
+    expect(listBody.data.nextCursor).toBeNull();
+    expect(listBody.data).not.toHaveProperty("tokens");
     // The list never carries the credential itself.
-    expect(JSON.stringify(listBody.data.tokens)).not.toContain(mintedBody.data.token);
+    expect(JSON.stringify(listBody.data.items)).not.toContain(mintedBody.data.token);
+  });
+
+  it("walks a tied token list with one-item cursor pages and refuses invalid or foreign cursors", async () => {
+    const { routes, tokens, cursorCodec } = harness();
+    const first = await tokens.mint({
+      orgId: "org-1",
+      workflowId: WF,
+      createdBy: "admin-1",
+    });
+    const second = await tokens.mint({
+      orgId: "org-1",
+      workflowId: WF,
+      createdBy: "admin-1",
+    });
+    const third = await tokens.mint({
+      orgId: "org-1",
+      workflowId: WF,
+      createdBy: "admin-1",
+    });
+    // Fixed clock in this harness: all three createdAt values tie, so id DESC decides.
+    const expected = [first, second, third]
+      .map((entry) => entry.record.id)
+      .sort()
+      .reverse();
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 4; page += 1) {
+      const path = `/api/workflows/tokens?limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const response = await get(routes, path);
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        data: { items: { id: string }[]; nextCursor: string | null };
+      };
+      seen.push(...body.data.items.map((item) => item.id));
+      cursor = body.data.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen).toEqual(expected);
+    expect(new Set(seen).size).toBe(3);
+
+    const badLimit = await get(routes, "/api/workflows/tokens?limit=0");
+    expect(badLimit.status).toBe(400);
+    expect(((await badLimit.json()) as { code: string }).code).toBe("INVALID_PAGE_LIMIT");
+    expect((await get(routes, "/api/workflows/tokens?offset=1")).status).toBe(400);
+    const corrupt = await get(routes, "/api/workflows/tokens?cursor=not-a-token");
+    expect(corrupt.status).toBe(400);
+    expect(((await corrupt.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+
+    const foreign = cursorCodec.encode({
+      kind: "workflows.list",
+      fingerprint: workflowTokenListFingerprint(),
+      position: ["2026-12-05T10:00:00.000Z", first.record.id],
+    });
+    const refused = await get(
+      routes,
+      `/api/workflows/tokens?cursor=${encodeURIComponent(foreign)}`,
+    );
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+    expect(WORKFLOW_TOKEN_LIST_CURSOR_KIND).toBe("workflows.tokens");
   });
 
   it("revokes by id and answers not-found for an unknown id", async () => {
