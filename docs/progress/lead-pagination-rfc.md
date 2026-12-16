@@ -1,9 +1,9 @@
 # lead — Backend API pagination RFC (separate proposal)
 
 **State:** pagination RFC written and committed; **awaiting owner approval; no product code started**
-**Branch / SHA:** main @ `c433808b` (localized-publishing evaluation; previous per-route evaluation `9625b8a1`; surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
-**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md`, `docs/progress/lead-pagination-rfc.md`
-**Updated:** 2026-12-16T11:17:02-05:00
+**Branch / SHA:** main @ `535fcfa1` (master execution plan; prior localization evaluation `c433808b`; surface evaluation `991d5293`; pagination RFC `7ae64b55`; UX RFC `8bfa777e`)
+**Owns:** `docs/2026-12-16/RFC-API-PAGINATION.md`, `docs/2026-12-16/MASTER-EXECUTION-PLAN.md`, `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md`, `docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md`, `docs/progress/lead-pagination-rfc.md`
+**Updated:** 2026-12-16T11:32:24-05:00
 
 ## Done
 
@@ -24,6 +24,7 @@
 - Commit `0fbf2568` simplifies the vocabulary after owner found “page target” confusing. Canonical operator terms are now only **Content entry**, **Layout**, **Route**. Route is the complete path+locale -> Layout + optional Content concept. Retire “URL tree”, “routing page”, “page target”, “page binding” from the UI; do not add a page-target tab. Target storage: one reserved `route` document type in the shared documents store per route, replacing both binding-shaped `type:"page"` rows and the single `page_tree/main` array; shared binding reuse may stay internal only if later needed. Historical evaluation sections were aligned to this target vocabulary. Still evaluation only, no code changed.
 - Commit `9625b8a1` adds scalability/flexibility check for one Route record per path/locale: more flexible than one page_tree array for concurrent edits, indexed path lookup, per-route lifecycle/history/keyset lists, advanced routing attributes later. Conditions: normalised unique path index, explicit per-route vs atomic batch publishing, refs validation, route read caching only on measured need; no microservice/DB unless measured. No product code changed.
 - Commit `c433808b` creates `docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md` and adds localization dependency to implementation sequence. Verdict: multi-locale Content needs persistent per-locale draft/published state, not UI-only publish checkboxes. Current admin hardcodes en-US, one row-level status cannot represent per-locale states; saving a published row leaves stored status published and can go live immediately (static code + walk-f evidence). Recommended: one logical entry with locale tabs, Save Draft never alters live, derived per-locale statuses, Publish dialog current/selected/all with readiness validation; shared/non-localizable fields shown once and shared changes publish globally, not for one locale accidentally. Public reads only published slices with explicit fallback. This is a proposed scope extension, evaluation only, no code changed.
+- Commit `535fcfa1` creates `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` and marks it the orchestration source in `IMPLEMENTATION-SEQUENCE.md`. It consolidates all proposals into one agent plan: approval/decision freeze A–G; Wave 1 FND shared pagination + MODEL document/route ownership in parallel; Wave 2 LOCALE model, workflow runs and SWEEP domains, Routes/Layouts; Wave 3 Postgres SEARCH + Entries API/UI and Routes/Layouts UX; Wave 4 full integration, benchmark, reviews, browser walks. Includes ownership guardrails, dependencies, gates, definition of done. Still plan only, no implementation goal active, no product code changed.
 
 ## In flight
 
@@ -52,6 +53,7 @@
 | Sequencing document formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 109 lines after surface-prereq note; 0 trailing whitespace; 0 replacement characters |
 | Content-surfaces evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-CONTENT-SURFACES.md` | 0 | 184 lines after scalability/flexibility check; 0 trailing whitespace; 0 replacement characters |
 | Localization evaluation formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/EVALUATION-LOCALIZED-PUBLISHING.md docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 111 lines evaluation; sequence now 112 lines; 0 trailing whitespace/replacement characters |
+| Master execution plan formatting | `node -e` line/trailing-whitespace/replacement-character check + `git diff --check -- docs/2026-12-16/MASTER-EXECUTION-PLAN.md docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md` | 0 | 196-line plan; 113-line sequence; 0 trailing whitespace/replacement characters; balanced fenced diagram |
 | Product tests/typecheck/build | not run | — | RFC only; no product files changed; not claimed |
 | Pagination/runtime concurrency/load tests | not run | — | all edge examples and scale statements are static code analysis/design proposals, not measured results |
 
@@ -73,4 +75,4 @@
 
 ## Resume here
 
-> Start from `c433808b` on `main`. Read `docs/2026-12-16/IMPLEMENTATION-SEQUENCE.md`, `EVALUATION-CONTENT-SURFACES.md`, `EVALUATION-LOCALIZED-PUBLISHING.md`, the pagination RFC and the Content UX review. Get explicit approval/amendments before coding; no implementation goal is active. Canonical terms: Content entries, Routes (path/locale + Layout + optional content), Layouts; shared documents with dedicated types. If approved, resolve the page/content collision before Stage 2A search projection, add persistent per-locale publication state before multi-locale publish UX, and treat Routes/Layouts as separately approved workspaces sharing primitives. Do not implement from this evaluation alone.
+> Start from `535fcfa1` on `main`. Read `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` first; it consolidates the pagination RFC, Content UX review, and both evaluations. Then read the linked sources as needed. Get explicit owner approval/amendments to its scope and decisions A–G before coding; no implementation goal is active. After approval, pin a run-scoped state/backlog and dispatch Wave 1 as two parallel lanes: FND shared pagination foundation and MODEL route/document ownership. Do not implement or launch agents from this plan alone.
