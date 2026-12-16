@@ -1,0 +1,265 @@
+import { randomUUID } from "node:crypto";
+import type {
+  CreateRouteInput,
+  DocumentDTO,
+  DocumentRowStore,
+  ResolvedRoute,
+  RouteData,
+  RouteDocumentStore,
+  RouteDTO,
+  RouteService,
+  TenantSettingsStore,
+  UpdateRouteInput,
+} from "../../../kernel/documents/ports";
+import { ConflictError, NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
+import { RouteEvents } from "../events";
+import type { SettingsReader } from "../shared/settings-reader";
+import { storageSettingsReader } from "../shared/settings-reader";
+import { DEFAULT_DEFAULT_LOCALE } from "./constants";
+
+/** RouteStores: the shared row store, the indexed route lookup and tenant locale settings. */
+type RouteStores = DocumentRowStore &
+  RouteDocumentStore &
+  Pick<TenantSettingsStore, "getTenantSettings">;
+
+/**
+ * Normalize a URL path for route matching ("/about/" -> "/about", "about" -> "/about").
+ *
+ * The storefront and the route API both use this one spelling, so a rule written as `/about/` is found when the
+ * request asks for `/about`. Write-time validation is stricter (`canonicalRoutePath`); this function stays total
+ * because the edge passes arbitrary request URLs through it.
+ */
+export function normalizeRoutePath(url: string): string {
+  if (!url || url === "/") return "/";
+  const path = url.startsWith("/") ? url : `/${url}`;
+  return path.replace(/\/+$/, "") || "/";
+}
+
+/** The request URL may be absolute or relative: match by its pathname, never its query or hash. */
+export function routePathFromUrl(url: string): string {
+  try {
+    return normalizeRoutePath(new URL(url, "http://localhost").pathname);
+  } catch {
+    return normalizeRoutePath(url.split(/[?#]/, 1)[0] ?? "/");
+  }
+}
+
+/**
+ * Validate and canonicalize the operator-supplied path before it is stored or compared.
+ *
+ * Leading slash is added and trailing/duplicate slashes are removed; query strings, fragments, whitespace and
+ * backslashes are rejected because they are not part of a route's path identity. The DB unique index is over this
+ * canonical value, so `/about` and `/about/` cannot become two routes.
+ */
+export function canonicalRoutePath(raw: unknown): string {
+  if (typeof raw !== "string") throw new ValidationError("path", "path must be a string");
+  const trimmed = raw.trim();
+  if (!trimmed) throw new ValidationError("path", "path is required");
+  if (/[?#\s\\]/.test(trimmed)) {
+    throw new ValidationError(
+      "path",
+      "path must be a URL path without query, fragment, whitespace or backslashes",
+    );
+  }
+  return normalizeRoutePath(trimmed.replace(/\/{2,}/g, "/"));
+}
+
+/** Canonical BCP 47 locale (the same spelling the edge resolves), or the tenant's default locale when omitted. */
+export function canonicalRouteLocale(raw: unknown, fallback: string): string {
+  const candidate = typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
+  let canonical: string | undefined;
+  try {
+    canonical = Intl.getCanonicalLocales(candidate)[0];
+  } catch {
+    canonical = undefined;
+  }
+  if (!canonical) throw new ValidationError("locale", `'${candidate}' is not a valid locale`);
+  return canonical;
+}
+
+function canonicalLayoutRef(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new ValidationError("layoutRef", "layoutRef must be a non-empty string");
+  }
+  return raw.trim();
+}
+
+function canonicalContentRef(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== "string") {
+    throw new ValidationError("contentRef", "contentRef must be a string or null");
+  }
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : null;
+}
+
+function validateRouteShape(input: {
+  path: unknown;
+  locale: unknown;
+  layoutRef: unknown;
+  contentRef: unknown;
+  defaultLocale: string;
+}): RouteData {
+  return {
+    path: canonicalRoutePath(input.path),
+    locale: canonicalRouteLocale(input.locale, input.defaultLocale),
+    layoutRef: canonicalLayoutRef(input.layoutRef),
+    contentRef: canonicalContentRef(input.contentRef),
+  };
+}
+
+/** Reads a stored route's validated data. A row whose stored shape is not a route is a server bug, not a miss. */
+function routeData(row: DocumentDTO): RouteData {
+  const data = row.data;
+  if (
+    typeof data.path !== "string" ||
+    typeof data.locale !== "string" ||
+    typeof data.layoutRef !== "string"
+  ) {
+    throw new ValidationError("route", `route document ${row.id} has an invalid data shape`);
+  }
+  return {
+    path: data.path,
+    locale: data.locale,
+    layoutRef: data.layoutRef,
+    contentRef: typeof data.contentRef === "string" ? data.contentRef : null,
+  };
+}
+
+function toRouteDTO(row: DocumentDTO): RouteDTO {
+  return { ...row, type: "route", data: routeData(row) };
+}
+
+function toResolvedRoute(row: DocumentDTO): ResolvedRoute {
+  const data = routeData(row);
+  return {
+    routeId: row.id,
+    path: data.path,
+    locale: data.locale,
+    layoutRef: data.layoutRef,
+    contentRef: data.contentRef,
+  };
+}
+
+export function createRoutesService(
+  storage: RouteStores,
+  readSettings: SettingsReader = storageSettingsReader(storage),
+): RouteService {
+  async function defaultLocale(orgId: string): Promise<string> {
+    const settings = await readSettings(orgId);
+    return settings?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
+  }
+
+  async function requireRoute(orgId: string, id: string): Promise<DocumentDTO> {
+    const row = await storage.findDocumentById(orgId, id);
+    if (!row || row.orgId !== orgId || row.type !== "route") {
+      throw new NotFoundError("Route", id);
+    }
+    return row;
+  }
+
+  return {
+    async resolveByUrl(orgId, url, locale) {
+      const path = routePathFromUrl(url);
+      const fallback = canonicalRouteLocale(undefined, await defaultLocale(orgId));
+      let requested: string;
+      try {
+        requested = canonicalRouteLocale(locale, fallback);
+      } catch {
+        // A malformed request locale is not a route identity; the tenant default is the only safe lookup.
+        requested = fallback;
+      }
+      let row = await storage.findPublishedRouteByPath(orgId, path, requested);
+      if (!row && requested !== fallback) {
+        row = await storage.findPublishedRouteByPath(orgId, path, fallback);
+      }
+      return row ? toResolvedRoute(row) : null;
+    },
+
+    async listRoutes(orgId) {
+      const rows = await storage.listDocuments(orgId, { type: "route", limit: 500 });
+      return rows
+        .filter((row) => row.type === "route")
+        .map(toRouteDTO)
+        .sort((a, b) => a.data.path.localeCompare(b.data.path) || a.data.locale.localeCompare(b.data.locale));
+    },
+
+    async getRoute(orgId, id) {
+      const row = await storage.findDocumentById(orgId, id);
+      if (!row || row.orgId !== orgId || row.type !== "route") return null;
+      return toRouteDTO(row);
+    },
+
+    async createRoute(orgId, input: CreateRouteInput) {
+      const data = validateRouteShape({
+        path: input.path,
+        locale: input.locale,
+        layoutRef: input.layoutRef,
+        contentRef: input.contentRef,
+        defaultLocale: await defaultLocale(orgId),
+      });
+      const duplicate = await storage.findPublishedRouteByPath(orgId, data.path, data.locale);
+      if (duplicate) {
+        throw new ConflictError(`A route already exists for ${data.path} (${data.locale})`, {
+          path: data.path,
+          locale: data.locale,
+        });
+      }
+      const created = await storage.createDocument(
+        {
+          orgId,
+          type: "route",
+          // The row key is an opaque stable id: path+locale is the route's identity and is enforced by the unique
+          // expression index, so editing either field never needs a row-key rewrite (and never collides on it).
+          key: randomUUID(),
+          segment: "default",
+          data: { ...data },
+          status: "published",
+        },
+        (row) => ({
+          topic: RouteEvents.CREATED,
+          payload: { orgId, id: row.id, path: data.path, locale: data.locale },
+        }),
+      );
+      return toRouteDTO(created);
+    },
+
+    async updateRoute(orgId, id, input: UpdateRouteInput) {
+      const existing = await requireRoute(orgId, id);
+      const current = routeData(existing);
+      const data = validateRouteShape({
+        path: input.path === undefined ? current.path : input.path,
+        locale: input.locale === undefined ? current.locale : input.locale,
+        layoutRef: input.layoutRef === undefined ? current.layoutRef : input.layoutRef,
+        contentRef: input.contentRef === undefined ? current.contentRef : input.contentRef,
+        defaultLocale: await defaultLocale(orgId),
+      });
+      if (data.path !== current.path || data.locale !== current.locale) {
+        const duplicate = await storage.findPublishedRouteByPath(orgId, data.path, data.locale);
+        if (duplicate && duplicate.id !== existing.id) {
+          throw new ConflictError(`A route already exists for ${data.path} (${data.locale})`, {
+            path: data.path,
+            locale: data.locale,
+          });
+        }
+      }
+      const updated = await storage.updateDocument(orgId, existing.id, { ...data }, existing.meta, undefined, {
+        topic: RouteEvents.UPDATED,
+        payload: { orgId, id: existing.id, path: data.path, locale: data.locale },
+      });
+      if (updated.status !== "published") {
+        const published = await storage.publishDocument(orgId, existing.id, {
+          topic: RouteEvents.PUBLISHED,
+          payload: { orgId, id: existing.id, path: data.path, locale: data.locale },
+        });
+        return toRouteDTO(published);
+      }
+      return toRouteDTO(updated);
+    },
+
+    async deleteRoute(orgId, id) {
+      const existing = await requireRoute(orgId, id);
+      await storage.deleteDocument(orgId, existing.id);
+    },
+  };
+}

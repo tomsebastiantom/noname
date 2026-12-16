@@ -4,7 +4,7 @@ import type { AssetDocumentService, AssetReadGrant } from "./assets";
 import type { DocumentEnvironment } from "./common";
 import type { ContentDocumentService, ContentTypeDocumentService } from "./content-services";
 import type { LayoutDocumentService } from "./layout";
-import type { PageTreeService } from "./pages";
+import type { RouteService } from "./routes";
 import type { TenantSettingsService } from "./tenant-service";
 
 export interface DocumentService {
@@ -13,7 +13,7 @@ export interface DocumentService {
   content: ContentDocumentService;
   layout: LayoutDocumentService;
   assets: AssetDocumentService;
-  pages: PageTreeService;
+  routes: RouteService;
   resolveRefs(
     orgId: string,
     ids: string[],

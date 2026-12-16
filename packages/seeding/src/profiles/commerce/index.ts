@@ -652,54 +652,41 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
   const productContentRef = `product:${productId}`;
   const routes = [
     {
-      key: "product-demo",
+      path: "/",
+      layoutRef: HOME_LAYOUT_KEY,
+      contentRef: productContentRef,
+    },
+    {
       path: productPath,
       layoutRef: PRODUCT_DETAIL_LAYOUT_KEY,
       contentRef: productContentRef,
     },
     {
-      key: "collection-all",
       path: "/collections/all",
       layoutRef: COLLECTION_LAYOUT_KEY,
       contentRef: null,
     },
-    { key: "product-search", path: "/search", layoutRef: SEARCH_LAYOUT_KEY, contentRef: null },
+    { path: "/search", layoutRef: SEARCH_LAYOUT_KEY, contentRef: null },
   ];
 
-  // The home grid and detail page bind the demo product; collection/search pages load published content.
-  await api("PUT", `/api/documents/routing/pages/${HOME_LAYOUT_KEY}`, {
-    layoutRef: HOME_LAYOUT_KEY,
-    contentRef: productContentRef,
-  });
-  for (const route of routes) {
-    await api("PUT", `/api/documents/routing/pages/${route.key}`, {
-      layoutRef: route.layoutRef,
-      contentRef: route.contentRef,
-    });
-  }
+  const { data: existingRoutes } = await api<{
+    data: { id: string; data: { path: string; locale: string } }[];
+  }>("GET", "/api/documents/routes");
 
-  const { data: tree } = await api<{
-    data: { pages: Array<{ id: string; slug: Record<string, string>; pageId: string }> } | null;
-  }>("GET", "/api/documents/page_tree/main");
-  const pages = tree?.pages ?? [];
+  // The home grid and detail page bind the demo product; collection/search pages load published content.
   for (const route of routes) {
-    const exists = pages.some(
-      (entry) =>
-        entry.pageId === route.key ||
-        entry.slug["en-US"] === route.path ||
-        Object.values(entry.slug).includes(route.path),
+    const body = { path: route.path, locale: "en-US", layoutRef: route.layoutRef, contentRef: route.contentRef };
+    const existing = existingRoutes.find(
+      (row) => row.data.path === route.path && row.data.locale === "en-US",
     );
-    if (!exists) {
-      pages.push({
-        id: `pg-${route.key}`,
-        slug: { "en-US": route.path },
-        pageId: route.key,
-      });
+    if (existing) {
+      await api("PUT", `/api/documents/routes/${existing.id}`, body);
+    } else {
+      await api("POST", "/api/documents/routes", body);
     }
   }
 
-  await api("PUT", "/api/documents/page_tree/main", { pages });
-  console.log(`Page routing: ${routes.map((route) => `${route.path} → ${route.key}`).join(", ")}`);
+  console.log(`Page routing: ${routes.map((route) => `${route.path} → ${route.layoutRef}`).join(", ")}`);
 }
 
 async function runCommerceSeed(context: SeedContext) {

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
-  PageTreeService,
+  RouteService,
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { AnalyticsService } from "../analytics/ports";
@@ -77,7 +77,7 @@ function serviceWith(enabled: string[]) {
   const tenantSettings = {
     get: async () => ({ defaultLocale: "en-US" }),
   } as unknown as TenantSettingsService;
-  const pages = { resolveByUrl: vi.fn() } as unknown as PageTreeService;
+  const pages = { resolveByUrl: vi.fn() } as unknown as RouteService;
   const audiences = {
     getActiveMemberships: vi.fn(async () => []),
   } as unknown as AudienceMembershipService & AudienceExperienceDeliveryService;

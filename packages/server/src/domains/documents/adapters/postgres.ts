@@ -514,6 +514,29 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .where(and(...conditions));
       return row ? mapDocument(row) : null;
     },
+    /**
+     * Storefront hot path: one published live route for `(org, environment, path, locale)`.
+     *
+     * The query is the shape `documents_route_path_unique` indexes; it never lists documents and filters in memory.
+     * `path` and `locale` are the canonical values written by the route service.
+     */
+    async findPublishedRouteByPath(orgId, path, locale, environment = "live") {
+      const [row] = await db
+        .select()
+        .from(documents)
+        .where(
+          and(
+            eq(documents.orgId, orgId),
+            eq(documents.type, "route"),
+            eq(documents.environment, environment),
+            eq(documents.status, "published"),
+            sql`${documents.data}->>'path' = ${path}`,
+            sql`${documents.data}->>'locale' = ${locale}`,
+          ),
+        )
+        .limit(1);
+      return row ? mapDocument(row) : null;
+    },
     async findDocumentById(orgId, id) {
       const [row] = await db
         .select()

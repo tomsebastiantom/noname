@@ -208,7 +208,6 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   saveLayoutEntry: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
   saveContentEntry: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   saveRoutingPage: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
-  saveMainTree: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
 
   // flags and team
   toggleBooleanFlag: { all: [PERMISSIONS.FLAGS_WRITE] },

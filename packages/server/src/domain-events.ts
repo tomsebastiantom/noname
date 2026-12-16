@@ -4,8 +4,7 @@ import {
   ContentEvents,
   ContentTypeEvents,
   LayoutEvents,
-  PageEvents,
-  PageTreeEvents,
+  RouteEvents,
   TenantSettingsEvents,
 } from "./domains/documents/events";
 import { FlagEvents } from "./domains/flags/events";
@@ -23,8 +22,7 @@ export const DOMAIN_EVENT_SOURCES = [
   ContentTypeEvents,
   LayoutEvents,
   AssetEvents,
-  PageEvents,
-  PageTreeEvents,
+  RouteEvents,
   TenantSettingsEvents,
   FlagEvents,
   FormEvents,
@@ -40,8 +38,7 @@ export type DomainEventName =
   | ValueOf<typeof ContentTypeEvents>
   | ValueOf<typeof LayoutEvents>
   | ValueOf<typeof AssetEvents>
-  | ValueOf<typeof PageEvents>
-  | ValueOf<typeof PageTreeEvents>
+  | ValueOf<typeof RouteEvents>
   | ValueOf<typeof TenantSettingsEvents>
   | ValueOf<typeof FlagEvents>
   | ValueOf<typeof FormEvents>

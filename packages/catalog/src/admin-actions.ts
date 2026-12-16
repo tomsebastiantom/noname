@@ -353,36 +353,23 @@ export const adminActionSchemas = {
       "Change the signed-in person's own display name — the target is the session, not a parameter",
   },
   listRoutingPages: {
-    description: "List routing page documents",
+    description: "List route documents",
   },
   loadRoutingPage: {
     params: z.object({
-      pageKey: z.string().min(1),
+      id: z.string().min(1),
     }),
-    description: "Load one routing page document by key",
+    description: "Load one route document",
   },
   saveRoutingPage: {
     params: z.object({
-      pageKey: z.string().min(1),
+      id: z.string().min(1).optional(),
+      path: z.string().min(1),
+      locale: z.string().min(1),
       layoutRef: z.string().min(1),
       contentRef: z.string().nullable().optional(),
     }),
-    description: "Save a routing page document draft",
-  },
-  loadMainTree: {
-    description: "Load the storefront URL page tree",
-  },
-  saveMainTree: {
-    params: z.object({
-      pages: z.array(
-        z.object({
-          id: z.string().min(1),
-          pageId: z.string().min(1),
-          slug: z.record(z.string(), z.string()),
-        }),
-      ),
-    }),
-    description: "Save the storefront URL page tree",
+    description: "Create or update a route document",
   },
   listReplaySessions: {
     params: z

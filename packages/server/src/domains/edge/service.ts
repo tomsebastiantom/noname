@@ -6,7 +6,7 @@ import { layoutEntry } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
-  PageTreeService,
+  RouteService,
   ResolvedLayout,
   TenantSettingsService,
   TenantSettingsView,
@@ -21,7 +21,7 @@ import type {
   ExperienceDecisionDimensions,
 } from "../audiences/ports";
 import { redactAuthProviderSecrets } from "../documents";
-import { normalizeRoutePath } from "../documents/services/pages.service";
+import { routePathFromUrl } from "../documents/services/routes.service";
 import { pickLocalizedValue } from "../documents/shared/locale";
 import type { FlagService } from "../flags/ports";
 import { type DroppedBlock, filterSpecForPermissions } from "./filter-spec";
@@ -143,7 +143,7 @@ export function createEdgeService(
   audiences: AudienceMembershipService & AudienceExperienceDeliveryService,
   flagService: FlagService,
   analytics: AnalyticsService,
-  pages: PageTreeService,
+  routes: RouteService,
   extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> },
 ): EdgeService {
   // Read once at construction: the surface decision is configuration, not request state, and resolving it here
@@ -181,7 +181,7 @@ export function createEdgeService(
       };
 
       const { template, contentRef, locale, pageKey } = await resolvePageRequest(
-        pages,
+        routes,
         settings,
         siteId,
         options,
@@ -643,7 +643,7 @@ interface PageRequest {
  * produces a page key, so flags and experience attribution stay keyed to what was asked for.
  */
 async function resolvePageRequest(
-  pages: PageTreeService,
+  routes: RouteService,
   settings: () => Promise<TenantSettingsView>,
   siteId: string,
   options: GetSchemaOptions,
@@ -655,7 +655,7 @@ async function resolvePageRequest(
   if (options.url) {
     const requestSettings = await settings();
     locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
-    const route = await pages.resolveByUrl(siteId, options.url, locale);
+    const route = await routes.resolveByUrl(siteId, options.url, locale);
     if (route) {
       template = route.layoutRef || template;
       contentRef = route.contentRef || contentRef;
@@ -683,12 +683,7 @@ function toExperienceAttribution(decision: ExperienceDecisionDimensions): Experi
 
 function normalizePageKey(url: string | undefined, template: string): string {
   if (!url) return template;
-  try {
-    return normalizeRoutePath(new URL(url, "http://localhost").pathname);
-  } catch (cause) {
-    noteSwallowed("edge.service#2", cause);
-    return normalizeRoutePath(url.split(/[?#]/, 1)[0] ?? "/");
-  }
+  return routePathFromUrl(url);
 }
 
 function canonicalLocale(locale: string | null): string | null {

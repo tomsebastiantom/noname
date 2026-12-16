@@ -6,6 +6,7 @@ import type { ContentTypeRegistry } from "./content-type-registry";
 import type { DocumentOpLog } from "./document-op-log";
 import type { DocumentRowStore } from "./document-row-store";
 import type { DocumentVersionHistory } from "./document-version-history";
+import type { RouteDocumentStore } from "./routes";
 import type { TenantSettingsStore } from "./tenant-settings-store";
 
 /**
@@ -37,9 +38,9 @@ import type { TenantSettingsStore } from "./tenant-settings-store";
  *
  * ## Where the aggregates do not line up
  *
- * `LayoutDocumentStore` and `PageTreeStore` do not exist, because a layout and a page tree have no
- * storage method of their own — they are rows of the shared `documents` table, written through
- * `DocumentRowStore`. Inventing empty interfaces to match the row's wording would be decoration.
+ * `LayoutDocumentStore` does not exist, because a layout has no storage method of its own — it is a
+ * row of the shared `documents` table, written through `DocumentRowStore`. Routes add exactly one
+ * indexed lookup (`RouteDocumentStore.findPublishedRouteByPath`) for the storefront hot path.
  * Content, layout, page, asset and the forms domain's own types all share that one row, which is
  * why the fat part of the old interface could not be split "by aggregate": see the SRV-CX-02 report.
  */
@@ -52,4 +53,5 @@ export interface DocumentStorage
     AssetDocumentStore,
     ContentSnapshotStore,
     DocumentVersionHistory,
-    DocumentOpLog {}
+    DocumentOpLog,
+    RouteDocumentStore {}

@@ -3,8 +3,8 @@ import type { ContentEntryRef, MediaRef } from "../refs";
 
 // Unified documents domain ports.
 //
-// `content`, `content_type`, `tenant_settings`, `layout`, `asset`, `page`,
-// `page_tree` are separate document-TYPES. They keep SEPARATE TypeScript
+// `content`, `content_type`, `tenant_settings`, `layout`, `asset`, `route`
+// are separate document-TYPES. They keep SEPARATE TypeScript
 // DTOs/ports, separate versions, separate statuses, and separate event names —
 // only the storage table is shared. A generic `DocumentStorage` implements every
 // type behind one interface so the shared mechanism lives once.
@@ -14,8 +14,7 @@ export type DocumentEnvironment = "live" | "preview";
 export type DocumentType =
   | "content"
   | "content_type"
-  | "page"
-  | "page_tree"
+  | "route"
   | "tenant_settings"
   | "asset"
   | "layout"

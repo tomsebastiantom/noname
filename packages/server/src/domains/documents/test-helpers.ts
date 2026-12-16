@@ -110,6 +110,16 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     countDocuments: async () => 0,
     listPublishedContent: async () => [],
     findDocument: async () => null,
+    findPublishedRouteByPath: async (orgId, path, locale) =>
+      Object.values(docs).find(
+        (doc) =>
+          doc.orgId === orgId &&
+          doc.type === "route" &&
+          doc.status === "published" &&
+          doc.environment === "live" &&
+          doc.data.path === path &&
+          doc.data.locale === locale,
+      ) ?? null,
     updateDocument: async () => {
       throw new Error("not used");
     },

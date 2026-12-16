@@ -170,18 +170,12 @@ async function collectDocumentIds(
     for (const row of entries) ids.add(row.id);
   }
 
-  const tree = await fetchJsonOptional<{ data: { id?: string } | null }>(
-    `${API_BASE}/api/documents/page_tree/main`,
+  const routesRes = await fetchJsonOptional<{ data: DocumentRow[] }>(
+    `${API_BASE}/api/documents/routes`,
     headers,
   );
-  if (tree?.data?.id) ids.add(tree.data.id);
-
-  const pagesRes = await fetchJsonOptional<{ data: DocumentRow[] }>(
-    `${API_BASE}/api/documents/routing/pages`,
-    headers,
-  );
-  if (pagesRes?.data) {
-    for (const row of pagesRes.data) ids.add(row.id);
+  if (routesRes?.data) {
+    for (const row of routesRes.data) ids.add(row.id);
   }
 
   return [...ids];

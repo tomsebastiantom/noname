@@ -722,7 +722,7 @@ export const adminPagesSpec = adminPanelSpec(["loadPages", "pagesAdmin"], {
     props: panelProps(
       {},
       "Pages",
-      "Routing page documents (layout + contentRef). Use URL tree for storefront path mappings.",
+      "Routes: a public path and locale rendered by a layout and optional content entry.",
       pageEntryAdminLabels,
     ),
   },
@@ -733,8 +733,8 @@ export const adminPagesTreeSpec = adminPanelSpec(["treeAdmin"], {
     type: "PageTreeAdmin",
     props: panelProps(
       { locale: "en-US", pageDocumentsHref: "/admin/pages" },
-      "URL tree",
-      "Maps storefront paths to page document keys.",
+      "Routes overview",
+      "All public paths with their locale, layout, optional content and status.",
       pageTreeAdminLabels,
     ),
   },

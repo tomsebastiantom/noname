@@ -12,10 +12,10 @@ import {
   documentSnapshotRouteTable,
   layoutDtoSchema,
   layoutRouteTable,
-  mainTreeViewDtoSchema,
-  pageRouteTable,
   resolvedContentDtoSchema,
   resolvedLayoutDtoSchema,
+  routeDtoSchema,
+  routeRouteTable,
   storefrontContentRouteTable,
   tenantSettingsDtoSchema,
   tenantSettingsRouteTable,
@@ -115,22 +115,33 @@ describe("document asset wire shapes", () => {
     expect(resolvedContentDtoSchema.safeParse("nope").success).toBe(false);
   });
 
-  it("describes the layout and page paths", () => {
+  it("describes the layout and route paths", () => {
     expect(layoutRouteTable.resolve.path).toBe("/api/documents/layout/:templateName/resolve");
     // Declared POST once while the router registers PUT — the method is asserted, not just the path.
     expect(layoutRouteTable.addVariant).toMatchObject({
       method: "PUT",
       path: "/api/documents/layout/:id/variants",
     });
-    expect(pageRouteTable.mainTree.path).toBe("/api/documents/page_tree/main");
-    expect(pageRouteTable.routingPage.path).toBe("/api/documents/routing/pages/:pageKey");
-    // DEF-WALKH-1: `page` is a content type, so the page-tree upsert may not sit at `PUT /page/:pageKey` — that is
-    // `contentRouteTable.update` for type `page`, and the first-match registration lost the content edit.
-    expect(pageRouteTable.upsertPage).toMatchObject({
+    // Routes are their own resource: never `/:type/:id` for the authored `page` content type.
+    expect(routeRouteTable.list).toMatchObject({ method: "GET", path: "/api/documents/routes" });
+    expect(routeRouteTable.resolve.path).toBe("/api/documents/routes/resolve");
+    expect(routeRouteTable.update).toMatchObject({
       method: "PUT",
-      path: "/api/documents/routing/pages/:pageKey",
+      path: "/api/documents/routes/:id",
     });
-    expect(pageRouteTable.upsertPage.path).not.toBe("/api/documents/page/:pageKey");
+    expect(routeRouteTable.update.path).not.toBe("/api/documents/page/:id");
+  });
+
+  it("accepts a route document and requires the public route fields", () => {
+    const route = {
+      ...ASSET,
+      type: "route",
+      data: { path: "/about", locale: "en-US", layoutRef: "home", contentRef: null },
+    };
+    expect(routeDtoSchema.safeParse(route).success).toBe(true);
+    expect(routeDtoSchema.safeParse({ ...route, data: { ...route.data, contentRef: undefined } }).success).toBe(false);
+    // `page` is authored content now; a platform row may not claim it, and `route` may not be a content row's type.
+    expect(routeDtoSchema.safeParse({ ...route, type: "page" }).success).toBe(false);
   });
 
   it("accepts a layout document and a resolved layout", () => {
@@ -156,22 +167,6 @@ describe("document asset wire shapes", () => {
     );
     const { conflicts: _dropped, ...withoutConflicts } = resolved;
     expect(resolvedLayoutDtoSchema.safeParse(withoutConflicts).success).toBe(false);
-  });
-
-  it("accepts the main page tree with per-locale slugs", () => {
-    const tree = {
-      id: "tree-1",
-      status: "draft",
-      pages: [{ id: "p-1", slug: { "en-US": "home" }, pageId: "page-1" }],
-    };
-
-    expect(mainTreeViewDtoSchema.safeParse(tree).success).toBe(true);
-    expect(
-      mainTreeViewDtoSchema.safeParse({
-        ...tree,
-        pages: [{ id: "p-1", slug: { "en-US": 1 }, pageId: "page-1" }],
-      }).success,
-    ).toBe(false);
   });
 
   it("describes the support surfaces with their methods", () => {

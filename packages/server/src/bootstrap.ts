@@ -582,7 +582,7 @@ export async function createApp(): Promise<Hono> {
     layout: docs.service.layout,
     content: docs.service.content,
     tenantSettings: docs.service.tenantSettings,
-    pages: docs.service.pages,
+    routes: docs.service.routes,
     audiences: audiences.service,
     flags: flags.service,
     analytics: analytics.service,

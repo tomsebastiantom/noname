@@ -10,6 +10,7 @@ import type {
   DocumentRowStore,
   DocumentStorage,
   DocumentVersionHistory,
+  RouteDocumentStore,
   TenantSettingsStore,
 } from "../../../kernel/documents/ports";
 import { REFS_READER_MEMBERS } from "../../../kernel/documents/ports";
@@ -47,6 +48,7 @@ interface Stores {
   ContentSnapshotStore: ContentSnapshotStore;
   DocumentVersionHistory: DocumentVersionHistory;
   DocumentOpLog: DocumentOpLog;
+  RouteDocumentStore: RouteDocumentStore;
 }
 
 type StoreName = keyof Stores;
@@ -98,6 +100,7 @@ const PARTITION = {
   ],
   DocumentVersionHistory: ["listVersions", "versionAt"],
   DocumentOpLog: ["recordDocumentOp", "listDocumentOps"],
+  RouteDocumentStore: ["findPublishedRouteByPath"],
 } as const satisfies { [N in StoreName]: readonly (keyof Stores[N])[] };
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -124,6 +127,7 @@ const disjointPairs: DisjointPairs = {
   ContentSnapshotStore: true,
   DocumentVersionHistory: true,
   DocumentOpLog: true,
+  RouteDocumentStore: true,
 };
 
 /** The surface the real adapter publishes: the ground truth for "what `DocumentStorage` is". */
@@ -156,6 +160,7 @@ describe("DocumentStorage partition", () => {
       ContentSnapshotStore: 8,
       DocumentVersionHistory: 2,
       DocumentOpLog: 2,
+      RouteDocumentStore: 1,
     });
   });
 

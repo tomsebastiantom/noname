@@ -8,9 +8,9 @@ import { registerContentRoutes } from "./routes/content";
 import { registerContentTypeRoutes } from "./routes/content-types";
 import { registerDocumentOpsRoutes } from "./routes/document-ops";
 import { registerLayoutRoutes } from "./routes/layout";
-import { registerPageRoutes } from "./routes/pages";
 import { registerRedirectRoutes } from "./routes/redirects";
 import { registerRefRoutes } from "./routes/refs";
+import { registerRouteRoutes } from "./routes/routes";
 import { registerSnapshotRoutes } from "./routes/snapshots";
 import { registerTenantSettingsRoutes } from "./routes/tenant-settings";
 
@@ -30,7 +30,7 @@ export function createDocumentsRoutes(
   registerTenantSettingsRoutes(routes, deps);
   registerAssetRoutes(routes, deps, assetBinary);
   registerLayoutRoutes(routes, deps);
-  registerPageRoutes(routes, deps);
+  registerRouteRoutes(routes, deps);
   registerRefRoutes(routes, deps);
   registerSnapshotRoutes(routes, deps);
   registerDocumentOpsRoutes(routes, deps);

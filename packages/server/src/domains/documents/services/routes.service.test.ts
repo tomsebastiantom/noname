@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import type { DocumentDTO } from "../../../kernel/documents/ports";
+import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
+import { documentRow, ORG } from "../test-helpers";
+import { validateContentTypeName } from "./content-type-validation";
+import {
+  canonicalRouteLocale,
+  canonicalRoutePath,
+  createRoutesService,
+  normalizeRoutePath,
+} from "./routes.service";
+
+function row(
+  id: string,
+  type: string,
+  data: Record<string, unknown>,
+  patch: Partial<DocumentDTO> = {},
+): DocumentDTO {
+  return { ...documentRow(id, type), data, status: "published", ...patch };
+}
+
+function routeStorage(initial: DocumentDTO[] = []) {
+  const rows = new Map(initial.map((entry) => [entry.id, entry]));
+  let sequence = 0;
+  const lookups: Array<{ orgId: string; path: string; locale: string }> = [];
+
+  const storage = {
+    getTenantSettings: async () => ({ defaultLocale: "en-US" }),
+    async findPublishedRouteByPath(orgId: string, path: string, locale: string) {
+      lookups.push({ orgId, path, locale });
+      return (
+        [...rows.values()].find(
+          (entry) =>
+            entry.orgId === orgId &&
+            entry.type === "route" &&
+            entry.status === "published" &&
+            entry.environment === "live" &&
+            entry.data.path === path &&
+            entry.data.locale === locale,
+        ) ?? null
+      );
+    },
+    async findDocumentById(orgId: string, id: string) {
+      const entry = rows.get(id);
+      return entry && entry.orgId === orgId ? entry : null;
+    },
+    async listDocuments(orgId: string, filters?: { type?: string }) {
+      return [...rows.values()].filter(
+        (entry) =>
+          entry.orgId === orgId &&
+          (!filters?.type || entry.type === filters.type) &&
+          (filters?.limit === undefined || filters.limit > 0),
+      );
+    },
+    async createDocument(
+      input: {
+        orgId: string;
+        type: string;
+        key: string;
+        data: Record<string, unknown>;
+        status?: string;
+      },
+      announce?: (created: DocumentDTO) => unknown,
+    ) {
+      const created = row(`route-${++sequence}`, input.type, input.data, {
+        orgId: input.orgId,
+        key: input.key,
+        status: (input.status as DocumentDTO["status"]) ?? "draft",
+      });
+      rows.set(created.id, created);
+      announce?.(created);
+      return created;
+    },
+    async updateDocument(_orgId: string, id: string, data: Record<string, unknown>) {
+      const existing = rows.get(id);
+      if (!existing) throw new Error(`no row ${id}`);
+      const next = { ...existing, data, updatedAt: new Date() };
+      rows.set(id, next);
+      return next;
+    },
+    async publishDocument(_orgId: string, id: string) {
+      const existing = rows.get(id);
+      if (!existing) throw new Error(`no row ${id}`);
+      const next = { ...existing, status: "published" as const };
+      rows.set(id, next);
+      return next;
+    },
+    async deleteDocument(_orgId: string, id: string) {
+      rows.delete(id);
+    },
+  };
+  return {
+    rows,
+    lookups,
+    storage: storage as unknown as Parameters<typeof createRoutesService>[0],
+  };
+}
+
+describe("route path and locale canonicalization", () => {
+  it("normalizes leading/trailing and duplicate slashes; keeps root", () => {
+    expect(normalizeRoutePath("about/")).toBe("/about");
+    expect(normalizeRoutePath("/about/")).toBe("/about");
+    expect(canonicalRoutePath("/about/")).toBe("/about");
+    expect(canonicalRoutePath(" /products//demo/ ")).toBe("/products/demo");
+    expect(canonicalRoutePath("/")).toBe("/");
+  });
+
+  it("rejects query, fragment, whitespace and backslashes", () => {
+    for (const bad of ["", "   ", "/about?x=1", "/about#top", "/a b", "\\about"]) {
+      expect(() => canonicalRoutePath(bad)).toThrow(ValidationError);
+    }
+  });
+
+  it("canonicalizes locale tags and rejects malformed ones", () => {
+    expect(canonicalRouteLocale("en-us", "en-US")).toBe("en-US");
+    expect(canonicalRouteLocale(undefined, "de-DE")).toBe("de-DE");
+    expect(() => canonicalRouteLocale("not a locale", "en-US")).toThrow(ValidationError);
+  });
+});
+
+describe("reserved document namespace", () => {
+  it("refuses tenant content types named like platform kinds, but keeps authored `page`", () => {
+    for (const reserved of ["route", "layout", "page_tree", "redirect", "asset", "tenant_settings"]) {
+      expect(() => validateContentTypeName(reserved)).toThrow(ValidationError);
+    }
+    expect(() => validateContentTypeName("page")).not.toThrow();
+    expect(() => validateContentTypeName("product")).not.toThrow();
+  });
+});
+
+describe("createRoutesService", () => {
+  it("creates a published reserved `route` document and never writes a content `page` row", async () => {
+    const page = row("content-page-1", "page", {
+      title: { "en-US": "Authored page" },
+      body: { "en-US": "Body" },
+    });
+    const { storage, rows } = routeStorage([page]);
+    const routes = createRoutesService(storage);
+
+    const created = await routes.createRoute(ORG, {
+      path: "about/",
+      locale: "en-us",
+      layoutRef: "home",
+      contentRef: " page:content-page-1 ",
+    });
+
+    expect(created.type).toBe("route");
+    expect(created.status).toBe("published");
+    expect(created.data).toEqual({
+      path: "/about",
+      locale: "en-US",
+      layoutRef: "home",
+      contentRef: "page:content-page-1",
+    });
+    expect(created.key).not.toBe("/about");
+    expect(rows.size).toBe(2);
+    // The authored page row is untouched: route writes cannot alias a content entry.
+    expect(rows.get("content-page-1")?.data).toEqual(page.data);
+    expect(rows.get("content-page-1")?.type).toBe("page");
+  });
+
+  it("defaults the locale to the tenant default and rejects invalid input", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+    const created = await routes.createRoute(ORG, { path: "/", layoutRef: "home" });
+    expect(created.data.locale).toBe("en-US");
+
+    await expect(routes.createRoute(ORG, { path: "/a?b=1", layoutRef: "home" })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    await expect(
+      routes.createRoute(ORG, { path: "/ok", locale: "not a locale", layoutRef: "home" }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(routes.createRoute(ORG, { path: "/ok", layoutRef: "  " })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+  });
+
+  it("refuses a duplicate canonical path+locale across trailing-slash spellings", async () => {
+    const { storage, rows } = routeStorage();
+    const routes = createRoutesService(storage);
+    await routes.createRoute(ORG, { path: "/about", layoutRef: "home" });
+    await expect(routes.createRoute(ORG, { path: "/about/", layoutRef: "other" })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(rows.size).toBe(1);
+  });
+
+  it("lists only `route` documents and can never see a legacy routing-shaped `page` row", async () => {
+    const legacy = row("legacy-routing", "page", { layoutRef: "home", contentRef: "" });
+    const { storage } = routeStorage([legacy]);
+    const routes = createRoutesService(storage);
+    await routes.createRoute(ORG, { path: "/b", layoutRef: "home" });
+    await routes.createRoute(ORG, { path: "/a", layoutRef: "home", locale: "fr-FR" });
+
+    const listed = await routes.listRoutes(ORG);
+    expect(listed.map((entry) => `${entry.data.locale}:${entry.data.path}`)).toEqual([
+      "fr-FR:/a",
+      "en-US:/b",
+    ]);
+    expect(listed.some((entry) => entry.id === legacy.id)).toBe(false);
+    expect(await routes.getRoute(ORG, legacy.id)).toBeNull();
+  });
+
+  it("resolves the storefront URL through the indexed path+locale lookup, with default-locale fallback", async () => {
+    const { storage, lookups } = routeStorage();
+    const routes = createRoutesService(storage);
+    await routes.createRoute(ORG, {
+      path: "/about",
+      locale: "en-US",
+      layoutRef: "about-layout",
+      contentRef: "page:about",
+    });
+    await routes.createRoute(ORG, { path: "/a-propos", locale: "fr-FR", layoutRef: "fr-layout" });
+
+    const exact = await routes.resolveByUrl(ORG, "/a-propos/?utm=1", "fr-FR");
+    expect(exact).toMatchObject({
+      path: "/a-propos",
+      locale: "fr-FR",
+      layoutRef: "fr-layout",
+      contentRef: null,
+    });
+
+    // A locale with no dedicated route still resolves the default-locale path, preserving route availability.
+    const fallback = await routes.resolveByUrl(ORG, "/about/", "de-DE");
+    expect(fallback).toMatchObject({ path: "/about", locale: "en-US", layoutRef: "about-layout" });
+    expect(lookups).toContainEqual({ orgId: ORG, path: "/about", locale: "en-US" });
+
+    expect(await routes.resolveByUrl(ORG, "/missing", "en-US")).toBeNull();
+  });
+
+  it("updates in place without changing the opaque key and rejects a move onto another route", async () => {
+    const { storage, rows } = routeStorage();
+    const routes = createRoutesService(storage);
+    const first = await routes.createRoute(ORG, { path: "/one", layoutRef: "home" });
+    await routes.createRoute(ORG, { path: "/two", layoutRef: "home" });
+
+    const updated = await routes.updateRoute(ORG, first.id, {
+      path: "/one-renamed/",
+      locale: "fr-fr",
+      contentRef: null,
+    });
+    expect(updated.id).toBe(first.id);
+    expect(updated.key).toBe(first.key);
+    expect(updated.data).toMatchObject({ path: "/one-renamed", locale: "fr-FR", contentRef: null });
+
+    await expect(
+      routes.updateRoute(ORG, first.id, { path: "/two", locale: "en-US" }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(rows.get(first.id)?.data.path).toBe("/one-renamed");
+    await expect(routes.updateRoute(ORG, "missing", { path: "/x" })).rejects.toThrow("Route not found");
+  });
+
+  it("deletes a route row and leaves content pages alone", async () => {
+    const page = row("content-page-1", "page", { title: { "en-US": "Authored page" } });
+    const { storage, rows } = routeStorage([page]);
+    const routes = createRoutesService(storage);
+    const created = await routes.createRoute(ORG, { path: "/x", layoutRef: "home" });
+    await routes.deleteRoute(ORG, created.id);
+    expect(await routes.getRoute(ORG, created.id)).toBeNull();
+    expect(rows.get(page.id)).toEqual(page);
+  });
+});

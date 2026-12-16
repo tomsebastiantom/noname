@@ -185,10 +185,6 @@ export {
   layoutDtoSchema,
   layoutRouteTable,
   layoutsDtoSchema,
-  mainTreeViewDtoSchema,
-  pageDtoSchema,
-  pageRouteTable,
-  pageTreeDtoSchema,
   platformDocumentDtoSchema,
   publicContentItemDtoSchema,
   publicContentPageDtoSchema,
@@ -200,8 +196,10 @@ export {
   resolvedLayoutDtoSchema,
   resolvedRefsDtoSchema,
   resolvedRouteDtoSchema,
-  routingPagesDtoSchema,
-  routingPageViewDtoSchema,
+  routeDataDtoSchema,
+  routeDtoSchema,
+  routeRouteTable,
+  routesDtoSchema,
   snapshotPromoteDtoSchema,
   snapshotPublishDtoSchema,
   snapshotsDtoSchema,
@@ -308,6 +306,7 @@ export {
   notificationUnreadDtoSchema,
   notificationWebhookAckDtoSchema,
 } from "./notifications";
+export * from "./pagination";
 export * from "./platform";
 export * from "./provider-events";
 export {

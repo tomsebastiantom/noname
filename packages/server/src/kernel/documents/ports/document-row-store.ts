@@ -6,7 +6,7 @@ import type { CreateDocumentInput } from "./content-services";
  * The shared document row (`documents`), every document type behind one table.
  *
  * This is the one interface no single aggregate owns — and that is the finding, not an
- * oversight: `content`, `layout`, `page`, `page_tree`, `asset` and the forms' own type are all
+ * oversight: `content`, `layout`, `route`, `asset` and the forms' own type are all
  * written through these ten methods, because the row is polymorphic and the lifecycle (create /
  * find / list / update / publish / archive / delete) is identical for all of them. Duplicating
  * these ten into each type-scoped interface would fake a partition that the schema does not have,

@@ -42,8 +42,7 @@ const documentRowSchema = z.object({
 export const documentTypeDtoSchema = z.enum([
   "content",
   "content_type",
-  "page",
-  "page_tree",
+  "route",
   "tenant_settings",
   "asset",
   "layout",
@@ -472,14 +471,25 @@ export const resolvedLayoutDtoSchema = z.object({
 export type LayoutDto = z.infer<typeof layoutDtoSchema>;
 export type ResolvedLayoutDto = z.infer<typeof resolvedLayoutDtoSchema>;
 
-/** A page document and the main page tree. */
-export const pageDtoSchema = platformDocumentDtoSchema.extend({
-  type: z.literal("page"),
+/**
+ * A route: one public URL path in one locale, rendered by a layout and optional content entry.
+ *
+ * A route is a platform-owned document (`type: "route"`); authored `page` content entries are a tenant content
+ * type and can never share a row with it. The path is stored normalized (leading slash, no trailing slash).
+ */
+export const routeDataDtoSchema = z.object({
+  path: z.string().min(1),
+  locale: z.string().min(1),
+  layoutRef: z.string().min(1),
+  contentRef: z.string().nullable(),
 });
 
-export const pageTreeDtoSchema = platformDocumentDtoSchema.extend({
-  type: z.literal("page_tree"),
+export const routeDtoSchema = platformDocumentDtoSchema.extend({
+  type: z.literal("route"),
+  data: routeDataDtoSchema,
 });
+
+export const routesDtoSchema = z.array(routeDtoSchema);
 
 /**
  * The site's redirect map (F4 D7). One platform document per site, keyed `main`.
@@ -493,37 +503,14 @@ export const redirectDtoSchema = platformDocumentDtoSchema.extend({
   type: z.literal("redirect"),
 });
 
-/** The main tree as the editor reads it: ordered page refs with per-locale slugs. */
-export const mainTreeViewDtoSchema = z.object({
-  id: z.string(),
-  status: documentStatusDtoSchema,
-  pages: z.array(
-    z.object({
-      id: z.string(),
-      slug: z.record(z.string(), z.string()),
-      pageId: z.string(),
-    }),
-  ),
-});
-
-/** A URL resolved to its page and the layout/content it points at. */
+/** A URL resolved to its published route and the layout/content it points at. */
 export const resolvedRouteDtoSchema = z.object({
-  pageId: z.string(),
-  layoutRef: z.string(),
-  contentRef: z.string(),
+  routeId: z.string(),
+  path: z.string(),
   locale: z.string(),
-});
-
-/** A routing page row: the key the URL is matched by and what it serves. */
-export const routingPageViewDtoSchema = z.object({
-  id: z.string(),
-  key: z.string(),
-  status: documentStatusDtoSchema,
   layoutRef: z.string(),
-  contentRef: z.string(),
+  contentRef: z.string().nullable(),
 });
-
-export const routingPagesDtoSchema = z.array(routingPageViewDtoSchema);
 
 /** The layouts API (mounted at `/api/documents`). */
 /** A document's live content as it was at one instant (SRV-CX-03). A snapshot, not a reference. */
@@ -586,41 +573,26 @@ export const layoutRouteTable = {
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
 >;
 
-/** The pages API (mounted at `/api/documents`). */
-export const pageRouteTable = {
-  mainTree: {
+/**
+ * The routes API (mounted at `/api/documents`).
+ *
+ * `resolve` is registered before `:id` so the literal cannot be read as a route id. Routes are reserved platform
+ * documents, so this family never shadows the generic `page` content API.
+ */
+export const routeRouteTable = {
+  list: { method: "GET", path: "/api/documents/routes", response: routesDtoSchema },
+  create: { method: "POST", path: "/api/documents/routes", response: routeDtoSchema },
+  resolve: {
     method: "GET",
-    path: "/api/documents/page_tree/main",
-    response: mainTreeViewDtoSchema,
-  },
-  upsertMainTree: {
-    method: "PUT",
-    path: "/api/documents/page_tree/main",
-    response: pageTreeDtoSchema,
-  },
-  resolveByUrl: {
-    method: "GET",
-    path: "/api/documents/page_tree/resolve",
+    path: "/api/documents/routes/resolve",
     response: resolvedRouteDtoSchema,
   },
-  // The routing row for one page key, under the same `routing/pages` family as the read beside it.
-  // It deliberately does NOT live at `/api/documents/page/:pageKey`: `page` is a registered content type, so that
-  // shape is the generic content update (`contentRouteTable.update`), and Hono's first-match registration made the
-  // two collide — a page entry save wrote a page-tree row and lost the content edit (DEF-WALKH-1).
-  upsertPage: {
-    method: "PUT",
-    path: "/api/documents/routing/pages/:pageKey",
-    response: pageDtoSchema,
-  },
-  routingPages: {
-    method: "GET",
-    path: "/api/documents/routing/pages",
-    response: routingPagesDtoSchema,
-  },
-  routingPage: {
-    method: "GET",
-    path: "/api/documents/routing/pages/:pageKey",
-    response: routingPageViewDtoSchema,
+  get: { method: "GET", path: "/api/documents/routes/:id", response: routeDtoSchema },
+  update: { method: "PUT", path: "/api/documents/routes/:id", response: routeDtoSchema },
+  remove: {
+    method: "DELETE",
+    path: "/api/documents/routes/:id",
+    response: z.object({ deleted: z.literal(true) }),
   },
 } as const satisfies Record<
   string,
@@ -630,7 +602,7 @@ export const pageRouteTable = {
 /**
  * The redirect map API (mounted at `/api/documents`).
  *
- * One row per site under the fixed key `main`, exactly like `page_tree`: the map is a singleton, so "which map is
+ * One row per site under the fixed key `main`: the map is a singleton, so "which map is
  * live" is not a question about ordering. `upsert` is the human write **and** the agent apply target — both reach the
  * same content service, which is what makes a reviewer's edit and an agent's draft share one validation.
  */

@@ -19,7 +19,11 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
-import { type RoutingPageView, routingPageKeyFromPath } from "../../../data/routing-entries";
+import {
+  ROUTING_DEFAULT_LOCALE,
+  type RouteView,
+  routeIdFromPath,
+} from "../../../data/routing-entries";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 
@@ -36,6 +40,8 @@ type PageEntryLabels = {
   allPagesLinkLabel: string;
   urlTreeLinkLabel: string;
   pageKeyLabel: string;
+  localeLabel: string;
+  localeColumnHeader: string;
   statusSeparator: string;
   layoutRefLabel: string;
   layoutRefPlaceholder: string;
@@ -60,25 +66,29 @@ type PageEntryAdminProps = ComponentCtx<PageEntryLabels>;
 
 function PageEntryDetailFields({
   page,
-  pageKey,
+  routeId,
   labels,
   loadError,
 }: {
   page: RoutingPageLoaded;
-  pageKey: string;
+  routeId: string;
   labels: PageEntryLabels;
   loadError: string | null | undefined;
 }) {
   const { submit, pending, error, success } = useCatalogSubmit();
-  const [layoutRef, setLayoutRef] = useState(page.layoutRef);
-  const [contentRef, setContentRef] = useState(page.contentRef);
+  const [path, setPath] = useState(page.data.path);
+  const [locale, setLocale] = useState(page.data.locale);
+  const [layoutRef, setLayoutRef] = useState(page.data.layoutRef);
+  const [contentRef, setContentRef] = useState(page.data.contentRef ?? "");
   const [status] = useState(page.status);
 
   async function handleSave() {
     await submit({
       action: "saveRoutingPage",
       params: {
-        pageKey,
+        id: routeId,
+        path,
+        locale,
         layoutRef,
         contentRef: contentRef || null,
       },
@@ -91,7 +101,8 @@ function PageEntryDetailFields({
   return (
     <div className="max-w-xl">
       <p className="mb-4 text-sm text-muted-foreground">
-        {labels.pageKeyLabel} <span className="font-mono">{pageKey}</span>
+        {labels.pageKeyLabel} <span className="font-mono">{page.data.path}</span>{" "}
+        <span className="font-mono">{page.data.locale}</span>
         {status ? `${labels.statusSeparator}${status}` : ""}
       </p>
 
@@ -113,6 +124,26 @@ function PageEntryDetailFields({
         }}
         className="space-y-4"
       >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="route-path">{labels.pageKeyLabel}</Label>
+          <Input
+            id="route-path"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder={labels.newPageKeyPlaceholder}
+            required
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="route-locale">{labels.localeLabel}</Label>
+          <Input
+            id="route-locale"
+            value={locale}
+            onChange={(e) => setLocale(e.target.value)}
+            placeholder={ROUTING_DEFAULT_LOCALE}
+            required
+          />
+        </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="layout-ref">{labels.layoutRefLabel}</Label>
           <Input
@@ -158,45 +189,47 @@ function PageEntryDetailFields({
 
 function resolvedLoadError(
   labels: PageEntryLabels,
-  pageKey: string,
+  routeId: string,
   loadError: string | null | undefined,
 ): string | null | undefined {
   if (loadError !== ROUTING_PAGE_NOT_FOUND) return loadError;
-  return `${labels.pageNotFoundPrefix} ${pageKey} ${labels.pageNotFoundSuffix}`;
+  return `${labels.pageNotFoundPrefix} ${routeId} ${labels.pageNotFoundSuffix}`;
 }
 
 function PageEntryAdminBody({ props }: PageEntryAdminProps) {
   const labels = props;
-  const pageKey = routingPageKeyFromPath(window.location.pathname);
+  const routeId = routeIdFromPath(window.location.pathname);
   const createCatalog = useCatalogSubmit();
-  const loadAction = pageKey ? "loadRoutingPage" : "listRoutingPages";
-  const loadParams = useMemo(() => (pageKey ? { pageKey } : null), [pageKey]);
+  const loadAction = routeId ? "loadRoutingPage" : "listRoutingPages";
+  const loadParams = useMemo(() => (routeId ? { id: routeId } : null), [routeId]);
 
-  const pages = (useStateValue(ADMIN_STATE.routing.pages) as RoutingPageView[] | undefined) ?? [];
+  const routes = (useStateValue(ADMIN_STATE.routing.pages) as RouteView[] | undefined) ?? [];
   const currentPage = useStateValue(ADMIN_STATE.routing.currentPage) as
     | RoutingPageLoaded
     | undefined;
   const loading = (useStateValue(ADMIN_STATE.routing.loading) as boolean | undefined) ?? true;
   const loadError = resolvedLoadError(
     labels,
-    pageKey,
+    routeId,
     useStateValue(ADMIN_STATE.routing.error) as string | null | undefined,
   );
 
-  const [newPageKey, setNewPageKey] = useState("");
+  const [newPath, setNewPath] = useState("");
+  const [newLocale, setNewLocale] = useState(ROUTING_DEFAULT_LOCALE);
 
   useMountAction(loadAction, loadParams);
 
   async function handleCreate() {
-    const key = newPageKey.trim();
-    if (!key) return;
+    const path = newPath.trim();
+    if (!path) return;
     await createCatalog.run(async () => {
       await createCatalog.executeAction("saveRoutingPage", {
-        pageKey: key,
+        path,
+        locale: newLocale.trim() || ROUTING_DEFAULT_LOCALE,
         layoutRef: HOME_LAYOUT_KEY,
         contentRef: null,
       });
-      window.location.href = `/admin/pages/${encodeURIComponent(key)}`;
+      window.location.href = "/admin/pages";
     });
   }
 
@@ -206,7 +239,7 @@ function PageEntryAdminBody({ props }: PageEntryAdminProps) {
     return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
-  if (!pageKey) {
+  if (!routeId) {
     return (
       <div className="max-w-3xl">
         {labels.description ? (
@@ -245,9 +278,19 @@ function PageEntryAdminBody({ props }: PageEntryAdminProps) {
                 <Label htmlFor="new-page-key">{labels.newPageKeyLabel}</Label>
                 <Input
                   id="new-page-key"
-                  value={newPageKey}
-                  onChange={(e) => setNewPageKey(e.target.value)}
+                  value={newPath}
+                  onChange={(e) => setNewPath(e.target.value)}
                   placeholder={labels.newPageKeyPlaceholder}
+                  required
+                />
+              </div>
+              <div className="flex w-[140px] flex-col gap-1.5">
+                <Label htmlFor="new-page-locale">{labels.localeLabel}</Label>
+                <Input
+                  id="new-page-locale"
+                  value={newLocale}
+                  onChange={(e) => setNewLocale(e.target.value)}
+                  placeholder={ROUTING_DEFAULT_LOCALE}
                   required
                 />
               </div>
@@ -258,30 +301,35 @@ function PageEntryAdminBody({ props }: PageEntryAdminProps) {
           </CardContent>
         </Card>
 
-        {pages.length === 0 ? (
+        {routes.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.emptyListMessage}</p>
         ) : (
           <DataTable
-            rows={pages}
+            rows={routes}
             rowKey={(row) => row.id}
             onRowClick={(row) => {
-              window.location.href = `/admin/pages/${encodeURIComponent(row.key)}`;
+              window.location.href = `/admin/pages/${encodeURIComponent(row.id)}`;
             }}
             columns={[
               {
-                key: "key",
+                key: "path",
                 header: labels.pageKeyColumnHeader,
-                cell: (row) => <span className="font-medium">{row.key}</span>,
+                cell: (row) => <span className="font-medium">{row.data.path}</span>,
+              },
+              {
+                key: "locale",
+                header: labels.localeColumnHeader,
+                cell: (row) => row.data.locale,
               },
               {
                 key: "layout",
                 header: labels.layoutColumnHeader,
-                cell: (row) => row.layoutRef || "—",
+                cell: (row) => row.data.layoutRef || "—",
               },
               {
                 key: "content",
                 header: labels.contentRefColumnHeader,
-                cell: (row) => row.contentRef || "—",
+                cell: (row) => row.data.contentRef || "—",
               },
               {
                 key: "status",
@@ -302,7 +350,7 @@ function PageEntryAdminBody({ props }: PageEntryAdminProps) {
   if (!currentPage) {
     return (
       <p className="text-sm text-muted-foreground">
-        {labels.pageNotFoundPrefix} <span className="font-mono">{pageKey}</span>{" "}
+        {labels.pageNotFoundPrefix} <span className="font-mono">{routeId}</span>{" "}
         {labels.pageNotFoundSuffix}
       </p>
     );
@@ -312,7 +360,7 @@ function PageEntryAdminBody({ props }: PageEntryAdminProps) {
     <PageEntryDetailFields
       key={currentPage.loadedAt}
       page={currentPage}
-      pageKey={pageKey}
+      routeId={routeId}
       labels={labels}
       loadError={loadError}
     />

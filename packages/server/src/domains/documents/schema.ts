@@ -17,8 +17,7 @@ import {
 // Every document-type is just a ROW here, discriminated by `type`:
 //   "content"        -> a content entry (product, page, blog, faq, ...)
 //   "content_type"   -> a content-type schema definition
-//   "page"           -> links a page identity to a layout + content reference
-//   "page_tree"      -> URL routing tree (locale-aware slug -> page id)
+//   "route"          -> public URL path + locale -> layout + optional content entry
 //   "tenant_settings"-> per-tenant config (locales, SEO defaults, integrations)
 //   "asset"          -> media metadata (binary lives in R2, never here)
 //   "layout"         -> json-render template; default stores full spec, variants store overrides
@@ -158,6 +157,20 @@ export const documents = pgTable(
     storeSlugUnique: uniqueIndex("documents_store_slug_unique")
       .on(sql`(${t.data}->>'slug')`)
       .where(sql`${t.type} = 'tenant_settings' AND ${t.key} = 'default'`),
+    /**
+     * One live (or draft) route per canonical path + locale + environment. `route` is a reserved platform type;
+     * `page` is authored content and has no route row. The index is also the storefront lookup index: the resolver
+     * queries `(org_id, environment, path, locale)` with `type = 'route'` and `status = 'published'`, both implied
+     * by this partial index. Archived rows are excluded so the same path can be re-created later.
+     */
+    routePathUnique: uniqueIndex("documents_route_path_unique")
+      .on(
+        t.orgId,
+        t.environment,
+        sql`(${t.data}->>'path')`,
+        sql`(${t.data}->>'locale')`,
+      )
+      .where(sql`${t.type} = 'route' AND ${t.status} <> 'archived'`),
   }),
 );
 

@@ -2,7 +2,7 @@ import type { ProjectAuthorizationsPort } from "../../kernel/auth/project-author
 import type {
   ContentDocumentService,
   LayoutDocumentService,
-  PageTreeService,
+  RouteService,
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { AnalyticsService } from "../analytics/ports";
@@ -18,7 +18,7 @@ export interface EdgeDomainDeps {
   layout: LayoutDocumentService;
   content: ContentDocumentService;
   tenantSettings: TenantSettingsService;
-  pages: PageTreeService;
+  routes: RouteService;
   audiences: AudienceMembershipService & AudienceExperienceDeliveryService;
   flags: FlagService;
   analytics: AnalyticsService;
@@ -36,7 +36,7 @@ export function createEdgeDomain(deps: EdgeDomainDeps) {
     deps.audiences,
     deps.flags,
     deps.analytics,
-    deps.pages,
+    deps.routes,
     deps.extensionInstalls,
   );
   const routes = createEdgeRoutes(service, deps.tenantSettings, deps.authorizations);

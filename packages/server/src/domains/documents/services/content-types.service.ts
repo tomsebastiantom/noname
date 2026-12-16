@@ -27,6 +27,7 @@ export function createContentTypesService(storage: ContentTypeStores): ContentTy
     list: (orgId) => storage.findContentTypes(orgId),
     get: (orgId, name) => storage.findContentTypeByName(orgId, name),
     async update(orgId, name, schema) {
+      validateContentTypeName(name);
       validateSchema(schema);
       const existing = await storage.findContentTypeByName(orgId, name);
       if (!existing) throw new NotFoundError("ContentType", name);

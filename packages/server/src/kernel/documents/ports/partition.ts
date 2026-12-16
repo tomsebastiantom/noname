@@ -6,6 +6,7 @@ import type { ContentTypeRegistry } from "./content-type-registry";
 import type { DocumentOpLog } from "./document-op-log";
 import type { DocumentRowStore } from "./document-row-store";
 import type { DocumentVersionHistory } from "./document-version-history";
+import type { RouteDocumentStore } from "./routes";
 import type { DocumentStorage } from "./storage";
 import type { TenantSettingsStore } from "./tenant-settings-store";
 
@@ -36,6 +37,7 @@ export type DocumentStores = {
   snapshots: ContentSnapshotStore;
   versions: DocumentVersionHistory;
   ops: DocumentOpLog;
+  routes: RouteDocumentStore;
 };
 
 /** Union of every store's methods, which must be exactly the composite's keys. */
@@ -64,6 +66,7 @@ const shape: { [K in keyof DocumentStores]: DocumentStores[K] | DocumentStorage 
   snapshots: null as unknown as DocumentStorage,
   versions: null as unknown as DocumentStorage,
   ops: null as unknown as DocumentStorage,
+  routes: null as unknown as DocumentStorage,
 };
 
 /**

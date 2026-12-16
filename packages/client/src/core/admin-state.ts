@@ -88,11 +88,6 @@ export const ADMIN_STATE = {
     currentPage: "/admin/routing/currentPage",
     loading: "/admin/routing/loading",
     error: "/admin/routing/error",
-    treePages: "/admin/routing/tree/pages",
-    treeStatus: "/admin/routing/tree/status",
-    treeLoadedAt: "/admin/routing/tree/loadedAt",
-    treeLoading: "/admin/routing/tree/loading",
-    treeError: "/admin/routing/tree/error",
   },
   replay: {
     /** One row per playable session; the server filters unavailable/expired sessions before sending the list. */

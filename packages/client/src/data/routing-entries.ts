@@ -1,73 +1,71 @@
-import { pageRouteTable } from "@noname/contracts";
+import { routeRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
-export interface PageTreeEntry {
-  id: string;
-  slug: Record<string, string>;
-  pageId: string;
-}
-
-export interface MainTreeView {
-  id: string;
-  status: string;
-  pages: PageTreeEntry[];
-}
-
-export interface RoutingPageView {
+/** One route document: a canonical public path + locale with its layout and optional content reference. */
+export interface RouteView {
   id: string;
   key: string;
   status: string;
-  layoutRef: string;
-  contentRef: string;
+  data: {
+    path: string;
+    locale: string;
+    layoutRef: string;
+    contentRef: string | null;
+  };
 }
+
+export type RouteViewData = RouteView["data"];
 
 export const ROUTING_DEFAULT_LOCALE = "en-US";
 
-export function routingPageKeyFromPath(pathname: string): string {
+/** The route id segment of `/admin/pages/:id`; the tree path (if still linked) is not an id. */
+export function routeIdFromPath(pathname: string): string {
   const match = pathname.match(/^\/admin\/pages\/?([^/]+)/);
   const segment = match?.[1]?.trim() ?? "";
   if (!segment || segment === "tree") return "";
   return segment;
 }
 
-export async function loadMainTree(): Promise<MainTreeView | null> {
-  // The table had the path and the schema all along; the client was spelling both (CON-01).
-  return apiFetchDataParsed(pageRouteTable.mainTree.path, pageRouteTable.mainTree.response);
+export async function listRoutingPages(): Promise<RouteView[]> {
+  return apiFetchDataParsed(routeRouteTable.list.path, routeRouteTable.list.response);
 }
 
-export async function saveMainTree(pages: PageTreeEntry[]): Promise<void> {
-  await apiFetchVoid(pageRouteTable.upsertMainTree.path, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pages }),
-  });
-}
-
-export async function listRoutingPages(): Promise<RoutingPageView[]> {
-  return apiFetchDataParsed(pageRouteTable.routingPages.path, pageRouteTable.routingPages.response);
-}
-
-export async function loadRoutingPage(pageKey: string): Promise<RoutingPageView | null> {
+export async function loadRoutingPage(id: string): Promise<RouteView | null> {
   return apiFetchDataParsed(
-    pageRouteTable.routingPage.path.replace(":pageKey", encodeURIComponent(pageKey)),
-    pageRouteTable.routingPage.response,
+    routeRouteTable.get.path.replace(":id", encodeURIComponent(id)),
+    routeRouteTable.get.response,
   );
 }
 
 export async function saveRoutingPage(input: {
-  pageKey: string;
+  id?: string;
+  path: string;
+  locale: string;
   layoutRef: string;
   contentRef?: string | null;
-}): Promise<void> {
-  await apiFetchVoid(
-    pageRouteTable.upsertPage.path.replace(":pageKey", encodeURIComponent(input.pageKey)),
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        layoutRef: input.layoutRef,
-        contentRef: input.contentRef ?? "",
-      }),
-    },
-  );
+}): Promise<RouteView> {
+  const body = JSON.stringify({
+    path: input.path,
+    locale: input.locale,
+    layoutRef: input.layoutRef,
+    contentRef: input.contentRef ?? null,
+  });
+  const init: RequestInit = {
+    method: input.id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  };
+  return input.id
+    ? apiFetchDataParsed(
+        routeRouteTable.update.path.replace(":id", encodeURIComponent(input.id)),
+        routeRouteTable.update.response,
+        init,
+      )
+    : apiFetchDataParsed(routeRouteTable.create.path, routeRouteTable.create.response, init);
+}
+
+export async function deleteRoutingPage(id: string): Promise<void> {
+  await apiFetchVoid(routeRouteTable.remove.path.replace(":id", encodeURIComponent(id)), {
+    method: "DELETE",
+  });
 }

@@ -1,21 +1,18 @@
 import {
   listRoutingPages,
-  loadMainTree,
   loadRoutingPage,
-  type PageTreeEntry,
-  type RoutingPageView,
-  saveMainTree,
+  type RouteView,
   saveRoutingPage,
 } from "../../data/routing-entries";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
-export type RoutingPageLoaded = RoutingPageView & { loadedAt: number };
+export type RoutingPageLoaded = RouteView & { loadedAt: number };
 
-/** Code for a page key that has no routing document; `PageEntryAdmin` maps it to its not-found label props. */
+/** Code for a route id that has no route document; `PageEntryAdmin` maps it to its not-found label props. */
 export const ROUTING_PAGE_NOT_FOUND = "routing.pageNotFound";
 
-function withPageLoadedAt(page: RoutingPageView): RoutingPageLoaded {
+function withPageLoadedAt(page: RouteView): RoutingPageLoaded {
   return { ...page, loadedAt: Date.now() };
 }
 
@@ -33,11 +30,11 @@ export const routingActions = {
   }) satisfies CatalogActionHandler,
 
   loadRoutingPage: (async (params, setState) => {
-    const { pageKey } = params as { pageKey: string };
+    const { id } = params as { id: string };
     setState(ADMIN_STATE.routing.loading, true);
     setState(ADMIN_STATE.routing.error, null);
     try {
-      const row = await loadRoutingPage(pageKey);
+      const row = await loadRoutingPage(id);
       if (!row) {
         throw new Error(ROUTING_PAGE_NOT_FOUND);
       }
@@ -50,39 +47,14 @@ export const routingActions = {
   }) satisfies CatalogActionHandler,
 
   saveRoutingPage: (async (params, setState) => {
-    const { pageKey, layoutRef, contentRef } = params as {
-      pageKey: string;
+    const { id, path, locale, layoutRef, contentRef } = params as {
+      id?: string;
+      path: string;
+      locale: string;
       layoutRef: string;
       contentRef?: string | null;
     };
-    await saveRoutingPage({ pageKey, layoutRef, contentRef });
-    const row = await loadRoutingPage(pageKey);
-    if (row) {
-      setState(ADMIN_STATE.routing.currentPage, withPageLoadedAt(row));
-    }
-  }) satisfies CatalogActionHandler,
-
-  loadMainTree: (async (_params, setState) => {
-    setState(ADMIN_STATE.routing.treeLoading, true);
-    setState(ADMIN_STATE.routing.treeError, null);
-    try {
-      const tree = await loadMainTree();
-      setState(ADMIN_STATE.routing.treePages, tree?.pages ?? []);
-      setState(ADMIN_STATE.routing.treeStatus, tree?.status ?? null);
-      setState(ADMIN_STATE.routing.treeLoadedAt, Date.now());
-    } catch (err) {
-      setState(ADMIN_STATE.routing.treeError, err instanceof Error ? err.message : String(err));
-    } finally {
-      setState(ADMIN_STATE.routing.treeLoading, false);
-    }
-  }) satisfies CatalogActionHandler,
-
-  saveMainTree: (async (params, setState) => {
-    const { pages } = params as { pages: PageTreeEntry[] };
-    await saveMainTree(pages);
-    const tree = await loadMainTree();
-    setState(ADMIN_STATE.routing.treePages, tree?.pages ?? []);
-    setState(ADMIN_STATE.routing.treeStatus, tree?.status ?? null);
-    setState(ADMIN_STATE.routing.treeLoadedAt, Date.now());
+    const row = await saveRoutingPage({ id, path, locale, layoutRef, contentRef });
+    setState(ADMIN_STATE.routing.currentPage, withPageLoadedAt(row));
   }) satisfies CatalogActionHandler,
 };

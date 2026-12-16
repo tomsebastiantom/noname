@@ -2,7 +2,7 @@ import { REDIRECT_DOCUMENT_TYPE, REDIRECT_MAP_KEY, validateRedirectMap } from "@
 import { RedirectEvents } from "../events";
 
 /**
- * The write rule set for a **platform** document type: the types the documents table discriminates by `type` and
+ * The write rule set for a **platform-owned singleton** document type: the types the documents table discriminates by `type` and
  * the platform owns, as opposed to the tenant's own content types.
  *
  * Why this registry exists (F4 D7 / L44): a `redirect` document cannot be a tenant content type. Content types are
@@ -16,7 +16,7 @@ import { RedirectEvents } from "../events";
  */
 export interface DocumentTypeRule {
   /**
-   * The row key the type is a singleton on. A site has one map, like one `page_tree` `main`: a second row would make
+   * The row key the type is a singleton on. A site has one map: a second row would make
    * "which rule wins" a question about row order instead of about the map.
    */
   key: string;
@@ -52,12 +52,34 @@ export function documentTypeRuleFor(type: string): DocumentTypeRule | undefined 
 }
 
 /**
- * Names a tenant content type may not take.
+ * Every platform-owned document type (`documents.type`).
  *
- * A tenant-created content type named `redirect` would shadow the platform type and silently make every map write
- * land in a field-schema the platform never reads. Refusing the name at creation is the one place that collision can
- * be prevented; the alternative is a write path that forks on which registry happens to answer first.
+ * This is the closed vocabulary the platform discriminates on. Authored content type `page` is deliberately NOT in
+ * this list: it is a tenant content type and may never be confused with routing again. `route` and `layout` are
+ * platform kinds, so a tenant content type can never take either name.
  */
-export const RESERVED_CONTENT_TYPE_NAMES: readonly string[] = Object.freeze([
+export const PLATFORM_DOCUMENT_TYPES: readonly string[] = Object.freeze([
+  "content",
+  "content_type",
+  "route",
+  // Retired storage kind, still reserved so a tenant type can never revive the old routing namespace.
+  "page_tree",
+  "tenant_settings",
+  "asset",
+  "layout",
+  "backend-logic",
+  "auth_provider",
+  "form",
+  "form_version",
+  "notification_email",
   REDIRECT_DOCUMENT_TYPE,
 ]);
+
+/**
+ * Names a tenant content type may not take.
+ *
+ * A tenant-created content type named `route`, `layout` or `redirect` would shadow a platform type and silently make
+ * every write land in a field-schema the platform never reads. Refusing the name at registration is the one place
+ * that collision can be prevented; the alternative is a write path that forks on which registry answers first.
+ */
+export const RESERVED_CONTENT_TYPE_NAMES: readonly string[] = PLATFORM_DOCUMENT_TYPES;

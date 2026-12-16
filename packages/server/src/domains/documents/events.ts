@@ -1,5 +1,5 @@
 // Event name constants for cross-domain use.
-// content.*, layout.*, asset.*, page.*, page_tree.*, tenant_settings.*,
+// content.*, layout.*, asset.*, route.*, tenant_settings.*,
 // content_type.* are SEPARATE namespaces — never shared — so each document-type
 // evolves and invalidates its own cache independently.
 
@@ -35,15 +35,11 @@ export const AssetEvents = {
   ARCHIVED: "asset.archived",
 } as const;
 
-export const PageEvents = {
-  CREATED: "page.created",
-  UPDATED: "page.updated",
-  PUBLISHED: "page.published",
-} as const;
-
-export const PageTreeEvents = {
-  CREATED: "page_tree.created",
-  UPDATED: "page_tree.updated",
+/** Routes: public path + locale -> layout + optional content; a platform type, never authored content. */
+export const RouteEvents = {
+  CREATED: "route.created",
+  UPDATED: "route.updated",
+  PUBLISHED: "route.published",
 } as const;
 
 /**

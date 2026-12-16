@@ -632,20 +632,22 @@ async function ensureDemoPageEntry(): Promise<string> {
 }
 
 async function ensurePageRouting(pageContentId: string): Promise<void> {
-  await api("PUT", `/api/documents/routing/pages/${HOME_LAYOUT_KEY}`, {
+  const body = {
+    path: "/",
+    locale: "en-US",
     layoutRef: HOME_LAYOUT_KEY,
     contentRef: `page:${pageContentId}`,
-  });
-  await api("PUT", "/api/documents/page_tree/main", {
-    pages: [
-      {
-        id: HOME_LAYOUT_KEY,
-        slug: { "en-US": "/" },
-        pageId: HOME_LAYOUT_KEY,
-      },
-    ],
-  });
-  console.log("Page routing seeded (page_tree → home → page content).");
+  };
+  const { data: routes } = await api<{
+    data: { id: string; data: { path: string; locale: string } }[];
+  }>("GET", "/api/documents/routes");
+  const existing = routes.find((route) => route.data.path === "/" && route.data.locale === "en-US");
+  if (existing) {
+    await api("PUT", `/api/documents/routes/${existing.id}`, body);
+  } else {
+    await api("POST", "/api/documents/routes", body);
+  }
+  console.log("Page routing seeded (route / en-US → home → page content).");
 }
 
 export { runPlatformSeed };

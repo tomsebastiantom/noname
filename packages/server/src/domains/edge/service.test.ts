@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
-  PageTreeService,
+  RouteService,
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { AnalyticsService } from "../analytics/ports";
@@ -92,13 +92,14 @@ function createService(analyticsOverride?: Partial<AnalyticsService>) {
   const pages = {
     async resolveByUrl() {
       return {
-        pageId: "page-id-not-the-route-key",
+        routeId: "route-id-not-the-path",
+        path: "/products/sku-1",
         layoutRef: "product",
         contentRef: "",
         locale: "en-US",
       };
     },
-  } as unknown as PageTreeService;
+  } as unknown as RouteService;
   const audiences = {
     getActiveMemberships: vi.fn(async () => [membership]),
     resolveExperience: vi.fn(async () => match),
@@ -432,7 +433,7 @@ function createProjectionService(input: {
       return { defaultLocale: "en-US" };
     },
   } as unknown as TenantSettingsService;
-  const pages = { resolveByUrl: vi.fn() } as unknown as PageTreeService;
+  const pages = { resolveByUrl: vi.fn() } as unknown as RouteService;
   const audiences = {
     getActiveMemberships: vi.fn(async () => []),
     resolveExperience: vi.fn(async () => null),

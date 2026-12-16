@@ -9,11 +9,11 @@ import type { ContentServiceOptions } from "./services/content.service";
 import { createContentService } from "./services/content.service";
 import { createContentTypesService } from "./services/content-types.service";
 import { createLayoutService } from "./services/layouts.service";
-import { createPagesService, normalizeRoutePath } from "./services/pages.service";
+import { createRoutesService, normalizeRoutePath, routePathFromUrl } from "./services/routes.service";
 import { createTenantSettingsService } from "./services/tenant-settings.service";
 import { contentValidator } from "./validation/validator";
 
-export { normalizeRoutePath };
+export { normalizeRoutePath, routePathFromUrl };
 
 export interface DocumentsServiceOptions {
   onContentPublished?: (orgId: string, type: string, id: string) => Promise<void>;
@@ -41,7 +41,7 @@ export function createDocumentsService(
     getSettings,
   });
   const layout = createLayoutService(storage);
-  const pages = createPagesService(storage, getSettings);
+  const routes = createRoutesService(storage, getSettings);
 
   return {
     contentTypes,
@@ -49,7 +49,7 @@ export function createDocumentsService(
     content,
     layout,
     assets,
-    pages,
+    routes,
     async resolveRefs(orgId, ids, locale, refOptions) {
       const ts = await getSettings(orgId);
       const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;

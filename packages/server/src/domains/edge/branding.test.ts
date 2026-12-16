@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
-  PageTreeService,
+  RouteService,
   TenantSettingsService,
   TenantSettingsView,
 } from "../../kernel/documents/ports";
@@ -54,7 +54,7 @@ function service(settings: Partial<TenantSettingsView>) {
       };
     },
   } as unknown as TenantSettingsService;
-  const pages = {} as unknown as PageTreeService;
+  const pages = {} as unknown as RouteService;
   const audiences = {
     getActiveMemberships: vi.fn(async () => []),
     resolveExperience: vi.fn(async () => null),
