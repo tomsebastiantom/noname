@@ -675,7 +675,7 @@ export const adminContentSpec = adminPanelSpec(["contentAdmin"], {
     props: panelProps(
       { locale: "en-US" },
       "Content entries",
-      "Pick a content type, edit entries, and publish. Fields come from the content type schema in documents.",
+      "Find, edit and publish content across your site.",
       contentAdminLabels,
     ),
   },

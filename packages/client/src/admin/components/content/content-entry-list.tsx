@@ -234,13 +234,7 @@ export function ContentEntryList({
       hidden={hidden}
       style={hidden ? { display: "none" } : undefined}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">{labels.title}</h1>
-          {labels.description ? (
-            <p className="text-sm text-muted-foreground">{labels.description}</p>
-          ) : null}
-        </div>
+      <header className="flex flex-wrap items-start justify-end gap-3">
         {canCreate ? (
           <Button type="button" disabled={types.length === 0 && !selectedType} onClick={newEntry}>
             {labels.newEntryLabel}
