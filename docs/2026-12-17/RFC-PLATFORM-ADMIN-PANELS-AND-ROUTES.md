@@ -21,6 +21,10 @@ platform-owned configuration, managed by the platform operator like tenant manag
   pre-release direct replacement.
 - The only code that stays outside the data model is the small set of infrastructure needed
   to authenticate, boot and render the admin shell. The exact minimum is a decision in §8.
+- **Out of scope for v1:** platform operators must not edit, create or browse tenant content.
+  Do not duplicate tenant Content/Routes/Layouts/Forms/Workflows CRUD screens in the platform
+  console. Any future support-access view or cross-tenant content operation needs a separate
+  approved RFC, explicit tenant/support authorization, and an audit design.
 - This RFC changes no code. The platform-operator login problem in §2 is an existing blocker,
   not part of this proposal.
 
@@ -382,7 +386,8 @@ Candidate capability map (design candidates only; no code or API is added by thi
 Not recommended as v1 platform features:
 
 - duplicating tenant content editors, forms, workflows or team UIs in the platform console;
-- allowing platform operators to edit customer content by default;
+- allowing platform operators to edit, create or browse customer content (explicitly out of
+  scope for now; revisit only in a separate support-access RFC);
 - unrestricted impersonation without a separate approval/audit design;
 - letting tenant admins configure platform routes or permissions (already rejected in §5–6).
 
