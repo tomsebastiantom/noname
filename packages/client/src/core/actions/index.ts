@@ -13,6 +13,7 @@ import { navigationActions } from "./navigation";
 import { notificationActions } from "./notifications";
 import { overviewActions } from "./overview";
 import { platformActions } from "./platform";
+import { platformAdminActions } from "./platform-admin";
 import { replayActions } from "./replay";
 import { routingActions } from "./routing";
 import { scheduleActions, scheduleCreateActions } from "./schedules";
@@ -37,6 +38,7 @@ export const coreActionHandlers = {
   ...analyticsActions,
   ...tracesActions,
   ...platformActions,
+  ...platformAdminActions,
   ...scheduleActions,
   ...scheduleCreateActions,
   ...flagActions,

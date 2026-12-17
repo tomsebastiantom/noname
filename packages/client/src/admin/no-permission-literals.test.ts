@@ -26,11 +26,13 @@ describe("client permission literals", () => {
     const offenders: string[] = [];
     for (const file of sourceFiles(SRC)) {
       const text = fs.readFileSync(file, "utf8");
-      // A quoted permission string in a prop/field, or the old prop name.
+      // A quoted permission literal in a prop/field, or the old singular prop name.
+      // `requiredPermissions` is the approved platform-admin *data* field (edited by the platform-only
+      // manager); referencing it is not passing an authorization prop. Keep catching the old singular form.
       if (
         /permission:\s*"/.test(text) ||
         /permission="/.test(text) ||
-        /requiredPermission/.test(text)
+        /requiredPermission\s*[:=]/.test(text)
       ) {
         offenders.push(path.relative(SRC, file).replaceAll("\\", "/"));
       }

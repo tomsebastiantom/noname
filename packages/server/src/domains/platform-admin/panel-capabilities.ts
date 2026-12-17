@@ -30,6 +30,7 @@ export const ADMIN_PANEL_CAPABILITIES = Object.freeze({
   admin_agents_policy: "Agent policy settings",
   admin_content: "Tenant content manager",
   admin_layout: "Layout manager",
+  platform_admin_routes_manager: "Platform admin routes and panels manager",
 } satisfies Record<string, string>);
 
 export type AdminPanelCapabilityKey = keyof typeof ADMIN_PANEL_CAPABILITIES;

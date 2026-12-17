@@ -38,6 +38,7 @@ export * from "./core";
 export * from "./editor-actions";
 export * from "./editor-components";
 export * from "./login-form-labels";
+export * from "./platform-admin-manager-labels";
 export * from "./shared";
 export { type CatalogComponentType, catalogComponentSchemas };
 

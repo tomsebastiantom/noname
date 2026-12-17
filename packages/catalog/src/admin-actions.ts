@@ -1,5 +1,14 @@
 import {
   BULK_SUBMISSION_MAX,
+  adminPanelDraftSchema,
+  adminPanelDtoSchema,
+  adminPanelListQuerySchema,
+  adminPanelSaveSchema,
+  adminRevisionCommandSchema,
+  adminRouteDraftSchema,
+  adminRouteDtoSchema,
+  adminRouteListQuerySchema,
+  adminRouteSaveSchema,
   commsProviderSchema,
   FORM_PASSWORD_MAX_LENGTH,
   FORM_PASSWORD_MIN_LENGTH,
@@ -1055,5 +1064,99 @@ export const adminActionSchemas = {
     }),
     description:
       "Ask the server for a validated workflow-document proposal; never saves a workflow",
+  },
+  loadPlatformAdminRoutes: {
+    params: adminRouteListQuerySchema.omit({ limit: true, cursor: true }).optional(),
+    description: "Load the platform admin route list from the first page (or reload without params)",
+  },
+  nextPlatformAdminRoutesPage: {
+    description: "Load the next platform admin route list page",
+  },
+  previousPlatformAdminRoutesPage: {
+    description: "Return to the previous platform admin route list page",
+  },
+  loadPlatformAdminPanels: {
+    params: adminPanelListQuerySchema.omit({ limit: true, cursor: true }).optional(),
+    description: "Load the platform admin panel list from the first page (or reload without params)",
+  },
+  nextPlatformAdminPanelsPage: {
+    description: "Load the next platform admin panel list page",
+  },
+  previousPlatformAdminPanelsPage: {
+    description: "Return to the previous platform admin panel list page",
+  },
+  createPlatformAdminRoute: {
+    params: adminRouteDraftSchema,
+    description: "Create a platform admin route draft",
+  },
+  savePlatformAdminRoute: {
+    params: z.strictObject({
+      id: z.string().uuid(),
+      ...adminRouteSaveSchema.shape,
+    }),
+    description: "Save a platform admin route draft at its expected revision",
+  },
+  publishPlatformAdminRoute: {
+    params: z.strictObject({
+      id: z.string().uuid(),
+      ...adminRevisionCommandSchema.shape,
+    }),
+    description: "Publish a platform admin route draft at its expected revision",
+  },
+  archivePlatformAdminRoute: {
+    params: z.strictObject({
+      id: z.string().uuid(),
+      ...adminRevisionCommandSchema.shape,
+    }),
+    description: "Archive a platform admin route at its expected revision",
+  },
+  createPlatformAdminPanel: {
+    params: adminPanelDraftSchema,
+    description: "Create a platform admin panel draft",
+  },
+  savePlatformAdminPanel: {
+    params: z.strictObject({
+      id: z.string().uuid(),
+      ...adminPanelSaveSchema.shape,
+    }),
+    description: "Save a platform admin panel draft at its expected revision",
+  },
+  publishPlatformAdminPanel: {
+    params: z.strictObject({
+      id: z.string().uuid(),
+      ...adminRevisionCommandSchema.shape,
+    }),
+    description: "Publish a platform admin panel draft at its expected revision",
+  },
+  archivePlatformAdminPanel: {
+    params: z.strictObject({
+      id: z.string().uuid(),
+      ...adminRevisionCommandSchema.shape,
+    }),
+    description: "Archive a platform admin panel at its expected revision",
+  },
+  loadPlatformAdminVersions: {
+    params: z.object({
+      kind: z.enum(["route", "panel"]),
+      id: z.string().uuid(),
+    }),
+    description: "Load the published versions of one platform admin route or panel",
+  },
+  nextPlatformAdminVersionsPage: {
+    description: "Load the next platform admin version page",
+  },
+  previousPlatformAdminVersionsPage: {
+    description: "Return to the previous platform admin version page",
+  },
+  selectPlatformAdminRoute: {
+    params: adminRouteDtoSchema,
+    description: "Select a platform admin route for editing",
+  },
+  selectPlatformAdminPanel: {
+    params: adminPanelDtoSchema,
+    description: "Select a platform admin panel for editing",
+  },
+  clearPlatformAdminSelection: {
+    description: "Close the platform admin route/panel editor",
   },
 };
