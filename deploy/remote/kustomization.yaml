@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Remote-only additions on top of the untouched local overlay. Do not use this on Rancher Desktop.
+resources:
+  - ../overlays/local
+
+patches:
+  # Nango's records migrations run several DDL steps that exceed the image default on the slower remote host and
+  # leave the pod unready. Disable the statement timeout for the records store in dev only.
+  - target: { kind: Deployment, name: nango }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: nango
+      spec:
+        template:
+          spec:
+            containers:
+              - name: nango
+                env:
+                  - { name: RECORDS_DATABASE_STATEMENT_TIMEOUT_MS, value: "0" }

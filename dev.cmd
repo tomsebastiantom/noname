@@ -9,15 +9,15 @@ rem  stack can be started from any directory, from Explorer, or from a fresh
 rem  terminal without knowing the repo layout, and so a failed start leaves a
 rem  readable window instead of a flash.
 rem
-rem    dev.cmd                     start api (PORT in .env), edge :8787, client :5173
+rem    dev.cmd                     start api :3100, edge :8787, client :5173
 rem    dev.cmd --only api,edge     start a subset
 rem    dev.cmd --no-kill           do not kill an existing listener
 rem    dev.cmd --parallel          start all three at once
 rem    dev.cmd --help              flag reference (printed by scripts/dev.mjs)
 rem
-rem  Infra (Postgres, Redis, ClickHouse, Zitadel, ...) is NOT started here. It lives on the
-rem  Debian k3s host; Rancher Desktop is fallback only and must not be started by default.
-rem  Whatever is already holding the app ports is stopped first, so a run ends with one owned stack.
+rem  Infra (Postgres, Redis, Zitadel) is NOT started here - see skills/noname-dev
+rem  step 0. Whatever is already holding :3100/:8787/:5173 is stopped first, including a
+rem  stack another window or an agent started, so a run always ends with one owned stack.
 rem ============================================================================
 
 cd /d "%~dp0"
@@ -39,19 +39,22 @@ if errorlevel 1 (
   goto :fail
 )
 
-rem Infra is deliberately not the stack's job. Warn when the configured cluster is
-rem unreachable; the stack still starts, but sign-in and data calls will fail.
-node scripts/remote-infra.mjs status --brief >nul 2>nul
-if errorlevel 1 (
-  echo [dev] warning: configured infrastructure is not fully reachable.
-  echo [dev]   run: pnpm infra status
-  echo [dev]   infra lives on the Debian k3s host; do not start Rancher Desktop unless explicitly requested.
+rem Infra is deliberately not the stack's job, but starting without it is the
+rem classic "sign-in 500s while /health is 200". Warn, never block: the API
+rem boots fine and analytics are simply empty.
+set "INFRA_DOWN="
+for /f "delims=" %%R in ('powershell -NoProfile -Command "$c=30432,6379,8080; $d=@($c ^| Where-Object { $x=New-Object Net.Sockets.TcpClient; try { $x.Connect("127.0.0.1",$_); $false } catch { $true } finally { $x.Dispose() } }); if ($d.Count) { $d -join ',' }" 2^>nul') do set "INFRA_DOWN=%%R"
+if defined INFRA_DOWN (
+  echo [dev] warning: nothing listening on 127.0.0.1: %INFRA_DOWN%
+  echo [dev]   postgres 30432 / redis 6379 / zitadel 8080 come from Rancher Desktop
+  echo [dev]   and its port-forwards. the stack still starts, but sign-in and data
+  echo [dev]   calls will fail. see skills/noname-dev step 0.
   echo.
 )
 
 :run
 echo [dev] repo   %CD%
-echo [dev] start  api (PORT from .env), edge :8787, client :5173
+echo [dev] start  api :3100, edge :8787, client :5173
 echo.
 
 :exec

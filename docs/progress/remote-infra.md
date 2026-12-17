@@ -2,7 +2,7 @@
 
 **State:** done
 **Branch / SHA:** main @ 25b14167 (infrastructure commit; parent `41340b8a`)
-**Owns:** `scripts/remote-infra.mjs`, `scripts/dev.mjs`, `dev.cmd`, local overlay Nango timeout, seeding demo-admin fallback, infrastructure docs/skills
+**Owns:** new remote-only helper scripts, remote overlay and runbook; marker notices on old docs
 **Updated:** 2026-12-17
 
 ## Done
@@ -11,28 +11,36 @@
   remain local (API `:3300`, edge `:8787`, client `:5173`).
 - Postgres + ClickHouse migrations, Zitadel init, platform identities and `pnpm seed:demo:full` completed against
   the remote cluster.
-- Added `pnpm infra status|env|up|migrate` (`scripts/remote-infra.mjs`); `up` was run twice against the cluster,
-  exit 0 on the second run (24s).
-- Root `.env` is remote-configured. `dev.mjs` forwards Zitadel issuer/client/project IDs to the worker, so
-  `wrangler.toml` holds no remote-specific values. Fixed the file's invalid UTF-8 byte so the worker config reloads.
-- Nango's records migration completed with the local overlay's `RECORDS_DATABASE_STATEMENT_TIMEOUT_MS=0`.
-- Seed now creates `admin@zitadel.localhost` when the Zitadel first-instance admin has an unusable IP-shaped email.
-  Verified login through the local edge returns 200 and an access token.
-- Added the runbook at `docs/2026-12-17/REMOTE-K3S-INFRA.md`; updated AGENTS, both noname-dev skills, scripts README,
-  docs index and the two 2026-11-11 Rancher docs with explicit fallback banners.
+- Added `pnpm infra status|env|up|migrate|sync-edge` (`scripts/remote-infra.mjs`). The old `scripts/dev.mjs`,
+  `dev.cmd`, seeding code and `deploy/overlays/local` were restored to their pre-change state; Rancher remains the
+  untouched fallback.
+- Remote edge identity now syncs from `.env` into the gitignored `packages/workers/.dev.vars` (`pnpm infra sync-edge`).
+  The unchanged `pnpm dev:stack` then starts the stack with the remote Zitadel settings; admin login through the edge
+  returns 200 with an access token.
+- New `deploy/remote` extends the untouched local overlay with the remote-only Nango statement-timeout
+  setting. `pnpm infra up` uses it; exit 0 on the final run (22s) and all pods probe Ready afterward.
+- New `scripts/init/remote-admin.ts` creates/ensures `admin@zitadel.localhost` when the issuer-domain first-instance
+  admin is an IP-shaped email the API rejects. The unchanged seed was then rerun successfully against it.
+- `packages/workers/wrangler.toml` retains only the one-byte invalid UTF-8 comment fix (0x97 → em dash); it holds no
+  remote IDs.
+- Added the runbook at `docs/2026-12-17/REMOTE-K3S-INFRA.md`; added fallback/remote pointers in AGENTS, both
+  noname-dev skills, the scripts README, docs index and the two 2026-11-11 Rancher docs.
 
 ## Gates and evidence
 
 | Gate | Result |
 |---|---|
 | `pnpm infra status` | exit 0; all 13 service probes reachable; k3s node Ready; all noname pods Ready |
-| `pnpm infra up` | exit 0 (second run, 24s); overlay, Jobs cleanup, migrations, Zitadel NodePort and status probe |
+| `pnpm infra up` | exit 0 (final run, 22s); remote overlay, Jobs cleanup, migrations, Zitadel NodePort and status probe |
+| `pnpm infra sync-edge` | exit 0; worker `.dev.vars` contains the four remote Zitadel values; `pnpm dev:stack` edge login succeeds |
+| `pnpm exec tsx scripts/init/remote-admin.ts` | exit 0 (idempotent; user exists and roles granted) |
+| `pnpm seed:demo:full --force` with restored seeding code | exit 0; admin JWT obtained for `admin@zitadel.localhost` |
 | `POST /api/auth/yogastore/login` via edge, `admin@zitadel.localhost` | HTTP 200, `accessToken` present, displayName `ZITADEL Admin` |
 | `pnpm --filter @noname/seeding typecheck` | exit 0 |
 | `pnpm vitest run packages/seeding` | 14 files, 69 tests passed |
-| `pnpm check:deploy` | exit 0 (25 NetworkPolicies, 35 manifests) |
+| `pnpm check:deploy` | exit 0 (25 NetworkPolicies, 36 manifests) |
 | `pnpm test:deploy` | 93 tests passed |
-| `pnpm exec biome check scripts/remote-infra.mjs scripts/dev.mjs packages/seeding/src/profiles/platform/index.ts` | exit 0 |
+| `pnpm exec biome check scripts/remote-infra.mjs scripts/init/remote-admin.ts` | exit 0 |
 | `pnpm check` | exit 1: 231 diagnostics, unrelated existing files (e.g. `packages/client/src/admin/components/shared/PagerButtons.tsx`); changed code files pass targeted Biome |
 
 ## Decisions
@@ -41,8 +49,9 @@
 |---|---|---|---|---|
 | 2026-12-17 | Infra location | Debian k3s primary; Rancher local fallback only | Owner instruction; stop laptop/Rancher bloat | Explicit owner request, `pnpm rancher env` + `up` |
 | 2026-12-17 | Remote Zitadel exposure | Direct LAN NodePort 30080, HTTP | Owner accepted direct LAN; no tunnel | Patch service back / remove remote override |
-| 2026-12-17 | Nango records migration timeout | Disable statement timeout in local overlay only | Migration exceeded default and left pod unready | Remove the deployment patch |
-| 2026-12-17 | Demo admin email at an IP issuer | Seed ensures `admin@zitadel.localhost` | API `z.email()` rejects `admin@zitadel.192.168.2.16` | Remove the `registerHumanUser` branch in seeding |
+| 2026-12-17 | Owner correction | Keep old Rancher/local scripts and code unchanged; add parallel remote files; mark old docs | Owner explicitly asked not to rewrite old tooling | Revert the new remote files; old automation is already intact |
+| 2026-12-17 | Nango records migration timeout | New remote overlay sets `RECORDS_DATABASE_STATEMENT_TIMEOUT_MS=0` | Migration exceeded default and left pod unready; do not alter local Rancher overlay | Remove the new remote overlay patch |
+| 2026-12-17 | Demo admin email at an IP issuer | New `scripts/init/remote-admin.ts` creates `admin@zitadel.localhost`; seed stays unchanged | API `z.email()` rejects `admin@zitadel.192.168.2.16` | Remove the new script; no seed-code rollback needed |
 
 ## Blockers
 

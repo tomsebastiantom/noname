@@ -10,10 +10,12 @@
  *   node scripts/remote-infra.mjs env <host>
  *   node scripts/remote-infra.mjs up
  *   node scripts/remote-infra.mjs migrate
+ *   node scripts/remote-infra.mjs sync-edge
  *
- * `env` rewrites the infra URLs in the root `.env`; `up` applies the local overlay to the remote cluster, parks the
- * host-run app deployments and exposes Zitadel on the LAN as a NodePort. Identity bootstrap is deliberate (it mints
- * IDs and invalidates tokens): see docs/2026-12-17/REMOTE-K3S-INFRA.md.
+ * `env` rewrites the infra URLs in the root `.env`; `up` applies the new remote overlay to the remote cluster, parks
+ * the host-run app deployments and exposes Zitadel on the LAN as a NodePort. `sync-edge` copies the Zitadel settings
+ * into the worker's existing gitignored `.dev.vars`. Identity bootstrap is deliberate (it mints IDs and invalidates
+ * tokens): see docs/2026-12-17/REMOTE-K3S-INFRA.md.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,9 +29,16 @@ import { config as loadEnv } from "dotenv";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_FILE = join(ROOT, ".env");
+const DEV_VARS_FILE = join(ROOT, "packages", "workers", ".dev.vars");
 const IS_WIN = process.platform === "win32";
 const NS = "noname";
 const ZITADEL_NODE_PORT = 30080;
+const EDGE_ENV_VARS = [
+  "ZITADEL_ISSUER",
+  "ZITADEL_CLIENT_ID",
+  "ZITADEL_PROJECT_ID",
+  "ZITADEL_PLATFORM_PROJECT_ID",
+];
 
 loadEnv({ path: ENV_FILE });
 
@@ -111,13 +120,17 @@ function configuredHost() {
   );
 }
 
-function upsertEnv(key, value) {
-  const content = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
+function upsertFileVar(file, key, value) {
+  const content = existsSync(file) ? readFileSync(file, "utf8") : "";
   const pattern = new RegExp(`^${key}=.*$`, "m");
   const next = pattern.test(content)
     ? content.replace(pattern, `${key}=${value}`)
     : `${content.trimEnd()}\n${key}=${value}\n`;
-  writeFileSync(ENV_FILE, next);
+  writeFileSync(file, next);
+}
+
+function upsertEnv(key, value) {
+  upsertFileVar(ENV_FILE, key, value);
 }
 
 function rewriteUrl(key, host, port, path) {
@@ -136,6 +149,29 @@ function parseArgs() {
   const flags = new Set(args.filter((arg) => arg.startsWith("--")));
   const positional = args.slice(1).filter((arg) => !arg.startsWith("--"));
   return { command, flags, positional };
+}
+
+/**
+ * Wrangler resolves `.dev.vars` over the `[vars]` in wrangler.toml. Use that existing dev-only mechanism so the
+ * tracked worker config and `scripts/dev.mjs` stay untouched; only the local, gitignored env file switches cluster.
+ */
+function syncEdgeVars() {
+  const missing = [];
+  for (const name of EDGE_ENV_VARS) {
+    const value = process.env[name]?.trim();
+    if (!value) {
+      missing.push(name);
+      continue;
+    }
+    upsertFileVar(DEV_VARS_FILE, name, value);
+  }
+  if (missing.length > 0) {
+    console.warn(
+      `worker .dev.vars missing ${missing.join(", ")} — run pnpm init:zitadel, then rerun sync-edge`,
+    );
+    return;
+  }
+  console.log("worker .dev.vars: Zitadel settings copied from .env");
 }
 
 function probeTcp(url, timeoutMs = 1800) {
@@ -292,10 +328,12 @@ function rewriteEnv(host) {
   ];
   for (const [key, port] of urls) rewriteUrl(key, host, port);
   upsertEnv("ZITADEL_ISSUER", `http://${host}:${ZITADEL_NODE_PORT}`);
+  process.env.ZITADEL_ISSUER = `http://${host}:${ZITADEL_NODE_PORT}`;
   upsertEnv("REMOTE_INFRA_HOST", host);
   // The seed creates this account when the issuer-domain first-instance admin (which may be an IP address on a LAN
   // cluster and therefore fails the login route's email validation) differs.
   upsertEnv("ZITADEL_DEMO_ADMIN_EMAIL", "admin@zitadel.localhost");
+  syncEdgeVars();
   console.log(`.env now targets ${host}. Restart the local stack with pnpm dev:stack.`);
 }
 
@@ -321,7 +359,7 @@ async function up() {
   // Job pod templates are immutable; delete the one-shot Jobs before re-applying, like the Rancher helper.
   scaleAppsToZero();
   kubectl(["-n", NS, "delete", "job", "--all", "--ignore-not-found"]);
-  kubectl(["apply", "-k", "deploy/overlays/local"]);
+  kubectl(["apply", "-k", "deploy/remote"]);
   scaleAppsToZero();
   // These Jobs use host-only `localhost/noname-*` images. Schema work is run from this laptop below.
   kubectl(["-n", NS, "delete", "job", "migrate", "clickhouse-migrate", "--ignore-not-found"]);
@@ -368,8 +406,9 @@ try {
     rewriteEnv(host);
   } else if (command === "up") await up();
   else if (command === "migrate") migrate();
+  else if (command === "sync-edge") syncEdgeVars();
   else {
-    console.error("usage: pnpm infra status [--brief] | env <host> | up | migrate");
+    console.error("usage: pnpm infra status [--brief] | env <host> | up | migrate | sync-edge");
     process.exit(2);
   }
 } catch (error) {

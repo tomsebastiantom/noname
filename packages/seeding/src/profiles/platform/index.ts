@@ -21,7 +21,6 @@ import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
   loginWithCredentials,
-  registerHumanUser,
   upsertUserProjectRoles,
 } from "../../../../server/src/seed";
 import { ensure } from "../../ensure";
@@ -92,21 +91,11 @@ async function ensureDemoAdminRole(): Promise<void> {
   }
 
   const adminEmail = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
-  const adminPassword = process.env.ZITADEL_DEMO_ADMIN_PASSWORD?.trim() ?? "NonameAdmin1!";
 
-  let userId = await findUserIdByEmail(demoOrgId(), adminEmail);
+  const userId = await findUserIdByEmail(demoOrgId(), adminEmail);
   if (!userId) {
-    // The first-instance admin's username follows the Zitadel issuer domain. On a remote/LAN issuer that is an IP
-    // address (e.g. admin@zitadel.192.168.2.16), which the API's email validation rejects at login. Seed a stable
-    // demo admin instead; the local Rancher issuer produces the same email and this path is a no-op there.
-    const created = await registerHumanUser(demoOrgId(), {
-      email: adminEmail,
-      password: adminPassword,
-      givenName: "ZITADEL",
-      familyName: "Admin",
-    });
-    userId = created.userId;
-    console.log(`Created demo admin user ${adminEmail}`);
+    console.warn(`Demo admin user ${adminEmail} not found in org — skip role grant`);
+    return;
   }
 
   await upsertUserProjectRoles(demoOrgId(), projectId, userId, DEMO_ADMIN_ROLE_KEYS);

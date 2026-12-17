@@ -13,16 +13,18 @@ whenToUse: >-
 ## Remote k3s infra is the default (2026-12-17)
 
 Infrastructure lives on the **Debian k3s host** (`192.168.2.16`, SSH user `tom`, `sudo` passwordless).
-Only the API, edge worker and client run on this laptop. The root `.env` points at the remote host and
-`pnpm dev:stack` forwards its Zitadel settings to the worker.
+Only the API, edge worker and client run on this laptop. The root `.env` points at the remote host. The unchanged
+`pnpm dev:stack` launcher reads worker Zitadel settings from the gitignored `packages/workers/.dev.vars`;
+`pnpm infra sync-edge` keeps those values in step with `.env`.
 
 - Check first: `pnpm infra status` (or `pnpm infra status --brief`).
 - If it is down: wake the Debian host and retry. **Do not start Rancher Desktop or run
   `pnpm rancher up` by default.** Local Rancher is the fallback and only the user can choose it.
 - Runbook, ports, host layout, re-bootstrap and fallback rules:
   [docs/2026-12-17/REMOTE-K3S-INFRA.md](../../../docs/2026-12-17/REMOTE-K3S-INFRA.md).
-- The seed ensures `admin@zitadel.localhost` exists even when Zitadel's first-instance admin follows the
-  LAN issuer domain. All seeded accounts keep their documented `@zitadel.localhost` logins.
+- After a fresh `pnpm init:zitadel`, run `pnpm exec tsx scripts/init/remote-admin.ts` before
+  `pnpm seed:demo:full`; it creates the stable `admin@zitadel.localhost` account when the issuer-domain
+  first-instance admin is an IP-shaped email the API rejects. All seeded accounts keep their documented logins.
 
 ## Seeded test accounts (permission matrix)
 

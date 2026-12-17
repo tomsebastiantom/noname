@@ -70,21 +70,23 @@ The root `.env` is the source of truth for the laptop:
 - `ZITADEL_DEMO_ADMIN_EMAIL=admin@zitadel.localhost`;
 - `PORT=3300`.
 
-`pnpm dev:stack` loads this file and forwards the Zitadel settings to the worker through `--var`
-arguments. `packages/workers/wrangler.toml` is no longer the place to change the local cluster's identity
-settings.
+`pnpm dev:stack` is the existing Rancher-compatible launcher and stays unchanged. The worker reads its Zitadel
+settings from the gitignored `packages/workers/.dev.vars`; `pnpm infra sync-edge` copies the issuer/client/project
+values from `.env` into it. This keeps the old Rancher scripts and tracked worker config intact while the remote
+cluster is selected.
 
 The Zitadel first-instance admin follows the issuer's domain, so its generated username here is an IP-shaped email.
-The API's login validation rejects that as an email; `pnpm seed:demo:full` therefore ensures the stable
-`admin@zitadel.localhost` account exists (password from `ZITADEL_DEMO_ADMIN_PASSWORD`, default in
-`deploy/overlays/local/secrets.yaml`) and grants it the store-admin roles. The other seeded team users keep their
+The API's login validation rejects that as an email. After a fresh `pnpm init:zitadel`, run the new remote helper
+`pnpm exec tsx scripts/init/remote-admin.ts`; it creates the stable `admin@zitadel.localhost` account (password from
+`ZITADEL_DEMO_ADMIN_PASSWORD`, default in `deploy/overlays/local/secrets.yaml`) and grants its project roles. Then
+`pnpm seed:demo:full` adds the store/Keto scope and the rest of the demo. The other seeded team users keep their
 documented `@zitadel.localhost` logins.
 
 ## Day-to-day commands
 
 ```powershell
 pnpm infra status            # endpoints, k3s node, any noname pod not Ready
-pnpm infra status --brief    # failure-only mode; used by dev.cmd
+pnpm infra status --brief    # failure-only mode
 pnpm dev:stack               # local API + edge + client against the configured infra
 pnpm seed:demo:full          # demo users, layouts, products, checkout workflows
 ```
@@ -94,7 +96,8 @@ Zitadel client IDs or keys.
 
 `pnpm infra up` is the remote equivalent of `pnpm rancher up`:
 
-- applies `deploy/overlays/local` with `~/.kube/noname-infra.yaml`;
+- applies the new `deploy/remote` overlay with `~/.kube/noname-infra.yaml` (it extends the untouched local
+  overlay and adds remote-only Nango settings);
 - parks/removes the app Deployments and HPAs because the API/client/edge run on this laptop;
 - removes the host-image Jobs (`migrate`, `clickhouse-migrate`) and the `retention-check` CronJob;
 - patches Zitadel to NodePort `30080` and sets its external domain/port to the LAN host;
@@ -102,7 +105,7 @@ Zitadel client IDs or keys.
 
 It does **not** initialize Zitadel identity or seed demo data; those are deliberate steps (below).
 
-The local overlay sets `RECORDS_DATABASE_STATEMENT_TIMEOUT_MS=0` on Nango. Nango's records migration
+The new remote overlay sets `RECORDS_DATABASE_STATEMENT_TIMEOUT_MS=0` on Nango. Nango's records migration
 exceeded the image default on this host and left the pod unready; disabling that timeout lets the migration
 complete. It can take several minutes on the first start and is not waited on by `pnpm infra up`; watch it with
 `pnpm infra status`. Staging/production keep their own statement timeout.
@@ -169,7 +172,8 @@ These are the repeatable steps. They intentionally do not automate the OS instal
    pnpm init:zitadel
    ```
 
-   `init:zitadel` writes the new client/project IDs to `.env` and refreshes `login-client.pat`.
+   `init:zitadel` writes the new client/project IDs to `.env` and refreshes `login-client.pat`. Then refresh the
+   edge's dev-only settings: `pnpm infra sync-edge`.
 6. Optional platform-only identities:
 
    ```powershell
@@ -181,8 +185,14 @@ These are the repeatable steps. They intentionally do not automate the OS instal
    exist and the process sits idle, Ctrl+C and rerun the init only if something failed. The script uses the
    PAT in `.env`; after a fresh `init:zitadel`, update `ZITADEL_ADMIN_PAT` from `zitadel_keys/login-client.pat`
    first so it does not use a token from a previous instance.
-7. Seed the demo. It creates `admin@zitadel.localhost` if the issuer-domain first-instance admin has a different
-   (for example IP-shaped) email:
+7. Create the remote demo admin account (new helper; the IP-shaped first-instance admin cannot pass the API's email
+   validation):
+
+   ```powershell
+   pnpm exec tsx scripts/init/remote-admin.ts
+   ```
+
+8. Seed the demo:
 
    ```powershell
    pnpm dev:stack       # in another terminal; API must be up
