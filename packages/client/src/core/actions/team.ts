@@ -13,11 +13,12 @@ import {
 } from "../../auth/team-users";
 import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
-import type { CatalogActionHandler, CatalogSetState } from "./types";
 import {
   changeTeamUsersPage as changeTeamUsersPageRequest,
   reloadTeamUsersPage,
+  searchTeamUsersPage,
 } from "./team-pager";
+import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 async function refreshTeamUsers(setState: CatalogSetState): Promise<void> {
   await reloadTeamUsersPage(setState, "reload");
@@ -130,6 +131,11 @@ export const teamActions = {
   changeTeamUsersPage: (async (params, setState) => {
     const { direction } = params as { direction: "next" | "previous" };
     await changeTeamUsersPageRequest(setState, direction);
+  }) satisfies CatalogActionHandler,
+
+  searchTeamUsers: (async (params, setState) => {
+    const { q } = params as { q?: string };
+    await searchTeamUsersPage(setState, q ?? "");
   }) satisfies CatalogActionHandler,
 
   inviteTeamUser: (async (params, setState) => {

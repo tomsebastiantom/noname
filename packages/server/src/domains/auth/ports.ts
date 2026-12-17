@@ -251,6 +251,11 @@ export interface AuthCollectionPageWindow extends AuthPageWindow {
   q?: string | null;
 }
 
+/** A team roster page: the standard window plus the optional server search over email/name/role. */
+export interface AuthTeamUsersPageWindow extends AuthPageWindow {
+  q?: string | null;
+}
+
 export interface AuthConfigUpdate {
   providers?: string[];
   idpIds?: Record<string, string>;
@@ -312,7 +317,7 @@ export interface IdentityService {
   ): Promise<IdentitySessionStatus>;
   listTeamUsers(orgId: string): Promise<TeamUser[]>;
   /** Keyed cursor page over the staff roster, ordered by `userId ASC`. */
-  listTeamUsersPage(orgId: string, page: AuthPageWindow): Promise<CursorPage<TeamUser>>;
+  listTeamUsersPage(orgId: string, page: AuthTeamUsersPageWindow): Promise<CursorPage<TeamUser>>;
   /**
    * Invitation is identity, including the staff role it writes: a ZITADEL project role is an attribute of the
    * person in the IdP, not a Keto grant. *Who may hand out which role* is the authority question, and it is

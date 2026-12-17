@@ -41,15 +41,28 @@ export const AUTH_USER_ACCESS_SORT = "kind-rank:asc,slug:asc";
 export const AUTH_USER_ACCESS_TEAM_RANK = "0";
 export const AUTH_USER_ACCESS_COLLECTION_RANK = "1";
 
-export function authTeamUsersFingerprint(): string {
-  return pageCursorFingerprint({ filters: {}, sort: AUTH_TEAM_USERS_SORT });
+export function authTeamUsersFingerprint(q?: string | null): string {
+  const search = normalizeAuthListSearch(q);
+  return pageCursorFingerprint({
+    filters: search ? { q: search } : {},
+    sort: AUTH_TEAM_USERS_SORT,
+  });
+}
+
+/**
+ * Canonical form of an auth list search term: trimmed and lowercased. Filtering and the cursor
+ * fingerprint must both use this one value, or the same search typed with different casing issues a
+ * cursor that its own next request refuses as `wrong_query`.
+ */
+export function normalizeAuthListSearch(q: string | null | undefined): string {
+  return q?.trim().toLowerCase() ?? "";
 }
 
 export function authScopeCatalogFingerprint(
   kind: "collections" | "teams",
   q?: string | null,
 ): string {
-  const search = q?.trim() || null;
+  const search = normalizeAuthListSearch(q) || null;
   return pageCursorFingerprint({
     filters: kind === "collections" && search ? { q: search } : {},
     sort: kind === "collections" ? AUTH_SCOPE_COLLECTIONS_SORT : AUTH_SCOPE_TEAMS_SORT,

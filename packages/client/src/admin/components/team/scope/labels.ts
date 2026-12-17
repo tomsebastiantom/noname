@@ -33,6 +33,7 @@ export type ScopeAdminLabels = {
   deleteTeamConfirm: string;
   userLabel: string;
   memberSearchPlaceholder: string;
+  memberSearchActionLabel: string;
   noMemberMatchesMessage: string;
   memberNoneSelectedLabel: string;
   memberSelectedLabel: string;

@@ -1,6 +1,4 @@
 import {
-  type CursorPage,
-  type AudienceDefinition,
   type AudienceDefinitionSummary,
   type AudienceDefinitionVersion,
   type AudiencePerformanceSummary,
@@ -9,6 +7,7 @@ import {
   audiencePerformanceRouteTable,
   audienceRoutes,
   audienceRouteTable,
+  type CursorPage,
   type ExperienceBinding,
   type ExperienceBindingInput, // request shape, from the contract
   type RegisteredActivityType,
@@ -20,6 +19,7 @@ export type {
   AudienceBindingPerformance,
   AudienceCondition,
   AudienceDefinition,
+  AudienceDefinitionSummary,
   AudienceDefinitionVersion,
   AudienceExpiry,
   AudienceFieldType,
@@ -60,34 +60,6 @@ export function listAudienceVersionsPage(
     buildPageUrl(audienceRoutes.versions(key), request),
     audienceRouteTable.versions.response,
   );
-}
-
-/** Complete version history for the editor, read through factual cursor pages. */
-export async function listAudienceVersions(
-  key: string,
-): Promise<AudienceDefinitionVersion[]> {
-  const versions: AudienceDefinitionVersion[] = [];
-  let cursor: string | null = null;
-  do {
-    const page = await listAudienceVersionsPage(key, { limit: 200, cursor });
-    versions.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return versions;
-}
-
-/** Definitions on one page with their version histories attached for the admin detail panel. */
-export async function listAudiencesWithVersions(
-  request: PageRequestParams = {},
-): Promise<CursorPage<AudienceDefinition>> {
-  const page = await listAudiences(request);
-  const items = await Promise.all(
-    page.items.map(async (definition) => ({
-      ...definition,
-      versions: await listAudienceVersions(definition.key),
-    })),
-  );
-  return { items, nextCursor: page.nextCursor };
 }
 
 export function createAudience(key: string): Promise<AudienceDefinitionSummary> {

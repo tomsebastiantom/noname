@@ -573,7 +573,7 @@ describe("createAuthorizationService", () => {
     const second = await scope.listCollectionsPage("org-1", {
       limit: 10,
       position,
-      q: "marketing",
+      q: "  Marketing  ",
     });
     expect(second.items.map((row) => row.slug)).toEqual(["gamma"]);
     expect(second.nextCursor).toBeNull();
@@ -591,6 +591,12 @@ describe("createAuthorizationService", () => {
       TEST_CURSOR_CODEC.decode(first.nextCursor!, {
         kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
         fingerprint: authScopeCatalogFingerprint("collections"),
+      }),
+    ).toThrow(InvalidCursorError);
+    expect(() =>
+      TEST_CURSOR_CODEC.decode(first.nextCursor!, {
+        kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+        fingerprint: authScopeCatalogFingerprint("collections", "marketing-ops"),
       }),
     ).toThrow(InvalidCursorError);
   });

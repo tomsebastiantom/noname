@@ -3,7 +3,6 @@ import {
   upsertUserProjectRoles,
   upsertUserTeamRole,
 } from "../../kernel/auth/zitadel/authorizations";
-import type { CursorCodec } from "../../kernel/http/pagination";
 import { upsertZitadelIdp } from "../../kernel/auth/zitadel/management";
 import { findZitadelUserById } from "../../kernel/auth/zitadel/users";
 import type {
@@ -14,6 +13,7 @@ import type {
 } from "../../kernel/documents/ports";
 import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { prepareAvatarImage } from "../../kernel/media/avatar-image";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import { mapWithConcurrency } from "../../platform/concurrency";
@@ -67,9 +67,9 @@ import {
 } from "./idp-registry";
 import {
   AUTH_TEAM_USERS_CURSOR_KIND,
-  AUTH_TEAM_USERS_SORT,
   authCursorCodec,
   authTeamUsersFingerprint,
+  normalizeAuthListSearch,
   pageSortedRows,
 } from "./pagination";
 import type {
@@ -92,21 +92,24 @@ import type {
  * auth-owned `AvatarStorage` port. The service owns the pointer/bytes transaction so a caller cannot set one without the
  * other; ZITADEL metadata is a best-effort write-through for portability, never the delivery-path authority.
  */
-export function createIdentityService(deps: {
-  tenantSettings: TenantSettingsService;
-  assets: AssetDocumentService;
-  content: Pick<ContentDocumentService, "findByType">;
-  /** The authoritative avatar pointer projection (H1). */
-  avatarPointers: AvatarPointerStore;
-  /** The private avatar bucket, from the composition root (typed 503 when R2 is not configured). */
-  avatarStorage: AvatarStorage;
-  notifications?: Pick<NotificationsService, "notify">;
-  /**
-   * Write-through (RFC-COMMS-001 §4.1): creating a ZITADEL user also creates the comms contact.
-   * The contact row is a projection for sending; it must not wait for the first message.
-   */
-  contacts?: Pick<CommsContactStorage, "upsertContact">;
-}, options: { cursorCodec?: CursorCodec } = {}): IdentityService {
+export function createIdentityService(
+  deps: {
+    tenantSettings: TenantSettingsService;
+    assets: AssetDocumentService;
+    content: Pick<ContentDocumentService, "findByType">;
+    /** The authoritative avatar pointer projection (H1). */
+    avatarPointers: AvatarPointerStore;
+    /** The private avatar bucket, from the composition root (typed 503 when R2 is not configured). */
+    avatarStorage: AvatarStorage;
+    notifications?: Pick<NotificationsService, "notify">;
+    /**
+     * Write-through (RFC-COMMS-001 §4.1): creating a ZITADEL user also creates the comms contact.
+     * The contact row is a projection for sending; it must not wait for the first message.
+     */
+    contacts?: Pick<CommsContactStorage, "upsertContact">;
+  },
+  options: { cursorCodec?: CursorCodec } = {},
+): IdentityService {
   const {
     tenantSettings,
     assets,
@@ -460,10 +463,19 @@ export function createIdentityService(deps: {
 
     async listTeamUsersPage(orgId, page) {
       const roster = await loadTeamUsers(orgId);
-      return pageSortedRows(roster, page, (row) => [row.userId], {
+      const q = normalizeAuthListSearch(page.q);
+      const matched = q
+        ? roster.filter(
+            (row) =>
+              row.email.toLowerCase().includes(q) ||
+              row.displayName.toLowerCase().includes(q) ||
+              row.role.toLowerCase().includes(q),
+          )
+        : roster;
+      return pageSortedRows(matched, page, (row) => [row.userId], {
         codec: options.cursorCodec ?? authCursorCodec(),
         kind: AUTH_TEAM_USERS_CURSOR_KIND,
-        fingerprint: authTeamUsersFingerprint(),
+        fingerprint: authTeamUsersFingerprint(q),
       });
     },
 

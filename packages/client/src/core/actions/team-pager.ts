@@ -1,10 +1,10 @@
 import { fetchTeamUsers, type TeamUser } from "../../auth/team-users";
-import { CursorPager } from "../../lib/pagination";
+import type { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { ActionPager, applyPagerQuery, pageCursors } from "./action-pager";
 import type { CatalogSetState } from "./types";
 
-type TeamUsersQuery = Record<string, never>;
+type TeamUsersQuery = { q?: string };
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -15,9 +15,10 @@ function messageOf(error: unknown): string {
  * `ADMIN_STATE.team.*` slice, so they must share one cursor history rather than overwrite each other.
  */
 export const teamUsersPager = new ActionPager<TeamUser, TeamUsersQuery>(
-  async ({ cursor, limit, signal }) =>
+  async ({ query, cursor, limit, signal }) =>
     fetchTeamUsers({
       ...(limit !== undefined ? { limit } : {}),
+      ...(query.q ? { q: query.q } : {}),
       cursor,
       signal,
     }),
@@ -25,12 +26,15 @@ export const teamUsersPager = new ActionPager<TeamUser, TeamUsersQuery>(
     setState(ADMIN_STATE.team.users, [...state.items]);
     setState(ADMIN_STATE.team.nextCursor, state.nextCursor);
     setState(ADMIN_STATE.team.pageCursors, pageCursors(state));
+    setState(ADMIN_STATE.team.query, state.query.q ?? "");
     setState(ADMIN_STATE.team.loading, state.loading);
     setState(ADMIN_STATE.team.error, state.error ? messageOf(state.error) : null);
   },
 );
 
-export function attachTeamUsersPager(setState: CatalogSetState): CursorPager<TeamUser, TeamUsersQuery> {
+export function attachTeamUsersPager(
+  setState: CatalogSetState,
+): CursorPager<TeamUser, TeamUsersQuery> {
   return teamUsersPager.attach(setState, {});
 }
 
@@ -44,7 +48,7 @@ export async function reloadTeamUsersPage(
   mode: "reload" | "restart" = "reload",
 ): Promise<void> {
   const pager = attachTeamUsersPager(setState);
-  await applyPagerQuery(pager, {}, mode);
+  await applyPagerQuery(pager, pager.getState().query, mode);
   const error = pager.getState().error;
   if (error) throw error;
 }
@@ -55,6 +59,13 @@ export async function changeTeamUsersPage(
 ): Promise<void> {
   const pager = attachTeamUsersPager(setState);
   await (direction === "next" ? pager.next() : pager.previous());
+}
+
+/** Apply a server-side roster search: a changed term resets to page one and clears the old history. */
+export async function searchTeamUsersPage(setState: CatalogSetState, q: string): Promise<void> {
+  const pager = attachTeamUsersPager(setState);
+  const query = q.trim();
+  await applyPagerQuery(pager, query ? { q: query } : {}, "restart");
 }
 
 export function resetTeamUsersPagerForTests(): void {

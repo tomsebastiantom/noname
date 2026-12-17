@@ -6,6 +6,7 @@ import {
   activeAdminCount,
   deactivateTeamUser,
   fetchOwnAvatar,
+  fetchTeamUsers,
   isActiveTeamAdmin,
   reactivateTeamUser,
   removeOwnAvatar,
@@ -149,6 +150,29 @@ describe("own avatar calls (L60/H1)", () => {
 });
 
 describe("team route calls", () => {
+  it("passes the trimmed roster search q with the standard page fields", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { items: [], nextCursor: null } }));
+
+    await fetchTeamUsers({ q: "  Marketing  ", limit: 25, cursor: "cursor-2" });
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const parsed = new URL(url, "http://noname.invalid");
+    expect(parsed.pathname).toBe("/api/auth/yogastore/users");
+    expect(parsed.searchParams.get("q")).toBe("Marketing");
+    expect(parsed.searchParams.get("limit")).toBe("25");
+    expect(parsed.searchParams.get("cursor")).toBe("cursor-2");
+    expect(parsed.searchParams.has("offset")).toBe(false);
+  });
+
+  it("omits a blank roster search instead of binding q=''", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { items: [], nextCursor: null } }));
+
+    await fetchTeamUsers({ q: "   " });
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(new URL(url, "http://noname.invalid").searchParams.has("q")).toBe(false);
+  });
+
   it("PATCHes the caller's own profile under /me, never a user id", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: { ok: true } }));
 

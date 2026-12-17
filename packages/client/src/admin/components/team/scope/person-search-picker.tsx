@@ -10,6 +10,7 @@ export function PersonSearchPicker({
   id,
   label,
   placeholder,
+  searchLabel,
   emptyMessage,
   noneSelectedLabel,
   selectedLabel,
@@ -19,12 +20,14 @@ export function PersonSearchPicker({
   selectedUserIds,
   query,
   onQueryChange,
+  onSearch,
   onToggleUser,
   onClearSelection,
 }: {
   id: string;
   label: string;
   placeholder: string;
+  searchLabel: string;
   emptyMessage: string;
   noneSelectedLabel: string;
   selectedLabel: string;
@@ -34,6 +37,7 @@ export function PersonSearchPicker({
   selectedUserIds: string[];
   query: string;
   onQueryChange: (value: string) => void;
+  onSearch: () => void;
   onToggleUser: (userId: string) => void;
   onClearSelection: () => void;
 }) {
@@ -43,14 +47,25 @@ export function PersonSearchPicker({
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        autoComplete="off"
-      />
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSearch();
+        }}
+      >
+        <Input
+          id={id}
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder={placeholder}
+          disabled={disabled}
+          autoComplete="off"
+        />
+        <Button type="submit" variant="outline" disabled={disabled}>
+          {searchLabel}
+        </Button>
+      </form>
       <div
         className={cn(
           "flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-sm",

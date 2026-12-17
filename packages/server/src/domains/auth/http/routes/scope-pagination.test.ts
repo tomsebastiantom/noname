@@ -323,6 +323,50 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     );
   });
 
+  it("round-trips the first page's mixed-case collection search cursor and refuses another search", async () => {
+    const { app, authorization } = buildApp();
+    const firstPageCursor = TEST_CODEC.encode({
+      kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+      fingerprint: authScopeCatalogFingerprint("collections", "marketing"),
+      position: ["alpha", "id-1"],
+    });
+    authorization.listCollectionsPage.mockResolvedValueOnce({
+      items: [],
+      nextCursor: firstPageCursor,
+    });
+
+    const first = await app.request(
+      `/org-1/scope/collections?q=${encodeURIComponent("  Marketing  ")}&limit=5`,
+    );
+    expect(first.status).toBe(200);
+    expect(authorization.listCollectionsPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 5,
+      position: null,
+      q: "marketing",
+    });
+
+    const second = await app.request(
+      `/org-1/scope/collections?q=Marketing&limit=5&cursor=${encodeURIComponent(firstPageCursor)}`,
+    );
+    expect(second.status).toBe(200);
+    expect(authorization.listCollectionsPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 5,
+      position: ["alpha", "id-1"],
+      q: "marketing",
+    });
+
+    const wrongSearch = await app.request(
+      `/org-1/scope/collections?q=marketing-ops&limit=5&cursor=${encodeURIComponent(firstPageCursor)}`,
+    );
+    expect(wrongSearch.status).toBe(400);
+    const wrongSearchBody = (await wrongSearch.json()) as {
+      code: string;
+      details?: { reason?: string };
+    };
+    expect(wrongSearchBody.code).toBe("INVALID_CURSOR");
+    expect(wrongSearchBody.details?.reason).toBe("wrong_query");
+  });
+
   it("rejects an overlong collection search before reading a page", async () => {
     const { app, authorization } = buildApp();
     const res = await app.request(

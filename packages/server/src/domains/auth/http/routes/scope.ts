@@ -27,6 +27,7 @@ import {
   authScopeCatalogFingerprint,
   authTeamMembersFingerprint,
   authUserAccessFingerprint,
+  normalizeAuthListSearch,
 } from "../../pagination";
 import { rejectUnknownAuthPageQuery } from "../page-query";
 import { type AuthorizationRouteDeps, requireScopeOrAuthManage } from "./deps";
@@ -45,8 +46,7 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (auth instanceof Response) return auth;
     const rejected = rejectUnknownAuthPageQuery(c, ["q"]);
     if (rejected) return rejected;
-    const rawQ = c.req.query("q");
-    const q = rawQ?.trim() ?? "";
+    const q = normalizeAuthListSearch(c.req.query("q"));
     if (q.length > 200) {
       return error(c, "q must be at most 200 characters", 400, "BAD_REQUEST");
     }

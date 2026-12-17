@@ -717,6 +717,7 @@ export const adminComponentSchemas = {
       deleteTeamConfirm: z.string(),
       userLabel: z.string(),
       memberSearchPlaceholder: z.string(),
+      memberSearchActionLabel: z.string(),
       noMemberMatchesMessage: z.string(),
       memberNoneSelectedLabel: z.string(),
       memberSelectedLabel: z.string(),

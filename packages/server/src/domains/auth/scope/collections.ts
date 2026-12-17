@@ -4,6 +4,7 @@ import type { CursorCodec } from "../../../kernel/http/pagination";
 import {
   AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
   authScopeCatalogFingerprint,
+  normalizeAuthListSearch,
   pageSortedRows,
 } from "../pagination";
 import type { AuthCollectionPageWindow } from "../ports";
@@ -30,7 +31,7 @@ export function createCollectionOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
       page: AuthCollectionPageWindow,
     ): Promise<CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>> {
       const rows = await deps.teams.listCollections(orgId);
-      const q = page.q?.trim().toLowerCase() ?? "";
+      const q = normalizeAuthListSearch(page.q);
       const matched = q
         ? rows.filter(
             (row) => row.slug.toLowerCase().includes(q) || row.label.toLowerCase().includes(q),

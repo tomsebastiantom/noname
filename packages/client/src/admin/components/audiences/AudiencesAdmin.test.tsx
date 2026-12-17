@@ -17,6 +17,7 @@ type AudiencesProps = Parameters<typeof AudiencesAdmin>[0]["props"];
 
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
+  dispatches: [] as Array<{ action: string; params?: Record<string, unknown> }>,
   reads: [] as Array<{
     resolve: (status: AuthSessionStatus) => void;
     reject: (e: unknown) => void;
@@ -24,7 +25,11 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@json-render/react", () => ({
-  useActions: () => ({ execute: async () => undefined }),
+  useActions: () => ({
+    execute: async (binding: { action: string; params?: Record<string, unknown> }) => {
+      hoisted.dispatches.push(binding);
+    },
+  }),
   useStateValue: (path: string) => hoisted.state[path],
 }));
 
@@ -39,11 +44,25 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../documents/layout-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/layout-entries")>();
+  return {
+    ...actual,
+    listLayoutSummariesPage: async () => ({ items: [], nextCursor: null }),
+  };
+});
+
 const LABELS = {
   title: "Audiences",
   description: null,
   loadingLabel: "Loading audiences…",
   forbiddenLabel: "Audiences require the tenant administrator role.",
+  previousLabel: "Previous",
+  nextLabel: "Next",
+  versionsTitleTemplate: "{title} versions",
+  versionLabelTemplate: "Version {version}",
+  noRuleVersionsMessage: "No rule versions yet.",
+  activeVersionLabel: "Active version",
 } as unknown as AudiencesProps;
 
 let container: HTMLDivElement;
@@ -60,6 +79,7 @@ beforeEach(() => {
   sessionStorage.setItem("noname:access_token", "lane-l58-token");
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
+  hoisted.dispatches = [];
   hoisted.reads = [];
   hoisted.state = {};
   container = document.createElement("div");
@@ -90,5 +110,80 @@ describe("AudiencesAdmin session read", () => {
 
     expect(container.textContent).toContain("We couldn't check your access.");
     expect(container.textContent).not.toContain(LABELS.forbiddenLabel);
+  });
+});
+
+const DEFINITION = {
+  id: "aud-1",
+  orgId: "org-1",
+  key: "recent_buyer",
+  status: "active",
+  activeVersion: 1,
+  createdAt: "2026-11-30T10:00:00.000Z",
+  updatedAt: "2026-11-30T10:00:00.000Z",
+} as const;
+
+const VERSION_ONE = {
+  orgId: "org-1",
+  audienceKey: "recent_buyer",
+  version: 1,
+  activityType: "order",
+  activityVersion: 1,
+  condition: { field: "orderCount", operator: "gte", value: 1 },
+  action: "assign",
+  expiry: { afterMs: 86_400_000 },
+  status: "draft",
+  createdBy: "user-1",
+  createdAt: "2026-11-30T10:00:00.000Z",
+  activatedAt: null,
+} as const;
+
+describe("AudiencesAdmin selected version history", () => {
+  it("loads the selected definition's history paged and exposes Previous/Next", async () => {
+    hoisted.state = {
+      "/admin/audiences/definitions": [DEFINITION],
+      "/admin/audiences/nextCursor": null,
+      "/admin/audiences/pageCursors": [null],
+      "/admin/audiences/loading": false,
+      "/admin/audiences/error": null,
+      "/admin/audiences/activityTypes": [],
+      "/admin/audiences/versions": [VERSION_ONE],
+      "/admin/audiences/versionsAudienceKey": "recent_buyer",
+      "/admin/audiences/versionsNextCursor": "v2",
+      "/admin/audiences/versionsPageCursors": [null, "v1"],
+      "/admin/audiences/versionsLoading": false,
+      "/admin/audiences/versionsError": null,
+    };
+    await renderPanel();
+
+    // The definitions page alone never asks for any history.
+    expect(hoisted.dispatches.some((entry) => entry.action === "loadAudienceVersions")).toBe(false);
+
+    const select = container.querySelector("select");
+    if (!select) throw new Error("the audience selector is missing");
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      setter?.call(select, "recent_buyer");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(hoisted.dispatches).toContainEqual({
+      action: "loadAudienceVersions",
+      params: { audienceKey: "recent_buyer" },
+    });
+    expect(container.textContent).toContain("Version 1");
+
+    const enabledButton = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === label && !button.disabled,
+      );
+    await act(async () => {
+      enabledButton("Next")?.click();
+      enabledButton("Previous")?.click();
+      await Promise.resolve();
+    });
+    expect(hoisted.dispatches).toContainEqual({ action: "nextAudienceVersionsPage" });
+    expect(hoisted.dispatches).toContainEqual({ action: "previousAudienceVersionsPage" });
   });
 });

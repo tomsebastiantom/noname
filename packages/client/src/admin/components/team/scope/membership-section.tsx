@@ -9,8 +9,8 @@ import {
   CardTitle,
 } from "../../../../components/ui/card";
 import { Label } from "../../../../components/ui/label";
-import { PagerButtons } from "../../shared/PagerButtons";
 import { formatFolderOptionLabel } from "../../../folder-tree";
+import { PagerButtons } from "../../shared/PagerButtons";
 import type { ScopeAdminLabels } from "./labels";
 import { PersonSearchPicker } from "./person-search-picker";
 
@@ -23,9 +23,10 @@ export function MembershipSection({
   membersLoading,
   teamMembers,
   usersById,
-  filteredUsers,
+  users,
   memberSearch,
   onMemberSearchChange,
+  onSearchUsers,
   selectedUserIds,
   onToggleUser,
   onClearSelection,
@@ -51,9 +52,10 @@ export function MembershipSection({
   membersLoading: boolean;
   teamMembers: TeamMemberEntry[];
   usersById: Map<string, TeamUser>;
-  filteredUsers: TeamUser[];
+  users: TeamUser[];
   memberSearch: string;
   onMemberSearchChange: (value: string) => void;
+  onSearchUsers: () => void;
   selectedUserIds: string[];
   onToggleUser: (userId: string) => void;
   onClearSelection: () => void;
@@ -170,15 +172,17 @@ export function MembershipSection({
           id="scope-add-person"
           label={labels.userLabel}
           placeholder={labels.memberSearchPlaceholder}
+          searchLabel={labels.memberSearchActionLabel}
           emptyMessage={labels.noMemberMatchesMessage}
           noneSelectedLabel={labels.memberNoneSelectedLabel}
           selectedLabel={labels.memberSelectedLabel}
           clearSelectionLabel={labels.clearSelectionLabel}
           disabled={!team.trim() || pending}
-          users={filteredUsers}
+          users={users}
           selectedUserIds={selectedUserIds}
           query={memberSearch}
           onQueryChange={onMemberSearchChange}
+          onSearch={onSearchUsers}
           onToggleUser={onToggleUser}
           onClearSelection={onClearSelection}
         />

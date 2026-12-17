@@ -24,6 +24,11 @@ import { buildPageUrl } from "../lib/pagination";
 import type { AuthPageOptions } from "./document-scope";
 import { requireStoreSlug } from "./org";
 
+/** Roster pages also accept a bounded server search over email, display name and role. */
+export interface AuthTeamUsersPageOptions extends AuthPageOptions {
+  q?: string;
+}
+
 export type { TeamUserAccessEntry } from "@noname/contracts";
 export type { StaffRole };
 
@@ -69,11 +74,13 @@ function pageInit(options: AuthPageOptions): RequestInit {
 }
 
 export async function fetchTeamUsers(
-  options: AuthPageOptions = {},
+  options: AuthTeamUsersPageOptions = {},
 ): Promise<CursorPage<TeamUser>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    buildPageUrl(teamPath(teamRouteTable.users, { orgId: storeSlug }), pageRequest(options)),
+    buildPageUrl(teamPath(teamRouteTable.users, { orgId: storeSlug }), pageRequest(options), {
+      q: options.q?.trim() || undefined,
+    }),
     teamUsersPageSchema,
     pageInit(options),
   );

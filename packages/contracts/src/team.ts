@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cursorPageSchema } from "./pagination";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * The tenant team surface: who is staff, what role they hold, and what the current session may do (CON-01).
@@ -29,6 +29,12 @@ export const teamUserSchema = z.object({
 
 /** One server-ordered roster page (`userId ASC`). The cursor is opaque and endpoint-bound. */
 export const teamUsersPageSchema = cursorPageSchema(teamUserSchema);
+
+/** The roster page plus an optional, bounded server search over email, display name and role. */
+export const teamUsersQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+  q: z.string().max(200, "q must be at most 200 characters").optional(),
+});
 
 /**
  * What the caller's own session may do, as the server resolved it.
@@ -99,7 +105,12 @@ export const teamMfaResetSchema = z.object({ ok: z.literal(true), removed: z.boo
  */
 export const teamRouteTable = {
   session: { method: "GET", path: "/api/auth/:orgId/session", response: authSessionStatusSchema },
-  users: { method: "GET", path: "/api/auth/:orgId/users", response: teamUsersPageSchema },
+  users: {
+    method: "GET",
+    path: "/api/auth/:orgId/users",
+    query: teamUsersQuerySchema,
+    response: teamUsersPageSchema,
+  },
   invite: {
     method: "POST",
     path: "/api/auth/:orgId/users/invite",

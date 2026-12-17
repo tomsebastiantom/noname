@@ -24,7 +24,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import type {
   AudienceBindingPerformance,
-  AudienceDefinition,
+  AudienceDefinitionSummary,
   AudienceDefinitionVersion,
   AudienceOperator,
   AudiencePerformanceSummary,
@@ -44,6 +44,7 @@ import {
   isRegisteredPredicate,
 } from "../../audience-authoring";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { PagerButtons } from "../shared/PagerButtons";
 import { previewStorefrontUrl } from "./preview-url";
 
 type AudiencesLabels = AudienceAuthoringLabels & {
@@ -224,11 +225,19 @@ function AudiencePerformanceLoader({ audienceKey }: { audienceKey: string }) {
   return null;
 }
 
+/** Fetch only the selected definition's version page; the definition list never embeds history. */
+function AudienceVersionsLoader({ audienceKey }: { audienceKey: string }) {
+  const params = useMemo(() => ({ audienceKey }), [audienceKey]);
+  useMountAction("loadAudienceVersions", params);
+  return null;
+}
+
 function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps) {
   const labels = props;
   const { execute } = useActions();
   const definitions =
-    (useStateValue(ADMIN_STATE.audiences.definitions) as AudienceDefinition[] | undefined) ?? [];
+    (useStateValue(ADMIN_STATE.audiences.definitions) as AudienceDefinitionSummary[] | undefined) ??
+    [];
   const activityTypes =
     (useStateValue(ADMIN_STATE.audiences.activityTypes) as RegisteredActivityType[] | undefined) ??
     [];
@@ -483,7 +492,7 @@ function AudienceBindingForm({
   runAction,
 }: {
   labels: AudiencesLabels;
-  definition: AudienceDefinition;
+  definition: AudienceDefinitionSummary;
   goalCandidates: RegisteredActivityType[];
   pending: boolean;
   runAction: RunAction;
@@ -740,7 +749,7 @@ function AudienceBindingForm({
 
 type DefinitionPanelProps = {
   labels: AudiencesLabels;
-  definition: AudienceDefinition;
+  definition: AudienceDefinitionSummary;
   activityTypes: RegisteredActivityType[];
   bindings: ExperienceBinding[];
   activeVersion: number | null;
@@ -770,7 +779,30 @@ type DefinitionPanelProps = {
 
 function AudienceDefinitionPanel(props: DefinitionPanelProps) {
   const { labels, definition, pending } = props;
-  const drafts = [...(definition.versions ?? [])].sort((a, b) => b.version - a.version);
+  const { execute } = useActions();
+  const versionsAudienceKey = useStateValue(ADMIN_STATE.audiences.versionsAudienceKey) as
+    | string
+    | undefined;
+  const pageVersions =
+    (useStateValue(ADMIN_STATE.audiences.versions) as AudienceDefinitionVersion[] | undefined) ??
+    [];
+  const versionsLoading =
+    (useStateValue(ADMIN_STATE.audiences.versionsLoading) as boolean | undefined) ?? false;
+  const versionsError = useStateValue(ADMIN_STATE.audiences.versionsError) as
+    | string
+    | null
+    | undefined;
+  const versionsNextCursor = useStateValue(ADMIN_STATE.audiences.versionsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const versionsPageCursors = useStateValue(ADMIN_STATE.audiences.versionsPageCursors) as
+    | Array<string | null>
+    | undefined;
+  const versionsReady = versionsAudienceKey === definition.key;
+  const versions = versionsReady ? pageVersions : [];
+  const drafts = [...versions].sort((a, b) => b.version - a.version);
+  const hasPreviousVersions = (versionsPageCursors?.length ?? 1) > 1;
   const activeBinding = props.bindings.find((binding) => binding.status === "active");
   const showMetrics = props.canViewAnalytics && activeBinding && props.performance;
 
@@ -915,8 +947,16 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
         <CardHeader>
           <CardTitle>{filled(labels.versionsTitleTemplate, { title: labels.title })}</CardTitle>
         </CardHeader>
-        <CardContent>
-          {drafts.length ? (
+        <CardContent className="space-y-4">
+          <AudienceVersionsLoader audienceKey={definition.key} />
+          {versionsReady && versionsError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{versionsError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {!versionsReady || (versionsLoading && drafts.length === 0) ? (
+            <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
+          ) : drafts.length ? (
             <ul className="divide-y rounded-md border">
               {drafts.map((version) => {
                 const isValidated =
@@ -981,6 +1021,19 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
           ) : (
             <p className="text-sm text-muted-foreground">{labels.noRuleVersionsMessage}</p>
           )}
+          {versionsLoading && drafts.length > 0 ? (
+            <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
+          ) : null}
+          {versionsReady && (hasPreviousVersions || versionsNextCursor) ? (
+            <PagerButtons
+              previousLabel={labels.previousLabel}
+              nextLabel={labels.nextLabel}
+              previousDisabled={pending || versionsLoading || !hasPreviousVersions}
+              nextDisabled={pending || versionsLoading || !versionsNextCursor}
+              onPrevious={() => void execute({ action: "previousAudienceVersionsPage" })}
+              onNext={() => void execute({ action: "nextAudienceVersionsPage" })}
+            />
+          ) : null}
         </CardContent>
       </Card>
 

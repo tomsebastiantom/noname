@@ -9,24 +9,25 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
-import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
 import { parsePageRequest } from "../../../../kernel/http/pagination";
+import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
 import { AVATAR_MAX_UPLOAD_BYTES } from "../../../../kernel/media/avatar-image";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { clientAddressFromHeaders } from "../../avatar-rate-limit";
-import { rejectUnknownAuthPageQuery } from "../page-query";
 import {
   AUTH_TEAM_USERS_CURSOR_KIND,
   assertTeamUserCursorPosition,
   authCursorCodec,
   authTeamUsersFingerprint,
+  normalizeAuthListSearch,
 } from "../../pagination";
 import type { AvatarRef, TeamUser } from "../../ports";
 import { lastAdminRefusal, USER_STATE_ACTIVE, USER_STATE_INACTIVE } from "../../scope/last-admin";
 import { lifecycleTargetRefusal } from "../../scope/role-assignment";
+import { rejectUnknownAuthPageQuery } from "../page-query";
 import { type IdentityRouteDeps, type OrgLock, requireScopeOrAuthManage } from "./deps";
 import { assertCanAssignRole } from "./role-guards";
 import { staffInviteSchema, teamProfileUpdateSchema, teamRoleUpdateSchema } from "./schemas";
@@ -308,17 +309,25 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    const rejected = rejectUnknownAuthPageQuery(c);
+    const rejected = rejectUnknownAuthPageQuery(c, ["q"]);
     if (rejected) return rejected;
+    const q = normalizeAuthListSearch(c.req.query("q"));
+    if (q.length > 200) {
+      return error(c, "q must be at most 200 characters", 400, "BAD_REQUEST");
+    }
 
     const request = parsePageRequest(c, {
       codec: deps.cursorCodec ?? authCursorCodec(),
       kind: AUTH_TEAM_USERS_CURSOR_KIND,
-      fingerprint: authTeamUsersFingerprint(),
+      fingerprint: authTeamUsersFingerprint(q),
     });
     const position =
       request.position === null ? null : assertTeamUserCursorPosition(request.position);
-    const page = await identity.listTeamUsersPage(orgId, { limit: request.limit, position });
+    const page = await identity.listTeamUsersPage(orgId, {
+      limit: request.limit,
+      position,
+      ...(q ? { q } : {}),
+    });
     return ok(c, teamRouteTable.users.response.parse(page));
   });
 

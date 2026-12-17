@@ -90,6 +90,8 @@ export const ADMIN_STATE = {
     nextCursor: "/admin/team/nextCursor",
     /** Cursor history from the shared CursorPager (`[null]` is page one). */
     pageCursors: "/admin/team/pageCursors",
+    /** The roster's applied server search term (`q`), mirrored from the shared pager. */
+    query: "/admin/team/query",
     loading: "/admin/team/loading",
     error: "/admin/team/error",
   },
@@ -135,6 +137,15 @@ export const ADMIN_STATE = {
     definitions: "/admin/audiences/definitions",
     nextCursor: "/admin/audiences/nextCursor",
     pageCursors: "/admin/audiences/pageCursors",
+    /** One page of the selected definition's version history (version ascending). */
+    versions: "/admin/audiences/versions",
+    versionsNextCursor: "/admin/audiences/versionsNextCursor",
+    /** Cursor history from the versions CursorPager (`[null]` is page one). */
+    versionsPageCursors: "/admin/audiences/versionsPageCursors",
+    versionsLoading: "/admin/audiences/versionsLoading",
+    versionsError: "/admin/audiences/versionsError",
+    /** The definition whose versions the pager currently holds. */
+    versionsAudienceKey: "/admin/audiences/versionsAudienceKey",
     activityTypes: "/admin/audiences/activityTypes",
     bindings: "/admin/audiences/bindings",
     performance: "/admin/audiences/performance",

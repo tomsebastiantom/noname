@@ -43,10 +43,7 @@ function buildApp() {
   });
   app.onError((err, c) => {
     if (err instanceof DomainError) {
-      return c.json(
-        { error: err.message, code: err.code, details: err.details },
-        err.httpStatus,
-      );
+      return c.json({ error: err.message, code: err.code, details: err.details }, err.httpStatus);
     }
     throw err;
   });
@@ -101,9 +98,7 @@ describe("GET /:orgId/users standard page", () => {
       fingerprint: authTeamUsersFingerprint(),
       position: ["user-9"],
     });
-    const res = await app.request(
-      `/org-1/users?limit=25&cursor=${encodeURIComponent(cursor)}`,
-    );
+    const res = await app.request(`/org-1/users?limit=25&cursor=${encodeURIComponent(cursor)}`);
     expect(res.status).toBe(200);
     expect(listTeamUsersPage).toHaveBeenCalledWith("org-1", {
       limit: 25,
@@ -115,9 +110,7 @@ describe("GET /:orgId/users standard page", () => {
       fingerprint: authScopeCatalogFingerprint("collections"),
       position: ["user-9"],
     });
-    const wrongKindRes = await app.request(
-      `/org-1/users?cursor=${encodeURIComponent(wrongKind)}`,
-    );
+    const wrongKindRes = await app.request(`/org-1/users?cursor=${encodeURIComponent(wrongKind)}`);
     expect(wrongKindRes.status).toBe(400);
     expect(
       ((await wrongKindRes.json()) as { code: string; details?: { reason?: string } }).details
@@ -149,6 +142,55 @@ describe("GET /:orgId/users standard page", () => {
     const res = await app.request(`/org-1/users?cursor=${encodeURIComponent(cursor)}`);
     expect(res.status).toBe(400);
     expect(((await res.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+    expect(listTeamUsersPage).not.toHaveBeenCalled();
+  });
+
+  it("round-trips a mixed-case roster search cursor and refuses another search", async () => {
+    const { app, listTeamUsersPage } = buildApp();
+    const firstPageCursor = TEST_CODEC.encode({
+      kind: AUTH_TEAM_USERS_CURSOR_KIND,
+      fingerprint: authTeamUsersFingerprint("marketing"),
+      position: ["user-1"],
+    });
+    listTeamUsersPage.mockResolvedValueOnce({ items: [TEAM_USER], nextCursor: firstPageCursor });
+
+    const first = await app.request(
+      `/org-1/users?q=${encodeURIComponent("  Marketing  ")}&limit=2`,
+    );
+    expect(first.status).toBe(200);
+    expect(listTeamUsersPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 2,
+      position: null,
+      q: "marketing",
+    });
+
+    const second = await app.request(
+      `/org-1/users?q=Marketing&limit=2&cursor=${encodeURIComponent(firstPageCursor)}`,
+    );
+    expect(second.status).toBe(200);
+    expect(listTeamUsersPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 2,
+      position: ["user-1"],
+      q: "marketing",
+    });
+
+    const wrongSearch = await app.request(
+      `/org-1/users?q=finance&limit=2&cursor=${encodeURIComponent(firstPageCursor)}`,
+    );
+    expect(wrongSearch.status).toBe(400);
+    const wrongSearchBody = (await wrongSearch.json()) as {
+      code: string;
+      details?: { reason?: string };
+    };
+    expect(wrongSearchBody.code).toBe("INVALID_CURSOR");
+    expect(wrongSearchBody.details?.reason).toBe("wrong_query");
+  });
+
+  it("rejects an overlong roster search before reading a page", async () => {
+    const { app, listTeamUsersPage } = buildApp();
+    const res = await app.request(`/org-1/users?q=${encodeURIComponent("x".repeat(201))}`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
     expect(listTeamUsersPage).not.toHaveBeenCalled();
   });
 

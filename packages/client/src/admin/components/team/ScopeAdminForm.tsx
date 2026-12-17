@@ -9,8 +9,8 @@ import type {
 } from "../../../auth/document-scope";
 import { fetchTeamMembers } from "../../../auth/document-scope";
 import type { TeamUser } from "../../../auth/team-users";
-import { useCursorPager } from "../../../components/use-cursor-pager";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { CoreActionName } from "../../../core/actions";
 import { SCOPE_ERROR_CODES } from "../../../core/actions/scope";
 import { ADMIN_STATE } from "../../../core/admin-state";
@@ -78,6 +78,8 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const usersPageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
     | Array<string | null>
     | undefined;
+  const appliedUserSearch = (useStateValue(ADMIN_STATE.team.query) as string | undefined) ?? "";
+  const usersPageSignature = JSON.stringify(usersPageCursors ?? [null]);
   const loading = (useStateValue(ADMIN_STATE.scope.loading) as boolean | undefined) ?? true;
   const rawLoadError = useStateValue(ADMIN_STATE.scope.error) as string | null | undefined;
   const loadError =
@@ -113,9 +115,12 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const teamMembers = membersPager.state.items as TeamMemberEntry[];
   const membersLoading = membersPager.state.loading;
 
+  // A selection names rows the operator can currently see. Any page or server-search change replaces
+  // that page, so hidden ids from the previous page must not survive into Grant.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the visible-row selection when its page or filters change
   useEffect(() => {
     setSelectedUserIds([]);
-  }, [team]);
+  }, [team, appliedUserSearch, usersPageSignature]);
 
   function changeScopePage(
     list: "collections" | "teams" | "bindings" | "agentBindings",
@@ -125,6 +130,7 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   }
 
   function changeUsersPage(direction: "next" | "previous") {
+    setSelectedUserIds([]);
     void execute({ action: "changeTeamUsersPage", params: { direction } });
   }
 
@@ -140,17 +146,10 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
     setSelectedUserIds([]);
   }
 
-  const filteredUsers = useMemo(() => {
-    const query = memberSearch.trim().toLowerCase();
-    if (!query) return users;
-    return users.filter((user) => {
-      return (
-        user.email.toLowerCase().includes(query) ||
-        user.displayName.toLowerCase().includes(query) ||
-        user.role.toLowerCase().includes(query)
-      );
-    });
-  }, [users, memberSearch]);
+  function searchUsers() {
+    setSelectedUserIds([]);
+    void execute({ action: "searchTeamUsers", params: { q: memberSearch.trim() } });
+  }
 
   const folderOptions = flattenFoldersForSelect(
     uniqueCollections
@@ -283,9 +282,10 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
       },
       {
         successMessage: labels.grantSuccessMessage,
-        onSuccess: () => {
+        onSuccess: async () => {
           setSelectedUserIds([]);
           setMemberSearch("");
+          if (appliedUserSearch) await executeAction("searchTeamUsers", { q: "" });
           void membersPager.pager.reload();
         },
       },
@@ -371,9 +371,10 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
             membersLoading={membersLoading}
             teamMembers={teamMembers}
             usersById={usersById}
-            filteredUsers={filteredUsers}
+            users={users}
             memberSearch={memberSearch}
             onMemberSearchChange={setMemberSearch}
+            onSearchUsers={searchUsers}
             selectedUserIds={selectedUserIds}
             onToggleUser={toggleSelectedUser}
             onClearSelection={clearSelectedUsers}
