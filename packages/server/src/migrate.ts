@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { StorageError } from "./kernel/errors/domain-error";
 
 /**
  * The database migration entry point: journaled Drizzle migrations followed by the non-transactional
@@ -52,7 +53,7 @@ export function parseConcurrentIndexStatement(statement: string): { name: string
   const match = CONCURRENT_INDEX_STATEMENT.exec(codeOnly(statement));
   const name = match?.[1];
   if (!name || !INDEX_NAME.test(name)) {
-    throw new Error(
+    throw new StorageError(
       `[migrate] unsupported concurrent-index statement: ${codeOnly(statement).slice(0, 160)}`,
     );
   }
@@ -75,7 +76,9 @@ export async function inspectConcurrentIndex(
   client: ConcurrentIndexMigrationClient,
   name: string,
 ): Promise<IndexState | null> {
-  if (!INDEX_NAME.test(name)) throw new Error(`[migrate] unsafe index identifier '${name}'`);
+  if (!INDEX_NAME.test(name)) {
+    throw new StorageError(`[migrate] unsafe index identifier '${name}'`);
+  }
   const rows = (await client.unsafe(INSPECT_INDEX_SQL, [name])) as Array<{ valid?: unknown }>;
   if (!Array.isArray(rows) || rows.length === 0) return null;
   return { valid: rows[0]?.valid === true };
@@ -106,7 +109,7 @@ export async function ensureConcurrentIndex(
   await client.unsafe(statement);
   const after = await inspectConcurrentIndex(client, name);
   if (!after?.valid) {
-    throw new Error(
+    throw new StorageError(
       `[migrate] concurrent index ${name} is not valid after its build (indisvalid=${after ? String(after.valid) : "missing"}); retry after investigating pg_index`,
     );
   }
@@ -124,9 +127,9 @@ export function listConcurrentSqlFiles(folder: string): string[] {
     entries = readdirSync(folder);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(
+      throw new StorageError(
         `[migrate] expected the concurrent-index directory at ${folder}, but it is missing; refusing to report the migration complete`,
-        { cause: error },
+        { cause: error instanceof Error ? error.message : String(error) },
       );
     }
     throw error;
