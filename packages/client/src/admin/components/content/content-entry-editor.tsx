@@ -418,20 +418,22 @@ export function ContentEntryEditor({
     try {
       let message = labels.deleteConfirmMessage;
       try {
-        const backrefs = await fetchRefBackrefs(entry.id);
-        if (backrefs.length > 0) {
-          const lines = backrefs
+        const backrefs = await fetchRefBackrefs(entry.id, { limit: 200 });
+        const hits = backrefs.items;
+        if (hits.length > 0) {
+          const lines = hits
             .slice(0, 8)
             .map((hit) => `• ${hit.type}/${hit.key} (${hit.fieldPath})`)
             .join("\n");
+          const moreCount = backrefs.nextCursor ? `${hits.length - 8}+` : hits.length - 8;
           const more =
-            backrefs.length > 8
+            hits.length > 8 || backrefs.nextCursor
               ? `\n${fillContentTemplate(labels.deleteBackrefsMoreTemplate, {
-                  count: backrefs.length - 8,
+                  count: moreCount,
                 })}`
               : "";
           message += `\n\n${fillContentTemplate(labels.deleteBackrefsHeadingTemplate, {
-            count: backrefs.length,
+            count: backrefs.nextCursor ? `${hits.length}+` : hits.length,
           })}\n${lines}${more}`;
         }
       } catch {

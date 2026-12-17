@@ -26,18 +26,37 @@ export type DocumentShareLoaded = {
   loading: boolean;
   members: DocumentEditor[];
   users: TeamUser[];
+  membersNextCursor: string | null;
+  usersNextCursor: string | null;
+  membersPageCursors: Array<string | null>;
+  usersPageCursors: Array<string | null>;
   error: string | null;
 };
 
 async function readDocumentShare(
   documentId: string,
   slot: "editor" | "publisher",
-): Promise<{ members: DocumentEditor[]; users: TeamUser[] }> {
-  const [members, users] = await Promise.all([
+): Promise<Pick<
+  DocumentShareLoaded,
+  | "members"
+  | "users"
+  | "membersNextCursor"
+  | "usersNextCursor"
+  | "membersPageCursors"
+  | "usersPageCursors"
+>> {
+  const [membersPage, usersPage] = await Promise.all([
     slot === "editor" ? fetchDocumentEditors(documentId) : fetchDocumentPublishers(documentId),
     fetchTeamUsers(),
   ]);
-  return { members, users };
+  return {
+    members: membersPage.items,
+    users: usersPage.items,
+    membersNextCursor: membersPage.nextCursor,
+    usersNextCursor: usersPage.nextCursor,
+    membersPageCursors: [null],
+    usersPageCursors: [null],
+  };
 }
 
 export const contentActions = {
@@ -104,10 +123,12 @@ export const contentActions = {
 
   loadContentBackrefs: (async (params, setState) => {
     const { documentId } = params as { documentId: string };
+    const page = await fetchRefBackrefs(documentId);
     setState(ADMIN_STATE.content.backrefs, {
       documentId,
       loadedAt: Date.now(),
-      hits: await fetchRefBackrefs(documentId),
+      hits: page.items,
+      nextCursor: page.nextCursor,
     });
   }) satisfies CatalogActionHandler,
 
@@ -122,15 +143,18 @@ export const contentActions = {
       loading: true,
       members: [],
       users: [],
+      membersNextCursor: null,
+      usersNextCursor: null,
+      membersPageCursors: [null],
+      usersPageCursors: [null],
       error: null,
     } satisfies DocumentShareLoaded);
     try {
-      const { members, users } = await readDocumentShare(documentId, slot);
+      const share = await readDocumentShare(documentId, slot);
       setState(path, {
         loadedAt: Date.now(),
         loading: false,
-        members,
-        users,
+        ...share,
         error: null,
       } satisfies DocumentShareLoaded);
     } catch (err) {
@@ -139,6 +163,10 @@ export const contentActions = {
         loading: false,
         members: [],
         users: [],
+        membersNextCursor: null,
+        usersNextCursor: null,
+        membersPageCursors: [null],
+        usersPageCursors: [null],
         error: err instanceof Error ? err.message : String(err),
       } satisfies DocumentShareLoaded);
     }
@@ -152,12 +180,11 @@ export const contentActions = {
     };
     if (slot === "editor") await grantDocumentEditor(documentId, userId);
     else await grantDocumentPublisher(documentId, userId);
-    const { members, users } = await readDocumentShare(documentId, slot);
+    const share = await readDocumentShare(documentId, slot);
     setState(documentShareStatePath(slot, documentId), {
       loadedAt: Date.now(),
       loading: false,
-      members,
-      users,
+      ...share,
       error: null,
     } satisfies DocumentShareLoaded);
   }) satisfies CatalogActionHandler,
@@ -170,12 +197,11 @@ export const contentActions = {
     };
     if (slot === "editor") await revokeDocumentEditor(documentId, userId);
     else await revokeDocumentPublisher(documentId, userId);
-    const { members, users } = await readDocumentShare(documentId, slot);
+    const share = await readDocumentShare(documentId, slot);
     setState(documentShareStatePath(slot, documentId), {
       loadedAt: Date.now(),
       loading: false,
-      members,
-      users,
+      ...share,
       error: null,
     } satisfies DocumentShareLoaded);
   }) satisfies CatalogActionHandler,

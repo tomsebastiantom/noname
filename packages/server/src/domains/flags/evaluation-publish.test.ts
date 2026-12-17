@@ -38,6 +38,7 @@ function storageStub(): FlagStorage {
     findById: vi.fn(),
     findByKey: vi.fn(),
     list: vi.fn(async () => []),
+    listPage: vi.fn(async () => []),
     update: vi.fn(),
     archive: vi.fn(),
     recordEvaluation: vi.fn(async () => {}),

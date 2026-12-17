@@ -411,6 +411,8 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       inviteSectionTitle: z.string(),
       inviteSectionDescription: z.string(),
       inviteLabel: z.string(),
@@ -685,6 +687,8 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       folderLabel: z.string(),
       folderParentAriaLabel: z.string(),
       folderParentOptionLabel: z.string(),

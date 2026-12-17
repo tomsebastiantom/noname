@@ -23,6 +23,8 @@ interface ZitadelUserRow {
 
 interface ListUsersResponse {
   result?: ZitadelUserRow[];
+  /** ZITADEL v2 list responses may carry the full count; used only to stop early, never as a cap. */
+  details?: { totalResult?: string | number };
 }
 
 export interface OrgUserSummary {
@@ -164,12 +166,10 @@ export async function registerHumanUser(
 /** ZITADEL's per-request maximum; paging in steps of this size keeps the request count low. */
 const USER_PAGE_SIZE = 100;
 
-/** A hard stop for a paging loop that would otherwise never end (server ignoring the offset). */
-const MAX_USER_PAGES = 100;
-
 export async function listOrgUsers(orgId: string): Promise<OrgUserSummary[]> {
   const rows: ZitadelUserRow[] = [];
-  for (let page = 0; page < MAX_USER_PAGES; page += 1) {
+  let previousPage: string | null = null;
+  for (let page = 0; ; page += 1) {
     const body = await v2Request<ListUsersResponse>(orgId, "POST", "/users", {
       queries: [],
       limit: USER_PAGE_SIZE,
@@ -177,8 +177,17 @@ export async function listOrgUsers(orgId: string): Promise<OrgUserSummary[]> {
     });
     const batch = body.result ?? [];
     rows.push(...batch);
+    const totalResult = Number(body.details?.totalResult);
+    if (Number.isFinite(totalResult) && totalResult >= 0 && rows.length >= totalResult) break;
     // A short page is the last page. An empty page also ends the loop, which covers an org with no members.
     if (batch.length < USER_PAGE_SIZE) break;
+    // A full page that repeats the previous one means the provider ignored the offset. Fail loudly
+    // instead of looping or silently returning a truncated roster.
+    const signature = JSON.stringify(batch);
+    if (signature === previousPage) {
+      throw new ServiceUnavailableError("ZITADEL user listing did not advance past its offset");
+    }
+    previousPage = signature;
   }
 
   return rows

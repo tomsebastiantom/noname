@@ -1,5 +1,11 @@
-import { scopePath, scopeResponseSchemas, scopeRouteTable } from "@noname/contracts";
+import {
+  type CursorPage,
+  scopePath,
+  scopeResponseSchemas,
+  scopeRouteTable,
+} from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 import { requireStoreSlug } from "./org";
 
 export interface DocumentEditor {
@@ -32,12 +38,56 @@ export interface TeamMemberEntry {
   publishers: boolean;
 }
 
-export async function fetchScopeCollections(): Promise<ScopeCatalogEntry[]> {
+/** Standard cursor request knobs accepted by the auth scope/team read APIs. */
+export interface AuthPageOptions {
+  limit?: number;
+  cursor?: string | null;
+  signal?: AbortSignal;
+}
+
+function pageUrl(path: string, options: AuthPageOptions): string {
+  return buildPageUrl(path, {
+    ...(options.limit !== undefined ? { limit: options.limit } : {}),
+    ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+  });
+}
+
+function pageInit(options: AuthPageOptions): RequestInit {
+  return options.signal ? { signal: options.signal } : {};
+}
+
+export async function fetchScopeCollections(
+  options: AuthPageOptions = {},
+): Promise<CursorPage<ScopeCatalogEntry>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }),
+    pageUrl(scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }), options),
     scopeResponseSchemas.listCollections,
+    pageInit(options),
   );
+}
+
+/**
+ * Every folder for a select/folder picker, read through the standard cursor pages.
+ *
+ * This is an option list, not a filtered collection view: it deliberately follows every page so a folder
+ * beyond the server page cap is still selectable. The guard makes a stalled/repeating server cursor fail
+ * loudly instead of looping forever.
+ */
+export async function fetchAllScopeCollections(): Promise<ScopeCatalogEntry[]> {
+  const collected: ScopeCatalogEntry[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await fetchScopeCollections({ limit: 200, cursor });
+    collected.push(...page.items);
+    if (!page.nextCursor) return collected;
+    if (seen.has(page.nextCursor)) {
+      throw new Error("Scope collections cursor did not advance");
+    }
+    seen.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
 }
 
 export async function createScopeCollection(
@@ -55,27 +105,36 @@ export async function createScopeCollection(
   });
 }
 
-export async function fetchScopeTeams(): Promise<ScopeCatalogEntry[]> {
+export async function fetchScopeTeams(
+  options: AuthPageOptions = {},
+): Promise<CursorPage<ScopeCatalogEntry>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.listTeams, { orgId: storeSlug }),
+    pageUrl(scopePath(scopeRouteTable.listTeams, { orgId: storeSlug }), options),
     scopeResponseSchemas.listTeams,
+    pageInit(options),
   );
 }
 
-export async function fetchScopeBindings(): Promise<CollectionTeamBinding[]> {
+export async function fetchScopeBindings(
+  options: AuthPageOptions = {},
+): Promise<CursorPage<CollectionTeamBinding>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.listBindings, { orgId: storeSlug }),
+    pageUrl(scopePath(scopeRouteTable.listBindings, { orgId: storeSlug }), options),
     scopeResponseSchemas.listBindings,
+    pageInit(options),
   );
 }
 
-export async function fetchScopeAgentBindings(): Promise<CollectionAgentBinding[]> {
+export async function fetchScopeAgentBindings(
+  options: AuthPageOptions = {},
+): Promise<CursorPage<CollectionAgentBinding>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.listAgentBindings, { orgId: storeSlug }),
+    pageUrl(scopePath(scopeRouteTable.listAgentBindings, { orgId: storeSlug }), options),
     scopeResponseSchemas.listAgentBindings,
+    pageInit(options),
   );
 }
 
@@ -90,11 +149,15 @@ export async function unbindCollectionAgentEditors(
   );
 }
 
-export async function fetchTeamMembers(team: string): Promise<TeamMemberEntry[]> {
+export async function fetchTeamMembers(
+  team: string,
+  options: AuthPageOptions = {},
+): Promise<CursorPage<TeamMemberEntry>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.teamMembers, { orgId: storeSlug, team }),
+    pageUrl(scopePath(scopeRouteTable.teamMembers, { orgId: storeSlug, team }), options),
     scopeResponseSchemas.teamMembers,
+    pageInit(options),
   );
 }
 
@@ -207,11 +270,18 @@ export async function revokeTeamPublisher(team: string, userId: string): Promise
   });
 }
 
-export async function fetchDocumentEditors(documentId: string): Promise<DocumentEditor[]> {
+export async function fetchDocumentEditors(
+  documentId: string,
+  options: AuthPageOptions = {},
+): Promise<CursorPage<DocumentEditor>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.documentEditors, { orgId: storeSlug, documentId }),
+    pageUrl(
+      scopePath(scopeRouteTable.documentEditors, { orgId: storeSlug, documentId }),
+      options,
+    ),
     scopeResponseSchemas.documentEditors,
+    pageInit(options),
   );
 }
 
@@ -231,11 +301,18 @@ export async function revokeDocumentEditor(documentId: string, userId: string): 
   );
 }
 
-export async function fetchDocumentPublishers(documentId: string): Promise<DocumentEditor[]> {
+export async function fetchDocumentPublishers(
+  documentId: string,
+  options: AuthPageOptions = {},
+): Promise<CursorPage<DocumentEditor>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.documentPublishers, { orgId: storeSlug, documentId }),
+    pageUrl(
+      scopePath(scopeRouteTable.documentPublishers, { orgId: storeSlug, documentId }),
+      options,
+    ),
     scopeResponseSchemas.documentPublishers,
+    pageInit(options),
   );
 }
 

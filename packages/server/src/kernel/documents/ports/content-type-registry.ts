@@ -1,6 +1,15 @@
 import type { ContentTypeSchema } from "@noname/documents";
 import type { ContentTypeDTO } from "./content";
 
+/** Stable cursor collection kind for the tenant content-type list. */
+export const CONTENT_TYPES_CURSOR_KIND = "documents.content-types";
+/** Self-contained keyset position: unique `(name, id)` in `name ASC, id ASC` order. */
+export type ContentTypeCursorPosition = readonly [name: string, id: string];
+export interface ContentTypeListPageRequest {
+  limit: number;
+  position: ContentTypeCursorPosition | null;
+}
+
 /**
  * The content-type schema registry (`document_types`).
  *
@@ -17,7 +26,8 @@ export interface ContentTypeRegistry {
     name: string,
     schema: ContentTypeSchema,
   ): Promise<ContentTypeDTO>;
-  findContentTypes(orgId: string): Promise<ContentTypeDTO[]>;
+  /** Keyset page ordered `name ASC, id ASC`; returns at most `limit + 1` rows. */
+  findContentTypes(orgId: string, page: ContentTypeListPageRequest): Promise<ContentTypeDTO[]>;
   findContentTypeByName(orgId: string, name: string): Promise<ContentTypeDTO | null>;
   updateContentType(
     orgId: string,

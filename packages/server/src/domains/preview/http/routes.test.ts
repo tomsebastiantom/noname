@@ -564,10 +564,10 @@ describe("preview comment and trace routes (D3/D4)", () => {
     const list = await app.request(`/api/preview/comments?snapshotId=${SNAPSHOT}&pageKey=home`);
     expect(list.status).toBe(200);
     const listed = (await list.json()) as {
-      data: { comments: Array<{ body: string }>; counts: { open: number } };
+      data: { items: Array<{ body: string }>; nextCursor: string | null };
     };
-    expect(listed.data.comments.map((entry) => entry.body)).toEqual(["Tighten the headline"]);
-    expect(listed.data.counts.open).toBe(1);
+    expect(listed.data.items.map((entry) => entry.body)).toEqual(["Tighten the headline"]);
+    expect(listed.data.nextCursor).toBeNull();
 
     const resolved = await app.request(`/api/preview/comments/${comment.data.id}/resolve`, {
       method: "POST",

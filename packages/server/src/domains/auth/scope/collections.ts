@@ -1,4 +1,12 @@
+import type { CursorPage } from "@noname/contracts";
+import type { CursorCodec } from "../../../kernel/http/pagination";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+  authScopeCatalogFingerprint,
+  pageSortedRows,
+} from "../pagination";
+import type { AuthPageWindow } from "../ports";
 import type { ScopeDeps } from "./deps";
 import {
   ensureCollectionExists,
@@ -8,13 +16,27 @@ import {
   slugOrThrow,
 } from "./helpers";
 
-export function createCollectionOps(deps: ScopeDeps) {
+export function createCollectionOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
   return {
     async listCollections(
       orgId: string,
     ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]> {
       const rows = await deps.teams.listCollections(orgId);
       return rows.slice().sort((a, b) => a.slug.localeCompare(b.slug));
+    },
+
+    async listCollectionsPage(
+      orgId: string,
+      page: AuthPageWindow,
+    ): Promise<
+      CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>
+    > {
+      const rows = await deps.teams.listCollections(orgId);
+      return pageSortedRows(rows, page, (row) => [row.slug, row.id], {
+        codec: cursorCodec,
+        kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+        fingerprint: authScopeCatalogFingerprint("collections"),
+      });
     },
 
     async createCollection(

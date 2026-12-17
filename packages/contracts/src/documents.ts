@@ -212,6 +212,14 @@ export const inboundRefHitDtoSchema = z.object({
 });
 
 export const inboundRefHitsDtoSchema = z.array(inboundRefHitDtoSchema);
+/** One standard page of inbound references for `GET /api/documents/ref-backrefs`. */
+export const inboundRefHitsPageDtoSchema = cursorPageSchema(inboundRefHitDtoSchema);
+export const documentRefBackrefsQuerySchema = z.strictObject(
+  {
+    documentId: z.string().min(1),
+    ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+  },
+);
 
 /** A reference resolved to its target document's display fields; null when the target is gone. */
 export const resolvedDocumentRefDtoSchema = z.object({
@@ -357,7 +365,8 @@ export const documentRefRouteTable = {
   backrefs: {
     method: "GET",
     path: "/api/documents/ref-backrefs",
-    response: inboundRefHitsDtoSchema,
+    query: documentRefBackrefsQuerySchema,
+    response: inboundRefHitsPageDtoSchema,
   },
   resolveRefs: {
     method: "GET",
@@ -366,7 +375,7 @@ export const documentRefRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** Preview snapshots (mounted at `/api/documents`). */
@@ -389,7 +398,7 @@ export const documentSnapshotRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** The append-only edit log (mounted at `/api/documents`). */
@@ -401,7 +410,7 @@ export const documentOpRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** Tenant settings (mounted at `/api/documents`). */
@@ -418,7 +427,7 @@ export const tenantSettingsRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** The public storefront content API: `:type` is the tenant's content type. */
@@ -430,7 +439,7 @@ export const storefrontContentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** The assets API (mounted at `/api/documents`), as descriptors. */
@@ -452,7 +461,7 @@ export const documentAssetRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 export type DocumentDto = z.infer<typeof documentDtoSchema>;
@@ -502,6 +511,11 @@ export const contentTypeDtoSchema = z.object({
 });
 
 export const contentTypesDtoSchema = z.array(contentTypeDtoSchema);
+/** One standard page of content types (`name`, then `id`, ascending). */
+export const contentTypesPageDtoSchema = cursorPageSchema(contentTypeDtoSchema);
+export const contentTypeListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 /** `GET /api/documents/:type` is a standard cursor page; there is no offset/limit-array shape. */
 export const CONTENT_ENTRY_LIST_DEFAULT_LIMIT = 50;
@@ -645,7 +659,7 @@ export const adminContentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** A resolved content entry: the stored row merged with its locale/variant resolution, so the payload is schema-driven. */
@@ -663,7 +677,8 @@ export const contentTypeRouteTable = {
   list: {
     method: "GET",
     path: "/api/documents/content-types",
-    response: contentTypesDtoSchema,
+    query: contentTypeListQuerySchema,
+    response: contentTypesPageDtoSchema,
   },
   get: {
     method: "GET",
@@ -677,7 +692,7 @@ export const contentTypeRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** The content entries API (mounted at `/api/documents`; `:type` is the tenant's content type). */
@@ -707,7 +722,7 @@ export const contentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /** A layout document: a platform row whose payload is the spec. */
@@ -860,7 +875,10 @@ export const documentVersionDtoSchema = z.object({
   publishedBy: z.string().nullable(),
 });
 
-export const layoutVersionsDtoSchema = z.object({ versions: z.array(documentVersionDtoSchema) });
+export const layoutVersionsPageDtoSchema = cursorPageSchema(documentVersionDtoSchema);
+export const layoutVersionsQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 export const layoutVersionAtDtoSchema = z.object({ version: documentVersionDtoSchema.nullable() });
 
 export const layoutRouteTable = {
@@ -871,7 +889,8 @@ export const layoutRouteTable = {
   versions: {
     method: "GET",
     path: "/api/documents/layout/:id/versions",
-    response: layoutVersionsDtoSchema,
+    query: layoutVersionsQuerySchema,
+    response: layoutVersionsPageDtoSchema,
   },
   versionAt: {
     method: "GET",
@@ -901,7 +920,7 @@ export const layoutRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /**
@@ -927,7 +946,7 @@ export const routeRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 /**
@@ -947,5 +966,5 @@ export const redirectRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;

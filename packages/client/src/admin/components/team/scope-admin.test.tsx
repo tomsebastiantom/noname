@@ -28,7 +28,7 @@ vi.mock("../../../auth/document-scope", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../auth/document-scope")>();
   return {
     ...actual,
-    fetchTeamMembers: async () => [],
+    fetchTeamMembers: async () => ({ items: [], nextCursor: null }),
   };
 });
 

@@ -2,6 +2,7 @@ import type { WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { CursorCodec } from "../../http/pagination";
 import type { DocumentDTO, DocumentEnvironment, DocumentVersionDTO } from "./common";
+import type { DocumentVersionPageRequest } from "./document-version-history";
 
 export type LayoutStatus = "draft" | "published" | "archived";
 
@@ -118,6 +119,10 @@ export interface LayoutDocumentService {
     segment: string,
     options?: { surface?: "tenant" | "platform"; environment?: DocumentEnvironment },
   ): Promise<ResolvedLayout | null>;
-  listVersions(orgId: string, id: string): Promise<DocumentVersionDTO[]>;
+  listVersions(
+    orgId: string,
+    id: string,
+    page: DocumentVersionPageRequest,
+  ): Promise<CursorPage<DocumentVersionDTO>>;
   versionAt(orgId: string, id: string, at: Date): Promise<DocumentVersionDTO | null>;
 }

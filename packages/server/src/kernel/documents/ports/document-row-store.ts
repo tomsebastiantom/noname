@@ -88,6 +88,15 @@ export interface DocumentRowStore {
    * Cross-type by nature — a layout may embed a content ref, a page may embed both — so it cannot
    * belong to a type-scoped store without that store reaching into its siblings' rows.
    */
-  findDocumentsWithDataMentioning(orgId: string, needle: string): Promise<DocumentDTO[]>;
+  /**
+   * Candidate documents whose data mentions `needle`, ordered by id ascending, starting at
+   * `fromId` (inclusive) when supplied. At most `limit` rows; reference hits within a row are
+   * derived by the caller, which owns cursor pagination over `(documentId, fieldPath)`.
+   */
+  findDocumentsWithDataMentioning(
+    orgId: string,
+    needle: string,
+    page: { limit: number; fromId: string | null },
+  ): Promise<DocumentDTO[]>;
   findDocumentsBySearchText(orgId: string, type: string, query: string): Promise<DocumentDTO[]>;
 }

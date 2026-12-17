@@ -10,12 +10,20 @@ import {
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
 import { created, error, noContent, notFound, ok } from "../../../../kernel/http/respond";
+import { parsePageRequest } from "../../../../kernel/http/pagination";
 import { AVATAR_MAX_UPLOAD_BYTES } from "../../../../kernel/media/avatar-image";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { clientAddressFromHeaders } from "../../avatar-rate-limit";
+import { rejectUnknownAuthPageQuery } from "../page-query";
+import {
+  AUTH_TEAM_USERS_CURSOR_KIND,
+  assertTeamUserCursorPosition,
+  authCursorCodec,
+  authTeamUsersFingerprint,
+} from "../../pagination";
 import type { AvatarRef, TeamUser } from "../../ports";
 import { lastAdminRefusal, USER_STATE_ACTIVE, USER_STATE_INACTIVE } from "../../scope/last-admin";
 import { lifecycleTargetRefusal } from "../../scope/role-assignment";
@@ -300,8 +308,18 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
 
-    return ok(c, await identity.listTeamUsers(orgId));
+    const request = parsePageRequest(c, {
+      codec: deps.cursorCodec ?? authCursorCodec(),
+      kind: AUTH_TEAM_USERS_CURSOR_KIND,
+      fingerprint: authTeamUsersFingerprint(),
+    });
+    const position =
+      request.position === null ? null : assertTeamUserCursorPosition(request.position);
+    const page = await identity.listTeamUsersPage(orgId, { limit: request.limit, position });
+    return ok(c, teamRouteTable.users.response.parse(page));
   });
 
   routes.post("/:orgId/users/invite", async (c) => {

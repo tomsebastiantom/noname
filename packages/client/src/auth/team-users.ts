@@ -9,19 +9,22 @@ import {
 import {
   type AuthSessionStatusDto,
   authSessionStatusSchema,
+  type CursorPage,
   scopePath,
   scopeRouteTable,
-  type TeamUserAccess,
+  type TeamUserAccessEntry,
   type TeamUserDto,
   teamPath,
   teamRouteTable,
-  teamUserAccessSchema,
-  teamUsersSchema,
+  teamUserAccessPageSchema,
+  teamUsersPageSchema,
 } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
+import type { AuthPageOptions } from "./document-scope";
 import { requireStoreSlug } from "./org";
 
-export type { TeamUserAccess } from "@noname/contracts";
+export type { TeamUserAccessEntry } from "@noname/contracts";
 export type { StaffRole };
 
 export const STAFF_ROLE_OPTIONS = STAFF_ROLES;
@@ -54,9 +57,26 @@ export async function fetchAuthSessionStatus(): Promise<AuthSessionStatus> {
   );
 }
 
-export async function fetchTeamUsers(): Promise<TeamUser[]> {
+function pageRequest(options: AuthPageOptions) {
+  return {
+    ...(options.limit !== undefined ? { limit: options.limit } : {}),
+    ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+  };
+}
+
+function pageInit(options: AuthPageOptions): RequestInit {
+  return options.signal ? { signal: options.signal } : {};
+}
+
+export async function fetchTeamUsers(
+  options: AuthPageOptions = {},
+): Promise<CursorPage<TeamUser>> {
   const storeSlug = requireStoreSlug();
-  return apiFetchDataParsed(teamPath(teamRouteTable.users, { orgId: storeSlug }), teamUsersSchema);
+  return apiFetchDataParsed(
+    buildPageUrl(teamPath(teamRouteTable.users, { orgId: storeSlug }), pageRequest(options)),
+    teamUsersPageSchema,
+    pageInit(options),
+  );
 }
 
 export async function inviteTeamUser(input: {
@@ -151,10 +171,17 @@ export async function updateOwnProfile(displayName: string): Promise<void> {
  * does not fail or slow every session. `{ avatarUrl: null, version: null }` means "no avatar — render initials".
  */
 /** A person's read-only content access for the drawer: team memberships and the folders those teams edit. */
-export function fetchTeamUserAccess(userId: string): Promise<TeamUserAccess> {
+export function fetchTeamUserAccess(
+  userId: string,
+  options: AuthPageOptions = {},
+): Promise<CursorPage<TeamUserAccessEntry>> {
   return apiFetchDataParsed(
-    scopePath(scopeRouteTable.userAccess, { orgId: requireStoreSlug(), userId }),
-    teamUserAccessSchema,
+    buildPageUrl(
+      scopePath(scopeRouteTable.userAccess, { orgId: requireStoreSlug(), userId }),
+      pageRequest(options),
+    ),
+    teamUserAccessPageSchema,
+    pageInit(options),
   );
 }
 
@@ -237,7 +264,8 @@ export type TeamMemberWriteRefusal = "last_admin" | "protected_admin";
  */
 export function teamMemberWriteRefusal(input: {
   actor: AuthSessionStatus | null;
-  users: readonly TeamUser[];
+  /** Only a complete roster can answer the last-admin question; null means the server decides. */
+  users: readonly TeamUser[] | null;
   target: TeamUser;
   action: TeamMemberWriteAction;
   nextRole?: StaffRole;
@@ -255,6 +283,7 @@ export function teamMemberWriteRefusal(input: {
     action === "remove_role" ||
     (action === "change_role" && nextRole !== "admin");
   if (!removesAdmin || !isActiveTeamAdmin(target)) return null;
+  if (!users) return null;
 
   const otherActiveAdmins = activeAdminCount(
     users.filter((entry) => entry.userId !== target.userId),

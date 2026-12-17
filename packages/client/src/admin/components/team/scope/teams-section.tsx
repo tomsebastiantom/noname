@@ -9,6 +9,7 @@ import {
 } from "../../../../components/ui/card";
 import { Input } from "../../../../components/ui/input";
 import { Label } from "../../../../components/ui/label";
+import { PagerButtons } from "../../shared/PagerButtons";
 import { formatFolderOptionLabel } from "../../../folder-tree";
 import type { ScopeAdminLabels } from "./labels";
 
@@ -20,6 +21,10 @@ export function TeamsSection({
   onNewTeamSlugChange,
   onCreateTeam,
   onDeleteTeam,
+  hasPreviousPage,
+  hasNextPage,
+  onPreviousPage,
+  onNextPage,
 }: Readonly<{
   labels: ScopeAdminLabels;
   pending: boolean;
@@ -28,6 +33,10 @@ export function TeamsSection({
   onNewTeamSlugChange: (value: string) => void;
   onCreateTeam: () => void;
   onDeleteTeam: (slug: string) => void;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
+  onPreviousPage: () => void;
+  onNextPage: () => void;
 }>) {
   return (
     <Card>
@@ -70,6 +79,16 @@ export function TeamsSection({
             ))}
           </ul>
         )}
+        {hasPreviousPage || hasNextPage ? (
+          <PagerButtons
+            previousLabel={labels.previousLabel}
+            nextLabel={labels.nextLabel}
+            previousDisabled={pending || !hasPreviousPage}
+            nextDisabled={pending || !hasNextPage}
+            onPrevious={onPreviousPage}
+            onNext={onNextPage}
+          />
+        ) : null}
       </CardContent>
     </Card>
   );

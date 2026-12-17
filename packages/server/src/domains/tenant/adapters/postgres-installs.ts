@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, gt } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
 import { type ExtensionInstall, extensionInstalls } from "../schema";
@@ -10,7 +10,11 @@ import { type ExtensionInstall, extensionInstalls } from "../schema";
  * older revision matches nothing and is told so, instead of overwriting a concurrent enable/disable (EXT-04).
  */
 export interface ExtensionInstallStore {
-  list(orgId: string): Promise<ExtensionInstall[]>;
+  /** Keyset page ordered by the unique extension `name`; returns at most `limit + 1` rows. */
+  list(
+    orgId: string,
+    page: { limit: number; position: readonly [name: string] | null },
+  ): Promise<ExtensionInstall[]>;
   enabledNames(orgId: string): Promise<string[]>;
   /** Create the row disabled at revision 0, or return it unchanged. */
   ensure(orgId: string, name: string, actor: string | null): Promise<ExtensionInstall>;
@@ -43,11 +47,17 @@ function mapRow(row: typeof extensionInstalls.$inferSelect): ExtensionInstall {
 
 export function createExtensionInstallStore(db: Database): ExtensionInstallStore {
   return {
-    async list(orgId) {
+    async list(orgId, page) {
+      const conditions = [eq(extensionInstalls.orgId, orgId)];
+      if (page.position) {
+        conditions.push(gt(extensionInstalls.name, page.position[0]));
+      }
       const rows = await db
         .select()
         .from(extensionInstalls)
-        .where(eq(extensionInstalls.orgId, orgId));
+        .where(and(...conditions))
+        .orderBy(asc(extensionInstalls.name))
+        .limit(page.limit + 1);
       return rows.map(mapRow);
     },
 

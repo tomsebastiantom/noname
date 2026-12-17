@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * The tenant's public boot surface (CON-01): the slug→org resolution and the boot document the browser loads.
@@ -236,6 +237,33 @@ export type SignupVerifyResultDto = z.infer<typeof signupVerifyResultSchema>;
 export type SignupStatusResultDto = z.infer<typeof signupStatusResultSchema>;
 export type SignupSlugResultDto = z.infer<typeof signupSlugResultSchema>;
 export type SignupProvisioningStepDto = z.infer<typeof signupProvisioningStepSchema>;
+
+/** One installed extension row as the catalog API returns it (dates on the wire are ISO strings). */
+export const extensionInstallDtoSchema = z.object({
+  orgId: z.string(),
+  name: z.string(),
+  version: z.string(),
+  enabled: z.boolean(),
+  config: z.record(z.string(), z.unknown()),
+  revision: z.number().int(),
+  installedAt: z.string(),
+  updatedAt: z.string(),
+  updatedBy: z.string().nullable(),
+});
+export const extensionInstallsPageDtoSchema = cursorPageSchema(extensionInstallDtoSchema);
+export const extensionInstallsQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
+export const extensionInstallRouteTable = {
+  list: {
+    method: "GET",
+    path: "/api/catalog/extensions",
+    query: extensionInstallsQuerySchema,
+    response: extensionInstallsPageDtoSchema,
+  },
+  enable: { method: "POST", path: "/api/catalog/extensions/:name/enable" },
+  disable: { method: "POST", path: "/api/catalog/extensions/:name/disable" },
+} as const;
 
 /** Fill a tenant path's parameters, encoding each. */
 export function tenantPath(route: { path: string }, params: Record<string, string>): string {

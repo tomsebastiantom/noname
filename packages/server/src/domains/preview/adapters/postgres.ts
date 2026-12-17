@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { NewPreviewComment, PreviewCommentRow, PreviewCommentStore } from "../comments";
@@ -60,13 +60,37 @@ export function createPostgresPreviewStore(db: Database): PreviewCommentStore {
       return mapRow(row);
     },
 
-    async listCommentsForPage(orgId: string, pageKey: string): Promise<PreviewCommentRow[]> {
+    async listCommentsForPage(orgId, pageKeys, page): Promise<PreviewCommentRow[]> {
+      const conditions = [
+        eq(previewComments.orgId, orgId),
+        inArray(previewComments.pageKey, [...pageKeys]),
+      ];
+      if (page?.position) {
+        conditions.push(
+          sql`(${previewComments.createdAt}, ${previewComments.id}) > (${page.position[0]}::timestamptz, ${page.position[1]}::uuid)`,
+        );
+      }
+      if (!page) {
+        const rows = await db
+          .select()
+          .from(previewComments)
+          .where(and(...conditions))
+          .orderBy(asc(previewComments.createdAt), asc(previewComments.id));
+        return rows.map(mapRow);
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(previewComments),
+          cursorCreatedAt: sql<string>`to_char(${previewComments.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
         .from(previewComments)
-        .where(and(eq(previewComments.orgId, orgId), eq(previewComments.pageKey, pageKey)))
-        .orderBy(asc(previewComments.createdAt));
-      return rows.map(mapRow);
+        .where(and(...conditions))
+        .orderBy(asc(previewComments.createdAt), asc(previewComments.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorCreatedAt, ...row }) => ({
+        ...mapRow(row as typeof previewComments.$inferSelect),
+        cursorCreatedAt,
+      }));
     },
 
     async listCommentsForSnapshot(orgId: string, snapshotId: string): Promise<PreviewCommentRow[]> {

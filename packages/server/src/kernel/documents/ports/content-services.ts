@@ -1,9 +1,11 @@
 import type { WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { ContentTypeSchema } from "@noname/documents";
+import type { CursorCodec } from "../../http/pagination";
 import type { ContentEntryDTO, DocumentEnvironment, DocumentStatus } from "./common";
 import type { ContentContentOpts, ContentTypeDTO } from "./content";
 import type { PublishedContentCursor, PublishedContentRecord } from "./content-queries";
+import type { ContentTypeListPageRequest } from "./content-type-registry";
 
 export interface ContentPublishOptions {
   /** Explicit locale selection. Mutually exclusive with `all`. */
@@ -26,8 +28,10 @@ export interface ContentPublishResult {
 }
 
 export interface ContentTypeDocumentService {
+  /** Deployment codec used by the HTTP list parser; lazily resolved from env when not injected. */
+  codec(): CursorCodec;
   create(orgId: string, name: string, schema: ContentTypeSchema): Promise<ContentTypeDTO>;
-  list(orgId: string): Promise<ContentTypeDTO[]>;
+  list(orgId: string, page: ContentTypeListPageRequest): Promise<CursorPage<ContentTypeDTO>>;
   get(orgId: string, name: string): Promise<ContentTypeDTO | null>;
   update(orgId: string, name: string, schema: ContentTypeSchema): Promise<ContentTypeDTO>;
 }

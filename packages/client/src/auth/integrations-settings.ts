@@ -8,6 +8,7 @@ import {
   oauthConnectSessionSchema,
 } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 import { requireStoreSlug } from "./org";
 
 export type LlmProviderName = "openai" | "anthropic";
@@ -111,10 +112,24 @@ export async function saveLlmIntegration(input: {
 
 export async function loadOAuthConnections(): Promise<OAuthConnectionsState> {
   const storeSlug = requireStoreSlug();
-  return apiFetchDataParsed(
-    integrationsPath(integrationsRouteTable.oauthConnections, storeSlug),
-    oauthConnectionsSchema,
-  );
+  const baseUrl = integrationsPath(integrationsRouteTable.oauthConnections, storeSlug);
+  const connections: OAuthConnectionState[] = [];
+  let oauthConfigured = false;
+  let cursor: string | null = null;
+  do {
+    const page: {
+      oauthConfigured: boolean;
+      items: OAuthConnectionState[];
+      nextCursor: string | null;
+    } = await apiFetchDataParsed(
+      buildPageUrl(baseUrl, { limit: 200, cursor }),
+      oauthConnectionsSchema,
+    );
+    oauthConfigured = page.oauthConfigured;
+    connections.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return { oauthConfigured, connections };
 }
 
 export async function startOAuthConnect(integrationId: string): Promise<OAuthConnectSession> {

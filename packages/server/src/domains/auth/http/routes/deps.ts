@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { AuditWriter } from "../../../../kernel/audit/ports";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
+import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
 import type { AuthorizationService, AvatarPointerStore, IdentityService } from "../../ports";
 
@@ -75,11 +76,15 @@ export interface IdentityRouteDeps {
   }) => Promise<void>;
   /** Shared transaction-bound audit writer (RFC — shared audit primitive). */
   auditWriter?: AuditWriter;
+  /** Deployment cursor codec (injectable in tests); defaults to the env-backed lazy codec. */
+  cursorCodec?: CursorCodec;
 }
 
 export interface AuthorizationRouteDeps {
   authorization: AuthorizationService;
   tenantSettings?: TenantSettingsService;
+  /** Deployment cursor codec (injectable in tests); defaults to the env-backed lazy codec. */
+  cursorCodec?: CursorCodec;
 }
 
 export async function requireAuthManage(

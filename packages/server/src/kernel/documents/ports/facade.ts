@@ -26,5 +26,16 @@ export interface DocumentService {
       grant?: AssetReadGrant;
     },
   ): Promise<Record<string, ResolvedDocumentRef | null>>;
-  findInboundRefs(orgId: string, documentId: string): Promise<InboundRefHit[]>;
+  /**
+   * At most `limit + 1` inbound reference hits ordered by `(documentId, fieldPath)`; the HTTP
+   * route builds the cursor page with the shared codec/page builder.
+   */
+  findInboundRefs(
+    orgId: string,
+    documentId: string,
+    page: {
+      limit: number;
+      position: readonly [documentId: string, fieldPath: string] | null;
+    },
+  ): Promise<InboundRefHit[]>;
 }

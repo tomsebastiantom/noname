@@ -49,7 +49,7 @@ export function usePreviewReview(input: {
       loadPreviewDecisionTrace(snapshotId),
     ]);
     if (!mounted.current) return;
-    if (list.status === "fulfilled") setComments(list.value.comments);
+    if (list.status === "fulfilled") setComments(list.value.items);
     if (decision.status === "fulfilled") setTrace(decision.value);
     const failure = [list, decision].find((result) => result.status === "rejected");
     if (failure?.status === "rejected") {

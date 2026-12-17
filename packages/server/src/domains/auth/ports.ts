@@ -1,4 +1,5 @@
 import type { PermissionKey, PlatformRole, StaffRole, VerticalPermissionKey } from "@noname/auth";
+import type { CursorPage, TeamUserAccessEntry } from "@noname/contracts";
 import type { AuthSubject } from "../../kernel/auth/ports";
 import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
 
@@ -233,6 +234,18 @@ export interface TeamUser {
   mfaEnrolled: boolean;
 }
 
+/**
+ * The decoded page window the auth routes hand to a service.
+ *
+ * The HTTP layer has already decoded and verified the opaque cursor against the collection kind and
+ * query fingerprint; the service only applies the exclusive keyset position over the authoritative
+ * ordered set. `position` is the tuple of the last item returned on the previous page.
+ */
+export interface AuthPageWindow {
+  limit: number;
+  position: readonly string[] | null;
+}
+
 export interface AuthConfigUpdate {
   providers?: string[];
   idpIds?: Record<string, string>;
@@ -293,6 +306,8 @@ export interface IdentityService {
     claims?: SessionIdentityClaims,
   ): Promise<IdentitySessionStatus>;
   listTeamUsers(orgId: string): Promise<TeamUser[]>;
+  /** Keyed cursor page over the staff roster, ordered by `userId ASC`. */
+  listTeamUsersPage(orgId: string, page: AuthPageWindow): Promise<CursorPage<TeamUser>>;
   /**
    * Invitation is identity, including the staff role it writes: a ZITADEL project role is an attribute of the
    * person in the IdP, not a Keto grant. *Who may hand out which role* is the authority question, and it is
@@ -428,6 +443,11 @@ export interface AuthorizationService {
   listCollections(
     orgId: string,
   ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]>;
+  /** Keyed cursor page over collections, ordered by `slug ASC, id ASC`. */
+  listCollectionsPage(
+    orgId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>>;
   createCollection(
     orgId: string,
     slug: string,
@@ -438,6 +458,11 @@ export interface AuthorizationService {
 
   // Teams: the group subject tuples bind to, and the slot rules that decide who may hold a slot.
   listTeams(orgId: string): Promise<{ slug: string; label: string }[]>;
+  /** Keyed cursor page over teams, ordered by `slug ASC`. */
+  listTeamsPage(
+    orgId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<{ slug: string; label: string }>>;
   createTeam(orgId: string, slug: string, label: string): Promise<void>;
   deleteTeam(orgId: string, slug: string): Promise<void>;
   grantTeamEditor(orgId: string, team: string, userId: string): Promise<void>;
@@ -445,10 +470,26 @@ export interface AuthorizationService {
   grantTeamPublisher(orgId: string, team: string, userId: string): Promise<void>;
   revokeTeamPublisher(orgId: string, team: string, userId: string): Promise<void>;
   listTeamMembers(orgId: string, team: string): Promise<TeamMemberEntry[]>;
+  /** Keyed cursor page over one team's members, ordered by `userId ASC`. */
+  listTeamMembersPage(
+    orgId: string,
+    team: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<TeamMemberEntry>>;
 
   // Bindings: Collection → Team / Collection → Agent subject sets.
   listCollectionTeamBindings(orgId: string): Promise<CollectionTeamBinding[]>;
+  /** Keyed cursor page over collection → team bindings, ordered by `(collection, team)`. */
+  listCollectionTeamBindingsPage(
+    orgId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<CollectionTeamBinding>>;
   listCollectionAgentBindings(orgId: string): Promise<CollectionAgentBinding[]>;
+  /** Keyed cursor page over collection → agent bindings, ordered by `(collection, agent)`. */
+  listCollectionAgentBindingsPage(
+    orgId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<CollectionAgentBinding>>;
   unbindCollectionAgentEditors(orgId: string, collection: string, agentSlug: string): Promise<void>;
   bindCollectionTeamEditors(orgId: string, collection: string, team: string): Promise<void>;
   bindCollectionTeamPublishers(orgId: string, collection: string, team: string): Promise<void>;
@@ -457,11 +498,33 @@ export interface AuthorizationService {
 
   // Direct document grants, beside the collection inheritance the tuples express.
   listDocumentEditors(orgId: string, documentId: string): Promise<AuthSubject[]>;
+  /** Keyed cursor page over one document's direct editors, ordered by `id ASC`. */
+  listDocumentEditorsPage(
+    orgId: string,
+    documentId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<AuthSubject>>;
   grantDocumentEditor(orgId: string, documentId: string, userId: string): Promise<void>;
   revokeDocumentEditor(orgId: string, documentId: string, userId: string): Promise<void>;
   listDocumentPublishers(orgId: string, documentId: string): Promise<AuthSubject[]>;
+  /** Keyed cursor page over one document's direct publishers, ordered by `id ASC`. */
+  listDocumentPublishersPage(
+    orgId: string,
+    documentId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<AuthSubject>>;
   grantDocumentPublisher(orgId: string, documentId: string, userId: string): Promise<void>;
   revokeDocumentPublisher(orgId: string, documentId: string, userId: string): Promise<void>;
+
+  /**
+   * One page of a person's read-only content access: teams first, then the collections those teams
+   * can edit. This is a summary affordance, never an authority check.
+   */
+  listUserAccessPage(
+    orgId: string,
+    userId: string,
+    page: AuthPageWindow,
+  ): Promise<CursorPage<TeamUserAccessEntry>>;
 
   /**
    * Project the caller's authority from a verified token: roles, the flat permission list and the primary team

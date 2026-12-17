@@ -144,7 +144,10 @@ export const experienceBindingSchema = experienceBindingInputSchema.extend({
   activatedAt: z.string().nullable().optional(),
 });
 
-export const experienceBindingsSchema = z.array(experienceBindingSchema);
+export const experienceBindingsPageSchema = cursorPageSchema(experienceBindingSchema);
+export const experienceBindingListQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 export type ExperienceBinding = z.infer<typeof experienceBindingSchema>;
 export type ExperienceBindingInput = z.infer<typeof experienceBindingInputSchema>;
@@ -190,16 +193,24 @@ export const createAudienceDefinitionInputSchema = z.object({
 /** The request body the client sends to create a version; the schema owns it, not the client. */
 export type CreateAudienceVersionInput = z.infer<typeof createAudienceVersionInputSchema>;
 
-/** One page of audience definitions, ordered by key. */
-export const audienceDefinitionsPageSchema = cursorPageSchema(audienceDefinitionSchema);
+/** A definition as the read routes return it: no embedded version history. */
+export const audienceDefinitionSummarySchema = audienceDefinitionSchema.omit({ versions: true });
+
+/** One page of audience definitions, ordered by key. Each row is the summary (versions live in their own page). */
+export const audienceDefinitionsPageSchema = cursorPageSchema(audienceDefinitionSummarySchema);
+
+/** One page of a definition's versions; the version number is the unique tie within a definition. */
+export const audienceDefinitionVersionsPageSchema = cursorPageSchema(
+  audienceDefinitionVersionSchema,
+);
+export const audienceDefinitionVersionsQuerySchema = z.strictObject(
+  pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+);
 
 /** Audience definition list query: standard page fields only. */
 export const audienceDefinitionListQuerySchema = z.strictObject(
   pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
 );
-
-/** A definition as the write routes return it: status changes carry no version history. */
-export const audienceDefinitionSummarySchema = audienceDefinitionSchema.omit({ versions: true });
 
 export type AudienceDefinitionSummary = z.infer<typeof audienceDefinitionSummarySchema>;
 
@@ -222,7 +233,7 @@ export const audienceRouteTable = {
   byKey: {
     method: "GET",
     path: "/api/audiences/definitions/:key",
-    response: audienceDefinitionSchema,
+    response: audienceDefinitionSummarySchema,
   },
   create: {
     method: "POST",
@@ -233,6 +244,12 @@ export const audienceRouteTable = {
     method: "POST",
     path: "/api/audiences/definitions/:key/versions",
     response: audienceDefinitionVersionSchema,
+  },
+  versions: {
+    method: "GET",
+    path: "/api/audiences/definitions/:key/versions",
+    query: audienceDefinitionVersionsQuerySchema,
+    response: audienceDefinitionVersionsPageSchema,
   },
   validateVersion: {
     method: "POST",
@@ -257,7 +274,8 @@ export const audienceRouteTable = {
   listExperienceBindings: {
     method: "GET",
     path: "/api/audiences/definitions/:key/experience-bindings",
-    response: experienceBindingsSchema,
+    query: experienceBindingListQuerySchema,
+    response: experienceBindingsPageSchema,
   },
   createExperienceBinding: {
     method: "POST",
@@ -288,6 +306,7 @@ export const audienceRouteTable = {
 export const audienceRoutes = {
   activityTypes: audienceRouteTable.activityTypes.path,
   createVersion: (key: string) => `/api/audiences/definitions/${encodeURIComponent(key)}/versions`,
+  versions: (key: string) => `/api/audiences/definitions/${encodeURIComponent(key)}/versions`,
   disable: (key: string) => `/api/audiences/definitions/${encodeURIComponent(key)}/disable`,
   validateVersion: (key: string, version: number) =>
     `/api/audiences/definitions/${encodeURIComponent(key)}/versions/${version}/validate`,

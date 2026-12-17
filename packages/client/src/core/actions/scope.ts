@@ -1,4 +1,7 @@
 import {
+  type CollectionAgentBinding,
+  type CollectionTeamBinding,
+  type ScopeCatalogEntry,
   bindCollectionTeamEditors,
   bindCollectionTeamPublishers,
   createScopeCollection,
@@ -17,76 +20,203 @@ import {
   unbindCollectionTeamEditors,
   unbindCollectionTeamPublishers,
 } from "../../auth/document-scope";
-import { fetchTeamUsers } from "../../auth/team-users";
 import { ADMIN_STATE } from "../admin-state";
+import type { CursorPager } from "../../lib/pagination";
+import { ActionPager, applyPagerQuery, pageCursors } from "./action-pager";
 import { actionError } from "./action-error";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
+import { reloadTeamUsersPage } from "./team-pager";
 
 /** Stable codes for failures without a server message; `ScopeAdminForm` maps them to its label props. */
 export const SCOPE_ERROR_CODES = {
   loadFolders: "scope.foldersLoadFailed",
   loadTeams: "scope.teamsLoadFailed",
-  loadScope: "scope.loadFailed",
+  loadScope: "scope.loadScopeFailed",
 } as const;
 
+const STATE = ADMIN_STATE.scope;
+type ScopeListKey = "collections" | "teams" | "bindings" | "agentBindings";
+type EmptyQuery = Record<string, never>;
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const collectionsPager = new ActionPager<ScopeCatalogEntry, EmptyQuery>(
+  async ({ cursor, limit, signal }) =>
+    fetchScopeCollections({
+      ...(limit !== undefined ? { limit } : {}),
+      cursor,
+      signal,
+    }),
+  (state, setState) => {
+    setState(STATE.collections, [...state.items]);
+    setState(STATE.collectionsNextCursor, state.nextCursor);
+    setState(STATE.collectionsPageCursors, pageCursors(state));
+  },
+);
+
+const teamsPager = new ActionPager<ScopeCatalogEntry, EmptyQuery>(
+  async ({ cursor, limit, signal }) =>
+    fetchScopeTeams({
+      ...(limit !== undefined ? { limit } : {}),
+      cursor,
+      signal,
+    }),
+  (state, setState) => {
+    setState(STATE.teams, [...state.items]);
+    setState(STATE.teamsNextCursor, state.nextCursor);
+    setState(STATE.teamsPageCursors, pageCursors(state));
+  },
+);
+
+const bindingsPager = new ActionPager<CollectionTeamBinding, EmptyQuery>(
+  async ({ cursor, limit, signal }) =>
+    fetchScopeBindings({
+      ...(limit !== undefined ? { limit } : {}),
+      cursor,
+      signal,
+    }),
+  (state, setState) => {
+    setState(STATE.bindings, [...state.items]);
+    setState(STATE.bindingsNextCursor, state.nextCursor);
+    setState(STATE.bindingsPageCursors, pageCursors(state));
+  },
+);
+
+const agentBindingsPager = new ActionPager<CollectionAgentBinding, EmptyQuery>(
+  async ({ cursor, limit, signal }) =>
+    fetchScopeAgentBindings({
+      ...(limit !== undefined ? { limit } : {}),
+      cursor,
+      signal,
+    }),
+  (state, setState) => {
+    setState(STATE.agentBindings, [...state.items]);
+    setState(STATE.agentBindingsNextCursor, state.nextCursor);
+    setState(STATE.agentBindingsPageCursors, pageCursors(state));
+  },
+);
+
+function attachScopeList(list: ScopeListKey, setState: CatalogSetState) {
+  switch (list) {
+    case "collections":
+      return collectionsPager.attach(setState, {});
+    case "teams":
+      return teamsPager.attach(setState, {});
+    case "bindings":
+      return bindingsPager.attach(setState, {});
+    case "agentBindings":
+      return agentBindingsPager.attach(setState, {});
+  }
+}
+
+async function loadScopeList(
+  list: ScopeListKey,
+  setState: CatalogSetState,
+  mode: "reload" | "restart" | "next" | "previous",
+): Promise<unknown> {
+  const pager = attachScopeList(list, setState) as CursorPager<unknown, EmptyQuery>;
+  if (mode === "next") await pager.next();
+  else if (mode === "previous") await pager.previous();
+  else await applyPagerQuery(pager, {}, mode === "restart" ? "restart" : "reload");
+  return pager.getState().error;
+}
+
+async function reloadScopeListOrThrow(
+  list: ScopeListKey,
+  setState: CatalogSetState,
+): Promise<void> {
+  const error = await loadScopeList(list, setState, "reload");
+  if (error) throw error;
+}
+
 async function refreshScopeCatalog(setState: CatalogSetState): Promise<void> {
-  const [collections, teams, bindings, agentBindings] = await Promise.all([
-    fetchScopeCollections(),
-    fetchScopeTeams(),
-    fetchScopeBindings(),
-    fetchScopeAgentBindings(),
+  await Promise.all([
+    reloadScopeListOrThrow("collections", setState),
+    reloadScopeListOrThrow("teams", setState),
+    reloadScopeListOrThrow("bindings", setState),
+    reloadScopeListOrThrow("agentBindings", setState),
   ]);
-  setState(ADMIN_STATE.scope.collections, collections);
-  setState(ADMIN_STATE.scope.teams, teams);
-  setState(ADMIN_STATE.scope.bindings, bindings);
-  setState(ADMIN_STATE.scope.agentBindings, agentBindings);
+}
+
+/** Test-only reset of the module-scoped scope pagers between action tests. */
+export function resetScopePagersForTests(): void {
+  collectionsPager.reset();
+  teamsPager.reset();
+  bindingsPager.reset();
+  agentBindingsPager.reset();
 }
 
 export const scopeActions = {
   listScopeCollections: (async (_params, setState) => {
-    setState(ADMIN_STATE.scope.loading, true);
-    setState(ADMIN_STATE.scope.error, null);
+    setState(STATE.loading, true);
+    setState(STATE.error, null);
     try {
-      setState(ADMIN_STATE.scope.collections, await fetchScopeCollections());
+      const error = await loadScopeList("collections", setState, "reload");
+      if (error) throw error;
     } catch (err) {
-      setState(ADMIN_STATE.scope.error, actionError(err, SCOPE_ERROR_CODES.loadFolders));
+      setState(STATE.error, actionError(err, SCOPE_ERROR_CODES.loadFolders));
     } finally {
-      setState(ADMIN_STATE.scope.loading, false);
+      setState(STATE.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
   listScopeTeams: (async (_params, setState) => {
-    setState(ADMIN_STATE.scope.loading, true);
-    setState(ADMIN_STATE.scope.error, null);
+    setState(STATE.loading, true);
+    setState(STATE.error, null);
     try {
-      setState(ADMIN_STATE.scope.teams, await fetchScopeTeams());
+      const error = await loadScopeList("teams", setState, "reload");
+      if (error) throw error;
     } catch (err) {
-      setState(ADMIN_STATE.scope.error, actionError(err, SCOPE_ERROR_CODES.loadTeams));
+      setState(STATE.error, actionError(err, SCOPE_ERROR_CODES.loadTeams));
     } finally {
-      setState(ADMIN_STATE.scope.loading, false);
+      setState(STATE.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  changeScopePage: (async (params, setState) => {
+    const { list, direction } = params as {
+      list: ScopeListKey;
+      direction: "next" | "previous";
+    };
+    setState(STATE.loading, true);
+    setState(STATE.error, null);
+    try {
+      const error = await loadScopeList(list, setState, direction);
+      if (error) throw error;
+    } catch (err) {
+      setState(
+        STATE.error,
+        actionError(
+          err,
+          list === "collections"
+            ? SCOPE_ERROR_CODES.loadFolders
+            : list === "teams"
+              ? SCOPE_ERROR_CODES.loadTeams
+              : SCOPE_ERROR_CODES.loadScope,
+        ),
+      );
+    } finally {
+      setState(STATE.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
   loadScopeAdmin: (async (_params, setState) => {
-    setState(ADMIN_STATE.scope.loading, true);
-    setState(ADMIN_STATE.scope.error, null);
+    setState(STATE.loading, true);
+    setState(STATE.error, null);
     try {
-      const [collections, teams, bindings, agentBindings, users] = await Promise.all([
-        fetchScopeCollections(),
-        fetchScopeTeams(),
-        fetchScopeBindings(),
-        fetchScopeAgentBindings(),
-        fetchTeamUsers(),
+      await Promise.all([
+        reloadScopeListOrThrow("collections", setState),
+        reloadScopeListOrThrow("teams", setState),
+        reloadScopeListOrThrow("bindings", setState),
+        reloadScopeListOrThrow("agentBindings", setState),
+        reloadTeamUsersPage(setState, "reload"),
       ]);
-      setState(ADMIN_STATE.scope.collections, collections);
-      setState(ADMIN_STATE.scope.teams, teams);
-      setState(ADMIN_STATE.scope.bindings, bindings);
-      setState(ADMIN_STATE.scope.agentBindings, agentBindings);
-      setState(ADMIN_STATE.team.users, users);
     } catch (err) {
-      setState(ADMIN_STATE.scope.error, actionError(err, SCOPE_ERROR_CODES.loadScope));
+      setState(STATE.error, actionError(err, SCOPE_ERROR_CODES.loadScope));
     } finally {
-      setState(ADMIN_STATE.scope.loading, false);
+      setState(STATE.loading, false);
     }
   }) satisfies CatalogActionHandler,
 

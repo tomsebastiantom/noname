@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema } from "./pagination";
 
 /** A collection or team as the scope surface lists it (CON-01's other half: these used to be casts). */
 export const scopeCatalogEntrySchema = z.object({
@@ -8,9 +9,6 @@ export const scopeCatalogEntrySchema = z.object({
   parentId: z.string().nullable().optional(),
 });
 
-/** The server returns everything for a collection; `id` is only present on collections, which is why it is optional above. */
-export const scopeCatalogListSchema = z.array(scopeCatalogEntrySchema);
-
 export const collectionTeamBindingSchema = z.object({
   collection: z.string(),
   team: z.string(),
@@ -18,14 +16,10 @@ export const collectionTeamBindingSchema = z.object({
   publishers: z.boolean(),
 });
 
-export const collectionTeamBindingsSchema = z.array(collectionTeamBindingSchema);
-
 export const collectionAgentBindingSchema = z.object({
   collection: z.string(),
   agent: z.string(),
 });
-
-export const collectionAgentBindingsSchema = z.array(collectionAgentBindingSchema);
 
 export const teamMemberEntrySchema = z.object({
   userId: z.string(),
@@ -33,18 +27,34 @@ export const teamMemberEntrySchema = z.object({
   publishers: z.boolean(),
 });
 
-export const teamMembersSchema = z.array(teamMemberEntrySchema);
-
-/** A person's read-only content access: the teams they belong to and the collections those teams can edit. */
-export const teamUserAccessSchema = z.object({
-  teams: scopeCatalogListSchema,
-  collections: scopeCatalogListSchema,
-});
-export type TeamUserAccess = z.infer<typeof teamUserAccessSchema>;
-
 /** A person holding a slot on a document or team: the scope surface returns "User" tuples. */
 export const documentEditorSchema = z.object({ type: z.literal("User"), id: z.string() });
-export const documentEditorsSchema = z.array(documentEditorSchema);
+
+/**
+ * One entry of a person's read-only content access.
+ *
+ * The endpoint used to return two independent arrays, which could grow without bound. It now returns
+ * one server-ordered stream of typed entries, ordered by `kind` (collections before teams) and then
+ * `slug`. The cursor carries that kind + slug position, so the order is total and stable.
+ */
+export const teamUserAccessEntrySchema = z.object({
+  kind: z.enum(["team", "collection"]),
+  id: z.string().optional(),
+  slug: z.string(),
+  label: z.string(),
+  parentId: z.string().nullable().optional(),
+});
+
+export const teamUserAccessPageSchema = cursorPageSchema(teamUserAccessEntrySchema);
+export type TeamUserAccessEntry = z.infer<typeof teamUserAccessEntrySchema>;
+
+/** One cursor page of each scope collection. All cursors bind the endpoint kind and normalized query. */
+export const scopeCollectionsPageSchema = cursorPageSchema(scopeCatalogEntrySchema);
+export const scopeTeamsPageSchema = cursorPageSchema(scopeCatalogEntrySchema);
+export const collectionTeamBindingsPageSchema = cursorPageSchema(collectionTeamBindingSchema);
+export const collectionAgentBindingsPageSchema = cursorPageSchema(collectionAgentBindingSchema);
+export const teamMembersPageSchema = cursorPageSchema(teamMemberEntrySchema);
+export const documentEditorsPageSchema = cursorPageSchema(documentEditorSchema);
 
 export type DocumentEditor = z.infer<typeof documentEditorSchema>;
 export type ScopeCatalogEntry = z.infer<typeof scopeCatalogEntrySchema>;
@@ -129,14 +139,14 @@ export const scopeRouteTable = {
 
 /** What each read route answers — the half the client used to declare by cast. */
 export const scopeResponseSchemas = {
-  listCollections: scopeCatalogListSchema,
-  listTeams: scopeCatalogListSchema,
-  listBindings: collectionTeamBindingsSchema,
-  listAgentBindings: collectionAgentBindingsSchema,
-  teamMembers: teamMembersSchema,
-  userAccess: teamUserAccessSchema,
-  documentEditors: documentEditorsSchema,
-  documentPublishers: documentEditorsSchema,
+  listCollections: scopeCollectionsPageSchema,
+  listTeams: scopeTeamsPageSchema,
+  listBindings: collectionTeamBindingsPageSchema,
+  listAgentBindings: collectionAgentBindingsPageSchema,
+  teamMembers: teamMembersPageSchema,
+  userAccess: teamUserAccessPageSchema,
+  documentEditors: documentEditorsPageSchema,
+  documentPublishers: documentEditorsPageSchema,
 } as const;
 
 /** Build a path from the table, encoding every parameter. */

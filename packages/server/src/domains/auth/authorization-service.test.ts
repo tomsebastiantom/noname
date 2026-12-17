@@ -1,6 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
+import { InvalidCursorError, createCursorCodec } from "../../kernel/http/pagination";
 import { contentCollections, contentTeams } from "../documents/schema";
 import { createAuthorizationService } from "./authorization-service";
+import {
+  AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+  AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
+  AUTH_TEAM_MEMBERS_CURSOR_KIND,
+  AUTH_USER_ACCESS_CURSOR_KIND,
+  authScopeBindingsFingerprint,
+  authScopeCatalogFingerprint,
+  authTeamMembersFingerprint,
+  authUserAccessFingerprint,
+} from "./pagination";
+
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "55".repeat(32) }],
+});
 
 function _mockDbList(rows: { id?: string; slug: string; label: string }[]) {
   const rowData = rows.map((r) => ({
@@ -333,6 +348,205 @@ describe("createAuthorizationService", () => {
       objectId: "org-1:doc-1",
       relation: "publishers",
       subject: { type: "User", id: "user-bob" },
+    });
+  });
+
+  describe("cursor pages", () => {
+    it("walks collections in slug,id order and continues from the same position with another limit", async () => {
+      collections.length = 0;
+      collections.push(
+        { id: "id-z", slug: "zeta", label: "Zeta", parentId: null },
+        { id: "id-a", slug: "alpha", label: "Alpha", parentId: null },
+        { id: "id-d", slug: "delta", label: "Delta", parentId: null },
+        { id: "id-g", slug: "gamma", label: "Gamma", parentId: null },
+        { id: "id-b", slug: "beta", label: "Beta", parentId: null },
+      );
+      const scope = createAuthorizationService(baseScopeDeps({}), {
+        cursorCodec: TEST_CURSOR_CODEC,
+      });
+      const binding = {
+        kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+        fingerprint: authScopeCatalogFingerprint("collections"),
+      };
+      const seen: string[] = [];
+      let position: readonly string[] | null = null;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const page = await scope.listCollectionsPage("org-1", { limit: 2, position });
+        seen.push(...page.items.map((row) => row.slug));
+        if (!page.nextCursor) break;
+        position = TEST_CURSOR_CODEC.decode<readonly string[]>(page.nextCursor, binding);
+      }
+      expect(seen).toEqual(["alpha", "beta", "delta", "gamma", "zeta"]);
+
+      const first = await scope.listCollectionsPage("org-1", { limit: 1, position: null });
+      expect(first.items.map((row) => row.slug)).toEqual(["alpha"]);
+      const continued = await scope.listCollectionsPage("org-1", {
+        limit: 4,
+        position: TEST_CURSOR_CODEC.decode<readonly string[]>(first.nextCursor!, binding),
+      });
+      expect(continued.items.map((row) => row.slug)).toEqual(["beta", "delta", "gamma", "zeta"]);
+      expect(continued.nextCursor).toBeNull();
+    });
+
+    it("pages team members by userId across an unsorted, duplicated-slot source", async () => {
+      teams.length = 0;
+      teams.push({ slug: "alpha", label: "Alpha" });
+      const listDirectUserEditors = vi.fn(async () => [
+        { type: "User" as const, id: "user-c" },
+        { type: "User" as const, id: "user-a" },
+      ]);
+      const listDirectUserPublishers = vi.fn(async () => [
+        { type: "User" as const, id: "user-b" },
+        { type: "User" as const, id: "user-a" },
+      ]);
+      const scope = createAuthorizationService(
+        baseScopeDeps({
+          tupleReader: {
+            ...emptyTupleReader,
+            listDirectUserEditors,
+            listDirectUserPublishers,
+          },
+        }),
+        { cursorCodec: TEST_CURSOR_CODEC },
+      );
+      const binding = {
+        kind: AUTH_TEAM_MEMBERS_CURSOR_KIND,
+        fingerprint: authTeamMembersFingerprint("alpha"),
+      };
+      const first = await scope.listTeamMembersPage("org-1", "alpha", {
+        limit: 2,
+        position: null,
+      });
+      expect(first.items).toEqual([
+        { userId: "user-a", editors: true, publishers: true },
+        { userId: "user-b", editors: false, publishers: true },
+      ]);
+      const second = await scope.listTeamMembersPage("org-1", "alpha", {
+        limit: 2,
+        position: TEST_CURSOR_CODEC.decode<readonly string[]>(first.nextCursor!, binding),
+      });
+      expect(second.items).toEqual([{ userId: "user-c", editors: true, publishers: false }]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("pages collection team bindings by (collection, team)", async () => {
+      teams.length = 0;
+      teams.push({ slug: "team-a", label: "Team A" }, { slug: "team-b", label: "Team B" });
+      collections.length = 0;
+      collections.push({ id: "col-1", slug: "alpha", label: "Alpha", parentId: null });
+      const listRelationTuples = vi.fn(async (filter: { objectId?: string }) =>
+        filter.objectId === "org-1:alpha"
+          ? ["team-b", "team-a"].map((team) => ({
+              namespace: "Collection" as const,
+              objectId: "org-1:alpha",
+              relation: "editors",
+              subject: { type: "Team" as const, id: team, relation: "editors" },
+            }))
+          : [],
+      );
+      const scope = createAuthorizationService(
+        baseScopeDeps({ tupleReader: { ...emptyTupleReader, listRelationTuples } }),
+        { cursorCodec: TEST_CURSOR_CODEC },
+      );
+      const binding = {
+        kind: AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
+        fingerprint: authScopeBindingsFingerprint("team"),
+      };
+      const first = await scope.listCollectionTeamBindingsPage("org-1", {
+        limit: 1,
+        position: null,
+      });
+      expect(first.items).toEqual([
+        { collection: "alpha", team: "team-a", editors: true, publishers: false },
+      ]);
+      const second = await scope.listCollectionTeamBindingsPage("org-1", {
+        limit: 1,
+        position: TEST_CURSOR_CODEC.decode<readonly string[]>(first.nextCursor!, binding),
+      });
+      expect(second.items).toEqual([
+        { collection: "alpha", team: "team-b", editors: true, publishers: false },
+      ]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("pages a person's access teams-first then collections, bound to that userId", async () => {
+      teams.length = 0;
+      teams.push(
+        { slug: "zeta", label: "Zeta" },
+        { slug: "beta", label: "Beta" },
+        { slug: "alpha", label: "Alpha" },
+      );
+      collections.length = 0;
+      collections.push(
+        { id: "col-z", slug: "zeta-col", label: "Zeta collection", parentId: null },
+        { id: "col-b", slug: "beta-col", label: "Beta collection", parentId: null },
+        { id: "col-a", slug: "alpha-col", label: "Alpha collection", parentId: null },
+      );
+      const listDirectUserEditors = vi.fn(async (_namespace: string, objectId: string) =>
+        objectId === "alpha" || objectId === "beta"
+          ? [{ type: "User" as const, id: "user-1" }]
+          : [],
+      );
+      const ownerByCollection: Record<string, string> = {
+        "org-1:alpha-col": "alpha",
+        "org-1:beta-col": "beta",
+        "org-1:zeta-col": "zeta",
+      };
+      const listRelationTuples = vi.fn(async (filter: { objectId?: string }) => {
+        const owner = filter.objectId ? ownerByCollection[filter.objectId] : undefined;
+        return owner
+          ? [
+              {
+                namespace: "Collection" as const,
+                objectId: filter.objectId!,
+                relation: "editors",
+                subject: { type: "Team" as const, id: owner, relation: "editors" },
+              },
+            ]
+          : [];
+      });
+      const scope = createAuthorizationService(
+        baseScopeDeps({
+          tupleReader: {
+            ...emptyTupleReader,
+            listDirectUserEditors,
+            listRelationTuples,
+          },
+        }),
+        { cursorCodec: TEST_CURSOR_CODEC },
+      );
+      const binding = {
+        kind: AUTH_USER_ACCESS_CURSOR_KIND,
+        fingerprint: authUserAccessFingerprint("user-1"),
+      };
+      const first = await scope.listUserAccessPage("org-1", "user-1", {
+        limit: 2,
+        position: null,
+      });
+      expect(first.items.map((entry) => `${entry.kind}:${entry.slug}`)).toEqual([
+        "team:alpha",
+        "team:beta",
+      ]);
+      const nextPosition = TEST_CURSOR_CODEC.decode<readonly string[]>(
+        first.nextCursor!,
+        binding,
+      );
+      expect(nextPosition).toEqual(["0", "beta"]);
+      const second = await scope.listUserAccessPage("org-1", "user-1", {
+        limit: 10,
+        position: nextPosition,
+      });
+      expect(second.items.map((entry) => `${entry.kind}:${entry.slug}`)).toEqual([
+        "collection:alpha-col",
+        "collection:beta-col",
+      ]);
+      expect(second.nextCursor).toBeNull();
+      expect(() =>
+        TEST_CURSOR_CODEC.decode(first.nextCursor!, {
+          kind: AUTH_USER_ACCESS_CURSOR_KIND,
+          fingerprint: authUserAccessFingerprint("user-2"),
+        }),
+      ).toThrow(InvalidCursorError);
     });
   });
 });

@@ -2,8 +2,10 @@ import type {
   ExperienceBinding as ContractExperienceBinding,
   ExperienceBindingInput as ContractExperienceBindingInput,
 } from "@noname/contracts";
+import type { CursorPage } from "@noname/contracts";
 import type { DomainActivity } from "./activity-rules";
 import type { AudienceAssignment } from "./membership";
+import type { AudienceVersionPage } from "./pagination";
 
 export { MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS } from "@noname/contracts";
 export const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -133,7 +135,11 @@ export interface AudienceExperienceStorage {
   createBinding(
     input: Omit<ExperienceBinding, "id" | "version" | "status" | "createdAt" | "activatedAt">,
   ): Promise<ExperienceBinding>;
-  listBindings(orgId: string, audienceKey: string): Promise<ExperienceBinding[]>;
+  listBindings(
+    orgId: string,
+    audienceKey: string,
+    page: AudienceVersionPage,
+  ): Promise<ExperienceBinding[]>;
   activateBinding(
     orgId: string,
     key: string,
@@ -164,7 +170,11 @@ export interface AudienceExperienceBindingService {
     actorId: string,
     input: ExperienceBindingInput,
   ): Promise<ExperienceBinding>;
-  listBindings(orgId: string, key: string): Promise<ExperienceBinding[]>;
+  listBindings(
+    orgId: string,
+    key: string,
+    page: AudienceVersionPage,
+  ): Promise<CursorPage<ExperienceBinding>>;
   activateBinding(
     orgId: string,
     key: string,

@@ -86,6 +86,10 @@ export const ADMIN_STATE = {
   },
   team: {
     users: "/admin/team/users",
+    /** Forward cursor for the next team-roster page; null on the final page. */
+    nextCursor: "/admin/team/nextCursor",
+    /** Cursor history from the shared CursorPager (`[null]` is page one). */
+    pageCursors: "/admin/team/pageCursors",
     loading: "/admin/team/loading",
     error: "/admin/team/error",
   },
@@ -159,9 +163,17 @@ export const ADMIN_STATE = {
   },
   scope: {
     collections: "/admin/scope/collections",
+    collectionsNextCursor: "/admin/scope/collectionsNextCursor",
+    collectionsPageCursors: "/admin/scope/collectionsPageCursors",
     teams: "/admin/scope/teams",
+    teamsNextCursor: "/admin/scope/teamsNextCursor",
+    teamsPageCursors: "/admin/scope/teamsPageCursors",
     bindings: "/admin/scope/bindings",
+    bindingsNextCursor: "/admin/scope/bindingsNextCursor",
+    bindingsPageCursors: "/admin/scope/bindingsPageCursors",
     agentBindings: "/admin/scope/agentBindings",
+    agentBindingsNextCursor: "/admin/scope/agentBindingsNextCursor",
+    agentBindingsPageCursors: "/admin/scope/agentBindingsPageCursors",
     loading: "/admin/scope/loading",
     error: "/admin/scope/error",
   },

@@ -11,12 +11,53 @@ import {
  */
 export const AUDIENCE_DEFINITIONS_CURSOR_KIND = "audiences.definitions";
 export const AUDIENCE_DEFINITIONS_SORT = "key:asc,id:asc";
+export const AUDIENCE_VERSIONS_CURSOR_KIND = "audiences.versions";
+export const AUDIENCE_BINDINGS_CURSOR_KIND = "audiences.experience-bindings";
 
 export type AudienceDefinitionCursorPosition = readonly [key: string, id: string];
 
 export interface AudienceDefinitionPage {
   limit: number;
   position: AudienceDefinitionCursorPosition | null;
+}
+
+/** Self-contained keyset positions: the tenant+definition-unique version number. */
+export type AudienceVersionCursorPosition = readonly [version: number];
+export interface AudienceVersionPage {
+  limit: number;
+  position: AudienceVersionCursorPosition | null;
+}
+
+export function audienceVersionListFingerprint(orgId: string, audienceKey: string): string {
+  return pageCursorFingerprint({
+    filters: { orgId, audienceKey },
+    sort: "version:asc",
+  });
+}
+
+export function assertAudienceVersionCursorPosition(
+  raw: readonly unknown[],
+): AudienceVersionCursorPosition {
+  if (
+    raw.length !== 1 ||
+    typeof raw[0] !== "number" ||
+    !Number.isInteger(raw[0]) ||
+    raw[0] < 1
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0]] as const;
+}
+
+export function audienceBindingListFingerprint(orgId: string, audienceKey: string): string {
+  return pageCursorFingerprint({
+    filters: { orgId, audienceKey },
+    sort: "version:asc",
+  });
+}
+
+export function audienceCursorCodecForBindings(): CursorCodec {
+  return lazyCursorCodecFromEnv();
 }
 
 export function audienceDefinitionListFingerprint(): string {

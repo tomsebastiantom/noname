@@ -1,13 +1,23 @@
 import { PERMISSIONS } from "@noname/auth";
+import { oauthConnectionsQuerySchema } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import { integrationIdSchema } from "../../integration-id";
+import {
+  assertOAuthConnectionsCursorPosition,
+  lazyIntegrationsCursorCodec,
+  OAUTH_CONNECTIONS_CURSOR_KIND,
+  oauthConnectionsFingerprint,
+  type OAuthConnectionsCursorPosition,
+} from "../../pagination";
 import type { IntegrationOAuthPort, IntegrationsService } from "../../ports";
 
 const sessionSchema = z.object({
@@ -31,7 +41,34 @@ export function registerIntegrationsNangoRoutes(
     if (!orgId) return notFound(c);
     const crossTenant = assertActingOrg(c, orgId);
     if (crossTenant) return crossTenant;
-    return ok(c, await service.getOAuthConnections(orgId));
+    const parsed = oauthConnectionsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      if (issue?.path[0] === "limit" || issue?.path[0] === "cursor") {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid OAuth connections query",
+      );
+    }
+    const request = parsePageRequest<OAuthConnectionsCursorPosition>(c, {
+      codec: lazyIntegrationsCursorCodec(),
+      kind: OAUTH_CONNECTIONS_CURSOR_KIND,
+      fingerprint: oauthConnectionsFingerprint(orgId),
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    return ok(
+      c,
+      await service.getOAuthConnections(orgId, {
+        limit: request.limit,
+        position:
+          request.position === null
+            ? null
+            : assertOAuthConnectionsCursorPosition(request.position),
+      }),
+    );
   });
 
   routes.post("/:orgId/nango/session", async (c) => {

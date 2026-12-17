@@ -10,7 +10,7 @@ import type {
   RegisteredActivityType as ContractRegisteredActivityType,
   RegisteredActivityField,
 } from "@noname/contracts";
-import type { AudienceDefinitionPage } from "./pagination";
+import type { AudienceDefinitionPage, AudienceVersionPage } from "./pagination";
 
 // The wire vocabulary is the domain vocabulary (CON-03 §5.1). Derived aliases, not copies: a field added to the contract is visible
 // here immediately, and the divergence that remains is only the projection this server performs.
@@ -86,8 +86,14 @@ export type AudienceDefinitionSummary = Omit<
 export interface AudienceRuleStorage {
   createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinitionSummary>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
-  /** Keyset page (`key ASC, id ASC`) returning at most `limit + 1` definitions. */
-  listDefinitions(orgId: string, page: AudienceDefinitionPage): Promise<AudienceDefinition[]>;
+  /** Keyset page (`key ASC, id ASC`) of definition summaries, at most `limit + 1` rows. */
+  listDefinitions(orgId: string, page: AudienceDefinitionPage): Promise<AudienceDefinitionSummary[]>;
+  /** Keyset page (`version ASC`) of one definition's versions, at most `limit + 1` rows. */
+  listVersions(
+    orgId: string,
+    audienceKey: string,
+    page: AudienceVersionPage,
+  ): Promise<AudienceDefinitionVersion[]>;
   createVersion(input: AudienceDefinitionVersion): Promise<AudienceDefinitionVersion>;
   /**
    * Create a version and, when the definition does not exist yet, the definition too — **one transaction**.
@@ -123,7 +129,12 @@ export interface AudienceRuleService {
   listDefinitions(
     orgId: string,
     page: AudienceDefinitionPage,
-  ): Promise<CursorPage<AudienceDefinition>>;
+  ): Promise<CursorPage<AudienceDefinitionSummary>>;
+  listVersions(
+    orgId: string,
+    key: string,
+    page: AudienceVersionPage,
+  ): Promise<CursorPage<AudienceDefinitionVersion>>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
   createVersion(
     orgId: string,

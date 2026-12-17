@@ -1,14 +1,40 @@
 import { scopeResponseSchemas } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parsePageRequest } from "../../../../kernel/http/pagination";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
+import {
+  AUTH_DOCUMENT_EDITORS_CURSOR_KIND,
+  AUTH_DOCUMENT_PUBLISHERS_CURSOR_KIND,
+  AUTH_SCOPE_AGENT_BINDINGS_CURSOR_KIND,
+  AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+  AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
+  AUTH_SCOPE_TEAMS_CURSOR_KIND,
+  AUTH_TEAM_MEMBERS_CURSOR_KIND,
+  AUTH_USER_ACCESS_CURSOR_KIND,
+  assertCollectionCursorPosition,
+  assertDocumentMemberCursorPosition,
+  assertScopeBindingCursorPosition,
+  assertTeamCursorPosition,
+  assertTeamMemberCursorPosition,
+  assertUserAccessCursorPosition,
+  authCursorCodec,
+  authDocumentMembersFingerprint,
+  authScopeBindingsFingerprint,
+  authScopeCatalogFingerprint,
+  authTeamMembersFingerprint,
+  authUserAccessFingerprint,
+} from "../../pagination";
+import { rejectUnknownAuthPageQuery } from "../page-query";
 import { type AuthorizationRouteDeps, requireScopeOrAuthManage } from "./deps";
 import { scopeCatalogSchema } from "./schemas";
 
 export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDeps): void {
   const { tenantSettings, authorization } = deps;
+  const codec = deps.cursorCodec ?? authCursorCodec();
 
   routes.get("/:orgId/scope/collections", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
@@ -17,7 +43,20 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    return ok(c, await authorization.listCollections(orgId));
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+      fingerprint: authScopeCatalogFingerprint("collections"),
+    });
+    const position =
+      request.position === null ? null : assertCollectionCursorPosition(request.position);
+    const page = await authorization.listCollectionsPage(orgId, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.listCollections, page, "scope collections"));
   });
 
   routes.post("/:orgId/scope/collections", async (c) => {
@@ -50,7 +89,16 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    return ok(c, await authorization.listTeams(orgId));
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_SCOPE_TEAMS_CURSOR_KIND,
+      fingerprint: authScopeCatalogFingerprint("teams"),
+    });
+    const position = request.position === null ? null : assertTeamCursorPosition(request.position);
+    const page = await authorization.listTeamsPage(orgId, { limit: request.limit, position });
+    return ok(c, parseWire(scopeResponseSchemas.listTeams, page, "scope teams"));
   });
 
   routes.post("/:orgId/scope/teams", async (c) => {
@@ -83,7 +131,20 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    return ok(c, await authorization.listCollectionTeamBindings(orgId));
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
+      fingerprint: authScopeBindingsFingerprint("team"),
+    });
+    const position =
+      request.position === null ? null : assertScopeBindingCursorPosition(request.position);
+    const page = await authorization.listCollectionTeamBindingsPage(orgId, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.listBindings, page, "scope bindings"));
   });
 
   routes.get("/:orgId/scope/agent-bindings", async (c) => {
@@ -93,7 +154,20 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    return ok(c, await authorization.listCollectionAgentBindings(orgId));
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_SCOPE_AGENT_BINDINGS_CURSOR_KIND,
+      fingerprint: authScopeBindingsFingerprint("agent"),
+    });
+    const position =
+      request.position === null ? null : assertScopeBindingCursorPosition(request.position);
+    const page = await authorization.listCollectionAgentBindingsPage(orgId, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.listAgentBindings, page, "scope agent bindings"));
   });
 
   routes.delete("/:orgId/scope/collection/:collection/agents/:agent/editors", async (c) => {
@@ -180,27 +254,23 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (auth instanceof Response) return auth;
     const userId = c.req.param("userId");
     if (!userId) return notFound(c);
-
-    // Read-only summary for the team drawer: memberships first, then the folders those teams can edit. This is
-    // intentionally an affordance (scope manager/admin), not a second permission check.
-    const teams = await authorization.listTeams(orgId);
-    const memberTeams: { slug: string; label: string }[] = [];
-    for (const team of teams) {
-      const members = await authorization.listTeamMembers(orgId, team.slug);
-      if (members.some((member) => member.userId === userId)) memberTeams.push(team);
-    }
-    const teamSlugs = new Set(memberTeams.map((team) => team.slug));
-    const bindings = await authorization.listCollectionTeamBindings(orgId);
-    const collectionSlugs = new Set(
-      bindings
-        .filter((binding) => teamSlugs.has(binding.team))
-        .map((binding) => binding.collection),
-    );
-    const collections = (await authorization.listCollections(orgId)).filter((collection) =>
-      collectionSlugs.has(collection.slug),
-    );
-
-    return ok(c, scopeResponseSchemas.userAccess.parse({ teams: memberTeams, collections }));
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_USER_ACCESS_CURSOR_KIND,
+      fingerprint: authUserAccessFingerprint(userId),
+    });
+    const position =
+      request.position === null ? null : assertUserAccessCursorPosition(request.position);
+    // Read-only summary for the team drawer: teams first, then the folders those teams can edit. This is
+    // intentionally an affordance (scope manager/admin), not a second permission check. It is one
+    // server-ordered cursor page; the client never fetches every page to display the summary.
+    const page = await authorization.listUserAccessPage(orgId, userId, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.userAccess, page, "team user access"));
   });
 
   routes.get("/:orgId/scope/team/:team/members", async (c) => {
@@ -210,7 +280,21 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    return ok(c, await authorization.listTeamMembers(orgId, c.req.param("team")));
+    const team = c.req.param("team");
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_TEAM_MEMBERS_CURSOR_KIND,
+      fingerprint: authTeamMembersFingerprint(team),
+    });
+    const position =
+      request.position === null ? null : assertTeamMemberCursorPosition(request.position);
+    const page = await authorization.listTeamMembersPage(orgId, team, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.teamMembers, page, "team members"));
   });
 
   routes.put("/:orgId/scope/team/:team/editors/:userId", async (c) => {
@@ -264,8 +348,21 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    const editors = await authorization.listDocumentEditors(orgId, c.req.param("documentId"));
-    return ok(c, editors);
+    const documentId = c.req.param("documentId");
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_DOCUMENT_EDITORS_CURSOR_KIND,
+      fingerprint: authDocumentMembersFingerprint("editors", documentId),
+    });
+    const position =
+      request.position === null ? null : assertDocumentMemberCursorPosition(request.position);
+    const page = await authorization.listDocumentEditorsPage(orgId, documentId, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.documentEditors, page, "document editors"));
   });
 
   routes.put("/:orgId/scope/document/:documentId/editors/:userId", async (c) => {
@@ -305,8 +402,21 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    const publishers = await authorization.listDocumentPublishers(orgId, c.req.param("documentId"));
-    return ok(c, publishers);
+    const documentId = c.req.param("documentId");
+    const rejected = rejectUnknownAuthPageQuery(c);
+    if (rejected) return rejected;
+    const request = parsePageRequest(c, {
+      codec,
+      kind: AUTH_DOCUMENT_PUBLISHERS_CURSOR_KIND,
+      fingerprint: authDocumentMembersFingerprint("publishers", documentId),
+    });
+    const position =
+      request.position === null ? null : assertDocumentMemberCursorPosition(request.position);
+    const page = await authorization.listDocumentPublishersPage(orgId, documentId, {
+      limit: request.limit,
+      position,
+    });
+    return ok(c, parseWire(scopeResponseSchemas.documentPublishers, page, "document publishers"));
   });
 
   routes.put("/:orgId/scope/document/:documentId/publishers/:userId", async (c) => {

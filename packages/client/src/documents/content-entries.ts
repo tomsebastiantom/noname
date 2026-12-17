@@ -162,10 +162,24 @@ export function isEditableField(type: string): boolean {
 }
 
 export async function listContentTypes(): Promise<ContentTypeSummary[]> {
-  const rows = await apiFetchDataParsed(
-    contentTypeRouteTable.list.path,
-    contentTypeRouteTable.list.response,
-  );
+  // The type picker needs the tenant's complete type set. The server page is the only transport
+  // shape; walk its factual nextCursor instead of silently taking a first page.
+  const rows: Array<{
+    name: string;
+    schema: ContentTypeSummary["schema"];
+  }> = [];
+  let cursor: string | null = null;
+  do {
+    const page: {
+      items: Array<{ name: string; schema: ContentTypeSummary["schema"] }>;
+      nextCursor: string | null;
+    } = await apiFetchDataParsed(
+      buildPageUrl(contentTypeRouteTable.list.path, { limit: 200, cursor }),
+      contentTypeRouteTable.list.response,
+    );
+    rows.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
   return rows.map((row) => ({ name: row.name, schema: row.schema }));
 }
 
@@ -453,9 +467,20 @@ export interface InboundRefHit {
   fieldPath: string;
 }
 
-export async function fetchRefBackrefs(documentId: string): Promise<InboundRefHit[]> {
+export interface RefBackrefsPage {
+  items: InboundRefHit[];
+  nextCursor: string | null;
+}
+
+export async function fetchRefBackrefs(
+  documentId: string,
+  query: { limit?: number; cursor?: string | null } = {},
+): Promise<RefBackrefsPage> {
   return apiFetchDataParsed(
-    fillPath(documentRefRouteTable.backrefs, {}, { documentId }),
+    buildPageUrl(
+      fillPath(documentRefRouteTable.backrefs, {}, { documentId }),
+      { limit: query.limit, cursor: query.cursor },
+    ),
     documentRefRouteTable.backrefs.response,
   );
 }

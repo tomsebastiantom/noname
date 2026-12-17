@@ -3,6 +3,7 @@ import {
   previewCommentDtoSchema,
   previewCommentInputSchema,
   previewCommentListSchema,
+  previewCommentListQuerySchema,
   previewCommentResolveInputSchema,
   previewCommentReviewerInputSchema,
   previewDecisionTraceSchema,
@@ -18,6 +19,12 @@ import {
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
+import { ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, error, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
@@ -28,6 +35,13 @@ import {
   type PreviewCommentStore,
 } from "../comments";
 import { createReviewShareService, normalizeSharePath, type PreviewShareStore } from "../shares";
+import {
+  assertPreviewCommentCursorPosition,
+  lazyPreviewCursorCodec,
+  PREVIEW_COMMENTS_CURSOR_KIND,
+  previewCommentsFingerprint,
+  type PreviewCommentCursorPosition,
+} from "../pagination";
 import {
   PREVIEW_SESSION_TTL_MS,
   type PreviewSessionPayload,
@@ -65,6 +79,8 @@ export interface PreviewRouteDeps {
   audit?: PreviewAuditReader;
   /** `preview_comments` storage. Without it the comment and trace routes answer 503. */
   commentStore?: PreviewCommentStore;
+  /** Test/deployment cursor codec for the paged preview comment thread. */
+  cursorCodec?: CursorCodec;
   now?: () => number;
 }
 
@@ -140,7 +156,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     deps.commentStore && deps.shareStore
       ? createPreviewCommentService(
           { comments: deps.commentStore, documents: deps.shareStore },
-          { now },
+          { now, ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}) },
         )
       : null;
   const traces: PreviewTraceService | null =
@@ -600,11 +616,36 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return error(c, "org required", 400);
-    const snapshotId = canonicalSnapshotId(c.req.query("snapshotId"));
+    const parsed = previewCommentListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      if (issue?.path[0] === "limit" || issue?.path[0] === "cursor") {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "Invalid preview comment query",
+      );
+    }
+    const snapshotId = canonicalSnapshotId(parsed.data.snapshotId);
     if (!snapshotId) return error(c, "Invalid preview changeset", 400);
-    const pageKey = c.req.query("pageKey") ?? "";
+    const pageKey = (parsed.data.pageKey ?? "").trim();
     if (pageKey.length > 200) return error(c, "Invalid page key", 400);
-    const list = await comments.list({ orgId, snapshotId, pageKey });
+    const request = parsePageRequest<PreviewCommentCursorPosition>(c, {
+      codec: deps.cursorCodec ?? lazyPreviewCursorCodec(),
+      kind: PREVIEW_COMMENTS_CURSOR_KIND,
+      fingerprint: previewCommentsFingerprint(orgId, snapshotId, pageKey),
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const list = await comments.listPage({
+      orgId,
+      snapshotId,
+      pageKey,
+      limit: request.limit,
+      position:
+        request.position === null ? null : assertPreviewCommentCursorPosition(request.position),
+    });
     if (!list) return error(c, "Changeset not found", 404);
     noStore(c);
     return ok(c, parseWire(previewCommentListSchema, list, "preview comments"));

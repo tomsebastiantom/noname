@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activateAudienceVersion, listAudiences } from "../data/audiences";
+import {
+  activateAudienceVersion,
+  listAudienceVersionsPage,
+  listAudiences,
+} from "../data/audiences";
 
 /**
  * Client-side audience parse (CON-03).
@@ -58,8 +62,9 @@ describe("listAudiences parses its contract", () => {
   it("returns parsed definitions", async () => {
     respondWith({ items: [DEFINITION], nextCursor: "next-audiences" });
 
+    const { versions: _versions, ...summary } = DEFINITION;
     await expect(listAudiences()).resolves.toEqual({
-      items: [DEFINITION],
+      items: [summary],
       nextCursor: "next-audiences",
     });
   });
@@ -74,21 +79,15 @@ describe("listAudiences parses its contract", () => {
     respondWith({
       items: [
         {
-          ...DEFINITION,
-          versions: [
-            {
-              ...DEFINITION.versions[0],
-              condition: { any: [{ field: "orderCount", operator: "gteOrMore", value: 1 }] },
-            },
-          ],
+          ...DEFINITION.versions[0],
+          condition: { any: [{ field: "orderCount", operator: "gteOrMore", value: 1 }] },
         },
       ],
       nextCursor: null,
     });
 
-    // zod reports the union path (`0.versions.0.condition`) rather than the leaf operator, so assert the path the boundary
-    // actually renders.
-    await expect(listAudiences()).rejects.toThrow(/versions\.0\.condition/);
+    // Version conditions are validated on the version page that actually carries them.
+    await expect(listAudienceVersionsPage("recent_buyer")).rejects.toThrow(/condition/);
   });
 
   it("encodes the page cursor instead of an offset", async () => {

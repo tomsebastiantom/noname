@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError } from "../../../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { UnknownExtensionError } from "../../extension-install-service";
 import { registerExtensionInstallRoutes } from "./extension-installs";
 
@@ -8,8 +9,13 @@ const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 
 vi.mock("../../../auth/http/middleware", () => ({ denyUnless: denyUnlessMock }));
 
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "44".repeat(32) }],
+});
+
 function installs(overrides: Record<string, unknown> = {}) {
   return {
+    codec: () => TEST_CURSOR_CODEC,
     list: vi.fn(async () => []),
     enabledNames: vi.fn(async () => []),
     setEnabled: vi.fn(
@@ -96,10 +102,27 @@ describe("extension install routes (EXT-04)", () => {
   });
 
   it("lists installs", async () => {
-    const service = installs({ list: vi.fn(async () => [{ name: "commerce", enabled: true }]) });
+    const service = installs({
+      list: vi.fn(async () => ({
+        items: [
+          {
+            orgId: "org-1",
+            name: "commerce",
+            version: "1",
+            enabled: true,
+            config: {},
+            revision: 1,
+            installedAt: new Date("2026-12-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+            updatedBy: "admin-1",
+          },
+        ],
+        nextCursor: null,
+      })),
+    });
 
     const response = await app(service).request("/");
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ data: { installs: [{ name: "commerce" }] } });
+    expect(await response.json()).toMatchObject({ data: { items: [{ name: "commerce" }] } });
   });
 });

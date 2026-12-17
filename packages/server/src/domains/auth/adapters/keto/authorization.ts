@@ -140,25 +140,39 @@ async function listDirectUsers(
   objectId: string,
   relation: string,
 ): Promise<{ type: "User"; id: string }[]> {
-  const params = new URLSearchParams({
-    namespace,
-    object: objectId,
-    relation,
-  });
-  const res = await fetchFn(`${readUrl}/relation-tuples?${params}`);
-  if (!res.ok) {
-    throw new ServiceUnavailableError(`Keto list failed: ${res.status} ${await res.text()}`);
-  }
-  const body = (await res.json()) as {
-    relation_tuples?: { subject_id?: string; subject_set?: unknown }[];
-  };
   const out: { type: "User"; id: string }[] = [];
-  for (const tuple of body.relation_tuples ?? []) {
-    if (tuple.subject_set) continue;
-    const sid = tuple.subject_id;
-    if (!sid?.startsWith("User:")) continue;
-    const id = sid.slice("User:".length);
-    if (id) out.push({ type: "User", id });
+  let pageToken: string | undefined;
+  const seenTokens = new Set<string>();
+  for (;;) {
+    const params = new URLSearchParams({
+      namespace,
+      object: objectId,
+      relation,
+      page_size: "100",
+    });
+    if (pageToken) params.set("page_token", pageToken);
+    const res = await fetchFn(`${readUrl}/relation-tuples?${params}`);
+    if (!res.ok) {
+      throw new ServiceUnavailableError(`Keto list failed: ${res.status} ${await res.text()}`);
+    }
+    const body = (await res.json()) as {
+      relation_tuples?: { subject_id?: string; subject_set?: unknown }[];
+      next_page_token?: string;
+    };
+    for (const tuple of body.relation_tuples ?? []) {
+      if (tuple.subject_set) continue;
+      const sid = tuple.subject_id;
+      if (!sid?.startsWith("User:")) continue;
+      const id = sid.slice("User:".length);
+      if (id) out.push({ type: "User", id });
+    }
+    const token = body.next_page_token?.trim();
+    if (!token) break;
+    if (token === pageToken || seenTokens.has(token)) {
+      throw new ServiceUnavailableError("Keto user listing did not advance past its page token");
+    }
+    if (pageToken) seenTokens.add(pageToken);
+    pageToken = token;
   }
   return out;
 }
@@ -221,16 +235,32 @@ export function createKetoAuthorizationAdapter(deps: {
     },
 
     async listRelationTuples(filter: RelationTupleFilter): Promise<RelationTuple[]> {
-      const params = listQuery(filter);
-      const res = await fetchFn(`${deps.readUrl}/relation-tuples?${params}`);
-      if (!res.ok) {
-        throw new ServiceUnavailableError(`Keto list failed: ${res.status} ${await res.text()}`);
-      }
-      const body = (await res.json()) as { relation_tuples?: Record<string, unknown>[] };
       const out: RelationTuple[] = [];
-      for (const raw of body.relation_tuples ?? []) {
-        const tuple = parseListedTuple(raw);
-        if (tuple) out.push(tuple);
+      let pageToken: string | undefined;
+      const seenTokens = new Set<string>();
+      for (;;) {
+        const params = listQuery(filter);
+        params.set("page_size", "100");
+        if (pageToken) params.set("page_token", pageToken);
+        const res = await fetchFn(`${deps.readUrl}/relation-tuples?${params}`);
+        if (!res.ok) {
+          throw new ServiceUnavailableError(`Keto list failed: ${res.status} ${await res.text()}`);
+        }
+        const body = (await res.json()) as {
+          relation_tuples?: Record<string, unknown>[];
+          next_page_token?: string;
+        };
+        for (const raw of body.relation_tuples ?? []) {
+          const tuple = parseListedTuple(raw);
+          if (tuple) out.push(tuple);
+        }
+        const token = body.next_page_token?.trim();
+        if (!token) break;
+        if (token === pageToken || seenTokens.has(token)) {
+          throw new ServiceUnavailableError("Keto tuple listing did not advance past its page token");
+        }
+        if (pageToken) seenTokens.add(pageToken);
+        pageToken = token;
       }
       return out;
     },

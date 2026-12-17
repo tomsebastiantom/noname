@@ -20,11 +20,48 @@ export const DOCUMENT_ASSETS_CURSOR_KIND = "documents.assets";
 export const DOCUMENT_SNAPSHOTS_CURSOR_KIND = "documents.snapshots";
 export const DOCUMENT_OPS_CURSOR_KIND = "documents.ops";
 export const STOREFRONT_CONTENT_CURSOR_KIND = "documents.storefront-content";
+export const LAYOUT_VERSIONS_CURSOR_KIND = "documents.layout-versions";
+export const INBOUND_REFS_CURSOR_KIND = "documents.ref-backrefs";
 
 const ASSETS_SORT = "createdAt:desc,id:asc";
 const SNAPSHOTS_SORT = "createdAt:desc,id:desc";
 const DOCUMENT_OPS_SORT = "serverVersion:asc";
 const STOREFRONT_SORT = "createdAt:desc,id:asc";
+const LAYOUT_VERSIONS_SORT = "publishedAt:desc,id:desc";
+const INBOUND_REFS_SORT = "documentId:asc,fieldPath:asc";
+
+export type InboundRefCursorPosition = readonly [documentId: string, fieldPath: string];
+
+export function inboundRefsFingerprint(orgId: string, documentId: string): string {
+  return pageCursorFingerprint({
+    filters: { orgId, documentId },
+    sort: INBOUND_REFS_SORT,
+  });
+}
+
+export function assertInboundRefCursorPosition(
+  raw: readonly unknown[],
+): InboundRefCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    raw[0].length === 0 ||
+    raw[0].length > 128 ||
+    typeof raw[1] !== "string" ||
+    raw[1].length === 0 ||
+    raw[1].length > 1024
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+export function layoutVersionsFingerprint(orgId: string, documentId: string): string {
+  return pageCursorFingerprint({
+    filters: { orgId, documentId },
+    sort: LAYOUT_VERSIONS_SORT,
+  });
+}
 
 export function documentAssetsFingerprint(orgId: string): string {
   return pageCursorFingerprint({ filters: { orgId }, sort: ASSETS_SORT });

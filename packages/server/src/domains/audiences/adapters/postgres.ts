@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import {
@@ -96,30 +96,23 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
         .where(and(...conditions))
         .orderBy(audienceDefinitions.key, audienceDefinitions.id)
         .limit(page.limit + 1);
-      if (rows.length === 0) return [];
-      const versions = await db
+      return rows.map(mapDefinition);
+    },
+    async listVersions(orgId, audienceKey, page) {
+      const conditions = [
+        eq(audienceDefinitionVersions.orgId, orgId),
+        eq(audienceDefinitionVersions.audienceKey, audienceKey),
+      ];
+      if (page.position) {
+        conditions.push(gt(audienceDefinitionVersions.version, page.position[0]));
+      }
+      const rows = await db
         .select()
         .from(audienceDefinitionVersions)
-        .where(
-          and(
-            eq(audienceDefinitionVersions.orgId, orgId),
-            inArray(
-              audienceDefinitionVersions.audienceKey,
-              rows.map((row) => row.key),
-            ),
-          ),
-        )
-        .orderBy(audienceDefinitionVersions.audienceKey, audienceDefinitionVersions.version);
-      const byKey = new Map<string, typeof versions>();
-      for (const version of versions) {
-        const list = byKey.get(version.audienceKey) ?? [];
-        list.push(version);
-        byKey.set(version.audienceKey, list);
-      }
-      return rows.map((row) => ({
-        ...mapDefinition(row),
-        versions: (byKey.get(row.key) ?? []).map(mapVersion),
-      }));
+        .where(and(...conditions))
+        .orderBy(asc(audienceDefinitionVersions.version))
+        .limit(page.limit + 1);
+      return rows.map(mapVersion);
     },
     async createVersion(input) {
       const [row] = await db
@@ -294,16 +287,20 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
       await audit(db, input.orgId, input.createdBy, input.audienceKey, "binding.created", version);
       return mapBinding(row);
     },
-    async listBindings(orgId, key) {
+    async listBindings(orgId, key, page) {
+      const conditions = [
+        eq(audienceExperienceBindings.orgId, orgId),
+        eq(audienceExperienceBindings.audienceKey, key),
+      ];
+      if (page.position) {
+        conditions.push(gt(audienceExperienceBindings.version, page.position[0]));
+      }
       const rows = await db
         .select()
         .from(audienceExperienceBindings)
-        .where(
-          and(
-            eq(audienceExperienceBindings.orgId, orgId),
-            eq(audienceExperienceBindings.audienceKey, key),
-          ),
-        );
+        .where(and(...conditions))
+        .orderBy(asc(audienceExperienceBindings.version))
+        .limit(page.limit + 1);
       return rows.map(mapBinding);
     },
     async activateBinding(orgId, key, version, at, actorId = "system") {

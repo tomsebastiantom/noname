@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema } from "./pagination";
 
 /**
  * The tenant team surface: who is staff, what role they hold, and what the current session may do (CON-01).
@@ -26,7 +27,8 @@ export const teamUserSchema = z.object({
   mfaEnrolled: z.boolean(),
 });
 
-export const teamUsersSchema = z.array(teamUserSchema);
+/** One server-ordered roster page (`userId ASC`). The cursor is opaque and endpoint-bound. */
+export const teamUsersPageSchema = cursorPageSchema(teamUserSchema);
 
 /**
  * What the caller's own session may do, as the server resolved it.
@@ -97,7 +99,7 @@ export const teamMfaResetSchema = z.object({ ok: z.literal(true), removed: z.boo
  */
 export const teamRouteTable = {
   session: { method: "GET", path: "/api/auth/:orgId/session", response: authSessionStatusSchema },
-  users: { method: "GET", path: "/api/auth/:orgId/users", response: teamUsersSchema },
+  users: { method: "GET", path: "/api/auth/:orgId/users", response: teamUsersPageSchema },
   invite: {
     method: "POST",
     path: "/api/auth/:orgId/users/invite",

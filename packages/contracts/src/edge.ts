@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
  * The edge schema response — the wire contract between `@noname/server` and `@noname/client`.
@@ -234,14 +235,15 @@ export type PreviewCommentDto = z.infer<typeof previewCommentDtoSchema>;
 
 export const previewCommentListSchema = z.object({
   snapshotId: z.string(),
-  comments: z.array(previewCommentDtoSchema),
-  counts: z.object({
-    open: z.number(),
-    resolved: z.number(),
-    orphaned: z.number(),
-  }),
+  ...cursorPageSchema(previewCommentDtoSchema).shape,
 });
 export type PreviewCommentList = z.infer<typeof previewCommentListSchema>;
+
+export const previewCommentListQuerySchema = z.strictObject({
+  snapshotId: z.string().min(1),
+  pageKey: z.string().max(200).optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
 
 export const previewCommentInputSchema = z.object({
   snapshotId: z.string().min(1),
@@ -418,6 +420,7 @@ export const previewRouteTable = {
   comments: {
     method: "GET",
     path: "/api/preview/comments",
+    query: previewCommentListQuerySchema,
     response: previewCommentListSchema,
   },
   commentCreate: {
@@ -437,7 +440,7 @@ export const previewRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
 >;
 
 export const previewRoutes = {

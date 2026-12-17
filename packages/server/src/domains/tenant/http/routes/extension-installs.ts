@@ -1,11 +1,18 @@
 import { PERMISSIONS } from "@noname/auth";
+import { extensionInstallsPageDtoSchema, extensionInstallsQuerySchema } from "@noname/contracts";
 import type { Hono } from "hono";
-import { ConflictError } from "../../../../kernel/errors/domain-error";
+import { ConflictError, ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
 import {
+  assertExtensionInstallCursorPosition,
+  EXTENSION_INSTALLS_CURSOR_KIND,
   type ExtensionInstallService,
+  extensionInstallsFingerprint,
+  type ExtensionInstallCursorPosition,
   UnknownExtensionError,
 } from "../../extension-install-service";
 
@@ -23,7 +30,45 @@ export function registerExtensionInstallRoutes(
   routes.get("/", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.AUTH_MANAGE);
     if (denied) return denied;
-    return ok(c, { installs: await deps.installs.list(getOrgId(c)) });
+    const orgId = getOrgId(c);
+    const parsed = extensionInstallsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      if (issue?.path[0] === "limit" || issue?.path[0] === "cursor") {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid extension installs query",
+      );
+    }
+    const request = parsePageRequest<ExtensionInstallCursorPosition>(c, {
+      codec: deps.installs.codec(),
+      kind: EXTENSION_INSTALLS_CURSOR_KIND,
+      fingerprint: extensionInstallsFingerprint(orgId),
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const page = await deps.installs.list(orgId, {
+      limit: request.limit,
+      position:
+        request.position === null ? null : assertExtensionInstallCursorPosition(request.position),
+    });
+    return ok(
+      c,
+      parseWire(
+        extensionInstallsPageDtoSchema,
+        {
+          items: page.items.map((row) => ({
+            ...row,
+            installedAt: row.installedAt.toISOString(),
+            updatedAt: row.updatedAt.toISOString(),
+          })),
+          nextCursor: page.nextCursor,
+        },
+        "extension installs",
+      ),
+    );
   });
 
   for (const enabled of [true, false]) {

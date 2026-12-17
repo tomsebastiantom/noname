@@ -1,7 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   audienceRouteTable,
+  audienceDefinitionVersionsQuerySchema,
   audienceDefinitionListQuerySchema,
+  experienceBindingListQuerySchema,
   audienceVersionValidationInputSchema,
   createAudienceDefinitionInputSchema,
   createAudienceVersionInputSchema,
@@ -23,10 +25,16 @@ import { denyUnless } from "../../../auth/http/middleware";
 import type { AudienceRuleService } from "../../activity-rules";
 import type { AudienceExperienceBindingService } from "../../experience-attribution";
 import {
+  AUDIENCE_BINDINGS_CURSOR_KIND,
   assertAudienceDefinitionCursorPosition,
+  assertAudienceVersionCursorPosition,
   AUDIENCE_DEFINITIONS_CURSOR_KIND,
+  AUDIENCE_VERSIONS_CURSOR_KIND,
+  audienceBindingListFingerprint,
   audienceCursorCodec,
   audienceDefinitionListFingerprint,
+  audienceVersionListFingerprint,
+  type AudienceVersionCursorPosition,
 } from "../../pagination";
 
 type AudienceDefinitionRoutesService = AudienceRuleService & AudienceExperienceBindingService;
@@ -141,6 +149,43 @@ export function createAudienceDefinitionRoutes(
       return badRequest(c, e);
     }
   });
+  routes.get("/definitions/:key/versions", async (c) => {
+    const denied = await protect(c);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    const key = c.req.param("key");
+    const parsed = audienceDefinitionVersionsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some(
+          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
+        )
+      ) {
+        parsePageQuery(c, listPage);
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "audience versions query",
+        issue?.message ?? "Invalid audience versions query",
+      );
+    }
+    const request = parsePageRequest<AudienceVersionCursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: AUDIENCE_VERSIONS_CURSOR_KIND,
+      fingerprint: audienceVersionListFingerprint(orgId, key),
+      ...listPage,
+    });
+    const definition = await service.getDefinition(orgId, key);
+    if (!definition) return error(c, "Audience definition not found", 404);
+    const page = await service.listVersions(orgId, key, {
+      limit: request.limit,
+      position:
+        request.position === null
+          ? null
+          : assertAudienceVersionCursorPosition(request.position),
+    });
+    return ok(c, parseWire(audienceRouteTable.versions.response, page, "audience versions"));
+  });
   routes.post("/definitions/:key/versions/:version/validate", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
@@ -217,7 +262,36 @@ export function createAudienceDefinitionRoutes(
   routes.get("/definitions/:key/experience-bindings", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
-    const bindings = await service.listBindings(getOrgId(c), c.req.param("key"));
+    const orgId = getOrgId(c);
+    const key = c.req.param("key");
+    const parsed = experienceBindingListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some(
+          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
+        )
+      ) {
+        parsePageQuery(c, listPage);
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "experience bindings query",
+        issue?.message ?? "Invalid experience bindings query",
+      );
+    }
+    const request = parsePageRequest<AudienceVersionCursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: AUDIENCE_BINDINGS_CURSOR_KIND,
+      fingerprint: audienceBindingListFingerprint(orgId, key),
+      ...listPage,
+    });
+    const bindings = await service.listBindings(orgId, key, {
+      limit: request.limit,
+      position:
+        request.position === null
+          ? null
+          : assertAudienceVersionCursorPosition(request.position),
+    });
     return ok(
       c,
       parseWire(

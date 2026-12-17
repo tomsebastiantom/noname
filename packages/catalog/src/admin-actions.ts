@@ -272,6 +272,10 @@ export const adminActionSchemas = {
   listTeamUsers: {
     description: "List ZITADEL team members for this org",
   },
+  changeTeamUsersPage: {
+    params: z.object({ direction: z.enum(["next", "previous"]) }),
+    description: "Move the team roster cursor page forward or back through saved cursor history",
+  },
   inviteTeamUser: {
     params: z.object({
       email: z.string().email(),
@@ -639,6 +643,13 @@ export const adminActionSchemas = {
   },
   loadScopeAdmin: {
     description: "Load teams, tags and access bindings for this org",
+  },
+  changeScopePage: {
+    params: z.object({
+      list: z.enum(["collections", "teams", "bindings", "agentBindings"]),
+      direction: z.enum(["next", "previous"]),
+    }),
+    description: "Move one scope list cursor page forward or back through saved cursor history",
   },
   loadAgentsAdmin: {
     description: "Load registered agents and their access grants",

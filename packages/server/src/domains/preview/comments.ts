@@ -1,11 +1,20 @@
 import type {
   PreviewCommentAuthorKind,
   PreviewCommentDto,
-  PreviewCommentList,
   PreviewTraceStep,
 } from "@noname/contracts/edge";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
 import type { ContentSnapshotDTO } from "../../kernel/documents/ports/content";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  pageFromRows,
+} from "../../kernel/http/pagination";
+import {
+  PREVIEW_COMMENTS_CURSOR_KIND,
+  previewCommentsFingerprint,
+  type PreviewCommentCursorPosition,
+} from "./pagination";
 import { canonicalLocale } from "./view-context";
 
 /**
@@ -44,6 +53,8 @@ export type PreviewCommentRow = {
   resolvedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** Exact microsecond cursor key, read from Postgres for paged thread queries. */
+  cursorCreatedAt?: string;
 };
 
 export type NewPreviewComment = {
@@ -62,8 +73,16 @@ export type NewPreviewComment = {
 
 export interface PreviewCommentStore {
   insertComment(input: NewPreviewComment): Promise<PreviewCommentRow>;
-  /** Every comment on one page (or the changeset-level notes, when `pageKey` is ""). */
-  listCommentsForPage(orgId: string, pageKey: string): Promise<PreviewCommentRow[]>;
+  /**
+   * Comments for the given page keys ordered `created_at ASC, id ASC`. Without `page` it returns
+   * every matching row (internal whole-thread aggregates); with `page` it returns at most `limit + 1`
+   * rows after the keyset position `(cursorCreatedAt, id)`.
+   */
+  listCommentsForPage(
+    orgId: string,
+    pageKeys: readonly string[],
+    page?: { limit: number; position: PreviewCommentCursorPosition | null },
+  ): Promise<PreviewCommentRow[]>;
   /** Every comment in one changeset — the review page and the trace's carried-thread count. */
   listCommentsForSnapshot(orgId: string, snapshotId: string): Promise<PreviewCommentRow[]>;
   findComment(orgId: string, id: string): Promise<PreviewCommentRow | null>;
@@ -167,9 +186,19 @@ export function elementPathOf(spec: LayoutSpec | null, elementId: string): strin
 
 export function createPreviewCommentService(
   deps: { comments: PreviewCommentStore; documents: PreviewCommentDocuments },
-  options: { now?: () => number } = {},
+  options: { now?: () => number; cursorCodec?: CursorCodec } = {},
 ) {
   const now = options.now ?? Date.now;
+  let processCodec: CursorCodec | null = options.cursorCodec ?? null;
+  const resolveCodec = (): CursorCodec => {
+    if (!processCodec) processCodec = cursorCodecFromEnv();
+    return processCodec;
+  };
+  // Only encode when a next page actually exists: a first/final page needs no key material.
+  const lazyCodec: CursorCodec = {
+    encode: (input) => resolveCodec().encode(input),
+    decode: (token, binding) => resolveCodec().decode(token, binding),
+  };
 
   function toDto(
     row: PreviewCommentRow,
@@ -279,17 +308,20 @@ export function createPreviewCommentService(
     orgId: string;
     snapshotId: string;
     pageKey?: string | null;
-  }): Promise<PreviewCommentList | null> {
+  }): Promise<{
+    snapshotId: string;
+    comments: PreviewCommentDto[];
+    counts: { open: number; resolved: number; orphaned: number };
+  } | null> {
     const target = await deps.documents.getSnapshot(input.orgId, input.snapshotId);
     if (!target) return null;
     const pageKey = input.pageKey?.trim() ?? "";
     if (pageKey.length > PAGE_KEY_MAX) return null;
 
-    const own = await deps.comments.listCommentsForPage(input.orgId, pageKey);
-    const rows =
-      pageKey !== CHANGESET_NOTE_PAGE
-        ? [...own, ...(await deps.comments.listCommentsForPage(input.orgId, CHANGESET_NOTE_PAGE))]
-        : own;
+    const rows = await deps.comments.listCommentsForPage(
+      input.orgId,
+      pageKey !== CHANGESET_NOTE_PAGE ? [pageKey, CHANGESET_NOTE_PAGE] : [pageKey],
+    );
     const comments = await annotate(input.orgId, target, rows);
     let open = 0;
     let resolved = 0;
@@ -302,8 +334,78 @@ export function createPreviewCommentService(
     return { snapshotId: target.id, comments, counts: { open, resolved, orphaned } };
   }
 
+  /**
+   * One standard cursor page of the annotated thread for a changeset + page.
+   *
+   * Rows are scanned in the store's `(created_at ASC, id ASC)` order in bounded batches; a row the
+   * thread's carry-forward rules drop (a comment from a later changeset) simply consumes a batch slot
+   * and the loop asks for the next batch. The cursor is built from the last returned row only.
+   */
+  async function listPage(input: {
+    orgId: string;
+    snapshotId: string;
+    pageKey?: string | null;
+    limit: number;
+    position: PreviewCommentCursorPosition | null;
+  }): Promise<{
+    snapshotId: string;
+    items: PreviewCommentDto[];
+    nextCursor: string | null;
+  } | null> {
+    const target = await deps.documents.getSnapshot(input.orgId, input.snapshotId);
+    if (!target) return null;
+    const pageKey = input.pageKey?.trim() ?? "";
+    if (pageKey.length > PAGE_KEY_MAX) return null;
+    const pageKeys =
+      pageKey !== CHANGESET_NOTE_PAGE ? [pageKey, CHANGESET_NOTE_PAGE] : [pageKey];
+    const batchSize = Math.max(input.limit + 1, 50);
+    const collected: Array<{
+      dto: PreviewCommentDto;
+      position: readonly [string, string];
+    }> = [];
+    let position = input.position;
+    while (collected.length <= input.limit) {
+      const rows = await deps.comments.listCommentsForPage(input.orgId, pageKeys, {
+        limit: batchSize,
+        position,
+      });
+      if (rows.length === 0) break;
+      const annotated = await annotate(input.orgId, target, rows);
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      for (const dto of annotated) {
+        const row = byId.get(dto.id);
+        if (!row) continue;
+        collected.push({
+          dto,
+          position: [row.cursorCreatedAt ?? row.createdAt.toISOString(), row.id],
+        });
+        if (collected.length > input.limit) break;
+      }
+      if (collected.length > input.limit || rows.length < batchSize) break;
+      const last = rows[rows.length - 1];
+      if (!last) break;
+      position = [last.cursorCreatedAt ?? last.createdAt.toISOString(), last.id];
+    }
+    const built = pageFromRows(
+      collected.slice(0, input.limit + 1),
+      input.limit,
+      (entry) => entry.position,
+      {
+        codec: lazyCodec,
+        kind: PREVIEW_COMMENTS_CURSOR_KIND,
+        fingerprint: previewCommentsFingerprint(input.orgId, target.id, pageKey),
+      },
+    );
+    return {
+      snapshotId: target.id,
+      items: built.items.map((entry) => entry.dto),
+      nextCursor: built.nextCursor,
+    };
+  }
+
   return {
     list,
+    listPage,
 
     /**
      * Add a comment. `snapshotId` is resolved, not merely parsed: a well-formed id for a changeset that

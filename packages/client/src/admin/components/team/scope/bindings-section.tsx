@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "../../../../components/ui/card";
 import { Label } from "../../../../components/ui/label";
+import { PagerButtons } from "../../shared/PagerButtons";
 import { formatFolderOptionLabel } from "../../../folder-tree";
 import { AccessToggle } from "./access-toggle";
 import type { ScopeAdminLabels } from "./labels";
@@ -30,6 +31,14 @@ export function BindingsSection({
   selectedAccess,
   onToggleAccess,
   onUnbindAgent,
+  bindingsHasPreviousPage,
+  bindingsHasNextPage,
+  onBindingsPreviousPage,
+  onBindingsNextPage,
+  agentBindingsHasPreviousPage,
+  agentBindingsHasNextPage,
+  onAgentBindingsPreviousPage,
+  onAgentBindingsNextPage,
 }: Readonly<{
   labels: ScopeAdminLabels;
   pending: boolean;
@@ -49,6 +58,14 @@ export function BindingsSection({
     teamSlug: string,
   ) => void;
   onUnbindAgent: (binding: CollectionAgentBinding) => void;
+  bindingsHasPreviousPage: boolean;
+  bindingsHasNextPage: boolean;
+  onBindingsPreviousPage: () => void;
+  onBindingsNextPage: () => void;
+  agentBindingsHasPreviousPage: boolean;
+  agentBindingsHasNextPage: boolean;
+  onAgentBindingsPreviousPage: () => void;
+  onAgentBindingsNextPage: () => void;
 }>) {
   return (
     <Card>
@@ -117,6 +134,16 @@ export function BindingsSection({
             </table>
           </div>
         )}
+        {bindingsHasPreviousPage || bindingsHasNextPage ? (
+          <PagerButtons
+            previousLabel={labels.previousLabel}
+            nextLabel={labels.nextLabel}
+            previousDisabled={pending || !bindingsHasPreviousPage}
+            nextDisabled={pending || !bindingsHasNextPage}
+            onPrevious={onBindingsPreviousPage}
+            onNext={onBindingsNextPage}
+          />
+        ) : null}
 
         {agentBindings.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.emptyAgentBindingsMessage}</p>
@@ -156,6 +183,16 @@ export function BindingsSection({
             </table>
           </div>
         )}
+        {agentBindingsHasPreviousPage || agentBindingsHasNextPage ? (
+          <PagerButtons
+            previousLabel={labels.previousLabel}
+            nextLabel={labels.nextLabel}
+            previousDisabled={pending || !agentBindingsHasPreviousPage}
+            nextDisabled={pending || !agentBindingsHasNextPage}
+            onPrevious={onAgentBindingsPreviousPage}
+            onNext={onAgentBindingsNextPage}
+          />
+        ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">

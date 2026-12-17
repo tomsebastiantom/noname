@@ -428,10 +428,7 @@ export async function createApp(): Promise<Hono> {
   const formCheckout = createIntegrationFormCheckout({
     call: integrations.service.call,
     hasCheckoutIntegration: async (orgId) => {
-      const connections = await integrations.service.getOAuthConnections(orgId);
-      return connections.connections.some(
-        (entry) => entry.integrationId === "stripe" && entry.connected,
-      );
+      return integrations.service.hasOAuthConnection(orgId, "stripe");
     },
     origin: () => process.env.PUBLIC_APP_URL ?? "http://localhost:5173",
   });
@@ -476,10 +473,7 @@ export async function createApp(): Promise<Hono> {
     // The generator may propose a payment field only when this tenant can take money (the request's claim is not trusted).
     capabilities: {
       checkoutAvailable: async (orgId: string) => {
-        const connections = await integrations.service.getOAuthConnections(orgId);
-        return connections.connections.some(
-          (entry) => entry.integrationId === "stripe" && entry.connected,
-        );
+        return integrations.service.hasOAuthConnection(orgId, "stripe");
       },
     },
   });

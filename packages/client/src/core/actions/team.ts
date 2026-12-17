@@ -1,7 +1,6 @@
 import { setSessionIdentity } from "../../auth/session";
 import {
   deactivateTeamUser,
-  fetchTeamUsers,
   inviteTeamUser,
   reactivateTeamUser,
   removeTeamUserFromStore,
@@ -15,10 +14,13 @@ import {
 import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
+import {
+  changeTeamUsersPage as changeTeamUsersPageRequest,
+  reloadTeamUsersPage,
+} from "./team-pager";
 
 async function refreshTeamUsers(setState: CatalogSetState): Promise<void> {
-  const users = await fetchTeamUsers();
-  setState(ADMIN_STATE.team.users, users);
+  await reloadTeamUsersPage(setState, "reload");
 }
 
 /** How the roster re-read went after a mutation the client could not get an answer for. */
@@ -118,15 +120,16 @@ async function reconcileRosterMutation(
 
 export const teamActions = {
   listTeamUsers: (async (_params, setState) => {
-    setState(ADMIN_STATE.team.loading, true);
-    setState(ADMIN_STATE.team.error, null);
     try {
-      await refreshTeamUsers(setState);
+      await reloadTeamUsersPage(setState, "reload");
     } catch (err) {
       setState(ADMIN_STATE.team.error, err instanceof Error ? err.message : String(err));
-    } finally {
-      setState(ADMIN_STATE.team.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  changeTeamUsersPage: (async (params, setState) => {
+    const { direction } = params as { direction: "next" | "previous" };
+    await changeTeamUsersPageRequest(setState, direction);
   }) satisfies CatalogActionHandler,
 
   inviteTeamUser: (async (params, setState) => {

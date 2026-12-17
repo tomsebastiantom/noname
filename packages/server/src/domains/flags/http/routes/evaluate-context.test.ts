@@ -32,6 +32,7 @@ function mockStorage(flag: FlagDTO): FlagStorage {
     findById: vi.fn(),
     findByKey: vi.fn(),
     list: vi.fn(async () => [flag]),
+    listPage: vi.fn(async () => [flag]),
     update: vi.fn(),
     archive: vi.fn(),
     recordEvaluation: vi.fn(async () => {}),

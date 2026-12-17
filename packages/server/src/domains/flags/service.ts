@@ -1,3 +1,4 @@
+import { MAX_PAGE_LIMIT } from "@noname/contracts";
 import { ConflictError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { flushEvents } from "../../platform/aggregate-root";
@@ -13,6 +14,33 @@ import {
   flagListFingerprint,
 } from "./pagination";
 import type { FlagService, FlagStorage } from "./ports";
+import type { FlagCursorPosition, FlagDTO } from "./ports";
+
+/**
+ * Read every active flag through the adapter's internal keyset pages.
+ *
+ * `storage.list()` is a bounded convenience read (it stops at the adapter's page cap), which is the
+ * wrong primitive for evaluation: missing a flag beyond that cap silently changes the evaluation
+ * result for the whole tenant. The internal iterator walks the stable `(key, id)` keyset until a
+ * short page; there is no wire cursor and the caller never sees a partial set.
+ */
+async function listAllActiveFlags(storage: FlagStorage, orgId: string): Promise<FlagDTO[]> {
+  const pageSize = MAX_PAGE_LIMIT;
+  const flags: FlagDTO[] = [];
+  let position: FlagCursorPosition | null = null;
+  for (;;) {
+    const rows = await storage.listPage(orgId, { status: "active" }, { limit: pageSize, position });
+    flags.push(...rows.slice(0, pageSize));
+    if (rows.length <= pageSize) return flags;
+    const boundary = rows[pageSize - 1];
+    if (!boundary) return flags;
+    const next: FlagCursorPosition = [boundary.key, boundary.id];
+    if (position && next[0] === position[0] && next[1] === position[1]) {
+      throw new Error("flag evaluation page did not advance past its keyset boundary");
+    }
+    position = next;
+  }
+}
 
 export function createFlagService(
   storage: FlagStorage,
@@ -104,7 +132,7 @@ export function createFlagService(
 
     async evaluate(orgId, context, flagKeys) {
       const ctx = normalizeEvaluationContext(orgId, context);
-      const flags = await storage.list(orgId, { status: "active" });
+      const flags = await listAllActiveFlags(storage, orgId);
       const toEvaluate = flagKeys ? flags.filter((f) => flagKeys.includes(f.key)) : flags;
 
       const evaluated = toEvaluate.map((flag) => ({ flag, ctx, result: evaluateFlag(flag, ctx) }));

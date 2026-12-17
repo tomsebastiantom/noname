@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
+import type { CursorCodec } from "../../../kernel/http/pagination";
 import type { AuthorizationService, IdentityService } from "../ports";
 import { registerAuthAccountRoutes } from "./routes/account";
 import { registerAuthConfigRoutes } from "./routes/config";
@@ -31,6 +32,8 @@ export function createAuthRoutes(deps: {
   avatarUploadRateLimit?: IdentityRouteDeps["avatarUploadRateLimit"];
   /** Per-client-address anonymous avatar read admission; absent means no limit (fake/Redis-less compositions). */
   avatarAnonymousReadRateLimit?: IdentityRouteDeps["avatarAnonymousReadRateLimit"];
+  /** Deployment cursor codec shared by the team roster and scope list pages (injectable in tests). */
+  cursorCodec?: CursorCodec;
 }): Hono {
   const routes = new Hono();
 

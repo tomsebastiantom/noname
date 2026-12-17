@@ -38,9 +38,24 @@ vi.mock("../../../documents/content-entries", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../auth/document-scope", () => ({
-  fetchScopeCollections: api.fetchScopeCollections,
-}));
+vi.mock("../../../auth/document-scope", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/document-scope")>();
+  return {
+    ...actual,
+    fetchScopeCollections: api.fetchScopeCollections,
+    fetchAllScopeCollections: api.fetchScopeCollections,
+    fetchDocumentEditors: async () => ({ items: [], nextCursor: null }),
+    fetchDocumentPublishers: async () => ({ items: [], nextCursor: null }),
+  };
+});
+
+vi.mock("../../../auth/team-users", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/team-users")>();
+  return {
+    ...actual,
+    fetchTeamUsers: async () => ({ items: [], nextCursor: null }),
+  };
+});
 
 import { ContentEntryEditor } from "./content-entry-editor";
 
@@ -170,7 +185,7 @@ beforeEach(() => {
   });
   api.listContentEntriesPage.mockResolvedValue({ items: [], nextCursor: null });
   api.fetchScopeCollections.mockResolvedValue([]);
-  api.fetchRefBackrefs.mockResolvedValue([]);
+  api.fetchRefBackrefs.mockResolvedValue({ items: [], nextCursor: null });
   api.saveContentEntry.mockImplementation(
     async (input: { values: Record<string, string>; locale: string }) => {
       const entry = baseEntry();

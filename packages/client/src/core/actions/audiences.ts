@@ -7,8 +7,8 @@ import {
   createExperienceBinding,
   fetchAudiencePerformance,
   listActivityTypes,
-  listAudiences,
-  listExperienceBindings,
+  listAllExperienceBindings,
+  listAudiencesWithVersions,
   validateAudienceVersion,
 } from "../../data/audiences";
 import { listLayoutSummaries } from "../../documents/layout-entries";
@@ -52,7 +52,7 @@ function attachDefinitionsPager(setState: CatalogSetState) {
     definitionsPager = new CursorPager<AudienceDefinition, Record<string, never>>({
       query: {},
       fetchPage: async ({ cursor, limit }) =>
-        listAudiences({
+        listAudiencesWithVersions({
           ...(limit !== undefined ? { limit } : {}),
           ...(cursor !== null ? { cursor } : {}),
         }),
@@ -103,7 +103,7 @@ export const audienceActions = {
     setState(ADMIN_STATE.audiences.performance, null);
     try {
       const [bindings, layoutRows] = await Promise.all([
-        listExperienceBindings(audienceKey),
+        listAllExperienceBindings(audienceKey),
         listLayoutSummaries({ status: "published" }),
       ]);
       setState(ADMIN_STATE.audiences.bindings, bindings);
@@ -167,13 +167,13 @@ export const audienceActions = {
       input: Parameters<typeof createExperienceBinding>[1];
     };
     await createExperienceBinding(audienceKey, input);
-    setState(ADMIN_STATE.audiences.bindings, await listExperienceBindings(audienceKey));
+    setState(ADMIN_STATE.audiences.bindings, await listAllExperienceBindings(audienceKey));
   }) satisfies CatalogActionHandler,
 
   activateAudienceBinding: (async (params, setState) => {
     const { audienceKey, version } = params as { audienceKey: string; version: number };
     await activateExperienceBinding(audienceKey, version);
-    setState(ADMIN_STATE.audiences.bindings, await listExperienceBindings(audienceKey));
+    setState(ADMIN_STATE.audiences.bindings, await listAllExperienceBindings(audienceKey));
   }) satisfies CatalogActionHandler,
 
   loadAudiencePerformance: (async (params, setState) => {

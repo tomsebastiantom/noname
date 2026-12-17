@@ -94,19 +94,16 @@ describe("audience read routes satisfy their descriptors", () => {
   });
 
   it("rejects a definition whose nested condition drifted", async () => {
-    const drifted = definition({
-      versions: [
-        {
-          ...definition().versions[0],
-          condition: { any: [{ field: "orderCount", operator: "gteOrMore", value: 1 }] },
-        },
-      ],
-    });
+    const driftedVersion = {
+      ...definition().versions[0],
+      condition: { any: [{ field: "orderCount", operator: "gteOrMore", value: 1 }] },
+    };
     const routes = app({
-      listDefinitions: vi.fn(async () => ({ items: [drifted], nextCursor: null })),
+      getDefinition: vi.fn(async () => definition()),
+      listVersions: vi.fn(async () => ({ items: [driftedVersion], nextCursor: null })),
     });
 
-    const response = await routes.request("/api/audiences/definitions");
+    const response = await routes.request("/api/audiences/definitions/recent_buyer/versions");
     const payload = (await response.json()) as { code?: string };
 
     // On the parent this returned 200 and the client cast it.
@@ -134,9 +131,11 @@ describe("audience expiry and write routes", () => {
       ],
     });
 
-    const parsed = audienceRouteTable.byKey.response.parse(JSON.parse(JSON.stringify(withTrigger)));
+    const parsed = audienceRouteTable.versions.response.parse(
+      JSON.parse(JSON.stringify({ items: withTrigger.versions, nextCursor: null })),
+    );
 
-    expect(parsed.versions[0]?.expiry).toHaveProperty("revokedBy");
+    expect(parsed.items[0]?.expiry).toHaveProperty("revokedBy");
   });
 
   it("accepts the empty expiry that remove actions use", () => {
@@ -145,7 +144,9 @@ describe("audience expiry and write routes", () => {
     });
 
     expect(
-      audienceRouteTable.byKey.response.safeParse(JSON.parse(JSON.stringify(removal))).success,
+      audienceRouteTable.versions.response.safeParse(
+        JSON.parse(JSON.stringify({ items: removal.versions, nextCursor: null })),
+      ).success,
     ).toBe(true);
   });
 
@@ -235,7 +236,9 @@ describe("experience bindings satisfy their descriptors", () => {
   }
 
   it("serializes the binding list into the wire shape", async () => {
-    const routes = app({ listBindings: vi.fn(async () => [binding()]) });
+    const routes = app({
+      listBindings: vi.fn(async () => ({ items: [binding()], nextCursor: null })),
+    });
 
     const response = await routes.request(
       "/api/audiences/definitions/recent_buyer/experience-bindings",
@@ -246,7 +249,7 @@ describe("experience bindings satisfy their descriptors", () => {
     expect(audienceRouteTable.listExperienceBindings.response.safeParse(payload).success).toBe(
       true,
     );
-    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+    expect((payload as { items: Array<Record<string, unknown>> }).items[0]?.createdAt).toBe(
       "2026-11-30T10:00:00.000Z",
     );
   });

@@ -49,6 +49,8 @@ export const documentShareLabelsSchema = z.object({
   shareEmptyMessage: z.string(),
   shareLoadingLabel: z.string(),
   shareSelectPlaceholder: z.string(),
+  sharePreviousLabel: z.string(),
+  shareNextLabel: z.string(),
 });
 
 export const documentPublisherShareLabelsSchema = z.object({
@@ -64,6 +66,8 @@ export const documentPublisherShareLabelsSchema = z.object({
   publisherShareEmptyMessage: z.string(),
   publisherShareLoadingLabel: z.string(),
   publisherShareSelectPlaceholder: z.string(),
+  sharePreviousLabel: z.string(),
+  shareNextLabel: z.string(),
 });
 
 /** Copy for the CMS entry field controls (plain fields, JSON lists, and the email-spec editor). */

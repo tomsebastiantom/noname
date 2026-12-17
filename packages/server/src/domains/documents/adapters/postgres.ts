@@ -142,8 +142,19 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         return mapContentType(row);
       });
     },
-    async findContentTypes(orgId) {
-      const rows = await db.select().from(documentTypes).where(eq(documentTypes.orgId, orgId));
+    async findContentTypes(orgId, page) {
+      const conditions = [eq(documentTypes.orgId, orgId)];
+      if (page.position) {
+        conditions.push(
+          sql`(${documentTypes.name}, ${documentTypes.id}) > (${page.position[0]}::text, ${page.position[1]}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select()
+        .from(documentTypes)
+        .where(and(...conditions))
+        .orderBy(asc(documentTypes.name), asc(documentTypes.id))
+        .limit(page.limit + 1);
       return rows.map(mapContentType);
     },
     async findContentTypeByName(orgId, name) {
@@ -1077,13 +1088,29 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
      * Bounded by the document, not the tenant: the question this answers is "what did this page look like", and an unbounded tenant-wide scan would be a different
      * (and unpaged) feature.
      */
-    async listVersions(orgId, documentId) {
+    async listVersions(orgId, documentId, page) {
+      const conditions = [
+        eq(documentVersions.orgId, orgId),
+        eq(documentVersions.documentId, documentId),
+      ];
+      if (page.position) {
+        conditions.push(
+          sql`(${documentVersions.publishedAt}, ${documentVersions.id}) < (${page.position[0]}::timestamptz, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
-        .select()
+        .select({
+          ...getTableColumns(documentVersions),
+          cursorPublishedAt: sql<string>`to_char(${documentVersions.publishedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
         .from(documentVersions)
-        .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, documentId)))
-        .orderBy(desc(documentVersions.publishedAt));
-      return rows as unknown as DocumentVersionDTO[];
+        .where(and(...conditions))
+        .orderBy(desc(documentVersions.publishedAt), desc(documentVersions.id))
+        .limit(page.limit + 1);
+      return rows.map(({ cursorPublishedAt, ...row }) => ({
+        ...(row as unknown as DocumentVersionDTO),
+        cursorPublishedAt,
+      }));
     },
 
     /** The version that was live at `at`: the newest publish at or before that instant. */
@@ -1133,14 +1160,20 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (rows.length === 0) throw new NotFoundError("Document", id);
     },
 
-    async findDocumentsWithDataMentioning(orgId, needle) {
+    async findDocumentsWithDataMentioning(orgId, needle, page) {
       if (!needle.trim()) return [];
       const pattern = `%${needle}%`;
+      const conditions = [
+        eq(documents.orgId, orgId),
+        sql`${documents.data}::text LIKE ${pattern}`,
+      ];
+      if (page.fromId) conditions.push(gte(documents.id, page.fromId));
       const rows = await db
         .select()
         .from(documents)
-        .where(and(eq(documents.orgId, orgId), sql`${documents.data}::text LIKE ${pattern}`))
-        .limit(50);
+        .where(and(...conditions))
+        .orderBy(asc(documents.id))
+        .limit(page.limit);
       return rows.map(mapDocument);
     },
 

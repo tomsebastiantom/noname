@@ -2,7 +2,7 @@ import type { ContentAdminEntryDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
-import { fetchScopeCollections } from "../../../auth/document-scope";
+import { fetchAllScopeCollections } from "../../../auth/document-scope";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import type { FolderCatalogEntry } from "../../../data/folder-tree";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -99,7 +99,7 @@ function ContentEntryAdminBody({
     setMetaError(null);
     void Promise.all([
       listContentTypes(),
-      fetchScopeCollections().catch(() => []),
+      fetchAllScopeCollections().catch(() => []),
     ])
       .then(([contentTypes, folderRows]) => {
         if (cancelled) return;

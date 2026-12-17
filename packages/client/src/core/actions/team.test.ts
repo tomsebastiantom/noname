@@ -90,7 +90,9 @@ afterEach(() => {
 describe("deactivateTeamUser outcome handling (BUG-ADMIN-1)", () => {
   it("503 origin_timeout: refreshes the roster anyway and reports an unknown outcome, never a failure", async () => {
     stubWire((call) =>
-      call.method === "POST" ? ORIGIN_TIMEOUT() : jsonResponse({ data: ROSTER }),
+      call.method === "POST"
+        ? ORIGIN_TIMEOUT()
+        : jsonResponse({ data: { items: ROSTER, nextCursor: null } }),
     );
     const { writes, setState } = recorder();
 
@@ -116,7 +118,7 @@ describe("deactivateTeamUser outcome handling (BUG-ADMIN-1)", () => {
     stubWire((call) =>
       call.method === "POST"
         ? jsonResponse({ error: refusal, code: "CONFLICT" }, 409)
-        : jsonResponse({ data: ROSTER }),
+        : jsonResponse({ data: { items: ROSTER, nextCursor: null } }),
     );
     const { setState } = recorder();
 
@@ -134,7 +136,7 @@ describe("deactivateTeamUser outcome handling (BUG-ADMIN-1)", () => {
     stubWire((call) =>
       call.method === "POST"
         ? jsonResponse({ data: { ok: true } })
-        : jsonResponse({ data: ROSTER }),
+        : jsonResponse({ data: { items: ROSTER, nextCursor: null } }),
     );
     const { writes, setState } = recorder();
 
@@ -168,7 +170,7 @@ describe("deactivateTeamUser outcome handling (BUG-ADMIN-1)", () => {
   it("a transport failure (no status at all) is an unknown outcome too, not a refusal", async () => {
     stubWire((call) => {
       if (call.method === "POST") throw new TypeError("Failed to fetch");
-      return jsonResponse({ data: ROSTER });
+      return jsonResponse({ data: { items: ROSTER, nextCursor: null } });
     });
     const { setState } = recorder();
 
@@ -191,7 +193,11 @@ describe("every roster mutation reconciles (BUG-ADMIN-1)", () => {
     ["sendTeamUserPasswordReset", { userId: "e1" }],
     ["updateTeamUserProfile", { userId: "e1", displayName: "Eve Editor" }],
   ] as const)("%s re-reads the roster after an unanswered mutation", async (action, params) => {
-    stubWire((call) => (call.method === "GET" ? jsonResponse({ data: ROSTER }) : ORIGIN_TIMEOUT()));
+    stubWire((call) =>
+      call.method === "GET"
+        ? jsonResponse({ data: { items: ROSTER, nextCursor: null } })
+        : ORIGIN_TIMEOUT(),
+    );
     const { setState } = recorder();
 
     const failure = await teamActions[action](params, setState).catch((err: unknown) => err);

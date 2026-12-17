@@ -23,6 +23,7 @@ import type {
   LayoutListPageRequest,
   LayoutListStore,
   ResolvedLayout,
+  DocumentVersionPageRequest,
 } from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import {
@@ -32,6 +33,10 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../../kernel/http/pagination";
+import {
+  LAYOUT_VERSIONS_CURSOR_KIND,
+  layoutVersionsFingerprint,
+} from "../pagination";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { LayoutDocument } from "../entity";
 import { LayoutEvents } from "../events";
@@ -119,6 +124,10 @@ export function createLayoutService(
   const resolveCodec = (): CursorCodec => {
     if (!processCodec) processCodec = cursorCodecFromEnv();
     return processCodec;
+  };
+  const lazyCodec: CursorCodec = {
+    encode: (input) => resolveCodec().encode(input),
+    decode: (token, binding) => resolveCodec().decode(token, binding),
   };
 
   return {
@@ -312,10 +321,20 @@ export function createLayoutService(
       return requireLayoutDocument(storage, id, orgId) as Promise<LayoutDTO>;
     },
 
-    /** What was live, and when (SRV-CX-03). */
-    async listVersions(orgId, id) {
+    /** What was live, and when (SRV-CX-03): one standard cursor page. */
+    async listVersions(orgId: string, id: string, page: DocumentVersionPageRequest) {
       await requireLayoutDocument(storage, id, orgId);
-      return storage.listVersions(orgId, id);
+      const rows = await storage.listVersions(orgId, id, page);
+      return pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.cursorPublishedAt, row.id] as const,
+        {
+          codec: lazyCodec,
+          kind: LAYOUT_VERSIONS_CURSOR_KIND,
+          fingerprint: layoutVersionsFingerprint(orgId, id),
+        },
+      );
     },
 
     /** The version that was live at `at`, or null before the first publish. */

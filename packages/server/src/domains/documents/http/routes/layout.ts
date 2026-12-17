@@ -3,7 +3,9 @@ import {
   LAYOUT_LIST_DEFAULT_LIMIT,
   LAYOUT_LIST_MAX_LIMIT,
   layoutListQuerySchema,
+  layoutVersionAtDtoSchema,
   layoutRouteTable,
+  layoutVersionsQuerySchema,
 } from "@noname/contracts";
 import type { Hono } from "hono";
 import type {
@@ -29,6 +31,12 @@ import {
   LAYOUT_LIST_CURSOR_KIND,
   layoutListFingerprint,
 } from "../../services/layouts.service";
+import {
+  assertTimestampIdCursorPosition,
+  LAYOUT_VERSIONS_CURSOR_KIND,
+  layoutVersionsFingerprint,
+  type TimestampIdCursorPosition,
+} from "../../pagination";
 import { denyUnlessDocumentPublish, denyUnlessDocumentWrite } from "./document-write-guard";
 
 export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
@@ -130,19 +138,33 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
       const version = await layout.versionAt(orgId, documentId, parsed);
       return ok(
         c,
-        parseWire(
-          layoutRouteTable.versions.response
-            .extend({
-              version: layoutRouteTable.versions.response.shape.versions.element.nullable(),
-            })
-            .pick({ version: true }),
-          { version },
-          "layout version",
-        ),
+        parseWire(layoutVersionAtDtoSchema, { version }, "layout version"),
       );
     }
-    const versions = await layout.listVersions(orgId, documentId);
-    return ok(c, parseWire(layoutRouteTable.versions.response, { versions }, "layout versions"));
+    const parsedQuery = layoutVersionsQuerySchema.safeParse(c.req.query());
+    if (!parsedQuery.success) {
+      const issue = parsedQuery.error.issues[0];
+      if (issue?.path[0] === "limit" || issue?.path[0] === "cursor") {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid layout versions query",
+      );
+    }
+    const request = parsePageRequest<TimestampIdCursorPosition>(c, {
+      codec: layout.codec(),
+      kind: LAYOUT_VERSIONS_CURSOR_KIND,
+      fingerprint: layoutVersionsFingerprint(orgId, documentId),
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const page = await layout.listVersions(orgId, documentId, {
+      limit: request.limit,
+      position:
+        request.position === null ? null : assertTimestampIdCursorPosition(request.position),
+    });
+    return ok(c, parseWire(layoutRouteTable.versions.response, page, "layout versions"));
   });
 
   routes.put("/layout/:id", async (c) => {

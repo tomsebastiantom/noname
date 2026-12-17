@@ -51,6 +51,37 @@ export function normalizeRoutePath(url: string): string {
   return path.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
 }
 
+/** The raw path part of a URL-shaped string, before WHATWG URL dot-segment normalization. */
+function rawPathOf(url: string): string {
+  const withoutQuery = url.split(/[?#]/, 1)[0] ?? "";
+  const scheme = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.exec(withoutQuery);
+  if (!scheme) return withoutQuery;
+  const rest = withoutQuery.slice(scheme[0].length);
+  const slash = rest.indexOf("/");
+  return slash === -1 ? "/" : rest.slice(slash);
+}
+
+/**
+ * Whether a raw path or URL contains a `.` or `..` segment (including percent-encoded spellings).
+ *
+ * `new URL()` silently collapses those segments, so a route written as `/a/../b` would be stored
+ * literally but looked up as `/b` — or, worse, let a crafted lookup escape its intended prefix.
+ * Dot segments are therefore not route identities: writes refuse them and lookups answer "no route".
+ */
+export function hasDotSegmentPath(raw: string): boolean {
+  return rawPathOf(raw)
+    .split("/")
+    .some((segment) => {
+      let decoded = segment;
+      try {
+        decoded = decodeURIComponent(segment);
+      } catch (cause) {
+        noteSwallowed("documents.route-dot-segment-decode", cause);
+      }
+      return decoded === "." || decoded === "..";
+    });
+}
+
 /** The request URL may be absolute or relative: match by its pathname, never its query or hash. */
 export function routePathFromUrl(url: string): string {
   try {
@@ -77,6 +108,9 @@ export function canonicalRoutePath(raw: unknown): string {
       "path",
       "path must be a URL path without query, fragment, whitespace or backslashes",
     );
+  }
+  if (hasDotSegmentPath(trimmed)) {
+    throw new ValidationError("path", "path must not contain dot segments");
   }
   return normalizeRoutePath(trimmed);
 }
@@ -270,6 +304,8 @@ export function createRoutesService(
     codec: resolveCodec,
 
     async resolveByUrl(orgId, url, locale) {
+      // URL normalization would turn `/a/../b` into `/b`; dot-segment input is not a route.
+      if (hasDotSegmentPath(url)) return null;
       const path = routePathFromUrl(url);
       const fallback = canonicalRouteLocale(undefined, await defaultLocale(orgId));
       // A malformed request locale is not a route identity; the tenant default is the only safe lookup.

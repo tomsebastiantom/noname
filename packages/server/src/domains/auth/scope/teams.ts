@@ -1,4 +1,14 @@
+import type { CursorPage } from "@noname/contracts";
+import type { CursorCodec } from "../../../kernel/http/pagination";
+import {
+  AUTH_SCOPE_TEAMS_CURSOR_KIND,
+  AUTH_TEAM_MEMBERS_CURSOR_KIND,
+  authScopeCatalogFingerprint,
+  authTeamMembersFingerprint,
+  pageSortedRows,
+} from "../pagination";
 import type { TeamMemberEntry } from "../ports";
+import type { AuthPageWindow } from "../ports";
 import type { ScopeDeps } from "./deps";
 import {
   assertTeamSlotRole,
@@ -8,11 +18,54 @@ import {
   slugOrThrow,
 } from "./helpers";
 
-export function createTeamOps(deps: ScopeDeps) {
+export async function loadTeamMembers(
+  deps: ScopeDeps,
+  orgId: string,
+  team: string,
+): Promise<TeamMemberEntry[]> {
+  const teamSlug = slugOrThrow(team, "team");
+  await ensureTeamExists(deps.teams, orgId, teamSlug);
+  const [editorUsers, publisherUsers] = await Promise.all([
+    deps.tupleReader.listDirectUserEditors("Team", teamSlug),
+    deps.tupleReader.listDirectUserPublishers("Team", teamSlug),
+  ]);
+  const memberMap = new Map<string, TeamMemberEntry>();
+  for (const user of editorUsers) {
+    let entry = memberMap.get(user.id);
+    if (!entry) {
+      entry = { userId: user.id, editors: false, publishers: false };
+      memberMap.set(user.id, entry);
+    }
+    entry.editors = true;
+  }
+  for (const user of publisherUsers) {
+    let entry = memberMap.get(user.id);
+    if (!entry) {
+      entry = { userId: user.id, editors: false, publishers: false };
+      memberMap.set(user.id, entry);
+    }
+    entry.publishers = true;
+  }
+  return [...memberMap.values()].sort((a, b) => a.userId.localeCompare(b.userId));
+}
+
+export function createTeamOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
   return {
     async listTeams(orgId: string): Promise<{ slug: string; label: string }[]> {
       const rows = await deps.teams.listTeams(orgId);
       return rows.sort((a, b) => a.slug.localeCompare(b.slug));
+    },
+
+    async listTeamsPage(
+      orgId: string,
+      page: AuthPageWindow,
+    ): Promise<CursorPage<{ slug: string; label: string }>> {
+      const rows = await deps.teams.listTeams(orgId);
+      return pageSortedRows(rows, page, (row) => [row.slug], {
+        codec: cursorCodec,
+        kind: AUTH_SCOPE_TEAMS_CURSOR_KIND,
+        fingerprint: authScopeCatalogFingerprint("teams"),
+      });
     },
 
     async createTeam(orgId: string, slug: string, label: string): Promise<void> {
@@ -71,30 +124,20 @@ export function createTeamOps(deps: ScopeDeps) {
     },
 
     async listTeamMembers(orgId: string, team: string): Promise<TeamMemberEntry[]> {
-      const teamSlug = slugOrThrow(team, "team");
-      await ensureTeamExists(deps.teams, orgId, teamSlug);
-      const [editorUsers, publisherUsers] = await Promise.all([
-        deps.tupleReader.listDirectUserEditors("Team", teamSlug),
-        deps.tupleReader.listDirectUserPublishers("Team", teamSlug),
-      ]);
-      const memberMap = new Map<string, TeamMemberEntry>();
-      for (const user of editorUsers) {
-        let entry = memberMap.get(user.id);
-        if (!entry) {
-          entry = { userId: user.id, editors: false, publishers: false };
-          memberMap.set(user.id, entry);
-        }
-        entry.editors = true;
-      }
-      for (const user of publisherUsers) {
-        let entry = memberMap.get(user.id);
-        if (!entry) {
-          entry = { userId: user.id, editors: false, publishers: false };
-          memberMap.set(user.id, entry);
-        }
-        entry.publishers = true;
-      }
-      return [...memberMap.values()].sort((a, b) => a.userId.localeCompare(b.userId));
+      return loadTeamMembers(deps, orgId, team);
+    },
+
+    async listTeamMembersPage(
+      orgId: string,
+      team: string,
+      page: AuthPageWindow,
+    ): Promise<CursorPage<TeamMemberEntry>> {
+      const rows = await loadTeamMembers(deps, orgId, team);
+      return pageSortedRows(rows, page, (row) => [row.userId], {
+        codec: cursorCodec,
+        kind: AUTH_TEAM_MEMBERS_CURSOR_KIND,
+        fingerprint: authTeamMembersFingerprint(team),
+      });
     },
   };
 }

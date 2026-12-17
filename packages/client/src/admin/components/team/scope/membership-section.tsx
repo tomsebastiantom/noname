@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "../../../../components/ui/card";
 import { Label } from "../../../../components/ui/label";
+import { PagerButtons } from "../../shared/PagerButtons";
 import { formatFolderOptionLabel } from "../../../folder-tree";
 import type { ScopeAdminLabels } from "./labels";
 import { PersonSearchPicker } from "./person-search-picker";
@@ -33,6 +34,14 @@ export function MembershipSection({
   onRevokeMember,
   onGrant,
   grantButtonLabel,
+  membersHasPreviousPage,
+  membersHasNextPage,
+  onMembersPreviousPage,
+  onMembersNextPage,
+  usersHasPreviousPage,
+  usersHasNextPage,
+  onUsersPreviousPage,
+  onUsersNextPage,
 }: Readonly<{
   labels: ScopeAdminLabels;
   pending: boolean;
@@ -53,6 +62,14 @@ export function MembershipSection({
   onRevokeMember: (userId: string, slot: "editors" | "publishers") => void;
   onGrant: () => void;
   grantButtonLabel: string;
+  membersHasPreviousPage: boolean;
+  membersHasNextPage: boolean;
+  onMembersPreviousPage: () => void;
+  onMembersNextPage: () => void;
+  usersHasPreviousPage: boolean;
+  usersHasNextPage: boolean;
+  onUsersPreviousPage: () => void;
+  onUsersNextPage: () => void;
 }>) {
   return (
     <Card>
@@ -138,6 +155,16 @@ export function MembershipSection({
             </table>
           </div>
         )}
+        {membersHasPreviousPage || membersHasNextPage ? (
+          <PagerButtons
+            previousLabel={labels.previousLabel}
+            nextLabel={labels.nextLabel}
+            previousDisabled={pending || !membersHasPreviousPage}
+            nextDisabled={pending || !membersHasNextPage}
+            onPrevious={onMembersPreviousPage}
+            onNext={onMembersNextPage}
+          />
+        ) : null}
 
         <PersonSearchPicker
           id="scope-add-person"
@@ -155,6 +182,16 @@ export function MembershipSection({
           onToggleUser={onToggleUser}
           onClearSelection={onClearSelection}
         />
+        {usersHasPreviousPage || usersHasNextPage ? (
+          <PagerButtons
+            previousLabel={labels.previousLabel}
+            nextLabel={labels.nextLabel}
+            previousDisabled={pending || !usersHasPreviousPage}
+            nextDisabled={pending || !usersHasNextPage}
+            onPrevious={onUsersPreviousPage}
+            onNext={onUsersNextPage}
+          />
+        ) : null}
         <div className="flex gap-4 text-sm">
           <label className="flex items-center gap-2">
             <input

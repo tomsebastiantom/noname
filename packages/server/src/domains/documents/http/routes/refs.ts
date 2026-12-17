@@ -1,13 +1,22 @@
 import { PERMISSIONS } from "@noname/auth";
-import { documentRefRouteTable } from "@noname/contracts";
+import { documentRefBackrefsQuerySchema, documentRefRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseRefIdsParam } from "../../../../kernel/documents/refs/resolve";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { parsePageQuery, parsePageRequest, pageFromRows } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import { grantAssetRead } from "../../assets/access";
 import type { DocumentsRouteDeps } from "../../deps";
+import {
+  assertInboundRefCursorPosition,
+  INBOUND_REFS_CURSOR_KIND,
+  inboundRefsFingerprint,
+  lazyDocumentsCursorCodec,
+  type InboundRefCursorPosition,
+} from "../../pagination";
 import { actorIdentifier } from "./assets";
 
 export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
@@ -15,12 +24,42 @@ export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void 
 
   routes.get("/ref-backrefs", async (c) => {
     const orgId = getOrgId(c);
-    const documentId = c.req.query("documentId")?.trim();
-    if (!documentId) {
-      return c.json({ error: "missing ?documentId= document row id" }, 400);
+    const parsed = documentRefBackrefsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      if (issue?.path[0] === "limit" || issue?.path[0] === "cursor") {
+        parsePageQuery(c, { defaultLimit: 50, maxLimit: 200 });
+      }
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "missing ?documentId= document row id",
+      );
     }
-    const hits = await findInboundRefs(orgId, documentId);
-    return ok(c, parseWire(documentRefRouteTable.backrefs.response, hits, "inbound refs"));
+    const documentId = parsed.data.documentId.trim();
+    if (!documentId) {
+      throw new ValidationError("documentId", "missing ?documentId= document row id");
+    }
+    const codec = deps.cursorCodec ?? lazyDocumentsCursorCodec();
+    const fingerprint = inboundRefsFingerprint(orgId, documentId);
+    const request = parsePageRequest<InboundRefCursorPosition>(c, {
+      codec,
+      kind: INBOUND_REFS_CURSOR_KIND,
+      fingerprint,
+      defaultLimit: 50,
+      maxLimit: 200,
+    });
+    const hits = await findInboundRefs(orgId, documentId, {
+      limit: request.limit,
+      position:
+        request.position === null ? null : assertInboundRefCursorPosition(request.position),
+    });
+    const page = pageFromRows(
+      hits,
+      request.limit,
+      (hit) => [hit.id, hit.fieldPath] as const,
+      { codec, kind: INBOUND_REFS_CURSOR_KIND, fingerprint },
+    );
+    return ok(c, parseWire(documentRefRouteTable.backrefs.response, page, "inbound refs"));
   });
 
   routes.get("/resolve-refs", async (c) => {

@@ -174,10 +174,22 @@ export function createMemoryCommentStore(seed: PreviewCommentRow[] = []): Memory
       rows.push(row);
       return row;
     },
-    async listCommentsForPage(orgId: string, pageKey: string): Promise<PreviewCommentRow[]> {
-      return rows
-        .filter((row) => row.orgId === orgId && row.pageKey === pageKey)
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    async listCommentsForPage(orgId, pageKeys, page): Promise<PreviewCommentRow[]> {
+      const keys = new Set(pageKeys);
+      let matched = rows
+        .filter((row) => row.orgId === orgId && keys.has(row.pageKey))
+        .sort((a, b) => {
+          const byTime = a.createdAt.getTime() - b.createdAt.getTime();
+          return byTime !== 0 ? byTime : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        });
+      if (!page) return matched;
+      if (page.position) {
+        matched = matched.filter((row) => {
+          const at = row.cursorCreatedAt ?? row.createdAt.toISOString();
+          return at > page.position![0] || (at === page.position![0] && row.id > page.position![1]);
+        });
+      }
+      return matched.slice(0, page.limit + 1);
     },
     async listCommentsForSnapshot(orgId: string, snapshotId: string): Promise<PreviewCommentRow[]> {
       return rows

@@ -197,6 +197,8 @@ export const documentShareLabels = {
   shareEmptyMessage: "Not shared with anyone directly yet.",
   shareLoadingLabel: "Loading share list…",
   shareSelectPlaceholder: "Select team member…",
+  sharePreviousLabel: "Previous",
+  shareNextLabel: "Next",
 };
 
 export const documentPublisherShareLabels = {
@@ -212,6 +214,8 @@ export const documentPublisherShareLabels = {
   publisherShareEmptyMessage: "No direct publish grants yet.",
   publisherShareLoadingLabel: "Loading publish access…",
   publisherShareSelectPlaceholder: "Select team member…",
+  sharePreviousLabel: "Previous",
+  shareNextLabel: "Next",
 };
 
 export const mediaFieldLabels = {
@@ -642,6 +646,8 @@ export const integrationsOAuthLabels = {
 
 export const usersAdminLabels = {
   loadingLabel: "Loading team members…",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   inviteSectionTitle: "Invite team member",
   inviteSectionDescription: "They receive an email to set their password.",
   inviteLabel: "Send invite",
@@ -1390,6 +1396,8 @@ export const tracesAdminLabels = {
 
 export const scopeAdminLabels = {
   loadingLabel: "Loading…",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   folderLabel: "Folder",
   folderParentAriaLabel: "Parent folder",
   folderParentOptionLabel: "Top-level folder",

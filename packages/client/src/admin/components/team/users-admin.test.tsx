@@ -46,7 +46,7 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
       new Promise<AuthSessionStatus>((resolve, reject) => {
         hoisted.reads.push({ resolve, reject });
       }),
-    fetchTeamUserAccess: async () => ({ teams: [], collections: [] }),
+    fetchTeamUserAccess: async () => ({ items: [], nextCursor: null }),
   };
 });
 

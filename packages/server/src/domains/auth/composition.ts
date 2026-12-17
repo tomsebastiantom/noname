@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import type { AuditWriter } from "../../kernel/audit/ports";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { teamRoleAssignments } from "../../kernel/auth/zitadel/authorizations";
 import type {
   AssetDocumentService,
@@ -105,6 +106,8 @@ export function createAuthDomain(deps: {
   audit: NonNullable<IdentityRouteDeps["audit"]>;
   /** Shared transaction-bound audit writer; absent only in structural fakes. */
   auditWriter?: AuditWriter;
+  /** Deployment cursor codec for the auth list pages (defaults to the env-backed lazy codec). */
+  cursorCodec?: CursorCodec;
 }) {
   // The composition default for the private avatar bucket: one place, so bootstrap keeps its line ratchet.
   const avatarConfig = r2ConfigFromEnv();
@@ -115,7 +118,7 @@ export function createAuthDomain(deps: {
     ...deps,
     avatarPointers: createAvatarPointerStore(deps.db),
     avatarStorage,
-  });
+  }, deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {});
   const tuples = deps.authorization;
   const authorization = createAuthorizationService({
     db: deps.db,
@@ -128,7 +131,7 @@ export function createAuthDomain(deps: {
       const roleMap = await teamRoleAssignments(orgId, zitadelProjectId());
       return roleMap.get(userId) ?? null;
     },
-  });
+  }, deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {});
   const routes = createAuthRoutes({
     identity,
     authorization,
@@ -137,6 +140,7 @@ export function createAuthDomain(deps: {
     withOrgLock: createOrgLock(deps.db),
     audit: deps.audit,
     auditWriter: deps.auditWriter,
+    ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).
     avatarUploadRateLimit: createAvatarUploadRateLimit(deps.avatarRateCounter),
     // Anonymous public reads are bounded by the address the edge forwards, not by a person (H1).

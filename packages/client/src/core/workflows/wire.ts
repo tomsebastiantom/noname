@@ -1,4 +1,4 @@
-import { type AudienceDefinition, audienceRouteTable } from "@noname/contracts";
+import { type AudienceDefinitionSummary, audienceRouteTable } from "@noname/contracts";
 import {
   aiGenerationRouteTable,
   type GeneratedWorkflowDto,
@@ -155,10 +155,10 @@ export function retireWorkflowVersion(
  * key a published workflow may already reference.
  */
 export async function loadWorkflowAudiences(): Promise<AudienceOption[]> {
-  const definitions: AudienceDefinition[] = [];
+  const definitions: AudienceDefinitionSummary[] = [];
   let cursor: string | null = null;
   do {
-    const page: { items: AudienceDefinition[]; nextCursor: string | null } =
+    const page: { items: AudienceDefinitionSummary[]; nextCursor: string | null } =
       await apiFetchDataParsed(
       buildPageUrl(audienceRouteTable.list.path, {
         limit: 200,

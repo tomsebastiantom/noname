@@ -88,9 +88,9 @@ describe("createIntegrationsService", () => {
       oauth: mockOAuth(),
     });
 
-    const result = await service.getOAuthConnections("org-1");
+    const result = await service.getOAuthConnections("org-1", { limit: 50, position: null });
     expect(result.oauthConfigured).toBe(true);
-    expect(result.connections).toEqual([
+    expect(result.items).toEqual([
       {
         integrationId: "slack",
         displayName: "Slack",
@@ -120,7 +120,7 @@ describe("createIntegrationsService", () => {
       oauth,
     });
 
-    await expect(service.getOAuthConnections("org-1")).rejects.toMatchObject({
+    await expect(service.getOAuthConnections("org-1", { limit: 50, position: null })).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
       httpStatus: 503,
     });
@@ -139,8 +139,8 @@ describe("createIntegrationsService", () => {
       }),
     });
 
-    const result = await service.getOAuthConnections("org-1");
-    expect(result.connections[0]).toMatchObject({
+    const result = await service.getOAuthConnections("org-1", { limit: 50, position: null });
+    expect(result.items[0]).toMatchObject({
       integrationId: "stripe",
       connected: true,
       connectionId: "conn-legacy",

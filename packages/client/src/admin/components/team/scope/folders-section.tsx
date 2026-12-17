@@ -9,6 +9,7 @@ import {
 } from "../../../../components/ui/card";
 import { Input } from "../../../../components/ui/input";
 import { Label } from "../../../../components/ui/label";
+import { PagerButtons } from "../../shared/PagerButtons";
 import type { FolderSelectOption } from "../../../folder-tree";
 import { indentFolderLabel } from "../../../folder-tree";
 import type { ScopeAdminLabels } from "./labels";
@@ -24,6 +25,10 @@ export function FoldersSection({
   onNewFolderParentIdChange,
   onCreateFolder,
   onDeleteFolder,
+  hasPreviousPage,
+  hasNextPage,
+  onPreviousPage,
+  onNextPage,
 }: Readonly<{
   labels: ScopeAdminLabels;
   pending: boolean;
@@ -35,6 +40,10 @@ export function FoldersSection({
   onNewFolderParentIdChange: (value: string) => void;
   onCreateFolder: () => void;
   onDeleteFolder: (slug: string) => void;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
+  onPreviousPage: () => void;
+  onNextPage: () => void;
 }>) {
   return (
     <Card>
@@ -98,6 +107,16 @@ export function FoldersSection({
             ))}
           </ul>
         )}
+        {hasPreviousPage || hasNextPage ? (
+          <PagerButtons
+            previousLabel={labels.previousLabel}
+            nextLabel={labels.nextLabel}
+            previousDisabled={pending || !hasPreviousPage}
+            nextDisabled={pending || !hasNextPage}
+            onPrevious={onPreviousPage}
+            onNext={onNextPage}
+          />
+        ) : null}
       </CardContent>
     </Card>
   );

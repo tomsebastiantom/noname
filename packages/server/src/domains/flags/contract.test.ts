@@ -35,6 +35,7 @@ function storageWith(rows: FlagDTO[]): FlagStorage {
     findById: async (_orgId, id) => rows.find((row) => row.id === id) ?? null,
     findByKey: async (_orgId, key) => rows.find((row) => row.key === key) ?? null,
     list: async () => rows,
+    listPage: async () => rows,
     update: async () => rows[0]!,
     archive: async () => rows[0]!,
     recordEvaluation: notUsed,

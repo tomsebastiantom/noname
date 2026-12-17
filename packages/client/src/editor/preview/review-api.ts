@@ -8,6 +8,7 @@ import {
   previewRoutes,
 } from "@noname/contracts/edge";
 import { apiFetchDataParsed } from "../../lib/api";
+import { buildPageUrl } from "../../lib/pagination";
 
 /**
  * The comment + decision-trace transport.
@@ -27,7 +28,20 @@ export async function loadPreviewComments(
   snapshotId: string,
   pageKey: string,
 ): Promise<PreviewComments> {
-  return apiFetchDataParsed(previewRoutes.comments(snapshotId, pageKey), previewCommentListSchema);
+  // The editor thread is shown whole; read the complete collection through factual cursor pages
+  // instead of silently truncating the first one. Search/filter is not simulated here.
+  const baseUrl = previewRoutes.comments(snapshotId, pageKey);
+  const items: PreviewComments["items"] = [];
+  let nextCursor: string | null = null;
+  do {
+    const page: PreviewComments = await apiFetchDataParsed(
+      buildPageUrl(baseUrl, { limit: 200, cursor: nextCursor }),
+      previewCommentListSchema,
+    );
+    items.push(...page.items);
+    nextCursor = page.nextCursor;
+  } while (nextCursor);
+  return { snapshotId, items, nextCursor: null };
 }
 
 export async function addPreviewComment(input: {

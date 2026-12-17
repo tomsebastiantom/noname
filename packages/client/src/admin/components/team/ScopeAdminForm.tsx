@@ -1,5 +1,5 @@
-import { useStateValue } from "@json-render/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useActions, useStateValue } from "@json-render/react";
+import { useEffect, useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import type {
   CollectionAgentBinding,
@@ -9,6 +9,7 @@ import type {
 } from "../../../auth/document-scope";
 import { fetchTeamMembers } from "../../../auth/document-scope";
 import type { TeamUser } from "../../../auth/team-users";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import type { CoreActionName } from "../../../core/actions";
 import { SCOPE_ERROR_CODES } from "../../../core/actions/scope";
@@ -28,6 +29,7 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const access = useAdminRouteState("scope");
   const catalog = useCatalogSubmit();
   const { submit, run, executeAction, pending, error, success, reset } = catalog;
+  const { execute } = useActions();
 
   const collections =
     (useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined) ?? [];
@@ -43,7 +45,39 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
     (useStateValue(ADMIN_STATE.scope.bindings) as CollectionTeamBinding[] | undefined) ?? [];
   const agentBindings =
     (useStateValue(ADMIN_STATE.scope.agentBindings) as CollectionAgentBinding[] | undefined) ?? [];
+  const collectionsNextCursor = useStateValue(ADMIN_STATE.scope.collectionsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const collectionsPageCursors = useStateValue(ADMIN_STATE.scope.collectionsPageCursors) as
+    | Array<string | null>
+    | undefined;
+  const teamsNextCursor = useStateValue(ADMIN_STATE.scope.teamsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const teamsPageCursors = useStateValue(ADMIN_STATE.scope.teamsPageCursors) as
+    | Array<string | null>
+    | undefined;
+  const bindingsNextCursor = useStateValue(ADMIN_STATE.scope.bindingsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const bindingsPageCursors = useStateValue(ADMIN_STATE.scope.bindingsPageCursors) as
+    | Array<string | null>
+    | undefined;
+  const agentBindingsNextCursor = useStateValue(ADMIN_STATE.scope.agentBindingsNextCursor) as
+    | string
+    | null
+    | undefined;
+  const agentBindingsPageCursors = useStateValue(ADMIN_STATE.scope.agentBindingsPageCursors) as
+    | Array<string | null>
+    | undefined;
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
+  const usersNextCursor = useStateValue(ADMIN_STATE.team.nextCursor) as string | null | undefined;
+  const usersPageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
+    | Array<string | null>
+    | undefined;
   const loading = (useStateValue(ADMIN_STATE.scope.loading) as boolean | undefined) ?? true;
   const rawLoadError = useStateValue(ADMIN_STATE.scope.error) as string | null | undefined;
   const loadError =
@@ -63,28 +97,36 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [publisherSlot, setPublisherSlot] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
-  const [teamMembers, setTeamMembers] = useState<TeamMemberEntry[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
-
-  const reloadTeamMembers = useCallback(async (teamSlug: string) => {
-    if (!teamSlug.trim()) {
-      setTeamMembers([]);
-      return;
-    }
-    setMembersLoading(true);
-    try {
-      setTeamMembers(await fetchTeamMembers(teamSlug.trim()));
-    } catch {
-      setTeamMembers([]);
-    } finally {
-      setMembersLoading(false);
-    }
-  }, []);
+  const membersQuery = useMemo(() => ({ team }), [team]);
+  const membersPager = useCursorPager<TeamMemberEntry, { team: string }>({
+    query: membersQuery,
+    fetchPage: async ({ query, cursor, limit, signal }) => {
+      const slug = query.team.trim();
+      if (!slug) return { items: [], nextCursor: null };
+      return fetchTeamMembers(slug, {
+        ...(limit !== undefined ? { limit } : {}),
+        cursor,
+        signal,
+      });
+    },
+  });
+  const teamMembers = membersPager.state.items as TeamMemberEntry[];
+  const membersLoading = membersPager.state.loading;
 
   useEffect(() => {
-    void reloadTeamMembers(team);
     setSelectedUserIds([]);
-  }, [team, reloadTeamMembers]);
+  }, [team]);
+
+  function changeScopePage(
+    list: "collections" | "teams" | "bindings" | "agentBindings",
+    direction: "next" | "previous",
+  ) {
+    void execute({ action: "changeScopePage", params: { list, direction } });
+  }
+
+  function changeUsersPage(direction: "next" | "previous") {
+    void execute({ action: "changeTeamUsersPage", params: { direction } });
+  }
 
   const usersById = useMemo(() => new Map(users.map((user) => [user.userId, user])), [users]);
 
@@ -220,6 +262,7 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
       params: { team: team.trim(), userId: userIdToRevoke },
       successMessage: labels.revokeSuccessMessage,
     });
+    void membersPager.pager.reload();
   }
 
   const grantButtonLabel =
@@ -243,7 +286,7 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
         onSuccess: () => {
           setSelectedUserIds([]);
           setMemberSearch("");
-          void reloadTeamMembers(team.trim());
+          void membersPager.pager.reload();
         },
       },
     );
@@ -273,6 +316,10 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
             onNewFolderParentIdChange={setNewFolderParentId}
             onCreateFolder={() => void handleCreateFolder()}
             onDeleteFolder={(slug) => void handleDeleteFolder(slug)}
+            hasPreviousPage={(collectionsPageCursors?.length ?? 1) > 1}
+            hasNextPage={Boolean(collectionsNextCursor)}
+            onPreviousPage={() => changeScopePage("collections", "previous")}
+            onNextPage={() => changeScopePage("collections", "next")}
           />
 
           <TeamsSection
@@ -283,6 +330,10 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
             onNewTeamSlugChange={setNewTeamSlug}
             onCreateTeam={() => void handleCreateTeam()}
             onDeleteTeam={(slug) => void handleDeleteTeam(slug)}
+            hasPreviousPage={(teamsPageCursors?.length ?? 1) > 1}
+            hasNextPage={Boolean(teamsNextCursor)}
+            onPreviousPage={() => changeScopePage("teams", "previous")}
+            onNextPage={() => changeScopePage("teams", "next")}
           />
 
           <BindingsSection
@@ -301,6 +352,14 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
               void handleToggleAccess(kind, enabled, collectionSlug, teamSlug)
             }
             onUnbindAgent={handleUnbindAgent}
+            bindingsHasPreviousPage={(bindingsPageCursors?.length ?? 1) > 1}
+            bindingsHasNextPage={Boolean(bindingsNextCursor)}
+            onBindingsPreviousPage={() => changeScopePage("bindings", "previous")}
+            onBindingsNextPage={() => changeScopePage("bindings", "next")}
+            agentBindingsHasPreviousPage={(agentBindingsPageCursors?.length ?? 1) > 1}
+            agentBindingsHasNextPage={Boolean(agentBindingsNextCursor)}
+            onAgentBindingsPreviousPage={() => changeScopePage("agentBindings", "previous")}
+            onAgentBindingsNextPage={() => changeScopePage("agentBindings", "next")}
           />
 
           <MembershipSection
@@ -323,6 +382,14 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
             onRevokeMember={(userId, slot) => void handleRevokeMember(userId, slot)}
             onGrant={() => void handleGrant()}
             grantButtonLabel={grantButtonLabel}
+            membersHasPreviousPage={membersPager.state.previousCursors.length > 0}
+            membersHasNextPage={membersPager.state.nextCursor !== null}
+            onMembersPreviousPage={() => void membersPager.pager.previous()}
+            onMembersNextPage={() => void membersPager.pager.next()}
+            usersHasPreviousPage={(usersPageCursors?.length ?? 1) > 1}
+            usersHasNextPage={Boolean(usersNextCursor)}
+            onUsersPreviousPage={() => changeUsersPage("previous")}
+            onUsersNextPage={() => changeUsersPage("next")}
           />
         </div>
       </AdminWriteScope>

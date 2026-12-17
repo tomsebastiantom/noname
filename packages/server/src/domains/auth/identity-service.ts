@@ -3,6 +3,7 @@ import {
   upsertUserProjectRoles,
   upsertUserTeamRole,
 } from "../../kernel/auth/zitadel/authorizations";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { upsertZitadelIdp } from "../../kernel/auth/zitadel/management";
 import { findZitadelUserById } from "../../kernel/auth/zitadel/users";
 import type {
@@ -64,12 +65,20 @@ import {
   publicProviderLabels,
   resolveIdpUpdate,
 } from "./idp-registry";
+import {
+  AUTH_TEAM_USERS_CURSOR_KIND,
+  AUTH_TEAM_USERS_SORT,
+  authCursorCodec,
+  authTeamUsersFingerprint,
+  pageSortedRows,
+} from "./pagination";
 import type {
   AuthConfig,
   AvatarPointerStore,
   AvatarRef,
   AvatarStorage,
   IdentityService,
+  TeamUser,
 } from "./ports";
 
 /**
@@ -97,7 +106,7 @@ export function createIdentityService(deps: {
    * The contact row is a projection for sending; it must not wait for the first message.
    */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
-}): IdentityService {
+}, options: { cursorCodec?: CursorCodec } = {}): IdentityService {
   const {
     tenantSettings,
     assets,
@@ -136,6 +145,33 @@ export function createIdentityService(deps: {
   async function loadAuth(orgId: string) {
     const settings = await tenantSettings.get(orgId);
     return normalizeAuthConfig(settings.auth);
+  }
+
+  async function loadTeamUsers(orgId: string): Promise<TeamUser[]> {
+    const projectId = zitadelProjectId();
+    const roleMap = await teamRoleAssignments(orgId, projectId);
+    const users = await listOrgUsers(orgId);
+    const teamUsers = users.filter((user) => roleMap.has(user.userId));
+
+    // One Zitadel call per user for the MFA column — Zitadel's search API has no
+    // "authentication factors for N users" batch endpoint, so this fans out with bounded
+    // concurrency rather than either a `for` loop (O(n) sequential latency) or an unbounded
+    // `Promise.all` (risks tripping Zitadel's per-org rate limit on large teams).
+    const mfaEnrolledByUserId = await mapWithConcurrency(
+      teamUsers,
+      10,
+      async (user) => [user.userId, await userHasTotpFactor(orgId, user.userId)] as const,
+    );
+    const mfaMap = new Map(mfaEnrolledByUserId);
+
+    return teamUsers.map((user) => ({
+      userId: user.userId,
+      email: user.email,
+      displayName: user.displayName,
+      state: user.state,
+      role: roleMap.get(user.userId) ?? "editor",
+      mfaEnrolled: mfaMap.get(user.userId) ?? false,
+    }));
   }
 
   async function publicConfig(orgId: string): Promise<AuthConfig> {
@@ -420,31 +456,15 @@ export function createIdentityService(deps: {
       };
     },
 
-    async listTeamUsers(orgId) {
-      const projectId = zitadelProjectId();
-      const roleMap = await teamRoleAssignments(orgId, projectId);
-      const users = await listOrgUsers(orgId);
-      const teamUsers = users.filter((user) => roleMap.has(user.userId));
+    listTeamUsers: loadTeamUsers,
 
-      // One Zitadel call per user for the MFA column — Zitadel's search API has no
-      // "authentication factors for N users" batch endpoint, so this fans out with bounded
-      // concurrency rather than either a `for` loop (O(n) sequential latency) or an unbounded
-      // `Promise.all` (risks tripping Zitadel's per-org rate limit on large teams).
-      const mfaEnrolledByUserId = await mapWithConcurrency(
-        teamUsers,
-        10,
-        async (user) => [user.userId, await userHasTotpFactor(orgId, user.userId)] as const,
-      );
-      const mfaMap = new Map(mfaEnrolledByUserId);
-
-      return teamUsers.map((user) => ({
-        userId: user.userId,
-        email: user.email,
-        displayName: user.displayName,
-        state: user.state,
-        role: roleMap.get(user.userId) ?? "editor",
-        mfaEnrolled: mfaMap.get(user.userId) ?? false,
-      }));
+    async listTeamUsersPage(orgId, page) {
+      const roster = await loadTeamUsers(orgId);
+      return pageSortedRows(roster, page, (row) => [row.userId], {
+        codec: options.cursorCodec ?? authCursorCodec(),
+        kind: AUTH_TEAM_USERS_CURSOR_KIND,
+        fingerprint: authTeamUsersFingerprint(),
+      });
     },
 
     async inviteTeamUser(orgId, input) {

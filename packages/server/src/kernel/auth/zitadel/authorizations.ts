@@ -1,4 +1,5 @@
 import { isStaffRole, type PlatformRole, primaryTeamRole, type StaffRole } from "@noname/auth";
+import { ServiceUnavailableError } from "../../errors/domain-error";
 import { connectRequest } from "./management";
 
 interface AuthorizationRole {
@@ -24,9 +25,11 @@ export async function listProjectAuthorizations(
   projectId: string,
 ): Promise<AuthorizationRow[]> {
   // Paginate rather than trusting the first 1000 rows: a truncated list would make a role look absent and
-  // silently weaken every downstream permission decision. 10 pages is a defensive ceiling, not a limit.
+  // silently weaken every downstream permission decision. There is no row ceiling; a provider that stops
+  // advancing fails loudly rather than returning a partial authorization map.
   const rows: AuthorizationRow[] = [];
-  for (let offset = 0; offset < 10_000; offset += 1000) {
+  let previousPage: string | null = null;
+  for (let offset = 0; ; offset += 1000) {
     const body = await connectRequest<ListAuthorizationsResponse>(
       orgId,
       `${AUTH_SERVICE}/ListAuthorizations`,
@@ -37,6 +40,13 @@ export async function listProjectAuthorizations(
     const page = body.authorizations ?? [];
     rows.push(...page);
     if (page.length < 1000) break;
+    const signature = JSON.stringify(page);
+    if (signature === previousPage) {
+      throw new ServiceUnavailableError(
+        "ZITADEL authorization listing did not advance past its offset",
+      );
+    }
+    previousPage = signature;
   }
 
   return rows.filter((row) => row.project?.id === projectId && row.organization?.id === orgId);

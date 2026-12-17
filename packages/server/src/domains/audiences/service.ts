@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { createActivityTypeRegistry } from "./activity-registry";
-import type { ActivityTypeRegistry, AudienceCondition, DomainActivity } from "./activity-rules";
+import type {
+  ActivityTypeRegistry,
+  AudienceCondition,
+  DomainActivity,
+} from "./activity-rules";
 import { isAudienceKey } from "./audience-key";
 import type {
   AudienceExperienceMatch,
@@ -20,9 +24,13 @@ import {
 } from "./experience-attribution";
 import type { AssignmentChange } from "./membership";
 import {
+  AUDIENCE_BINDINGS_CURSOR_KIND,
   AUDIENCE_DEFINITIONS_CURSOR_KIND,
+  AUDIENCE_VERSIONS_CURSOR_KIND,
+  audienceBindingListFingerprint,
   audienceCursorCodec,
   audienceDefinitionListFingerprint,
+  audienceVersionListFingerprint,
 } from "./pagination";
 import type { AudienceService, AudienceStorage } from "./ports";
 import { evaluateCondition, validateDefinitionVersion } from "./rules";
@@ -47,6 +55,19 @@ export function createAudienceService(
         kind: AUDIENCE_DEFINITIONS_CURSOR_KIND,
         fingerprint: audienceDefinitionListFingerprint(),
       });
+    },
+    async listVersions(orgId, key, page) {
+      const rows = await storage.listVersions(orgId, key, page);
+      return pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.version] as const,
+        {
+          codec: options.cursorCodec ?? audienceCursorCodec(),
+          kind: AUDIENCE_VERSIONS_CURSOR_KIND,
+          fingerprint: audienceVersionListFingerprint(orgId, key),
+        },
+      );
     },
     getDefinition(orgId, key) {
       return storage.getDefinition(orgId, key);
@@ -152,8 +173,18 @@ export function createAudienceService(
         createdBy: actorId,
       });
     },
-    listBindings(orgId, key) {
-      return storage.listBindings(orgId, key);
+    async listBindings(orgId, key, page) {
+      const rows = await storage.listBindings(orgId, key, page);
+      return pageFromRows(
+        rows,
+        page.limit,
+        (row) => [row.version] as const,
+        {
+          codec: options.cursorCodec ?? audienceCursorCodec(),
+          kind: AUDIENCE_BINDINGS_CURSOR_KIND,
+          fingerprint: audienceBindingListFingerprint(orgId, key),
+        },
+      );
     },
     activateBinding(orgId, key, version, actorId) {
       return storage.activateBinding(orgId, key, version, new Date(), actorId);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchScopeCollections } from "../../../auth/document-scope";
+import { fetchAllScopeCollections } from "../../../auth/document-scope";
 import { Label } from "../../../components/ui/label";
 import { flattenFoldersForSelect, indentFolderLabel } from "../../folder-tree";
 
@@ -25,7 +25,7 @@ export function DocumentFolderField({
 
   useEffect(() => {
     let cancelled = false;
-    void fetchScopeCollections()
+    void fetchAllScopeCollections()
       .then((entries) => {
         if (!cancelled) {
           const catalog = entries

@@ -1,13 +1,13 @@
 import type { AdminComponentProps } from "@noname/catalog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AdminAccessState } from "../../../auth/admin-access";
 import {
   type AuthSessionStatus,
   fetchTeamUserAccess,
   type StaffRole,
   type TeamMemberWriteRefusal,
+  type TeamUserAccessEntry,
   type TeamUser,
-  type TeamUserAccess,
   teamMemberWriteRefusal,
 } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -20,12 +20,14 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { initialsFromIdentity, initialsTone } from "../account/initials";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { PagerButtons } from "../shared/PagerButtons";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 
 type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
 
 export interface TeamMemberDrawerProps extends ComponentCtx<UsersAdminProps> {
   user: TeamUser;
-  users: readonly TeamUser[];
+  users: readonly TeamUser[] | null;
   session: AuthSessionStatus | null;
   writeState: AdminAccessState;
   onRetry: () => void;
@@ -68,10 +70,17 @@ export function TeamMemberDrawer({
   const catalog = useCatalogSubmit();
   const { pending, error, success, reset } = catalog;
   const [displayName, setDisplayName] = useState(user.displayName);
-  const [access, setAccess] = useState<{
-    status: "loading" | "ready" | "unavailable";
-    data?: TeamUserAccess;
-  }>({ status: "loading" });
+  const accessPager = useCursorPager<TeamUserAccessEntry, { userId: string }>({
+    query: useMemo(() => ({ userId: user.userId }), [user.userId]),
+    fetchPage: async ({ query, cursor, limit, signal }) =>
+      fetchTeamUserAccess(query.userId, {
+        ...(limit !== undefined ? { limit } : {}),
+        cursor,
+        signal,
+      }),
+  });
+  const access = accessPager.state;
+  const [accessLoadStarted, setAccessLoadStarted] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -79,19 +88,8 @@ export function TeamMemberDrawer({
   }, []);
 
   useEffect(() => {
-    let alive = true;
-    setAccess({ status: "loading" });
-    void fetchTeamUserAccess(user.userId)
-      .then((data) => {
-        if (alive) setAccess({ status: "ready", data });
-      })
-      .catch(() => {
-        if (alive) setAccess({ status: "unavailable" });
-      });
-    return () => {
-      alive = false;
-    };
-  }, [user.userId]);
+    if (access.loading) setAccessLoadStarted(true);
+  }, [access.loading]);
 
   const isSelf = session?.userId === user.userId;
   const canDeactivate = user.state === "USER_STATE_ACTIVE";
@@ -268,34 +266,50 @@ export function TeamMemberDrawer({
             <div className="mt-4">
               <p className="text-sm font-medium">{labels.objectAccessLabel}</p>
               <p className="text-sm text-muted-foreground">{labels.objectAccessHint}</p>
-              {access.status === "loading" ? (
-                <p className="text-sm text-muted-foreground">{labels.accessLoadingLabel}</p>
-              ) : access.status === "unavailable" ? (
+              {access.error ? (
                 <p className="text-sm text-muted-foreground">{labels.accessUnavailableLabel}</p>
-              ) : access.data &&
-                access.data.teams.length === 0 &&
-                access.data.collections.length === 0 ? (
+              ) : access.loading || !accessLoadStarted ? (
+                <p className="text-sm text-muted-foreground">{labels.accessLoadingLabel}</p>
+              ) : access.items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{labels.accessEmptyLabel}</p>
-              ) : access.data ? (
+              ) : (
                 <div className="mt-1 flex flex-col gap-2 text-sm">
-                  {access.data.teams.length > 0 ? (
+                  {access.items.some((entry) => entry.kind === "team") ? (
                     <div>
                       <p className="font-medium">{labels.accessTeamsLabel}</p>
                       <p className="text-muted-foreground">
-                        {access.data.teams.map((team) => team.label).join(", ")}
+                        {access.items
+                          .filter((entry) => entry.kind === "team")
+                          .map((team) => team.label)
+                          .join(", ")}
                       </p>
                     </div>
                   ) : null}
-                  {access.data.collections.length > 0 ? (
+                  {access.items.some((entry) => entry.kind === "collection") ? (
                     <div>
                       <p className="font-medium">{labels.accessCollectionsLabel}</p>
                       <p className="text-muted-foreground">
-                        {access.data.collections.map((collection) => collection.label).join(", ")}
+                        {access.items
+                          .filter((entry) => entry.kind === "collection")
+                          .map((collection) => collection.label)
+                          .join(", ")}
                       </p>
                     </div>
                   ) : null}
+                  {access.nextCursor !== null || access.previousCursors.length > 0 ? (
+                    <PagerButtons
+                      previousLabel={labels.previousLabel}
+                      nextLabel={labels.nextLabel}
+                      previousDisabled={
+                        access.loading || access.previousCursors.length === 0
+                      }
+                      nextDisabled={access.loading || access.nextCursor === null}
+                      onPrevious={() => void accessPager.pager.previous()}
+                      onNext={() => void accessPager.pager.next()}
+                    />
+                  ) : null}
                 </div>
-              ) : null}
+              )}
               <a className="text-sm text-primary hover:underline" href={props.scopeHref}>
                 {labels.openContentAccessLabel}
               </a>

@@ -1,4 +1,4 @@
-import { useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
 import { useEffect, useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
@@ -20,6 +20,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { PagerButtons } from "../shared/PagerButtons";
 import { useRowDrawer } from "../shared/use-row-drawer";
 import { humanizeUserState, TeamMemberDrawer } from "./TeamMemberDrawer";
 
@@ -37,10 +38,19 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const access = useAdminRouteState("users");
   const catalog = useCatalogSubmit();
   const { submit, pending, error, success, reset } = catalog;
+  const { execute } = useActions();
 
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.team.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.team.error) as string | null | undefined;
+  const nextCursor = useStateValue(ADMIN_STATE.team.nextCursor) as string | null | undefined;
+  const pageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
+    | Array<string | null>
+    | undefined;
+  const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
+  // Only a single, final page is the complete roster. The client's last-admin pre-check is
+  // an affordance, so on a partial roster it stands aside and lets the authoritative server check.
+  const rosterComplete = (nextCursor ?? null) === null && !hasPreviousPage;
 
   const roleOptions = useMemo(() => assignableStaffRoles(access.session), [access.session]);
   /** The open drawer's row id + the row element focus returns to (or this table region, if the row was removed). */
@@ -145,6 +155,23 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
                   openRow(row.userId, opener);
                 }}
               />
+              <div className="mt-4">
+                <PagerButtons
+                  previousLabel={labels.previousLabel}
+                  nextLabel={labels.nextLabel}
+                  previousDisabled={loading || !hasPreviousPage}
+                  nextDisabled={loading || !nextCursor}
+                  onPrevious={() =>
+                    void execute({
+                      action: "changeTeamUsersPage",
+                      params: { direction: "previous" },
+                    })
+                  }
+                  onNext={() =>
+                    void execute({ action: "changeTeamUsersPage", params: { direction: "next" } })
+                  }
+                />
+              </div>
             </CardContent>
           </Card>
 
@@ -238,7 +265,7 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
           props={props}
           emit={() => {}}
           user={selectedUser}
-          users={users}
+          users={rosterComplete ? users : null}
           session={access.session}
           writeState={access.state}
           onRetry={access.retry}

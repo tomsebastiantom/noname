@@ -1,11 +1,20 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { NotFoundError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  cursorCodecFromEnv,
+  pageFromRows,
+} from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";
 import { mergeOAuthConnections, readOAuthConnectionMap } from "./oauth-connections";
+import {
+  OAUTH_CONNECTIONS_CURSOR_KIND,
+  oauthConnectionsFingerprint,
+} from "./pagination";
 import { callOperation } from "./operations/call";
 import type {
   CommsIntegrationPublic,
@@ -16,6 +25,7 @@ import type {
   LlmIntegrationPublic,
   LlmIntegrationUpdate,
   LlmProviderName,
+  OAuthConnectionPublic,
   OAuthConnectionsPublic,
 } from "./ports";
 import { getProviderEventQueue } from "./provider-event-queue";
@@ -35,6 +45,53 @@ function normalizeCommsProvider(value: string | undefined): CommsProviderName {
   return "resend";
 }
 
+interface OAuthConnectionRow {
+  sortName: string;
+  row: {
+    integrationId: string;
+    displayName?: string;
+    provider?: string;
+    logo?: string;
+    connected: boolean;
+    connectionId?: string;
+  };
+}
+
+function buildOAuthConnectionsPage(
+  orgId: string,
+  rows: OAuthConnectionRow["row"][],
+  page: { limit: number; position: readonly [string, string] | null },
+  resolveCodec: () => CursorCodec,
+) {
+  const ordered: OAuthConnectionRow[] = rows
+    .map((row) => ({ sortName: row.displayName ?? row.integrationId, row }))
+    .sort((left, right) => {
+      if (left.sortName !== right.sortName) return left.sortName < right.sortName ? -1 : 1;
+      if (left.row.integrationId === right.row.integrationId) return 0;
+      return left.row.integrationId < right.row.integrationId ? -1 : 1;
+    })
+    .filter((entry) => {
+      if (!page.position) return true;
+      if (entry.sortName !== page.position[0]) return entry.sortName > page.position[0];
+      return entry.row.integrationId > page.position[1];
+    });
+  const built = pageFromRows(
+    ordered.slice(0, page.limit + 1),
+    page.limit,
+    (entry) => [entry.sortName, entry.row.integrationId] as const,
+    {
+      // Only encode when a next page actually exists: a first/final page needs no key material.
+      codec: {
+        encode: (input) => resolveCodec().encode(input),
+        decode: (token, binding) => resolveCodec().decode(token, binding),
+      },
+      kind: OAUTH_CONNECTIONS_CURSOR_KIND,
+      fingerprint: oauthConnectionsFingerprint(orgId),
+    },
+  );
+  return { items: built.items.map((entry) => entry.row), nextCursor: built.nextCursor };
+}
+
 export function createIntegrationsService(deps: {
   secrets: SecretsService;
   tenantSettings: TenantSettingsService;
@@ -42,13 +99,41 @@ export function createIntegrationsService(deps: {
   providerEventMappings?: ProviderEventMapping[];
   enqueueProviderEvent?: (event: ProviderForwardedEvent, jobId: string) => Promise<void>;
   providerEventReceipts?: ProviderEventReceiptStore;
+  cursorCodec?: CursorCodec;
 }): IntegrationsService {
   const { secrets, tenantSettings, oauth = null } = deps;
+  let processCodec: CursorCodec | null = deps.cursorCodec ?? null;
+  const resolveCodec = (): CursorCodec => {
+    if (!processCodec) processCodec = cursorCodecFromEnv();
+    return processCodec;
+  };
   const enqueueProviderEvent =
     deps.enqueueProviderEvent ??
     (async (event, jobId) => {
       await getProviderEventQueue().add("process", { event, ...injectTraceCarrier() }, { jobId });
     });
+
+  async function loadMergedOAuthConnections(
+    orgId: string,
+  ): Promise<{ oauthConfigured: boolean; rows: OAuthConnectionPublic[] }> {
+    const settings = await tenantSettings.get(orgId);
+    const stored = readOAuthConnectionMap(settings.integrations);
+    if (!oauth?.isConfigured()) {
+      return { oauthConfigured: false, rows: mergeOAuthConnections([], stored) };
+    }
+    let catalog: Awaited<ReturnType<typeof oauth.listIntegrations>>;
+    try {
+      catalog = await oauth.listIntegrations();
+    } catch (cause) {
+      // Distinguish "Nango is configured but we cannot reach it" from "no Nango here". The first is an outage an operator must see; a
+      // 500 with an axios stack is not that message. The stored connection map still renders, so the page degrades instead of breaking.
+      throw new ServiceUnavailableError(
+        `Nango is unreachable: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { oauthConfigured: true },
+      );
+    }
+    return { oauthConfigured: true, rows: mergeOAuthConnections(catalog, stored) };
+  }
 
   async function getLlmConfig(orgId: string): Promise<LlmIntegrationPublic> {
     const settings = await tenantSettings.get(orgId);
@@ -167,32 +252,19 @@ export function createIntegrationsService(deps: {
       return getCommsConfig(orgId);
     },
 
-    async getOAuthConnections(orgId: string): Promise<OAuthConnectionsPublic> {
-      const settings = await tenantSettings.get(orgId);
-      const stored = readOAuthConnectionMap(settings.integrations);
-
-      if (!oauth?.isConfigured()) {
-        return {
-          oauthConfigured: false,
-          connections: mergeOAuthConnections([], stored),
-        };
-      }
-
-      let catalog: Awaited<ReturnType<typeof oauth.listIntegrations>>;
-      try {
-        catalog = await oauth.listIntegrations();
-      } catch (cause) {
-        // Distinguish "Nango is configured but we cannot reach it" from "no Nango here". The first is an outage an operator must see; a
-        // 500 with an axios stack is not that message. The stored connection map still renders, so the page degrades instead of breaking.
-        throw new ServiceUnavailableError(
-          `Nango is unreachable: ${cause instanceof Error ? cause.message : String(cause)}`,
-          { oauthConfigured: true },
-        );
-      }
+    async getOAuthConnections(orgId, page): Promise<OAuthConnectionsPublic> {
+      const loaded = await loadMergedOAuthConnections(orgId);
       return {
-        oauthConfigured: true,
-        connections: mergeOAuthConnections(catalog, stored),
+        oauthConfigured: loaded.oauthConfigured,
+        ...buildOAuthConnectionsPage(orgId, loaded.rows, page, resolveCodec),
       };
+    },
+
+    async hasOAuthConnection(orgId, integrationId): Promise<boolean> {
+      const loaded = await loadMergedOAuthConnections(orgId);
+      return loaded.rows.some(
+        (entry) => entry.integrationId === integrationId && entry.connected,
+      );
     },
 
     async createOAuthConnectSession(

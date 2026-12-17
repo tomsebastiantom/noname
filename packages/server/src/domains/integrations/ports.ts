@@ -83,9 +83,12 @@ export interface LlmIntegrationUpdate {
   allowPlatformFallback?: boolean;
 }
 
-export interface OAuthConnectionsPublic {
+import type { CursorPage } from "@noname/contracts";
+import type { OAuthConnectionsCursorPosition } from "./pagination";
+
+export interface OAuthConnectionsPublic
+  extends CursorPage<OAuthConnectionPublic> {
   oauthConfigured: boolean;
-  connections: OAuthConnectionPublic[];
 }
 
 export interface IntegrationsService {
@@ -101,7 +104,12 @@ export interface IntegrationsService {
     actorId: string,
     patch: CommsIntegrationUpdate,
   ): Promise<CommsIntegrationPublic>;
-  getOAuthConnections(orgId: string): Promise<OAuthConnectionsPublic>;
+  getOAuthConnections(
+    orgId: string,
+    page: { limit: number; position: OAuthConnectionsCursorPosition | null },
+  ): Promise<OAuthConnectionsPublic>;
+  /** Internal targeted check: whether one integration id is connected for the tenant. */
+  hasOAuthConnection(orgId: string, integrationId: string): Promise<boolean>;
   createOAuthConnectSession(
     orgId: string,
     actorId: string,

@@ -170,7 +170,17 @@ describe("route path and locale canonicalization", () => {
   });
 
   it("rejects query, fragment, whitespace and backslashes", () => {
-    for (const bad of ["", "   ", "/about?x=1", "/about#top", "/a b", "\\about"]) {
+    for (const bad of [
+      "",
+      "   ",
+      "/about?x=1",
+      "/about#top",
+      "/a b",
+      "\\about",
+      "/a/../b",
+      "/a/./b",
+      "/..",
+    ]) {
       expect(() => canonicalRoutePath(bad)).toThrow(ValidationError);
     }
   });
@@ -314,6 +324,20 @@ describe("createRoutesService", () => {
     const routes = createRoutesService(storage);
     await routes.createRoute(ORG, { path: "/a/b", layoutRef: "home" });
     expect(await routes.resolveByUrl(ORG, "/a//b", "en-US")).toMatchObject({ path: "/a/b" });
+  });
+
+  it("rejects dot-segment routes and never resolves them through URL normalization", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+    await expect(
+      routes.createRoute(ORG, { path: "/a/../b", layoutRef: "home" }),
+    ).rejects.toMatchObject({ details: { field: "path" } });
+
+    await routes.createRoute(ORG, { path: "/b", layoutRef: "home" });
+    expect(await routes.resolveByUrl(ORG, "/b", "en-US")).toMatchObject({ path: "/b" });
+    expect(await routes.resolveByUrl(ORG, "/a/../b", "en-US")).toBeNull();
+    expect(await routes.resolveByUrl(ORG, "https://shop.test/a/../b", "en-US")).toBeNull();
+    expect(await routes.resolveByUrl(ORG, "/a/%2e%2e/b", "en-US")).toBeNull();
   });
 
   it("rejects missing or unpublished layout/content targets on create and update", async () => {
