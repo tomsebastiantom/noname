@@ -1,7 +1,7 @@
 # remote-infra-2026-12-17 — Debian k3s infrastructure shift
 
 **State:** done
-**Branch / SHA:** main @ 41340b8a
+**Branch / SHA:** main @ 25b14167 (infrastructure commit; parent `41340b8a`)
 **Owns:** `scripts/remote-infra.mjs`, `scripts/dev.mjs`, `dev.cmd`, local overlay Nango timeout, seeding demo-admin fallback, infrastructure docs/skills
 **Updated:** 2026-12-17
 
@@ -51,5 +51,5 @@
 
 ## Resume here
 
-> Start from main @ 41340b8a. Read `docs/2026-12-17/REMOTE-K3S-INFRA.md`. Run `pnpm infra status`. If the Debian host
+> Start from main @ 25b14167 or later. Read `docs/2026-12-17/REMOTE-K3S-INFRA.md`. Run `pnpm infra status`. If the Debian host
 > is unreachable, wake it; do not start Rancher Desktop by default.
