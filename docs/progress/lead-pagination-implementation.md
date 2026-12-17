@@ -1,7 +1,7 @@
 # lead — platform upgrade implementation
 
 **State:** implementing (owner approved 2026-12-16T11:51:23-05:00); major backend and UI slices committed; verification/remaining sweep not complete
-**Baseline:** main @ `5784d5c3` (forms admin list cursor; indexes `cb011d00`; UI/analytics `89ec525c`; runtime indexes `9aed2f8c`; search/runtime `e4e0de00`; localized/comms `1a6ebbfc`; workflow `75d78c45`; Wave 1 `068c36ca`)
+**Baseline:** main @ `9479bd59` (post-review fixes; full tests/build passed at `c2f96748`; later seed fix `362737d8`, heading fix `9479bd59`)
 **Plan:** `docs/2026-12-16/MASTER-EXECUTION-PLAN.md` (decisions A–G approved with the implementation request)
 **Owned scope:** all approved plan workstreams; lanes write their own progress files.
 
@@ -22,19 +22,21 @@
 - Committed `cb011d00`: migration 0012 adds five Postgres indexes for analytics/documents/snapshots/schedules keysets. ClickHouse org-wide timestamp/id ordering remains documented residual (needs projection/table order change tested on disposable DB). Dispatched `sweep-remaining` for forms list/export presets, agent/evidence/webhooks/workflow management lists, old legacy content endpoint removal; in progress.
 - `5784d5c3`: GET /api/forms admin list converted to shared cursor page end-to-end (contracts/server Postgres keyset updatedAt+id/client FormsAdmin cursor stack/Previous-Next, archived excluded, lazy env codec, tests). Forms list focused files 140/141 then new list tests 4/4; contracts/server/client/catalog typecheck 0 per lane. Needed new forms admin index DDL recorded but not yet added (partial documents org/updated/id where type=form status<>archived).
 - Remaining residual from sweep-remaining: agent tasks/drafts/registry/tool approvals; evidence records/audit + platform audit; webhook subscriptions/outbound deliveries; workflows list/tokens SDK; legacy /api/documents/:type offset still used by auth settings/editor/prefs/content actions, backend deps; legacy /:type/search no client caller. Forms export presets exempt hard max 10. Evidence candidate indexes for these not yet added. No full suite/build/migrations apply/reset/seed/reviews/live walks yet.
+- Review wave committed `f4863131` and `be314527`: P0 namespace fixed; generic documents list cursor; route refs/path validation; shared-only publish; rows-per-page/name sort + migration 0014; client pager centralization; remaining agent/evidence/webhooks/workflows/flags/audiences/releases lists converted; migration 0015 adds 27 keyset indexes and backfills missing 0014 snapshot. Full typecheck passed. Full tests: 940 files passed/21 skipped, 6317 tests passed/72 skipped at `c2f96748`; production build passed. Fresh schema+`drizzle` ledger reset, all 16 migrations applied (79 tables), cursor-key env JSON corrected, Forms seed cursor consumer fixed `362737d8`, `seed:demo:full` and forced seed completed.
+- Live browser walks: Content list (9 rows, cursor page no repeats), dedicated editor, Publish dialog unchanged state, Routes and Layouts screens. Header/copy duplication found live and fixed `9479bd59`. Localization test fixture enabled en-US/fr-FR (JSON array corrected); API saved French draft, live editor showed fr-FR Not published and dialog only changed Title for fr-FR, confirmed scoped publish. DB `document_publications` verifies en-US `Blue Sneakers` and fr-FR `Chaussures Bleues`; draft revision 8. Storefront product page has a pre-existing currency-render error so browser text could not be used as public read evidence.
 
 ## In flight
 
-- No implementation agents active; goal remains active for next round.
+- `content-scale-benchmark`: isolated `noname_content_bench` DB has all 16 migrations; first 50k bulk insert hit 30s statement timeout, was switched to offline load/index rebuild for 1M. No benchmark numbers yet; app DB untouched.
 
 ## Next
 
-1. Dispatch remaining domain lanes: agents/evidence/webhooks/workflows management lists + clients (cursor conversion shared codec/tests), forms admin list index migration 0013, old eval route cleanup, legacy `/api/documents/:type` client dependency removal.
-2. Then full gates/build, dual reviews, reset/migrate/seed (migrations through 0012 applied only later), real-browser walks, 1M benchmark, closure. Do not close active goal.
+1. Fix final-review open findings: unbounded HTTP GETs in documents content-types/layout versions/ref-backrefs, auth team roster and scope endpoints, Nango connections, extension installs, preview comments, platform credential reconcile, audience versions/experience-bindings; layout picker/approval queue/editor picker silent top-N; flag evaluation 500 cap; auth/editor prefs all-page loops; dot-segment canonical route path. Also recompute route contract census if routes change.
+2. Collect benchmark 1M results; tune/report honestly if target misses. Re-review fixes, rerun final tests/build and safe live walks, then closure only if all done.
 
 ## Gates / evidence
 
-- Wave 1–2 lane scoped checks plus full workspace `pnpm -r typecheck` exit 0 after every integration including 89ec525c. Index lane checks after 0012: db:check, two schema-index test files 4 tests, migration-journal 4, server typecheck all 0. Forms list lane client/server/catalog/contracts typechecks 0. No full test/build, DB migration/reset/seed, browser walks, required reviews or benchmark yet.
+- Full workspace typecheck passed multiple times incl integrated head. Full tests: 940 files passed/21 skipped, 6317 tests passed/72 skipped at `c2f96748` (two tiny later copy/seed fixes had focused checks only). Production build passed at `c2f96748`. Migrations applied fresh through 0015 and full seed completed. Content list/editor/publish dialog/Routes/Layouts browser walks done; localized draft+publish verified. Final delta review says NOT COMPLETE (residual list above); scale benchmark pending.
 - Heavy-work budget: max two scoped CPU-heavy commands globally; full-tree/benchmark/browser exclusive to coordinator.
 
 ## Resume
