@@ -325,3 +325,85 @@ cutover. This gives platform operators runtime control without giving tenant adm
 platform authority and without weakening the existing server-side checks.
 
 No implementation is performed by this RFC.
+
+## 11. Platform-operator job inventory and tenant self-service
+
+The investigation should start from **tenant lifecycle and cross-tenant risk**, not from
+copying tenant admin screens into a platform console. A platform screen is justified when a
+tenant cannot or must not do the job for itself.
+
+### 11.1 What tenants already self-manage
+
+- **Acquisition:** the public `/signup` platform surface exists for a person with no tenant:
+  request → email verification → provisioning progress → ready. Its APIs are
+  `POST /api/signup`, `/verify`, `/status`, `/retry` and `GET /slug`. It is the intended
+  self-serve tenant-creation path, not an operator-only feature. It still needs a live
+  end-to-end exercise with email delivery and provisioning in the target environment.
+- **Normal store administration:** tenant admins (and delegated staff by permission)
+  manage content, routes, layouts, forms, workflows, orders, auth settings, site domain,
+  integrations, team members, content access, agents, audiences, analytics, flags, replay
+  and traces. Platform operators should not duplicate those daily tenant workflows.
+- **Tenant-level configuration:** tenant settings and `tenant:manage` govern a store's own
+  domain, audiences, preview and similar settings. This is different from platform tenant
+  lifecycle management (§2.2).
+
+### 11.2 What platform operators can do today
+
+Existing operator APIs cover the non-delegable control plane:
+
+- tenant directory and per-tenant detail, provisioning state, health verdict and verdict
+  acknowledgement, history, invite;
+- create tenant directly, backfill pre-existing tenants, rollback a tenant, offboard and
+  purge (destructive lifecycle operations);
+- tenant site-domain override;
+- cross-tenant release rollout;
+- platform-wide schedules, platform audit and credential reconcile;
+- human/service-account access guarded by `platform_operator`.
+
+These are the right kind of platform powers: they cross the tenant boundary or repair the
+tenant lifecycle. The browser console for a human operator is currently broken (§2.3);
+the APIs work.
+
+### 11.3 Useful next operator capabilities
+
+Candidate capability map (design candidates only; no code or API is added by this list):
+
+| Candidate | Operator job | Why the tenant cannot do it | Notes / existing base |
+|---|---|---|---|
+| Tenant onboarding cockpit | See signup requests and their verification/provisioning state; resend verification/invite; retry stalled provisioning; cancel a pending claim | Signup status currently belongs to a one-tab bearer; one tenant cannot see or repair another tenant's onboarding | Build on existing signup/provisioning records; never expose the signup bearer or password |
+| Tenant lifecycle with dry-run | Suspend/offboard/rollback/purge with an affected-resources preview, typed confirmation, job progress and history | Only the platform crosses tenant boundaries; purge is destructive | Existing rollback/purge/rollback APIs and history exist; add safe preview and explicit status transitions before more buttons |
+| Tenant health and support overview | Provisioning, domain resolution, enabled extensions/integration health, storage/queue warnings, last platform errors | Tenant sees only its own site; needs cross-tenant aggregate metadata for incident response | Metadata/health only, never customer content or credentials; every view audited |
+| Plan, entitlement and quota management | Set plan/limits and enable or disable platform entitlements per tenant, with effective-state explanation | Tenant admins cannot decide their commercial plan or cross-tenant capacity | `tenant_directory.plan` exists as a field but do not assume enforcement exists; first check the entitlement/quota domains before exposing controls |
+| Global defaults and template rollout | Publish a tenant-facing content-type, layout, feature flag or admin theme to a set of tenants with per-tenant override/rollback | The template is platform-owned and shared across tenants | Reuse release-wave/preview mechanics; do not silently overwrite tenant-authored documents |
+| Admin announcements/help content | Maintain platform-owned notices, links and help copy shown in admin panels | It is platform content visible across tenants; not tenant content | Fits the `admin_panel`/platform admin content model in §6 |
+| Scoped support access | Time-limited, audited support view for one tenant when necessary | Tenant support may require seeing tenant-specific state | High risk; start with read-only metadata/health. Full impersonation or content access needs a separate RFC, explicit consent/approval, visible banner and complete audit |
+| Credential reconciliation | Review recorded vs live platform grants, apply recorded changes, explain stale/unrecorded grants | Tenant users cannot manage platform ZITADEL grants | Existing guarded APIs; present page status and operator identity, never grant values in URLs |
+
+Not recommended as v1 platform features:
+
+- duplicating tenant content editors, forms, workflows or team UIs in the platform console;
+- allowing platform operators to edit customer content by default;
+- unrestricted impersonation without a separate approval/audit design;
+- letting tenant admins configure platform routes or permissions (already rejected in §5–6).
+
+### 11.4 How to investigate each candidate
+
+Use the same evidence-first method as the pagination RFC:
+
+1. Walk the tenant lifecycle (`prospect → signup → verify → provisioning → ready → healthy →
+   plan change/suspend → offboard/purge`) and name the actor at each step.
+2. Inventory the current operator route table and UI: `packages/contracts/src/platform.ts`,
+   tenant lifecycle contracts, platform actions and `admin_platform` spec. Mark each job as
+   working, missing, or unsafe.
+3. Check the tenant-side equivalent in the same pass. If a tenant can already do the job,
+   do not duplicate it; if only a platform operator may do it, name the permission and
+   server check it needs.
+4. For each candidate record: value, authority boundary, sensitivity, existing API/store,
+   audit requirement, destructive blast radius, and whether self-service already covers
+   it. Test the core with the existing unit/route suites before proposing UI.
+5. Prefer **least privilege**: platform operators see aggregate/operational metadata by
+   default; tenant content, secrets and user sessions require a separately approved
+   support-access design.
+6. Do not add a platform capability just to fill a menu. The first implementation wave
+   should be the admin panel/route registry plus the onboarding/lifecycle recovery and
+   health overview; higher-risk capabilities are separate RFCs with their own gates.
