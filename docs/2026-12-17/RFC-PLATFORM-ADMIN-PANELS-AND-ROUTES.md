@@ -100,9 +100,10 @@ family:
 - The client obtains the admin route manifest from the server for the signed-in org. It no
   longer imports a static admin path/nav table. A missing or invalid manifest is an explicit
   error, never a silent fallback to a code list.
-- Tenant admins receive only a permission-filtered, read-only projection for their own tenant
-  admin. They cannot create or change admin routes/panels. Platform-only routes never enter
-  a tenant admin's manifest.
+- Tenant admins receive a permission-filtered, read-only projection of **tenant-surface**
+  admin routes/panels only. Platform-surface route and panel records are never included in
+  their manifest, not even as read-only metadata. Tenant admins cannot create or change any
+  admin route/panel, and they are not told the paths or names of platform-only admin pages.
 
 The **one hardcoding exception** is the bootstrap/auth protocol: login, OIDC callback,
 session/logout, the manifest endpoint itself and the renderer/component/action registry.
@@ -217,6 +218,11 @@ Enforcement points:
 5. **Recovery/anti-lockout** — login, logout, OIDC callback and the route manager itself are
    reserved system routes. The manager cannot archive/delete the last route-manager entry
    or hide all platform navigation.
+
+An unauthenticated visit to an admin URL redirects to sign-in as today. A signed-in tenant
+admin who guesses a platform-only URL receives the same generic “panel not available”
+response as any other unavailable panel; the API returns 403/404 without revealing whether
+the platform route exists. Platform surfaces are never exposed for “discoverability”.
 
 Resolve the existing naming ambiguity: keep `tenant:manage` as a tenant-owned settings
 permission but never use that name for platform tenant provisioning. Consider a future
