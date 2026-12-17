@@ -236,6 +236,25 @@ describe("platform admin API flow", () => {
     );
     expect(badPath.status).toBe(400);
     expect(((await badPath.json()) as { code: string }).code).toBe("VALIDATION_ERROR");
+
+    const badId = await root.request("/api/platform/admin/panels/not-a-uuid");
+    expect(badId.status).toBe(404);
+
+    const systemClaim = await root.request(
+      "/api/platform/admin/routes",
+      json("POST", {
+        path: "/admin/home",
+        panelRef: "11111111-1111-4111-8111-111111111111",
+        title: "Caller-declared system route",
+        section: "home",
+        order: 1,
+        surface: "platform",
+        requiredPermissions: [],
+        system: true,
+      }),
+    );
+    expect(systemClaim.status).toBe(400);
+    expect(((await systemClaim.json()) as { code: string }).code).toBe("VALIDATION_ERROR");
   });
 
   it("walks a panel list through the HTTP cursor and rejects a cursor for another query", async () => {

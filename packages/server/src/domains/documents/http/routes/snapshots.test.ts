@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import { registerSnapshotRoutes } from "./snapshots";
 
 const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
@@ -31,6 +32,8 @@ function storage() {
       promotedAt: null,
     })),
     listSnapshots: vi.fn(async () => []),
+    findDocumentsByIds: vi.fn(async () => []),
+    listSnapshotDocuments: vi.fn(async () => []),
     publishToPreview: vi.fn(async () => ({ published: 2 })),
     promoteSnapshot: vi.fn(async () => ({ promoted: 2 })),
   };
@@ -56,6 +59,7 @@ function app(store: ReturnType<typeof storage>, preview = trace()) {
     authorization: {} as never,
     preview: preview as never,
   });
+  routes.onError((error, c) => handleDomainError(error, c) ?? c.json({ error: "Internal" }, 500));
   return { routes, preview };
 }
 
@@ -98,6 +102,30 @@ describe("preview snapshot routes", () => {
     });
     expect(published.status).toBe(200);
     expect(store.publishToPreview).toHaveBeenCalledWith("org-1", SNAPSHOT, ["doc-1", "doc-2"]);
+  });
+
+  it("refuses to publish reserved platform-admin documents into a preview snapshot", async () => {
+    const store = storage();
+    store.findDocumentsByIds.mockResolvedValue([{ id: "admin-1", type: "admin_panel" }] as never);
+    const response = await app(store).routes.request(`/snapshots/${SNAPSHOT}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ documentIds: ["admin-1"] }),
+    });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { code: string }).code).toBe("ADMIN_REGISTRY_RESERVED");
+    expect(store.publishToPreview).not.toHaveBeenCalled();
+  });
+
+  it("refuses to promote a snapshot that contains a reserved platform-admin document", async () => {
+    const store = storage();
+    store.listSnapshotDocuments.mockResolvedValue([{ id: "admin-1", type: "admin_route" }] as never);
+    const { routes, preview } = app(store);
+    const response = await routes.request(`/snapshots/${SNAPSHOT}/promote`, { method: "POST" });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { code: string }).code).toBe("ADMIN_REGISTRY_RESERVED");
+    expect(store.promoteSnapshot).not.toHaveBeenCalled();
+    expect(preview.audit).not.toHaveBeenCalled();
   });
 
   it("promotes a changeset whose trace has no blocker, and audits the actor", async () => {

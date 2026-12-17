@@ -1,8 +1,5 @@
-CREATE INDEX "documents_platform_admin_panels_list_idx" ON "documents" USING btree ("org_id","updated_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "documents"."type" = 'admin_panel';--> statement-breakpoint
-CREATE INDEX "documents_platform_admin_panels_status_list_idx" ON "documents" USING btree ("org_id","status","updated_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "documents"."type" = 'admin_panel';--> statement-breakpoint
-CREATE INDEX "documents_platform_admin_routes_list_idx" ON "documents" USING btree ("org_id","updated_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "documents"."type" = 'admin_route';--> statement-breakpoint
-CREATE INDEX "documents_platform_admin_routes_status_list_idx" ON "documents" USING btree ("org_id","status","updated_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "documents"."type" = 'admin_route';--> statement-breakpoint
-CREATE INDEX "documents_platform_admin_panels_published_idx" ON "documents" USING btree ("org_id") WHERE "documents"."type" = 'admin_panel' AND "documents"."status" = 'published';--> statement-breakpoint
-CREATE INDEX "documents_platform_admin_routes_published_idx" ON "documents" USING btree ("org_id") WHERE "documents"."type" = 'admin_route' AND "documents"."status" = 'published';--> statement-breakpoint
-CREATE UNIQUE INDEX "documents_admin_route_platform_path_unique" ON "documents" USING btree ("org_id",("data"->>'path')) WHERE "documents"."type" = 'admin_route' AND "documents"."status" <> 'archived' AND ("documents"."data"->>'surface') IN ('platform','both');--> statement-breakpoint
-CREATE UNIQUE INDEX "documents_admin_route_tenant_path_unique" ON "documents" USING btree ("org_id",("data"->>'path')) WHERE "documents"."type" = 'admin_route' AND "documents"."status" <> 'archived' AND ("documents"."data"->>'surface') IN ('tenant','both');
+-- Platform-admin registry indexes are intentionally NOT built inside this Drizzle transaction.
+-- `documents` is a hot table and a non-concurrent CREATE INDEX would hold a write lock for the full build.
+-- The concurrent DDL lives in drizzle/concurrent/0017_platform_admin_registry_indexes.sql and is applied
+-- outside a transaction by src/migrate.ts (the package's db:migrate script and the deploy migrate Job).
+-- This journal entry keeps the schema snapshot/next db:generate in sync; the concurrent runner is idempotent.

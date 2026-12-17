@@ -36,7 +36,12 @@ import type {
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
 import { parseDocumentRef } from "../../../kernel/documents/refs";
-import { ConflictError, NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  DomainError,
+  NotFoundError,
+  StorageError,
+} from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
 import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
 import { SnapshotEvents } from "../events";
@@ -51,6 +56,7 @@ import {
 } from "../schema";
 import { composePublishedBlobs } from "../shared/content-publication";
 import { normalizeAuthConfig } from "../tenant/auth-config";
+import { isAdminRegistryDocumentType } from "../validation/document-type-rules";
 import {
   refreshContentAdminProjection,
   refreshContentAdminProjectionsForOrg,
@@ -110,13 +116,12 @@ export type DocumentStorageWithListQueries = DocumentStorage &
   Pick<
     PlatformAdminStore,
     | "listPlatformAdminRows"
-    | "listPlatformAdminRoutesByPath"
+    | "listOpenPlatformAdminRoutes"
     | "listPublishedPlatformAdminRows"
-    | "createPlatformAdminDraft"
-    | "savePlatformAdminDraft"
-    | "publishPlatformAdminDocument"
-    | "archivePlatformAdminDocument"
+    | "getLatestPlatformAdminSnapshot"
+    | "listLatestPlatformAdminSnapshots"
     | "listPlatformAdminVersions"
+    | "withPlatformAdminTransaction"
   > & {
   listFormRows(
     orgId: string,
@@ -710,6 +715,14 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             .where(and(eq(documents.orgId, orgId), eq(documents.id, documentId)))
             .limit(1);
           if (!source) throw new NotFoundError("Document", documentId);
+          if (isAdminRegistryDocumentType(source.type)) {
+            throw new DomainError(
+              "Reserved platform-admin documents cannot be published into a preview snapshot.",
+              "ADMIN_REGISTRY_RESERVED",
+              409,
+              { documentId },
+            );
+          }
 
           // One row per (org, type, key, segment, environment): a preview publish upserts that row,
           // it does not add a version. The draft row (live environment) is never touched.
@@ -790,6 +803,15 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             ),
           );
         if (rows.length === 0) throw new StorageError("Snapshot has no documents");
+        const reserved = rows.find((row) => isAdminRegistryDocumentType(row.type));
+        if (reserved) {
+          throw new DomainError(
+            "Reserved platform-admin documents cannot be promoted from a preview snapshot.",
+            "ADMIN_REGISTRY_RESERVED",
+            409,
+            { documentId: reserved.id },
+          );
+        }
 
         let promoted = 0;
         for (const row of rows) {
@@ -958,6 +980,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documents.orgId, orgId),
             eq(documents.snapshotId, snapshotId),
             eq(documents.environment, "preview"),
+            sql`${documents.type} NOT IN ('admin_panel','admin_route')`,
             or(
               ...refs.map((ref) =>
                 and(
@@ -987,6 +1010,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documents.orgId, orgId),
             eq(documents.snapshotId, snapshotId),
             eq(documents.environment, "preview"),
+            sql`${documents.type} NOT IN ('admin_panel','admin_route')`,
           ),
         )
         .orderBy(asc(documents.id));
@@ -1004,6 +1028,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documents.key, key),
             eq(documents.segment, segment),
             eq(documents.environment, "preview"),
+            sql`${documents.type} NOT IN ('admin_panel','admin_route')`,
           ),
         )
         .limit(1);

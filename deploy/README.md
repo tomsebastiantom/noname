@@ -292,7 +292,8 @@ kubectl kustomize deploy/overlays/prod > /dev/null           # renders the Scale
 kubectl apply --dry-run=client --validate=false -k deploy/base   # parses as API objects
 
 # 2. One-time on an existing cluster: Job pod templates changed (resources were added), and a Job template is
-#    immutable. These Jobs are idempotent by construction (migrate: drizzle-kit migrate; s3-init: checks before
+#    immutable. These Jobs are idempotent by construction (migrate: `tsx src/migrate.ts`, journaled Drizzle
+#    migrations followed by the CONCURRENTLY index files under `drizzle/concurrent`; s3-init: checks before
 #    creating), so deleting them is safe and they are recreated by the apply below.
 kubectl -n noname delete job keto-migrate s3-init --ignore-not-found
 

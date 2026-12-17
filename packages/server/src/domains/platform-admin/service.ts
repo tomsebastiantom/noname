@@ -1,6 +1,7 @@
 import {
   isKnownPermission,
   PERMISSIONS,
+  permissionsForServiceRoles,
   type WriteAudit,
 } from "@noname/auth";
 import {
@@ -11,6 +12,7 @@ import {
   adminPanelSaveSchema,
   adminRouteDataSchema,
   adminRouteDraftSchema,
+  adminRoutePathsOverlap,
   adminRouteSaveSchema,
   type AdminDocumentVersionDto,
   type AdminManifest,
@@ -24,16 +26,13 @@ import {
   type AdminRouteDraft,
   type AdminRouteSurface,
 } from "@noname/contracts";
-import { LAYOUT_CATALOGUE, validateLayoutSpec } from "@noname/layout-defaults";
+import { validateLayoutSpec } from "@noname/layout-defaults";
 import type { z } from "zod";
 import {
   buildDataPatchPayload,
   type DocumentOpPayload,
 } from "../../kernel/documents/document-op-payload";
-import type {
-  DocumentDTO,
-  DocumentVersionListRow,
-} from "../../kernel/documents/ports";
+import type { DocumentDTO, DocumentVersionListRow } from "../../kernel/documents/ports";
 import {
   ConflictError,
   DomainError,
@@ -47,19 +46,23 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../kernel/http/pagination";
-import { noteSwallowed } from "../../platform/swallowed";
 import {
   assertTimestampIdCursorPosition,
   type TimestampIdCursorPosition,
 } from "../documents/pagination";
+import { isRegisteredAdminPanelCapability } from "./panel-capabilities";
 import type {
   PlatformAdminListCursorPosition,
   PlatformAdminListFilter,
   PlatformAdminListPageParams,
+  PlatformAdminReads,
   PlatformAdminService,
   PlatformAdminServiceDeps,
+  PlatformAdminSnapshotRecord,
   PlatformAdminVersionCursorPosition,
   PlatformAdminVersionListPageParams,
+  PlatformAdminWriteAudit,
+  PlatformAdminWriteTx,
 } from "./ports";
 
 export const PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND = "platform-admin.panels.list";
@@ -142,49 +145,75 @@ function revisionConflict(expected: number, current: number): DomainError {
   );
 }
 
-function panelDataOf(row: DocumentDTO): AdminPanelData {
+function registryInvalid(
+  reason: string,
+  details: Record<string, unknown>,
+): DomainError {
+  return new DomainError(
+    "The published platform admin registry is inconsistent; refusing to serve or act on a partial definition.",
+    "ADMIN_REGISTRY_INVALID",
+    500,
+    { reason, ...details },
+  );
+}
+
+function storedPanelData(row: DocumentDTO): AdminPanelData {
   const parsed = adminPanelDataSchema.safeParse(row.data);
-  if (!parsed.success) {
-    throw new ValidationError(
-      "admin_panel",
-      `stored panel ${row.id} is invalid: ${parsed.error.issues[0]?.message ?? "unknown shape"}`,
-    );
-  }
+  if (!parsed.success) throw registryInvalid("invalid_admin_panel_row", { documentId: row.id });
   return parsed.data;
 }
 
-function routeDataOf(row: DocumentDTO): AdminRouteData {
+function storedRouteData(row: DocumentDTO): AdminRouteData {
   const parsed = adminRouteDataSchema.safeParse(row.data);
+  if (!parsed.success) throw registryInvalid("invalid_admin_route_row", { documentId: row.id });
+  return parsed.data;
+}
+
+function snapshotPanelData(snapshot: PlatformAdminSnapshotRecord): AdminPanelData {
+  const parsed = adminPanelDataSchema.safeParse(snapshot.data);
   if (!parsed.success) {
-    throw new ValidationError(
-      "admin_route",
-      `stored route ${row.id} is invalid: ${parsed.error.issues[0]?.message ?? "unknown shape"}`,
-    );
+    throw registryInvalid("invalid_admin_panel_snapshot", {
+      documentId: snapshot.documentId,
+      revision: snapshot.revision,
+    });
   }
   return parsed.data;
 }
 
-function panelDto(row: DocumentDTO): AdminPanelDto {
+function snapshotRouteData(snapshot: PlatformAdminSnapshotRecord): AdminRouteData {
+  const parsed = adminRouteDataSchema.safeParse(snapshot.data);
+  if (!parsed.success) {
+    throw registryInvalid("invalid_admin_route_snapshot", {
+      documentId: snapshot.documentId,
+      revision: snapshot.revision,
+    });
+  }
+  return parsed.data;
+}
+
+function panelDto(row: DocumentDTO, publishedRevision: number | null): AdminPanelDto {
   return {
     id: row.id,
     orgId: row.orgId,
     type: ADMIN_PANEL_DOCUMENT_TYPE,
     status: row.status,
     revision: revisionOf(row),
-    data: panelDataOf(row),
+    publishedRevision,
+    data: storedPanelData(row),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
-function routeDto(row: DocumentDTO): AdminRouteDto {
+function routeDto(row: DocumentDTO, publishedRevision: number | null): AdminRouteDto {
   return {
     id: row.id,
     orgId: row.orgId,
     type: ADMIN_ROUTE_DOCUMENT_TYPE,
     status: row.status,
     revision: revisionOf(row),
-    data: routeDataOf(row),
+    publishedRevision,
+    data: storedRouteData(row),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -205,7 +234,7 @@ function normalizePanel(input: AdminPanelDraft): AdminPanelData {
   return parsed.data;
 }
 
-function normalizeRoute(input: AdminRouteDraft, systemFallback?: boolean): AdminRouteData {
+function normalizeRoute(input: AdminRouteDraft, system: boolean): AdminRouteData {
   const candidate = {
     path: input.path.trim(),
     panelRef: input.panelRef,
@@ -215,7 +244,7 @@ function normalizeRoute(input: AdminRouteDraft, systemFallback?: boolean): Admin
     icon: input.icon ?? null,
     surface: input.surface,
     requiredPermissions: [...new Set(input.requiredPermissions)],
-    system: input.system ?? systemFallback ?? false,
+    system,
   };
   const parsed = adminRouteDataSchema.safeParse(candidate);
   if (!parsed.success) throw issueFromZod(parsed.error, "route");
@@ -264,13 +293,19 @@ function assertSpecLimits(spec: unknown): void {
   visit(spec, 0);
 }
 
+type LiveRoute = { revision: number; data: AdminRouteData };
+type LivePanel = { revision: number; data: AdminPanelData };
+type OperatorVisibleRoute = { id: string; data: AdminRouteData };
+
 /**
  * The platform-controlled admin definition domain.
  *
- * A definition is one reserved `documents` row (`admin_panel`/`admin_route`). `revision` is the
- * optimistic concurrency token: every save, publish and archive bumps it. A draft save on a published
- * definition returns it to draft, so the manifest only ever serves what was explicitly published.
- * Publication snapshots live in the shared `document_versions` table and write audit in `document_ops`.
+ * A definition is one reserved `documents` row (`admin_panel`/`admin_route`). The row's `data` is
+ * always the working draft; `revision` is the optimistic CAS token for every save/publish/archive.
+ * Each publish writes an immutable snapshot into `document_versions`; the manifest and every
+ * live-reference/lock decision read the latest snapshot, never a newer draft. Every mutation runs
+ * in `store.withPlatformAdminTransaction`, which holds the per-org registry advisory lock and writes
+ * the row change, its publication snapshot and its `document_ops` audit in one transaction.
  */
 export function createPlatformAdminService(deps: PlatformAdminServiceDeps): PlatformAdminService {
   const { store } = deps;
@@ -279,41 +314,143 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     if (!processCodec) processCodec = cursorCodecFromEnv();
     return processCodec;
   };
-  const knownPanelKeys = new Set(
-    LAYOUT_CATALOGUE.filter((entry) => entry.renderAs === "panel").map((entry) => entry.key),
-  );
-  const isKnownPanelKey = deps.isKnownPanelKey ?? ((key: string) => knownPanelKeys.has(key));
+  const isKnownPanelKey = deps.isKnownPanelKey ?? isRegisteredAdminPanelCapability;
   const isKnownPermissionKey = deps.isKnownPermission ?? isKnownPermission;
+  const operatorPermissions = new Set<string>(permissionsForServiceRoles(["platform_operator"]));
+
+  function lookupRow(
+    reads: PlatformAdminReads,
+    orgId: string,
+    id: string,
+    type: "admin_panel" | "admin_route",
+  ): Promise<DocumentDTO | null> {
+    // Malformed ids must never reach a uuid column in SQL (that would be a 500, not a 404).
+    if (!UUID_RE.test(id)) return Promise.resolve(null);
+    return reads.findDocumentById(orgId, id).then((row) =>
+      row && row.orgId === orgId && row.type === type ? row : null,
+    );
+  }
 
   async function requireRow(
+    reads: PlatformAdminReads,
     orgId: string,
     id: string,
     type: "admin_panel" | "admin_route",
   ): Promise<DocumentDTO> {
-    const row = await store.findDocumentById(orgId, id);
-    if (!row || row.orgId !== orgId || row.type !== type) {
+    const row = await lookupRow(reads, orgId, id, type);
+    if (!row) {
       throw new NotFoundError(type === ADMIN_PANEL_DOCUMENT_TYPE ? "AdminPanel" : "AdminRoute", id);
     }
     return row;
   }
 
-  async function audit(
-    orgId: string,
-    documentId: string,
+  function writeAudit(
     operation: string,
     actor: WriteAudit,
     payload: DocumentOpPayload,
-  ): Promise<void> {
-    await store.recordDocumentOp({
+  ): PlatformAdminWriteAudit {
+    return { operation, audit: actor, payload };
+  }
+
+  async function liveRouteData(
+    reads: PlatformAdminReads,
+    orgId: string,
+  ): Promise<Map<string, LiveRoute>> {
+    const rows = await reads.listPublishedPlatformAdminRows(orgId, ADMIN_ROUTE_DOCUMENT_TYPE);
+    const snapshots = await reads.listLatestPlatformAdminSnapshots(orgId, ADMIN_ROUTE_DOCUMENT_TYPE);
+    const byId = new Map(snapshots.map((snapshot) => [snapshot.documentId, snapshot]));
+    const result = new Map<string, LiveRoute>();
+    for (const row of rows) {
+      const snapshot = byId.get(row.id);
+      if (!snapshot) {
+        throw registryInvalid("published_admin_route_missing_snapshot", { documentId: row.id });
+      }
+      result.set(row.id, {
+        revision: snapshot.revision,
+        data: snapshotRouteData(snapshot),
+      });
+    }
+    return result;
+  }
+
+  async function livePanelData(
+    reads: PlatformAdminReads,
+    orgId: string,
+  ): Promise<Map<string, LivePanel>> {
+    const rows = await reads.listPublishedPlatformAdminRows(orgId, ADMIN_PANEL_DOCUMENT_TYPE);
+    const snapshots = await reads.listLatestPlatformAdminSnapshots(
       orgId,
-      documentId,
-      operation,
-      audit: actor,
-      payload,
-    });
+      ADMIN_PANEL_DOCUMENT_TYPE,
+    );
+    const byId = new Map(snapshots.map((snapshot) => [snapshot.documentId, snapshot]));
+    const result = new Map<string, LivePanel>();
+    for (const row of rows) {
+      const snapshot = byId.get(row.id);
+      if (!snapshot) {
+        throw registryInvalid("published_admin_panel_missing_snapshot", { documentId: row.id });
+      }
+      result.set(row.id, {
+        revision: snapshot.revision,
+        data: snapshotPanelData(snapshot),
+      });
+    }
+    return result;
+  }
+
+  function isOperatorVisible(data: AdminRouteData, panelIds: ReadonlySet<string>): boolean {
+    return (
+      isPlatformVisible(data.surface) &&
+      data.requiredPermissions.every((permission) => operatorPermissions.has(permission)) &&
+      panelIds.has(data.panelRef)
+    );
+  }
+
+  function operatorVisibleRoutes(
+    routes: ReadonlyMap<string, LiveRoute>,
+    panelIds: ReadonlySet<string>,
+  ): OperatorVisibleRoute[] {
+    const visible: OperatorVisibleRoute[] = [];
+    for (const [id, route] of routes) {
+      if (isOperatorVisible(route.data, panelIds)) visible.push({ id, data: route.data });
+    }
+    return visible;
+  }
+
+  function hasRouteManagerAccess(route: AdminRouteData): boolean {
+    return route.requiredPermissions.includes(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE);
+  }
+
+  /**
+   * Anti-lockout invariant in manifest terms: count routes a `platform_operator` would actually
+   * receive in the platform manifest, then refuse a transition that removes the last platform
+   * entry or the last route-manager entry from that operator-visible set.
+   */
+  function assertOperatorAccessPreserved(
+    current: readonly OperatorVisibleRoute[],
+    after: readonly OperatorVisibleRoute[],
+  ): void {
+    if (current.length > 0 && after.length === 0) {
+      throw new DomainError(
+        "The last operator-visible platform navigation route cannot be removed from the manifest.",
+        "LAST_PLATFORM_ROUTE",
+        409,
+        { visibleBefore: current.length, visibleAfter: after.length },
+      );
+    }
+    const hadManager = current.some((route) => hasRouteManagerAccess(route.data));
+    const hasManager = after.some((route) => hasRouteManagerAccess(route.data));
+    if (hadManager && !hasManager) {
+      throw new DomainError(
+        "The last operator-visible route-manager entry cannot be removed from the manifest.",
+        "LAST_ROUTE_MANAGER_ACCESS",
+        409,
+        { visibleBefore: current.length, visibleAfter: after.length },
+      );
+    }
   }
 
   async function validatePanelReferences(
+    reads: PlatformAdminReads,
     orgId: string,
     data: AdminPanelData,
     mode: "draft" | "publish",
@@ -331,7 +468,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       );
     }
     if (data.contentRefs.length === 0) return;
-    const documents = await store.findDocumentsByIds(orgId, data.contentRefs);
+    const documents = await reads.findDocumentsByIds(orgId, data.contentRefs);
     const byId = new Map(documents.map((row) => [row.id, row]));
     for (const ref of data.contentRefs) {
       const target = byId.get(ref);
@@ -353,10 +490,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     }
   }
 
-  async function validateRouteData(
+  async function validateRouteDraft(
+    reads: PlatformAdminReads,
     orgId: string,
     data: AdminRouteData,
-    mode: "draft" | "publish",
     exceptId?: string,
   ): Promise<void> {
     for (const permission of data.requiredPermissions) {
@@ -367,7 +504,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         );
       }
     }
-    const panel = await store.findDocumentById(orgId, data.panelRef);
+    const panel = await reads.findDocumentById(orgId, data.panelRef);
     if (
       !panel ||
       panel.orgId !== orgId ||
@@ -379,68 +516,80 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         `panel '${data.panelRef}' does not exist as an admin panel`,
       );
     }
-    if (mode === "publish" && panel.status !== "published") {
-      throw new ValidationError("panelRef", `panel '${data.panelRef}' is not published`);
-    }
-    await assertPathAvailable(orgId, data.path, data.surface, exceptId);
-  }
-
-  async function assertPathAvailable(
-    orgId: string,
-    path: string,
-    surface: AdminRouteSurface,
-    exceptId?: string,
-  ): Promise<void> {
-    const rows = await store.listPlatformAdminRoutesByPath(orgId, path);
-    for (const row of rows) {
-      if (row.id === exceptId || row.type !== ADMIN_ROUTE_DOCUMENT_TYPE) continue;
-      if (row.status === "archived" || row.orgId !== orgId) continue;
-      const other = routeDataOf(row);
-      if (!surfacesOverlap(other.surface, surface)) continue;
+    // Draft-path reservation against every open route draft. Semantic overlap (parameter names,
+    // static-vs-parameter) is rejected here; publish re-checks against the live snapshots.
+    const openRoutes = await reads.listOpenPlatformAdminRoutes(orgId);
+    for (const row of openRoutes) {
+      if (row.id === exceptId) continue;
+      const other = storedRouteData(row);
+      if (!surfacesOverlap(other.surface, data.surface)) continue;
+      if (!adminRoutePathsOverlap(other.path, data.path)) continue;
       throw new ConflictError(
-        `An admin route already exists for '${path}' on the ${other.surface} surface`,
-        { path, surface, conflictingId: row.id },
+        `An admin route already exists for a path overlapping '${data.path}' on the ${other.surface} surface`,
+        {
+          path: data.path,
+          conflictingPath: other.path,
+          surface: data.surface,
+          conflictingSurface: other.surface,
+          conflictingId: row.id,
+        },
       );
     }
   }
 
-  /**
-   * Removing a published platform-visible route from the manifest is an anti-lockout action:
-   * it may not remove the last platform navigation entry, nor the last route-manager entry.
-   */
-  async function assertMayHidePublishedRoute(orgId: string, row: DocumentDTO, data: AdminRouteData) {
-    if (row.status !== "published" || !isPlatformVisible(data.surface)) return;
-    const liveRows = (await store.listPublishedPlatformAdminRows(orgId, ADMIN_ROUTE_DOCUMENT_TYPE)).filter(
-      (candidate) => candidate.id !== row.id,
-    );
-    const liveRoutes: AdminRouteData[] = [];
-    for (const candidate of liveRows) {
-      try {
-        liveRoutes.push(routeDataOf(candidate));
-      } catch (cause) {
-        noteSwallowed("platform-admin.lock-scan", cause);
+  async function validateRouteForPublish(
+    tx: PlatformAdminWriteTx,
+    orgId: string,
+    data: AdminRouteData,
+    routeId: string,
+  ): Promise<void> {
+    for (const permission of data.requiredPermissions) {
+      if (!isKnownPermissionKey(permission)) {
+        throw new ValidationError(
+          "requiredPermissions",
+          `unknown permission '${permission}'; a route only declares a permission, it never grants one`,
+        );
       }
     }
-    const platformVisible = liveRoutes.filter((route) => isPlatformVisible(route.surface));
-    if (platformVisible.length === 0) {
-      throw new DomainError(
-        "The last published platform navigation route cannot be archived or unpublished.",
-        "LAST_PLATFORM_ROUTE",
-        409,
-        { routeId: row.id },
+    const panel = await tx.findDocumentById(orgId, data.panelRef);
+    if (
+      !panel ||
+      panel.orgId !== orgId ||
+      panel.type !== ADMIN_PANEL_DOCUMENT_TYPE ||
+      panel.status === "archived"
+    ) {
+      throw new ValidationError(
+        "panelRef",
+        `panel '${data.panelRef}' does not exist as an admin panel`,
       );
     }
-    if (
-      data.requiredPermissions.includes(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE) &&
-      !platformVisible.some((route) =>
-        route.requiredPermissions.includes(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE),
-      )
-    ) {
-      throw new DomainError(
-        "The last published route-manager entry cannot be archived or unpublished.",
-        "LAST_ROUTE_MANAGER_ACCESS",
-        409,
-        { routeId: row.id },
+    if (panel.status !== "published") {
+      throw new ValidationError("panelRef", `panel '${data.panelRef}' is not published`);
+    }
+    const panelSnapshot = await tx.getLatestPlatformAdminSnapshot(
+      orgId,
+      data.panelRef,
+      ADMIN_PANEL_DOCUMENT_TYPE,
+    );
+    if (!panelSnapshot) {
+      throw registryInvalid("published_admin_panel_missing_snapshot", {
+        documentId: data.panelRef,
+      });
+    }
+    const liveRoutes = await liveRouteData(tx, orgId);
+    for (const [otherId, other] of liveRoutes) {
+      if (otherId === routeId) continue;
+      if (!surfacesOverlap(other.data.surface, data.surface)) continue;
+      if (!adminRoutePathsOverlap(other.data.path, data.path)) continue;
+      throw new ConflictError(
+        `A published admin route already serves a path overlapping '${data.path}' on the ${other.data.surface} surface`,
+        {
+          path: data.path,
+          conflictingPath: other.data.path,
+          surface: data.surface,
+          conflictingSurface: other.data.surface,
+          conflictingId: otherId,
+        },
       );
     }
   }
@@ -452,59 +601,42 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     data: AdminPanelData;
     actor: WriteAudit;
   }): Promise<AdminPanelDto> {
-    const existing = await requireRow(input.orgId, input.id, ADMIN_PANEL_DOCUMENT_TYPE);
-    if (existing.status === "archived") {
-      throw new ConflictError("An archived admin panel cannot be modified; create a new one.", {
+    return store.withPlatformAdminTransaction(input.orgId, async (tx) => {
+      const existing = await requireRow(tx, input.orgId, input.id, ADMIN_PANEL_DOCUMENT_TYPE);
+      if (existing.status === "archived") {
+        throw new ConflictError("An archived admin panel cannot be modified; create a new one.", {
+          id: input.id,
+        });
+      }
+      const currentRevision = revisionOf(existing);
+      if (currentRevision !== input.expectedRevision) {
+        throw revisionConflict(input.expectedRevision, currentRevision);
+      }
+      const previous = storedPanelData(existing);
+      await validatePanelReferences(tx, input.orgId, input.data, "draft");
+      const saved = await tx.savePlatformAdminDraft({
+        orgId: input.orgId,
         id: input.id,
+        type: ADMIN_PANEL_DOCUMENT_TYPE,
+        expectedRevision: input.expectedRevision,
+        data: input.data,
+        audit: writeAudit(
+          "platform_admin.panel.save",
+          input.actor,
+          buildDataPatchPayload(previous, input.data),
+        ),
       });
-    }
-    const currentRevision = revisionOf(existing);
-    if (currentRevision !== input.expectedRevision) {
-      throw revisionConflict(input.expectedRevision, currentRevision);
-    }
-    const previous = panelDataOf(existing);
-    // A panel referenced by a published route must not silently disappear from the manifest: a
-    // draft save would flip it to draft. Keep it published (the new revision is snapshotted and
-    // live immediately) so an operator cannot hide live navigation — including reserved system
-    // routes — just by editing the panel it points at.
-    const keepPublished =
-      existing.status === "published" &&
-      (await store.listPublishedPlatformAdminRows(input.orgId, ADMIN_ROUTE_DOCUMENT_TYPE)).some(
-        (route) => {
-          try {
-            return routeDataOf(route).panelRef === input.id;
-          } catch (cause) {
-            noteSwallowed("platform-admin.panel-save-in-use-scan", cause);
-            return false;
-          }
-        },
+      if (!saved) {
+        const latest = await requireRow(tx, input.orgId, input.id, ADMIN_PANEL_DOCUMENT_TYPE);
+        throw revisionConflict(input.expectedRevision, revisionOf(latest));
+      }
+      const snapshot = await tx.getLatestPlatformAdminSnapshot(
+        input.orgId,
+        input.id,
+        ADMIN_PANEL_DOCUMENT_TYPE,
       );
-    await validatePanelReferences(
-      input.orgId,
-      input.data,
-      keepPublished ? "publish" : "draft",
-    );
-    const saved = await store.savePlatformAdminDraft({
-      orgId: input.orgId,
-      id: input.id,
-      type: ADMIN_PANEL_DOCUMENT_TYPE,
-      expectedRevision: input.expectedRevision,
-      data: input.data,
-      keepPublished,
-      ...(keepPublished ? { publishedBy: input.actor.actorId } : {}),
+      return panelDto(saved, snapshot?.revision ?? null);
     });
-    if (!saved) {
-      const latest = await requireRow(input.orgId, input.id, ADMIN_PANEL_DOCUMENT_TYPE);
-      throw revisionConflict(input.expectedRevision, revisionOf(latest));
-    }
-    await audit(
-      input.orgId,
-      input.id,
-      "platform_admin.panel.save",
-      input.actor,
-      buildDataPatchPayload(previous, input.data),
-    );
-    return panelDto(saved);
   }
 
   async function saveRoute(input: {
@@ -514,74 +646,87 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     data: AdminRouteData;
     actor: WriteAudit;
   }): Promise<AdminRouteDto> {
-    const existing = await requireRow(input.orgId, input.id, ADMIN_ROUTE_DOCUMENT_TYPE);
-    if (existing.status === "archived") {
-      throw new ConflictError("An archived admin route cannot be modified; create a new one.", {
-        id: input.id,
-      });
-    }
-    const currentRevision = revisionOf(existing);
-    if (currentRevision !== input.expectedRevision) {
-      throw revisionConflict(input.expectedRevision, currentRevision);
-    }
-    const previous = routeDataOf(existing);
-    const existingSystem = previous.system;
-    if (input.data.system !== existingSystem) {
-      throw new DomainError(
-        "The system flag is assigned when the route is created and cannot be changed.",
-        "ADMIN_ROUTE_SYSTEM_IMMUTABLE",
-        409,
-        { routeId: input.id },
-      );
-    }
-    if (existingSystem) {
-      for (const field of [
-        "path",
-        "panelRef",
-        "surface",
-        "requiredPermissions",
-      ] as const) {
-        if (stringifyAnnotation(previous[field]) !== stringifyAnnotation(input.data[field])) {
-          throw new DomainError(
-            `System route field '${field}' is reserved and cannot be changed; only its presentation may be edited.`,
-            "SYSTEM_ROUTE_LOCKED",
-            409,
-            { routeId: input.id, field },
-          );
+    return store.withPlatformAdminTransaction(input.orgId, async (tx) => {
+      const existing = await requireRow(tx, input.orgId, input.id, ADMIN_ROUTE_DOCUMENT_TYPE);
+      if (existing.status === "archived") {
+        throw new ConflictError("An archived admin route cannot be modified; create a new one.", {
+          id: input.id,
+        });
+      }
+      const currentRevision = revisionOf(existing);
+      if (currentRevision !== input.expectedRevision) {
+        throw revisionConflict(input.expectedRevision, currentRevision);
+      }
+      const previous = storedRouteData(existing);
+      if (input.data.system !== previous.system) {
+        throw new DomainError(
+          "The system flag is assigned when the route is created and cannot be changed.",
+          "ADMIN_ROUTE_SYSTEM_IMMUTABLE",
+          409,
+          { routeId: input.id },
+        );
+      }
+      if (previous.system) {
+        for (const field of ["path", "panelRef", "surface", "requiredPermissions"] as const) {
+          if (stringifyAnnotation(previous[field]) !== stringifyAnnotation(input.data[field])) {
+            throw new DomainError(
+              `System route field '${field}' is reserved and cannot be changed; only its presentation may be edited.`,
+              "SYSTEM_ROUTE_LOCKED",
+              409,
+              { routeId: input.id, field },
+            );
+          }
         }
       }
-    }
-    const keepPublished = existingSystem && existing.status === "published";
-    await validateRouteData(
-      input.orgId,
-      input.data,
-      keepPublished ? "publish" : "draft",
-      input.id,
-    );
-    if (!keepPublished) {
-      await assertMayHidePublishedRoute(input.orgId, existing, previous);
-    }
-    const saved = await store.savePlatformAdminDraft({
-      orgId: input.orgId,
-      id: input.id,
-      type: ADMIN_ROUTE_DOCUMENT_TYPE,
-      expectedRevision: input.expectedRevision,
-      data: input.data,
-      keepPublished,
-      ...(keepPublished ? { publishedBy: input.actor.actorId } : {}),
+      await validateRouteDraft(tx, input.orgId, input.data, input.id);
+      const saved = await tx.savePlatformAdminDraft({
+        orgId: input.orgId,
+        id: input.id,
+        type: ADMIN_ROUTE_DOCUMENT_TYPE,
+        expectedRevision: input.expectedRevision,
+        data: input.data,
+        audit: writeAudit(
+          "platform_admin.route.save",
+          input.actor,
+          buildDataPatchPayload(previous, input.data),
+        ),
+      });
+      if (!saved) {
+        const latest = await requireRow(tx, input.orgId, input.id, ADMIN_ROUTE_DOCUMENT_TYPE);
+        throw revisionConflict(input.expectedRevision, revisionOf(latest));
+      }
+      const snapshot = await tx.getLatestPlatformAdminSnapshot(
+        input.orgId,
+        input.id,
+        ADMIN_ROUTE_DOCUMENT_TYPE,
+      );
+      return routeDto(saved, snapshot?.revision ?? null);
     });
-    if (!saved) {
-      const latest = await requireRow(input.orgId, input.id, ADMIN_ROUTE_DOCUMENT_TYPE);
-      throw revisionConflict(input.expectedRevision, revisionOf(latest));
-    }
-    await audit(
-      input.orgId,
-      input.id,
-      "platform_admin.route.save",
-      input.actor,
-      buildDataPatchPayload(previous, input.data),
-    );
-    return routeDto(saved);
+  }
+
+  async function createRouteWithSystem(
+    orgId: string,
+    rawInput: AdminRouteDraft,
+    actor: WriteAudit,
+    system: boolean,
+  ): Promise<AdminRouteDto> {
+    const parsed = adminRouteDraftSchema.safeParse(rawInput);
+    if (!parsed.success) throw issueFromZod(parsed.error, "route");
+    const data = normalizeRoute(parsed.data, system);
+    return store.withPlatformAdminTransaction(orgId, async (tx) => {
+      await validateRouteDraft(tx, orgId, data);
+      const row = await tx.insertPlatformAdminDraft({
+        orgId,
+        type: ADMIN_ROUTE_DOCUMENT_TYPE,
+        data,
+        audit: writeAudit(
+          "platform_admin.route.create",
+          actor,
+          buildDataPatchPayload({}, data),
+        ),
+      });
+      return routeDto(row, null);
+    });
   }
 
   return {
@@ -599,6 +744,11 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         normalized,
         { limit: page.limit, position: page.position },
       );
+      const snapshots = new Map(
+        (await store.listLatestPlatformAdminSnapshots(orgId, ADMIN_PANEL_DOCUMENT_TYPE)).map(
+          (snapshot) => [snapshot.documentId, snapshot.revision],
+        ),
+      );
       const built = pageFromRows(
         rows,
         page.limit,
@@ -609,33 +759,41 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           fingerprint: platformAdminListFingerprint(ADMIN_PANEL_DOCUMENT_TYPE, normalized),
         },
       );
-      return { items: built.items.map(panelDto), nextCursor: built.nextCursor };
+      return {
+        items: built.items.map((row) => panelDto(row, snapshots.get(row.id) ?? null)),
+        nextCursor: built.nextCursor,
+      };
     },
 
     async getPanel(orgId, id) {
-      const row = await store.findDocumentById(orgId, id);
-      if (!row || row.orgId !== orgId || row.type !== ADMIN_PANEL_DOCUMENT_TYPE) return null;
-      return panelDto(row);
+      const row = await lookupRow(store, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+      if (!row) return null;
+      const snapshot = await store.getLatestPlatformAdminSnapshot(
+        orgId,
+        id,
+        ADMIN_PANEL_DOCUMENT_TYPE,
+      );
+      return panelDto(row, snapshot?.revision ?? null);
     },
 
     async createPanel(orgId, rawInput, actor) {
       const parsed = adminPanelDraftSchema.safeParse(rawInput);
       if (!parsed.success) throw issueFromZod(parsed.error, "panel");
       const data = normalizePanel(parsed.data);
-      await validatePanelReferences(orgId, data, "draft");
-      const row = await store.createPlatformAdminDraft({
-        orgId,
-        type: ADMIN_PANEL_DOCUMENT_TYPE,
-        data,
+      return store.withPlatformAdminTransaction(orgId, async (tx) => {
+        await validatePanelReferences(tx, orgId, data, "draft");
+        const row = await tx.insertPlatformAdminDraft({
+          orgId,
+          type: ADMIN_PANEL_DOCUMENT_TYPE,
+          data,
+          audit: writeAudit(
+            "platform_admin.panel.create",
+            actor,
+            buildDataPatchPayload({}, data),
+          ),
+        });
+        return panelDto(row, null);
       });
-      await audit(
-        orgId,
-        row.id,
-        "platform_admin.panel.create",
-        actor,
-        buildDataPatchPayload({}, data),
-      );
-      return panelDto(row);
     },
 
     async savePanel({ orgId, id, input, actor }) {
@@ -652,82 +810,81 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     },
 
     async publishPanel(orgId, id, expectedRevision, actor) {
-      const existing = await requireRow(orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
-      if (existing.status === "archived") {
-        throw new ConflictError("An archived admin panel cannot be published.", { id });
-      }
-      const currentRevision = revisionOf(existing);
-      if (currentRevision !== expectedRevision) {
-        throw revisionConflict(expectedRevision, currentRevision);
-      }
-      const data = panelDataOf(existing);
-      await validatePanelReferences(orgId, data, "publish");
-      const published = await store.publishPlatformAdminDocument({
-        orgId,
-        id,
-        type: ADMIN_PANEL_DOCUMENT_TYPE,
-        expectedRevision,
-        publishedBy: actor.actorId,
+      return store.withPlatformAdminTransaction(orgId, async (tx) => {
+        const existing = await requireRow(tx, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+        if (existing.status === "archived") {
+          throw new ConflictError("An archived admin panel cannot be published.", { id });
+        }
+        const currentRevision = revisionOf(existing);
+        if (currentRevision !== expectedRevision) {
+          throw revisionConflict(expectedRevision, currentRevision);
+        }
+        const data = storedPanelData(existing);
+        await validatePanelReferences(tx, orgId, data, "publish");
+        const published = await tx.publishPlatformAdminDocument({
+          orgId,
+          id,
+          type: ADMIN_PANEL_DOCUMENT_TYPE,
+          expectedRevision,
+          publishedBy: actor.actorId,
+          audit: writeAudit("platform_admin.panel.publish", actor, {
+            opType: "lifecycle",
+            action: "publish",
+          }),
+        });
+        if (!published) {
+          const latest = await requireRow(tx, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+          throw revisionConflict(expectedRevision, revisionOf(latest));
+        }
+        return panelDto(published, revisionOf(published));
       });
-      if (!published) {
-        const latest = await requireRow(orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
-        throw revisionConflict(expectedRevision, revisionOf(latest));
-      }
-      await audit(orgId, id, "platform_admin.panel.publish", actor, {
-        opType: "lifecycle",
-        action: "publish",
-      });
-      return panelDto(published);
     },
 
     async archivePanel(orgId, id, expectedRevision, actor) {
-      const existing = await requireRow(orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
-      if (existing.status === "archived") {
-        throw new ConflictError("The admin panel is already archived.", { id });
-      }
-      const currentRevision = revisionOf(existing);
-      if (currentRevision !== expectedRevision) {
-        throw revisionConflict(expectedRevision, currentRevision);
-      }
-      const publishedRoutes = await store.listPublishedPlatformAdminRows(
-        orgId,
-        ADMIN_ROUTE_DOCUMENT_TYPE,
-      );
-      const inUse = publishedRoutes.find((route) => {
-        try {
-          return routeDataOf(route).panelRef === id;
-        } catch (cause) {
-          noteSwallowed("platform-admin.panel-in-use-scan", cause);
-          return false;
+      return store.withPlatformAdminTransaction(orgId, async (tx) => {
+        const existing = await requireRow(tx, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+        if (existing.status === "archived") {
+          throw new ConflictError("The admin panel is already archived.", { id });
         }
-      });
-      if (inUse) {
-        throw new DomainError(
-          "This admin panel is referenced by a published admin route and cannot be archived.",
-          "ADMIN_PANEL_IN_USE",
-          409,
-          { panelId: id, routeId: inUse.id },
+        const currentRevision = revisionOf(existing);
+        if (currentRevision !== expectedRevision) {
+          throw revisionConflict(expectedRevision, currentRevision);
+        }
+        const liveRoutes = await liveRouteData(tx, orgId);
+        const inUse = [...liveRoutes.entries()].find(([, route]) => route.data.panelRef === id);
+        if (inUse) {
+          throw new DomainError(
+            "This admin panel is referenced by a published admin route and cannot be archived.",
+            "ADMIN_PANEL_IN_USE",
+            409,
+            { panelId: id, routeId: inUse[0] },
+          );
+        }
+        const archived = await tx.archivePlatformAdminDocument({
+          orgId,
+          id,
+          type: ADMIN_PANEL_DOCUMENT_TYPE,
+          expectedRevision,
+          audit: writeAudit("platform_admin.panel.archive", actor, {
+            opType: "lifecycle",
+            action: "archive",
+          }),
+        });
+        if (!archived) {
+          const latest = await requireRow(tx, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+          throw revisionConflict(expectedRevision, revisionOf(latest));
+        }
+        const snapshot = await tx.getLatestPlatformAdminSnapshot(
+          orgId,
+          id,
+          ADMIN_PANEL_DOCUMENT_TYPE,
         );
-      }
-      const archived = await store.archivePlatformAdminDocument({
-        orgId,
-        id,
-        type: ADMIN_PANEL_DOCUMENT_TYPE,
-        expectedRevision,
+        return panelDto(archived, snapshot?.revision ?? null);
       });
-      if (!archived) {
-        const latest = await requireRow(orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
-        throw revisionConflict(expectedRevision, revisionOf(latest));
-      }
-      await audit(orgId, id, "platform_admin.panel.archive", actor, {
-        opType: "lifecycle",
-        action: "archive",
-      });
-      return panelDto(archived);
     },
 
     async listPanelVersions(orgId, id, page) {
-      await requireRow(orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+      await requireRow(store, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
       return listVersions(orgId, id, ADMIN_PANEL_DOCUMENT_TYPE, page);
     },
 
@@ -741,6 +898,11 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         limit: page.limit,
         position: page.position,
       });
+      const snapshots = new Map(
+        (await store.listLatestPlatformAdminSnapshots(orgId, ADMIN_ROUTE_DOCUMENT_TYPE)).map(
+          (snapshot) => [snapshot.documentId, snapshot.revision],
+        ),
+      );
       const built = pageFromRows(
         rows,
         page.limit,
@@ -751,41 +913,38 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           fingerprint: platformAdminListFingerprint(ADMIN_ROUTE_DOCUMENT_TYPE, normalized),
         },
       );
-      return { items: built.items.map(routeDto), nextCursor: built.nextCursor };
+      return {
+        items: built.items.map((row) => routeDto(row, snapshots.get(row.id) ?? null)),
+        nextCursor: built.nextCursor,
+      };
     },
 
     async getRoute(orgId, id) {
-      const row = await store.findDocumentById(orgId, id);
-      if (!row || row.orgId !== orgId || row.type !== ADMIN_ROUTE_DOCUMENT_TYPE) return null;
-      return routeDto(row);
+      const row = await lookupRow(store, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+      if (!row) return null;
+      const snapshot = await store.getLatestPlatformAdminSnapshot(
+        orgId,
+        id,
+        ADMIN_ROUTE_DOCUMENT_TYPE,
+      );
+      return routeDto(row, snapshot?.revision ?? null);
     },
 
     async createRoute(orgId, rawInput, actor) {
-      const parsed = adminRouteDraftSchema.safeParse(rawInput);
-      if (!parsed.success) throw issueFromZod(parsed.error, "route");
-      const data = normalizeRoute(parsed.data);
-      await validateRouteData(orgId, data, "draft");
-      const row = await store.createPlatformAdminDraft({
-        orgId,
-        type: ADMIN_ROUTE_DOCUMENT_TYPE,
-        data,
-      });
-      await audit(
-        orgId,
-        row.id,
-        "platform_admin.route.create",
-        actor,
-        buildDataPatchPayload({}, data),
-      );
-      return routeDto(row);
+      return createRouteWithSystem(orgId, rawInput, actor, false);
+    },
+
+    async createSystemRoute(orgId, rawInput, actor) {
+      return createRouteWithSystem(orgId, rawInput, actor, true);
     },
 
     async saveRoute({ orgId, id, input, actor }) {
       const parsed = adminRouteSaveSchema.safeParse(input);
       if (!parsed.success) throw issueFromZod(parsed.error, "route");
-      const existing = await requireRow(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
-      const systemFallback = "system" in existing.data ? Boolean(existing.data.system) : false;
-      const data = normalizeRoute(parsed.data, systemFallback);
+      const existing = await lookupRow(store, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+      if (!existing) throw new NotFoundError("AdminRoute", id);
+      const previousData = storedRouteData(existing);
+      const data = normalizeRoute(parsed.data, previousData.system);
       return saveRoute({
         orgId,
         id,
@@ -796,72 +955,95 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     },
 
     async publishRoute(orgId, id, expectedRevision, actor) {
-      const existing = await requireRow(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
-      if (existing.status === "archived") {
-        throw new ConflictError("An archived admin route cannot be published.", { id });
-      }
-      const currentRevision = revisionOf(existing);
-      if (currentRevision !== expectedRevision) {
-        throw revisionConflict(expectedRevision, currentRevision);
-      }
-      const data = routeDataOf(existing);
-      await validateRouteData(orgId, data, "publish", id);
-      const published = await store.publishPlatformAdminDocument({
-        orgId,
-        id,
-        type: ADMIN_ROUTE_DOCUMENT_TYPE,
-        expectedRevision,
-        publishedBy: actor.actorId,
+      return store.withPlatformAdminTransaction(orgId, async (tx) => {
+        const existing = await requireRow(tx, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+        if (existing.status === "archived") {
+          throw new ConflictError("An archived admin route cannot be published.", { id });
+        }
+        const currentRevision = revisionOf(existing);
+        if (currentRevision !== expectedRevision) {
+          throw revisionConflict(expectedRevision, currentRevision);
+        }
+        const data = storedRouteData(existing);
+        await validateRouteForPublish(tx, orgId, data, id);
+        const liveRoutes = await liveRouteData(tx, orgId);
+        const livePanels = await livePanelData(tx, orgId);
+        const panelIds = new Set(livePanels.keys());
+        const current = operatorVisibleRoutes(liveRoutes, panelIds);
+        const after = current.filter((route) => route.id !== id);
+        if (isOperatorVisible(data, panelIds)) after.push({ id, data });
+        assertOperatorAccessPreserved(current, after);
+        const published = await tx.publishPlatformAdminDocument({
+          orgId,
+          id,
+          type: ADMIN_ROUTE_DOCUMENT_TYPE,
+          expectedRevision,
+          publishedBy: actor.actorId,
+          audit: writeAudit("platform_admin.route.publish", actor, {
+            opType: "lifecycle",
+            action: "publish",
+          }),
+        });
+        if (!published) {
+          const latest = await requireRow(tx, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+          throw revisionConflict(expectedRevision, revisionOf(latest));
+        }
+        return routeDto(published, revisionOf(published));
       });
-      if (!published) {
-        const latest = await requireRow(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
-        throw revisionConflict(expectedRevision, revisionOf(latest));
-      }
-      await audit(orgId, id, "platform_admin.route.publish", actor, {
-        opType: "lifecycle",
-        action: "publish",
-      });
-      return routeDto(published);
     },
 
     async archiveRoute(orgId, id, expectedRevision, actor) {
-      const existing = await requireRow(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
-      if (existing.status === "archived") {
-        throw new ConflictError("The admin route is already archived.", { id });
-      }
-      const currentRevision = revisionOf(existing);
-      if (currentRevision !== expectedRevision) {
-        throw revisionConflict(expectedRevision, currentRevision);
-      }
-      const data = routeDataOf(existing);
-      if (data.system) {
-        throw new DomainError(
-          "Reserved system admin routes cannot be archived; they guarantee admin access.",
-          "SYSTEM_ROUTE_LOCKED",
-          409,
-          { routeId: id },
+      return store.withPlatformAdminTransaction(orgId, async (tx) => {
+        const existing = await requireRow(tx, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+        if (existing.status === "archived") {
+          throw new ConflictError("The admin route is already archived.", { id });
+        }
+        const currentRevision = revisionOf(existing);
+        if (currentRevision !== expectedRevision) {
+          throw revisionConflict(expectedRevision, currentRevision);
+        }
+        const draftData = storedRouteData(existing);
+        if (draftData.system) {
+          throw new DomainError(
+            "Reserved system admin routes cannot be archived; they guarantee admin access.",
+            "SYSTEM_ROUTE_LOCKED",
+            409,
+            { routeId: id },
+          );
+        }
+        if (existing.status === "published") {
+          const liveRoutes = await liveRouteData(tx, orgId);
+          const livePanels = await livePanelData(tx, orgId);
+          const panelIds = new Set(livePanels.keys());
+          const current = operatorVisibleRoutes(liveRoutes, panelIds);
+          const after = current.filter((route) => route.id !== id);
+          assertOperatorAccessPreserved(current, after);
+        }
+        const archived = await tx.archivePlatformAdminDocument({
+          orgId,
+          id,
+          type: ADMIN_ROUTE_DOCUMENT_TYPE,
+          expectedRevision,
+          audit: writeAudit("platform_admin.route.archive", actor, {
+            opType: "lifecycle",
+            action: "archive",
+          }),
+        });
+        if (!archived) {
+          const latest = await requireRow(tx, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+          throw revisionConflict(expectedRevision, revisionOf(latest));
+        }
+        const snapshot = await tx.getLatestPlatformAdminSnapshot(
+          orgId,
+          id,
+          ADMIN_ROUTE_DOCUMENT_TYPE,
         );
-      }
-      await assertMayHidePublishedRoute(orgId, existing, data);
-      const archived = await store.archivePlatformAdminDocument({
-        orgId,
-        id,
-        type: ADMIN_ROUTE_DOCUMENT_TYPE,
-        expectedRevision,
+        return routeDto(archived, snapshot?.revision ?? null);
       });
-      if (!archived) {
-        const latest = await requireRow(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
-        throw revisionConflict(expectedRevision, revisionOf(latest));
-      }
-      await audit(orgId, id, "platform_admin.route.archive", actor, {
-        opType: "lifecycle",
-        action: "archive",
-      });
-      return routeDto(archived);
     },
 
     async listRouteVersions(orgId, id, page) {
-      await requireRow(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
+      await requireRow(store, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
       return listVersions(orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE, page);
     },
 
@@ -870,43 +1052,40 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         input.callerOrgId === input.platformOrgId
           ? ("platform" as const)
           : ("tenant" as const);
-      const [routeRows, panelRows] = await Promise.all([
-        store.listPublishedPlatformAdminRows(input.platformOrgId, ADMIN_ROUTE_DOCUMENT_TYPE),
-        store.listPublishedPlatformAdminRows(input.platformOrgId, ADMIN_PANEL_DOCUMENT_TYPE),
-      ]);
+      // Manifest is a strict projection: every published row must have a valid snapshot and every
+      // published route must reference a published panel. A broken invariant is a typed 500, never
+      // a silently shortened manifest.
+      const liveRoutes = await liveRouteData(store, input.platformOrgId);
+      const livePanels = await livePanelData(store, input.platformOrgId);
+      for (const [routeId, route] of liveRoutes) {
+        if (!livePanels.has(route.data.panelRef)) {
+          throw registryInvalid("published_admin_route_dangling_panel", {
+            documentId: routeId,
+            panelRef: route.data.panelRef,
+          });
+        }
+      }
       const granted = new Set(input.permissions);
-      const panelsById = new Map(panelRows.map((row) => [row.id, row]));
       const routes: AdminManifestRoute[] = [];
       const panels = new Map<string, AdminManifestPanel>();
-      for (const row of routeRows) {
-        if (row.status !== "published" || row.environment !== "live") continue;
-        let data: AdminRouteData;
-        try {
-          data = routeDataOf(row);
-        } catch (cause) {
-          noteSwallowed("platform-admin.manifest.invalid-route", cause);
-          continue;
-        }
+      for (const [id, route] of liveRoutes) {
+        const data = route.data;
         const visible =
           orgType === "platform" ? isPlatformVisible(data.surface) : data.surface !== "platform";
         if (!visible) continue;
         if (!data.requiredPermissions.every((permission) => granted.has(permission))) continue;
-        const panelRow = panelsById.get(data.panelRef);
-        if (!panelRow || panelRow.status !== "published" || panelRow.environment !== "live") {
-          continue;
+        const panel = livePanels.get(data.panelRef);
+        if (!panel) {
+          throw registryInvalid("published_admin_route_dangling_panel", {
+            documentId: id,
+            panelRef: data.panelRef,
+          });
         }
-        let panelData: AdminPanelData;
-        try {
-          panelData = panelDataOf(panelRow);
-        } catch (cause) {
-          noteSwallowed("platform-admin.manifest.invalid-panel", cause);
-          continue;
-        }
-        routes.push({ id: row.id, revision: revisionOf(row), ...data });
-        panels.set(panelRow.id, {
-          id: panelRow.id,
-          revision: revisionOf(panelRow),
-          ...panelData,
+        routes.push({ id, revision: route.revision, ...data });
+        panels.set(data.panelRef, {
+          id: data.panelRef,
+          revision: panel.revision,
+          ...panel.data,
         });
       }
       routes.sort((a, b) => {
@@ -915,7 +1094,9 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         if (a.path !== b.path) return a.path < b.path ? -1 : 1;
         return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
       });
-      const panelList = [...panels.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const panelList = [...panels.values()].sort((a, b) =>
+        a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+      );
       return {
         generatedAt: new Date().toISOString(),
         orgType,

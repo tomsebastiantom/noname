@@ -1,13 +1,13 @@
 import { PERMISSIONS, type WriteAudit } from "@noname/auth";
 import { describe, expect, it } from "vitest";
-import { DomainError, ValidationError } from "../../kernel/errors/domain-error";
+import { DomainError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
 import {
   createPlatformAdminService,
   PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND,
+  PLATFORM_ADMIN_VERSIONS_CURSOR_KIND,
   platformAdminListFingerprint,
   platformAdminVersionsFingerprint,
-  PLATFORM_ADMIN_VERSIONS_CURSOR_KIND,
 } from "./service";
 import { createMemoryPlatformAdminStore } from "./test-store";
 import type { PlatformAdminService } from "./ports";
@@ -57,9 +57,39 @@ async function route(
   );
 }
 
+async function systemRoute(
+  service: PlatformAdminService,
+  panelRef: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return service.createSystemRoute(
+    ORG,
+    {
+      path: "/admin/platform",
+      panelRef,
+      title: "Platform registry",
+      section: "platform",
+      order: 1,
+      surface: "platform" as const,
+      requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
+      ...overrides,
+    },
+    ACTOR,
+  );
+}
+
 async function publishedPanel(service: PlatformAdminService, title = "Admin home") {
   const created = await panel(service, title);
   return service.publishPanel(ORG, created.id, created.revision, ACTOR);
+}
+
+async function publishedRoute(
+  service: PlatformAdminService,
+  panelRef: string,
+  overrides: Record<string, unknown> = {},
+) {
+  const created = await route(service, panelRef, overrides);
+  return service.publishRoute(ORG, created.id, created.revision, ACTOR);
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<DomainError> {
@@ -160,26 +190,67 @@ describe("platform admin model validation", () => {
     expect(tenantRoute.data.surface).toBe("tenant");
   });
 
-  it("requires the panel to be published at route publish time, not at draft time", async () => {
+  it("rejects semantic path collisions: parameter names and static-vs-parameter", async () => {
     const { service } = setup();
+    const p = await panel(service);
+    await route(service, p.id, { path: "/admin/workflows/:workflowId", surface: "platform" });
+
+    for (const path of ["/admin/workflows/:id", "/admin/workflows/new"]) {
+      const dup = await errorOf(route(service, p.id, { path, surface: "platform" }));
+      expect(dup.httpStatus).toBe(409);
+    }
+    const disjointSurface = await route(service, p.id, {
+      path: "/admin/workflows/:id",
+      surface: "tenant",
+    });
+    expect(disjointSurface.data.path).toBe("/admin/workflows/:id");
+    const deeper = await route(service, p.id, {
+      path: "/admin/workflows/:id/edit",
+      surface: "platform",
+    });
+    expect(deeper.data.path).toBe("/admin/workflows/:id/edit");
+  });
+
+  it("validates route IDs before any uuid SQL lookup", async () => {
+    const { service } = setup();
+    expect(await service.getPanel(ORG, "not-a-uuid")).toBeNull();
+    expect(await service.getRoute(ORG, "not-a-uuid")).toBeNull();
+    expect(await errorOf(service.publishPanel(ORG, "not-a-uuid", 1, ACTOR))).toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(await errorOf(service.archiveRoute(ORG, "not-a-uuid", 1, ACTOR))).toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(
+      await errorOf(service.listRouteVersions(ORG, "not-a-uuid", { limit: 10, position: null })),
+    ).toBeInstanceOf(NotFoundError);
+  });
+
+  it("requires the panel to have a live publication at route publish time, not draft time", async () => {
+    const { service, ops, versions } = setup();
     const p = await panel(service);
     const created = await route(service, p.id);
     expect(created.status).toBe("draft");
 
+    const opsBefore = ops.length;
+    const versionsBefore = versions.length;
     const refused = await errorOf(
       service.publishRoute(ORG, created.id, created.revision, ACTOR),
     );
     expect(refused).toBeInstanceOf(ValidationError);
     expect(refused.details?.field).toBe("panelRef");
+    // The refusal rolls back with the transaction: no publication snapshot and no audit entry.
+    expect(ops).toHaveLength(opsBefore);
+    expect(versions).toHaveLength(versionsBefore);
 
     const publishedPanelDto = await service.publishPanel(ORG, p.id, p.revision, ACTOR);
-    const publishedRoute = await service.publishRoute(
+    const publishedRouteDto = await service.publishRoute(
       ORG,
       created.id,
       created.revision,
       ACTOR,
     );
-    expect(publishedRoute.status).toBe("published");
+    expect(publishedRouteDto.status).toBe("published");
     expect(publishedPanelDto.status).toBe("published");
   });
 });
@@ -189,6 +260,7 @@ describe("platform admin revision, publication and history", () => {
     const { service } = setup();
     const p = await panel(service);
     expect(p.revision).toBe(1);
+    expect(p.publishedRevision).toBeNull();
 
     const staleSave = await errorOf(
       service.savePanel({
@@ -224,23 +296,22 @@ describe("platform admin revision, publication and history", () => {
     const published = await service.publishPanel(ORG, p.id, 2, ACTOR);
     expect(published.status).toBe("published");
     expect(published.revision).toBe(3);
+    expect(published.publishedRevision).toBe(3);
   });
 
-  it("keeps live history immutable while a save returns a published route to draft", async () => {
+  it("keeps a published route live while its draft changes, publishing only on an explicit publish", async () => {
     const { service, ops } = setup();
     const p = await publishedPanel(service);
-    const created = await route(service, p.id);
+    const created = await route(service, p.id, { title: "Original title" });
     const published = await service.publishRoute(ORG, created.id, created.revision, ACTOR);
-    expect(published.revision).toBe(2);
-    const spare = await route(service, p.id, { path: "/admin/spare", title: "Spare" });
-    await service.publishRoute(ORG, spare.id, spare.revision, ACTOR);
+    expect(published.publishedRevision).toBe(published.revision);
 
     let versions = await service.listRouteVersions(ORG, created.id, {
       limit: 10,
       position: null,
     });
     expect(versions.items).toHaveLength(1);
-    expect(versions.items[0]?.revision).toBe(2);
+    expect(versions.items[0]?.revision).toBe(published.revision);
     expect(versions.items[0]?.data.path).toBe("/admin/home");
 
     const saved = await service.saveRoute({
@@ -254,31 +325,34 @@ describe("platform admin revision, publication and history", () => {
         order: 1,
         surface: "platform",
         requiredPermissions: [],
-        expectedRevision: 2,
+        expectedRevision: published.revision,
       },
       actor: ACTOR,
     });
-    expect(saved.status).toBe("draft");
-    expect(saved.revision).toBe(3);
+    expect(saved.status).toBe("published");
+    expect(saved.revision).toBe(published.revision + 1);
+    expect(saved.publishedRevision).toBe(published.revision);
 
-    const manifestDraft = await service.manifest({
+    let manifest = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: ORG,
       permissions: [],
     });
-    expect(manifestDraft.routes.map((item) => item.id)).toEqual([spare.id]);
+    expect(manifest.routes.find((item) => item.id === created.id)?.title).toBe("Original title");
 
-    const republished = await service.publishRoute(ORG, created.id, 3, ACTOR);
-    expect(republished.revision).toBe(4);
     versions = await service.listRouteVersions(ORG, created.id, { limit: 10, position: null });
-    expect(versions.items.map((version) => version.revision)).toEqual([4, 2]);
+    expect(versions.items).toHaveLength(1);
 
-    const manifest = await service.manifest({
-      platformOrgId: ORG,
-      callerOrgId: ORG,
-      permissions: [],
-    });
-    expect(manifest.routes.map((item) => item.title).sort()).toEqual(["Edited draft", "Spare"]);
+    const republished = await service.publishRoute(ORG, created.id, saved.revision, ACTOR);
+    expect(republished.revision).toBe(saved.revision + 1);
+    manifest = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
+    expect(manifest.routes.find((item) => item.id === created.id)?.title).toBe("Edited draft");
+
+    versions = await service.listRouteVersions(ORG, created.id, { limit: 10, position: null });
+    expect(versions.items.map((version) => version.revision)).toEqual([
+      republished.revision,
+      published.revision,
+    ]);
 
     const operations = ops.map((op) => op.operation);
     expect(operations).toContain("platform_admin.route.create");
@@ -287,41 +361,50 @@ describe("platform admin revision, publication and history", () => {
     expect(ops.every((op) => op.actorId === ACTOR.actorId)).toBe(true);
   });
 
-  it("blocks archiving a panel in use and hides an archived route from the manifest", async () => {
+  it("does not auto-publish edits to a panel referenced by a live route", async () => {
     const { service } = setup();
-    const p = await publishedPanel(service);
-    const created = await route(service, p.id);
-    const published = await service.publishRoute(ORG, created.id, created.revision, ACTOR);
+    const p = await publishedPanel(service, "Original panel");
+    const published = await publishedRoute(service, p.id, { title: "Home" });
+    expect(published.status).toBe("published");
 
-    const panelInUse = await errorOf(
-      service.archivePanel(ORG, p.id, p.revision, ACTOR),
-    );
-    expect(panelInUse.code).toBe("ADMIN_PANEL_IN_USE");
-
-    // Editing a panel used by a live route keeps it published instead of hiding that route.
-    const livePanelEdit = await service.savePanel({
+    const edited = await service.savePanel({
       orgId: ORG,
       id: p.id,
       input: {
-        title: "Live panel edit",
+        title: "Draft panel edit",
         renderMode: "capability",
         panelKey: "admin_home",
         expectedRevision: p.revision,
       },
       actor: ACTOR,
     });
-    expect(livePanelEdit.status).toBe("published");
-    const liveManifest = await service.manifest({
+    expect(edited.status).toBe("published");
+    expect(edited.revision).toBe(p.revision + 1);
+    expect(edited.publishedRevision).toBe(p.revision);
+
+    let manifest = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: ORG,
       permissions: [],
     });
-    expect(liveManifest.panels.find((item) => item.id === p.id)?.title).toBe("Live panel edit");
+    expect(manifest.panels.find((item) => item.id === p.id)?.title).toBe("Original panel");
 
-    // Archiving the route would hide the last platform route, so seed another one first.
+    const republished = await service.publishPanel(ORG, p.id, edited.revision, ACTOR);
+    manifest = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
+    expect(manifest.panels.find((item) => item.id === p.id)?.title).toBe("Draft panel edit");
+    expect(republished.publishedRevision).toBe(republished.revision);
+  });
+
+  it("blocks archiving a panel referenced by a live route", async () => {
+    const { service } = setup();
+    const p = await publishedPanel(service);
+    const published = await publishedRoute(service, p.id);
+
+    const panelInUse = await errorOf(service.archivePanel(ORG, p.id, p.revision, ACTOR));
+    expect(panelInUse.code).toBe("ADMIN_PANEL_IN_USE");
+
     const sparePanel = await publishedPanel(service, "Spare");
-    const spare = await route(service, sparePanel.id, { path: "/admin/spare", title: "Spare" });
-    await service.publishRoute(ORG, spare.id, spare.revision, ACTOR);
+    await publishedRoute(service, sparePanel.id, { path: "/admin/spare", title: "Spare" });
 
     const archived = await service.archiveRoute(ORG, published.id, published.revision, ACTOR);
     expect(archived.status).toBe("archived");
@@ -331,14 +414,39 @@ describe("platform admin revision, publication and history", () => {
       permissions: [],
     });
     expect(manifest.routes.map((item) => item.path)).toEqual(["/admin/spare"]);
+    expect(manifest.panels.map((item) => item.id)).toEqual([sparePanel.id]);
 
-    const archivedPanel = await service.archivePanel(
-      ORG,
-      p.id,
-      livePanelEdit.revision,
-      ACTOR,
-    );
+    const archivedPanel = await service.archivePanel(ORG, p.id, p.revision, ACTOR);
     expect(archivedPanel.status).toBe("archived");
+  });
+
+  it("fails the manifest with a typed error for an invalid snapshot instead of skipping it", async () => {
+    const { service, versions } = setup();
+    const p = await publishedPanel(service);
+    const published = await publishedRoute(service, p.id);
+    const snapshot = versions.find((version) => version.documentId === published.id);
+    expect(snapshot).toBeDefined();
+    snapshot!.data.path = "not a canonical /admin path";
+
+    const invalid = await errorOf(
+      service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] }),
+    );
+    expect(invalid.code).toBe("ADMIN_REGISTRY_INVALID");
+    expect(invalid.httpStatus).toBe(500);
+  });
+
+  it("fails the manifest when a published route references a panel with no live snapshot", async () => {
+    const { service, rows } = setup();
+    const p = await publishedPanel(service);
+    await publishedRoute(service, p.id);
+    const panelRow = rows.find((row) => row.id === p.id);
+    expect(panelRow).toBeDefined();
+    panelRow!.status = "archived";
+
+    const invalid = await errorOf(
+      service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] }),
+    );
+    expect(invalid.code).toBe("ADMIN_REGISTRY_INVALID");
   });
 
   it("pages publication history with a query-bound cursor", async () => {
@@ -374,22 +482,16 @@ describe("platform admin revision, publication and history", () => {
   });
 });
 
-describe("platform admin locks", () => {
+describe("platform admin locks and operator-visible counting", () => {
   it("refuses to archive a system route and keeps its reservation fields immutable", async () => {
     const { service } = setup();
     const p = await publishedPanel(service);
-    const home = await route(service, p.id, { path: "/admin/home", title: "Home" });
-    await service.publishRoute(ORG, home.id, home.revision, ACTOR);
-    const systemRoute = await route(service, p.id, {
-      path: "/admin/platform",
-      title: "Platform",
-      requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
-      system: true,
-    });
+    await publishedRoute(service, p.id, { path: "/admin/home", title: "Home" });
+    const created = await systemRoute(service, p.id);
     const publishedSystem = await service.publishRoute(
       ORG,
-      systemRoute.id,
-      systemRoute.revision,
+      created.id,
+      created.revision,
       ACTOR,
     );
 
@@ -405,12 +507,11 @@ describe("platform admin locks", () => {
         input: {
           path: "/admin/other",
           panelRef: p.id,
-          title: "Platform",
+          title: "Platform registry",
           section: "platform",
           order: 1,
           surface: "platform",
           requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
-          system: true,
           expectedRevision: publishedSystem.revision,
         },
         actor: ACTOR,
@@ -418,92 +519,129 @@ describe("platform admin locks", () => {
     );
     expect(changePath.code).toBe("SYSTEM_ROUTE_LOCKED");
 
-    // Presentation may change, and a published system route stays published (never hidden by a save).
-    const renamed = await service.saveRoute({
+    // Presentation may be edited as a draft; the published snapshot stays live until publish.
+    const renamedDraft = await service.saveRoute({
       orgId: ORG,
       id: publishedSystem.id,
       input: {
         path: "/admin/platform",
         panelRef: p.id,
-        title: "Platform registry",
+        title: "Platform registry draft",
         section: "platform",
         order: 1,
         surface: "platform",
         requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
-        system: true,
         expectedRevision: publishedSystem.revision,
       },
       actor: ACTOR,
     });
-    expect(renamed.status).toBe("published");
-    expect(renamed.revision).toBe(publishedSystem.revision + 1);
-    const manifest = await service.manifest({
+    expect(renamedDraft.status).toBe("published");
+    let manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
+    });
+    expect(manifest.routes.find((item) => item.id === renamedDraft.id)?.title).toBe(
+      "Platform registry",
+    );
+
+    const renamed = await service.publishRoute(
+      ORG,
+      renamedDraft.id,
+      renamedDraft.revision,
+      ACTOR,
+    );
+    manifest = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: ORG,
       permissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
     });
     expect(manifest.routes.find((item) => item.id === renamed.id)?.title).toBe(
-      "Platform registry",
+      "Platform registry draft",
     );
   });
 
-  it("refuses to hide the last platform route or the last route-manager entry", async () => {
-    const lastPlatform = setup();
-    const p1 = await publishedPanel(lastPlatform.service);
-    const only = await route(lastPlatform.service, p1.id);
-    const publishedOnly = await lastPlatform.service.publishRoute(
-      ORG,
-      only.id,
-      only.revision,
-      ACTOR,
-    );
-    const error = await errorOf(
-      lastPlatform.service.archiveRoute(ORG, publishedOnly.id, publishedOnly.revision, ACTOR),
-    );
+  it("refuses to remove the last operator-visible platform route", async () => {
+    const { service } = setup();
+    const p = await publishedPanel(service);
+    const only = await publishedRoute(service, p.id);
+    const error = await errorOf(service.archiveRoute(ORG, only.id, only.revision, ACTOR));
     expect(error.code).toBe("LAST_PLATFORM_ROUTE");
+  });
 
-    const lastManager = setup();
-    const p2 = await publishedPanel(lastManager.service);
-    const home = await route(lastManager.service, p2.id, {
-      path: "/admin/home",
-      title: "Home",
+  it("counts only routes actually manifest-visible to the platform_operator bundle", async () => {
+    const { service } = setup();
+    const p = await publishedPanel(service);
+    const home = await publishedRoute(service, p.id, { path: "/admin/home", title: "Home" });
+    // This route *contains* admin_routes_manage but needs content:draft_write too, which the
+    // platform_operator bundle does not grant, so it is not a route-manager entry for that operator.
+    const fakeManager = await publishedRoute(service, p.id, {
+      path: "/admin/fake-manager",
+      title: "Fake manager",
+      requiredPermissions: [
+        PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
+        PERMISSIONS.CONTENT_DRAFT_WRITE,
+      ],
     });
-    await lastManager.service.publishRoute(ORG, home.id, home.revision, ACTOR);
-    const manager = await route(lastManager.service, p2.id, {
+
+    // Archiving home would leave only the operator-invisible fake manager → the last platform
+    // route lock must still fire (a naive "any route" counter would wrongly let this through).
+    const archiveHome = await errorOf(service.archiveRoute(ORG, home.id, home.revision, ACTOR));
+    expect(archiveHome.code).toBe("LAST_PLATFORM_ROUTE");
+
+    // A real operator-visible manager route plus the fake one: removing the real manager must fail.
+    const realManager = await publishedRoute(service, p.id, {
       path: "/admin/platform",
-      title: "Platform registry",
+      title: "Real manager",
       requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
     });
-    const publishedManager = await lastManager.service.publishRoute(
-      ORG,
-      manager.id,
-      manager.revision,
-      ACTOR,
+    const archiveReal = await errorOf(
+      service.archiveRoute(ORG, realManager.id, realManager.revision, ACTOR),
     );
+    expect(archiveReal.code).toBe("LAST_ROUTE_MANAGER_ACCESS");
 
-    const archive = await errorOf(
-      lastManager.service.archiveRoute(ORG, publishedManager.id, publishedManager.revision, ACTOR),
-    );
-    expect(archive.code).toBe("LAST_ROUTE_MANAGER_ACCESS");
+    // The operator-invisible fake route itself can be archived; it never counted as access.
+    const archivedFake = await service.archiveRoute(ORG, fakeManager.id, fakeManager.revision, ACTOR);
+    expect(archivedFake.status).toBe("archived");
+  });
 
-    const hideByDraftSave = await errorOf(
-      lastManager.service.saveRoute({
-        orgId: ORG,
-        id: publishedManager.id,
-        input: {
-          path: "/admin/platform",
-          panelRef: p2.id,
-          title: "Renamed manager",
-          section: "platform",
-          order: 2,
-          surface: "platform",
-          requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
-          expectedRevision: publishedManager.revision,
-        },
-        actor: ACTOR,
-      }),
-    );
-    expect(hideByDraftSave.code).toBe("LAST_ROUTE_MANAGER_ACCESS");
+  it("allows draft edits but refuses publishing a change that removes the last manager access", async () => {
+    const { service } = setup();
+    const p = await publishedPanel(service);
+    await publishedRoute(service, p.id, { path: "/admin/home", title: "Home" });
+    const manager = await publishedRoute(service, p.id, {
+      path: "/admin/platform",
+      title: "Manager",
+      requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
+    });
+
+    const draft = await service.saveRoute({
+      orgId: ORG,
+      id: manager.id,
+      input: {
+        path: "/admin/platform",
+        panelRef: p.id,
+        title: "Manager no longer",
+        section: "platform",
+        order: 1,
+        surface: "platform",
+        requiredPermissions: [],
+        expectedRevision: manager.revision,
+      },
+      actor: ACTOR,
+    });
+    expect(draft.status).toBe("published");
+    const blocked = await errorOf(service.publishRoute(ORG, manager.id, draft.revision, ACTOR));
+    expect(blocked.code).toBe("LAST_ROUTE_MANAGER_ACCESS");
+
+    const manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
+    });
+    expect(
+      manifest.routes.find((item) => item.id === manager.id)?.requiredPermissions,
+    ).toContain(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE);
   });
 
   it("lets a draft or tenant-only route be archived without platform locks", async () => {
@@ -513,21 +651,15 @@ describe("platform admin locks", () => {
     const archivedDraft = await service.archiveRoute(ORG, draft.id, draft.revision, ACTOR);
     expect(archivedDraft.status).toBe("archived");
 
-    const tenantOnly = await route(service, p.id, {
+    const tenantOnly = await publishedRoute(service, p.id, {
       path: "/admin/tenant-home",
       title: "Tenant home",
       surface: "tenant",
     });
-    const publishedTenant = await service.publishRoute(
+    const archivedTenant = await service.archiveRoute(
       ORG,
       tenantOnly.id,
       tenantOnly.revision,
-      ACTOR,
-    );
-    const archivedTenant = await service.archiveRoute(
-      ORG,
-      publishedTenant.id,
-      publishedTenant.revision,
       ACTOR,
     );
     expect(archivedTenant.status).toBe("archived");
@@ -574,36 +706,78 @@ describe("platform admin list paging", () => {
   });
 });
 
+describe("platform admin concurrent mutations (in-memory lock)", () => {
+  it("serialises overlapping path drafts so exactly one wins", async () => {
+    const { service, rows } = setup();
+    const p = await panel(service);
+    const results = await Promise.allSettled([
+      route(service, p.id, { path: "/admin/workflows/:workflowId", surface: "platform" }),
+      route(service, p.id, { path: "/admin/workflows/:id", surface: "platform" }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(DomainError);
+    expect(((rejected[0] as PromiseRejectedResult).reason as DomainError).httpStatus).toBe(409);
+    expect(rows.filter((row) => row.type === "admin_route")).toHaveLength(1);
+  });
+
+  it("serialises the same expectedRevision so exactly one save commits", async () => {
+    const { service } = setup();
+    const p = await panel(service, "Concurrent panel");
+    const save = (title: string) =>
+      service.savePanel({
+        orgId: ORG,
+        id: p.id,
+        input: {
+          title,
+          renderMode: "capability",
+          panelKey: "admin_home",
+          expectedRevision: p.revision,
+        },
+        actor: ACTOR,
+      });
+    const results = await Promise.allSettled([save("A"), save("B")]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.filter((result) => result.status === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect(((rejected[0] as PromiseRejectedResult).reason as DomainError).code).toBe(
+      "REVISION_CONFLICT",
+    );
+    const latest = await service.getPanel(ORG, p.id);
+    expect(latest?.revision).toBe(p.revision + 1);
+  });
+});
+
 describe("admin manifest projection", () => {
   it("filters by caller org type and effective permissions; a tenant never receives platform metadata", async () => {
     const { service } = setup();
     const p = await publishedPanel(service);
-    const platformRoute = await route(service, p.id, {
+    const platformRoute = await publishedRoute(service, p.id, {
       path: "/admin/platform",
       title: "Platform",
       surface: "platform",
       requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
     });
-    const platformHome = await route(service, p.id, {
+    const platformHome = await publishedRoute(service, p.id, {
       path: "/admin/home",
       title: "Platform home",
       surface: "platform",
     });
-    const tenantRoute = await route(service, p.id, {
+    const tenantRoute = await publishedRoute(service, p.id, {
       path: "/admin/tenant",
       title: "Tenant",
       surface: "tenant",
       requiredPermissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
     });
-    const bothRoute = await route(service, p.id, {
+    const bothRoute = await publishedRoute(service, p.id, {
       path: "/admin/both",
       title: "Both",
       surface: "both",
       requiredPermissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
     });
-    for (const created of [platformRoute, platformHome, tenantRoute, bothRoute]) {
-      await service.publishRoute(ORG, created.id, created.revision, ACTOR);
-    }
+    expect([platformRoute.id, platformHome.id, tenantRoute.id, bothRoute.id]).toHaveLength(4);
 
     const tenant = await service.manifest({
       platformOrgId: ORG,
@@ -656,16 +830,16 @@ describe("admin manifest projection", () => {
     const { service } = setup();
     const p = await publishedPanel(service);
     const draft = await route(service, p.id, { path: "/admin/draft", title: "Draft" });
-    const published = await route(service, p.id, { path: "/admin/live", title: "Live" });
-    const spare = await route(service, p.id, { path: "/admin/spare", title: "Spare" });
-    const publishedLive = await service.publishRoute(ORG, published.id, published.revision, ACTOR);
-    await service.publishRoute(ORG, spare.id, spare.revision, ACTOR);
+    const published = await publishedRoute(service, p.id, { path: "/admin/live", title: "Live" });
+    const spare = await publishedRoute(service, p.id, { path: "/admin/spare", title: "Spare" });
 
     let manifest = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
-    expect(manifest.routes.map((item) => item.id).sort()).toEqual([published.id, spare.id].sort());
+    expect(manifest.routes.map((item) => item.id).sort()).toEqual(
+      [published.id, spare.id].sort(),
+    );
     expect(manifest.routes.find((item) => item.id === draft.id)).toBeUndefined();
 
-    await service.archiveRoute(ORG, published.id, publishedLive.revision, ACTOR);
+    await service.archiveRoute(ORG, published.id, published.revision, ACTOR);
     manifest = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
     expect(manifest.routes.map((item) => item.id)).toEqual([spare.id]);
   });

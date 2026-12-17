@@ -130,13 +130,12 @@ interface AdapterExtensions {
   PlatformAdminStore: Pick<
     PlatformAdminStore,
     | "listPlatformAdminRows"
-    | "listPlatformAdminRoutesByPath"
+    | "listOpenPlatformAdminRoutes"
     | "listPublishedPlatformAdminRows"
-    | "createPlatformAdminDraft"
-    | "savePlatformAdminDraft"
-    | "publishPlatformAdminDocument"
-    | "archivePlatformAdminDocument"
+    | "getLatestPlatformAdminSnapshot"
+    | "listLatestPlatformAdminSnapshots"
     | "listPlatformAdminVersions"
+    | "withPlatformAdminTransaction"
   >;
   WorkflowTokenDocumentStore: Pick<WorkflowTokenDocumentStore, "listWorkflowTokenRows">;
 }
@@ -145,13 +144,12 @@ const EXTENSION_LEDGER = {
   FormListStore: ["listFormRows"],
   PlatformAdminStore: [
     "listPlatformAdminRows",
-    "listPlatformAdminRoutesByPath",
+    "listOpenPlatformAdminRoutes",
     "listPublishedPlatformAdminRows",
-    "createPlatformAdminDraft",
-    "savePlatformAdminDraft",
-    "publishPlatformAdminDocument",
-    "archivePlatformAdminDocument",
+    "getLatestPlatformAdminSnapshot",
+    "listLatestPlatformAdminSnapshots",
     "listPlatformAdminVersions",
+    "withPlatformAdminTransaction",
   ],
   WorkflowTokenDocumentStore: ["listWorkflowTokenRows"],
 } as const satisfies {
@@ -245,7 +243,7 @@ describe("DocumentStorage partition", () => {
       Object.fromEntries(
         Object.entries(EXTENSION_LEDGER).map(([store, keys]) => [store, keys.length]),
       ),
-    ).toEqual({ FormListStore: 1, PlatformAdminStore: 8, WorkflowTokenDocumentStore: 1 });
+    ).toEqual({ FormListStore: 1, PlatformAdminStore: 7, WorkflowTokenDocumentStore: 1 });
   });
 });
 

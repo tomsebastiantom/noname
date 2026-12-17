@@ -27,3 +27,8 @@ export {
   platformAdminListFingerprint,
   platformAdminVersionsFingerprint,
 } from "./service";
+export {
+  ADMIN_PANEL_CAPABILITIES,
+  type AdminPanelCapabilityKey,
+  isRegisteredAdminPanelCapability,
+} from "./panel-capabilities";

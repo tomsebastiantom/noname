@@ -18,7 +18,7 @@
     "test:watch": "vitest --config ../../vitest.config.ts",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "tsx src/migrate.ts",
     "db:check": "drizzle-kit check"
   },
   "dependencies": {

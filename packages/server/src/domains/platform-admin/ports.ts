@@ -14,9 +14,9 @@ import type {
   AdminRouteSurface,
 } from "@noname/contracts";
 import type { WriteAudit } from "@noname/auth";
+import type { DocumentOpPayload } from "../../kernel/documents/document-op-payload";
 import type {
   DocumentDTO,
-  DocumentOpLog,
   DocumentStatus,
   DocumentVersionListRow,
 } from "../../kernel/documents/ports";
@@ -50,36 +50,64 @@ export interface PlatformAdminVersionListPageParams {
   position: PlatformAdminVersionCursorPosition | null;
 }
 
-/**
- * The durable document storage this domain needs.
- *
- * This is the shared `documents` table (and `document_versions` / `document_ops`), not a second store:
- * the physical adapter is the documents adapter's PostgreSQL storage. The API is narrow on purpose so
- * the platform-admin domain never reaches into tenant content/layout/route services.
- */
-export interface PlatformAdminStore {
-  listPlatformAdminRows(
-    orgId: string,
-    type: PlatformAdminDocumentType,
-    filters: PlatformAdminListFilter,
-    page: PlatformAdminListPageParams,
-  ): Promise<PlatformAdminListRow[]>;
-  /** All non-archived admin_route rows with this exact canonical path; used for surface-family duplicate checks. */
-  listPlatformAdminRoutesByPath(orgId: string, path: string): Promise<DocumentDTO[]>;
-  /** Published, live rows of one reserved admin type (manifest source). */
+/** The latest immutable publication of one admin definition (a `document_versions` row). */
+export interface PlatformAdminSnapshotRecord {
+  documentId: string;
+  /** The admin revision that went live (the document_versions `version` for this family). */
+  revision: number;
+  data: Record<string, unknown>;
+  publishedAt: Date;
+  publishedBy: string | null;
+}
+
+/** The audit entry a platform-admin mutation records inside the same transaction as the row write. */
+export interface PlatformAdminWriteAudit {
+  operation: string;
+  audit: WriteAudit;
+  payload: DocumentOpPayload;
+}
+
+/** Reads that both the long-lived store and the transaction-bound store offer. */
+export interface PlatformAdminReads {
+  findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
+  findDocumentsByIds(orgId: string, ids: string[]): Promise<DocumentDTO[]>;
+  /** Non-archived admin_route rows (current drafts) used for semantic path-collision checks. */
+  listOpenPlatformAdminRoutes(orgId: string): Promise<DocumentDTO[]>;
+  /** Published live rows of one reserved admin type (candidate live definitions). */
   listPublishedPlatformAdminRows(
     orgId: string,
     type: PlatformAdminDocumentType,
   ): Promise<DocumentDTO[]>;
-  createPlatformAdminDraft(input: {
+  getLatestPlatformAdminSnapshot(
+    orgId: string,
+    documentId: string,
+    type: PlatformAdminDocumentType,
+  ): Promise<PlatformAdminSnapshotRecord | null>;
+  /** Latest publication snapshot per document for one family. */
+  listLatestPlatformAdminSnapshots(
+    orgId: string,
+    type: PlatformAdminDocumentType,
+  ): Promise<PlatformAdminSnapshotRecord[]>;
+}
+
+/**
+ * Transaction-bound platform-admin store.
+ *
+ * Every mutation — validation reads, reference/lock checks, CAS write, publication snapshot and
+ * `document_ops` audit — runs inside one call to this interface from a transaction that holds the
+ * per-org registry advisory lock. No check-then-act window spans two transactions.
+ */
+export interface PlatformAdminWriteTx extends PlatformAdminReads {
+  insertPlatformAdminDraft(input: {
     orgId: string;
     type: PlatformAdminDocumentType;
     data: Record<string, unknown>;
+    audit: PlatformAdminWriteAudit;
   }): Promise<DocumentDTO>;
   /**
-   * Compare-and-swap draft save. Returns null when the row is not at `expectedRevision` (or is missing).
-   * Saving a published definition returns it to draft unless `keepPublished` is set (the system-route lock).
-   * With `keepPublished` on a currently published row the new content is also recorded as a publication.
+   * Compare-and-swap draft save. Returns null when the row is absent, archived or not at
+   * `expectedRevision`. The row's status is not changed: a published definition keeps its latest
+   * immutable snapshot live while the working draft diverges.
    */
   savePlatformAdminDraft(input: {
     orgId: string;
@@ -87,39 +115,56 @@ export interface PlatformAdminStore {
     type: PlatformAdminDocumentType;
     expectedRevision: number;
     data: Record<string, unknown>;
-    keepPublished?: boolean;
-    publishedBy?: string | null;
+    audit: PlatformAdminWriteAudit;
   }): Promise<DocumentDTO | null>;
-  /** CAS publish: bumps the revision, flips to published and appends the immutable version snapshot. */
+  /** CAS publish: bumps revision, flips published and appends the immutable snapshot in this tx. */
   publishPlatformAdminDocument(input: {
     orgId: string;
     id: string;
     type: PlatformAdminDocumentType;
     expectedRevision: number;
     publishedBy?: string | null;
+    audit: PlatformAdminWriteAudit;
   }): Promise<DocumentDTO | null>;
-  /** CAS archive: bumps the revision and flips to archived. */
+  /** CAS archive: bumps revision and flips archived in this tx (the latest snapshot is retained). */
   archivePlatformAdminDocument(input: {
     orgId: string;
     id: string;
     type: PlatformAdminDocumentType;
     expectedRevision: number;
+    audit: PlatformAdminWriteAudit;
   }): Promise<DocumentDTO | null>;
+}
+
+/**
+ * The durable document storage this domain needs.
+ *
+ * This is the shared PostgreSQL `documents` table (and `document_versions` / `document_ops`), not a
+ * second store: the physical adapter is the documents adapter's PostgreSQL storage. Writes go
+ * through `withPlatformAdminTransaction`, which owns the org/registry advisory lock.
+ */
+export interface PlatformAdminStore extends PlatformAdminReads {
+  listPlatformAdminRows(
+    orgId: string,
+    type: PlatformAdminDocumentType,
+    filters: PlatformAdminListFilter,
+    page: PlatformAdminListPageParams,
+  ): Promise<PlatformAdminListRow[]>;
   listPlatformAdminVersions(
     orgId: string,
     documentId: string,
     page: PlatformAdminVersionListPageParams,
   ): Promise<DocumentVersionListRow[]>;
-  findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
-  findDocumentsByIds(orgId: string, ids: string[]): Promise<DocumentDTO[]>;
-  /** `document_ops` append-only write audit (lifecycle/patch entries through the existing op payload vocabulary). */
-  recordDocumentOp: DocumentOpLog["recordDocumentOp"];
+  withPlatformAdminTransaction<T>(
+    orgId: string,
+    work: (tx: PlatformAdminWriteTx) => Promise<T>,
+  ): Promise<T>;
 }
 
 export interface PlatformAdminServiceDeps {
   store: PlatformAdminStore;
   cursorCodec?: import("../../kernel/http/pagination").CursorCodec;
-  /** Override the registered panel-capability vocabulary (defaults to the product admin panel catalogue). */
+  /** Override the registered panel-capability vocabulary (defaults to `ADMIN_PANEL_CAPABILITIES`). */
   isKnownPanelKey?: (key: string) => boolean;
   /** Override kernel/vertical permission vocabulary (defaults to `@noname/auth`'s `isKnownPermission`). */
   isKnownPermission?: (key: string) => boolean;
@@ -149,9 +194,10 @@ export interface PlatformAdminManifestInput {
 }
 
 /**
- * The platform-admin domain. Every mutation is platform-org scoped and requires
- * `platform:admin_routes_manage` at the HTTP boundary; the service itself takes the org and actor
- * explicitly so it can be tested without a running guard. It never consults a tenant's content.
+ * The platform-admin domain. Every mutation is platform-org scoped, runs through the registry-locked
+ * transaction, and requires `platform:admin_routes_manage` at the HTTP boundary; the service takes
+ * the org and actor explicitly so it can be tested without a running guard. It never consults a
+ * tenant's content.
  */
 export interface PlatformAdminService {
   /** Cursor codec bound to this service instance (the routes decode with the same one). */
@@ -189,6 +235,12 @@ export interface PlatformAdminService {
   ): Promise<AdminRoutePageDto>;
   getRoute(orgId: string, id: string): Promise<AdminRouteDto | null>;
   createRoute(orgId: string, input: AdminRouteDraft, actor: WriteAudit): Promise<AdminRouteDto>;
+  /** Server/seed-only system designation; there is no HTTP route that lets a caller set `system`. */
+  createSystemRoute(
+    orgId: string,
+    input: AdminRouteDraft,
+    actor: WriteAudit,
+  ): Promise<AdminRouteDto>;
   saveRoute(input: PlatformAdminSaveRouteInput): Promise<AdminRouteDto>;
   publishRoute(
     orgId: string,

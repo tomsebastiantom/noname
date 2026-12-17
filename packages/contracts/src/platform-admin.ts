@@ -215,6 +215,29 @@ export const adminRoutePathSchema = z
       "path must be a canonical /admin path with lowercase static segments or :param segments, and no query, fragment, traversal or encoding",
   });
 
+/**
+ * Whether two valid admin route patterns can match the same concrete path.
+ *
+ * Route matching is exact-segment: static segments match only themselves, a `:param` matches any
+ * single segment. Two patterns overlap when they have the same segment count and every position is
+ * compatible (both static and equal, or at least one is a parameter). Parameter names are not part
+ * of identity: `/admin/workflows/:workflowId` and `/admin/workflows/:id` overlap, as do
+ * `/admin/workflows/new` and `/admin/workflows/:workflowId`. Callers pair this with surface overlap;
+ * they reject overlaps rather than relying on declaration order.
+ */
+export function adminRoutePathsOverlap(left: string, right: string): boolean {
+  const segments = (path: string): string[] =>
+    path === "/admin" ? [] : path.slice("/admin/".length).split("/");
+  const leftSegments = segments(left);
+  const rightSegments = segments(right);
+  if (leftSegments.length !== rightSegments.length) return false;
+  return leftSegments.every((segment, index) => {
+    const other = rightSegments[index];
+    if (segment.startsWith(":") || other?.startsWith(":")) return true;
+    return segment === other;
+  });
+}
+
 const adminRoutePermissionListSchema = z
   .array(adminPermissionKeySchema)
   .max(32)
@@ -244,7 +267,6 @@ export const adminRouteDraftSchema = z.strictObject({
   icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
-  system: z.boolean().optional(),
 });
 export type AdminRouteDraft = z.infer<typeof adminRouteDraftSchema>;
 
@@ -258,7 +280,6 @@ export const adminRouteSaveSchema = z.strictObject({
   icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
-  system: z.boolean().optional(),
   expectedRevision: z.number().int().positive(),
 });
 export type AdminRouteSaveInput = z.infer<typeof adminRouteSaveSchema>;
@@ -275,6 +296,8 @@ const adminDocumentBase = {
   status: z.enum(["draft", "published", "archived"]),
   /** Optimistic revision of the whole definition; every save, publish or archive bumps it by one. */
   revision: z.number().int().positive(),
+  /** Revision of the latest immutable publication snapshot; null when never published. */
+  publishedRevision: z.number().int().positive().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 };

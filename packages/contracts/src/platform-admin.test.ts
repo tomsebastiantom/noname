@@ -8,7 +8,9 @@ import {
   adminRouteDraftSchema,
   adminRouteDtoSchema,
   adminRouteListQuerySchema,
+  adminRoutePathsOverlap,
   adminRoutePathSchema,
+  adminRouteSaveSchema,
   isValidAdminRoutePath,
   platformAdminRouteTable,
   PLATFORM_ADMIN_PANELS_PATH,
@@ -45,8 +47,9 @@ const validRoute = {
   icon: "workflow",
   surface: "platform" as const,
   requiredPermissions: ["runtime:define", "platform:admin_routes_manage"],
-  system: false,
 };
+
+const validStoredRoute = { ...validRoute, system: false };
 
 describe("admin route path grammar", () => {
   it("accepts canonical /admin paths with static and typed parameter segments", () => {
@@ -164,13 +167,17 @@ describe("admin route contract", () => {
       adminRouteDraftSchema.safeParse({ ...validRoute, requiredPermissions: ["not-a-key"] })
         .success,
     ).toBe(false);
+    expect(adminRouteDraftSchema.safeParse({ ...validRoute, system: true }).success).toBe(false);
+    expect(
+      adminRouteSaveSchema.safeParse({ ...validRoute, expectedRevision: 1, system: true }).success,
+    ).toBe(false);
   });
 
   it("normalized stored data requires the system flag and nullable icon", () => {
     expect(
-      adminRouteDataSchema.safeParse({ ...validRoute, icon: null, system: false }).success,
+      adminRouteDataSchema.safeParse({ ...validStoredRoute, icon: null }).success,
     ).toBe(true);
-    const withoutSystem = { ...validRoute } as Record<string, unknown>;
+    const withoutSystem = { ...validStoredRoute } as Record<string, unknown>;
     delete withoutSystem.system;
     expect(adminRouteDataSchema.safeParse(withoutSystem).success).toBe(false);
   });
@@ -185,6 +192,7 @@ describe("admin wire shapes", () => {
         type: "admin_panel",
         status: "draft",
         revision: 1,
+        publishedRevision: null,
         data: { ...validCapabilityPanel, description: null },
         createdAt: "2026-12-17T00:00:00.000Z",
         updatedAt: "2026-12-17T00:00:00.000Z",
@@ -200,7 +208,8 @@ describe("admin wire shapes", () => {
         type: "admin_route",
         status: "published",
         revision: 2,
-        data: validRoute,
+        publishedRevision: 2,
+        data: validStoredRoute,
         createdAt: "2026-12-17T00:00:00.000Z",
         updatedAt: "2026-12-17T00:00:00.000Z",
       }).success,
@@ -212,7 +221,7 @@ describe("admin wire shapes", () => {
       adminManifestSchema.safeParse({
         generatedAt: "2026-12-17T00:00:00.000Z",
         orgType: "platform",
-        routes: [{ id: PANEL_ID, revision: 2, ...validRoute }],
+        routes: [{ id: PANEL_ID, revision: 2, ...validStoredRoute }],
         panels: [
           {
             id: PANEL_ID,
@@ -243,6 +252,34 @@ describe("admin wire shapes", () => {
       "/api/platform/admin/routes/:id/publish",
     );
     expect(Object.values(platformAdminRouteTable).every((entry) => entry.path.startsWith("/api/"))).toBe(
+      true,
+    );
+  });
+});
+
+describe("semantic admin route path overlap", () => {
+  it("treats parameter names as interchangeable and static-vs-parameter as overlapping", () => {
+    expect(
+      adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/:id"),
+    ).toBe(true);
+    expect(adminRoutePathsOverlap("/admin/workflows/new", "/admin/workflows/:workflowId")).toBe(
+      true,
+    );
+    expect(adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/new")).toBe(
+      true,
+    );
+    expect(adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/:workflowId")).toBe(
+      true,
+    );
+  });
+
+  it("keeps structurally distinct patterns apart", () => {
+    expect(adminRoutePathsOverlap("/admin/workflows/new", "/admin/workflows/archive")).toBe(false);
+    expect(adminRoutePathsOverlap("/admin", "/admin/:id")).toBe(false);
+    expect(
+      adminRoutePathsOverlap("/admin/workflows/:id", "/admin/workflows/:id/edit"),
+    ).toBe(false);
+    expect(adminRoutePathsOverlap("/admin/settings/agents", "/admin/settings/:section")).toBe(
       true,
     );
   });
