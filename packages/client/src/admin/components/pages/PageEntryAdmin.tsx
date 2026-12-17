@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -9,6 +9,7 @@ import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { ComponentCtx } from "../../../core/components/types";
 import {
   canonicalizeRouteLocaleInput,
+  formatRouteLocaleOption,
   isNewRoutePath,
   listRoutesPage,
   loadRoutingPage,
@@ -25,11 +26,9 @@ import {
   getContentEntry,
   getContentType,
   listContentEntriesPage,
+  listEnabledContentLocales,
 } from "../../../documents/content-entries";
-import {
-  type LayoutSummary,
-  listLayoutSummariesPage,
-} from "../../../documents/layout-entries";
+import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
@@ -56,8 +55,12 @@ type PageEntryLabels = {
   layoutSelectPlaceholder: string;
   layoutSearchLabel: string;
   layoutSearchPlaceholder: string;
+  layoutSearchActionLabel: string;
   layoutNoMatchesLabel: string;
+  layoutEmptyMessage: string;
+  layoutsLinkLabel: string;
   layoutRefHint: string;
+  layoutFilterHint: string;
   layoutRequiredError: string;
   contentRefLabel: string;
   contentRefHint: string;
@@ -68,6 +71,7 @@ type PageEntryLabels = {
   contentOptionsErrorLabel: string;
   contentSearchLabel: string;
   contentSearchPlaceholder: string;
+  searchContentActionLabel: string;
   contentNoMatchesLabel: string;
   contentPreviousLabel: string;
   contentNextLabel: string;
@@ -77,6 +81,10 @@ type PageEntryLabels = {
   pathInvalidError: string;
   localeRequiredError: string;
   localeInvalidError: string;
+  localeHint: string;
+  localeLoadErrorLabel: string;
+  localeUnavailableLabel: string;
+  localeNoOptionsLabel: string;
   pageNotFoundPrefix: string;
   pageNotFoundSuffix: string;
   statusSeparator: string;
@@ -140,6 +148,7 @@ function LayoutPicker({
       ({ query: pageQuery, cursor, limit, signal }) =>
         listLayoutSummariesPage(
           {
+            status: "published",
             ...(pageQuery.q ? { q: pageQuery.q } : {}),
             ...(limit !== undefined ? { limit } : {}),
             ...(cursor !== null ? { cursor } : {}),
@@ -168,14 +177,15 @@ function LayoutPicker({
     setQ(next);
   };
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex gap-2">
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-wrap gap-2">
         <Input
           id={`${id}-search`}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder={labels.layoutSearchPlaceholder}
           aria-label={labels.layoutSearchLabel}
+          className="h-9 min-w-0 flex-1 basis-40"
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -183,13 +193,13 @@ function LayoutPicker({
             }
           }}
         />
-        <Button type="button" variant="outline" onClick={search}>
-          {labels.applyFiltersLabel}
+        <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={search}>
+          {labels.layoutSearchActionLabel}
         </Button>
       </div>
       <select
         id={id}
-        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+        className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -230,6 +240,17 @@ function LayoutPicker({
       ) : null}
       {!state.loading && options.length === 0 && q ? (
         <p className="text-xs text-muted-foreground">{labels.layoutNoMatchesLabel}</p>
+      ) : null}
+      {!state.loading && !state.error && options.length === 0 && !q ? (
+        <p className="text-xs text-muted-foreground">{labels.layoutEmptyMessage}</p>
+      ) : null}
+      {!state.loading && options.length === 0 ? (
+        <a
+          href="/admin/layout"
+          className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {labels.layoutsLinkLabel}
+        </a>
       ) : null}
     </div>
   );
@@ -339,28 +360,37 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
 
   return (
     <section className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <form
-          className="flex flex-1 flex-wrap items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            applyFilters();
-          }}
+      <div className="flex w-full justify-end">
+        <a
+          href="/admin/routes/new"
+          className="inline-flex h-9 shrink-0 items-center rounded-md border border-input px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 hover:bg-muted/40"
         >
-          <div className="flex min-w-[220px] flex-1 flex-col gap-1.5">
+          {labels.newRouteLinkLabel}
+        </a>
+      </div>
+      <form
+        className="flex w-full min-w-0 flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          applyFilters();
+        }}
+      >
+        <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="routes-search">{labels.searchLabel}</Label>
             <Input
               id="routes-search"
               value={qDraft}
               onChange={(event) => setQDraft(event.target.value)}
               placeholder={labels.searchPlaceholder}
+              className="h-9"
             />
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="routes-status-filter">{labels.statusFilterLabel}</Label>
             <select
               id="routes-status-filter"
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               value={statusDraft}
               onChange={(event) => setStatusDraft(event.target.value as StatusFilter)}
             >
@@ -370,7 +400,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
               <option value="archived">archived</option>
             </select>
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="routes-layout-filter">{labels.layoutFilterLabel}</Label>
             <LayoutPicker
               id="routes-layout-filter"
@@ -380,27 +410,29 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
               extraValues={visibleLayoutValues}
               placeholder={labels.allLayoutsOptionLabel}
             />
+            <p className="text-xs text-muted-foreground">{labels.layoutFilterHint}</p>
           </div>
-          <Button type="submit" variant="outline">
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="outline" size="sm">
             {labels.applyFiltersLabel}
           </Button>
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
             {labels.clearFiltersLabel}
           </Button>
-        </form>
-        <a
-          href="/admin/pages/new"
-          className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted/40"
-        >
-          {labels.newRouteLinkLabel}
-        </a>
-      </div>
+        </div>
+      </form>
 
       {errorText ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-2">
             <span>{errorText}</span>
-            <Button type="button" variant="outline" onClick={() => void pager.loadFirst()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void pager.loadFirst()}
+            >
               {labels.retryLabel}
             </Button>
           </AlertDescription>
@@ -422,7 +454,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
           rows={[...state.items]}
           rowKey={(row) => row.id}
           onRowClick={(row) => {
-            window.location.href = `/admin/pages/${encodeURIComponent(row.id)}`;
+            window.location.href = `/admin/routes/${encodeURIComponent(row.id)}`;
           }}
           columns={[
             {
@@ -503,7 +535,7 @@ function RouteEditor({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [path, setPath] = useState("");
-  const [locale, setLocale] = useState(ROUTING_DEFAULT_LOCALE);
+  const [locale, setLocale] = useState(isNew ? "" : ROUTING_DEFAULT_LOCALE);
   const [layoutRef, setLayoutRef] = useState("");
   const [contentRef, setContentRef] = useState("");
 
@@ -517,8 +549,11 @@ function RouteEditor({
   const [contentQueryDraft, setContentQueryDraft] = useState("");
   const [contentQuery, setContentQuery] = useState("");
   const [selectedContentOption, setSelectedContentOption] = useState<ContentOption | null>(null);
+  const [enabledLocales, setEnabledLocales] = useState<string[] | null>(null);
+  const [localeLoadError, setLocaleLoadError] = useState<string | null>(null);
+  const localeTouchedRef = useRef(false);
 
-  // Load one route when editing; `/admin/pages/new` starts with empty fields.
+  // Load one route when editing; `/admin/routes/new` starts with empty fields.
   useEffect(() => {
     if (isNew || !routeId) {
       setRoute(null);
@@ -553,6 +588,43 @@ function RouteEditor({
       cancelled = true;
     };
   }, [isNew, routeId]);
+
+  // The tenant's enabled locales are the allowed dropdown values. A saved route's own locale is
+  // kept separately (see localeOptions) so tightening settings never silently rewrites an edit.
+  useEffect(() => {
+    let cancelled = false;
+    setLocaleLoadError(null);
+    void listEnabledContentLocales()
+      .then(({ locales, defaultLocale }) => {
+        if (cancelled) return;
+        const canonical = [
+          ...new Set(
+            locales
+              .map((candidate) => canonicalizeRouteLocaleInput(candidate))
+              .filter((result): result is { ok: true; locale: string } => result.ok)
+              .map((result) => result.locale),
+          ),
+        ];
+        setEnabledLocales(canonical);
+        if (isNew && !localeTouchedRef.current) {
+          const preferredResult = canonicalizeRouteLocaleInput(defaultLocale);
+          const preferred =
+            preferredResult.ok && canonical.includes(preferredResult.locale)
+              ? preferredResult.locale
+              : canonical[0];
+          setLocale(preferred ?? "");
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setEnabledLocales([]);
+        if (isNew && !localeTouchedRef.current) setLocale("");
+        setLocaleLoadError(formatApiError(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNew]);
 
   // The target row keys the content picker (and its selection) for an existing route.
   const optionsKey = isNew ? "new" : (route?.id ?? "");
@@ -619,6 +691,11 @@ function RouteEditor({
     return options;
   }, [contentState.items, selectedContentOption]);
 
+  const localeOptions = useMemo(() => {
+    const enabled = enabledLocales ?? [];
+    return locale && !enabled.includes(locale) ? [...enabled, locale] : enabled;
+  }, [enabledLocales, locale]);
+
   function searchContent() {
     const next = contentQueryDraft.trim();
     if (next === contentQuery) {
@@ -643,12 +720,16 @@ function RouteEditor({
 
     const normalizedPath = normalizeRoutePathInput(path);
     const localeResult = canonicalizeRouteLocaleInput(locale);
+    const noEnabledLocales = localeOptions.length === 0;
     let invalid = false;
     if (!normalizedPath) {
       setPathError(path.trim() ? labels.pathInvalidError : labels.pathRequiredError);
       invalid = true;
     }
-    if (!localeResult.ok) {
+    if (noEnabledLocales) {
+      setLocaleError(labels.localeUnavailableLabel);
+      invalid = true;
+    } else if (!localeResult.ok) {
       setLocaleError(
         localeResult.reason === "required" ? labels.localeRequiredError : labels.localeInvalidError,
       );
@@ -658,7 +739,7 @@ function RouteEditor({
       setLayoutError(labels.layoutRequiredError);
       invalid = true;
     }
-    if (invalid || !normalizedPath || !localeResult.ok) return;
+    if (invalid || !normalizedPath || noEnabledLocales || !localeResult.ok) return;
 
     setPending(true);
     try {
@@ -670,7 +751,7 @@ function RouteEditor({
         contentRef: contentRef || null,
       });
       if (!route) {
-        window.location.href = `/admin/pages/${encodeURIComponent(saved.id)}`;
+        window.location.href = `/admin/routes/${encodeURIComponent(saved.id)}`;
         return;
       }
       setRoute(saved);
@@ -697,7 +778,7 @@ function RouteEditor({
           {labels.pageNotFoundPrefix} <span className="font-mono">{routeId}</span>{" "}
           {labels.pageNotFoundSuffix}
         </p>
-        <a href="/admin/pages" className="text-sm text-primary hover:underline">
+        <a href="/admin/routes" className="text-sm text-primary hover:underline">
           {labels.allRoutesLinkLabel}
         </a>
       </section>
@@ -712,7 +793,7 @@ function RouteEditor({
             <AlertDescription>{loadError}</AlertDescription>
           </Alert>
         ) : null}
-        <a href="/admin/pages" className="text-sm text-primary hover:underline">
+        <a href="/admin/routes" className="text-sm text-primary hover:underline">
           {labels.allRoutesLinkLabel}
         </a>
       </section>
@@ -721,7 +802,7 @@ function RouteEditor({
 
   return (
     <section className="w-full space-y-4">
-      <a href="/admin/pages" className="text-sm text-muted-foreground hover:text-foreground">
+      <a href="/admin/routes" className="text-sm text-muted-foreground hover:text-foreground">
         {labels.allRoutesLinkLabel}
       </a>
       <div className="space-y-1">
@@ -774,17 +855,54 @@ function RouteEditor({
             <p className="text-xs text-muted-foreground">{labels.routePathHint}</p>
             {pathError ? <p className="text-xs text-destructive">{pathError}</p> : null}
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="route-locale">{labels.localeLabel}</Label>
-            <Input
-              id="route-locale"
-              value={locale}
-              onChange={(event) => setLocale(event.target.value)}
-              placeholder={labels.localePlaceholder}
-              aria-invalid={localeError ? true : undefined}
-              required
-            />
-            {localeError ? <p className="text-xs text-destructive">{localeError}</p> : null}
+            {localeOptions.length === 0 ? (
+              <select
+                id="route-locale"
+                value=""
+                disabled
+                aria-invalid={true}
+                aria-describedby="route-locale-hint"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <option value="">{labels.localeNoOptionsLabel}</option>
+              </select>
+            ) : (
+              <select
+                id="route-locale"
+                value={locale}
+                onChange={(event) => {
+                  localeTouchedRef.current = true;
+                  setLocale(event.target.value);
+                }}
+                aria-invalid={localeError ? true : undefined}
+                aria-describedby="route-locale-hint"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {localeOptions.map((candidate) => (
+                  <option key={candidate} value={candidate}>
+                    {formatRouteLocaleOption(candidate)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {localeOptions.length === 0 ? (
+              <p role="alert" className="text-xs text-destructive">
+                {labels.localeUnavailableLabel}
+              </p>
+            ) : null}
+            {localeLoadError ? (
+              <p role="status" className="text-xs text-destructive">
+                {labels.localeLoadErrorLabel}
+              </p>
+            ) : null}
+            <p id="route-locale-hint" className="text-xs text-muted-foreground">
+              {labels.localeHint}
+            </p>
+            {localeError && localeError !== labels.localeUnavailableLabel ? (
+              <p className="text-xs text-destructive">{localeError}</p>
+            ) : null}
           </div>
         </div>
 
@@ -803,13 +921,14 @@ function RouteEditor({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="content-ref">{labels.contentRefLabel}</Label>
-            <div className="flex gap-2">
+            <div className="flex min-w-0 flex-wrap gap-2">
               <Input
                 id="content-search"
                 value={contentQueryDraft}
                 onChange={(event) => setContentQueryDraft(event.target.value)}
                 placeholder={labels.contentSearchPlaceholder}
                 aria-label={labels.contentSearchLabel}
+                className="h-9 min-w-0 flex-1"
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -817,14 +936,20 @@ function RouteEditor({
                   }
                 }}
               />
-              <Button type="button" variant="outline" onClick={searchContent}>
-                {labels.applyFiltersLabel}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={searchContent}
+              >
+                {labels.searchContentActionLabel}
               </Button>
             </div>
-            <div className="flex gap-2">
+            <div className="flex min-w-0 flex-wrap gap-2">
               <select
                 id="content-ref"
-                className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm"
+                className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 value={contentRef}
                 onChange={(event) => setContentRef(event.target.value)}
               >

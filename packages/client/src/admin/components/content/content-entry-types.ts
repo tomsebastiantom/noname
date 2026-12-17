@@ -54,6 +54,8 @@ export type ContentEntryAdminLabels = DocumentAccessLabels &
     entryStatusColumnHeader: string;
     deleteBackrefsHeadingTemplate: string;
     deleteBackrefsMoreTemplate: string;
+    searchEntriesLabel: string;
+    searchEntriesActionLabel: string;
     searchEntriesPlaceholder: string;
     contentTypeFilterLabel: string;
     allContentTypesFilterLabel: string;

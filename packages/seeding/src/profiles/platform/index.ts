@@ -33,7 +33,6 @@ import {
   authProviderContentType,
   editorPrefsContentType,
   notificationEmailContentType,
-  pageContentType,
 } from "./demo-content-types";
 import { demoSpec } from "./demo-spec";
 import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
@@ -298,7 +297,6 @@ async function runPlatformSeed(context: SeedContext) {
     auth: { login: { layout: "centered", title: "Welcome back", subtitle: null } },
   });
 
-  await ensurePageContentType();
   await ensureEditorPrefsContentType();
   await ensureNotificationEmailContentType();
   await ensureAuthProviderContentType();
@@ -313,8 +311,7 @@ async function runPlatformSeed(context: SeedContext) {
     });
     console.log("Auth config: Google IdP id stored in tenant_settings for demo org.");
   }
-  const pageContentId = await ensureDemoPageEntry();
-  await ensurePageRouting(pageContentId);
+  await ensureHomeRoute();
   await ensureDemoForm();
   await ensureWorkflowFlow();
 
@@ -357,7 +354,7 @@ async function runPlatformSeed(context: SeedContext) {
   console.log(`  Admin:   http://yogastore.localhost:5173/admin`);
   console.log(`  Content: http://yogastore.localhost:5173/admin/content`);
   console.log(`  IdPs:    http://yogastore.localhost:5173/admin/content/auth_provider`);
-  console.log(`  Pages:   http://yogastore.localhost:5173/admin/pages`);
+  console.log(`  Routes:  http://yogastore.localhost:5173/admin/routes`);
   console.log(`  Layouts: http://yogastore.localhost:5173/admin/layout`);
   console.log(`  Auth:    http://yogastore.localhost:5173/admin/settings/auth`);
   console.log(`  Access:  http://yogastore.localhost:5173/admin/settings/scope`);
@@ -608,52 +605,12 @@ async function ensureEditorPrefsContentType(): Promise<void> {
     },
   });
 }
-async function ensurePageContentType(): Promise<void> {
-  const { data } = await api<{ data: ContentTypeListData }>("GET", "/api/documents/content-types");
-  const types = contentTypeRows(data);
-  const existing = types.find((t) => t.name === "page");
-  if (existing) {
-    // "Exists" is not "correct": a changed seed schema never reached a tenant, and there was no way to tell
-    // drift from a match. Compare the schema and re-sync when it differs.
-    if (!schemaDrifted(existing.schema, pageContentType)) {
-      console.log("Page content type already current.");
-      return;
-    }
-    await api("PUT", "/api/documents/content-types/page", { schema: pageContentType });
-    console.log("Page content type re-synced (seed schema changed).");
-    return;
-  }
-  await api("POST", "/api/documents/content-types", { name: "page", schema: pageContentType });
-  console.log("Page content type created.");
-}
-
-async function ensureDemoPageEntry(): Promise<string> {
-  const result = await upsertPublished<{ id: string; status?: string; revision: number }>(api, {
-    listPath: "/api/documents/page",
-    listPage: true,
-    // The demo owns the page that is already live; a draft is completed rather than duplicated.
-    match: (row) => row.status === "published",
-    createPath: "/api/documents/page?locale=en-US",
-    createBody: { title: "Welcome", body: "Edit this page in Admin → Content." },
-    publishPath: (id) => `/api/documents/page/${id}/publish`,
-    publishBody: (row) => ({ locales: ["en-US"], expectedRevision: row.revision }),
-    alwaysPublish: true,
-    label: "Demo page entry",
-  });
-  console.log(
-    result.created
-      ? `Demo page entry published (${result.id}).`
-      : "Demo page entry already published.",
-  );
-  return result.id;
-}
-
-async function ensurePageRouting(pageContentId: string): Promise<void> {
+async function ensureHomeRoute(): Promise<void> {
   const body = {
     path: "/",
     locale: "en-US",
     layoutRef: HOME_LAYOUT_KEY,
-    contentRef: `page:${pageContentId}`,
+    contentRef: null,
   };
   const { data: routePage } = await api<{
     data: { items: { id: string; data: { path: string; locale: string } }[] };
@@ -666,7 +623,7 @@ async function ensurePageRouting(pageContentId: string): Promise<void> {
   } else {
     await api("POST", "/api/documents/routes", body);
   }
-  console.log("Page routing seeded (route / en-US → home → page content).");
+  console.log("Home route seeded (route / en-US → home layout).");
 }
 
 export { runPlatformSeed };

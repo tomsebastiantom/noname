@@ -41,7 +41,66 @@ export interface LayoutSummary {
 
 export function layoutTemplateFromPath(pathname: string): string {
   const match = pathname.match(/^\/admin\/layout\/?([^/]*)/);
-  return match?.[1]?.trim() ?? "";
+  const raw = match?.[1]?.trim() ?? "";
+  if (!raw) return "";
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export const DEFAULT_LAYOUT_SEGMENT = "default";
+const TEMPLATE_NAME_PATTERN = /^[a-z0-9_-]+$/;
+
+/** Trim and lowercase a typed template name; spaces become dashes so "Home page" becomes "home-page". */
+export function normalizeLayoutTemplateName(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, "-");
+}
+
+/** The server accepts lowercase letters, numbers, dashes and underscores as a template name. */
+export function isValidLayoutTemplateName(raw: string): boolean {
+  return TEMPLATE_NAME_PATTERN.test(raw);
+}
+
+/** An empty segment means the normal (`default`) layout. */
+export function normalizeLayoutSegment(raw: string | null | undefined): string {
+  return raw?.trim() || DEFAULT_LAYOUT_SEGMENT;
+}
+
+/** The editor URL for one template/segment; the default segment omits the query parameter. */
+export function layoutEditorPath(
+  templateName: string,
+  segment: string = DEFAULT_LAYOUT_SEGMENT,
+): string {
+  const base = `/admin/layout/${encodeURIComponent(templateName)}`;
+  const normalized = normalizeLayoutSegment(segment);
+  return normalized === DEFAULT_LAYOUT_SEGMENT
+    ? base
+    : `${base}?segment=${encodeURIComponent(normalized)}`;
+}
+
+/** The segment carried by an editor URL, falling back to the layout prop/default segment. */
+export function layoutSegmentFromSearch(search: string, fallback?: string | null): string {
+  const fromUrl = new URLSearchParams(search).get("segment");
+  return normalizeLayoutSegment(fromUrl || fallback);
+}
+
+/**
+ * A valid, empty starting layout. It is a catalogue `StackBase` with no children: the renderer has
+ * a root to mount while the operator authors the real spec in the editor.
+ */
+export function createBlankLayoutSpec(): Record<string, unknown> {
+  return {
+    root: "main",
+    elements: {
+      main: {
+        type: "StackBase",
+        props: { direction: "column", gap: 24, align: "stretch" },
+        children: [],
+      },
+    },
+  };
 }
 
 /** Narrow a document row to what the layout editor reads, checking the two fields it takes from `data`. */
@@ -215,4 +274,26 @@ export async function publishLayout(id: string): Promise<void> {
   await apiFetchVoid(layoutRouteTable.publish.path.replace(":id", encodeURIComponent(id)), {
     method: "PUT",
   });
+}
+
+/** Create a draft layout row and return it for the editor. */
+export async function createLayoutDraft(input: {
+  templateName: string;
+  segment?: string | null;
+  spec?: Record<string, unknown>;
+}): Promise<LayoutRow> {
+  const body = {
+    templateName: normalizeLayoutTemplateName(input.templateName),
+    segment: normalizeLayoutSegment(input.segment),
+    spec: input.spec ?? createBlankLayoutSpec(),
+  };
+  const saved = await apiFetchDataParsed(layoutRouteTable.create.path, layoutDtoSchema, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...clientOpHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+  return layoutRowFromDto(saved);
 }

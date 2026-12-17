@@ -1,10 +1,3 @@
-export const pageContentType = {
-  fields: [
-    { key: "title", type: "text", required: true, isLocalizable: true, label: "Title" },
-    { key: "body", type: "longText", required: false, isLocalizable: true, label: "Body" },
-  ],
-};
-
 export const editorPrefsContentType = {
   fields: [
     { key: "userId", type: "text", required: true, isLocalizable: false, label: "User ID" },

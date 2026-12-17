@@ -247,7 +247,7 @@ afterEach(() => {
 
 describe("useAppPageLoader out-of-order responses", () => {
   it("does not start a stale page load when the first navigation's session read lands after the second's", async () => {
-    await renderPath("/admin/pages");
+    await renderPath("/admin/routes");
     expect(hoisted.reads).toHaveLength(1);
 
     // A write invalidates the snapshot mid-navigation (the account page's self-save does exactly this), so the second
@@ -271,7 +271,7 @@ describe("useAppPageLoader out-of-order responses", () => {
   });
 
   it("ignores a stale 401 from the abandoned navigation instead of signing the newer page out", async () => {
-    await renderPath("/admin/pages");
+    await renderPath("/admin/routes");
     await resolveRead(0, SESSION);
     expect(hoisted.schemaRequests).toHaveLength(1);
 
@@ -300,7 +300,7 @@ describe("useAppPageLoader out-of-order responses", () => {
     // soft-nav fingerprint comparison wrong.
     hoisted.deferBootstrap = true;
 
-    await renderPath("/admin/pages");
+    await renderPath("/admin/routes");
     await resolveRead(0, SESSION);
     // The first navigation now owns one bootstrap request and one page request, both still open.
     expect(hoisted.bootstrapRequests).toHaveLength(1);
@@ -332,7 +332,7 @@ describe("useAppPageLoader out-of-order responses", () => {
 
   it("revalidates a cached shell with a fresh read and re-resolves when the authority changed", async () => {
     // A hard load caches the shell/authority for the admin session.
-    await renderPath("/admin/pages");
+    await renderPath("/admin/routes");
     await resolveRead(0, SESSION);
     expect(hoisted.schemaRequests).toHaveLength(1);
     await respondSchema(0, 200, pageBody("pages"));

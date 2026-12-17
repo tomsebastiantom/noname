@@ -26,9 +26,8 @@ const SHIPPED_PATHS = [
   "/admin/forms",
   "/admin/layout",
   "/admin/orders",
-  "/admin/pages",
-  "/admin/pages/tree",
   "/admin/platform",
+  "/admin/routes",
   // L59: the account page, the only admin URL added after the hand-written table was replaced.
   "/admin/settings/account",
   "/admin/settings/agents",
@@ -73,9 +72,8 @@ describe("route table", () => {
 describe("route matching", () => {
   it.each([
     // Longest path wins: a deeper panel beats the /admin and /account prefixes.
-    ["/admin/pages/tree", "admin_pages_tree"],
-    ["/admin/pages/tree/folder", "admin_pages_tree"],
-    ["/admin/pages", "admin_pages"],
+    ["/admin/routes", "admin_routes"],
+    ["/admin/routes/new", "admin_routes"],
     ["/admin/orders/42", "admin_orders"],
     ["/admin/content/page", "admin_content"],
     ["/admin/settings/security", "admin_account"],
@@ -124,15 +122,15 @@ describe("route matching", () => {
     expect(requiresAuthPath("/f/spring-form")).toBe(false);
     expect(requiresAuthPath("/login")).toBe(false);
     expect(requiresAuthPath("/auth/callback")).toBe(false);
-    expect(requiresAuthPath("/admin/pages")).toBe(true);
+    expect(requiresAuthPath("/admin/routes")).toBe(true);
     expect(requiresAuthPath("/account/notifications")).toBe(true);
     expect(requiresAuthPath("/checkout")).toBe(false);
   });
 
   it("resolves platform and storefront routes", () => {
-    expect(resolveRoute("/admin/pages")).toEqual({
+    expect(resolveRoute("/admin/routes")).toEqual({
       kind: "platform",
-      template: "admin_pages",
+      template: "admin_routes",
       requiresAuth: true,
     });
     expect(resolveRoute("/checkout")).toEqual({ kind: "storefront" });
@@ -153,7 +151,7 @@ describe("route matching", () => {
   });
 
   it("classifies templates", () => {
-    expect(isAdminTemplate("admin_pages")).toBe(true);
+    expect(isAdminTemplate("admin_routes")).toBe(true);
     expect(isAdminTemplate("admin_shell")).toBe(false);
     expect(isAdminTemplate("login")).toBe(false);
     expect(isLoginTemplate("login")).toBe(true);

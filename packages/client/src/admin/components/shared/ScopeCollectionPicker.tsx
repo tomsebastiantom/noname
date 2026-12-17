@@ -90,14 +90,15 @@ export function ScopeCollectionPicker({
   };
 
   return (
-    <div className={className ?? "flex flex-col gap-1.5"}>
-      <div className="flex gap-2">
+    <div className={className ?? "flex min-w-0 flex-col gap-1.5"}>
+      <div className="flex min-w-0 flex-wrap gap-2">
         <Input
           id={`${id}-search`}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder={labels.folderSearchPlaceholder}
           aria-label={labels.folderSearchLabel}
+          className="h-9 min-w-0 flex-1 basis-40"
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -105,14 +106,14 @@ export function ScopeCollectionPicker({
             }
           }}
         />
-        <Button type="button" variant="outline" onClick={search}>
+        <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={search}>
           {labels.folderSearchActionLabel}
         </Button>
       </div>
       <select
         id={id}
         aria-label={ariaLabel}
-        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+        className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >

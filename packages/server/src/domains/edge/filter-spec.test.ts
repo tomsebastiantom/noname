@@ -141,7 +141,7 @@ describe("filterSpecForPermissions", () => {
           props: {
             title: "Dashboard",
             links: [
-              { id: "pages", href: "/admin/pages" },
+              { id: "pages", href: "/admin/routes" },
               { id: "orders", href: "/admin/orders" },
             ],
           },
@@ -203,7 +203,7 @@ describe("filterSpecForPermissions", () => {
                 defaultExpanded: true,
                 children: [
                   { id: "orders", href: "/admin/orders" },
-                  { id: "pages", href: "/admin/pages" },
+                  { id: "pages", href: "/admin/routes" },
                 ],
               },
               {
@@ -229,7 +229,7 @@ describe("filterSpecForPermissions", () => {
       {
         id: "orders_group",
         defaultExpanded: true,
-        children: [{ id: "pages", href: "/admin/pages" }],
+        children: [{ id: "pages", href: "/admin/routes" }],
       },
     ]);
     expect(removedNav).toEqual(expect.arrayContaining(["orders", "users"]));

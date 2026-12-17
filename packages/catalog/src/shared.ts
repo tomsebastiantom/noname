@@ -161,6 +161,8 @@ export const contentAdminExtraLabelsSchema = z.object({
   entryStatusColumnHeader: z.string(),
   deleteBackrefsHeadingTemplate: z.string(),
   deleteBackrefsMoreTemplate: z.string(),
+  searchEntriesLabel: z.string(),
+  searchEntriesActionLabel: z.string(),
   searchEntriesPlaceholder: z.string(),
   contentTypeFilterLabel: z.string(),
   allContentTypesFilterLabel: z.string(),

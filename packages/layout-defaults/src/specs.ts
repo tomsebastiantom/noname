@@ -711,7 +711,7 @@ export const adminHomeSpec = adminPanelSpec(["loadOverview", "home"], {
   },
 });
 
-export const adminPagesSpec = adminPanelSpec(["pagesAdmin"], {
+export const adminRoutesSpec = adminPanelSpec(["pagesAdmin"], {
   pagesAdmin: {
     type: "PageEntryAdmin",
     props: panelProps(

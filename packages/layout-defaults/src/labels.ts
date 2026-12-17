@@ -29,7 +29,7 @@ export const siteDomainLabels = {
 export const adminShellNavConfig = {
   navItems: [
     { id: "home", href: "/admin" },
-    { id: "pages", href: "/admin/pages" },
+    { id: "pages", href: "/admin/routes" },
     { id: "content", href: "/admin/content" },
     { id: "forms", href: "/admin/forms" },
     { id: "workflows", href: "/admin/workflows" },
@@ -184,7 +184,7 @@ export const documentFolderLabels = {
     "One folder per document. Team access is granted on folders in Settings → Content access.",
   folderSearchLabel: "Search folders",
   folderSearchPlaceholder: "Search folders by name or slug",
-  folderSearchActionLabel: "Search",
+  folderSearchActionLabel: "Search folders",
   folderPreviousLabel: "Previous",
   folderNextLabel: "Next",
   folderLoadingLabel: "Loading folders…",
@@ -330,6 +330,8 @@ export const contentAdminExtraLabels = {
   entriesEmptyMessage: "No entries yet.",
   entryColumnHeader: "Entry",
   entryStatusColumnHeader: "Status",
+  searchEntriesLabel: "Search content",
+  searchEntriesActionLabel: "Search content",
   searchEntriesPlaceholder: "Search entries…",
   contentTypeFilterLabel: "Content type",
   allContentTypesFilterLabel: "All content types",
@@ -940,7 +942,7 @@ export const layoutAdminLabels = {
   allStatusesOptionLabel: "All statuses",
   segmentFilterLabel: "Segment",
   segmentFilterPlaceholder: "default",
-  applyFiltersLabel: "Apply",
+  applyFiltersLabel: "Apply filters",
   clearFiltersLabel: "Clear filters",
   previousLabel: "Previous",
   nextLabel: "Next",
@@ -949,6 +951,26 @@ export const layoutAdminLabels = {
   noMatchesMessage: "No layouts match these filters.",
   templateNotFoundPrefix: "Template",
   templateNotFoundSuffix: "not found.",
+  newLayoutLabel: "New layout",
+  createLayoutTitle: "Create a layout",
+  createLayoutDescription:
+    "Create a blank draft, then edit its spec and publish it when it is ready.",
+  templateNameLabel: "Template name",
+  templateNamePlaceholder: "home",
+  templateNameHint:
+    "Routes use this name to choose the layout. Lowercase letters, numbers, hyphens and underscores; for example home.",
+  templateNameRequiredError: "Enter a template name.",
+  templateNameInvalidError:
+    "Use lowercase letters, numbers, hyphens or underscores, for example home.",
+  segmentLabel: "Segment",
+  segmentPlaceholder: "default",
+  segmentHint:
+    "Optional variant selector, usually default. An audience binding selects a variant; this is not the template name.",
+  createLayoutLabel: "Create layout",
+  creatingLayoutLabel: "Creating layout…",
+  cancelLabel: "Cancel",
+  layoutsHelp:
+    "Template is the layout routes choose. Segment selects a variant of that template: default is the normal layout, and other segments are used by audience bindings.",
 };
 
 export const pageEntryAdminLabels = {
@@ -974,8 +996,12 @@ export const pageEntryAdminLabels = {
   layoutSelectPlaceholder: "Choose a layout",
   layoutSearchLabel: "Search layouts",
   layoutSearchPlaceholder: "Search layouts",
-  layoutNoMatchesLabel: "No layouts match.",
-  layoutRefHint: "The layout template that renders this route.",
+  layoutSearchActionLabel: "Find layouts",
+  layoutNoMatchesLabel: "No published layouts match this search.",
+  layoutEmptyMessage: "No published layouts are available yet. Create or publish one in Layouts.",
+  layoutsLinkLabel: "Open Layouts",
+  layoutRefHint: "The published layout that renders this route.",
+  layoutFilterHint: "Filter by the published layout that renders each route.",
   layoutRequiredError: "Choose a layout.",
   contentRefLabel: "Content entry (optional)",
   contentRefPlaceholder: "No content entry",
@@ -987,6 +1013,7 @@ export const pageEntryAdminLabels = {
     "Content options could not be loaded. You can keep or clear the current content entry.",
   contentSearchLabel: "Search content",
   contentSearchPlaceholder: "Search entries…",
+  searchContentActionLabel: "Search content",
   contentNoMatchesLabel: "No entries match this search.",
   contentPreviousLabel: "Previous",
   contentNextLabel: "Next",
@@ -996,6 +1023,12 @@ export const pageEntryAdminLabels = {
   pathInvalidError: "Use a URL path without spaces, query strings, fragments or backslashes.",
   localeRequiredError: "Enter a locale.",
   localeInvalidError: "Use a valid locale such as en-US.",
+  localeHint: "One route per path and locale; a duplicate combination is rejected.",
+  localeLoadErrorLabel:
+    "Enabled locales could not be loaded. The current locale is kept; reload before saving.",
+  localeUnavailableLabel:
+    "No locales are enabled for this site yet. Configure locales in tenant settings before creating a route.",
+  localeNoOptionsLabel: "No enabled locales",
   emptyListMessage: "No routes yet.",
   noMatchesMessage: "No routes match these filters.",
   searchLabel: "Search routes",
@@ -1004,7 +1037,7 @@ export const pageEntryAdminLabels = {
   allStatusesOptionLabel: "All statuses",
   layoutFilterLabel: "Layout",
   allLayoutsOptionLabel: "All layouts",
-  applyFiltersLabel: "Apply",
+  applyFiltersLabel: "Apply filters",
   clearFiltersLabel: "Clear filters",
   previousLabel: "Previous",
   nextLabel: "Next",

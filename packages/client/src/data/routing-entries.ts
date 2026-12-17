@@ -19,16 +19,16 @@ export type RouteViewData = RouteView["data"];
 
 export const ROUTING_DEFAULT_LOCALE = "en-US";
 
-/** The route id segment of `/admin/pages/:id`; the tree/new paths are not ids. */
+/** The route id segment of `/admin/routes/:id`; the new path is not an id. */
 export function routeIdFromPath(pathname: string): string {
-  const match = pathname.match(/^\/admin\/pages\/?([^/]+)/);
+  const match = pathname.match(/^\/admin\/routes\/?([^/]+)/);
   const segment = match?.[1]?.trim() ?? "";
-  if (!segment || segment === "tree" || segment === "new") return "";
+  if (!segment || segment === "new") return "";
   return decodeURIComponent(segment);
 }
 
 export function isNewRoutePath(pathname: string): boolean {
-  return /^\/admin\/pages\/new\/?$/.test(pathname);
+  return /^\/admin\/routes\/new\/?$/.test(pathname);
 }
 
 /**
@@ -123,5 +123,15 @@ export function canonicalizeRouteLocaleInput(raw: string): RouteLocaleResult {
     return canonical ? { ok: true, locale: canonical } : { ok: false, reason: "invalid" };
   } catch {
     return { ok: false, reason: "invalid" };
+  }
+}
+
+/** Human language name with the canonical code kept as the secondary, searchable value. */
+export function formatRouteLocaleOption(locale: string): string {
+  try {
+    const display = new Intl.DisplayNames(undefined, { type: "language" }).of(locale);
+    return display && display !== locale ? `${display} (${locale})` : locale;
+  } catch {
+    return locale;
   }
 }

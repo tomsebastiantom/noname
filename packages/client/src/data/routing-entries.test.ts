@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  layoutListPageUrl,
-  parseLayoutListPage,
-} from "../documents/layout-entries";
+import { layoutListPageUrl, parseLayoutListPage } from "../documents/layout-entries";
 import {
   canonicalizeRouteLocaleInput,
+  formatRouteLocaleOption,
+  isNewRoutePath,
   listRoutesPage,
   normalizeRoutePathInput,
   parseRouteListPage,
+  routeIdFromPath,
   routeListPageUrl,
 } from "./routing-entries";
 
@@ -56,7 +56,9 @@ describe("routes/layouts admin client wire", () => {
   });
 
   it("builds standard page URLs and omits empty filters/cursor on page one", () => {
-    const first = params(routeListPageUrl({ q: "  about ", status: "published", layoutRef: "home" }));
+    const first = params(
+      routeListPageUrl({ q: "  about ", status: "published", layoutRef: "home" }),
+    );
     expect(first.get("q")).toBe("about");
     expect(first.get("status")).toBe("published");
     expect(first.get("layoutRef")).toBe("home");
@@ -69,7 +71,13 @@ describe("routes/layouts admin client wire", () => {
     expect(next.has("q")).toBe(false);
 
     const layout = params(
-      layoutListPageUrl({ q: " home ", status: "draft", segment: "default", limit: 10, cursor: "pc1.x" }),
+      layoutListPageUrl({
+        q: " home ",
+        status: "draft",
+        segment: "default",
+        limit: 10,
+        cursor: "pc1.x",
+      }),
     );
     expect(layout.get("q")).toBe("home");
     expect(layout.get("status")).toBe("draft");
@@ -135,5 +143,18 @@ describe("routes/layouts admin client wire", () => {
     expect(canonicalizeRouteLocaleInput(" en-us ")).toEqual({ ok: true, locale: "en-US" });
     expect(canonicalizeRouteLocaleInput("")).toEqual({ ok: false, reason: "required" });
     expect(canonicalizeRouteLocaleInput("not a locale")).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("uses only the canonical /admin/routes URLs for the editor", () => {
+    expect(isNewRoutePath("/admin/routes/new")).toBe(true);
+    expect(isNewRoutePath("/admin/routes/new/")).toBe(true);
+    expect(routeIdFromPath(`/admin/routes/${ROUTE_ID}`)).toBe(ROUTE_ID);
+    expect(routeIdFromPath("/admin/routes/new")).toBe("");
+    expect(routeIdFromPath(`/admin/pages/${ROUTE_ID}`)).toBe("");
+  });
+
+  it("labels a locale with its display name and the canonical code as the secondary value", () => {
+    expect(formatRouteLocaleOption("en-US")).toContain("(en-US)");
+    expect(formatRouteLocaleOption("fr-FR")).toContain("(fr-FR)");
   });
 });

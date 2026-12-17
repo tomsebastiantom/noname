@@ -16,9 +16,17 @@ import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { parseCollectionId } from "../../document-folder";
 import {
+  createBlankLayoutSpec,
+  createLayoutDraft,
+  DEFAULT_LAYOUT_SEGMENT,
+  isValidLayoutTemplateName,
   type LayoutListQueryInput,
+  layoutEditorPath,
+  layoutSegmentFromSearch,
   layoutTemplateFromPath,
   listLayoutsPage,
+  normalizeLayoutSegment,
+  normalizeLayoutTemplateName,
   parseSpecJson,
 } from "../../layout-entries";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
@@ -73,6 +81,21 @@ type LayoutEntryLabels = {
   rowsOnThisPageLabel: string;
   retryLabel: string;
   noMatchesMessage: string;
+  newLayoutLabel: string;
+  createLayoutTitle: string;
+  createLayoutDescription: string;
+  templateNameLabel: string;
+  templateNamePlaceholder: string;
+  templateNameHint: string;
+  templateNameRequiredError: string;
+  templateNameInvalidError: string;
+  segmentLabel: string;
+  segmentPlaceholder: string;
+  segmentHint: string;
+  createLayoutLabel: string;
+  creatingLayoutLabel: string;
+  cancelLabel: string;
+  layoutsHelp: string;
 } & DocumentAccessLabels;
 
 type LayoutEntryAdminProps = ComponentCtx<LayoutEntryConfig & LayoutEntryLabels>;
@@ -97,6 +120,121 @@ function formatUpdated(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
+/**
+ * Inline creation panel for a blank layout. It deliberately stays a plain form inside the list
+ * surface: the list is spec-driven and has no modal infrastructure, and disabling the write scope
+ * via the surrounding fieldset is what gates creation for read-only sessions.
+ */
+export function LayoutCreatePanel({
+  labels,
+  onCreated,
+  onCancel,
+}: {
+  labels: LayoutEntryLabels;
+  onCreated: (templateName: string, segment: string) => void;
+  onCancel: () => void;
+}) {
+  const [templateName, setTemplateName] = useState("");
+  const [segment, setSegment] = useState(DEFAULT_LAYOUT_SEGMENT);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function handleCreate() {
+    setError(null);
+    const normalizedName = normalizeLayoutTemplateName(templateName);
+    if (!normalizedName) {
+      setTemplateError(labels.templateNameRequiredError);
+      return;
+    }
+    if (!isValidLayoutTemplateName(normalizedName)) {
+      setTemplateError(labels.templateNameInvalidError);
+      return;
+    }
+    setTemplateError(null);
+    setPending(true);
+    try {
+      const saved = await createLayoutDraft({
+        templateName: normalizedName,
+        segment: normalizeLayoutSegment(segment),
+        spec: createBlankLayoutSpec(),
+      });
+      onCreated(saved.key, saved.segment);
+    } catch (cause) {
+      setError(formatApiError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="layout-create-title"
+      className="rounded-lg border border-border bg-background p-4"
+    >
+      <div className="mb-4 space-y-1">
+        <h2 id="layout-create-title" className="text-base font-semibold">
+          {labels.createLayoutTitle}
+        </h2>
+        <p className="text-sm text-muted-foreground">{labels.createLayoutDescription}</p>
+      </div>
+      <form
+        className="grid gap-4 sm:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleCreate();
+        }}
+      >
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="layout-template-name">{labels.templateNameLabel}</Label>
+          <Input
+            id="layout-template-name"
+            value={templateName}
+            onChange={(event) => setTemplateName(event.target.value)}
+            placeholder={labels.templateNamePlaceholder}
+            aria-invalid={templateError ? true : undefined}
+            aria-describedby="layout-template-name-hint"
+          />
+          <p id="layout-template-name-hint" className="text-xs text-muted-foreground">
+            {labels.templateNameHint}
+          </p>
+          {templateError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {templateError}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="layout-segment">{labels.segmentLabel}</Label>
+          <Input
+            id="layout-segment"
+            value={segment}
+            onChange={(event) => setSegment(event.target.value)}
+            placeholder={labels.segmentPlaceholder}
+            aria-describedby="layout-segment-hint"
+          />
+          <p id="layout-segment-hint" className="text-xs text-muted-foreground">
+            {labels.segmentHint}
+          </p>
+        </div>
+        {error ? (
+          <Alert variant="destructive" className="sm:col-span-2">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+        <div className="flex flex-wrap gap-2 sm:col-span-2">
+          <Button type="submit" disabled={pending}>
+            {pending ? labels.creatingLayoutLabel : labels.createLayoutLabel}
+          </Button>
+          <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+            {labels.cancelLabel}
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
   const [qDraft, setQDraft] = useState("");
   const [statusDraft, setStatusDraft] = useState<StatusFilter>("");
@@ -104,6 +242,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<StatusFilter>("");
   const [segment, setSegment] = useState("");
+  const [creating, setCreating] = useState(false);
 
   const query = useMemo<LayoutListQueryInput>(
     () => ({
@@ -175,6 +314,29 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
 
   return (
     <section className="w-full space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <p className="max-w-3xl text-sm text-muted-foreground">{labels.layoutsHelp}</p>
+        <Button
+          type="button"
+          className="shrink-0 self-start"
+          aria-expanded={creating}
+          disabled={creating}
+          onClick={() => setCreating(true)}
+        >
+          {labels.newLayoutLabel}
+        </Button>
+      </div>
+
+      {creating ? (
+        <LayoutCreatePanel
+          labels={labels}
+          onCancel={() => setCreating(false)}
+          onCreated={(templateName, createdSegment) => {
+            window.location.href = layoutEditorPath(templateName, createdSegment);
+          }}
+        />
+      ) : null}
+
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
@@ -390,6 +552,7 @@ function LayoutEntryDetailFields({
         {labels.metaSeparator}
         {labels.templateMetaStatusLabel} {status}
       </p>
+      <p className="max-w-3xl text-sm text-muted-foreground">{labels.layoutsHelp}</p>
 
       <form
         onSubmit={(event) => {
@@ -510,7 +673,7 @@ function LayoutDetail({
 
 function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
   const labels = props;
-  const segment = props.segment || "default";
+  const segment = layoutSegmentFromSearch(window.location.search, props.segment);
   const templateName = layoutTemplateFromPath(window.location.pathname);
   if (!templateName) return <LayoutsList labels={labels} />;
   return <LayoutDetail labels={labels} templateName={templateName} segment={segment} />;
