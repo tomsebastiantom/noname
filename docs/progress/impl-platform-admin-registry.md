@@ -19,7 +19,7 @@
 - **Review P1 — generic snapshot/audit isolation.** `content.service` already excludes reserved admin types; additionally: `documents/http/routes/snapshots.ts` rejects preview publish/promotion containing `admin_panel`/`admin_route` with `ADMIN_REGISTRY_RESERVED` (409); `postgres.ts` blocks the same inside its snapshot transaction and filters reserved types out of snapshot document reads; `document-ops` route returns 404 for reserved admin types before permission checks. Tests added (preview publish/promote + audit read).
 - **Review P1 — typed errors.** Raw `throw new Error` removed from the platform-admin adapter (now `StorageError`); only test helper uses a raw assertion error.
 - **Review P1 — safe migration.** Journaled `0017_platform_admin_registry_indexes.sql` is comment-only for snapshot/journal consistency; the eight index statements are in `drizzle/concurrent/0017_platform_admin_registry_indexes.sql` as `CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS`. New `src/migrate.ts` runs journaled Drizzle migrations then applies concurrent files statement-by-statement in autocommit (no transaction wrapper). `db:migrate` and the deploy migrate Job now invoke `tsx src/migrate.ts`; README updated. `migrations:classify ... --block-unsafe` reports 8 statements, 0 destructive, 0 unsafe — PROMOTABLE. `drizzle-kit check` passes; `drizzle-kit generate` reports no schema changes (snapshot in sync).
-- **Review P2 — DB-gated tests added.** `platform-admin.integration.test.ts` now has 4 real-Postgres tests: durable draft/live snapshot parity + history/locks, concurrent semantic-path drafts (exactly one wins), concurrent CAS saves (exactly one commits), concurrent anti-lockout archives (one route survives). They are skipped when `DATABASE_URL` is unset.
+- **Review P2 — DB-gated tests added.** `platform-admin.integration.test.ts` now has 5 real-Postgres tests: durable draft/live snapshot parity + history/locks, concurrent semantic-path drafts (exactly one wins), concurrent CAS saves (exactly one commits), concurrent anti-lockout archives (one route survives), and the exact-path surface-family unique indexes at the database boundary. They are skipped when `DATABASE_URL` is unset.
 
 ## In flight
 
@@ -52,7 +52,7 @@
 |---|---|---|---|
 | Focused vitest (final) | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/auth/src/permissions.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/documents/http/routes/snapshots.test.ts packages/server/src/domains/documents/http/routes/snapshots-pagination.test.ts packages/server/src/domains/documents/http/routes/document-ops-pagination.test.ts packages/server/src/domains/documents/services/admin-registry-isolation.test.ts packages/server/src/domains/documents/services/content.service.test.ts packages/server/src/domains/documents/schema-indexes.test.ts packages/server/src/domains/documents/adapters/postgres.partition.test.ts packages/server/src/migration-index-safety.test.ts packages/server/src/migration-journal.test.ts packages/server/src/route-contracts.test.ts` | 0 | 14 files passed, 117 tests passed |
 | Architecture guards (final) | `pnpm vitest run packages/server/src/schema-lists.test.ts packages/server/src/mount-uniqueness.test.ts packages/server/src/module-state.test.ts packages/server/src/bootstrap-hygiene.test.ts packages/server/src/bootstrap-size.test.ts packages/server/src/contract-type-homes.test.ts packages/server/src/vocabulary-homes-guard.test.ts packages/server/src/duplicate-seams-guard.test.ts packages/server/src/route-layout-parity.test.ts packages/server/src/admin-single-store.test.ts packages/server/src/pure-helpers-guard.test.ts packages/server/src/test-imports-resolve.test.ts packages/server/src/platform/layer-direction.test.ts packages/server/src/client-boundary-guard.test.ts packages/server/src/kernel/layering-guard.test.ts packages/server/src/kernel/purity-guard.test.ts` | 0 | 16 files passed, 46 tests passed |
-| DB-gated durable/CAS/concurrency tests | `pnpm vitest run packages/server/src/domains/documents/adapters/platform-admin.integration.test.ts` | 0 (skipped) | 4 tests skipped — `DATABASE_URL` not set; no DB apply done in lane |
+| DB-gated durable/CAS/unique/concurrency tests | `pnpm vitest run packages/server/src/domains/documents/adapters/platform-admin.integration.test.ts` | 0 (skipped) | 5 tests skipped — `DATABASE_URL` not set; no DB apply done in lane |
 | Auth typecheck | `pnpm --filter @noname/auth typecheck` | 0 | clean |
 | Contracts typecheck | `pnpm --filter @noname/contracts typecheck` | 0 | clean |
 | Server typecheck | `pnpm --filter @noname/server typecheck` | 0 | clean |
@@ -68,12 +68,12 @@
 - Architecture guards: 16 files, 46 tests passed.
 - Typechecks: `@noname/auth`, `@noname/contracts`, `@noname/server` exit 0.
 - Migration: `drizzle-kit check` exit 0; generate reports no diff; classifier `--block-unsafe` exit 0 with 8 safe concurrent statements.
-- DB integration test: 1 file / 4 tests skipped without `DATABASE_URL` (no live DB run, no migration applied).
+- DB integration test: 1 file / 5 tests skipped without `DATABASE_URL` (no live DB run, no migration applied).
 - No live URL / browser / stack / full suite / build was run (lane rules); coordinator owns those gates.
 
 ## Residuals
 
-- **No live DB evidence in this lane:** migration 0017 + concurrent indexes were not applied to a database; the 4 DB-gated durable/CAS/concurrency tests still need a coordinated run with `DATABASE_URL`. Migration path must be verified with a real `db:migrate` after merge.
+- **No live DB evidence in this lane:** migration 0017 + concurrent indexes were not applied to a database; the 5 DB-gated durable/CAS/unique/concurrency tests still need a coordinated run with `DATABASE_URL`. Migration path must be verified with a real `db:migrate` after merge.
 - **No client/UI or static-route migration** (Wave 2 lanes); static admin catalogue still exists in code until the client lane switches to the manifest. Seeding should use the server-only `createSystemRoute` service method.
 - `platform:admin_content_manage` is added/granted per RFC but no platform-content editing API exists yet.
 - `typecheck:test` remains red on the base for unrelated files; owned new files have no entries. Biome is unavailable in this Windows environment (access denied).

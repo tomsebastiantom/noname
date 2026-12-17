@@ -17,6 +17,10 @@ import {
   ConflictError,
   DomainError,
 } from "../../../kernel/errors/domain-error";
+import {
+  isPostgresUniqueViolation,
+  uniqueViolationConstraint,
+} from "../../../kernel/errors/postgres-errors";
 import { createPlatformAdminService } from "../../platform-admin/service";
 import type { PlatformAdminService } from "../../platform-admin/ports";
 
@@ -278,6 +282,40 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         { limit: 10, position: null },
       );
       expect(live.items).toHaveLength(1);
+    } finally {
+      await cleanup(db, org);
+    }
+  });
+
+  it("enforces the exact-path surface-family unique indexes at the database boundary", async () => {
+    const { db, storage } = await makeService();
+    const org = `e2e-platform-admin-unique-${randomUUID()}`;
+    try {
+      const draft = {
+        orgId: org,
+        type: "admin_route",
+        key: randomUUID(),
+        status: "draft" as const,
+        data: { path: "/admin/unique", section: "unique", surface: "platform" },
+      };
+      await storage.createDocument(draft);
+      try {
+        await storage.createDocument({ ...draft, key: randomUUID() });
+        throw new Error("expected the duplicate platform path index to reject");
+      } catch (error) {
+        expect(isPostgresUniqueViolation(error)).toBe(true);
+        expect(uniqueViolationConstraint(error)).toBe(
+          "documents_admin_route_platform_path_unique",
+        );
+      }
+      // A tenant-only route at the same path is a different surface family and is allowed.
+      await expect(
+        storage.createDocument({
+          ...draft,
+          key: randomUUID(),
+          data: { ...draft.data, surface: "tenant" },
+        }),
+      ).resolves.toMatchObject({ type: "admin_route" });
     } finally {
       await cleanup(db, org);
     }
