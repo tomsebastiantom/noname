@@ -1,0 +1,581 @@
+import { PERMISSIONS, ROLE_PERMISSIONS, permissionsForServiceRoles, type WriteAudit } from "@noname/auth";
+import { describe, expect, it } from "vitest";
+import {
+  createPlatformAdminService,
+  PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND,
+  PLATFORM_ADMIN_ROUTE_LIST_CURSOR_KIND,
+  platformAdminListFingerprint,
+} from "../../../../server/src/domains/platform-admin/service";
+import { isRegisteredAdminPanelCapability } from "../../../../server/src/domains/platform-admin/panel-capabilities";
+import { registerVerticalPermissions } from "../../../../server/src/composition/vertical-permissions";
+import { createMemoryPlatformAdminStore } from "../../../../server/src/domains/platform-admin/test-store";
+import { createCursorCodec } from "../../../../server/src/kernel/http/pagination";
+import { adminSeedUuid, seedAdminRegistry } from "./admin-registry-seed";
+import {
+  ADMIN_PANEL_SEEDS,
+  ADMIN_ROUTE_SEEDS,
+  PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+} from "./admin-registry-seed-data";
+import type { AdminRouteData } from "@noname/contracts";
+
+const ORG = "platform-org";
+const TENANT = "tenant-org";
+const ACTOR: WriteAudit = { actorType: "service", actorId: "seed:test" };
+const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "s".repeat(32) }] });
+registerVerticalPermissions();
+
+function setup() {
+  const memory = createMemoryPlatformAdminStore();
+  let enabledExtensions: string[] = [];
+  const service = createPlatformAdminService({
+    store: memory.store,
+    cursorCodec,
+    isKnownPanelKey: (key) =>
+      key === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY || isRegisteredAdminPanelCapability(key),
+    extensionInstalls: { enabledNames: async () => enabledExtensions },
+  });
+  return {
+    ...memory,
+    service,
+    setEnabledExtensions(names: string[]) {
+      enabledExtensions = names;
+    },
+  };
+}
+
+async function allPanels(service: ReturnType<typeof setup>["service"]) {
+  const filter = { status: null, q: null, surface: null };
+  const fingerprint = platformAdminListFingerprint("admin_panel", filter);
+  const items = [];
+  let position: any = null;
+  for (;;) {
+    const page = await service.listPanels(ORG, filter, { limit: 200, position });
+    items.push(...page.items);
+    if (!page.nextCursor) return items;
+    position = service
+      .codec()
+      .decode(page.nextCursor, { kind: PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND, fingerprint }) as never;
+  }
+}
+
+async function allRoutes(service: ReturnType<typeof setup>["service"]) {
+  const filter = { status: null, q: null, surface: null };
+  const fingerprint = platformAdminListFingerprint("admin_route", filter);
+  const items = [];
+  let position: any = null;
+  for (;;) {
+    const page = await service.listRoutes(ORG, filter, { limit: 200, position });
+    items.push(...page.items);
+    if (!page.nextCursor) return items;
+    position = service
+      .codec()
+      .decode(page.nextCursor, { kind: PLATFORM_ADMIN_ROUTE_LIST_CURSOR_KIND, fingerprint }) as never;
+  }
+}
+
+function saveInput(data: AdminRouteData, overrides: Record<string, unknown> = {}) {
+  return {
+    path: data.path,
+    panelRef: data.panelRef,
+    title: data.title,
+    section: data.section,
+    order: data.order,
+    icon: data.icon,
+    surface: data.surface,
+    requiredPermissions: data.requiredPermissions,
+    requiredAnyPermissions: data.requiredAnyPermissions ?? [],
+    ...(data.requiredExtension ? { requiredExtension: data.requiredExtension } : {}),
+    nav: data.nav !== false,
+    ...overrides,
+  };
+}
+
+describe("admin registry seed", () => {
+  it("seeds every legacy admin panel and route with deterministic ids, validation, publish and no internal seedKey leak", async () => {
+    const { service } = setup();
+    const summary = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(summary.panels.created).toBe(ADMIN_PANEL_SEEDS.length);
+    expect(summary.routes.created).toBe(ADMIN_ROUTE_SEEDS.length);
+
+    const panels = await allPanels(service);
+    const routes = await allRoutes(service);
+    expect(panels).toHaveLength(ADMIN_PANEL_SEEDS.length);
+    expect(routes).toHaveLength(ADMIN_ROUTE_SEEDS.length);
+    for (const panel of panels) {
+      expect(panel.status).toBe("published");
+      expect(panel.publishedRevision).toBe(panel.revision);
+      expect("seedKey" in panel.data).toBe(false);
+      expect(JSON.stringify(panel)).not.toContain("seedKey");
+    }
+    for (const route of routes) {
+      expect(route.status).toBe("published");
+      expect(route.publishedRevision).toBe(route.revision);
+      expect("seedKey" in route.data).toBe(false);
+      expect(panels.some((panel) => panel.id === route.data.panelRef)).toBe(true);
+    }
+    // Deterministic ids are derived from the seed key + org; the row key stores the seed identity
+    // internally and is never part of the public DTO.
+    for (const seed of ADMIN_PANEL_SEEDS) {
+      const id = adminSeedUuid(ORG, seed.seedKey);
+      expect((await service.getPanel(ORG, id))?.id).toBe(id);
+      expect(await service.getPanelSeedKey(ORG, id)).toBe(seed.seedKey);
+    }
+    for (const seed of ADMIN_ROUTE_SEEDS) {
+      const id = adminSeedUuid(ORG, seed.seedKey);
+      expect((await service.getRoute(ORG, id))?.id).toBe(id);
+      expect(await service.getRouteSeedKey(ORG, id)).toBe(seed.seedKey);
+    }
+
+    const managerPanel = panels.find(
+      (panel) => panel.data.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+    );
+    expect(managerPanel?.data.renderMode).toBe("capability");
+    const managerRoute = routes.find(
+      (route) => route.data.path === "/admin/platform/admin-routes",
+    );
+    expect(managerRoute).toMatchObject({
+      status: "published",
+      data: {
+        title: "Admin panels & routes",
+        section: "Platform",
+        surface: "platform",
+        order: 20,
+        system: true,
+        requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
+      },
+    });
+    expect(managerRoute?.data.panelRef).toBe(managerPanel?.id);
+
+    const paths = new Set(routes.map((route) => route.data.path));
+    for (const path of [
+      "/admin",
+      "/admin/platform",
+      "/admin/routes",
+      "/admin/content/:contentType",
+      "/admin/forms",
+      "/admin/workflows",
+      "/admin/workflows/:workflowId",
+      "/admin/layout",
+      "/admin/layout/:templateName",
+      "/admin/orders",
+      "/admin/orders/:orderId",
+      "/admin/settings/auth",
+      "/admin/settings/login",
+      "/admin/settings/agents",
+      "/admin/settings/agents/review",
+      "/admin/settings/agents/policy",
+      "/admin/settings/account",
+      "/admin/settings/security",
+      "/admin/settings/analytics",
+      "/admin/settings/flags",
+      "/admin/settings/replay",
+      "/admin/settings/traces",
+    ]) {
+      expect(paths.has(path), path).toBe(true);
+    }
+    const detail = routes.find((route) => route.data.path === "/admin/workflows/:workflowId");
+    expect(detail?.data.nav).toBe(false);
+    expect(detail?.data.section).toBe("Navigation");
+    const orders = routes.find((route) => route.data.path === "/admin/orders");
+    expect(orders?.data.requiredExtension).toBe("commerce");
+    const review = routes.find(
+      (route) => route.data.path === "/admin/settings/agents/review",
+    );
+    expect(review?.data.nav).toBe(false);
+    expect(review?.data.requiredAnyPermissions).toEqual(
+      expect.arrayContaining([PERMISSIONS.CONTENT_DRAFT_WRITE]),
+    );
+  });
+
+  it("publishes a platform manifest for the operator, never leaks platform routes to a tenant, and gates extensions", async () => {
+    const { service, setEnabledExtensions } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+
+    const operator = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: permissionsForServiceRoles(["platform_operator"]),
+    });
+    expect(operator.orgType).toBe("platform");
+    expect(operator.permissions).toEqual(
+      expect.arrayContaining([PERMISSIONS.RELEASES_PLATFORM_READ, PERMISSIONS.RELEASES_PLATFORM_WRITE]),
+    );
+    expect(operator.routes.some((route) => route.path === "/admin")).toBe(true);
+    expect(operator.routes.some((route) => route.path === "/admin/platform")).toBe(true);
+    expect(operator.routes.some((route) => route.path === "/admin/platform/admin-routes")).toBe(
+      true,
+    );
+    const manager = operator.routes.find((route) => route.path === "/admin/platform/admin-routes");
+    expect(operator.panels.find((panel) => panel.id === manager?.panelRef)?.panelKey).toBe(
+      PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+    );
+    expect(JSON.stringify(operator)).not.toContain("seedKey");
+
+    const tenant = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: ROLE_PERMISSIONS.admin,
+    });
+    expect(tenant.orgType).toBe("tenant");
+    expect(tenant.routes.some((route) => route.surface === "platform")).toBe(false);
+    expect(tenant.routes.some((route) => route.path === "/admin/platform/admin-routes")).toBe(
+      false,
+    );
+    expect(tenant.routes.some((route) => route.path === "/admin/platform")).toBe(false);
+    expect(tenant.panels.some((panel) => panel.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY)).toBe(
+      false,
+    );
+    expect(tenant.routes.some((route) => route.path === "/admin")).toBe(true);
+    expect(tenant.routes.some((route) => route.path === "/admin/workflows/:workflowId")).toBe(true);
+
+    const customer = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: ROLE_PERMISSIONS.customer,
+    });
+    expect(customer.routes.some((route) => route.path === "/admin")).toBe(false);
+    expect(customer.routes.some((route) => route.path === "/admin/settings/account")).toBe(true);
+
+    // Stale permission but no installed extension: no Orders route/panel.
+    expect(tenant.routes.some((route) => route.path === "/admin/orders")).toBe(false);
+    const ordersPermissions = [...ROLE_PERMISSIONS.admin, "commerce:orders_view"];
+    const staleReader = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: ordersPermissions,
+    });
+    expect(staleReader.routes.some((route) => route.path === "/admin/orders")).toBe(false);
+    // The extension is installed: the same caller now sees the route and its panel.
+    setEnabledExtensions(["commerce"]);
+    const installedReader = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: ordersPermissions,
+    });
+    expect(installedReader.routes.some((route) => route.path === "/admin/orders")).toBe(true);
+    expect(
+      installedReader.panels.some((panel) => panel.title === "Orders" || panel.spec !== undefined),
+    ).toBe(true);
+  });
+
+  it("is idempotent: a second run creates no rows, bumps no revision and adds no snapshot", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const beforePanels = await allPanels(service);
+    const beforeRoutes = await allRoutes(service);
+    const before = new Map([
+      ...beforePanels.map((row) => [row.id, row.revision] as const),
+      ...beforeRoutes.map((row) => [row.id, row.revision] as const),
+    ]);
+
+    const second = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(second.panels).toEqual({
+      created: 0,
+      updated: 0,
+      published: 0,
+      unchanged: ADMIN_PANEL_SEEDS.length,
+    });
+    expect(second.routes).toEqual({
+      created: 0,
+      updated: 0,
+      published: 0,
+      unchanged: ADMIN_ROUTE_SEEDS.length,
+    });
+    const afterPanels = await allPanels(service);
+    const afterRoutes = await allRoutes(service);
+    expect(afterPanels).toHaveLength(beforePanels.length);
+    expect(afterRoutes).toHaveLength(beforeRoutes.length);
+    for (const row of [...afterPanels, ...afterRoutes]) {
+      expect(row.revision).toBe(before.get(row.id));
+      expect(row.publishedRevision).toBe(row.revision);
+    }
+    const managerRoute = afterRoutes.find((route) => route.data.path === "/admin/platform/admin-routes");
+    const versions = await service.listRouteVersions(
+      ORG,
+      managerRoute!.id,
+      { limit: 50, position: null },
+    );
+    expect(versions.items).toHaveLength(1);
+  });
+
+  it("never overwrites operator edits on re-seed and locks nav on system routes", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const routes = await allRoutes(service);
+    const home = routes.find(
+      (route) => route.data.path === "/admin" && route.data.surface === "tenant",
+    )!;
+    const edited = await service.saveRoute({
+      orgId: ORG,
+      id: home.id,
+      actor: ACTOR,
+      input: { ...saveInput(home.data), title: "Operator title", expectedRevision: home.revision },
+    });
+    const manager = routes.find((route) => route.data.path === "/admin/platform/admin-routes")!;
+    const renamedManager = await service.saveRoute({
+      orgId: ORG,
+      id: manager.id,
+      actor: ACTOR,
+      input: { ...saveInput(manager.data), title: "Renamed manager", expectedRevision: manager.revision },
+    });
+
+    const third = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(third.routes).toEqual({
+      created: 0,
+      updated: 0,
+      published: 0,
+      unchanged: ADMIN_ROUTE_SEEDS.length,
+    });
+    expect(third.panels).toEqual({
+      created: 0,
+      updated: 0,
+      published: 0,
+      unchanged: ADMIN_PANEL_SEEDS.length,
+    });
+    const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
+    expect(restored.data.title).toBe("Operator title");
+    expect(restored.revision).toBe(edited.revision);
+    expect(restored.publishedRevision).toBe(home.revision);
+    const managerAfter = (await allRoutes(service)).find((route) => route.id === manager.id)!;
+    expect(managerAfter.data.title).toBe("Renamed manager");
+    expect(managerAfter.revision).toBe(renamedManager.revision);
+
+    await expect(service.archiveRoute(ORG, manager.id, managerAfter.revision, ACTOR)).rejects.toMatchObject({
+      code: "SYSTEM_ROUTE_LOCKED",
+    });
+    // System routes also freeze nav membership, so the manager cannot be hidden from the sidebar.
+    await expect(
+      service.saveRoute({
+        orgId: ORG,
+        id: manager.id,
+        actor: ACTOR,
+        input: { ...saveInput(managerAfter.data), nav: false, expectedRevision: managerAfter.revision },
+      }),
+    ).rejects.toMatchObject({ code: "SYSTEM_ROUTE_LOCKED" });
+    await expect(
+      service.saveRoute({
+        orgId: ORG,
+        id: manager.id,
+        actor: ACTOR,
+        input: {
+          ...saveInput(managerAfter.data),
+          path: "/admin/platform/moved",
+          expectedRevision: managerAfter.revision,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "SYSTEM_ROUTE_LOCKED" });
+  });
+
+  it("retries publication of a draft seed record left by an earlier failed create/publish run", async () => {
+    const { service } = setup();
+    let failPanelPublish = true;
+    let failRoutePublish = true;
+    const flaky = {
+      ...service,
+      async publishPanel(
+        orgId: string,
+        id: string,
+        expectedRevision: number,
+        actor: WriteAudit,
+      ) {
+        if (failPanelPublish) {
+          failPanelPublish = false;
+          throw new Error("simulated panel publish failure");
+        }
+        return service.publishPanel(orgId, id, expectedRevision, actor);
+      },
+      async publishRoute(
+        orgId: string,
+        id: string,
+        expectedRevision: number,
+        actor: WriteAudit,
+      ) {
+        if (failRoutePublish) {
+          failRoutePublish = false;
+          throw new Error("simulated route publish failure");
+        }
+        return service.publishRoute(orgId, id, expectedRevision, actor);
+      },
+    };
+
+    await expect(seedAdminRegistry(flaky, ORG, { actor: ACTOR })).rejects.toThrow(
+      "simulated panel publish failure",
+    );
+    const afterPanelFailure = await allPanels(service);
+    expect(afterPanelFailure).toHaveLength(1);
+    expect(afterPanelFailure[0]?.status).toBe("draft");
+    expect(afterPanelFailure[0]?.publishedRevision).toBeNull();
+    expect(await allRoutes(service)).toHaveLength(0);
+
+    await expect(seedAdminRegistry(flaky, ORG, { actor: ACTOR })).rejects.toThrow(
+      "simulated route publish failure",
+    );
+    const panelsAfterRouteFailure = await allPanels(service);
+    expect(panelsAfterRouteFailure).toHaveLength(ADMIN_PANEL_SEEDS.length);
+    expect(panelsAfterRouteFailure.every((panel) => panel.status === "published")).toBe(true);
+    const routesAfterFailure = await allRoutes(service);
+    expect(routesAfterFailure).toHaveLength(1);
+    expect(routesAfterFailure[0]?.status).toBe("draft");
+    expect(routesAfterFailure[0]?.publishedRevision).toBeNull();
+
+    const final = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(final.panels).toEqual({
+      created: 0,
+      updated: 0,
+      published: 0,
+      unchanged: ADMIN_PANEL_SEEDS.length,
+    });
+    const finalPanels = await allPanels(service);
+    const finalRoutes = await allRoutes(service);
+    expect(finalPanels).toHaveLength(ADMIN_PANEL_SEEDS.length);
+    expect(finalRoutes).toHaveLength(ADMIN_ROUTE_SEEDS.length);
+    for (const row of [...finalPanels, ...finalRoutes]) {
+      expect(row.status).toBe("published");
+      expect(row.publishedRevision).toBe(row.revision);
+    }
+  });
+
+  it("projects manifest panel specs for the caller's effective permissions", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+
+    // A spec with a write action prop and a visible read-only block.
+    const panel = await service.createPanel(
+      ORG,
+      {
+        title: "Projection probe",
+        description: null,
+        renderMode: "spec",
+        spec: {
+          root: "panel",
+          elements: {
+            panel: {
+              type: "StackBase",
+              props: { direction: "column", gap: 16, align: "stretch" },
+              children: ["mount", "text"],
+            },
+            mount: {
+              type: "MountAction",
+              props: { action: "createPlatformTenant" },
+            },
+            text: { type: "TextBase", props: { content: "Read-only probe" } },
+          },
+        },
+        contentRefs: [],
+      },
+      ACTOR,
+    );
+    const publishedPanel = await service.publishPanel(ORG, panel.id, panel.revision, ACTOR);
+    const route = await service.createRoute(
+      ORG,
+      {
+        path: "/admin/projection-probe",
+        panelRef: publishedPanel.id,
+        title: "Projection probe",
+        section: "Platform",
+        order: 90,
+        surface: "platform",
+        requiredPermissions: [],
+        nav: false,
+      },
+      ACTOR,
+    );
+    await service.publishRoute(ORG, route.id, route.revision, ACTOR);
+
+    const readOnly = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+    });
+    const readOnlyRoute = readOnly.routes.find((item) => item.path === "/admin/projection-probe");
+    expect(readOnlyRoute).toBeDefined();
+    const readOnlySpec = JSON.stringify(
+      readOnly.panels.find((item) => item.id === publishedPanel.id)?.spec,
+    );
+    expect(readOnlySpec).not.toContain("createPlatformTenant");
+    expect(readOnlySpec).toContain("Read-only probe");
+
+    const writer = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [PERMISSIONS.RELEASES_PLATFORM_WRITE],
+    });
+    expect(
+      JSON.stringify(writer.panels.find((item) => item.id === publishedPanel.id)?.spec),
+    ).toContain("createPlatformTenant");
+
+    // Real platform panel: without the read permission its components are projected away and
+    // the route disappears; with it the read-only components remain.
+    const platformPanelRoute = (await allRoutes(service)).find(
+      (item) => item.data.path === "/admin/platform",
+    )!;
+    const hidden = await service.createRoute(
+      ORG,
+      {
+        path: "/admin/projection-platform",
+        panelRef: platformPanelRoute.data.panelRef,
+        title: "Platform projection",
+        section: "Platform",
+        order: 91,
+        surface: "platform",
+        requiredPermissions: [],
+        nav: false,
+      },
+      ACTOR,
+    );
+    await service.publishRoute(ORG, hidden.id, hidden.revision, ACTOR);
+    const noRead = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
+    expect(noRead.routes.some((item) => item.path === "/admin/projection-platform")).toBe(false);
+    const withRead = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
+    });
+    expect(withRead.routes.some((item) => item.path === "/admin/projection-platform")).toBe(true);
+    expect(
+      JSON.stringify(withRead.panels.find((item) => item.id === platformPanelRoute.data.panelRef)),
+    ).toContain("PlatformTenantsAdmin");
+  });
+
+  it("finds seed records regardless of more than one page of user-created records", async () => {
+    const { service } = setup();
+    for (let index = 0; index < 205; index += 1) {
+      await service.createPanel(
+        ORG,
+        {
+          title: `User panel ${index}`,
+          description: null,
+          renderMode: "capability",
+          panelKey: PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+          contentRefs: [],
+        },
+        ACTOR,
+      );
+    }
+    const first = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(first.panels.created).toBe(ADMIN_PANEL_SEEDS.length);
+    expect(first.routes.created).toBe(ADMIN_ROUTE_SEEDS.length);
+    const second = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(second.panels.created).toBe(0);
+    expect(second.routes.created).toBe(0);
+    expect(await allPanels(service)).toHaveLength(205 + ADMIN_PANEL_SEEDS.length);
+    expect(await allRoutes(service)).toHaveLength(ADMIN_ROUTE_SEEDS.length);
+  });
+
+  it("prevents duplicate rows under two concurrent seed runs", async () => {
+    const { service } = setup();
+    const results = await Promise.allSettled([
+      seedAdminRegistry(service, ORG, { actor: ACTOR }),
+      seedAdminRegistry(service, ORG, { actor: ACTOR }),
+    ]);
+    // Both invocations should complete: a deterministic-id/key collision is re-read as the
+    // existing row, and a lost publication race is re-read as the published row.
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
+    const panels = await allPanels(service);
+    const routes = await allRoutes(service);
+    expect(panels).toHaveLength(ADMIN_PANEL_SEEDS.length);
+    expect(routes).toHaveLength(ADMIN_ROUTE_SEEDS.length);
+    expect(new Set(panels.map((panel) => panel.id)).size).toBe(panels.length);
+    expect(new Set(routes.map((route) => route.id)).size).toBe(routes.length);
+  });
+});

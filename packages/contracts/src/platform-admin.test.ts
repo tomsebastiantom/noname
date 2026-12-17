@@ -181,6 +181,46 @@ describe("admin route contract", () => {
     delete withoutSystem.system;
     expect(adminRouteDataSchema.safeParse(withoutSystem).success).toBe(false);
   });
+
+  it("supports optional OR requirements and nav visibility without opening them to HTTP callers", () => {
+    const draft = adminRouteDraftSchema.parse({
+      ...validRoute,
+      requiredPermissions: [],
+      requiredAnyPermissions: ["content:draft_write", "agent:manage"],
+      nav: false,
+    });
+    expect(draft.requiredAnyPermissions).toEqual(["content:draft_write", "agent:manage"]);
+    expect(draft.nav).toBe(false);
+    // Duplicate/unknown OR permissions are rejected like the AND list.
+    expect(
+      adminRouteDraftSchema.safeParse({
+        ...validRoute,
+        requiredAnyPermissions: ["content:draft_write", "content:draft_write"],
+      }).success,
+    ).toBe(false);
+    expect(
+      adminRouteDraftSchema.safeParse({ ...validRoute, requiredAnyPermissions: ["nope"] }).success,
+    ).toBe(false);
+    // Route-level extension predicate: optional, validated, and round-trips through draft/save/data.
+    const extensionDraft = adminRouteDraftSchema.parse({
+      ...validRoute,
+      requiredExtension: "commerce",
+    });
+    expect(extensionDraft.requiredExtension).toBe("commerce");
+    expect(
+      adminRouteDraftSchema.safeParse({ ...validRoute, requiredExtension: "Bad Extension" }).success,
+    ).toBe(false);
+    expect(
+      adminRouteSaveSchema.safeParse({
+        ...validRoute,
+        requiredExtension: "commerce",
+        expectedRevision: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      adminRouteDataSchema.safeParse({ ...validStoredRoute, requiredExtension: "commerce" }).success,
+    ).toBe(true);
+  });
 });
 
 describe("admin wire shapes", () => {

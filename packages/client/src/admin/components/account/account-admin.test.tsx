@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expandPermissions } from "@noname/auth";
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminAccountSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,7 @@ const hoisted = vi.hoisted(() => ({
       }
     | Error,
   avatarReads: 0,
+  abilities: [] as Array<{ id: string; label: string; href: string }>,
   fetchAvatar: undefined as ((url: string, init?: RequestInit) => Promise<Response>) | undefined,
   createObjectURL: undefined as ((blob: Blob) => string) | undefined,
   revokeObjectURL: undefined as ((url: string) => void) | undefined,
@@ -78,10 +79,21 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../platform/admin-manifest", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../platform/admin-manifest")>();
+  return {
+    ...actual,
+    adminNavLinks: () => hoisted.abilities,
+    useAdminManifest: () => ({
+      status: "ready",
+      manifest: { orgType: "tenant", routes: [], panels: [], generatedAt: "" },
+      error: null,
+    }),
+  };
+});
+
 function accountSpecProps(): Record<string, unknown> {
-  const layout = layoutEntry("admin_account");
-  if (!layout) throw new Error('the layout catalogue has no "admin_account" entry');
-  const spec = layout.spec as {
+  const spec = adminAccountSpec as {
     root: string;
     elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
   };
@@ -175,6 +187,7 @@ beforeEach(() => {
   hoisted.removals = 0;
   hoisted.ownAvatar = { avatarUrl: null, version: null };
   hoisted.avatarReads = 0;
+  hoisted.abilities = [];
   hoisted.fetchAvatar = undefined;
   let sequence = 0;
   hoisted.createObjectURL = vi.fn(() => `blob:avatar-${++sequence}`);
@@ -231,6 +244,11 @@ describe("AccountAdminForm identity", () => {
 
 describe("AccountAdminForm abilities", () => {
   it("lists the admin areas the session's permissions open, from the shared route table", async () => {
+    hoisted.abilities = [
+      { id: "users", label: "Team members", href: "/admin/settings/users" },
+      { id: "scope", label: "Content access", href: "/admin/settings/scope" },
+      { id: "account", label: "My account", href: "/admin/settings/account" },
+    ];
     await renderPage();
     await settle(ADMIN);
 
@@ -240,6 +258,10 @@ describe("AccountAdminForm abilities", () => {
   });
 
   it("gives an editor Content but not Team members", async () => {
+    hoisted.abilities = [
+      { id: "content", label: "Content", href: "/admin/content" },
+      { id: "account", label: "My account", href: "/admin/settings/account" },
+    ];
     await renderPage();
     await settle(EDITOR);
 
@@ -250,6 +272,7 @@ describe("AccountAdminForm abilities", () => {
   });
 
   it("gives a storefront-only customer only the self-service account page", async () => {
+    hoisted.abilities = [{ id: "account", label: "My account", href: "/admin/settings/account" }];
     await renderPage();
     await settle(CUSTOMER);
 

@@ -165,11 +165,24 @@ export function createMemoryPlatformAdminStore() {
 
     async insertPlatformAdminDraft(input) {
       const at = now();
+      const id = input.id ?? randomUUID();
+      if (rows.some((candidate) => candidate.id === id)) {
+        throw new Error(`Platform admin seed id '${id}' is already in use`);
+      }
+      const key = input.key ?? randomUUID();
+      if (
+        rows.some(
+          (candidate) =>
+            candidate.orgId === input.orgId && candidate.type === input.type && candidate.key === key,
+        )
+      ) {
+        throw new Error(`Platform admin seed key '${key}' is already in use`);
+      }
       const row: DocumentDTO = {
-        id: randomUUID(),
+        id,
         orgId: input.orgId,
         type: input.type,
-        key: randomUUID(),
+        key,
         version: 1,
         revision: 1,
         schemaVersion: 1,

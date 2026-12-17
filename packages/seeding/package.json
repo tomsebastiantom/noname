@@ -17,6 +17,8 @@
   },
   "dependencies": {
     "@noname/auth": "workspace:*",
+    "@noname/contracts": "workspace:*",
+    "@noname/extensions": "workspace:*",
     "@noname/fixtures": "workspace:*",
     "@noname/client": "workspace:*",
     "@noname/documents": "workspace:*",

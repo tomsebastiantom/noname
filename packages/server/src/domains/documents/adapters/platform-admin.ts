@@ -249,9 +249,10 @@ function createWriteTx(tx: DbLike): PlatformAdminWriteTx {
       const [row] = await tx
         .insert(documents)
         .values({
+          ...(input.id ? { id: input.id } : {}),
           orgId: input.orgId,
           type: input.type,
-          key: randomUUID(),
+          key: input.key ?? randomUUID(),
           revision: 1,
           schemaVersion: 1,
           segment: "default",

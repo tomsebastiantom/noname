@@ -470,9 +470,15 @@ importers:
       '@noname/client':
         specifier: workspace:*
         version: link:../client
+      '@noname/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@noname/documents':
         specifier: workspace:*
         version: link:../documents
+      '@noname/extensions':
+        specifier: workspace:*
+        version: link:../extensions
       '@noname/fixtures':
         specifier: workspace:*
         version: link:../fixtures

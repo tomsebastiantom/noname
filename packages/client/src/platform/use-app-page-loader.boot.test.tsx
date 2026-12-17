@@ -6,6 +6,7 @@ import { invalidateSessionSnapshot } from "../auth/session-snapshot";
 import type { AuthSessionStatus } from "../auth/team-users";
 import type { AppPageLoader } from "./use-app-page-loader";
 import { useAppPageLoader } from "./use-app-page-loader";
+import { resetAdminManifest } from "./admin-manifest";
 
 /**
  * Platform-operator boot (RFC-PLATFORM-ADMIN-PANELS-AND-ROUTES §2.3 / §7 phase 1).
@@ -27,6 +28,7 @@ const hoisted = vi.hoisted(() => ({
     reject: (error: unknown) => void;
   }>,
   schemaRequests: [] as Array<{ url: string; resolve: (response: Response) => void }>,
+  manifestPayload: null as unknown,
   redirect: vi.fn(),
   loadCatalogs: vi.fn(async () => ({ registry: {}, actionHandlerFactories: [] })),
 }));
@@ -87,6 +89,15 @@ vi.mock("@noname/http", async (importOriginal) => {
     ...actual,
     fetchWithTimeout: (url: string) =>
       new Promise<Response>((resolve) => {
+        if (url.includes("/api/admin/manifest")) {
+          resolve(
+            new Response(JSON.stringify({ data: hoisted.manifestPayload }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+          return;
+        }
         if (url.includes("/api/edge/schema/")) {
           hoisted.schemaRequests.push({ url, resolve });
           return;
@@ -139,11 +150,16 @@ let container: HTMLDivElement;
 let root: Root;
 let latest: AppPageLoader | null = null;
 
-function Probe({ pathname, template }: Readonly<{ pathname: string; template: string }>) {
+function Probe({
+  pathname,
+  template,
+  adminManifest,
+}: Readonly<{ pathname: string; template: string; adminManifest?: boolean }>) {
   const page = useAppPageLoader({
     storeSlug: "noname-platform",
     pathname,
     platformRoute: true,
+    ...(adminManifest ? { adminManifest: true } : {}),
     template,
     adminRoute: true,
     editMode: false,
@@ -159,9 +175,15 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
 }
 
-async function renderProbe(pathname: string, template: string): Promise<void> {
+async function renderProbe(
+  pathname: string,
+  template: string,
+  adminManifest = false,
+): Promise<void> {
   await act(async () => {
-    root.render(<Probe pathname={pathname} template={template} />);
+    root.render(
+      <Probe pathname={pathname} template={template} adminManifest={adminManifest} />,
+    );
     await flush();
   });
 }
@@ -192,9 +214,11 @@ beforeEach(() => {
   hoisted.observabilityStarts = 0;
   hoisted.sessionReads = [];
   hoisted.schemaRequests = [];
+  hoisted.manifestPayload = null;
   hoisted.redirect.mockClear();
   hoisted.loadCatalogs.mockClear();
   latest = null;
+  resetAdminManifest();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -205,6 +229,7 @@ afterEach(() => {
   container.remove();
   sessionStorage.clear();
   invalidateSessionSnapshot();
+  resetAdminManifest();
 });
 
 describe("useAppPageLoader platform-operator boot", () => {
@@ -245,5 +270,70 @@ describe("useAppPageLoader platform-operator boot", () => {
     expect(latest?.adminPanelSpec).not.toBeNull();
     expect(latest?.loading).toBe(false);
     expect(latest?.error).toBeNull();
+  });
+
+  it("renders the operator panel from the server manifest without an edge schema request or telemetry wait", async () => {
+    const panelId = "11111111-1111-4111-8111-111111111111";
+    hoisted.manifestPayload = {
+      generatedAt: "2026-12-17T00:00:00.000Z",
+      orgType: "platform",
+      routes: [
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          revision: 2,
+          path: "/admin/platform",
+          panelRef: panelId,
+          title: "Tenants",
+          section: "Platform",
+          order: 10,
+          icon: null,
+          surface: "platform",
+          requiredPermissions: [],
+          system: true,
+        },
+      ],
+      panels: [
+        {
+          id: panelId,
+          revision: 2,
+          title: "Tenants",
+          description: null,
+          renderMode: "spec",
+          spec: {
+            root: "panel",
+            elements: { panel: { type: "TextBase", props: { content: "Tenants" } } },
+          },
+          contentRefs: [],
+        },
+      ],
+    };
+    await renderProbe("/admin/platform", "storefront", true);
+
+    // The cross-cutting boot invariants still hold on the manifest path: telemetry is started but
+    // never awaited, and the session read is the first network-visible boot step.
+    expect(hoisted.observabilityStarts).toBeGreaterThan(0);
+    expect(hoisted.sessionReads).toHaveLength(1);
+    await resolveSession(0, PLATFORM_OPERATOR_SESSION);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
+    });
+
+    expect(hoisted.schemaRequests).toHaveLength(0);
+    expect(latest?.composeMode).toBe("panel");
+    expect(latest?.adminPanelSpec).not.toBeNull();
+    expect(latest?.loading).toBe(false);
+    expect(latest?.error).toBeNull();
+
+    // A URL removed from the manifest must not leave the previously cached panel mounted under
+    // the error banner: the explicit unavailable state is the only content.
+    await renderProbe("/admin/unknown-after-move", "storefront", true);
+    await act(async () => {
+      await flush();
+    });
+    expect(latest?.error).toMatch(/not available/i);
+    expect(latest?.adminBaseShellProps).toBeNull();
+    expect(latest?.adminPanelSpec).toBeNull();
+    expect(latest?.spec).toBeNull();
   });
 });

@@ -253,7 +253,25 @@ export const adminRouteDataSchema = z.strictObject({
   icon: adminIconSchema.nullable(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
+  /**
+   * Disjunctive requirement: when present/non-empty the caller must hold at least one of these in
+   * addition to satisfying `requiredPermissions`. `requiredPermissions: []` alone means "no
+   * requirement", so an OR rule (e.g. any staff permission for the dashboard) needs its own field.
+   */
+  requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
+  /**
+   * `false` keeps a route resolvable by direct URL but out of the generated sidebar. Detail and
+   * alias routes (workflow editor, agent review/policy, settings aliases) use it so the manifest
+   * remains the single source of both route resolution and navigation membership.
+   */
+  nav: z.boolean().optional(),
   system: z.boolean(),
+  /**
+   * Extension that must be installed in the caller's org for this route to be visible. The server
+   * manifest is authoritative: a tenant holding a stale permission but without the extension never
+   * receives the route or its panel.
+   */
+  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
 });
 export type AdminRouteData = z.infer<typeof adminRouteDataSchema>;
 
@@ -267,6 +285,9 @@ export const adminRouteDraftSchema = z.strictObject({
   icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
+  requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
+  nav: z.boolean().optional(),
+  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
 });
 export type AdminRouteDraft = z.infer<typeof adminRouteDraftSchema>;
 
@@ -280,6 +301,9 @@ export const adminRouteSaveSchema = z.strictObject({
   icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
+  requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
+  nav: z.boolean().optional(),
+  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   expectedRevision: z.number().int().positive(),
 });
 export type AdminRouteSaveInput = z.infer<typeof adminRouteSaveSchema>;
@@ -407,6 +431,13 @@ export type AdminManifestPanel = z.infer<typeof adminManifestPanelSchema>;
 export const adminManifestSchema = z.strictObject({
   generatedAt: z.string(),
   orgType: z.enum(["platform", "tenant"]),
+  /**
+   * The caller's effective permission set from the verified request context. The manifest already
+   * filtered routes/panels; this lets code-owned components hide write affordances that are
+   * hardcoded inside the component rather than declared as spec action props (the old operator
+   * `/session` projection does not carry platform grants). Optional for older servers/fixtures.
+   */
+  permissions: z.array(adminPermissionKeySchema).optional(),
   routes: z.array(adminManifestRouteSchema),
   panels: z.array(adminManifestPanelSchema),
 });

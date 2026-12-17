@@ -1,0 +1,62 @@
+import "dotenv/config";
+import {
+  isRegisteredAdminPanelCapability,
+} from "../../server/src/domains/platform-admin/index";
+import { createPlatformAdminService } from "../../server/src/domains/platform-admin/service";
+import { createPostgresDocumentStorage } from "../../server/src/domains/documents/adapters/postgres";
+import { createDatabase } from "../../server/src/drizzle";
+import { registerVerticalPermissions } from "../../server/src/composition/vertical-permissions";
+import { seedAdminRegistry } from "./profiles/platform/admin-registry-seed";
+import { PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY } from "./profiles/platform/admin-registry-seed-data";
+
+/**
+ * Dedicated bootstrap command for the platform-owned admin panel/route registry.
+ *
+ *   pnpm seed:admin-registry
+ *
+ * Requires DATABASE_URL and PLATFORM_ORG_ID. It talks to the shared documents storage directly
+ * (no API process needed), through the same registry service the HTTP manager uses: validation,
+ * transaction/CAS, drafts, immutable publication snapshots and the `document_ops` audit all run
+ * exactly as they do for an operator. Creation is deterministic; re-running is non-destructive and
+ * only adds missing seed records, preserving operator edits.
+ */
+const databaseUrl = process.env.DATABASE_URL?.trim();
+const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
+if (!databaseUrl) {
+  console.error("DATABASE_URL is required to seed the platform admin registry.");
+  process.exit(2);
+}
+if (!platformOrgId) {
+  console.error("PLATFORM_ORG_ID is required: admin definitions live in the platform organization.");
+  process.exit(2);
+}
+
+const db = createDatabase(databaseUrl);
+// Route requiredPermissions name kernel + vertical permission keys. The seed process has not run
+// the server composition boot, so register the shared vertical manifest vocabulary before the
+// registry validates those declarations.
+registerVerticalPermissions();
+const storage = createPostgresDocumentStorage(db);
+const service = createPlatformAdminService({
+  store: storage,
+  // The manager capability panel record is reserved here so the seed can create its record
+  // before the parallel UI lane registers the implementation in ADMIN_PANEL_CAPABILITIES.
+  // Once registered this predicate is identical to the registry's own check.
+  isKnownPanelKey: (key) =>
+    isRegisteredAdminPanelCapability(key) || key === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+});
+
+try {
+  const summary = await seedAdminRegistry(service, platformOrgId, {
+    log: (line) => console.log(line),
+  });
+  console.log(
+    `Admin registry seed complete for platform org ${platformOrgId}: panels created=${summary.panels.created} updated=${summary.panels.updated} published=${summary.panels.published} unchanged=${summary.panels.unchanged}; routes created=${summary.routes.created} updated=${summary.routes.updated} published=${summary.routes.published} unchanged=${summary.routes.unchanged}.`,
+  );
+  await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client?.end?.().catch(() => undefined);
+  process.exit(0);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client?.end?.().catch(() => undefined);
+  process.exit(1);
+}

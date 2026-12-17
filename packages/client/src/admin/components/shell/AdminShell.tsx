@@ -1,54 +1,31 @@
 import type { ReactNode } from "react";
-import { useSyncExternalStore } from "react";
 import type { ComponentCtx } from "../../../core/components/types";
-import { getPathname, subscribeAppLocation } from "../../../platform/app-navigation";
-import { adminActiveNavFromPath } from "../../../platform-routes";
+import type { AdminNavSection } from "../../../platform/admin-manifest";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
-import { type NavSourceItem, resolveNavItems } from "./nav-utils";
 
 type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell"> & {
   /** Derived at render, not carried by the spec. */
   activeNav: string;
-  navItems: NavSourceItem[];
-  settingsItems: NavSourceItem[];
-  observabilityItems?: NavSourceItem[];
-  /**
-   * Projected account-section nav: the edge filters the seed's `accountItems` through the same route table as the rest
-   * of the nav. There is no raw href prop (the pre-L59 `accountSecurityHref` was removed in H2).
-   */
-  accountItems?: NavSourceItem[];
-  /** Optional account-section label map; `accountSecurityLabel` is the `account_security` entry's label. */
-  account?: Record<string, string>;
+  /** Manifest-derived sections injected by AdminPlatformView. No static nav props are rendered. */
+  sections?: AdminNavSection[];
   storefrontHref: string;
 };
 
 export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   const {
-    activeNav: activeNavProp,
-    navItems,
-    settingsItems,
-    observabilityItems,
-    accountItems,
-    account,
+    activeNav,
+    sections,
     storefrontHref,
     title,
     description,
     sidebarTitle,
     productName,
-    settingsSectionLabel,
-    observabilitySectionLabel,
-    nav,
-    settings,
-    observability,
     accountSectionLabel,
-    accountSecurity,
     storefront,
     signOut,
     signIn,
   } = props;
-  const pathname = useSyncExternalStore(subscribeAppLocation, getPathname, getPathname);
-  const activeNav = adminActiveNavFromPath(pathname) || activeNavProp;
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
@@ -56,15 +33,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
         activeNav={activeNav}
         sidebarTitle={sidebarTitle}
         productName={productName}
-        navItems={resolveNavItems(navItems, nav)}
-        settingsSectionLabel={settingsSectionLabel}
-        settingsItems={resolveNavItems(settingsItems, settings)}
-        observabilitySectionLabel={observabilitySectionLabel}
-        observabilityItems={resolveNavItems(observabilityItems ?? [], observability ?? {})}
+        sections={sections ?? []}
         accountSectionLabel={accountSectionLabel}
-        accountItems={accountItems}
-        account={account}
-        accountSecurityLabel={accountSecurity}
         storefrontLabel={storefront}
         storefrontHref={storefrontHref}
         signOutLabel={signOut}

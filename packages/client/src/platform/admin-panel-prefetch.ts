@@ -1,78 +1,48 @@
 import type { Spec } from "@json-render/core";
-import { edgeSchemaPath, edgeSchemaResponseSchema } from "@noname/contracts";
-import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
-import { apiHeaders } from "../auth/session";
-import { platformTemplateFromPath } from "../platform-routes";
-import { assertAdminPanelSpec } from "./admin-layout";
+import {
+  adminPanelSpecForRender,
+  getAdminManifestState,
+  resolveAdminRoute,
+} from "./admin-manifest";
+import { isAdminCandidatePath } from "../platform-routes";
 
 const panelCache = new Map<string, Spec>();
-const inflight = new Map<string, Promise<Spec | null>>();
 let generation = 0;
 
-export function getCachedAdminPanel(template: string): Spec | undefined {
-  return panelCache.get(template);
+/** Named after the manifest panel id (the old "template" argument was a static layout key). */
+export function getCachedAdminPanel(panelId: string): Spec | undefined {
+  return panelCache.get(panelId);
 }
 
-export function setCachedAdminPanel(template: string, spec: Spec): void {
-  panelCache.set(template, spec);
+export function setCachedAdminPanel(panelId: string, spec: Spec): void {
+  panelCache.set(panelId, spec);
 }
 
 export function clearAdminPanelCache(): void {
   generation += 1;
   panelCache.clear();
-  inflight.clear();
 }
 
-function panelTemplateFromHref(href: string): string | null {
+/**
+ * Prefetch a manifest panel spec on sidebar hover. The manifest already holds the panel
+ * definition, so this is a local lookup — no per-template edge schema request and no static
+ * route table. A failure here never blocks the click; navigation loads/report errors explicitly.
+ */
+export function prefetchAdminPanel(_storeSlug: string, href: string): void {
   const path = href.split("?")[0]?.split("#")[0]?.trim();
-  if (!path?.startsWith("/admin") && !path?.startsWith("/account")) {
-    return null;
-  }
-  return platformTemplateFromPath(path);
-}
-
-async function fetchAdminPanelSpec(storeSlug: string, template: string): Promise<Spec | null> {
-  const headers = apiHeaders();
-  const res = await fetchWithTimeout(
-    edgeSchemaPath(storeSlug, `template=${encodeURIComponent(template)}`),
-    { headers },
-    HTTP_BUDGETS.prefetch,
-  );
-  if (!res.ok) return null;
-
-  // Parse at the boundary: a renamed or dropped server field fails here instead of becoming undefined below.
-  const parsed = edgeSchemaResponseSchema.safeParse(
-    ((await res.json()) as { data?: unknown }).data,
-  );
-  if (!parsed.success) return null;
-
-  const tree = parsed.data.layout;
-  if (!tree || parsed.data.renderAs !== "panel") return null;
-
+  if (!path || !isAdminCandidatePath(path)) return;
+  const manifest = getAdminManifestState().manifest;
+  if (!manifest) return;
   try {
-    return assertAdminPanelSpec(tree);
-  } catch {
-    return null;
-  }
-}
-
-/** Prefetch admin panel spec on sidebar hover (U4). No-op when cached or in flight. */
-export function prefetchAdminPanel(storeSlug: string, href: string): void {
-  const template = panelTemplateFromHref(href);
-  if (!template || panelCache.has(template) || inflight.has(template)) {
-    return;
-  }
-
-  const requestedGeneration = generation;
-  const promise = fetchAdminPanelSpec(storeSlug, template)
-    .then((spec) => {
-      // A 401/403 clears the cache while this hover is in flight; its spec belongs to the old authority.
-      if (spec && requestedGeneration === generation) panelCache.set(template, spec);
-      return spec;
-    })
-    .finally(() => {
-      inflight.delete(template);
+    const match = resolveAdminRoute(manifest, path);
+    if (panelCache.has(match.panel.id)) return;
+    const spec = adminPanelSpecForRender(match.panel, {
+      route: match.route,
+      grantedPermissions: manifest.permissions ?? [],
     });
-
-  inflight.set(template, promise);
+    const requestedGeneration = generation;
+    if (requestedGeneration === generation) panelCache.set(match.panel.id, spec);
+  } catch {
+    // Unresolvable hover targets are reported by the actual navigation; prefetch stays silent.
+  }
 }

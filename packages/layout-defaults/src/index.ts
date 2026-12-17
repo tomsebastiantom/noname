@@ -6,6 +6,11 @@
  *
  * The catalogue is exactly the required set. A key that is not listed here is treated as tenant-owned
  * and resolves from the org's documents (tenant-created layouts).
+ *
+ * Admin panels/routes are NOT in this catalogue: they are platform-owned `admin_panel` / `admin_route`
+ * documents, resolved from the signed-in caller's server manifest (`GET /api/admin/manifest`). What
+ * remains here is bootstrap/auth protocol, public storefront/account pages and the renderer shells
+ * (`admin_shell`, `no_access`). There is deliberately no static admin path/nav fallback.
  */
 
 import {
@@ -21,29 +26,7 @@ import {
   accountCommunicationPrefsSpec,
   accountNotificationsSpec,
   accountSecuritySpec,
-  adminAccountSpec,
-  adminAgentPolicySpec,
-  adminAgentReviewSpec,
-  adminAgentsSpec,
-  adminAnalyticsSpec,
-  adminAudiencesSpec,
-  adminAuthSpec,
-  adminContentSpec,
-  adminFlagsSpec,
-  adminFormsSpec,
-  adminHomeSpec,
-  adminIntegrationsSpec,
-  adminLayoutSpec,
-  adminPlatformSpec,
-  adminReplaySpec,
-  adminRoutesSpec,
-  adminScopeSpec,
   adminShellSpec,
-  adminSiteDomainSpec,
-  adminTracesSpec,
-  adminUsersSpec,
-  adminWorkflowsEditorSpec,
-  adminWorkflowsSpec,
   formPageSpec,
   homeDefaultSpec,
   loginSpec,
@@ -81,7 +64,6 @@ export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 export type LayoutOwner = "product" | "tenant";
 export type LayoutSurface = "tenant" | "platform";
 
-import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
 import type { LayoutPath } from "./routes";
 
 /** Route identity and ids live with the catalogue that declares them, so `@noname/client` can derive its table. */
@@ -100,9 +82,10 @@ export interface LayoutDefault {
   shellRef?: string;
   surfaces: readonly LayoutSurface[];
   /**
-   * URLs this layout answers. The client's route table is derived from these, so a path and the layout that renders it
-   * are declared once. A layout with no paths is reached without a URL of its own (shells, the storefront default and
-   * the no-access fallback) or belongs to an org's documents.
+   * URLs this layout answers. Only non-admin protocol/public pages declare paths here; admin URLs
+   * come from published `admin_route` records and are matched on the client against the server
+   * manifest. A layout with no paths is reached without a URL of its own (shells, the storefront
+   * default and the no-access fallback) or belongs to an org's documents.
    */
   paths?: readonly LayoutPath[];
   /**
@@ -157,6 +140,10 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     surfaces: ["tenant"],
   },
   {
+    /**
+     * Admin chrome. Its nav items/labels are injected at render from the caller's server manifest;
+     * this product shell only carries chrome copy and the renderer seam.
+     */
     key: "admin_shell",
     owner: "product",
     spec: adminShellSpec,
@@ -179,47 +166,6 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     surfaces: ["tenant", "platform"],
   },
   {
-    key: "admin_platform",
-    owner: "product",
-    spec: adminPlatformSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["platform"],
-    paths: [{ path: "/admin/platform", requiresAuth: true, adminRouteId: "platform" }],
-  },
-  {
-    key: "admin_auth",
-    owner: "product",
-    spec: adminAuthSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [
-      { path: "/admin/settings/auth", requiresAuth: true, adminRouteId: "auth" },
-      { path: "/admin/settings/login", requiresAuth: true, adminRouteId: "auth" },
-    ],
-  },
-  {
-    key: "admin_integrations",
-    owner: "product",
-    spec: adminIntegrationsSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [
-      { path: "/admin/settings/integrations", requiresAuth: true, adminRouteId: "integrations" },
-    ],
-  },
-  {
-    key: "admin_flags",
-    owner: "product",
-    spec: adminFlagsSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/flags", requiresAuth: true, adminRouteId: "flags" }],
-  },
-  {
     key: "form_page",
     owner: "product",
     spec: formPageSpec,
@@ -227,194 +173,6 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
     surfaces: ["tenant"],
     // Canonical shareable URL for a published form: /f/<slug>. Public, standalone (no admin shell).
     paths: [{ path: "/f", prefix: true, requiresAuth: false }],
-  },
-  {
-    key: "admin_forms",
-    owner: "product",
-    spec: adminFormsSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/forms", requiresAuth: true, adminRouteId: "forms" }],
-  },
-  {
-    key: "admin_site_domain",
-    owner: "product",
-    spec: adminSiteDomainSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/domain", requiresAuth: true, adminRouteId: "domain" }],
-  },
-  {
-    key: "admin_workflows",
-    owner: "product",
-    spec: adminWorkflowsSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/workflows", requiresAuth: true, adminRouteId: "workflows" }],
-  },
-  {
-    key: "admin_workflows_editor",
-    owner: "product",
-    spec: adminWorkflowsEditorSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [
-      { path: "/admin/workflows/:workflowId", requiresAuth: true, adminRouteId: "workflows" },
-    ],
-  },
-  {
-    key: "admin_audiences",
-    owner: "product",
-    spec: adminAudiencesSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/audiences", requiresAuth: true, adminRouteId: "audiences" }],
-  },
-  {
-    key: "admin_replay",
-    owner: "product",
-    spec: adminReplaySpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/replay", requiresAuth: true, adminRouteId: "replay" }],
-  },
-  {
-    key: "admin_traces",
-    owner: "product",
-    spec: adminTracesSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/traces", requiresAuth: true, adminRouteId: "traces" }],
-  },
-  {
-    key: "admin_analytics",
-    owner: "product",
-    spec: adminAnalyticsSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/analytics", requiresAuth: true, adminRouteId: "analytics" }],
-  },
-  {
-    key: "admin_scope",
-    owner: "product",
-    spec: adminScopeSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/scope", requiresAuth: true, adminRouteId: "scope" }],
-  },
-  {
-    key: "admin_users",
-    owner: "product",
-    spec: adminUsersSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/users", requiresAuth: true, adminRouteId: "users" }],
-  },
-  {
-    /**
-     * The caller's own account page (L59, ADMIN-ACCESS §5.3): identity, role, openable areas, profile, password and
-     * two-factor authentication. Self-service, so it has its own admin route id and an explicit `{}` rule. The shell's
-     * Account section links to it; `/admin/settings/security` remains an alias to the same page.
-     */
-    key: "admin_account",
-    owner: "product",
-    spec: adminAccountSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [
-      { path: "/admin/settings/account", requiresAuth: true, adminRouteId: "account" },
-      { path: "/admin/settings/security", requiresAuth: true, adminRouteId: "account" },
-    ],
-  },
-  {
-    key: "admin_agents",
-    owner: "product",
-    spec: adminAgentsSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/settings/agents", requiresAuth: true, adminRouteId: "agents" }],
-  },
-  {
-    /**
-     * F4 G7 (L37): the draft review surface. A sibling of `/admin/settings/agents` rather than a bespoke route — D6: the
-     * panel is a catalogue entry + spec. `nav: "agents"` keeps the sidebar item lit (the URL has no nav id of its own,
-     * like `/admin/settings/security`).
-     */
-    key: "admin_agents_review",
-    owner: "product",
-    spec: adminAgentReviewSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    nav: "agents",
-    paths: [{ path: "/admin/settings/agents/review", requiresAuth: true }],
-  },
-  {
-    /** F4 G5/G7 (L37): the per-agent policy and kill-switch surface, the review panel's sibling. */
-    key: "admin_agents_policy",
-    owner: "product",
-    spec: adminAgentPolicySpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    nav: "agents",
-    paths: [{ path: "/admin/settings/agents/policy", requiresAuth: true }],
-  },
-  {
-    key: "admin_content",
-    owner: "product",
-    spec: adminContentSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/content", prefix: true, requiresAuth: true, adminRouteId: "content" }],
-  },
-  {
-    key: "admin_layout",
-    owner: "product",
-    spec: adminLayoutSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/layout", prefix: true, requiresAuth: true, adminRouteId: "layout" }],
-  },
-  {
-    key: "admin_home",
-    owner: "product",
-    spec: adminHomeSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [
-      // The exact pair covers the bare home URL; the prefix entry keeps the long-standing startsWith("/admin")
-      // behaviour for paths no route names (see `matchRoute` in the client).
-      { path: "/admin", requiresAuth: true, adminRouteId: "home" },
-      { path: "/admin/", requiresAuth: true, adminRouteId: "home" },
-      { path: "/admin", prefix: true, requiresAuth: true, adminRouteId: "home" },
-      // /account with no account page below it falls back to the admin home panel.
-      { path: "/account", prefix: true, requiresAuth: true },
-    ],
-  },
-  {
-    key: "admin_routes",
-    owner: "product",
-    spec: adminRoutesSpec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [{ path: "/admin/routes", prefix: true, requiresAuth: true, adminRouteId: "pages" }],
   },
   {
     key: "account_security",
@@ -461,33 +219,7 @@ const PLATFORM_CATALOGUE: LayoutDefault[] = [
   },
 ];
 
-// Extension-owned admin panels join the catalogue from their own declarations. The panel owns its spec, labels,
-// route, nav item and permission; adding one to an extension no longer edits this package.
-const EXTENSION_CATALOGUE: LayoutDefault[] = extensionAdminPanelEntries().map(
-  ({ extension, panel }) => ({
-    key: panel.key,
-    owner: "product",
-    spec: panel.spec,
-    renderAs: "panel",
-    shellRef,
-    surfaces: ["tenant"],
-    paths: [
-      {
-        path: panel.path,
-        ...(panel.prefix ? { prefix: true } : {}),
-        requiresAuth: true,
-        adminRouteId: panel.adminRouteId,
-      },
-    ],
-    ...(panel.nav ? { nav: panel.nav.id } : {}),
-    requiresExtension: extension,
-  }),
-);
-
-export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
-  ...PLATFORM_CATALOGUE,
-  ...EXTENSION_CATALOGUE,
-];
+export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = PLATFORM_CATALOGUE;
 
 const BY_KEY = new Map(LAYOUT_CATALOGUE.map((entry) => [entry.key, entry]));
 

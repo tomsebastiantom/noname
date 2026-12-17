@@ -49,10 +49,10 @@ describe("contract declarations have one home", () => {
   });
 
   it("imports the contract types where they are used", () => {
-    const prefetch = readFileSync(new URL("./admin-panel-prefetch.ts", import.meta.url), "utf8");
+    const manifest = readFileSync(new URL("./admin-manifest.ts", import.meta.url), "utf8");
     const loader = readFileSync(new URL("./use-app-page-loader.ts", import.meta.url), "utf8");
 
-    expect(prefetch).toMatch(/from "@noname\/contracts"/);
+    expect(manifest).toMatch(/from "@noname\/contracts"/);
     expect(loader).toMatch(/from "@noname\/contracts"/);
   });
 });

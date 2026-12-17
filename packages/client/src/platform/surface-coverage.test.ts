@@ -1,5 +1,6 @@
 import { catalogSchemasFor } from "@noname/catalog";
 import { LAYOUT_CATALOGUE, type LayoutRenderAs } from "@noname/layout-defaults";
+import * as LayoutSpecs from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -38,13 +39,23 @@ function blockTypesOf(spec: Record<string, unknown>): string[] {
 describe("every shipped layout's blocks are implemented on the surface it renders on", () => {
   const platformNames = new Set([...SURFACE_NAMES.storefront, ...SURFACE_NAMES.admin]);
 
-  const rows = LAYOUT_CATALOGUE.flatMap((layout) => {
+  const catalogueRows = LAYOUT_CATALOGUE.flatMap((layout) => {
     const requiresAuth = (layout.paths ?? []).some((path) => path.requiresAuth);
     const surface = surfaceFor(layout.renderAs, requiresAuth);
     return blockTypesOf(layout.spec)
       .filter((type) => platformNames.has(type))
       .map((type) => ({ key: layout.key, surface, type }));
   });
+  // Admin page specs moved from the runtime catalogue to seed data. They still ship in this
+  // build and are rendered on the admin surface from the manifest, so cover them here too.
+  const seedAdminRows = Object.entries(LayoutSpecs)
+    .filter(([name]) => /^admin[A-Z].*Spec$/.test(name))
+    .flatMap(([key, spec]) =>
+      blockTypesOf(spec as Record<string, unknown>)
+        .filter((type) => platformNames.has(type))
+        .map((type) => ({ key, surface: "admin" as const, type })),
+    );
+  const rows = [...catalogueRows, ...seedAdminRows];
 
   it("has rows to check", () => {
     // A catalogue with no platform blocks would pass this test by being empty.
@@ -62,7 +73,7 @@ describe("every shipped layout's blocks are implemented on the surface it render
 
   it("keeps the admin set reachable where it is used today", () => {
     // The account pages are the reason the surface decision is `requiresAuth`, not "starts with /admin".
-    const adminAccount = rows.filter((row) => row.key === "admin_account");
+    const adminAccount = rows.filter((row) => row.key === "adminAccountSpec");
     expect(adminAccount.some((row) => row.type === "AccountAdminForm")).toBe(true);
     expect(adminAccount.some((row) => row.type === "AccountSecurityForm")).toBe(true);
     expect(adminAccount.every((row) => row.surface === "admin")).toBe(true);

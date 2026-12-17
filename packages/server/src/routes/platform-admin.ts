@@ -28,6 +28,7 @@ export function mountPlatformAdminRoutes(
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
     ...(options.isKnownPanelKey ? { isKnownPanelKey: options.isKnownPanelKey } : {}),
     ...(options.isKnownPermission ? { isKnownPermission: options.isKnownPermission } : {}),
+    ...(options.extensionInstalls ? { extensionInstalls: options.extensionInstalls } : {}),
   });
   app.route("/api/platform/admin", createPlatformAdminRoutes(service));
   app.route(

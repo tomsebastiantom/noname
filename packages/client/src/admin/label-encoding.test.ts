@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { adminAccountSpec, adminAuthSpec } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -53,10 +54,9 @@ describe("shipped source encoding", () => {
   });
 
   it("keeps the account/auth label copy readable and complete", async () => {
-    const { layoutEntry } = await import("@noname/layout-defaults");
-
     function panelProps(key: string, type: string): Record<string, unknown> {
-      const spec = layoutEntry(key)?.spec as
+      const seed = key === "admin_account" ? adminAccountSpec : adminAuthSpec;
+      const spec = seed as
         | { elements?: Record<string, { type?: string; props?: Record<string, unknown> }> }
         | undefined;
       const panel = Object.values(spec?.elements ?? {}).find((element) => element.type === type);

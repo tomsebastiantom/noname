@@ -1,30 +1,21 @@
 import { parseComponentProps, validateCatalogElement } from "@noname/catalog";
 import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
+import { adminAuthSpec } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
-import { ADMIN_ROUTE_PATHS } from "../auth/admin-routes";
 
-function entrySpec(key: string): {
+function entrySpec(_key: string): {
   elements: Record<string, { type?: unknown; props?: Record<string, unknown> }>;
 } {
-  const layout = layoutEntry(key);
-  if (!layout) throw new Error(`the layout catalogue has no "${key}" entry`);
-  return layout.spec as never;
+  // Admin page specs live in the seed-data module; runtime reads the published admin manifest.
+  return adminAuthSpec as never;
 }
 
 describe("auth settings page registration", () => {
   it("is one panel at /admin/settings/auth with the old login URL as an alias", () => {
     const entry = layoutEntry("admin_auth");
-    expect(entry).toMatchObject({
-      owner: "product",
-      renderAs: "panel",
-      shellRef: "admin_shell",
-      surfaces: ["tenant"],
-    });
-    expect(entry?.paths).toEqual([
-      { path: "/admin/settings/auth", requiresAuth: true, adminRouteId: "auth" },
-      { path: "/admin/settings/login", requiresAuth: true, adminRouteId: "auth" },
-    ]);
-    expect(ADMIN_ROUTE_PATHS.auth).toBe("/admin/settings/auth");
+    // The runtime catalogue no longer declares admin layouts or paths; seeding owns both URLs.
+    expect(entry).toBeUndefined();
+    expect(LAYOUT_CATALOGUE.some((candidate) => candidate.paths?.some((path) => path.path.startsWith("/admin")))).toBe(false);
   });
 
   it("mounts sign-in methods and login appearance in the same page", () => {

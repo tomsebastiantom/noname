@@ -14,16 +14,19 @@ describe("orgMayOwnLayout", () => {
     expect(orgMayOwnLayout("custom_page")).toBe(true);
   });
 
-  it("refuses every build-owned page: admin panels, login, shells, public form page", () => {
+  it("refuses every remaining build-owned layout: login, shells, public form page", () => {
     for (const key of [
-      "admin_forms",
-      "admin_orders",
       "login",
       "admin_shell",
       "visual_editor",
       "form_page",
     ]) {
       expect(orgMayOwnLayout(key)).toBe(false);
+    }
+    // Admin panel template keys are no longer layouts owned by either side: the page is a
+    // platform-owned admin_panel record rendered in the admin shell.
+    for (const key of ["admin_forms", "admin_orders", "admin_platform"]) {
+      expect(orgMayOwnLayout(key)).toBe(true);
     }
   });
 });
