@@ -1,14 +1,14 @@
 # impl-platform-boot — human platform-operator browser boot
 
-**State:** implementation + P1 standards-review fix done; scoped gates green; awaiting re-review,
-merge and the coordinator's live walk.
+**State:** implementation + P1 and delta-P2 standards-review fixes done; scoped gates green;
+awaiting re-review, merge and the coordinator's live walk.
 **Branch / SHA:** lane/platform-boot — round 1 `5af1be3e`, P1 fix commit on top (see `git log -1`),
 not pushed; base 15da8b9d.
 **Wave:** 1
 **Owns:** `packages/client/src/platform/**`, `packages/client/src/main.tsx`, `packages/client/src/auth/**`,
 `packages/client/src/admin/components/shell/**` (not needed), minimal `packages/layout-defaults/src/**`
 (not needed), related tests. Server and browser-sdk changes were genuinely required (below).
-**Updated:** 2026-12-17T14:20:00-05:00
+**Updated:** 2026-12-17T14:38:00-05:00
 
 ## Done
 
@@ -81,6 +81,17 @@ Fix, without re-introducing a telemetry wait:
   (`applyObservabilityContext`) after the SDK is ready and the user is synced. Boot stays
   non-blocking; the first page is attributed and its flags seeded exactly once.
 
+### Delta standards P2 fix (round 3)
+
+`getBrowserSessionId()` read `getOrCreateSession()` without refreshing `lastActivity`. At the 30-minute
+idle boundary the first schema request could adopt session A and `init()`, moments later, could find A
+expired and mint B — schema header and telemetry then disagreed. Fix: the cheap read now calls
+`touchSession(session)` on the record it adopted. Still no SDK start; the privacy gate runs first
+(SSR/bots/DNT/GPC return `null` without reading or minting). `init()`'s `getOrCreateSession()` sees the
+refreshed record and adopts the same id. Boundary test with a fake clock: a session 1 ms inside the
+timeout, advance past the boundary, then `getOrCreateSession()` (what `init()` does) must still return A;
+the parent minted a new id.
+
 ## Files (all commits on lane/platform-boot)
 
 Round 1 (`5af1be3e`):
@@ -102,11 +113,18 @@ Round 2 (P1):
 - `packages/browser-sdk/src/session-id.test.ts` (new) — same record as init, DNT gives no id, SSR
   gives null.
 
+Round 3 (delta P2):
+- `packages/browser-sdk/src/index.ts` — `getBrowserSessionId()` refreshes the adopted session record
+  (`touchSession`) after the privacy gate.
+- `packages/browser-sdk/src/session-id.test.ts` — 30-minute boundary test (fake clock) proving the
+  cheap read and `init()`'s `getOrCreateSession()` keep the same id.
+
 Environment note (not committed; dist is gitignored): `node scripts/ensure-sdk.mjs` ran the SDK
 build so client tests see the new export. `vite build` succeeded; `tsc --emitDeclarationOnly`
 could not write in this Windows sandbox (`Access is denied`), so the generated `.d.ts` files were
 restored from the main worktree's prebuilt dist with the new `getBrowserSessionId` declaration
 appended locally for typecheck. The coordinator's normal build regenerates `dist` from source.
+Round 3 did not patch dist; the coordinator rebuilds the SDK dist before merge.
 
 ## Decisions
 
@@ -126,16 +144,17 @@ appended locally for typecheck. The coordinator's normal build regenerates `dist
 | Parent red: callback | `pnpm vitest run packages/client/src/auth/callback-page.test.tsx` @15da8b9d (test only) | 1 | 1 failed — no navigation |
 | Parent red: edge home | `pnpm vitest run packages/server/src/domains/edge/service.test.ts` @15da8b9d (test only) | 1 | 1 failed / 19 passed — got `admin_home` |
 | **P1 parent red: delayed init** | `pnpm vitest run packages/client/src/platform/browser-observability.deferred.test.tsx` @5af1be3e (test + SDK export only) | 1 | 1 failed — `getBrowserSessionId()` was `null` before init |
+| **P2 parent red: session boundary** | `pnpm vitest run packages/browser-sdk/src/session-id.test.ts` @0f7aea51 (test only) | 1 | 1 failed / 3 passed — `init()`'s `getOrCreateSession()` minted a new id instead of `session-a` |
 | Green: round 1 set | 10 files listed in commit 5af1be3e | 0 | 10 files, 107 tests |
 | Green: round 2 focused | `pnpm vitest run packages/client/src/platform/browser-observability.deferred.test.tsx packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/auth/callback-page.test.tsx packages/client/src/auth/admin-access.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/server/src/domains/edge/service.test.ts packages/server/src/domains/edge/filter-spec.test.ts packages/server/src/domains/edge/http/schema-permissions.test.ts` | 0 | 11 files, 108 tests |
 | Green: all edge domain tests | `pnpm vitest run packages/server/src/domains/edge` | 0 | 9 files, 81 tests |
-| Green: all browser-sdk tests | `pnpm vitest run packages/browser-sdk/src` | 0 | 14 files, 56 tests (includes the new session-id tests) |
+| Green: all browser-sdk tests | `pnpm vitest run packages/browser-sdk/src` | 0 | 14 files, 57 tests (includes the new session-id boundary test) |
 | Green: client guards | path-literals / no-hardcoded-copy / boundary-casts / catalog-vocabulary / surface-coverage / admin-spec-contract | 0 | 6 files, 16 tests |
 | Typecheck client | `pnpm --filter @noname/client typecheck` | 0 | tsc --noEmit (after round 2) |
 | Typecheck browser-sdk | `pnpm --filter @noname/browser-sdk typecheck` | 0 | tsc --noEmit |
 | Typecheck catalog / layout-defaults | `pnpm --filter @noname/catalog typecheck`; `pnpm --filter @noname/layout-defaults typecheck` | 0 | tsc --noEmit (round 1; these packages are unchanged in round 2) |
 | Typecheck server | `pnpm --filter @noname/server typecheck` | 0 | tsc --noEmit (round 1) |
-| Biome changed files | round 1: 7 files; round 2: 4 files | 0 | no fixes needed |
+| Biome changed files | round 1: 7 files; round 2: 4 files; round 3: 2 files | 0 | no fixes needed |
 
 Not run (coordinator-owned): full suite, build, contracts check, live browser walk, server/stack/DB.
 
@@ -183,7 +202,9 @@ Not run (coordinator-owned): full suite, build, contracts check, live browser wa
 > `packages/client/src/platform/browser-observability.ts` (`pendingContext` /
 > `applyObservabilityContext`, `getBrowserSessionId`). Run
 > `pnpm vitest run packages/client/src/platform/browser-observability.deferred.test.tsx`
-> `pnpm vitest run packages/browser-sdk/src` to re-prove it. Coordinator next: re-review, merge,
+> `pnpm vitest run packages/browser-sdk/src` to re-prove it. The round-3 boundary refresh is in
+> `packages/browser-sdk/src/index.ts` (`getBrowserSessionId` → `touchSession`), covered by
+> `packages/browser-sdk/src/session-id.test.ts`. Coordinator next: re-review, merge,
 > then walk `/admin` and `/admin/platform` as `operator@noname.localhost`, waiting for the
 > tenants/schedules panel text (e.g. "Tenants"); confirm tenant admin at `/admin/platform` still
 > sees "This panel is not available". Note the local SDK `dist` was rebuilt and its `.d.ts`

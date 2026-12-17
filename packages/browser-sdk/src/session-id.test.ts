@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getOrCreateSession } from "./core/session";
 import { getBrowserSessionId } from "./index";
 
 /**
@@ -34,6 +35,7 @@ function stubBrowser(options: { doNotTrack?: string } = {}) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -55,6 +57,34 @@ describe("getBrowserSessionId", () => {
 
     expect(getBrowserSessionId()).toBeNull();
     expect(store.has("noname_session")).toBe(false);
+  });
+
+  it("keeps the same id across init() at the 30-minute session boundary", () => {
+    const boundary = 30 * 60 * 1000;
+    const now = new Date("2026-12-17T12:00:00.000Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const store = stubBrowser();
+    // One millisecond inside the idle timeout: the cheap read adopts session A.
+    store.set(
+      "noname_session",
+      JSON.stringify([
+        { id: "session-a", startedAt: 0, lastActivity: now.getTime() - (boundary - 1) },
+      ]),
+    );
+
+    expect(getBrowserSessionId()).toBe("session-a");
+
+    // Crossing the boundary must not let init()'s getOrCreateSession() mint B: the cheap read refreshes the
+    // same record, so the schema header (A) and telemetry keep one session.
+    vi.advanceTimersByTime(5);
+
+    expect(getOrCreateSession().id).toBe("session-a");
+    const sessions = JSON.parse(store.get("noname_session") ?? "[]") as Array<{
+      id?: string;
+      lastActivity?: number;
+    }>;
+    expect(sessions.at(-1)?.lastActivity).toBe(now.getTime());
   });
 
   it("returns null outside a browser", () => {

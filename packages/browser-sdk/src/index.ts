@@ -1,7 +1,7 @@
 import { createIdentity } from "./core/identity";
 import { setDebug } from "./core/logger";
 import { isBot, trackingForbidden } from "./core/privacy";
-import { getOrCreateSession } from "./core/session";
+import { getOrCreateSession, touchSession } from "./core/session";
 import {
   disabledBrowserSDK,
   noopAnalytics,
@@ -253,7 +253,12 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
 export function getBrowserSessionId(): string | null {
   if (typeof window === "undefined") return null;
   if (isBot() || trackingForbidden()) return null;
-  return getOrCreateSession().id;
+  const session = getOrCreateSession();
+  // Reading the id is activity. Refresh the same record init() will read: a read just inside the 30-minute
+  // idle boundary must not be followed by init() seeing an expired session and minting a fresh id, which would
+  // put one session in the schema header and another in telemetry.
+  touchSession(session);
+  return session.id;
 }
 
 export type {
