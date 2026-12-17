@@ -1,7 +1,7 @@
 # impl-platform-admin-client — manifest-driven admin router/nav + registry seed
 
 **State:** implementation complete on branch; scoped tests/typechecks green; awaiting review/merge/live gates (coordinator)
-**Branch / SHA:** lane/platform-admin-client @ a6932c87694b92292ad8e873c06d5c9476dcdc24 + this commit
+**Branch / SHA:** lane/platform-admin-client @ `070364b428ad6bc51637c4424d5a01159cf7ed0e` (implementation commit; this ledger update follows on top)
 **Wave:** 2 — 2026-12-17 platform-admin
 **Owns:** client admin routing/nav/loader, layout-defaults admin catalogue removal, platform-admin seed data/runner, minimal manifest contract/service extensions, docs for this lane.
 **Updated:** 2026-12-17T20:45:00Z
@@ -144,7 +144,7 @@
 
 ## Resume here
 
-> Start from `a6932c87694b92292ad8e873c06d5c9476dcdc24` + this lane commit on `lane/platform-admin-client`.
+> Start from `070364b428ad6bc51637c4424d5a01159cf7ed0e` on `lane/platform-admin-client` (ledger update is the following commit).
 > Read `docs/2026-12-17/PLATFORM-ADMIN-CLIENT-CUTOVER.md` and this file. Coordinator: run scoped tests
 > again after merge resolution, apply `pnpm --filter @noname/server db:migrate` with `DATABASE_URL`,
 > then `pnpm seed:admin-registry` with `DATABASE_URL`+`PLATFORM_ORG_ID`; merge L31's
