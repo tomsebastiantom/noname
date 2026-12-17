@@ -1,10 +1,10 @@
 # impl-platform-admin-manager-ui — platform-only admin panels/routes manager UI
 
-**State:** review fixes implemented; focused tests and shared/server typechecks green; awaiting re-review + client-lane hook-up (lead owns full gates/live walk)
-**Branch / SHA:** `lane/platform-admin-manager-ui` @ `029b6231101c7a5f171c0eaa1cee309fbf5abab3` (implementation commits `b8a2b8d1` then review-fix `029b6231`; base `a6932c87`; this ledger commit follows)
+**State:** final P1 delta fix implemented; focused tests and shared/server typechecks green; awaiting re-review + client-lane hook-up (lead owns full gates/live walk)
+**Branch / SHA:** `lane/platform-admin-manager-ui` @ `60c2eac2190370468fa693596b173c8c067bb37b` (implementation commits `b8a2b8d1`, review-fix `029b6231`, final delta `60c2eac2`; base `a6932c87`; this ledger commit follows)
 **Wave:** 2 — platform-admin manager UI (parallel to client manifest migration)
 **Owns:** shared capability registry in `packages/contracts/src/platform-admin-capabilities.ts` + contracts index, server capability seam (`panel-capabilities.ts`), server compatibility guard (`service.ts`, `ports.ts` comment only) + existing platform-admin test fixtures, client manager component/actions/state, catalog schemas + label schema, layout-defaults label defaults, auth classification, dedicated tests, this ledger.
-**Updated:** 2026-12-17T21:03:48Z
+**Updated:** 2026-12-17T21:11:59Z
 
 ## Done — original slice
 
@@ -25,13 +25,23 @@
 - **P2 archive dialog accessibility fixed:** new portal `ArchiveConfirmDialog` with `role="alertdialog"`, `aria-modal`, focus moved to Cancel, Tab/Shift+Tab trapped, Escape cancels, focus returned to the Archive trigger, and all other body children made `inert` + `aria-hidden` and restored on close. Component test verifies focus, trap, Escape, inert restore and trigger focus.
 - **P2 open versions panel refresh fixed:** `VersionsPanel` effect loads page one when opened and when the selected item's revision changes while open (publish refresh), keeping the panel open. Component test asserts a second load dispatch after same-id revision update.
 
+## Done — final P1 delta (`60c2eac2`)
+
+- **Reverse panel→route compatibility guard:** `service.ts` now checks live referring routes in two places:
+  - `savePanel`: when the panel row is `published`, the new draft capability must remain compatible with every live published route referencing the panel;
+  - `publishPanel`: before writing the publication snapshot, the data being published must remain compatible with every live referring route.
+  - Failure is a typed `DomainError` `ADMIN_PANEL_CAPABILITY_INCOMPATIBLE` (HTTP 409) with details `{ panelId, routeId, routePath, panelKey, routeSurface }`. A spec panel remains valid on any surface; only capability metadata restricts the surface. This closes the path where a tenant/both route stayed live while a panel draft could be saved/republished as platform-only manager, which would otherwise make the next manifest fail closed with `ADMIN_REGISTRY_INVALID` / `admin_capability_surface_mismatch`.
+- **Regression tests (server service):**
+  - spec panel published + live tenant route → `savePanel` to `platform_admin_routes_manager` is rejected, revision/draft unchanged;
+  - spec panel published, capability draft saved before any live referring route, tenant route then published against the spec snapshot → `publishPanel` of the manager draft is rejected, published snapshot stays spec, and the tenant manifest remains valid.
+
 ## In flight
 
 - Nothing running. No full gate, production build, stack, DB or live browser walk was run in this lane.
 
 ## Next
 
-1. Lead/reviewer: re-review `029b6231` + this ledger, merge, then run full gates/live walk.
+1. Lead/reviewer: re-review `60c2eac2` + this ledger, merge, then run full gates/live walk.
 2. Client manifest lane: apply the updated hook below (now requires route + granted permissions) and seed `/admin/platform/admin-routes` → capability panel `platform_admin_routes_manager` with surface `platform` and required route permission `platform:admin_routes_manage`. Existing admin pages are seeded as `renderMode: "spec"`.
 3. Coordinator: after SDK build rerun client typecheck and `registry.test.ts`; then live walk.
 
@@ -79,6 +89,8 @@ Seed contract: platform route `/admin/platform/admin-routes` (surface `platform`
 | Server typecheck | `pnpm --filter @noname/server run typecheck` | 0 | clean |
 | Client typecheck | `pnpm --filter @noname/client exec tsc --noEmit` | 1 | only the same 5 pre-existing `@noname/browser-sdk` dist errors (4× TS2307 + 1 cascading TS7006 in `platform/browser-observability*`); no owned/new errors |
 | Focused verification | `pnpm vitest run packages/client/src/core/actions/platform-admin.test.ts packages/client/src/admin/components/platform/AdminRoutesManager.test.tsx packages/client/src/platform/admin-panel-capabilities.test.ts packages/server/src/domains/platform-admin/service.test.ts packages/server/src/domains/platform-admin/http/routes.test.ts packages/catalog/src/capabilities.completeness.test.ts packages/auth/src/capabilities.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/client/src/no-hardcoded-copy.test.ts packages/client/src/catalog-renderer-parity.test.ts packages/client/src/core/actions/admin-action-schemas.test.ts packages/client/src/admin/label-encoding.test.ts packages/client/src/platform/registry-import-graph.test.ts packages/client/src/editor/lib/palette-exclusions.test.ts packages/catalog/src/schema-derived-types.test.ts packages/client/src/catalog-vocabulary.test.ts` | 0 | **16 files / 105 tests passed** |
+| Final delta server typecheck | `pnpm --filter @noname/server run typecheck` | 0 | clean |
+| Final delta focused server tests | `pnpm vitest run packages/server/src/domains/platform-admin/service.test.ts packages/server/src/domains/platform-admin/http/routes.test.ts` | 0 | **2 files / 36 tests passed** (service 28/28 incl. 2 reverse-guard regressions; HTTP 8/8) |
 | Per-file new/affected counts | same run | — | actions 12/12, manager component 11/11, capability registry 4/4, server service 26/26, server HTTP 8/8, guards/regressions 44/44 |
 | Syntax/whitespace | esbuild transform parse of changed TS/TSX files; `git diff --check`; BOM scan | 0 | syntax ok, no whitespace/BOM issues |
 | Build/full gate/browser/stack/DB | not run | — | out of lane instruction |
@@ -88,6 +100,7 @@ Seed contract: platform route `/admin/platform/admin-routes` (surface `platform`
 - Shared capability registry: one registered key (`platform_admin_routes_manager`) with `surfaces: ["platform"]` and `requiredPermissions: ["platform:admin_routes_manage"]`; client mapping key set equals registry key set; client test asserts the mapping and permission rule match `COMPONENT_PERMISSIONS.AdminRoutesManager`.
 - Label schema/defaults: **143 keys each**, same order, schema parse test passed.
 - Review-fix focused tests: **16 files / 105 tests passed**, including the new stale-revision, surface-compatibility, focus/inert/Escape, versions-refresh, registry-override, tenant/both surface and page-reset cases.
+- Final delta: server typecheck exit 0; platform-admin service tests **28/28** and HTTP tests **8/8** passed (36 tests total), including both reverse-guard regressions.
 - Shared + server typecheck exit 0. Client typecheck still reports only pre-existing absent browser-sdk dist errors; the worktree is not built by rule.
 - No full gate/production build/stack/DB/live browser walk was run.
 - **Heavy-command budget note:** the original round ran 4 tsc/vitest-containing tool invocations (already recorded); this review round added 1 combined typecheck+focused-test invocation. The lead should account for the cumulative budget; no full-suite/build commands were used.
@@ -103,4 +116,4 @@ Seed contract: platform route `/admin/platform/admin-routes` (surface `platform`
 
 ## Resume here
 
-> Start from `lane/platform-admin-manager-ui` @ `029b6231101c7a5f171c0eaa1cee309fbf5abab3` (this ledger commit follows). Lead: re-review and merge. Client lane: update the hook to `adminPanelCapabilitySpec(panel, { route, grantedPermissions: session.permissions ?? [] })`, use `ADMIN_PANEL_CAPABILITY_KEYS` from `@noname/contracts`, and seed the platform route with required permission `platform:admin_routes_manage`. Coordinator: build SDK, rerun client typecheck + registry test, then full gates/live walk. Focused rerun: `pnpm vitest run packages/client/src/core/actions/platform-admin.test.ts packages/client/src/admin/components/platform/AdminRoutesManager.test.tsx packages/client/src/platform/admin-panel-capabilities.test.ts packages/server/src/domains/platform-admin/service.test.ts packages/server/src/domains/platform-admin/http/routes.test.ts`.
+> Start from `lane/platform-admin-manager-ui` @ `60c2eac2190370468fa693596b173c8c067bb37b` (this ledger commit follows). Lead: re-review and merge. Client lane: update the hook to `adminPanelCapabilitySpec(panel, { route, grantedPermissions: session.permissions ?? [] })`, use `ADMIN_PANEL_CAPABILITY_KEYS` from `@noname/contracts`, and seed the platform route with required permission `platform:admin_routes_manage`. Coordinator: build SDK, rerun client typecheck + registry test, then full gates/live walk. Final delta focused rerun: `pnpm vitest run packages/server/src/domains/platform-admin/service.test.ts packages/server/src/domains/platform-admin/http/routes.test.ts`. Full manager UI focused rerun: `pnpm vitest run packages/client/src/core/actions/platform-admin.test.ts packages/client/src/admin/components/platform/AdminRoutesManager.test.tsx packages/client/src/platform/admin-panel-capabilities.test.ts packages/server/src/domains/platform-admin/service.test.ts packages/server/src/domains/platform-admin/http/routes.test.ts`.
