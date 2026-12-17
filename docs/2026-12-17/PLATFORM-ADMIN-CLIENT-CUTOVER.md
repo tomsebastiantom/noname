@@ -52,8 +52,8 @@
   dropped legitimate roles.
 - `nav: false` — resolvable by direct URL but not a generated sidebar entry (workflow editor,
   review/policy, aliases, detail patterns).
-- `seedKey` — server/seed-only stable identity; it is **not** accepted by HTTP draft/save bodies
-  (strict schemas) and the service preserves a stored value when a save omits it.
+- `seedKey` — server/seed-only stable identity. HTTP draft (create) bodies reject it; a save may
+  return its DTO unchanged but the service ignores the supplied value and keeps the stored key.
 
 The optional fields are omitted from normal manifests when absent. The manager UI can ignore
 them without losing seeded values; adding UI support is a follow-up, not a dual read/write mode.

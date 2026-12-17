@@ -4,6 +4,7 @@ import {
   adminPanelDataSchema,
   adminPanelDraftSchema,
   adminPanelDtoSchema,
+  adminPanelSaveSchema,
   adminRouteDataSchema,
   adminRouteDraftSchema,
   adminRouteDtoSchema,
@@ -201,7 +202,8 @@ describe("admin route contract", () => {
     expect(
       adminRouteDraftSchema.safeParse({ ...validRoute, requiredAnyPermissions: ["nope"] }).success,
     ).toBe(false);
-    // seedKey is stored/normalized state for the seed runner only; strict HTTP schemas reject it.
+    // seedKey is stored/normalized state for the seed runner only. Create bodies reject it; a save
+    // may return its DTO unchanged (parse accepts it) but the service ignores it and keeps the stored key.
     expect(adminRouteDataSchema.safeParse({ ...validStoredRoute, seedKey: "admin_route.home" }).success).toBe(
       true,
     );
@@ -212,13 +214,21 @@ describe("admin route contract", () => {
     expect(
       adminRouteSaveSchema.safeParse({ ...validRoute, expectedRevision: 1, seedKey: "admin_route.home" })
         .success,
-    ).toBe(false);
+    ).toBe(true);
     expect(adminPanelDataSchema.safeParse({ ...validCapabilityPanel, seedKey: "admin_panel.home" }).success).toBe(
       true,
     );
     expect(adminPanelDraftSchema.safeParse({ ...validCapabilityPanel, seedKey: "admin_panel.home" }).success).toBe(
       false,
     );
+    // A save accepts the DTO field (ignored by the service) so manager UI saves do not 400.
+    expect(
+      adminPanelSaveSchema.safeParse({
+        ...validCapabilityPanel,
+        seedKey: "admin_panel.home",
+        expectedRevision: 1,
+      }).success,
+    ).toBe(true);
   });
 });
 

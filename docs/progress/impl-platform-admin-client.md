@@ -47,8 +47,8 @@
   protections enforced by service. Reset = fresh DB → migrate → seed. README documents apply/reset.
   CLI allows the reserved manager capability key through only until the UI lane registers it.
 - **Contract/service additions (optional, server/seed facts):** route `requiredAnyPermissions`,
-  route `nav`, and server-only `seedKey` on panel/route data. HTTP draft/save schemas reject
-  `seedKey` (strict); service preserves stored `nav`/`requiredAnyPermissions`/`seedKey` when a save
+  route `nav`, and server-only `seedKey` on panel/route data. Draft (create) schemas reject
+  `seedKey`; save schemas accept a returned DTO field but the service ignores it. Service preserves stored `nav`/`requiredAnyPermissions`/`seedKey` when a save
   omits them; system lock checks include `requiredAnyPermissions`; manifest/anti-lockout filtering
   honours the OR list. Seed runner test proves unchanged re-run creates no revisions or snapshots.
 - **L31 coordination:** client `admin-panel-capabilities.ts` seam now matches L31's file/interface
@@ -77,7 +77,7 @@
 | Date | Decision | Options considered (incl. OSS precedent) | Chosen | Why | Rollback |
 |---|---|---|---|---|---|
 | 2026-12-17 | Manifest route schema needs explicit OR requirement and nav visibility. (Precedent: Django admin permission predicates, Directus modules, Medusa UI routes.) | Encode OR by one permission (drops legitimate roles: home has no common staff permission; access_manager lacks auth:manage); put detail routes in nav (changes UX); add optional fields. | Optional `requiredAnyPermissions` + `nav:false`, saved stickily. | Preserves current permission/nav semantics without heuristics; manager UI can omit them without destroying seed state. | Drop optional fields + seed overrides; not acceptable behaviour regression. |
-| 2026-12-17 | Seed idempotency | Match by title/path only (duplicate `Workflows` panel title; operator rename creates copies) vs deterministic id through storage vs optional server-only `seedKey`. | Optional server-only `seedKey`; HTTP bodies cannot set it; service save preserves it. | One canonical row per definition, survives title/path presentation edits. | Remove field; list-match by title/path. |
+| 2026-12-17 | Seed idempotency | Match by title/path only (duplicate `Workflows` panel title; operator rename creates copies) vs deterministic id through storage vs optional server-only `seedKey`. | Optional server-only `seedKey`; create bodies reject it, save ignores any supplied value and preserves the stored key. | One canonical row per definition, survives title/path presentation edits. | Remove field; list-match by title/path. |
 | 2026-12-17 | Admin panel delivery | Keep edge admin layouts (static catalogue) vs render published panel spec from manifest. | Client renders manifest panel (`spec` JSON or code capability seam). | RFC §7: manifest owns panel definitions, no static catalogue/no second resolver. | Restore edge admin resolution (violates cutover). |
 | 2026-12-17 | Seed execution | HTTP manager API (can't create `system` routes) vs direct service + shared Postgres storage. | Dedicated `pnpm seed:admin-registry` using registry service (system method, transactions, snapshots, audit). | System designation is server-only; seed must satisfy the same validations/protections. | Use API for non-system rows; not acceptable for reserved routes. |
 | 2026-12-17 | Seed nav sections | Keep four static section slots vs generic section grouping from `section`/`order`. | Manifest sections injected into shell; first section unlabeled (preserves old top nav), later headings; detail routes `nav:false`. | Operators can rename/reorder/add sections without code; no static labels/paths. | Restore static nav props (violates cutover). |

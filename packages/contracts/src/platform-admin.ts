@@ -145,6 +145,8 @@ export const adminPanelSaveSchema = z
     spec: adminPanelSpecSchema.optional(),
     panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
     contentRefs: z.array(z.string().uuid()).max(50).optional(),
+    /** Accepted so a client can return its DTO unchanged; the service ignores it and keeps the stored key. */
+    seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
     expectedRevision: z.number().int().positive(),
   })
   .superRefine((value, ctx) => {
@@ -304,6 +306,8 @@ export const adminRouteSaveSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
+  /** Accepted so a client can return its DTO unchanged; the service ignores it and keeps the stored key. */
+  seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
   expectedRevision: z.number().int().positive(),
 });
 export type AdminRouteSaveInput = z.infer<typeof adminRouteSaveSchema>;
