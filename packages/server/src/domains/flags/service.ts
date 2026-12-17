@@ -1,5 +1,5 @@
 import { MAX_PAGE_LIMIT } from "@noname/contracts";
-import { ConflictError } from "../../kernel/errors/domain-error";
+import { ConflictError, StorageError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { flushEvents } from "../../platform/aggregate-root";
 import { FeatureFlag } from "./entity";
@@ -36,7 +36,7 @@ async function listAllActiveFlags(storage: FlagStorage, orgId: string): Promise<
     if (!boundary) return flags;
     const next: FlagCursorPosition = [boundary.key, boundary.id];
     if (position && next[0] === position[0] && next[1] === position[1]) {
-      throw new Error("flag evaluation page did not advance past its keyset boundary");
+      throw new StorageError("flag evaluation page did not advance past its keyset boundary");
     }
     position = next;
   }
