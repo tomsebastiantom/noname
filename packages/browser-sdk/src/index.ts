@@ -241,6 +241,21 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   return sdk;
 }
 
+/**
+ * The browser session id `init()` will use, without starting the SDK.
+ *
+ * The page loader sends this id with its first schema request so the edge evaluates session-scoped
+ * experiences/flags for the same session telemetry attributes to. Reading it must stay cheap: `init()`
+ * resolves the host, imports the replay recorder (rrweb) and starts the recorder before it settles, and
+ * the page must not wait for that. The id is the same `getOrCreateSession()` record `init()` adopts.
+ * Privacy opt-outs and bots stay unidentified — `init()` hands them a disabled SDK for the same signals.
+ */
+export function getBrowserSessionId(): string | null {
+  if (typeof window === "undefined") return null;
+  if (isBot() || trackingForbidden()) return null;
+  return getOrCreateSession().id;
+}
+
 export type {
   AnalyticsAttributionContext,
   BrowserSDK,

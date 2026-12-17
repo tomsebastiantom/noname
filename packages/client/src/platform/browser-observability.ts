@@ -1,5 +1,10 @@
-import { type AnalyticsAttributionContext, type BrowserSDK, init } from "@noname/browser-sdk";
-import { type PublicFlag, flagsRoutes, publicFlagsPageSchema } from "@noname/contracts";
+import {
+  type AnalyticsAttributionContext,
+  type BrowserSDK,
+  init,
+  getBrowserSessionId as sdkBrowserSessionId,
+} from "@noname/browser-sdk";
+import { flagsRoutes, type PublicFlag, publicFlagsPageSchema } from "@noname/contracts";
 import { resolveOrgIdFromHostname } from "../auth/org";
 import {
   apiHeaders,
@@ -119,6 +124,13 @@ export function initBrowserObservability(): Promise<void> {
       installFlagBridge();
       void loadLayoutFlagKeys(orgId);
       syncObservabilityUserFromSession();
+      // The page loader no longer awaits this init, so the first page has already handed its context over
+      // while the SDK was null. Apply it now that attribution and flags can actually be delivered.
+      const pending = pendingContext;
+      pendingContext = null;
+      if (pending) {
+        await applyObservabilityContext(sdk, pending.context, pending.edgeFlags, pending.options);
+      }
     } catch {
       // Unavailable in SSR, bots, or when privacy blocks init.
     }
@@ -157,29 +169,37 @@ export function clearObservabilityUser(): void {
   void sdk?.flags.evaluate();
 }
 
-/**
- * Apply server-resolved experience dimensions and re-evaluate flags for the current subject.
- *
- * `preview` suppresses the page-view emission: an authorized admin preview is not visitor traffic and must
- * not appear in production analytics (RFC-PREVIEW-001). Flags are still seeded — the preview needs them to
- * render truthfully.
- */
-export async function syncBrowserObservabilityContext(
-  context: ObservabilityContext,
-  edgeFlags?: Record<string, unknown>,
-  options: { preview?: boolean } = {},
-): Promise<void> {
-  if (!sdk) return;
+interface PendingObservabilityContext {
+  context: ObservabilityContext;
+  edgeFlags?: Record<string, unknown>;
+  options: { preview?: boolean };
+}
 
-  sdk.analytics.setContext(context);
+/**
+ * The page context handed over before the SDK finished starting.
+ *
+ * The page loader deliberately does not await telemetry init (a host lookup and the replay recorder's rrweb
+ * import), so the first schema response can arrive while `sdk` is still null. Keep that context here and apply
+ * it from `initBrowserObservability` once the SDK is ready — dropping it would lose the first page's experience
+ * attribution and edge flags.
+ */
+let pendingContext: PendingObservabilityContext | null = null;
+
+async function applyObservabilityContext(
+  target: BrowserSDK,
+  context: ObservabilityContext,
+  edgeFlags: Record<string, unknown> | undefined,
+  options: { preview?: boolean },
+): Promise<void> {
+  target.analytics.setContext(context);
 
   if (edgeFlags) {
-    sdk.flags.seed(edgeFlags);
+    target.flags.seed(edgeFlags);
     flagsSnapshot = { ...flagsSnapshot, ...edgeFlags };
     emitFlagsChanged();
   }
 
-  await sdk.flags.evaluate({
+  await target.flags.evaluate({
     schemaId: context.schemaId,
     variantId: context.variantId,
     contextProperties: Object.fromEntries(
@@ -189,7 +209,30 @@ export async function syncBrowserObservabilityContext(
     ),
   });
   syncFlagsFromSdk();
-  if (!options.preview) sdk.analytics.pageView();
+  if (!options.preview) target.analytics.pageView();
+}
+
+/**
+ * Apply server-resolved experience dimensions and re-evaluate flags for the current subject.
+ *
+ * `preview` suppresses the page-view emission: an authorized admin preview is not visitor traffic and must
+ * not appear in production analytics (RFC-PREVIEW-001). Flags are still seeded — the preview needs them to
+ * render truthfully.
+ *
+ * When the SDK is not ready yet the call is queued (latest page wins) and applied when `init()` finishes;
+ * callers never wait for telemetry before the page renders.
+ */
+export async function syncBrowserObservabilityContext(
+  context: ObservabilityContext,
+  edgeFlags?: Record<string, unknown>,
+  options: { preview?: boolean } = {},
+): Promise<void> {
+  pendingContext = null;
+  if (!sdk) {
+    pendingContext = { context, edgeFlags, options };
+    return;
+  }
+  await applyObservabilityContext(sdk, context, edgeFlags, options);
 }
 
 /** Subscribe to live flag snapshots for json-render `$state` paths under `/flags/*`. */
@@ -217,5 +260,12 @@ export function getBrowserSdk(): BrowserSDK | null {
 }
 
 export function getBrowserSessionId(): string | null {
-  return sdk?.replay.getSessionId() ?? null;
+  // The SDK is still starting (or never will, when telemetry is unavailable): the id comes from the same
+  // cheap session record `init()` adopts, so the first schema request does not have to wait for it.
+  if (sdk) return sdk.replay.getSessionId();
+  try {
+    return sdkBrowserSessionId();
+  } catch {
+    return null;
+  }
 }
