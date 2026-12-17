@@ -42,10 +42,7 @@ const PAGE_METHODS = [
 
 function buildApp() {
   const authorization = Object.fromEntries(
-    PAGE_METHODS.map((method) => [
-      method,
-      vi.fn(async () => ({ items: [], nextCursor: null })),
-    ]),
+    PAGE_METHODS.map((method) => [method, vi.fn(async () => ({ items: [], nextCursor: null }))]),
   ) as Record<(typeof PAGE_METHODS)[number], ReturnType<typeof vi.fn>>;
   const app = new Hono();
   app.use("*", async (c, next) => {
@@ -58,10 +55,7 @@ function buildApp() {
   });
   app.onError((err, c) => {
     if (err instanceof DomainError) {
-      return c.json(
-        { error: err.message, code: err.code, details: err.details },
-        err.httpStatus,
-      );
+      return c.json({ error: err.message, code: err.code, details: err.details }, err.httpStatus);
     }
     throw err;
   });
@@ -97,7 +91,13 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     });
   });
 
-  it.each(["0", "-1", "1.5", "abc", ""])("rejects invalid limit %j as INVALID_PAGE_LIMIT", async (limit) => {
+  it.each([
+    "0",
+    "-1",
+    "1.5",
+    "abc",
+    "",
+  ])("rejects invalid limit %j as INVALID_PAGE_LIMIT", async (limit) => {
     const { app, authorization } = buildApp();
     const res = await app.request(`/org-1/scope/collections?limit=${encodeURIComponent(limit)}`);
     expect(res.status).toBe(400);
@@ -107,16 +107,17 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
   });
 
-  it.each(["offset=1", "page=2", "limit=10&offset=0"])(
-    "refuses legacy/unknown page query %s instead of ignoring it",
-    async (query) => {
-      const { app, authorization } = buildApp();
-      const res = await app.request(`/org-1/scope/collections?${query}`);
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
-      expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "offset=1",
+    "page=2",
+    "limit=10&offset=0",
+  ])("refuses legacy/unknown page query %s instead of ignoring it", async (query) => {
+    const { app, authorization } = buildApp();
+    const res = await app.request(`/org-1/scope/collections?${query}`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
+    expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
+  });
 
   it.each(PAGE_METHODS)("decodes a cursor with the kind and fingerprint of %s", async (method) => {
     const cases: Array<{
@@ -191,9 +192,7 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
       position: testCase.position,
     });
     const { app, authorization } = buildApp();
-    const res = await app.request(
-      `${testCase.path}?limit=7&cursor=${encodeURIComponent(cursor)}`,
-    );
+    const res = await app.request(`${testCase.path}?limit=7&cursor=${encodeURIComponent(cursor)}`);
     expect(res.status).toBe(200);
     expect(authorization[method]).toHaveBeenCalledWith(
       "org-1",
@@ -287,6 +286,50 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     );
     const res = await app.request("/org-1/scope/collections?offset=1");
     expect(res.status).toBe(403);
+    expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
+  });
+
+  it("forwards a bounded collection search and binds it to the cursor fingerprint", async () => {
+    const { app, authorization } = buildApp();
+    const first = await app.request("/org-1/scope/collections?q=marketing&limit=5");
+    expect(first.status).toBe(200);
+    expect(authorization.listCollectionsPage).toHaveBeenCalledWith("org-1", {
+      limit: 5,
+      position: null,
+      q: "marketing",
+    });
+
+    const cursor = TEST_CODEC.encode({
+      kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+      fingerprint: authScopeCatalogFingerprint("collections", "marketing"),
+      position: ["alpha", "id-1"],
+    });
+    const second = await app.request(
+      `/org-1/scope/collections?q=marketing&cursor=${encodeURIComponent(cursor)}`,
+    );
+    expect(second.status).toBe(200);
+    expect(authorization.listCollectionsPage).toHaveBeenLastCalledWith("org-1", {
+      limit: 50,
+      position: ["alpha", "id-1"],
+      q: "marketing",
+    });
+
+    const wrongQuery = await app.request(
+      `/org-1/scope/collections?cursor=${encodeURIComponent(cursor)}`,
+    );
+    expect(wrongQuery.status).toBe(400);
+    expect(((await wrongQuery.json()) as { details?: { reason?: string } }).details?.reason).toBe(
+      "wrong_query",
+    );
+  });
+
+  it("rejects an overlong collection search before reading a page", async () => {
+    const { app, authorization } = buildApp();
+    const res = await app.request(
+      `/org-1/scope/collections?q=${encodeURIComponent("x".repeat(201))}`,
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
     expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
   });
 });

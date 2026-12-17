@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   permissionAccessState,
   routeAccessState,
@@ -17,6 +17,7 @@ import {
   CardTitle,
 } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { CoreActionName } from "../../../core/actions";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
@@ -30,7 +31,8 @@ import type {
   ExperienceBinding,
   RegisteredActivityType,
 } from "../../../data/audiences";
-import type { LayoutSummary } from "../../../documents/layout-entries";
+import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
+import type { CursorPageFetcher } from "../../../lib/pagination";
 import {
   type AudienceAuthoringLabels,
   audienceListViewState,
@@ -126,6 +128,13 @@ type AudiencesLabels = AudienceAuthoringLabels & {
   operatorLtLabel: string;
   operatorLteLabel: string;
   operatorExistsLabel: string;
+  layoutSearchPlaceholder: string;
+  layoutSearchLabel: string;
+  layoutSearchActionLabel: string;
+  layoutSelectPlaceholder: string;
+  layoutOptionsLoadingLabel: string;
+  layoutOptionsErrorLabel: string;
+  layoutNoMatchesLabel: string;
 };
 
 type ActionResult = Promise<boolean>;
@@ -225,8 +234,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     [];
   const bindings =
     (useStateValue(ADMIN_STATE.audiences.bindings) as ExperienceBinding[] | undefined) ?? [];
-  const layouts =
-    (useStateValue(ADMIN_STATE.audiences.layouts) as LayoutSummary[] | undefined) ?? [];
   const performance = useStateValue(ADMIN_STATE.audiences.performance) as
     | AudiencePerformanceSummary
     | null
@@ -251,11 +258,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
   const [conditionValue, setConditionValue] = useState("");
   const [ruleAction, setRuleAction] = useState<"assign" | "remove">("assign");
   const [expiryDays, setExpiryDays] = useState("30");
-  const [pageKey, setPageKey] = useState("/");
-  const [locale, setLocale] = useState("");
-  const [layoutChoice, setLayoutChoice] = useState("");
-  const [goalEvent, setGoalEvent] = useState("");
-  const [attributionDays, setAttributionDays] = useState("30");
   const [pending, setPending] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -268,7 +270,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     [selectedField],
   );
   const activeVersion = selectedDefinition?.activeVersion ?? null;
-  const layoutVariant = layouts.find((layout) => `${layout.id}@${layout.segment}` === layoutChoice);
   const goalCandidates = activityTypes;
   const currentError = localError ?? loadError ?? null;
 
@@ -286,16 +287,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
     if (selectedField && !selectedField.operators.includes(operator))
       setOperator(selectedField.operators[0] ?? "equals");
   }, [operator, selectedField]);
-
-  useEffect(() => {
-    const firstLayout = layouts[0];
-    if (!layoutChoice && firstLayout) setLayoutChoice(`${firstLayout.id}@${firstLayout.segment}`);
-  }, [layoutChoice, layouts]);
-
-  useEffect(() => {
-    const firstGoal = goalCandidates[0];
-    if (!goalEvent && firstGoal) setGoalEvent(firstGoal.type);
-  }, [goalCandidates, goalEvent]);
 
   async function runAction(
     action: CoreActionName,
@@ -352,28 +343,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
         expiry,
       });
       setConditionValue("");
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function handleCreateBinding(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    try {
-      if (!selectedDefinition || !layoutVariant) throw new Error(labels.chooseBindingTargetMessage);
-      const input = buildExperienceBinding(
-        {
-          pageKey,
-          locale,
-          schemaId: layoutVariant.id,
-          variantId: layoutVariant.segment,
-          goalEvent,
-          attributionDays: Number(attributionDays),
-          approvedGoalEvents: goalCandidates.map((activity) => activity.type),
-        },
-        labels,
-      );
-      await runAction("createAudienceBinding", { audienceKey: selectedDefinition.key, input });
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : String(error));
     }
@@ -466,7 +435,6 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
                   definition={selectedDefinition}
                   activityTypes={activityTypes}
                   bindings={bindings}
-                  layouts={layouts}
                   activeVersion={activeVersion}
                   validation={validation?.audienceKey === selectedKey ? validation : null}
                   canViewAnalytics={canViewAnalytics === true}
@@ -487,21 +455,9 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
                   setRuleAction={setRuleAction}
                   expiryDays={expiryDays}
                   setExpiryDays={setExpiryDays}
-                  pageKey={pageKey}
-                  setPageKey={setPageKey}
-                  locale={locale}
-                  setLocale={setLocale}
-                  layoutChoice={layoutChoice}
-                  setLayoutChoice={setLayoutChoice}
-                  goalEvent={goalEvent}
-                  setGoalEvent={setGoalEvent}
                   goalCandidates={goalCandidates}
-                  attributionDays={attributionDays}
-                  setAttributionDays={setAttributionDays}
-                  layoutVariant={layoutVariant}
                   runAction={runAction}
                   onCreateVersion={handleCreateVersion}
-                  onCreateBinding={handleCreateBinding}
                 />
               ) : null}
             </div>
@@ -512,12 +468,281 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
   );
 }
 
+type AudienceLayoutQuery = { q?: string };
+
+/**
+ * Published-layout picker for experience bindings. It is a standard cursor pager over the server
+ * page (search + explicit Previous/Next); visited rows are cached so the selected variant stays
+ * selectable and submittable after paging or searching away from it.
+ */
+function AudienceBindingForm({
+  labels,
+  definition,
+  goalCandidates,
+  pending,
+  runAction,
+}: {
+  labels: AudiencesLabels;
+  definition: AudienceDefinition;
+  goalCandidates: RegisteredActivityType[];
+  pending: boolean;
+  runAction: RunAction;
+}) {
+  const [pageKey, setPageKey] = useState("/");
+  const [locale, setLocale] = useState("");
+  const [layoutChoice, setLayoutChoice] = useState("");
+  const [goalEvent, setGoalEvent] = useState("");
+  const [attributionDays, setAttributionDays] = useState("30");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [seenLayouts, setSeenLayouts] = useState<ReadonlyMap<string, LayoutSummary>>(
+    () => new Map(),
+  );
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
+  const query = useMemo<AudienceLayoutQuery>(() => (q ? { q } : {}), [q]);
+  const fetchPage = useMemo<CursorPageFetcher<LayoutSummary, AudienceLayoutQuery>>(
+    () =>
+      ({ query: pageQuery, cursor, limit, signal }) =>
+        listLayoutSummariesPage(
+          {
+            status: "published",
+            ...(pageQuery.q ? { q: pageQuery.q } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          },
+          { signal },
+        ),
+    [],
+  );
+  const { pager, state } = useCursorPager<LayoutSummary, AudienceLayoutQuery>({
+    query,
+    limit: 25,
+    fetchPage,
+  });
+
+  const rememberLayouts = useCallback((layouts: readonly LayoutSummary[]) => {
+    setSeenLayouts((previous) => {
+      let changed = false;
+      const next = new Map(previous);
+      for (const layout of layouts) {
+        const key = `${layout.id}@${layout.segment}`;
+        if (!next.has(key)) {
+          next.set(key, layout);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, []);
+  useEffect(() => {
+    if (state.items.length > 0) rememberLayouts(state.items);
+  }, [state.items, rememberLayouts]);
+
+  const firstLayout = state.items[0];
+  useEffect(() => {
+    if (!layoutChoice && firstLayout) {
+      setLayoutChoice(`${firstLayout.id}@${firstLayout.segment}`);
+    }
+  }, [layoutChoice, firstLayout]);
+
+  const firstGoal = goalCandidates[0];
+  useEffect(() => {
+    if (!goalEvent && firstGoal) setGoalEvent(firstGoal.type);
+  }, [goalEvent, firstGoal]);
+
+  const layoutVariant = layoutChoice ? seenLayouts.get(layoutChoice) : undefined;
+  const layoutOptions = useMemo(() => {
+    const rows = [...state.items];
+    if (
+      layoutChoice &&
+      layoutVariant &&
+      !rows.some((layout) => `${layout.id}@${layout.segment}` === layoutChoice)
+    ) {
+      rows.push(layoutVariant);
+    }
+    return rows;
+  }, [state.items, layoutChoice, layoutVariant]);
+
+  const search = () => {
+    const next = draft.trim();
+    if (next === q) {
+      void pager.loadFirst();
+      return;
+    }
+    setQ(next);
+  };
+
+  async function handleCreateBinding(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    try {
+      if (!layoutVariant) throw new Error(labels.chooseBindingTargetMessage);
+      const input = buildExperienceBinding(
+        {
+          pageKey,
+          locale,
+          schemaId: layoutVariant.id,
+          variantId: layoutVariant.segment,
+          goalEvent,
+          attributionDays: Number(attributionDays),
+          approvedGoalEvents: goalCandidates.map((activity) => activity.type),
+        },
+        labels,
+      );
+      await runAction("createAudienceBinding", { audienceKey: definition.key, input });
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  return (
+    <>
+      <form
+        className="grid gap-4 md:grid-cols-2"
+        onSubmit={(event) => void handleCreateBinding(event)}
+      >
+        <Field label={labels.pageKeyLabel}>
+          <Input
+            value={pageKey}
+            onChange={(event) => setPageKey(event.target.value)}
+            placeholder={labels.pageKeyPlaceholder}
+          />
+        </Field>
+        <Field label={labels.localeLabel}>
+          <Input
+            value={locale}
+            onChange={(event) => setLocale(event.target.value)}
+            placeholder={labels.localePlaceholder}
+          />
+        </Field>
+        <Field label={labels.layoutLabel}>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex gap-2">
+              <Input
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={labels.layoutSearchPlaceholder}
+                aria-label={labels.layoutSearchLabel}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    search();
+                  }
+                }}
+              />
+              <Button type="button" variant="outline" onClick={search}>
+                {labels.layoutSearchActionLabel}
+              </Button>
+            </div>
+            <select
+              aria-label={labels.layoutLabel}
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              value={layoutChoice}
+              onChange={(event) => setLayoutChoice(event.target.value)}
+            >
+              <option value="">{labels.layoutSelectPlaceholder}</option>
+              {layoutOptions.map((layout) => (
+                <option key={layout.id} value={`${layout.id}@${layout.segment}`}>
+                  {layout.templateName} · {layout.segment}
+                </option>
+              ))}
+            </select>
+            {state.previousCursors.length > 0 || state.nextCursor !== null ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={state.loading || state.previousCursors.length === 0}
+                  onClick={() => void pager.previous()}
+                >
+                  {labels.previousLabel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={state.loading || state.nextCursor === null}
+                  onClick={() => void pager.next()}
+                >
+                  {labels.nextLabel}
+                </Button>
+              </div>
+            ) : null}
+            {state.loading ? (
+              <span className="text-xs text-muted-foreground">
+                {labels.layoutOptionsLoadingLabel}
+              </span>
+            ) : null}
+            {state.error ? (
+              <span className="text-xs text-muted-foreground" role="status">
+                {labels.layoutOptionsErrorLabel}
+              </span>
+            ) : null}
+            {!state.loading && !state.error && state.items.length === 0 && q ? (
+              <span className="text-xs text-muted-foreground">{labels.layoutNoMatchesLabel}</span>
+            ) : null}
+            {!state.loading && !state.error && state.items.length === 0 && !q ? (
+              <span className="text-xs text-muted-foreground">
+                {labels.noLayoutVariantsMessage}
+              </span>
+            ) : null}
+          </div>
+        </Field>
+        <Field label={labels.goalEventLabel}>
+          <select
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={goalEvent}
+            onChange={(event) => setGoalEvent(event.target.value)}
+          >
+            {goalCandidates.map((activity) => (
+              <option key={activityId(activity)} value={activity.type}>
+                {activity.type} · v{activity.version}
+              </option>
+            ))}
+          </select>
+          {!goalCandidates.length ? (
+            <span className="text-xs text-muted-foreground">{labels.noGoalEventsMessage}</span>
+          ) : null}
+        </Field>
+        <Field label={labels.windowDaysLabel}>
+          <Input
+            type="number"
+            min="1"
+            max="30"
+            step="any"
+            value={attributionDays}
+            onChange={(event) => setAttributionDays(event.target.value)}
+          />
+        </Field>
+        {formError ? (
+          <p role="alert" className="text-sm text-destructive md:col-span-2">
+            {formError}
+          </p>
+        ) : null}
+        <div className="md:col-span-2">
+          <Button type="submit" disabled={pending || !layoutVariant || !goalEvent}>
+            {labels.addBindingLabel}
+          </Button>
+        </div>
+      </form>
+      {layoutVariant ? (
+        <p className="text-xs text-muted-foreground">
+          {filled(labels.newBindingTargetTemplate, {
+            target: layoutVariant.templateName,
+            status: layoutVariant.status,
+          })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 type DefinitionPanelProps = {
   labels: AudiencesLabels;
   definition: AudienceDefinition;
   activityTypes: RegisteredActivityType[];
   bindings: ExperienceBinding[];
-  layouts: LayoutSummary[];
   activeVersion: number | null;
   validation: { valid: boolean; version?: number } | null;
   canViewAnalytics: boolean;
@@ -538,30 +763,15 @@ type DefinitionPanelProps = {
   setRuleAction: (value: "assign" | "remove") => void;
   expiryDays: string;
   setExpiryDays: (value: string) => void;
-  pageKey: string;
-  setPageKey: (value: string) => void;
-  locale: string;
-  setLocale: (value: string) => void;
-  layoutChoice: string;
-  setLayoutChoice: (value: string) => void;
-  goalEvent: string;
-  setGoalEvent: (value: string) => void;
   goalCandidates: RegisteredActivityType[];
-  attributionDays: string;
-  setAttributionDays: (value: string) => void;
-  layoutVariant: LayoutSummary | undefined;
   runAction: RunAction;
   onCreateVersion: (event: React.FormEvent<HTMLFormElement>) => void;
-  onCreateBinding: (event: React.FormEvent<HTMLFormElement>) => void;
 };
 
 function AudienceDefinitionPanel(props: DefinitionPanelProps) {
   const { labels, definition, pending } = props;
   const drafts = [...(definition.versions ?? [])].sort((a, b) => b.version - a.version);
   const activeBinding = props.bindings.find((binding) => binding.status === "active");
-  const selectedBindingLayout = props.layouts.find(
-    (layout) => layout.id === props.layoutChoice.split("@")[0],
-  );
   const showMetrics = props.canViewAnalytics && activeBinding && props.performance;
 
   return (
@@ -781,76 +991,13 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
             <CardDescription>{labels.bindingsDescription}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <form className="grid gap-4 md:grid-cols-2" onSubmit={props.onCreateBinding}>
-              <Field label={labels.pageKeyLabel}>
-                <Input
-                  value={props.pageKey}
-                  onChange={(event) => props.setPageKey(event.target.value)}
-                  placeholder={labels.pageKeyPlaceholder}
-                />
-              </Field>
-              <Field label={labels.localeLabel}>
-                <Input
-                  value={props.locale}
-                  onChange={(event) => props.setLocale(event.target.value)}
-                  placeholder={labels.localePlaceholder}
-                />
-              </Field>
-              <Field label={labels.layoutLabel}>
-                <select
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                  value={props.layoutChoice}
-                  onChange={(event) => props.setLayoutChoice(event.target.value)}
-                >
-                  {props.layouts.map((layout) => (
-                    <option key={layout.id} value={`${layout.id}@${layout.segment}`}>
-                      {layout.templateName} · {layout.segment}
-                    </option>
-                  ))}
-                </select>
-                {!props.layouts.length ? (
-                  <span className="text-xs text-muted-foreground">
-                    {labels.noLayoutVariantsMessage}
-                  </span>
-                ) : null}
-              </Field>
-              <Field label={labels.goalEventLabel}>
-                <select
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                  value={props.goalEvent}
-                  onChange={(event) => props.setGoalEvent(event.target.value)}
-                >
-                  {props.goalCandidates.map((activity) => (
-                    <option key={activityId(activity)} value={activity.type}>
-                      {activity.type} · v{activity.version}
-                    </option>
-                  ))}
-                </select>
-                {!props.goalCandidates.length ? (
-                  <span className="text-xs text-muted-foreground">
-                    {labels.noGoalEventsMessage}
-                  </span>
-                ) : null}
-              </Field>
-              <Field label={labels.windowDaysLabel}>
-                <Input
-                  type="number"
-                  min="1"
-                  max="30"
-                  step="any"
-                  value={props.attributionDays}
-                  onChange={(event) => props.setAttributionDays(event.target.value)}
-                />
-              </Field>
-              <div className="md:col-span-2">
-                <Button
-                  type="submit"
-                  disabled={pending || !props.layoutVariant || !props.goalEvent}
-                >
-                  {labels.addBindingLabel}
-                </Button>
-              </div>
-            </form>
+            <AudienceBindingForm
+              labels={labels}
+              definition={definition}
+              goalCandidates={props.goalCandidates}
+              pending={pending}
+              runAction={props.runAction}
+            />
             {props.bindings.length ? (
               <ul className="divide-y rounded-md border">
                 {[...props.bindings]
@@ -897,14 +1044,6 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
             ) : (
               <p className="text-sm text-muted-foreground">{labels.noBindingsMessage}</p>
             )}
-            {selectedBindingLayout ? (
-              <p className="text-xs text-muted-foreground">
-                {filled(labels.newBindingTargetTemplate, {
-                  target: selectedBindingLayout.templateName,
-                  status: selectedBindingLayout.status,
-                })}
-              </p>
-            ) : null}
           </CardContent>
         </Card>
       ) : null}

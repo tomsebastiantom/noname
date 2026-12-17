@@ -182,6 +182,14 @@ export const documentFolderLabels = {
   folderNoneLabel: "No folder",
   folderHint:
     "One folder per document. Team access is granted on folders in Settings → Content access.",
+  folderSearchLabel: "Search folders",
+  folderSearchPlaceholder: "Search folders by name or slug",
+  folderSearchActionLabel: "Search",
+  folderPreviousLabel: "Previous",
+  folderNextLabel: "Next",
+  folderLoadingLabel: "Loading folders…",
+  folderLoadErrorLabel: "Folders could not be loaded.",
+  folderNoMatchesLabel: "No folders match.",
 };
 
 export const documentShareLabels = {
@@ -1122,6 +1130,13 @@ export const audiencesAdminLabels = {
   operatorLtLabel: "less than",
   operatorLteLabel: "at most",
   operatorExistsLabel: "is present",
+  layoutSearchPlaceholder: "Search layouts",
+  layoutSearchLabel: "Search layouts",
+  layoutSearchActionLabel: "Search",
+  layoutSelectPlaceholder: "Select a published layout",
+  layoutOptionsLoadingLabel: "Loading layouts…",
+  layoutOptionsErrorLabel: "Layouts could not be loaded.",
+  layoutNoMatchesLabel: "No layouts match.",
 };
 
 export const platformTenantsAdminLabels = {

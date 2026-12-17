@@ -1,6 +1,18 @@
 import { PERMISSIONS } from "@noname/auth";
+import {
+  CREDENTIAL_RECONCILE_DEFAULT_LIMIT,
+  CREDENTIAL_RECONCILE_MAX_LIMIT,
+  credentialReconcilePageSchema,
+  credentialReconcileQuerySchema,
+} from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
+import {
+  type CursorCodec,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../../kernel/http/pagination";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import type { EvidenceService } from "../../../evidence/ports";
 import { requirePlatformOperator } from "../../http/middleware";
@@ -10,7 +22,13 @@ import {
   type CredentialAction,
   type CredentialEventInput,
 } from "../actions";
-import { type CredentialGrant, readRecordedGrants, reconcileGrants } from "../service";
+import {
+  assertCredentialReconcileCursorPosition,
+  CREDENTIAL_RECONCILE_CURSOR_KIND,
+  credentialReconcileCursorCodec,
+  credentialReconcileFingerprint,
+} from "../pagination";
+import { type CredentialGrant, readRecordedGrants, reconcileGrantsPage } from "../service";
 
 const eventSchema = z.object({
   action: z.enum(Object.values(CREDENTIAL_ACTIONS) as [CredentialAction, ...CredentialAction[]]),
@@ -47,6 +65,7 @@ export function createPlatformAccessRoutes(deps: {
   record: RecordEvent;
   /** Live grants in the platform project, read from the IdP. */
   liveGrants: () => Promise<CredentialGrant[]>;
+  cursorCodec?: CursorCodec;
 }) {
   const routes = new Hono();
 
@@ -80,14 +99,51 @@ export function createPlatformAccessRoutes(deps: {
       return c.json({ error: "Forbidden" }, 403);
     }
 
+    const parsed = credentialReconcileQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, {
+          defaultLimit: CREDENTIAL_RECONCILE_DEFAULT_LIMIT,
+          maxLimit: CREDENTIAL_RECONCILE_MAX_LIMIT,
+        });
+      }
+      return c.json({ error: "Invalid query", details: parsed.error.flatten() }, 400);
+    }
+    const codec = deps.cursorCodec ?? credentialReconcileCursorCodec();
+    const fingerprint = credentialReconcileFingerprint();
+    const request = parsePageRequest(c, {
+      codec,
+      kind: CREDENTIAL_RECONCILE_CURSOR_KIND,
+      fingerprint,
+      defaultLimit: CREDENTIAL_RECONCILE_DEFAULT_LIMIT,
+      maxLimit: CREDENTIAL_RECONCILE_MAX_LIMIT,
+    });
+    const position =
+      request.position === null ? null : assertCredentialReconcileCursorPosition(request.position);
+
     const [liveGrants, recordedGrants] = await Promise.all([
       deps.liveGrants(),
-      readRecordedGrants(deps.evidence),
+      readRecordedGrants(deps.evidence, undefined, { cursorCodec: codec }),
     ]);
-    return ok(c, {
-      subjectType: CREDENTIAL_SUBJECT_TYPE,
-      ...reconcileGrants({ liveGrants, recordedGrants }),
-    });
+    const page = reconcileGrantsPage(
+      { liveGrants, recordedGrants },
+      { limit: request.limit, position },
+      {
+        codec,
+        kind: CREDENTIAL_RECONCILE_CURSOR_KIND,
+        fingerprint,
+      },
+    );
+    return ok(
+      c,
+      parseWire(
+        credentialReconcilePageSchema,
+        { subjectType: CREDENTIAL_SUBJECT_TYPE, ...page },
+        "credential reconcile",
+      ),
+    );
   });
 
   return routes;

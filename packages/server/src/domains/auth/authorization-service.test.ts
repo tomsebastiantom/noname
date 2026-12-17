@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { InvalidCursorError, createCursorCodec } from "../../kernel/http/pagination";
+import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
 import { contentCollections, contentTeams } from "../documents/schema";
 import { createAuthorizationService } from "./authorization-service";
 import {
@@ -527,10 +527,7 @@ describe("createAuthorizationService", () => {
         "team:alpha",
         "team:beta",
       ]);
-      const nextPosition = TEST_CURSOR_CODEC.decode<readonly string[]>(
-        first.nextCursor!,
-        binding,
-      );
+      const nextPosition = TEST_CURSOR_CODEC.decode<readonly string[]>(first.nextCursor!, binding);
       expect(nextPosition).toEqual(["0", "beta"]);
       const second = await scope.listUserAccessPage("org-1", "user-1", {
         limit: 10,
@@ -548,5 +545,53 @@ describe("createAuthorizationService", () => {
         }),
       ).toThrow(InvalidCursorError);
     });
+  });
+
+  it("searches collections by slug or label on a q-bound cursor", async () => {
+    collections.length = 0;
+    collections.push(
+      { id: "id-a", slug: "alpha", label: "Alpha Home", parentId: null },
+      { id: "id-b", slug: "beta", label: "Marketing", parentId: null },
+      { id: "id-c", slug: "gamma", label: "Marketing Ops", parentId: null },
+      { id: "id-d", slug: "delta", label: "Delta", parentId: null },
+    );
+    const scope = createAuthorizationService(baseScopeDeps({}), {
+      cursorCodec: TEST_CURSOR_CODEC,
+    });
+    const binding = {
+      kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+      fingerprint: authScopeCatalogFingerprint("collections", "marketing"),
+    };
+    const first = await scope.listCollectionsPage("org-1", {
+      limit: 1,
+      position: null,
+      q: "  MARKETING  ",
+    });
+    expect(first.items.map((row) => row.slug)).toEqual(["beta"]);
+    expect(first.nextCursor).not.toBeNull();
+    const position = TEST_CURSOR_CODEC.decode<readonly string[]>(first.nextCursor!, binding);
+    const second = await scope.listCollectionsPage("org-1", {
+      limit: 10,
+      position,
+      q: "marketing",
+    });
+    expect(second.items.map((row) => row.slug)).toEqual(["gamma"]);
+    expect(second.nextCursor).toBeNull();
+
+    const slugMatch = await scope.listCollectionsPage("org-1", {
+      limit: 10,
+      position: null,
+      q: "ALP",
+    });
+    expect(slugMatch.items.map((row) => row.slug)).toEqual(["alpha"]);
+    expect(authScopeCatalogFingerprint("collections", "marketing")).not.toBe(
+      authScopeCatalogFingerprint("collections"),
+    );
+    expect(() =>
+      TEST_CURSOR_CODEC.decode(first.nextCursor!, {
+        kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+        fingerprint: authScopeCatalogFingerprint("collections"),
+      }),
+    ).toThrow(InvalidCursorError);
   });
 });

@@ -369,11 +369,11 @@ async function ensureNotificationEmailContentType(): Promise<void> {
     label: "content type",
     key: "notification_email",
     list: async () => {
-      const { data: types } = await api<{ data: { name: string }[] }>(
+      const { data } = await api<{ data: ContentTypeListData }>(
         "GET",
         "/api/documents/content-types",
       );
-      return types;
+      return contentTypeRows(data);
     },
     identify: (type) => type.name,
     // Derived, not remembered: the schema carries no version, so the digest is what "unchanged" means.
@@ -457,11 +457,11 @@ async function ensureAuthProviderContentType(): Promise<void> {
     label: "content type",
     key: "auth_provider",
     list: async () => {
-      const { data: types } = await api<{ data: { name: string }[] }>(
+      const { data } = await api<{ data: ContentTypeListData }>(
         "GET",
         "/api/documents/content-types",
       );
-      return types;
+      return contentTypeRows(data);
     },
     identify: (type) => type.name,
     // Same rule as every other content type: the digest, not a hand-picked field list.
@@ -568,16 +568,23 @@ interface ContentEntryRow {
   data: Record<string, unknown>;
 }
 
+type ContentTypeRow = { name: string; schema?: unknown };
+type ContentTypeListData = { items: ContentTypeRow[]; nextCursor: string | null };
+
+function contentTypeRows(data: ContentTypeListData): ContentTypeRow[] {
+  return data.items;
+}
+
 async function ensureEditorPrefsContentType(): Promise<void> {
   await ensure<{ name: string }>({
     label: "content type",
     key: "editor_prefs",
     list: async () => {
-      const { data: types } = await api<{ data: { name: string }[] }>(
+      const { data } = await api<{ data: ContentTypeListData }>(
         "GET",
         "/api/documents/content-types",
       );
-      return types;
+      return contentTypeRows(data);
     },
     identify: (type) => type.name,
     // Derived from the schema: the three hand-picked field checks this replaced went stale silently.
@@ -602,10 +609,8 @@ async function ensureEditorPrefsContentType(): Promise<void> {
   });
 }
 async function ensurePageContentType(): Promise<void> {
-  const { data: types } = await api<{ data: { name: string; schema?: unknown }[] }>(
-    "GET",
-    "/api/documents/content-types",
-  );
+  const { data } = await api<{ data: ContentTypeListData }>("GET", "/api/documents/content-types");
+  const types = contentTypeRows(data);
   const existing = types.find((t) => t.name === "page");
   if (existing) {
     // "Exists" is not "correct": a changed seed schema never reached a tenant, and there was no way to tell

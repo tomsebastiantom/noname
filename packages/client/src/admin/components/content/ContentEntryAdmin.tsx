@@ -1,23 +1,19 @@
 import type { ContentAdminEntryDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
-import { fetchAllScopeCollections } from "../../../auth/document-scope";
+import type { ScopeCatalogEntry } from "../../../auth/document-scope";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
-import type { FolderCatalogEntry } from "../../../data/folder-tree";
 import type { ComponentCtx } from "../../../core/components/types";
-import {
-  type ContentTypeSummary,
-  listContentTypes,
-} from "../../../documents/content-entries";
+import { type ContentTypeSummary, listContentTypes } from "../../../documents/content-entries";
 import { formatApiError } from "../../../lib/api";
 import { navigateApp } from "../../../platform/app-navigation";
+import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import {
   buildContentAdminUrl,
-  parseContentAdminLocation,
   type ContentAdminLocation,
   type ContentEditorTarget,
   type ContentListFilters,
+  parseContentAdminLocation,
   withContentEditor,
   withContentListFilters,
 } from "./content-admin-url";
@@ -38,9 +34,7 @@ function readLocation(): ContentAdminLocation {
 
 function editorIdentity(target: ContentEditorTarget | null): string {
   if (!target) return "";
-  return target.kind === "new"
-    ? `new:${target.type}`
-    : `entry:${target.type}:${target.id}`;
+  return target.kind === "new" ? `new:${target.type}` : `entry:${target.type}:${target.id}`;
 }
 
 function ContentEntryAdminBody({
@@ -89,7 +83,10 @@ function ContentEntryAdminBody({
   }, [labels.unsavedChangesConfirm]);
 
   const [types, setTypes] = useState<ContentTypeSummary[]>([]);
-  const [folders, setFolders] = useState<FolderCatalogEntry[]>([]);
+  // Labels learned from the folder picker's visited pages only; there is no all-page label walk.
+  // Rows whose folder has not been seen fall back to the collection id until the picker loads it.
+  const [folderLabels, setFolderLabels] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [hasFolders, setHasFolders] = useState(false);
   const [metaLoading, setMetaLoading] = useState(true);
   const [metaError, setMetaError] = useState<string | null>(null);
   const [metaNonce, setMetaNonce] = useState(0);
@@ -97,27 +94,10 @@ function ContentEntryAdminBody({
     let cancelled = false;
     setMetaLoading(true);
     setMetaError(null);
-    void Promise.all([
-      listContentTypes(),
-      fetchAllScopeCollections().catch(() => []),
-    ])
-      .then(([contentTypes, folderRows]) => {
+    void listContentTypes()
+      .then((contentTypes) => {
         if (cancelled) return;
         setTypes(contentTypes);
-        setFolders(
-          folderRows.flatMap((entry) =>
-            entry.id
-              ? [
-                  {
-                    id: entry.id,
-                    slug: entry.slug,
-                    label: entry.label,
-                    parentId: entry.parentId ?? null,
-                  },
-                ]
-              : [],
-          ),
-        );
       })
       .catch((cause) => {
         if (cancelled) return;
@@ -130,6 +110,23 @@ function ContentEntryAdminBody({
       cancelled = true;
     };
   }, [metaNonce]);
+
+  const rememberFolders = useCallback((entries: readonly ScopeCatalogEntry[]) => {
+    if (entries.length > 0) setHasFolders(true);
+    setFolderLabels((previous) => {
+      let changed = false;
+      const next = new Map(previous);
+      for (const entry of entries) {
+        if (!entry.id) continue;
+        const label = entry.label || entry.slug;
+        if (next.get(entry.id) !== label) {
+          next.set(entry.id, label);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, []);
 
   const [refreshToken, setRefreshToken] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -222,7 +219,9 @@ function ContentEntryAdminBody({
         location={location}
         hidden={activeEditor !== null}
         types={types}
-        folders={folders}
+        folderLabels={folderLabels}
+        hasFolders={hasFolders}
+        onFoldersLoaded={rememberFolders}
         labels={labels}
         canCreate={canCreate}
         metaLoading={metaLoading}

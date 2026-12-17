@@ -1,5 +1,6 @@
 import type { ContentAdminEntryDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ScopeCatalogEntry } from "../../../auth/document-scope";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -11,7 +12,6 @@ import {
   TableHeader,
   TableRow,
 } from "../../../components/ui/table";
-import type { FolderCatalogEntry } from "../../../data/folder-tree";
 import {
   type ContentTypeSummary,
   listContentEntriesPage,
@@ -44,7 +44,9 @@ export interface ContentEntryListProps {
   location: ContentAdminLocation;
   hidden: boolean;
   types: ContentTypeSummary[];
-  folders: FolderCatalogEntry[];
+  folderLabels: ReadonlyMap<string, string>;
+  hasFolders: boolean;
+  onFoldersLoaded: (entries: readonly ScopeCatalogEntry[]) => void;
   labels: ContentEntryAdminLabels;
   canCreate: boolean;
   metaLoading: boolean;
@@ -59,21 +61,22 @@ export interface ContentEntryListProps {
 
 function FolderCell({
   entry,
-  folderById,
+  folderLabels,
 }: {
   entry: ContentAdminEntryDto;
-  folderById: Map<string, FolderCatalogEntry>;
+  folderLabels: ReadonlyMap<string, string>;
 }) {
   if (!entry.collectionId) return <span className="text-muted-foreground">—</span>;
-  const folder = folderById.get(entry.collectionId);
-  return <span>{folder?.label || folder?.slug || entry.collectionId}</span>;
+  return <span>{folderLabels.get(entry.collectionId) || entry.collectionId}</span>;
 }
 
 export function ContentEntryList({
   location,
   hidden,
   types,
-  folders,
+  folderLabels,
+  hasFolders,
+  onFoldersLoaded,
   labels,
   canCreate,
   metaLoading,
@@ -125,10 +128,6 @@ export function ContentEntryList({
     void pager.reload();
   }, [pager, refreshToken]);
 
-  const folderById = useMemo(
-    () => new Map(folders.map((folder) => [folder.id, folder])),
-    [folders],
-  );
   const pageError = pageState.error ? formatApiError(pageState.error) : null;
   const initialLoading = pageState.loading && pageState.items.length === 0 && pageError === null;
   const loadingWithRows = pageState.loading && pageState.items.length > 0;
@@ -199,13 +198,13 @@ export function ContentEntryList({
         </Badge>
       ),
     },
-    ...(folders.length > 0
+    ...(hasFolders
       ? [
           {
             key: "folder",
             header: labels.folderColumnHeader,
             cell: (entry: ContentAdminEntryDto) => (
-              <FolderCell entry={entry} folderById={folderById} />
+              <FolderCell entry={entry} folderLabels={folderLabels} />
             ),
           } satisfies DataTableColumn<ContentAdminEntryDto>,
         ]
@@ -245,7 +244,8 @@ export function ContentEntryList({
       <ContentEntryToolbar
         filters={filters}
         types={types}
-        folders={folders}
+        folderLabels={folderLabels}
+        onFoldersLoaded={onFoldersLoaded}
         labels={labels}
         onChange={onChangeFilters}
       />
@@ -306,7 +306,7 @@ export function ContentEntryList({
                   <TableHead>{labels.nameColumnHeader}</TableHead>
                   <TableHead>{labels.contentTypeColumnHeader}</TableHead>
                   <TableHead>{labels.entryStatusColumnHeader}</TableHead>
-                  {folders.length > 0 ? <TableHead>{labels.folderColumnHeader}</TableHead> : null}
+                  {hasFolders ? <TableHead>{labels.folderColumnHeader}</TableHead> : null}
                   <TableHead>{labels.updatedColumnHeader}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -322,7 +322,7 @@ export function ContentEntryList({
                     <TableCell>
                       <div className="h-4 w-20 animate-pulse rounded bg-muted" />
                     </TableCell>
-                    {folders.length > 0 ? (
+                    {hasFolders ? (
                       <TableCell>
                         <div className="h-4 w-24 animate-pulse rounded bg-muted" />
                       </TableCell>

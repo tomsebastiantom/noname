@@ -557,10 +557,11 @@ async function verifyStoredStateMachine(expected: StateMachineDefinitionShape): 
 }
 
 async function ensureProductContentType(): Promise<void> {
-  const { data: types } = await api<{ data: { name: string }[] }>(
+  const { data } = await api<{ data: { items: { name: string }[]; nextCursor: string | null } }>(
     "GET",
     "/api/documents/content-types",
   );
+  const types = data.items;
   if (types.some((t) => t.name === "product")) {
     await api("PUT", "/api/documents/content-types/product", { schema: productContentType });
     console.log("Product content type updated with public storefront fields.");

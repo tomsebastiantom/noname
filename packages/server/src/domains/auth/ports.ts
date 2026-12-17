@@ -246,6 +246,11 @@ export interface AuthPageWindow {
   position: readonly string[] | null;
 }
 
+/** A collections page: the standard window plus the optional server search. */
+export interface AuthCollectionPageWindow extends AuthPageWindow {
+  q?: string | null;
+}
+
 export interface AuthConfigUpdate {
   providers?: string[];
   idpIds?: Record<string, string>;
@@ -446,7 +451,7 @@ export interface AuthorizationService {
   /** Keyed cursor page over collections, ordered by `slug ASC, id ASC`. */
   listCollectionsPage(
     orgId: string,
-    page: AuthPageWindow,
+    page: AuthCollectionPageWindow,
   ): Promise<CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>>;
   createCollection(
     orgId: string,

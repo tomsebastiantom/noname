@@ -1,5 +1,16 @@
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
-import type { EvidenceService } from "../../evidence/ports";
+import {
+  type CursorCodec,
+  type PageBuilderOptions,
+  pageFromRows,
+} from "../../../kernel/http/pagination";
+import {
+  assertEvidenceCursorPosition,
+  evidenceCursorCodec,
+  PLATFORM_AUDIT_CURSOR_KIND,
+  platformAuditFingerprint,
+} from "../../evidence/pagination";
+import type { EvidenceAuditEvent, EvidenceService } from "../../evidence/ports";
 import {
   CREDENTIAL_ACTION_VALUES,
   CREDENTIAL_ACTIONS,
@@ -29,6 +40,19 @@ export type ReconcileReport = {
   clean: boolean;
 };
 
+export type CredentialReconcileEntry = {
+  kind: "unrecorded" | "stale";
+  grant: CredentialGrant;
+};
+
+export type ReconcilePageReport = {
+  items: CredentialReconcileEntry[];
+  nextCursor: string | null;
+  live: number;
+  recorded: number;
+  clean: boolean;
+};
+
 const key = (grant: CredentialGrant) => `${grant.accountId}\u0000${grant.role}`;
 
 /** Pure so the interesting part is testable without ZITADEL or Postgres. */
@@ -50,6 +74,55 @@ export function reconcileGrants(input: ReconcileInput): ReconcileReport {
     stale,
     // "Clean" must mean both directions agree. A missing stream entry is drift, not a gap to be assumed benign.
     clean: unrecorded.length === 0 && stale.length === 0,
+  };
+}
+
+const RECONCILE_KIND_RANK = { unrecorded: "0", stale: "1" } as const;
+
+function compareText(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+function compareReconcilePositions(left: readonly string[], right: readonly string[]): number {
+  const length = Math.min(left.length, right.length);
+  for (let i = 0; i < length; i += 1) {
+    const compared = compareText(left[i] ?? "", right[i] ?? "");
+    if (compared !== 0) return compared;
+  }
+  return left.length - right.length;
+}
+
+/**
+ * One bounded cursor page of the drift between the two complete grant sets.
+ *
+ * The comparison itself reads both authoritative sides completely, so the counts and `clean` are
+ * facts about the whole set, not about the visible slice. Only drift entries are streamed in
+ * `items`, in the deterministic `kind, accountId, role` order.
+ */
+export function reconcileGrantsPage(
+  input: ReconcileInput,
+  page: { limit: number; position: readonly string[] | null },
+  options: PageBuilderOptions,
+): ReconcilePageReport {
+  const report = reconcileGrants(input);
+  const entries: CredentialReconcileEntry[] = [
+    ...report.unrecorded.map((grant) => ({ kind: "unrecorded" as const, grant })),
+    ...report.stale.map((grant) => ({ kind: "stale" as const, grant })),
+  ];
+  const positionOf = (entry: CredentialReconcileEntry) =>
+    [RECONCILE_KIND_RANK[entry.kind], entry.grant.accountId, entry.grant.role] as const;
+  entries.sort((left, right) => compareReconcilePositions(positionOf(left), positionOf(right)));
+  const after =
+    page.position === null
+      ? entries
+      : entries.filter((entry) => compareReconcilePositions(positionOf(entry), page.position!) > 0);
+  const built = pageFromRows(after.slice(0, page.limit + 1), page.limit, positionOf, options);
+  return {
+    ...built,
+    live: report.live,
+    recorded: report.recorded,
+    clean: report.clean,
   };
 }
 
@@ -99,12 +172,33 @@ export async function recordCredentialEvent(
 export async function readRecordedGrants(
   evidence: EvidenceService,
   orgId = platformOrgId(),
+  options: { cursorCodec?: CursorCodec } = {},
 ): Promise<CredentialGrant[]> {
-  const events = await evidence.listAuditAcross({
+  const query = {
     orgId,
     subjectType: CREDENTIAL_SUBJECT_TYPE,
-    limit: 1000,
-  });
+  };
+  const events: EvidenceAuditEvent[] = [];
+  const seenCursors = new Set<string>();
+  let position: ReturnType<typeof assertEvidenceCursorPosition> | null = null;
+  // The audit log is a growing collection: read its factual cursor pages instead of a fixed
+  // 1000-row window that would silently forget older grants and misclassify the recorded side.
+  for (;;) {
+    const page = await evidence.listAuditAcrossPage(query, { limit: 100, position });
+    events.push(...page.items);
+    if (!page.nextCursor) break;
+    if (seenCursors.has(page.nextCursor)) {
+      throw new ServiceUnavailableError("Credential audit cursor did not advance");
+    }
+    seenCursors.add(page.nextCursor);
+    const codec = options.cursorCodec ?? evidenceCursorCodec();
+    position = assertEvidenceCursorPosition(
+      codec.decode(page.nextCursor, {
+        kind: PLATFORM_AUDIT_CURSOR_KIND,
+        fingerprint: platformAuditFingerprint(query),
+      }),
+    );
+  }
 
   const active = new Map<string, CredentialGrant>();
   // Oldest first so a later `revoked` removes an earlier `granted`.

@@ -6,8 +6,12 @@ import { error } from "../../../kernel/http/respond";
  * A legacy `offset`/`page` (or any unknown query) is a named 400 instead of being ignored while
  * the route silently returns page one.
  */
-export function rejectUnknownAuthPageQuery(c: Context): Response | null {
-  const unknown = Object.keys(c.req.query()).filter((key) => key !== "limit" && key !== "cursor");
+export function rejectUnknownAuthPageQuery(
+  c: Context,
+  allowed: readonly string[] = [],
+): Response | null {
+  const accepted = new Set(["limit", "cursor", ...allowed]);
+  const unknown = Object.keys(c.req.query()).filter((key) => !accepted.has(key));
   if (unknown.length === 0) return null;
   return error(
     c,

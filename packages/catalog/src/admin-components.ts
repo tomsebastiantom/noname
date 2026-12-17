@@ -864,6 +864,13 @@ export const adminComponentSchemas = {
       operatorLtLabel: z.string(),
       operatorLteLabel: z.string(),
       operatorExistsLabel: z.string(),
+      layoutSearchPlaceholder: z.string(),
+      layoutSearchLabel: z.string(),
+      layoutSearchActionLabel: z.string(),
+      layoutSelectPlaceholder: z.string(),
+      layoutOptionsLoadingLabel: z.string(),
+      layoutOptionsErrorLabel: z.string(),
+      layoutNoMatchesLabel: z.string(),
     }),
     description:
       "Author tenant audience rules, published bindings and aggregate observational results",

@@ -137,7 +137,6 @@ export const ADMIN_STATE = {
     pageCursors: "/admin/audiences/pageCursors",
     activityTypes: "/admin/audiences/activityTypes",
     bindings: "/admin/audiences/bindings",
-    layouts: "/admin/audiences/layouts",
     performance: "/admin/audiences/performance",
     validation: "/admin/audiences/validation",
     loading: "/admin/audiences/loading",

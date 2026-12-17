@@ -34,6 +34,14 @@ export const documentFolderLabelsSchema = z.object({
   folderPlaceholder: z.string(),
   folderHint: z.string(),
   folderNoneLabel: z.string(),
+  folderSearchLabel: z.string(),
+  folderSearchPlaceholder: z.string(),
+  folderSearchActionLabel: z.string(),
+  folderPreviousLabel: z.string(),
+  folderNextLabel: z.string(),
+  folderLoadingLabel: z.string(),
+  folderLoadErrorLabel: z.string(),
+  folderNoMatchesLabel: z.string(),
 });
 
 export const documentShareLabelsSchema = z.object({

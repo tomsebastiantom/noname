@@ -2,7 +2,7 @@ import { scopeResponseSchemas } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
-import { created, notFound, ok } from "../../../../kernel/http/respond";
+import { created, error, notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
@@ -43,18 +43,24 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
-    const rejected = rejectUnknownAuthPageQuery(c);
+    const rejected = rejectUnknownAuthPageQuery(c, ["q"]);
     if (rejected) return rejected;
+    const rawQ = c.req.query("q");
+    const q = rawQ?.trim() ?? "";
+    if (q.length > 200) {
+      return error(c, "q must be at most 200 characters", 400, "BAD_REQUEST");
+    }
     const request = parsePageRequest(c, {
       codec,
       kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
-      fingerprint: authScopeCatalogFingerprint("collections"),
+      fingerprint: authScopeCatalogFingerprint("collections", q || null),
     });
     const position =
       request.position === null ? null : assertCollectionCursorPosition(request.position);
     const page = await authorization.listCollectionsPage(orgId, {
       limit: request.limit,
       position,
+      ...(q ? { q } : {}),
     });
     return ok(c, parseWire(scopeResponseSchemas.listCollections, page, "scope collections"));
   });

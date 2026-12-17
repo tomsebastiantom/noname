@@ -45,6 +45,11 @@ export interface AuthPageOptions {
   signal?: AbortSignal;
 }
 
+/** Collections also accept the bounded server search over slug and label. */
+export interface AuthCollectionPageOptions extends AuthPageOptions {
+  q?: string;
+}
+
 function pageUrl(path: string, options: AuthPageOptions): string {
   return buildPageUrl(path, {
     ...(options.limit !== undefined ? { limit: options.limit } : {}),
@@ -57,37 +62,21 @@ function pageInit(options: AuthPageOptions): RequestInit {
 }
 
 export async function fetchScopeCollections(
-  options: AuthPageOptions = {},
+  options: AuthCollectionPageOptions = {},
 ): Promise<CursorPage<ScopeCatalogEntry>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    pageUrl(scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }), options),
+    buildPageUrl(
+      scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }),
+      {
+        ...(options.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+      },
+      { q: options.q?.trim() || undefined },
+    ),
     scopeResponseSchemas.listCollections,
     pageInit(options),
   );
-}
-
-/**
- * Every folder for a select/folder picker, read through the standard cursor pages.
- *
- * This is an option list, not a filtered collection view: it deliberately follows every page so a folder
- * beyond the server page cap is still selectable. The guard makes a stalled/repeating server cursor fail
- * loudly instead of looping forever.
- */
-export async function fetchAllScopeCollections(): Promise<ScopeCatalogEntry[]> {
-  const collected: ScopeCatalogEntry[] = [];
-  const seen = new Set<string>();
-  let cursor: string | null = null;
-  for (;;) {
-    const page = await fetchScopeCollections({ limit: 200, cursor });
-    collected.push(...page.items);
-    if (!page.nextCursor) return collected;
-    if (seen.has(page.nextCursor)) {
-      throw new Error("Scope collections cursor did not advance");
-    }
-    seen.add(page.nextCursor);
-    cursor = page.nextCursor;
-  }
 }
 
 export async function createScopeCollection(
@@ -276,10 +265,7 @@ export async function fetchDocumentEditors(
 ): Promise<CursorPage<DocumentEditor>> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
-    pageUrl(
-      scopePath(scopeRouteTable.documentEditors, { orgId: storeSlug, documentId }),
-      options,
-    ),
+    pageUrl(scopePath(scopeRouteTable.documentEditors, { orgId: storeSlug, documentId }), options),
     scopeResponseSchemas.documentEditors,
     pageInit(options),
   );

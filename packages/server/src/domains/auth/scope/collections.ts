@@ -1,12 +1,12 @@
 import type { CursorPage } from "@noname/contracts";
-import type { CursorCodec } from "../../../kernel/http/pagination";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import type { CursorCodec } from "../../../kernel/http/pagination";
 import {
   AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
   authScopeCatalogFingerprint,
   pageSortedRows,
 } from "../pagination";
-import type { AuthPageWindow } from "../ports";
+import type { AuthCollectionPageWindow } from "../ports";
 import type { ScopeDeps } from "./deps";
 import {
   ensureCollectionExists,
@@ -27,15 +27,19 @@ export function createCollectionOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
 
     async listCollectionsPage(
       orgId: string,
-      page: AuthPageWindow,
-    ): Promise<
-      CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>
-    > {
+      page: AuthCollectionPageWindow,
+    ): Promise<CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>> {
       const rows = await deps.teams.listCollections(orgId);
-      return pageSortedRows(rows, page, (row) => [row.slug, row.id], {
+      const q = page.q?.trim().toLowerCase() ?? "";
+      const matched = q
+        ? rows.filter(
+            (row) => row.slug.toLowerCase().includes(q) || row.label.toLowerCase().includes(q),
+          )
+        : rows;
+      return pageSortedRows(matched, page, (row) => [row.slug, row.id], {
         codec: cursorCodec,
         kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
-        fingerprint: authScopeCatalogFingerprint("collections"),
+        fingerprint: authScopeCatalogFingerprint("collections", q || null),
       });
     },
 

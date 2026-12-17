@@ -43,7 +43,6 @@ vi.mock("../../../auth/document-scope", async (importOriginal) => {
   return {
     ...actual,
     fetchScopeCollections: api.fetchScopeCollections,
-    fetchAllScopeCollections: api.fetchScopeCollections,
     fetchDocumentEditors: async () => ({ items: [], nextCursor: null }),
     fetchDocumentPublishers: async () => ({ items: [], nextCursor: null }),
   };
@@ -184,7 +183,7 @@ beforeEach(() => {
     defaultLocale: "en-US",
   });
   api.listContentEntriesPage.mockResolvedValue({ items: [], nextCursor: null });
-  api.fetchScopeCollections.mockResolvedValue([]);
+  api.fetchScopeCollections.mockResolvedValue({ items: [], nextCursor: null });
   api.fetchRefBackrefs.mockResolvedValue({ items: [], nextCursor: null });
   api.saveContentEntry.mockImplementation(
     async (input: { values: Record<string, string>; locale: string }) => {

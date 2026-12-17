@@ -157,10 +157,11 @@ async function collectDocumentIds(
   );
   for (const row of layoutPage.items) ids.add(row.id);
 
-  const { data: types } = await fetchJson<{ data: { name: string }[] }>(
+  const { data } = await fetchJson<{ data: { items: { name: string }[]; nextCursor: string | null } }>(
     `${API_BASE}/api/documents/content-types`,
     headers,
   );
+  const types = data.items;
   for (const type of types) {
     if (type.name === "content_type") continue;
     // The per-type content list is a standard cursor page. Seeding must link every row, so it
@@ -278,11 +279,10 @@ export async function seedMarketingScopeDemo(options: {
     { method: "PUT", headers: scopeHeaders },
   ).catch(() => undefined);
 
-  const collections = await fetchJson<{ data: { id: string; slug: string }[] }>(
-    `${scopeBase}/collections`,
-    headers,
-  );
-  const marketingFolder = collections.data.find((row) => row.slug === collection);
+  const { data: collections } = await fetchJson<{
+    data: { items: { id: string; slug: string }[]; nextCursor: string | null };
+  }>(`${scopeBase}/collections?q=${encodeURIComponent(collection)}`, headers);
+  const marketingFolder = collections.items.find((row) => row.slug === collection);
   if (!marketingFolder) {
     throw new Error(`Folder "${collection}" not found after create`);
   }

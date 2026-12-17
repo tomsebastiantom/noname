@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { FolderCatalogEntry } from "../../../data/folder-tree";
+import type { ScopeCatalogEntry } from "../../../auth/document-scope";
 import type { ContentTypeSummary } from "../../../documents/content-entries";
+import { ScopeCollectionPicker } from "../shared/ScopeCollectionPicker";
 import { fillContentTemplate, humanizeContentName, titleCaseStatus } from "./content-admin-format";
 import {
   type ContentListFilters,
@@ -34,7 +35,8 @@ const STATUS_VALUES: ContentListStatus[] = ["draft", "published", "archived"];
 export interface ContentEntryToolbarProps {
   filters: ContentListFilters;
   types: ContentTypeSummary[];
-  folders: FolderCatalogEntry[];
+  folderLabels: ReadonlyMap<string, string>;
+  onFoldersLoaded: (entries: readonly ScopeCatalogEntry[]) => void;
   labels: ContentEntryAdminLabels;
   onChange: (filters: ContentListFilters) => void;
 }
@@ -42,7 +44,8 @@ export interface ContentEntryToolbarProps {
 export function ContentEntryToolbar({
   filters,
   types,
-  folders,
+  folderLabels,
+  onFoldersLoaded,
   labels,
   onChange,
 }: ContentEntryToolbarProps) {
@@ -139,10 +142,9 @@ export function ContentEntryToolbar({
     });
   }
   if (filters.folder) {
-    const folder = folders.find((candidate) => candidate.id === filters.folder);
     chips.push({
       key: "folder",
-      label: `${labels.folderFilterLabel}: ${folder?.label ?? filters.folder}`,
+      label: `${labels.folderFilterLabel}: ${folderLabels.get(filters.folder) ?? filters.folder}`,
       remove: () => apply({ ...filters, folder: "" }),
     });
   }
@@ -245,24 +247,18 @@ export function ContentEntryToolbar({
           </select>
         </label>
 
-        {folders.length > 0 ? (
-          <label className="text-sm">
-            <span className="sr-only">{labels.folderFilterLabel}</span>
-            <select
-              value={filters.folder}
-              onChange={(event) => apply({ ...filters, folder: event.target.value })}
-              aria-label={labels.folderFilterLabel}
-              className="h-9 rounded-md border border-input bg-background px-2"
-            >
-              <option value="">{labels.allFoldersFilterLabel}</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.label || folder.slug}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        <div className="min-w-56 text-sm">
+          <ScopeCollectionPicker
+            id="content-folder-filter"
+            value={filters.folder}
+            onChange={(value) => apply({ ...filters, folder: value })}
+            labels={labels}
+            emptyLabel={labels.allFoldersFilterLabel}
+            ariaLabel={labels.folderFilterLabel}
+            valueLabel={filters.folder ? folderLabels.get(filters.folder) : undefined}
+            onPageItems={onFoldersLoaded}
+          />
+        </div>
 
         <label className="ml-auto text-sm">
           <span className="mr-1 text-muted-foreground">{labels.sortByLabel}</span>

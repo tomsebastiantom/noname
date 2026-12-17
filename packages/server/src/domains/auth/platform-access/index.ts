@@ -1,11 +1,17 @@
 import { listProjectAuthorizations } from "../../../kernel/auth/zitadel/authorizations";
+import type { CursorCodec } from "../../../kernel/http/pagination";
 import type { EvidenceService } from "../../evidence/ports";
 import type { CredentialEventInput } from "./actions";
 import { createPlatformAccessRoutes } from "./http/api";
 import {
+  CREDENTIAL_RECONCILE_CURSOR_KIND,
+  credentialReconcileCursorCodec,
+  credentialReconcileFingerprint,
+} from "./pagination";
+import {
   type CredentialGrant,
   readRecordedGrants,
-  reconcileGrants,
+  reconcileGrantsPage,
   recordCredentialEvent,
 } from "./service";
 
@@ -32,20 +38,36 @@ async function livePlatformGrants(): Promise<CredentialGrant[]> {
   return grants;
 }
 
-export function createPlatformAccessDomain(deps: { evidence: EvidenceService }) {
+export function createPlatformAccessDomain(deps: {
+  evidence: EvidenceService;
+  cursorCodec?: CursorCodec;
+}) {
   const record = (input: CredentialEventInput) => recordCredentialEvent(deps.evidence, input);
+  const codec = deps.cursorCodec ?? credentialReconcileCursorCodec();
 
   return {
     record,
-    reconcile: async () =>
-      reconcileGrants({
-        liveGrants: await livePlatformGrants(),
-        recordedGrants: await readRecordedGrants(deps.evidence),
-      }),
+    reconcile: async (
+      page: { limit: number; position: readonly string[] | null } = {
+        limit: 50,
+        position: null,
+      },
+    ) => {
+      const [liveGrants, recordedGrants] = await Promise.all([
+        livePlatformGrants(),
+        readRecordedGrants(deps.evidence, undefined, { cursorCodec: codec }),
+      ]);
+      return reconcileGrantsPage({ liveGrants, recordedGrants }, page, {
+        codec,
+        kind: CREDENTIAL_RECONCILE_CURSOR_KIND,
+        fingerprint: credentialReconcileFingerprint(),
+      });
+    },
     routes: createPlatformAccessRoutes({
       evidence: deps.evidence,
       record,
       liveGrants: livePlatformGrants,
+      cursorCodec: codec,
     }),
   };
 }

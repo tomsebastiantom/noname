@@ -45,9 +45,13 @@ export function authTeamUsersFingerprint(): string {
   return pageCursorFingerprint({ filters: {}, sort: AUTH_TEAM_USERS_SORT });
 }
 
-export function authScopeCatalogFingerprint(kind: "collections" | "teams"): string {
+export function authScopeCatalogFingerprint(
+  kind: "collections" | "teams",
+  q?: string | null,
+): string {
+  const search = q?.trim() || null;
   return pageCursorFingerprint({
-    filters: {},
+    filters: kind === "collections" && search ? { q: search } : {},
     sort: kind === "collections" ? AUTH_SCOPE_COLLECTIONS_SORT : AUTH_SCOPE_TEAMS_SORT,
   });
 }

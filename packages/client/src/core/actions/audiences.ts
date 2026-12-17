@@ -1,3 +1,4 @@
+import type { AudienceDefinition } from "../../data/audiences";
 import {
   activateAudienceVersion,
   activateExperienceBinding,
@@ -11,10 +12,8 @@ import {
   listAudiencesWithVersions,
   validateAudienceVersion,
 } from "../../data/audiences";
-import { listLayoutSummariesPage } from "../../documents/layout-entries";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
-import type { AudienceDefinition } from "../../data/audiences";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 function message(error: unknown): string {
@@ -34,16 +33,10 @@ function mirrorDefinitionsState(): void {
     ADMIN_STATE.audiences.pageCursors,
     state.currentCursor === null && state.previousCursors.length === 0
       ? [null]
-      : [
-          ...state.previousCursors,
-          ...(state.currentCursor === null ? [] : [state.currentCursor]),
-        ],
+      : [...state.previousCursors, ...(state.currentCursor === null ? [] : [state.currentCursor])],
   );
   definitionsSink(ADMIN_STATE.audiences.loading, state.loading);
-  definitionsSink(
-    ADMIN_STATE.audiences.error,
-    state.error ? message(state.error) : null,
-  );
+  definitionsSink(ADMIN_STATE.audiences.error, state.error ? message(state.error) : null);
 }
 
 function attachDefinitionsPager(setState: CatalogSetState) {
@@ -102,18 +95,10 @@ export const audienceActions = {
     setState(ADMIN_STATE.audiences.error, null);
     setState(ADMIN_STATE.audiences.performance, null);
     try {
-      const [bindings, layoutPage] = await Promise.all([
-        listAllExperienceBindings(audienceKey),
-        // Kept at the previous 200-row ceiling for now. The audience binding picker does not yet
-        // render `nextCursor` (tracked residual); the Route editor picker is fully paged.
-        listLayoutSummariesPage({ status: "published", limit: 200 }),
-      ]);
+      const bindings = await listAllExperienceBindings(audienceKey);
       setState(ADMIN_STATE.audiences.bindings, bindings);
-      // Only published finite variants are selectable; drafts cannot be targeted.
-      setState(ADMIN_STATE.audiences.layouts, layoutPage.items);
     } catch (error) {
       setState(ADMIN_STATE.audiences.bindings, []);
-      setState(ADMIN_STATE.audiences.layouts, []);
       setState(ADMIN_STATE.audiences.error, message(error));
     }
   }) satisfies CatalogActionHandler,

@@ -52,7 +52,7 @@ vi.mock("../../../auth/agents", async (importOriginal) => {
 
 vi.mock("../../../auth/document-scope", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../auth/document-scope")>();
-  return { ...actual, fetchScopeCollections: async () => [] };
+  return { ...actual, fetchScopeCollections: async () => ({ items: [], nextCursor: null }) };
 });
 
 const LABELS = {
