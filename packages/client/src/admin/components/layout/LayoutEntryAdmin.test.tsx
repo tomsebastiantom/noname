@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminLayoutSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ import { LayoutCreatePanel } from "./LayoutEntryAdmin";
 type PanelLabels = Parameters<typeof LayoutCreatePanel>[0]["labels"];
 
 const LABELS = (() => {
-  const spec = layoutEntry("admin_layout")?.spec as
+  const spec = adminLayoutSpec as
     | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
     | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(

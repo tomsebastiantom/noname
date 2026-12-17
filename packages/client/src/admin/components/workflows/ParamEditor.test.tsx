@@ -1,5 +1,5 @@
 import type { WorkflowValidationIssueDto } from "@noname/contracts/workflows";
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminWorkflowsSpec } from "@noname/layout-defaults/specs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ParamEditor } from "./ParamEditor";
@@ -36,7 +36,7 @@ const SWITCH_SCHEMA = {
 const CONTEXT = { stepIds: [], audiences: [], audienceFacts: [] };
 const ISSUES: WorkflowValidationIssueDto[] = [];
 const LABELS = (() => {
-  const spec = layoutEntry("admin_workflows")?.spec as
+  const spec = adminWorkflowsSpec as
     | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
     | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(

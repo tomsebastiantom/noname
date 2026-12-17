@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminWorkflowsSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ vi.mock("@xyflow/react", () => ({
 vi.mock("@xyflow/react/dist/style.css", () => ({}));
 
 const LABELS = (() => {
-  const spec = layoutEntry("admin_workflows")?.spec as
+  const spec = adminWorkflowsSpec as
     | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
     | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(

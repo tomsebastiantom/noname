@@ -14,15 +14,23 @@ describe("edge responses are parsed, not cast", () => {
     new URL("../platform/admin-panel-prefetch.ts", import.meta.url),
     "utf8",
   );
+  const manifest = readFileSync(
+    new URL("../platform/admin-manifest.ts", import.meta.url),
+    "utf8",
+  );
 
   it("parses the schema response in the page loader", () => {
     expect(loader).toMatch(/edgeSchemaResponseSchema\.parse\(/);
     expect(loader).not.toMatch(/as Promise<\{ data\?: EdgeSchemaResponse \}>/);
   });
 
-  it("parses the schema response in the admin panel prefetch", () => {
-    expect(prefetch).toMatch(/edgeSchemaResponseSchema\.safeParse\(/);
+  it("parses the admin manifest before the panel prefetch reads it", () => {
+    // The prefetch no longer fetches an edge schema; its panel comes from the manifest whose
+    // response is validated at the boundary in admin-manifest.
+    expect(manifest).toMatch(/adminManifestSchema\.safeParse\(/);
+    expect(prefetch).not.toMatch(/edgeSchemaResponseSchema/);
     expect(prefetch).not.toMatch(/as \{ data\?: EdgeSchemaResponse \}/);
+    expect(prefetch).toMatch(/adminPanelSpecForRender\(/);
   });
 
   it("has a parsing entry point on the transport", () => {

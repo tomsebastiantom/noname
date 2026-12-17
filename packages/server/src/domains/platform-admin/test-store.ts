@@ -4,6 +4,7 @@ import type {
   DocumentOpDTO,
   DocumentVersionListRow,
 } from "../../kernel/documents/ports";
+import { ConflictError } from "../../kernel/errors/domain-error";
 import type {
   PlatformAdminSnapshotRecord,
   PlatformAdminStore,
@@ -167,7 +168,10 @@ export function createMemoryPlatformAdminStore() {
       const at = now();
       const id = input.id ?? randomUUID();
       if (rows.some((candidate) => candidate.id === id)) {
-        throw new Error(`Platform admin seed id '${id}' is already in use`);
+        throw new ConflictError(`Platform admin seed id '${id}' is already in use`, {
+          reason: "duplicate_id",
+          id,
+        });
       }
       const key = input.key ?? randomUUID();
       if (
@@ -176,7 +180,10 @@ export function createMemoryPlatformAdminStore() {
             candidate.orgId === input.orgId && candidate.type === input.type && candidate.key === key,
         )
       ) {
-        throw new Error(`Platform admin seed key '${key}' is already in use`);
+        throw new ConflictError(`Platform admin seed key '${key}' is already in use`, {
+          reason: "duplicate_key",
+          key,
+        });
       }
       const row: DocumentDTO = {
         id,

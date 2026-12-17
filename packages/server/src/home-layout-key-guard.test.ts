@@ -26,11 +26,13 @@ describe("home layout key has one spelling", () => {
     expect(staleAllowlistEntries()).toEqual([]);
   });
 
-  it("leaves the admin nav id alone", () => {
+  it("keeps admin nav ids in the seeded manifest, not the label table", () => {
     const labels = fs.readFileSync(
       path.join(ROOT, "packages/layout-defaults/src/labels.ts"),
       "utf8",
     );
-    expect(labels).toContain('{ id: "home", href: "/admin" }');
+    // Admin nav ids/hrefs are seeded admin_route records now; the layout-key guard must not need
+    // an exemption for a static nav label that no longer exists.
+    expect(labels).not.toContain('{ id: "home", href: "/admin" }');
   });
 });
