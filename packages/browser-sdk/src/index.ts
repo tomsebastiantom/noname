@@ -1,7 +1,7 @@
 import { createIdentity } from "./core/identity";
 import { setDebug } from "./core/logger";
 import { isBot, trackingForbidden } from "./core/privacy";
-import { getOrCreateSession } from "./core/session";
+import { getOrCreateSession, touchSession } from "./core/session";
 import {
   disabledBrowserSDK,
   noopAnalytics,
@@ -239,6 +239,26 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   };
 
   return sdk;
+}
+
+/**
+ * The browser session id `init()` will use, without starting the SDK.
+ *
+ * The page loader sends this id with its first schema request so the edge evaluates session-scoped
+ * experiences/flags for the same session telemetry attributes to. Reading it must stay cheap: `init()`
+ * resolves the host, imports the replay recorder (rrweb) and starts the recorder before it settles, and
+ * the page must not wait for that. The id is the same `getOrCreateSession()` record `init()` adopts.
+ * Privacy opt-outs and bots stay unidentified — `init()` hands them a disabled SDK for the same signals.
+ */
+export function getBrowserSessionId(): string | null {
+  if (typeof window === "undefined") return null;
+  if (isBot() || trackingForbidden()) return null;
+  const session = getOrCreateSession();
+  // Reading the id is activity. Refresh the same record init() will read: a read just inside the 30-minute
+  // idle boundary must not be followed by init() seeing an expired session and minting a fresh id, which would
+  // put one session in the schema header and another in telemetry.
+  touchSession(session);
+  return session.id;
 }
 
 export type {

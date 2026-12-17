@@ -40,7 +40,6 @@ import {
   initBrowserObservability,
   subscribeFlagLayoutRefresh,
   syncBrowserObservabilityContext,
-  syncObservabilityUserFromSession,
 } from "./browser-observability";
 import { platformSurfaceFor, storefrontRegistry } from "./registry";
 
@@ -283,8 +282,11 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     const isStale = () => loadSeq !== loadSeqRef.current;
 
     hydrateTokenFromCookie();
-    await initBrowserObservability();
-    syncObservabilityUserFromSession();
+    // Best-effort telemetry must never gate the page. `initBrowserObservability` first resolves the host org over
+    // the network and then waits for the browser SDK's replay recorder (a dynamic rrweb import); awaiting it here made
+    // an authenticated admin document sit on `Loading…` without ever issuing its `/session` or schema read when that
+    // init was slow or pending. Start it and continue — the SDK syncs the user itself once it is ready.
+    void initBrowserObservability();
 
     if (!storeSlug) {
       setError(hostShellLabels.addressNotStoreError);
