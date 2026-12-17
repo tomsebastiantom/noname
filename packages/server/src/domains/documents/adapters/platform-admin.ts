@@ -71,7 +71,14 @@ async function latestSnapshotRows(
     })
     .from(documentVersions)
     .where(and(...conditions))
-    .orderBy(desc(documentVersions.publishedAt), desc(documentVersions.id));
+    // The publication revision is monotonic per document and is the authority for "latest".
+    // Wall-clock timestamps can tie or move backwards across hosts/transactions; publishedAt is
+    // only a tie-breaker, followed by the row id.
+    .orderBy(
+      desc(documentVersions.version),
+      desc(documentVersions.publishedAt),
+      desc(documentVersions.id),
+    );
   const seen = new Set<string>();
   const latest: PlatformAdminSnapshotRecord[] = [];
   for (const row of rows) {

@@ -395,6 +395,43 @@ describe("platform admin revision, publication and history", () => {
     expect(republished.publishedRevision).toBe(republished.revision);
   });
 
+  it("selects the latest snapshot by monotonic revision, not wall-clock publishedAt", async () => {
+    const { service, versions } = setup();
+    const first = await publishedPanel(service, "First title");
+    await publishedRoute(service, first.id, { path: "/admin/ordering-home", title: "Ordering" });
+    const draft = await service.savePanel({
+      orgId: ORG,
+      id: first.id,
+      input: {
+        title: "Second title",
+        renderMode: "capability",
+        panelKey: "admin_home",
+        expectedRevision: first.revision,
+      },
+      actor: ACTOR,
+    });
+    const second = await service.publishPanel(ORG, first.id, draft.revision, ACTOR);
+    const snapshots = versions.filter((version) => version.documentId === first.id);
+    expect(snapshots).toHaveLength(2);
+    const older = snapshots.find((version) => version.version === first.revision);
+    const newer = snapshots.find((version) => version.version === second.revision);
+    expect(older).toBeDefined();
+    expect(newer).toBeDefined();
+    // A backward/equal wall clock must not make the older publication win.
+    older!.publishedAt = new Date("2030-01-01T00:00:00.000Z");
+    newer!.publishedAt = new Date("2020-01-01T00:00:00.000Z");
+
+    const panel = await service.getPanel(ORG, first.id);
+    expect(panel?.publishedRevision).toBe(second.revision);
+    const manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+    });
+    expect(manifest.panels.find((item) => item.id === first.id)?.title).toBe("Second title");
+    expect(manifest.panels.find((item) => item.id === first.id)?.revision).toBe(second.revision);
+  });
+
   it("blocks archiving a panel referenced by a live route", async () => {
     const { service } = setup();
     const p = await publishedPanel(service);

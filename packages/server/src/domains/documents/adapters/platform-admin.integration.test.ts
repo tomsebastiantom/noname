@@ -132,6 +132,17 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         republished.revision,
         route.revision,
       ]);
+      // Wall-clock publication timestamps must not override the monotonic revision ordering.
+      await db.execute(sql`
+        update document_versions
+        set published_at = case
+          when version = ${republished.revision} then '2020-01-01T00:00:00Z'::timestamptz
+          else '2030-01-01T00:00:00Z'::timestamptz
+        end
+        where org_id = ${org} and document_id = ${route.id}
+      `);
+      manifest = await service.manifest({ platformOrgId: org, callerOrgId: org, permissions: [] });
+      expect(manifest.routes.find((item) => item.id === route.id)?.title).toBe("Draft title");
 
       const listed = await service.listPanels(
         org,

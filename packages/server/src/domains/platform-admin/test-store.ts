@@ -97,6 +97,10 @@ export function createMemoryPlatformAdminStore() {
       )
       .sort(
         (a, b) =>
+          // Revision is the monotonic publication order; wall-clock publication time and row id
+          // are only deterministic tie-breakers (equal milliseconds / backward clocks must not
+          // select an older snapshot).
+          b.version - a.version ||
           b.publishedAt.getTime() - a.publishedAt.getTime() ||
           (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
       );
