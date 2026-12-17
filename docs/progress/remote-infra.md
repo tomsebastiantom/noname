@@ -7,6 +7,7 @@
 
 ## Done
 
+- Comprehensive goal/status/handoff record: `docs/2026-12-17/REMOTE-INFRA-GOAL-AND-STATUS.md`.
 - Infrastructure is running on Debian 12.15 (`k8s`, `192.168.2.16`) with k3s `v1.37.3+k3s1`. API, edge and client
   remain local (API `:3300`, edge `:8787`, client `:5173`).
 - Postgres + ClickHouse migrations, Zitadel init, platform identities and `pnpm seed:demo:full` completed against
@@ -35,7 +36,7 @@
 
 | Gate | Result |
 |---|---|
-| `pnpm infra status` | exit 0; all 13 service probes reachable; k3s node Ready; all noname pods Ready |
+| `pnpm infra status` | exit 0; all 12 service probes reachable; k3s node Ready; all noname pods Ready |
 | `pnpm infra up` | exit 0 (final run, 22s); remote overlay, Jobs cleanup, migrations, Zitadel NodePort and status probe |
 | `pnpm infra nango-init` | exit 0; existing `init:nango` ran against remote Postgres and configured the laptop callback |
 | Nango `/health` + DB | 200; 19 records migrations, 520 `nango_records` tables, lock 0; one verified remote admin |

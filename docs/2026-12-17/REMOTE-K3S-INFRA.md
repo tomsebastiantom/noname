@@ -4,6 +4,9 @@
 **Owner instruction (2026-12-17):** infrastructure lives on the other machine's Debian k3s cluster. The API,
 edge worker and client stay on the developer laptop for now. Local Rancher Desktop is a fallback only.
 
+For the requirement-by-requirement “done / left / problems” snapshot, start with
+[REMOTE-INFRA-GOAL-AND-STATUS.md](REMOTE-INFRA-GOAL-AND-STATUS.md).
+
 This document is the runbook for that rule. The short version for an agent is in
 [`AGENTS.md`](../../AGENTS.md#infrastructure--remote-first-owner-instruction-2026-12-17).
 
