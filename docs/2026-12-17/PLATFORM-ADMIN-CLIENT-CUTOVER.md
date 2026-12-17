@@ -21,9 +21,11 @@
 - **Panels render from the manifest.** `renderMode:"spec"` is validated pure JSON and rendered by
   the existing admin registry. `renderMode:"capability"` must name a code-registered panel
   resolved through the UI lane's `packages/client/src/platform/admin-panel-capabilities.ts` seam
-  (`adminPanelCapabilitySpec(panel)`); an unknown key is an explicit error. This lane carries a
-  null-returning seam on its branch; the manager UI lane replaces it with its renderable-key
-  registry. The manager key `platform_admin_routes_manager` is reserved in seed data only.
+  (`adminPanelCapabilitySpec(panel, access)`, where access carries the route surface and effective
+  granted permissions); an unknown/incompatible/unauthorised key is an explicit error. This lane
+  carries a null-returning seam with that finalized signature; the manager UI lane's resolver
+  replaces its body at merge. The manager key `platform_admin_routes_manager` is reserved in seed
+  data only.
 - **Every old admin page and route is seeded as platform records.** Seed data
   (`packages/seeding/src/profiles/platform/admin-registry-seed-data.ts`) carries the old panel
   specs, route titles/sections/orders/required permissions, and all legacy URLs including

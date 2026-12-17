@@ -10,7 +10,10 @@ import type { Spec } from "@json-render/core";
 import { useSyncExternalStore } from "react";
 import { apiHeaders } from "../auth/session";
 import { assertAdminPanelSpec } from "./admin-layout";
-import { adminPanelCapabilitySpec } from "./admin-panel-capabilities";
+import {
+  adminPanelCapabilitySpec,
+  type AdminPanelCapabilityAccess,
+} from "./admin-panel-capabilities";
 
 /**
  * The signed-in caller's admin manifest — the only source of admin paths, nav entries and panel
@@ -196,7 +199,10 @@ export class AdminRouteResolutionError extends Error {
  * `renderMode:"spec"` is pure validated JSON; `"capability"` must name a code-registered panel
  * implementation (never evaluated as code). An unknown capability is an explicit error.
  */
-export function adminPanelSpecForRender(panel: AdminManifestPanel): Spec {
+export function adminPanelSpecForRender(
+  panel: AdminManifestPanel,
+  access?: AdminPanelCapabilityAccess,
+): Spec {
   if (panel.renderMode === "spec") {
     if (!panel.spec) {
       throw new AdminRouteResolutionError(
@@ -212,7 +218,10 @@ export function adminPanelSpecForRender(panel: AdminManifestPanel): Spec {
       `The admin manifest panel '${panel.title}' has no capability key.`,
     );
   }
-  const capability = adminPanelCapabilitySpec(panel);
+  const capability = adminPanelCapabilitySpec(
+    panel,
+    access ?? { route: { surface: "platform" }, grantedPermissions: [] },
+  );
   if (!capability) {
     throw new AdminRouteResolutionError(
       "missing-panel-definition",

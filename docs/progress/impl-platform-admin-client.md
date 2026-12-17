@@ -68,7 +68,8 @@
   release/purge/schedule controls without `releases:platform_write` (the old `/session` projection
   omits platform grants).
 - **L31 coordination:** client `admin-panel-capabilities.ts` seam now matches L31's file/interface
-  (`adminPanelCapabilitySpec(panel)` imported by `admin-manifest.ts`); this branch's copy returns
+  (`adminPanelCapabilitySpec(panel, access)` imported by `admin-manifest.ts`, with route surface +
+  effective granted permissions from the manifest); this branch's copy returns
   null (no manager UI), L31's implementation should win during merge. Existing pages are all
   spec-based, so no capability is needed for them. Seed data still references the reserved manager
   capability key.
@@ -157,7 +158,7 @@
   components retain their existing affordance checks and all domain APIs remain the write authority.
 - **L31 capability file overlap:** both branches now have
   `packages/client/src/platform/admin-panel-capabilities.ts`. Our branch is a null-returning seam
-  with L31's `adminPanelCapabilitySpec(panel)` signature; keep L31's implementation at merge.
+  with L31's finalized `adminPanelCapabilitySpec(panel, access)` signature; keep L31's implementation at merge.
   Seed manager route resolves route but shows explicit "capability not registered" until that lands.
 - **Seed CLI untested against real Postgres** (memory-store service tests only); DB apply/`seed:admin-registry`
   run is coordinator-owned. Deterministic ids/keys are new; no production data backport is provided

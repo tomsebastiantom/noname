@@ -407,7 +407,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         const manifest = await loadAdminManifest({ fresh: adminManifestNeedsFresh });
         if (isStale()) return;
         const match = resolveAdminRoute(manifest, pathname);
-        const panelSpec = adminPanelSpecForRender(match.panel);
+        const panelSpec = adminPanelSpecForRender(match.panel, {
+          route: match.route,
+          grantedPermissions: manifest.permissions ?? [],
+        });
         const shellEntry = layoutEntry("admin_shell");
         const baseShellProps = shellEntry
           ? adminShellPropsFromSpec(shellEntry.spec as unknown as Spec)

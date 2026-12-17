@@ -36,7 +36,10 @@ export function prefetchAdminPanel(_storeSlug: string, href: string): void {
   try {
     const match = resolveAdminRoute(manifest, path);
     if (panelCache.has(match.panel.id)) return;
-    const spec = adminPanelSpecForRender(match.panel);
+    const spec = adminPanelSpecForRender(match.panel, {
+      route: match.route,
+      grantedPermissions: manifest.permissions ?? [],
+    });
     const requestedGeneration = generation;
     if (requestedGeneration === generation) panelCache.set(match.panel.id, spec);
   } catch {
