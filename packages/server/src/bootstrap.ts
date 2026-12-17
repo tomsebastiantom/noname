@@ -138,6 +138,7 @@ import {
 } from "./routes/metrics-collectors";
 import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
+import { mountPlatformAdminRoutes } from "./routes/platform-admin";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
@@ -887,6 +888,9 @@ export async function createApp(): Promise<Hono> {
     directory: tenantDirectory,
     schedules,
   });
+  // Platform-controlled admin panels/routes: platform-only management API + the signed-in manifest.
+  // The shared documents storage supplies the reserved admin_* rows, version history and op log.
+  mountPlatformAdminRoutes(app, { storage });
 
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
   // One store and one audit sink for both transports: the MCP call and the HTTP call must use the

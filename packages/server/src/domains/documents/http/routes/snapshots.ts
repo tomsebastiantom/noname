@@ -5,7 +5,7 @@ import {
   previewPromoteSnapshotInputSchema,
 } from "@noname/contracts/edge";
 import type { Context, Hono } from "hono";
-import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { parsePageQuery, parsePageRequest, pageFromRows } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, error, notFound, ok } from "../../../../kernel/http/respond";
@@ -20,6 +20,7 @@ import {
   lazyDocumentsCursorCodec,
   type TimestampIdCursorPosition,
 } from "../../pagination";
+import { isAdminRegistryDocumentType } from "../../validation/document-type-rules";
 
 /**
  * Preview changesets (PREVIEW-IMPLEMENTATION-PLAN §2.1).
@@ -136,6 +137,16 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     if (documentIds.length === 0) {
       return c.json({ error: "documentIds must name at least one document" }, 400);
     }
+    const selected = await storage.findDocumentsByIds(actor.orgId, documentIds);
+    const reserved = selected.find((document) => isAdminRegistryDocumentType(document.type));
+    if (reserved) {
+      throw new DomainError(
+        "Reserved platform-admin documents cannot be published into a preview snapshot.",
+        "ADMIN_REGISTRY_RESERVED",
+        409,
+        { documentId: reserved.id },
+      );
+    }
     return ok(
       c,
       parseWire(
@@ -168,6 +179,18 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     }
     const snapshot = await storage.getSnapshot(actor.orgId, c.req.param("id"));
     if (!snapshot) return notFound(c, "Snapshot not found");
+    const snapshotDocuments = await storage.listSnapshotDocuments(actor.orgId, snapshot.id);
+    const reserved = snapshotDocuments.find((document) =>
+      isAdminRegistryDocumentType(document.type),
+    );
+    if (reserved) {
+      throw new DomainError(
+        "Reserved platform-admin documents cannot be promoted from a preview snapshot.",
+        "ADMIN_REGISTRY_RESERVED",
+        409,
+        { documentId: reserved.id },
+      );
+    }
 
     // An absent body is a valid request: "promote, and do not acknowledge anything".
     const parsed = previewPromoteSnapshotInputSchema.safeParse(

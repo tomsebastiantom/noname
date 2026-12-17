@@ -29,7 +29,6 @@ import type {
   DocumentEnvironment,
   DocumentOpDTO,
   DocumentStorage,
-  DocumentType,
   DocumentVersionDTO,
   PublishedContentFilters,
   PublishedContentRecord,
@@ -37,7 +36,12 @@ import type {
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
 import { parseDocumentRef } from "../../../kernel/documents/refs";
-import { ConflictError, NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  DomainError,
+  NotFoundError,
+  StorageError,
+} from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
 import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
 import { SnapshotEvents } from "../events";
@@ -52,11 +56,15 @@ import {
 } from "../schema";
 import { composePublishedBlobs } from "../shared/content-publication";
 import { normalizeAuthConfig } from "../tenant/auth-config";
+import { isAdminRegistryDocumentType } from "../validation/document-type-rules";
 import {
   refreshContentAdminProjection,
   refreshContentAdminProjectionsForOrg,
   refreshContentAdminProjectionsForType,
 } from "./content-admin";
+import { type DocumentRow, mapDocumentRow } from "./document-row";
+import { createPlatformAdminDocumentMethods } from "./platform-admin";
+import type { PlatformAdminStore } from "../../platform-admin/ports";
 
 /** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
 function publishedByActor(payload: unknown): string | null {
@@ -104,7 +112,17 @@ export function mergeTenantSettingsData(
   };
 }
 
-export type DocumentStorageWithListQueries = DocumentStorage & {
+export type DocumentStorageWithListQueries = DocumentStorage &
+  Pick<
+    PlatformAdminStore,
+    | "listPlatformAdminRows"
+    | "listOpenPlatformAdminRoutes"
+    | "listPublishedPlatformAdminRows"
+    | "getLatestPlatformAdminSnapshot"
+    | "listLatestPlatformAdminSnapshots"
+    | "listPlatformAdminVersions"
+    | "withPlatformAdminTransaction"
+  > & {
   listFormRows(
     orgId: string,
     page: { limit: number; position: readonly [string, string] | null },
@@ -697,6 +715,14 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             .where(and(eq(documents.orgId, orgId), eq(documents.id, documentId)))
             .limit(1);
           if (!source) throw new NotFoundError("Document", documentId);
+          if (isAdminRegistryDocumentType(source.type)) {
+            throw new DomainError(
+              "Reserved platform-admin documents cannot be published into a preview snapshot.",
+              "ADMIN_REGISTRY_RESERVED",
+              409,
+              { documentId },
+            );
+          }
 
           // One row per (org, type, key, segment, environment): a preview publish upserts that row,
           // it does not add a version. The draft row (live environment) is never touched.
@@ -777,6 +803,15 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             ),
           );
         if (rows.length === 0) throw new StorageError("Snapshot has no documents");
+        const reserved = rows.find((row) => isAdminRegistryDocumentType(row.type));
+        if (reserved) {
+          throw new DomainError(
+            "Reserved platform-admin documents cannot be promoted from a preview snapshot.",
+            "ADMIN_REGISTRY_RESERVED",
+            409,
+            { documentId: reserved.id },
+          );
+        }
 
         let promoted = 0;
         for (const row of rows) {
@@ -945,6 +980,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documents.orgId, orgId),
             eq(documents.snapshotId, snapshotId),
             eq(documents.environment, "preview"),
+            sql`${documents.type} NOT IN ('admin_panel','admin_route')`,
             or(
               ...refs.map((ref) =>
                 and(
@@ -974,6 +1010,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documents.orgId, orgId),
             eq(documents.snapshotId, snapshotId),
             eq(documents.environment, "preview"),
+            sql`${documents.type} NOT IN ('admin_panel','admin_route')`,
           ),
         )
         .orderBy(asc(documents.id));
@@ -991,6 +1028,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documents.key, key),
             eq(documents.segment, segment),
             eq(documents.environment, "preview"),
+            sql`${documents.type} NOT IN ('admin_panel','admin_route')`,
           ),
         )
         .limit(1);
@@ -1338,6 +1376,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
       return rows.map(mapDocumentOp);
     },
+    ...createPlatformAdminDocumentMethods(db),
   };
 }
 
@@ -1404,29 +1443,10 @@ async function latestVersion(
   return rows[0]?.version ?? null;
 }
 
-type DocumentRow = typeof documents.$inferSelect;
 type ContentTypeRow = typeof documentTypes.$inferSelect;
 
 function mapDocument(row: DocumentRow): DocumentDTO {
-  return {
-    id: row.id,
-    orgId: row.orgId,
-    type: row.type as DocumentType,
-    key: row.key,
-    version: row.version,
-    revision: row.revision,
-    schemaVersion: row.schemaVersion,
-    segment: row.segment,
-    environment: row.environment as DocumentEnvironment,
-    snapshotId: row.snapshotId ?? null,
-    status: row.status,
-    baseVersion: row.baseVersion ?? null,
-    data: (row.data ?? {}) as Record<string, unknown>,
-    meta: (row.meta ?? {}) as Record<string, unknown>,
-    collectionId: row.collectionId ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
+  return mapDocumentRow(row);
 }
 
 type PublicationRow = typeof documentPublications.$inferSelect;

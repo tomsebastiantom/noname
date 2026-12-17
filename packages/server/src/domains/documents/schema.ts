@@ -251,6 +251,44 @@ export const documents = pgTable(
     workflowTokenList: index("documents_workflow_tokens_admin_list_idx")
       .on(t.orgId, sql`(${t.data}->>'createdAt') DESC NULLS LAST`, t.key.desc())
       .where(sql`${t.type} = 'workflow_token'`),
+    /**
+     * Platform-owned admin registry lists: newest updated first with the row id tie-breaker, for
+     * `admin_panel` and `admin_route` rows. A published-definition manifest reads the same family
+     * through the small published partial indexes below.
+     */
+    adminPanelListUpdated: index("documents_platform_admin_panels_list_idx")
+      .on(t.orgId, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'admin_panel'`),
+    adminPanelListStatus: index("documents_platform_admin_panels_status_list_idx")
+      .on(t.orgId, t.status, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'admin_panel'`),
+    adminRouteListUpdated: index("documents_platform_admin_routes_list_idx")
+      .on(t.orgId, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'admin_route'`),
+    adminRouteListStatus: index("documents_platform_admin_routes_status_list_idx")
+      .on(t.orgId, t.status, t.updated_at.desc(), t.id.desc())
+      .where(sql`${t.type} = 'admin_route'`),
+    adminPanelPublished: index("documents_platform_admin_panels_published_idx")
+      .on(t.orgId)
+      .where(sql`${t.type} = 'admin_panel' AND ${t.status} = 'published'`),
+    adminRoutePublished: index("documents_platform_admin_routes_published_idx")
+      .on(t.orgId)
+      .where(sql`${t.type} = 'admin_route' AND ${t.status} = 'published'`),
+    /**
+     * One active admin route per path and surface family. A `both` route occupies both families.
+     * Archived rows free their path. The two expression indexes make the duplicate rule hold under
+     * concurrent writers; the service also checks for a clear 409 before hitting the index.
+     */
+    adminRoutePlatformPathUnique: uniqueIndex("documents_admin_route_platform_path_unique")
+      .on(t.orgId, sql`(${t.data}->>'path')`)
+      .where(
+        sql`${t.type} = 'admin_route' AND ${t.status} <> 'archived' AND (${t.data}->>'surface') IN ('platform','both')`,
+      ),
+    adminRouteTenantPathUnique: uniqueIndex("documents_admin_route_tenant_path_unique")
+      .on(t.orgId, sql`(${t.data}->>'path')`)
+      .where(
+        sql`${t.type} = 'admin_route' AND ${t.status} <> 'archived' AND (${t.data}->>'surface') IN ('tenant','both')`,
+      ),
   }),
 );
 

@@ -22,4 +22,17 @@ describe("document keyset indexes", () => {
 
     expect(names).toContain("content_snapshots_org_created_id_idx");
   });
+
+  it("declares the platform admin panel/route list, publication and path-family indexes", () => {
+    const names = getTableConfig(documents).indexes.map((entry) => entry.config.name);
+
+    expect(names).toContain("documents_platform_admin_panels_list_idx");
+    expect(names).toContain("documents_platform_admin_panels_status_list_idx");
+    expect(names).toContain("documents_platform_admin_routes_list_idx");
+    expect(names).toContain("documents_platform_admin_routes_status_list_idx");
+    expect(names).toContain("documents_platform_admin_panels_published_idx");
+    expect(names).toContain("documents_platform_admin_routes_published_idx");
+    expect(names).toContain("documents_admin_route_platform_path_unique");
+    expect(names).toContain("documents_admin_route_tenant_path_unique");
+  });
 });

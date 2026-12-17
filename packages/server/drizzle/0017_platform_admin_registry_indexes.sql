@@ -1,0 +1,5 @@
+-- Platform-admin registry indexes are intentionally NOT built inside this Drizzle transaction.
+-- `documents` is a hot table and a non-concurrent CREATE INDEX would hold a write lock for the full build.
+-- The concurrent DDL lives in drizzle/concurrent/0017_platform_admin_registry_indexes.sql and is applied
+-- outside a transaction by src/migrate.ts (the package's db:migrate script and the deploy migrate Job).
+-- This journal entry keeps the schema snapshot/next db:generate in sync; the concurrent runner is idempotent.

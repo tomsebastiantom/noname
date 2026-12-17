@@ -66,6 +66,10 @@ export const PERMISSIONS = {
   EVAL_RECORD_WRITE: "eval:record_write",
   /** Platform-only: read the cross-org audit stream. */
   PLATFORM_AUDIT_READ: "platform:audit_read",
+  /** Platform-only: create, edit, publish and archive admin panel and route definitions. */
+  PLATFORM_ADMIN_ROUTES_MANAGE: "platform:admin_routes_manage",
+  /** Platform-only: manage platform-owned content referenced by admin panels (never tenant content). */
+  PLATFORM_ADMIN_CONTENT_MANAGE: "platform:admin_content_manage",
   /** Read release records. Admin-only until a dedicated release role exists. */
   RELEASES_READ: "releases:read",
   /** Create release records and move them to ready. Admin-only until a dedicated release role exists. */
@@ -228,6 +232,10 @@ export const SERVICE_ROLE_PERMISSIONS: Record<string, readonly PermissionKey[]> 
     PERMISSIONS.RELEASES_PLATFORM_WRITE,
     // Cross-org audit is what makes a wave reviewable; it is platform-only by definition.
     PERMISSIONS.PLATFORM_AUDIT_READ,
+    // The platform control plane's admin panel/route registry. These stay platform-only by the
+    // additive tenant grant list above; an existing platform_operator gets them without a new role.
+    PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
+    PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
   ],
   eval_operator: [
     PERMISSIONS.RUNTIME_READ,

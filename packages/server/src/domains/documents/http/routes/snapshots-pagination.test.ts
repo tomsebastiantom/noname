@@ -55,6 +55,8 @@ function app(rows: ReturnType<typeof snapshot>[] = ROWS) {
     }),
     createSnapshot: vi.fn(),
     getSnapshot: vi.fn(async () => null),
+    findDocumentsByIds: vi.fn(async () => []),
+    listSnapshotDocuments: vi.fn(async () => []),
     publishToPreview: vi.fn(),
     promoteSnapshot: vi.fn(),
   };

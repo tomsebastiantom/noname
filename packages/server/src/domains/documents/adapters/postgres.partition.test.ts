@@ -18,6 +18,7 @@ import type {
 } from "../../../kernel/documents/ports";
 import { REFS_READER_MEMBERS } from "../../../kernel/documents/ports";
 import type { FormListStore } from "../../forms/ports";
+import type { PlatformAdminStore } from "../../platform-admin/ports";
 import type { WorkflowTokenDocumentStore } from "../../workflows";
 import { createPostgresDocumentStorage } from "./postgres";
 
@@ -126,11 +127,30 @@ type KeysOf<N extends StoreName> = keyof Stores[N];
  */
 interface AdapterExtensions {
   FormListStore: Pick<FormListStore, "listFormRows">;
+  PlatformAdminStore: Pick<
+    PlatformAdminStore,
+    | "listPlatformAdminRows"
+    | "listOpenPlatformAdminRoutes"
+    | "listPublishedPlatformAdminRows"
+    | "getLatestPlatformAdminSnapshot"
+    | "listLatestPlatformAdminSnapshots"
+    | "listPlatformAdminVersions"
+    | "withPlatformAdminTransaction"
+  >;
   WorkflowTokenDocumentStore: Pick<WorkflowTokenDocumentStore, "listWorkflowTokenRows">;
 }
 
 const EXTENSION_LEDGER = {
   FormListStore: ["listFormRows"],
+  PlatformAdminStore: [
+    "listPlatformAdminRows",
+    "listOpenPlatformAdminRoutes",
+    "listPublishedPlatformAdminRows",
+    "getLatestPlatformAdminSnapshot",
+    "listLatestPlatformAdminSnapshots",
+    "listPlatformAdminVersions",
+    "withPlatformAdminTransaction",
+  ],
   WorkflowTokenDocumentStore: ["listWorkflowTokenRows"],
 } as const satisfies {
   [N in keyof AdapterExtensions]: readonly (keyof AdapterExtensions[N])[];
@@ -223,7 +243,7 @@ describe("DocumentStorage partition", () => {
       Object.fromEntries(
         Object.entries(EXTENSION_LEDGER).map(([store, keys]) => [store, keys.length]),
       ),
-    ).toEqual({ FormListStore: 1, WorkflowTokenDocumentStore: 1 });
+    ).toEqual({ FormListStore: 1, PlatformAdminStore: 7, WorkflowTokenDocumentStore: 1 });
   });
 });
 

@@ -37,9 +37,9 @@ const OPS = [1, 2, 3].map((serverVersion) => ({
   createdAt: new Date("2026-12-09T00:00:00.000Z"),
 }));
 
-function app(ops = OPS) {
+function app(ops = OPS, documentType = "layout") {
   const storage = {
-    findDocumentById: vi.fn(async () => ({ id: "doc-1", orgId: "org-1", type: "layout" })),
+    findDocumentById: vi.fn(async () => ({ id: "doc-1", orgId: "org-1", type: documentType })),
     listDocumentOps: vi.fn(async (input: {
       fromVersion?: number;
       cursorVersion?: number;
@@ -97,6 +97,14 @@ async function getPage(routes: Hono, query: string) {
 }
 
 describe("GET /document/:id/ops cursor pages", () => {
+  it("hides the privileged audit stream of reserved platform-admin documents", async () => {
+    const { routes, storage } = app(OPS, "admin_route");
+    const response = await routes.request("/document/doc-1/ops");
+    expect(response.status).toBe(404);
+    expect(storage.listDocumentOps).not.toHaveBeenCalled();
+    expect(denyWriteMock).not.toHaveBeenCalled();
+  });
+
   it("walks serverVersion ascending, keeps the from_version filter and continues when limit changes", async () => {
     const { routes } = app();
     const first = await getPage(routes, "limit=1");

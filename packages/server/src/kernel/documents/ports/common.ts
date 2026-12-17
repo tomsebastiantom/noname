@@ -25,7 +25,11 @@ export type DocumentType =
   | "form_version"
   | "notification_email"
   // The site's redirect map (F4 D7): one published document the edge reads before proxying.
-  | "redirect";
+  | "redirect"
+  // Platform-controlled admin registry (RFC 2026-12-17): reserved admin-only definitions, never
+  // tenant content, layout or public routes.
+  | "admin_panel"
+  | "admin_route";
 
 export type DocumentStatus = "draft" | "published" | "archived";
 

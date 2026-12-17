@@ -120,6 +120,13 @@
       "when": 1797474128321,
       "tag": "0016_documents_preview_keyset_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797532112571,
+      "tag": "0017_platform_admin_registry_indexes",
+      "breakpoints": true
     }
   ]
 }

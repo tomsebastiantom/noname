@@ -15,6 +15,7 @@ import {
   type DocumentOpsCursorPosition,
 } from "../../pagination";
 import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
+import { isAdminRegistryDocumentType } from "../../validation/document-type-rules";
 import { denyUnlessDocumentWrite } from "./document-write-guard";
 
 export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
@@ -25,6 +26,11 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
     const documentId = c.req.param("id");
     const doc = await storage.findDocumentById(orgId, documentId);
     if (!doc || doc.orgId !== orgId) {
+      return notFound(c);
+    }
+    // The platform-admin registry's privileged audit is not tenant-content history: its dedicated
+    // platform API owns both reads and writes, even when the caller holds content permissions.
+    if (isAdminRegistryDocumentType(doc.type)) {
       return notFound(c);
     }
 

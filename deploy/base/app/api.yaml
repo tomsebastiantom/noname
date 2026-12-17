@@ -177,10 +177,11 @@ spec:
         - name: migrate
           image: localhost/noname-api:dev
           imagePullPolicy: IfNotPresent
-          # drizzle-kit is a devDependency of the server package, so its bin is under that package
-          # (/app/node_modules/.bin has no drizzle-kit - the first attempt pointed there and the pod died
-          # at container creation with "runc create failed ... no such file or directory").
-          command: ["/app/packages/server/node_modules/.bin/drizzle-kit", "migrate"]
+          # src/migrate.ts runs the journaled Drizzle migrations first and then the
+          # non-transactional drizzle/concurrent/*.sql index builds (CREATE INDEX CONCURRENTLY
+          # cannot run inside Drizzle's migration transaction; documents is a hot table). tsx is
+          # resolved from the server package so the bin exists in the image.
+          command: ["/app/packages/server/node_modules/.bin/tsx", "src/migrate.ts"]
           workingDir: /app/packages/server
           envFrom:
             - secretRef: { name: noname-env }
