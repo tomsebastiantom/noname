@@ -31,16 +31,16 @@
 
 ## In flight
 
-- `content-scale-benchmark`: isolated `noname_content_bench` DB has all 16 migrations; first 50k bulk insert hit 30s statement timeout, was switched to offline load/index rebuild for 1M. No benchmark numbers yet; app DB untouched.
+- No implementation agents active. Benchmark deferred by owner: `noname_content_bench` is an unsafe half-loaded scratch DB (last verified 525k rows, indexes/FK dropped by loader); drop and restart fresh when benchmarking resumes. No benchmark numbers exist.
 
 ## Next
 
-1. Fix final-review open findings: unbounded HTTP GETs in documents content-types/layout versions/ref-backrefs, auth team roster and scope endpoints, Nango connections, extension installs, preview comments, platform credential reconcile, audience versions/experience-bindings; layout picker/approval queue/editor picker silent top-N; flag evaluation 500 cap; auth/editor prefs all-page loops; dot-segment canonical route path. Also recompute route contract census if routes change.
-2. Collect benchmark 1M results; tune/report honestly if target misses. Re-review fixes, rerun final tests/build and safe live walks, then closure only if all done.
+1. Optional: fix remaining provider-side scale residuals (collection/roster search filter in memory server-side; reconcile enumerates live ZITADEL grants fully per request). Functional cursor contracts and paging are green. Rerun a small final live walk when local API `.env` and Worker identity values agree again; temporary Worker alignment attempt failed on shell quoting, no tracked drift committed.
+2. Later, when owner authorizes benchmarking: drop/recreate scratch DB and execute isolated 1M benchmark + EXPLAIN; no latency claim now. A final independent re-review after `9f34382c` has not run yet.
 
 ## Gates / evidence
 
-- Full workspace typecheck passed multiple times incl integrated head. Full tests: 940 files passed/21 skipped, 6317 tests passed/72 skipped at `c2f96748` (two tiny later copy/seed fixes had focused checks only). Production build passed at `c2f96748`. Migrations applied fresh through 0015 and full seed completed. Content list/editor/publish dialog/Routes/Layouts browser walks done; localized draft+publish verified. Final delta review says NOT COMPLETE (residual list above); scale benchmark pending.
+- Latest full suite after final delta fixes: 950 files passed / 21 skipped, 6392 tests passed / 72 skipped at `9f34382c` (run finished 23:50 local). Production build on same revision passed. Full workspace typecheck passed. Migration 0016 applied to dev DB and forced full seed completed; schema reset earlier verified through 0015. Earlier live walks (9479) verified Content list/editor/publish dialog/Routes/Layouts; localized French draft/publish verified against publications table. Final two reviews found issues, all fixed through `9f34382c`; latest review of those three fixes not rerun. Benchmark deferred/no results. Owner's spacing fix was left untouched.
 - Heavy-work budget: max two scoped CPU-heavy commands globally; full-tree/benchmark/browser exclusive to coordinator.
 
 ## Resume
