@@ -99,6 +99,15 @@ describe("uniqueViolationConstraint", () => {
     ).toBe("tenant_signups_slug_live_uq");
   });
 
+  it("reads postgres-js's constraint_name field", () => {
+    expect(
+      uniqueViolationConstraint({
+        code: "23505",
+        constraint_name: "documents_admin_route_platform_path_unique",
+      }),
+    ).toBe("documents_admin_route_platform_path_unique");
+  });
+
   it("reads the constraint through drizzle's wrapped cause", () => {
     expect(
       uniqueViolationConstraint({

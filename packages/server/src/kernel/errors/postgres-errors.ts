@@ -28,10 +28,15 @@ export function uniqueViolationConstraint(err: unknown): string | null {
   }
   for (const candidate of candidates) {
     if (typeof candidate !== "object" || candidate === null) continue;
-    const record = candidate as { code?: string; constraint?: unknown };
+    const record = candidate as {
+      code?: string;
+      constraint?: unknown;
+      constraint_name?: unknown;
+    };
     if (record.code !== "23505") continue;
-    if (typeof record.constraint === "string" && record.constraint.length > 0) {
-      return record.constraint;
+    const constraint = record.constraint ?? record.constraint_name;
+    if (typeof constraint === "string" && constraint.length > 0) {
+      return constraint;
     }
   }
   return null;
