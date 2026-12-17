@@ -48,6 +48,9 @@ export const STAFF_PERMISSION_ANY: readonly PermissionKey[] = Array.from(
 
 const READ_PLATFORM: PermissionRule = { all: [PERMISSIONS.RELEASES_PLATFORM_READ] };
 const WRITE_PLATFORM: PermissionRule = { all: [PERMISSIONS.RELEASES_PLATFORM_WRITE] };
+const MANAGE_PLATFORM_ADMIN_REGISTRY: PermissionRule = {
+  all: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
+};
 const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
   any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
 };
@@ -132,6 +135,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   // platform console
   PlatformTenantsAdmin: READ_PLATFORM,
   SchedulesAdmin: READ_PLATFORM,
+  /** Platform-only admin panel/route definitions. Tenant orgs never receive the platform surface manifest. */
+  AdminRoutesManager: MANAGE_PLATFORM_ADMIN_REGISTRY,
 };
 
 /**
@@ -198,6 +203,16 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   setSchedulePattern: WRITE_PLATFORM,
   setScheduleDryRun: WRITE_PLATFORM,
   deleteSchedule: WRITE_PLATFORM,
+
+  // platform-owned admin panel/route registry (platform-only permission, never tenant-grantable)
+  createPlatformAdminRoute: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  savePlatformAdminRoute: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  publishPlatformAdminRoute: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  archivePlatformAdminRoute: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  createPlatformAdminPanel: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  savePlatformAdminPanel: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  publishPlatformAdminPanel: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  archivePlatformAdminPanel: MANAGE_PLATFORM_ADMIN_REGISTRY,
 
   // publishing
   publishLayoutEntry: { all: [PERMISSIONS.LAYOUT_PUBLISH] },

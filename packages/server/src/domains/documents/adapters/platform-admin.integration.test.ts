@@ -53,7 +53,7 @@ async function createPublishedPanel(
 ) {
   const panel = await service.createPanel(
     orgId,
-    { title, renderMode: "capability", panelKey: "admin_home" },
+    { title, renderMode: "capability", panelKey: "platform_admin_routes_manager" },
     ACTOR,
   );
   return service.publishPanel(orgId, panel.id, panel.revision, ACTOR);
@@ -158,7 +158,7 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         input: {
           title: "Draft panel title",
           renderMode: "capability",
-          panelKey: "admin_home",
+          panelKey: "platform_admin_routes_manager",
           expectedRevision: panel.revision,
         },
         actor: ACTOR,
@@ -236,7 +236,7 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
     try {
       const panel = await service.createPanel(
         org,
-        { title: "CAS panel", renderMode: "capability", panelKey: "admin_home" },
+        { title: "CAS panel", renderMode: "capability", panelKey: "platform_admin_routes_manager" },
         ACTOR,
       );
       const save = (title: string) =>
@@ -246,7 +246,7 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
           input: {
             title,
             renderMode: "capability",
-            panelKey: "admin_home",
+            panelKey: "platform_admin_routes_manager",
             expectedRevision: panel.revision,
           },
           actor: ACTOR,

@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./specs": "./src/specs.ts"
+    "./specs": "./src/specs.ts",
+    "./platform-admin-manager-labels": "./src/platform-admin-manager-labels.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
