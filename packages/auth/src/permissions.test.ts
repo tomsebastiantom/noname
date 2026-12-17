@@ -120,7 +120,32 @@ describe("permissions", () => {
     expect(SERVICE_ROLE_PERMISSIONS.platform_operator).toContain(
       PERMISSIONS.RELEASES_PLATFORM_WRITE,
     );
+    expect(SERVICE_ROLE_PERMISSIONS.platform_operator).toContain(
+      PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
+    );
+    expect(SERVICE_ROLE_PERMISSIONS.platform_operator).toContain(
+      PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
+    );
     expect(SERVICE_ROLE_PERMISSIONS.eval_operator).toContain(PERMISSIONS.EVAL_TENANT_READ);
+  });
+
+  it("keeps admin panel/route management platform-only and grants it to existing platform operators", () => {
+    const admin = ROLE_PERMISSIONS.admin;
+    for (const permission of [
+      PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
+      PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
+    ]) {
+      expect(PLATFORM_ONLY_PERMISSIONS.has(permission)).toBe(true);
+      expect(TENANT_GRANTABLE_PERMISSIONS.has(permission)).toBe(false);
+      expect(admin).not.toContain(permission);
+      for (const role of STAFF_ROLES) {
+        expect(ROLE_PERMISSIONS[role]).not.toContain(permission);
+      }
+    }
+    // The service role expands on read; an existing platform_operator needs no role re-provisioning.
+    const operator = SERVICE_ROLE_PERMISSIONS.platform_operator;
+    expect(operator).toContain(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE);
+    expect(operator).toContain(PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE);
   });
 
   it("treats an unlisted permission as platform-only, so a new capability fails closed (AUTH-02)", () => {
@@ -141,6 +166,8 @@ describe("permissions", () => {
       PERMISSIONS.EVAL_TENANT_READ,
       PERMISSIONS.EVAL_RECORD_WRITE,
       PERMISSIONS.PLATFORM_AUDIT_READ,
+      PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
+      PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
     ];
 
     for (const permission of crossTenant) {

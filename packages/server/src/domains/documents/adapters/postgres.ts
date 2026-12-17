@@ -29,7 +29,6 @@ import type {
   DocumentEnvironment,
   DocumentOpDTO,
   DocumentStorage,
-  DocumentType,
   DocumentVersionDTO,
   PublishedContentFilters,
   PublishedContentRecord,
@@ -57,6 +56,9 @@ import {
   refreshContentAdminProjectionsForOrg,
   refreshContentAdminProjectionsForType,
 } from "./content-admin";
+import { type DocumentRow, mapDocumentRow } from "./document-row";
+import { createPlatformAdminDocumentMethods } from "./platform-admin";
+import type { PlatformAdminStore } from "../../platform-admin/ports";
 
 /** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
 function publishedByActor(payload: unknown): string | null {
@@ -104,7 +106,18 @@ export function mergeTenantSettingsData(
   };
 }
 
-export type DocumentStorageWithListQueries = DocumentStorage & {
+export type DocumentStorageWithListQueries = DocumentStorage &
+  Pick<
+    PlatformAdminStore,
+    | "listPlatformAdminRows"
+    | "listPlatformAdminRoutesByPath"
+    | "listPublishedPlatformAdminRows"
+    | "createPlatformAdminDraft"
+    | "savePlatformAdminDraft"
+    | "publishPlatformAdminDocument"
+    | "archivePlatformAdminDocument"
+    | "listPlatformAdminVersions"
+  > & {
   listFormRows(
     orgId: string,
     page: { limit: number; position: readonly [string, string] | null },
@@ -1338,6 +1351,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
       return rows.map(mapDocumentOp);
     },
+    ...createPlatformAdminDocumentMethods(db),
   };
 }
 
@@ -1404,29 +1418,10 @@ async function latestVersion(
   return rows[0]?.version ?? null;
 }
 
-type DocumentRow = typeof documents.$inferSelect;
 type ContentTypeRow = typeof documentTypes.$inferSelect;
 
 function mapDocument(row: DocumentRow): DocumentDTO {
-  return {
-    id: row.id,
-    orgId: row.orgId,
-    type: row.type as DocumentType,
-    key: row.key,
-    version: row.version,
-    revision: row.revision,
-    schemaVersion: row.schemaVersion,
-    segment: row.segment,
-    environment: row.environment as DocumentEnvironment,
-    snapshotId: row.snapshotId ?? null,
-    status: row.status,
-    baseVersion: row.baseVersion ?? null,
-    data: (row.data ?? {}) as Record<string, unknown>,
-    meta: (row.meta ?? {}) as Record<string, unknown>,
-    collectionId: row.collectionId ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
+  return mapDocumentRow(row);
 }
 
 type PublicationRow = typeof documentPublications.$inferSelect;

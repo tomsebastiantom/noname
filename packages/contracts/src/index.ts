@@ -353,6 +353,7 @@ export {
 } from "./notifications";
 export * from "./pagination";
 export * from "./platform";
+export * from "./platform-admin";
 export * from "./platform-credentials";
 export * from "./provider-events";
 export {

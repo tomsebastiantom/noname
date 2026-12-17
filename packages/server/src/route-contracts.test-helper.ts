@@ -231,6 +231,9 @@ export const CONTRACTED_DOMAINS = [
   // included, because "the response does not reveal whether an email exists" is a shape guarantee. Refusals are
   // `{ error, code }` through the error also here, so they are outside the envelope census by construction.
   "packages/server/src/domains/tenant-registry/signup/http",
+  // Platform admin registry (L31, 2026-12-17): every JSON responder — the platform-only management
+  // routes and the signed-in manifest — validates through platformAdminRouteTable descriptors.
+  "packages/server/src/domains/platform-admin",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

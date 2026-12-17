@@ -70,8 +70,25 @@ export const RESERVED_CONTENT_TYPE_NAMES: readonly string[] = Object.freeze([
   "backend-logic",
   "form",
   "form_version",
+  // Platform admin registry (RFC 2026-12-17): written only by the platform-admin domain and API.
+  "admin_panel",
+  "admin_route",
   REDIRECT_DOCUMENT_TYPE,
 ]);
+
+/**
+ * The reserved platform-admin document family. These rows live in the platform org and are
+ * reachable only through the platform-admin service; the generic tenant content API must not
+ * read, rewrite, publish or delete them even in the platform org with a content permission.
+ */
+export const ADMIN_REGISTRY_DOCUMENT_TYPES: readonly string[] = Object.freeze([
+  "admin_panel",
+  "admin_route",
+]);
+
+export function isAdminRegistryDocumentType(type: string): boolean {
+  return ADMIN_REGISTRY_DOCUMENT_TYPES.includes(type);
+}
 
 /**
  * Every platform-owned document type (`documents.type`).

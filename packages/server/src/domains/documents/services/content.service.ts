@@ -57,7 +57,11 @@ import { extractCollectionFromBody } from "../shared/document-collection";
 import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
 import { resolveRichTextFieldValue } from "../shared/richtext-field-resolve";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
-import { type DocumentTypeRule, documentTypeRuleFor } from "../validation/document-type-rules";
+import {
+  type DocumentTypeRule,
+  documentTypeRuleFor,
+  isAdminRegistryDocumentType,
+} from "../validation/document-type-rules";
 import { contentValidator } from "../validation/validator";
 import { filterReadFields, prepareContentWrite } from "./content-write";
 import { requireContentEntry } from "./document-guards";
@@ -266,6 +270,7 @@ export function createContentService(
 
   return {
     async create(orgId, type, data, opts) {
+      if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const typeRule = documentTypeRuleFor(type);
       if (typeRule) {
         // `create` is an upsert for a singleton type: applying the same map twice must not leave two rows, and the
@@ -324,6 +329,7 @@ export function createContentService(
     },
 
     findByType: async (orgId, type, page) => {
+      if (isAdminRegistryDocumentType(type)) return [];
       const rows = await storage.listDocuments(orgId, {
         type,
         ...(page?.limit !== undefined ? { limit: page.limit } : {}),
@@ -336,6 +342,7 @@ export function createContentService(
     },
 
     listEntriesPage: async (orgId, type, request) => {
+      if (isAdminRegistryDocumentType(type)) return { items: [], nextCursor: null };
       const binding = {
         kind: CONTENT_ENTRY_LIST_CURSOR_KIND,
         fingerprint: contentEntryListFingerprint(type, request.filter),
@@ -370,6 +377,7 @@ export function createContentService(
       storage.countDocuments(orgId, { type, status: "published" }),
 
     search: async (orgId, type, query) => {
+      if (isAdminRegistryDocumentType(type)) return [];
       const trimmed = query.trim();
       if (!trimmed) return [];
       const rows = await storage.findDocumentsBySearchText(orgId, type, trimmed);
@@ -386,6 +394,8 @@ export function createContentService(
       // indistinguishable from a missing one, and this is enforced here rather
       // than trusting every caller to re-check it.
       if (!found || found.orgId !== orgId) return null;
+      // The platform admin registry is not tenant content: its dedicated platform API owns it.
+      if (isAdminRegistryDocumentType(found.type)) return null;
       const schema = await storage.findContentTypeByName(orgId, found.type);
       if (!schema) return found;
       const filtered = filterReadFields(found, schema.schema.fields, opts?.role);
@@ -393,6 +403,7 @@ export function createContentService(
     },
 
     async updateById(orgId, type, id, data, opts) {
+      if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const typeRule = documentTypeRuleFor(type);
       if (typeRule) {
         const current = await requireContentEntry(storage, orgId, type, id);
@@ -457,6 +468,7 @@ export function createContentService(
     },
 
     async deleteById(orgId, type, id, audit) {
+      if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const existing = await requireContentEntry(storage, orgId, type, id);
       const entity = new ContentDocument(existing.id, orgId, type, existing.data, existing.status);
       entity.deleteEntry(audit);
@@ -474,6 +486,7 @@ export function createContentService(
     },
 
     async publish(orgId, type, id, publishOptions = {}) {
+      if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const existing = await requireContentEntry(storage, orgId, type, id);
       const typeRule = documentTypeRuleFor(type);
       if (typeRule) {
@@ -703,6 +716,7 @@ export function createContentService(
     },
 
     async listPublished(orgId, type, listOptions) {
+      if (isAdminRegistryDocumentType(type)) return [];
       const schemaRow = await storage.findContentTypeByName(orgId, type);
       const fields = (schemaRow?.schema.fields ?? []).map((field) => ({
         key: field.key,
@@ -723,6 +737,7 @@ export function createContentService(
     },
 
     async resolve(orgId, type, id, locale, resolveOptions = {}) {
+      if (isAdminRegistryDocumentType(type)) return null;
       const existing = await storage.findDocumentById(orgId, id);
       // Tenant boundary: see findById above.
       if (!existing || existing.orgId !== orgId || existing.type !== type) return null;

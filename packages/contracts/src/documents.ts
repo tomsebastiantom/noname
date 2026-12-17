@@ -128,6 +128,9 @@ export const documentTypeDtoSchema = z.enum([
   // The site's old-path → new-path map (F4 D7/L44): one published document the edge reads. A platform type, not a
   // tenant content type — it needs no per-tenant schema row, which is why the edge can serve it for every tenant.
   "redirect",
+  // Platform-controlled admin registry (RFC 2026-12-17): reserved admin-only definitions, never tenant content.
+  "admin_panel",
+  "admin_route",
 ]);
 
 /** A platform document row: its type is one the platform owns. */
