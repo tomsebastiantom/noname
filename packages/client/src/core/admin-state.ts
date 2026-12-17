@@ -84,6 +84,23 @@ export const ADMIN_STATE = {
     historyOrgId: "/admin/platform/historyOrgId",
     showRetired: "/admin/platform/showRetired",
   },
+  platformAdmin: {
+    /** Cursor page snapshot for platform admin routes (mirrored by the shared CursorPager). */
+    routes: "/admin/platformAdmin/routes",
+    /** Cursor page snapshot for platform admin panels. */
+    panels: "/admin/platformAdmin/panels",
+    /** Cursor page snapshot for the published versions of the selected document. */
+    versions: "/admin/platformAdmin/versions",
+    /** On-demand panel detail for the route editor's capability/surface compatibility check. */
+    panelReference: "/admin/platformAdmin/panelReference",
+    /** The route or panel DTO being edited, or null when the editor is closed. */
+    selection: "/admin/platformAdmin/selection",
+    /** Structured notice for the last successful mutation. */
+    notice: "/admin/platformAdmin/notice",
+    /** Last mutation error ({code,message,status?}); typed so the panel can show server codes. */
+    error: "/admin/platformAdmin/error",
+    busy: "/admin/platformAdmin/busy",
+  },
   team: {
     users: "/admin/team/users",
     /** Forward cursor for the next team-roster page; null on the final page. */

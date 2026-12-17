@@ -546,7 +546,7 @@ describe("admin registry seed", () => {
           title: `User panel ${index}`,
           description: null,
           renderMode: "capability",
-          panelKey: "admin_home",
+          panelKey: PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
           contentRefs: [],
         },
         ACTOR,

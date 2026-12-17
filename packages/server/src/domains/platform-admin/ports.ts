@@ -167,7 +167,10 @@ export interface PlatformAdminStore extends PlatformAdminReads {
 export interface PlatformAdminServiceDeps {
   store: PlatformAdminStore;
   cursorCodec?: import("../../kernel/http/pagination").CursorCodec;
-  /** Override the registered panel-capability vocabulary (defaults to `ADMIN_PANEL_CAPABILITIES`). */
+  /**
+   * Optional deployment predicate that may further restrict the shared registered vocabulary; it can
+   * never widen it (a key outside `ADMIN_PANEL_CAPABILITIES` is rejected regardless of this result).
+   */
   isKnownPanelKey?: (key: string) => boolean;
   /** Override kernel/vertical permission vocabulary (defaults to `@noname/auth`'s `isKnownPermission`). */
   isKnownPermission?: (key: string) => boolean;

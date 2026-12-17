@@ -1,41 +1,15 @@
 /**
- * Registered admin panel capabilities.
+ * Server-facing view of the shared admin-panel capability registry.
  *
- * This is the platform-admin domain's own explicit vocabulary: a `renderMode: "capability"` panel
- * names one of these server-reviewed panel implementations, which renders a component/action set
- * that already exists in code. It is deliberately **not** derived from `LAYOUT_CATALOGUE` (whose
- * static admin route entries are removed in the client cutover). A deployment may register extra
- * capabilities through `PlatformAdminServiceDeps.isKnownPanelKey`; names are never executable code.
+ * The definition moved to `@noname/contracts` so the server validator and the client renderer
+ * registry consume the same keys, surface compatibility and permission metadata. This module is
+ * the platform-admin domain's import seam; it deliberately owns no second list.
  */
-export const ADMIN_PANEL_CAPABILITIES = Object.freeze({
-  admin_home: "Admin landing panel",
-  admin_routes: "Tenant routing manager",
-  admin_platform: "Platform tenant console",
-  admin_auth: "Tenant authentication settings",
-  admin_integrations: "Tenant integrations settings",
-  admin_flags: "Feature flag manager",
-  admin_forms: "Forms manager",
-  admin_site_domain: "Tenant site-domain settings",
-  admin_workflows: "Workflow manager",
-  admin_workflows_editor: "Workflow editor",
-  admin_audiences: "Audience manager",
-  admin_replay: "Session replay viewer",
-  admin_traces: "Trace viewer",
-  admin_analytics: "Analytics overview",
-  admin_scope: "Scope and team manager",
-  admin_users: "Team users manager",
-  admin_account: "Caller account settings",
-  admin_agents: "Agents manager",
-  admin_agents_review: "Agent draft review",
-  admin_agents_policy: "Agent policy settings",
-  admin_content: "Tenant content manager",
-  admin_layout: "Layout manager",
-} satisfies Record<string, string>);
-
-export type AdminPanelCapabilityKey = keyof typeof ADMIN_PANEL_CAPABILITIES;
-
-export function isRegisteredAdminPanelCapability(
-  key: string,
-): key is AdminPanelCapabilityKey {
-  return Object.hasOwn(ADMIN_PANEL_CAPABILITIES, key);
-}
+export {
+  ADMIN_PANEL_CAPABILITIES,
+  ADMIN_PANEL_CAPABILITY_KEYS,
+  adminPanelCapabilityRequiredPermissions,
+  isAdminPanelCapabilityAllowedOnSurface,
+  isRegisteredAdminPanelCapability,
+  type AdminPanelCapabilityKey,
+} from "@noname/contracts";

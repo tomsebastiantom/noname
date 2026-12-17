@@ -15,6 +15,7 @@ import {
   richTextEditorLabelsSchema,
   submissionBulkBarLabelsSchema,
 } from "./shared";
+import { platformAdminManagerLabelsSchema } from "./platform-admin-manager-labels";
 import { workflowsAdminLabelsSchema } from "./workflows-admin-labels";
 
 const panelLabels = {
@@ -1586,6 +1587,13 @@ export const adminComponentSchemas = {
     }),
     description:
       "Form builder: list/create/publish forms, edit the field contract, and read or export submissions",
+  },
+  AdminRoutesManager: {
+    props: z.object({
+      ...platformAdminManagerLabelsSchema.shape,
+    }),
+    description:
+      "Platform-only manager for admin panel and route definitions: search, draft, publish and versions",
   },
 };
 

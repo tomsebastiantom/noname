@@ -52,7 +52,10 @@ import {
   assertTimestampIdCursorPosition,
   type TimestampIdCursorPosition,
 } from "../documents/pagination";
-import { isRegisteredAdminPanelCapability } from "./panel-capabilities";
+import {
+  isAdminPanelCapabilityAllowedOnSurface,
+  isRegisteredAdminPanelCapability,
+} from "./panel-capabilities";
 import { filterSpecForPermissions, type Spec as RenderSpec } from "../edge/filter-spec";
 import type {
   PlatformAdminListCursorPosition,
@@ -298,6 +301,20 @@ function assertKnownExtension(data: AdminRouteData, isKnown: (key: string) => bo
   }
 }
 
+/** Capability metadata owns the surface compatibility rule; no second list lives in the service. */
+function assertCapabilityCompatibleWithRouteSurface(
+  panel: AdminPanelData,
+  surface: AdminRouteSurface,
+): void {
+  if (panel.renderMode !== "capability" || !panel.panelKey) return;
+  if (!isAdminPanelCapabilityAllowedOnSurface(panel.panelKey, surface)) {
+    throw new ValidationError(
+      "surface",
+      `admin panel capability '${panel.panelKey}' is not available on the '${surface}' surface`,
+    );
+  }
+}
+
 function hasVisibleContent(spec: Record<string, unknown>): boolean {
   const elements = spec.elements as Record<string, { type?: unknown }> | undefined;
   if (!elements) return false;
@@ -358,7 +375,8 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     if (!processCodec) processCodec = cursorCodecFromEnv();
     return processCodec;
   };
-  const isKnownPanelKey = deps.isKnownPanelKey ?? isRegisteredAdminPanelCapability;
+  // A deployment override may narrow the shared registry, never widen it: both checks must pass.
+  const isKnownPanelKey = deps.isKnownPanelKey;
   const isKnownPermissionKey = deps.isKnownPermission ?? isKnownPermission;
   const knownExtensions = knownExtensionNames();
   const operatorPermissions = new Set<string>(permissionsForServiceRoles(["platform_operator"]));
@@ -442,6 +460,37 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     return result;
   }
 
+  /**
+   * Reverse compatibility guard: a live route's surface must remain compatible when the panel it
+   * references changes capability. Forward route validation cannot catch a panel edit that happens
+   * after the route was published.
+   */
+  async function assertPanelCapabilityCompatibleWithLiveRoutes(
+    reads: PlatformAdminReads,
+    orgId: string,
+    panelId: string,
+    panel: AdminPanelData,
+  ): Promise<void> {
+    if (panel.renderMode !== "capability" || !panel.panelKey) return;
+    const liveRoutes = await liveRouteData(reads, orgId);
+    for (const [routeId, route] of liveRoutes) {
+      if (route.data.panelRef !== panelId) continue;
+      if (isAdminPanelCapabilityAllowedOnSurface(panel.panelKey, route.data.surface)) continue;
+      throw new DomainError(
+        `Admin panel capability '${panel.panelKey}' is incompatible with published admin route '${route.data.path}' on the '${route.data.surface}' surface.`,
+        "ADMIN_PANEL_CAPABILITY_INCOMPATIBLE",
+        409,
+        {
+          panelId,
+          routeId,
+          routePath: route.data.path,
+          panelKey: panel.panelKey,
+          routeSurface: route.data.surface,
+        },
+      );
+    }
+  }
+
   function isOperatorVisible(data: AdminRouteData, panelIds: ReadonlySet<string>): boolean {
     return (
       isPlatformVisible(data.surface) &&
@@ -508,7 +557,11 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         throw new ValidationError("spec", validation.issues.join("; "));
       }
       assertSpecLimits(data.spec);
-    } else if (!data.panelKey || !isKnownPanelKey(data.panelKey)) {
+    } else if (
+      !data.panelKey ||
+      !isRegisteredAdminPanelCapability(data.panelKey) ||
+      (isKnownPanelKey !== undefined && !isKnownPanelKey(data.panelKey))
+    ) {
       throw new ValidationError(
         "panelKey",
         `'${data.panelKey ?? ""}' is not a registered admin panel capability`,
@@ -572,6 +625,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         `panel '${data.panelRef}' does not exist as an admin panel`,
       );
     }
+    assertCapabilityCompatibleWithRouteSurface(storedPanelData(panel), data.surface);
     // Draft-path reservation against every open route draft. Semantic overlap (parameter names,
     // static-vs-parameter) is rejected here; publish re-checks against the live snapshots.
     const openRoutes = await reads.listOpenPlatformAdminRoutes(orgId);
@@ -641,6 +695,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         documentId: data.panelRef,
       });
     }
+    assertCapabilityCompatibleWithRouteSurface(
+      snapshotPanelData(panelSnapshot),
+      data.surface,
+    );
     const liveRoutes = await liveRouteData(tx, orgId);
     for (const [otherId, other] of liveRoutes) {
       if (otherId === routeId) continue;
@@ -679,6 +737,14 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       }
       const previous = storedPanelData(existing);
       await validatePanelReferences(tx, input.orgId, input.data, "draft");
+      if (existing.status === "published") {
+        await assertPanelCapabilityCompatibleWithLiveRoutes(
+          tx,
+          input.orgId,
+          input.id,
+          input.data,
+        );
+      }
       const saved = await tx.savePlatformAdminDraft({
         orgId: input.orgId,
         id: input.id,
@@ -907,6 +973,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         }
         const data = storedPanelData(existing);
         await validatePanelReferences(tx, orgId, data, "publish");
+        await assertPanelCapabilityCompatibleWithLiveRoutes(tx, orgId, id, data);
         const published = await tx.publishPlatformAdminDocument({
           orgId,
           id,
@@ -1185,7 +1252,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         };
         if (panel.data.renderMode === "spec" && panel.data.spec) {
           const projected = filterSpecForPermissions(panel.data.spec as RenderSpec, granted);
-          if (!projected.spec || !hasVisibleContent(projected.spec)) {
+          if (
+            !projected.spec ||
+            (projected.dropped.length > 0 && !hasVisibleContent(projected.spec))
+          ) {
             result = null;
           } else {
             const parsed = adminPanelDataSchema.safeParse({
@@ -1215,6 +1285,18 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           throw registryInvalid("published_admin_route_dangling_panel", {
             documentId: id,
             panelRef: data.panelRef,
+          });
+        }
+        if (
+          panel.data.renderMode === "capability" &&
+          panel.data.panelKey &&
+          !isAdminPanelCapabilityAllowedOnSurface(panel.data.panelKey, data.surface)
+        ) {
+          throw registryInvalid("admin_capability_surface_mismatch", {
+            documentId: id,
+            panelRef: data.panelRef,
+            panelKey: panel.data.panelKey,
+            surface: data.surface,
           });
         }
         const projectedPanel = projectPanel(data.panelRef, panel);

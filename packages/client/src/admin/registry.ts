@@ -18,6 +18,7 @@ import { WebhookSubscriptionsAdmin } from "./components/integrations/WebhookSubs
 import { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 import { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 import { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
+import { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
 import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
@@ -53,6 +54,7 @@ export { WebhookSubscriptionsAdmin } from "./components/integrations/WebhookSubs
 export { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 export { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 export { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
+export { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
 export { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 export { SiteDomainForm } from "./components/settings/SiteDomainForm";
 export { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
@@ -93,6 +95,7 @@ export const adminComponents = {
   ContentEntryAdmin,
   LayoutEntryAdmin,
   PageEntryAdmin,
+  AdminRoutesManager,
   AdminHome,
   SessionReplayAdmin,
   AnalyticsEventsAdmin,
