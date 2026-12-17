@@ -21,6 +21,10 @@ export function AgentPanel({
   labels,
   agents,
   loadingAgents,
+  hasNextAgentsPage = false,
+  hasPreviousAgentsPage = false,
+  onNextAgentsPage,
+  onPreviousAgentsPage,
   loadingThread,
   agentId,
   onAgentIdChange,
@@ -53,6 +57,10 @@ export function AgentPanel({
   labels: EditorShellLabels;
   agents: Array<{ id: string; label: string; slug: string }>;
   loadingAgents: boolean;
+  hasNextAgentsPage?: boolean;
+  hasPreviousAgentsPage?: boolean;
+  onNextAgentsPage?: () => void;
+  onPreviousAgentsPage?: () => void;
   loadingThread?: boolean;
   agentId: string;
   onAgentIdChange: (value: string) => void;
@@ -208,7 +216,30 @@ export function AgentPanel({
                 {agent.label || agent.slug}
               </option>
             ))}
+            {agentId && !agents.some((agent) => agent.id === agentId) ? (
+              <option value={agentId}>{agentId}</option>
+            ) : null}
           </select>
+          {hasPreviousAgentsPage ? (
+            <button
+              type="button"
+              className="editor-agent-clear-chat"
+              disabled={loadingAgents}
+              onClick={onPreviousAgentsPage}
+            >
+              {labels.runAgentPreviousLabel}
+            </button>
+          ) : null}
+          {hasNextAgentsPage ? (
+            <button
+              type="button"
+              className="editor-agent-clear-chat"
+              disabled={loadingAgents}
+              onClick={onNextAgentsPage}
+            >
+              {labels.runAgentNextLabel}
+            </button>
+          ) : null}
           {thread.length > 0 ? (
             <button
               type="button"

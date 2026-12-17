@@ -197,13 +197,20 @@ export async function getContentType(name: string): Promise<ContentTypeSummary |
  */
 export async function listEntriesPage(
   contentType: string,
-  query: { limit?: number; cursor?: string | null } = {},
+  query: {
+    limit?: number;
+    cursor?: string | null;
+    /** Exact top-level data field/value filter; both must be provided together. */
+    dataField?: string;
+    dataValue?: string;
+  } = {},
 ): Promise<ContentEntriesPageDto> {
   return apiFetchDataParsed(
-    buildPageUrl(fillPath(contentRouteTable.list, { type: contentType }), {
-      limit: query.limit,
-      cursor: query.cursor,
-    }),
+    buildPageUrl(
+      fillPath(contentRouteTable.list, { type: contentType }),
+      { limit: query.limit, cursor: query.cursor },
+      { dataField: query.dataField, dataValue: query.dataValue },
+    ),
     contentRouteTable.list.response,
   );
 }

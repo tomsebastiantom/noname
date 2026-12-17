@@ -1,0 +1,2 @@
+CREATE INDEX "document_versions_document_published_id_idx" ON "document_versions" USING btree ("document_id","published_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "preview_comments_org_page_created_id_idx" ON "preview_comments" USING btree ("org_id","page_key","created_at","id");

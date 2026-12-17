@@ -964,6 +964,9 @@ export const pageEntryAdminLabels = {
   statusSeparator: " · ",
   layoutRefLabel: "Layout",
   layoutSelectPlaceholder: "Choose a layout",
+  layoutSearchLabel: "Search layouts",
+  layoutSearchPlaceholder: "Search layouts",
+  layoutNoMatchesLabel: "No layouts match.",
   layoutRefHint: "The layout template that renders this route.",
   layoutRequiredError: "Choose a layout.",
   contentRefLabel: "Content entry (optional)",
@@ -2069,6 +2072,7 @@ export const agentDraftsAdminLabels = {
   toolApprovedMessage: "Decision recorded. The run resumes once nothing it needs is still blocked.",
   toolRejectedMessage: "Decision recorded. The run stays parked while the tool is not approved.",
   toolDecisionPendingLabel: "Waiting",
+  loadMoreApprovalsLabel: "Load more approvals",
   runResumesLabel:
     "Approving the last outstanding tool resumes and enqueues the run; deciding a tool against it keeps the run parked.",
 };
@@ -2808,6 +2812,8 @@ export const visualEditorShellLabels = {
     "The agent joins live collab on this layout while it works. Review drafts before publish.",
   runAgentSelectLabel: "Agent",
   runAgentSelectPlaceholder: "Choose an agent…",
+  runAgentPreviousLabel: "Previous agent page",
+  runAgentNextLabel: "Next agent page",
   runAgentPromptLabel: "Prompt",
   runAgentPromptPlaceholder: "Ask the agent to change something on this page…",
   runAgentSubmitLabel: "Start task",

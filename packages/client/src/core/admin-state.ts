@@ -304,6 +304,8 @@ export const ADMIN_STATE = {
     approvalQueueNextCursor: "/admin/agent-review/approval-queue-next-cursor",
     approvalQueueCursors: "/admin/agent-review/approval-queue-cursors",
     approvals: "/admin/agent-review/approvals",
+    /** Per-task continuation for the decision history shown on each approval card. */
+    approvalDecisionNextCursors: "/admin/agent-review/approval-decision-next-cursors",
     approvalsLoading: "/admin/agent-review/approvals-loading",
     approvalsError: "/admin/agent-review/approvals-error",
   },

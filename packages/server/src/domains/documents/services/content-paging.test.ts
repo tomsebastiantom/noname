@@ -98,4 +98,67 @@ describe("content list paging", () => {
       content.listEntriesPage("org-1", "product", { limit: 2, cursor: page.nextCursor }),
     ).rejects.toBeInstanceOf(InvalidCursorError);
   });
+
+  it("passes an exact data filter to storage and binds it into the cursor", async () => {
+    const codec = createCursorCodec({
+      keys: [{ version: "k1", secret: "b".repeat(64) }],
+    });
+    const rows = [
+      {
+        ...documentRow("00000000-0000-4000-8000-000000000002", "editor_prefs"),
+        cursorCreatedAt: "9000000000000000200",
+      },
+      {
+        ...documentRow("00000000-0000-4000-8000-000000000001", "editor_prefs"),
+        cursorCreatedAt: "9000000000000000100",
+      },
+    ];
+    const listContentEntryRows = vi.fn(async () => rows);
+    const content = createContentService(
+      {
+        listContentEntryRows,
+        listDocuments: vi.fn(async () => []),
+        findContentTypeByName: vi.fn(async () => null),
+      } as never,
+      undefined,
+      { cursorCodec: codec },
+    );
+    const filter = { field: "userId", value: "user-1" };
+
+    const page = await content.listEntriesPage("org-1", "editor_prefs", {
+      limit: 1,
+      cursor: null,
+      filter,
+    });
+    expect(listContentEntryRows).toHaveBeenCalledWith("org-1", "editor_prefs", {
+      limit: 1,
+      position: null,
+      filter,
+    });
+    expect(page.nextCursor).not.toBeNull();
+    expect(contentEntryListFingerprint("editor_prefs", filter)).not.toBe(
+      contentEntryListFingerprint("editor_prefs"),
+    );
+
+    // The same cursor with a different exact value is refused: pages are filter-bound.
+    await expect(
+      content.listEntriesPage("org-1", "editor_prefs", {
+        limit: 1,
+        cursor: page.nextCursor,
+        filter: { field: "userId", value: "user-2" },
+      }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+
+    // And it pages correctly for the original filter.
+    await content.listEntriesPage("org-1", "editor_prefs", {
+      limit: 1,
+      cursor: page.nextCursor,
+      filter,
+    });
+    expect(listContentEntryRows).toHaveBeenLastCalledWith("org-1", "editor_prefs", {
+      limit: 1,
+      position: ["9000000000000000200", "00000000-0000-4000-8000-000000000002"],
+      filter,
+    });
+  });
 });

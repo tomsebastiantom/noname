@@ -70,6 +70,8 @@ const agentDraftsPager = new ActionPager<AgentDraft, AgentReviewListQuery>(
  * pending tools cannot be derived from the run alone.
  */
 let approvalQueueDecisions: Record<string, ToolApproval[]> = {};
+/** Per-task continuation of the decision history; null means the shown rows are complete. */
+let approvalQueueDecisionNextCursors: Record<string, string | null> = {};
 
 const agentApprovalQueuePager = new ActionPager<AgentTask, AgentReviewListQuery>(
   async ({ cursor, limit, signal }) => {
@@ -82,14 +84,23 @@ const agentApprovalQueuePager = new ActionPager<AgentTask, AgentReviewListQuery>
     const tasks = page.items;
     const decisions = await Promise.all(
       tasks.map(
-        async (task) =>
-          [
+        async (task) => {
+          const approvals = await fetchToolApprovals(
             task.id,
-            (await fetchToolApprovals(task.id, 100, undefined, signal ? { signal } : {})).items,
-          ] as const,
+            100,
+            undefined,
+            signal ? { signal } : {},
+          );
+          return [task.id, approvals.items, approvals.nextCursor] as const;
+        },
       ),
     );
-    approvalQueueDecisions = Object.fromEntries(decisions);
+    approvalQueueDecisions = Object.fromEntries(
+      decisions.map(([taskId, items]) => [taskId, items] as const),
+    );
+    approvalQueueDecisionNextCursors = Object.fromEntries(
+      decisions.map(([taskId, , next]) => [taskId, next] as const),
+    );
     return { items: tasks, nextCursor: page.nextCursor };
   },
   (state, setState) => {
@@ -97,6 +108,7 @@ const agentApprovalQueuePager = new ActionPager<AgentTask, AgentReviewListQuery>
     setState(REVIEW.approvalQueueNextCursor, state.nextCursor);
     setState(REVIEW.approvalQueueCursors, pageCursors(state));
     setState(REVIEW.approvals, approvalQueueDecisions);
+    setState(REVIEW.approvalDecisionNextCursors, approvalQueueDecisionNextCursors);
     setState(REVIEW.approvalsLoading, state.loading);
     setState(REVIEW.approvalsError, state.error ? message(state.error) : null);
   },
@@ -125,6 +137,7 @@ export function resetAgentReviewPagersForTests(): void {
   agentApprovalQueuePager.reset();
   agentKillSwitchesPager.reset();
   approvalQueueDecisions = {};
+  approvalQueueDecisionNextCursors = {};
 }
 
 /** Reload the current drafts page after a decision; a failure keeps the page and shows the error. */
@@ -260,6 +273,32 @@ export const agentReviewActions = {
 
   previousAgentApprovalQueuePage: (async (_params, setState) => {
     await previousPagerPage(agentApprovalQueuePager, setState);
+  }) satisfies CatalogActionHandler,
+
+  /** Append the next decision-history page for one parked run (explicit "load more"). */
+  loadMoreAgentTaskApprovals: (async (params, setState) => {
+    const { taskId } = params as { taskId: string };
+    const cursor = approvalQueueDecisionNextCursors[taskId] ?? null;
+    if (!cursor) return;
+    try {
+      const page = await fetchToolApprovals(taskId, 100, cursor);
+      const existing = approvalQueueDecisions[taskId] ?? [];
+      const seen = new Set(existing.map((row) => row.id));
+      approvalQueueDecisions = {
+        ...approvalQueueDecisions,
+        [taskId]: [...existing, ...page.items.filter((row) => !seen.has(row.id))],
+      };
+      approvalQueueDecisionNextCursors = {
+        ...approvalQueueDecisionNextCursors,
+        [taskId]: page.nextCursor,
+      };
+      setState(REVIEW.approvals, approvalQueueDecisions);
+      setState(REVIEW.approvalDecisionNextCursors, approvalQueueDecisionNextCursors);
+      setState(REVIEW.approvalsError, null);
+    } catch (error) {
+      // Keep the rows and cursor; the operator can retry the same explicit load-more.
+      setState(REVIEW.approvalsError, message(error));
+    }
   }) satisfies CatalogActionHandler,
 
   selectAgentDraft: (async (params, setState) => {

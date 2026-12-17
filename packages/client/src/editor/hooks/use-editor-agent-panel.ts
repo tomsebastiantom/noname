@@ -17,6 +17,8 @@ import {
 } from "../agent/agent-thread-from-tasks";
 import { buildConversationHistory } from "../agent/build-conversation-history";
 import type { AgentTargetField } from "../hooks/editor-session";
+import { useCursorPager } from "../../components/use-cursor-pager";
+import type { CursorPageFetcher } from "../../lib/pagination";
 
 export type { AgentThreadEntry };
 
@@ -47,8 +49,6 @@ export function useEditorAgentPanel({
   onLayoutPatched?: () => void | Promise<void>;
   onLayoutReverted?: (spec: Record<string, unknown>) => void;
 }) {
-  const [agents, setAgents] = useState<RegisteredAgent[]>([]);
-  const [loadingAgents, setLoadingAgents] = useState(false);
   const [agentId, setAgentId] = useState("");
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -97,24 +97,41 @@ export function useEditorAgentPanel({
       .map((task) => task.id);
   }, [thread, tasksById]);
 
+  // The registry is a cursor page (max 100). The picker exposes Next/Previous so every agent is
+  // reachable; it never pretends the first page is the complete registry.
+  const agentQuery = useMemo(() => ({ enabled }), [enabled]);
+  const fetchAgentPage = useCallback<
+    CursorPageFetcher<RegisteredAgent, { enabled: boolean }>
+  >(
+    ({ query, cursor, limit, signal }) =>
+      query.enabled
+        ? fetchRegisteredAgents(limit ?? 100, cursor, {}, { signal })
+        : Promise.resolve({ items: [], nextCursor: null }),
+    [],
+  );
+  const { pager: agentPager, state: agentPageState } = useCursorPager<
+    RegisteredAgent,
+    { enabled: boolean }
+  >({ query: agentQuery, limit: 100, fetchPage: fetchAgentPage });
+  const agents = agentPageState.items as RegisteredAgent[];
+  const loadingAgents = enabled && agentPageState.loading;
+
   useEffect(() => {
     if (!enabled) return;
-    setLoadingAgents(true);
-    setError(null);
-    void fetchRegisteredAgents(100)
-      .then((page) => {
-        const rows = page.items;
-        setAgents(rows);
-        setAgentId((current) => {
-          if (current) return current;
-          return rows.length === 1 ? rows[0]!.id : current;
-        });
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => setLoadingAgents(false));
-  }, [enabled]);
+    setAgentId((current) => {
+      if (current) return current;
+      return agentPageState.items.length === 1 ? (agentPageState.items[0]!.id) : current;
+    });
+  }, [enabled, agentPageState.items]);
+
+  useEffect(() => {
+    if (!agentPageState.error) return;
+    setError(
+      agentPageState.error instanceof Error
+        ? agentPageState.error.message
+        : String(agentPageState.error),
+    );
+  }, [agentPageState.error]);
 
   const scrollThreadToBottom = useCallback((behavior: ScrollBehavior) => {
     const el = threadScrollRef.current;
@@ -346,6 +363,14 @@ export function useEditorAgentPanel({
   return {
     agents,
     loadingAgents,
+    hasNextAgentsPage: agentPageState.nextCursor !== null,
+    hasPreviousAgentsPage: agentPageState.previousCursors.length > 0,
+    nextAgentsPage: () => {
+      void agentPager.next();
+    },
+    previousAgentsPage: () => {
+      void agentPager.previous();
+    },
     agentId,
     setAgentId,
     prompt,

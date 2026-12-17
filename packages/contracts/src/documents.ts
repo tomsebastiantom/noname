@@ -521,11 +521,33 @@ export const contentTypeListQuerySchema = z.strictObject(
 export const CONTENT_ENTRY_LIST_DEFAULT_LIMIT = 50;
 export const CONTENT_ENTRY_LIST_MAX_LIMIT = 200;
 export const contentEntriesQuerySchema = z.strictObject(
-  pageQueryFields({
-    defaultLimit: CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
-    maxLimit: CONTENT_ENTRY_LIST_MAX_LIMIT,
-  }),
-);
+  {
+    ...pageQueryFields({
+      defaultLimit: CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
+      maxLimit: CONTENT_ENTRY_LIST_MAX_LIMIT,
+    }),
+    /**
+     * Exact scalar lookup inside one content type: `data->>dataField = dataValue`. Both fields are
+     * present together. This is what auth settings (`provider_key`) and editor preferences
+     * (`userId`) use so they never walk every page of a growing type looking for one row.
+     */
+    dataField: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "dataField must be a top-level field name")
+      .optional(),
+    dataValue: z.string().min(1).max(512).optional(),
+  },
+).superRefine((value, ctx) => {
+  if ((value.dataField === undefined) !== (value.dataValue === undefined)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "dataField and dataValue must be provided together",
+      path: [value.dataField === undefined ? "dataField" : "dataValue"],
+    });
+  }
+});
 export const contentEntriesPageDtoSchema = cursorPageSchema(contentEntryDtoSchema);
 export type ContentEntriesPageDto = z.infer<typeof contentEntriesPageDtoSchema>;
 

@@ -344,6 +344,11 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         eq(documents.type, type),
         eq(documents.environment, "live"),
       ];
+      if (page.filter) {
+        // Bound parameters: the field name never becomes SQL text, and the predicate is scoped by
+        // the org + type conditions above.
+        conditions.push(sql`${documents.data} ->> ${page.filter.field} = ${page.filter.value}`);
+      }
       if (page.position) {
         const boundary = sql`(timestamptz 'epoch' + (${page.position[0]}::bigint * interval '1 microsecond'))`;
         // Mixed order: created_at DESC, id ASC. The equivalent row comparison is:

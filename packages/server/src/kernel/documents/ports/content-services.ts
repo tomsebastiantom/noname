@@ -57,7 +57,11 @@ export interface ContentDocumentService {
   listEntriesPage(
     orgId: string,
     type: string,
-    request: { limit: number; cursor: string | null },
+    request: {
+      limit: number;
+      cursor: string | null;
+      filter?: { field: string; value: string };
+    },
   ): Promise<CursorPage<ContentEntryDTO>>;
   /** Exact number of published entries of one content type (setup-checklist existence check). */
   countPublishedByType(orgId: string, type: string): Promise<number>;

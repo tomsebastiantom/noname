@@ -621,6 +621,7 @@ export const adminComponentSchemas = {
       toolApprovedMessage: z.string(),
       toolRejectedMessage: z.string(),
       toolDecisionPendingLabel: z.string(),
+      loadMoreApprovalsLabel: z.string(),
       runResumesLabel: z.string(),
     }),
     description:
@@ -1178,6 +1179,9 @@ export const adminComponentSchemas = {
       statusSeparator: z.string(),
       layoutRefLabel: z.string(),
       layoutSelectPlaceholder: z.string(),
+      layoutSearchLabel: z.string(),
+      layoutSearchPlaceholder: z.string(),
+      layoutNoMatchesLabel: z.string(),
       layoutRefHint: z.string(),
       layoutRequiredError: z.string(),
       contentRefLabel: z.string(),

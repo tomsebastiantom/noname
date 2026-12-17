@@ -94,4 +94,39 @@ describe("agent review pagers", () => {
     expect(state[POLICY.killSwitchesCursors]).toEqual([null]);
     expect(state[POLICY.killSwitchesError]).toBe("switches down");
   });
+
+  it("appends the next per-run approvals page and only drops the cursor when it is exhausted", async () => {
+    mocks.fetchAgentTasks.mockResolvedValue(page([{ id: "t1" }], null));
+    mocks.fetchToolApprovals
+      .mockResolvedValueOnce(page([{ id: "a1", tool: "x" }], "approvals-2"))
+      .mockResolvedValueOnce(page([{ id: "a1", tool: "x" }, { id: "a2", tool: "y" }], null))
+      .mockRejectedValueOnce(new Error("approvals down"));
+    const { state, setState } = harness();
+
+    await agentReviewActions.loadAgentApprovalQueue({}, setState);
+    expect(state[REVIEW.approvalDecisionNextCursors]).toEqual({ t1: "approvals-2" });
+    expect(mocks.fetchToolApprovals).toHaveBeenCalledWith("t1", 100, undefined, expect.anything());
+
+    await agentReviewActions.loadMoreAgentTaskApprovals({ taskId: "t1" }, setState);
+    expect(mocks.fetchToolApprovals).toHaveBeenLastCalledWith("t1", 100, "approvals-2");
+    expect(state[REVIEW.approvals]).toEqual({
+      t1: [
+        { id: "a1", tool: "x" },
+        { id: "a2", tool: "y" },
+      ],
+    });
+    expect(state[REVIEW.approvalDecisionNextCursors]).toEqual({ t1: null });
+
+    // A failed explicit load-more keeps the rows and the cursor for retry.
+    mocks.fetchToolApprovals.mockReset();
+    mocks.fetchToolApprovals
+      .mockResolvedValueOnce(page([{ id: "a1", tool: "x" }], "approvals-2"))
+      .mockRejectedValueOnce(new Error("approvals down"));
+    resetAgentReviewPagersForTests();
+    await agentReviewActions.loadAgentApprovalQueue({}, setState);
+    await agentReviewActions.loadMoreAgentTaskApprovals({ taskId: "t1" }, setState);
+    expect(state[REVIEW.approvalDecisionNextCursors]).toEqual({ t1: "approvals-2" });
+    expect(state[REVIEW.approvals]).toEqual({ t1: [{ id: "a1", tool: "x" }] });
+    expect(state[REVIEW.approvalsError]).toBe("approvals down");
+  });
 });

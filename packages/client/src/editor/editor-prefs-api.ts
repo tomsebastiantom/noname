@@ -130,18 +130,15 @@ function parseEditorPrefsData(
 }
 
 async function findPrefsEntryForUser(userId: string): Promise<EditorPrefsEntry | null> {
-  // The per-type list is a standard cursor page. Editor preferences have no server-side field
-  // filter, so walk the cursor pages until this user's row is found (never an offset loop).
-  let cursor: string | null = null;
-  do {
-    const page = await listEntriesPage(EDITOR_PREFS_CONTENT_TYPE, { limit: 200, cursor });
-    const found = page.items.find(
-      (row) => (row.data as EditorPrefsEntry["data"] | undefined)?.userId === userId,
-    );
-    if (found) return found as unknown as EditorPrefsEntry;
-    cursor = page.nextCursor;
-  } while (cursor);
-  return null;
+  // One exact server lookup: `data->>userId = userId` inside this content type. The per-user row
+  // is unique, so the first matching row is the answer regardless of how many users have prefs.
+  const page = await listEntriesPage(EDITOR_PREFS_CONTENT_TYPE, {
+    limit: 1,
+    dataField: "userId",
+    dataValue: userId,
+  });
+  const found = page.items[0];
+  return found ? (found as unknown as EditorPrefsEntry) : null;
 }
 
 /** Load all editor prefs for the signed-in user. */

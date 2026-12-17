@@ -63,5 +63,6 @@ export type AgentDraftsAdminLabels = {
   toolApprovedMessage: string;
   toolRejectedMessage: string;
   toolDecisionPendingLabel: string;
+  loadMoreApprovalsLabel: string;
   runResumesLabel: string;
 };

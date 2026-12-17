@@ -11,7 +11,7 @@ import {
   listAudiencesWithVersions,
   validateAudienceVersion,
 } from "../../data/audiences";
-import { listLayoutSummaries } from "../../documents/layout-entries";
+import { listLayoutSummariesPage } from "../../documents/layout-entries";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import type { AudienceDefinition } from "../../data/audiences";
@@ -102,13 +102,15 @@ export const audienceActions = {
     setState(ADMIN_STATE.audiences.error, null);
     setState(ADMIN_STATE.audiences.performance, null);
     try {
-      const [bindings, layoutRows] = await Promise.all([
+      const [bindings, layoutPage] = await Promise.all([
         listAllExperienceBindings(audienceKey),
-        listLayoutSummaries({ status: "published" }),
+        // Kept at the previous 200-row ceiling for now. The audience binding picker does not yet
+        // render `nextCursor` (tracked residual); the Route editor picker is fully paged.
+        listLayoutSummariesPage({ status: "published", limit: 200 }),
       ]);
       setState(ADMIN_STATE.audiences.bindings, bindings);
       // Only published finite variants are selectable; drafts cannot be targeted.
-      setState(ADMIN_STATE.audiences.layouts, layoutRows);
+      setState(ADMIN_STATE.audiences.layouts, layoutPage.items);
     } catch (error) {
       setState(ADMIN_STATE.audiences.bindings, []);
       setState(ADMIN_STATE.audiences.layouts, []);

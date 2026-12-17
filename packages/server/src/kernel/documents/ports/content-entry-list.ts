@@ -12,6 +12,8 @@ export type ContentEntryCursorPosition = readonly [string, string];
 export interface ContentEntryListPageRequest {
   limit: number;
   position: ContentEntryCursorPosition | null;
+  /** Exact top-level `data->>field = value` filter; bound into the cursor fingerprint. */
+  filter?: { field: string; value: string };
 }
 
 /** A live entry row with the exact microsecond cursor key read from Postgres. */

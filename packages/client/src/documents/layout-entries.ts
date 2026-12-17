@@ -107,13 +107,15 @@ export async function listLayoutsPage(
 }
 
 /**
- * One bounded page of layout selector options (never a client loop over all cursors). One row per
- * template; callers that need more express the narrowing through the server `q`/filters.
+ * One cursor page of layout selector options, preserving the server `nextCursor`. Callers page it
+ * through `CursorPager`/`useCursorPager`; there is no client-side walk over every cursor. One row
+ * per template name within the page (a draft wins over a published row).
  */
-export async function listLayoutSummaries(
+export async function listLayoutSummariesPage(
   query: LayoutListQueryInput = {},
-): Promise<LayoutSummary[]> {
-  const page = await listLayoutsPage({ ...query, limit: Math.min(query.limit ?? 200, 200) });
+  options: { signal?: AbortSignal } = {},
+): Promise<{ items: LayoutSummary[]; nextCursor: string | null }> {
+  const page = await listLayoutsPage(query, options);
   const rows = page.items;
   const byKey = new Map<string, LayoutDto>();
   for (const row of rows) {
@@ -122,9 +124,12 @@ export async function listLayoutSummaries(
       byKey.set(row.key, row);
     }
   }
-  return [...byKey.values()]
-    .map(layoutSummaryFromDto)
-    .sort((a, b) => a.templateName.localeCompare(b.templateName));
+  return {
+    items: [...byKey.values()]
+      .map(layoutSummaryFromDto)
+      .sort((a, b) => a.templateName.localeCompare(b.templateName)),
+    nextCursor: page.nextCursor,
+  };
 }
 
 async function findLayoutRow(

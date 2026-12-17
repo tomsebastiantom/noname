@@ -102,6 +102,8 @@ const editorShellChromeLabels = {
   runAgentDialogBody: z.string().min(1),
   runAgentSelectLabel: z.string().min(1),
   runAgentSelectPlaceholder: z.string().min(1),
+  runAgentPreviousLabel: z.string().min(1),
+  runAgentNextLabel: z.string().min(1),
   runAgentPromptLabel: z.string().min(1),
   runAgentPromptPlaceholder: z.string().min(1),
   runAgentSubmitLabel: z.string().min(1),

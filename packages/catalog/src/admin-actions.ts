@@ -703,6 +703,10 @@ export const adminActionSchemas = {
   previousAgentApprovalQueuePage: {
     description: "Return to the previous parked-run approval page",
   },
+  loadMoreAgentTaskApprovals: {
+    params: z.object({ taskId: z.string().min(1) }),
+    description: "Append the next decision-history page for one parked run",
+  },
   selectAgentDraft: {
     params: z.object({ draftId: z.string().min(1).nullable() }),
     description: "Open one draft's structural diff against live state (null closes the review)",

@@ -90,6 +90,9 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const entries = await content.listEntriesPage(orgId, c.req.param("type"), {
       limit: page.limit,
       cursor: page.cursor,
+      ...(parsedQuery.data.dataField !== undefined && parsedQuery.data.dataValue !== undefined
+        ? { filter: { field: parsedQuery.data.dataField, value: parsedQuery.data.dataValue } }
+        : {}),
     });
     return ok(
       c,

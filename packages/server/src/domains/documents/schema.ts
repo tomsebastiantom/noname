@@ -90,6 +90,13 @@ export const documentVersions = pgTable(
   (t) => [
     // "the history of this document", newest first.
     index("document_versions_document_idx").on(t.documentId, t.publishedAt),
+    // Layout history keyset page: `(document_id, published_at DESC, id DESC)` — the id tie makes the
+    // order total when two versions share a microsecond, and matches the cursor the route emits.
+    index("document_versions_document_published_id_idx").on(
+      t.documentId,
+      t.publishedAt.desc(),
+      t.id.desc(),
+    ),
     // "what was live for this tenant at time T".
     index("document_versions_org_time_idx").on(t.orgId, t.publishedAt),
   ],

@@ -91,6 +91,10 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
     (useStateValue(ADMIN_STATE.agentReview.approvals) as
       | Record<string, ToolApproval[]>
       | undefined) ?? {};
+  const approvalDecisionNextCursors =
+    (useStateValue(ADMIN_STATE.agentReview.approvalDecisionNextCursors) as
+      | Record<string, string | null>
+      | undefined) ?? {};
   const approvalsLoading =
     (useStateValue(ADMIN_STATE.agentReview.approvalsLoading) as boolean | undefined) ?? true;
   const approvalsError = useStateValue(ADMIN_STATE.agentReview.approvalsError) as
@@ -510,6 +514,21 @@ function AgentDraftsAdminBody({ props }: ComponentCtx<AgentDraftsAdminLabels>) {
                   rowKey={(row) => row.tool}
                   emptyMessage={labels.emptyApprovalsLabel}
                 />
+                {approvalDecisionNextCursors[task.id] ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      void execute({
+                        action: "loadMoreAgentTaskApprovals",
+                        params: { taskId: task.id },
+                      });
+                    }}
+                  >
+                    {labels.loadMoreApprovalsLabel}
+                  </Button>
+                ) : null}
                 <p className="text-xs text-muted-foreground">{labels.runResumesLabel}</p>
               </div>
             );

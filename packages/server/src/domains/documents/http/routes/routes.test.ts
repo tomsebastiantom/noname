@@ -220,6 +220,33 @@ describe("route API", () => {
     expect(content.listEntriesPage).toHaveBeenCalledTimes(2);
   });
 
+  it("passes a paired exact data filter to the content list and refuses a half filter", async () => {
+    const { app, content } = testApp();
+    const filtered = await app.request(
+      "/api/documents/editor_prefs?dataField=userId&dataValue=user-1&limit=1",
+      { headers: authHeaders() },
+    );
+    expect(filtered.status).toBe(200);
+    expect(content.listEntriesPage).toHaveBeenLastCalledWith(ORG, "editor_prefs", {
+      limit: 1,
+      cursor: null,
+      filter: { field: "userId", value: "user-1" },
+    });
+
+    const half = await app.request("/api/documents/editor_prefs?dataField=userId", {
+      headers: authHeaders(),
+    });
+    expect(half.status).toBe(400);
+
+    const calls = content.listEntriesPage.mock.calls.length;
+    const badField = await app.request(
+      "/api/documents/editor_prefs?dataField=userId%20OR%201%3D1&dataValue=x",
+      { headers: authHeaders() },
+    );
+    expect(badField.status).toBe(400);
+    expect(content.listEntriesPage).toHaveBeenCalledTimes(calls);
+  });
+
   it("lists, creates, reads, updates and deletes routes through `/routes`", async () => {
     const { app, routes } = testApp();
 

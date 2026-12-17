@@ -83,9 +83,15 @@ export interface ContentServiceOptions {
   cursorCodec?: CursorCodec;
 }
 
-/** Stable cursor binding for the per-type content-entry list. */
-export function contentEntryListFingerprint(type: string): string {
-  return pageCursorFingerprint({ filters: { type }, sort: "createdAt:desc,id:asc" });
+/** Stable cursor binding for the per-type content-entry list, including its exact data filter. */
+export function contentEntryListFingerprint(
+  type: string,
+  filter?: { field: string; value: string },
+): string {
+  return pageCursorFingerprint({
+    filters: { type, ...(filter ? { dataField: filter.field, dataValue: filter.value } : {}) },
+    sort: "createdAt:desc,id:asc",
+  });
 }
 
 const MICROS_RE = /^\d{1,20}$/;
@@ -332,7 +338,7 @@ export function createContentService(
     listEntriesPage: async (orgId, type, request) => {
       const binding = {
         kind: CONTENT_ENTRY_LIST_CURSOR_KIND,
-        fingerprint: contentEntryListFingerprint(type),
+        fingerprint: contentEntryListFingerprint(type, request.filter),
       };
       const position =
         request.cursor === null
@@ -341,6 +347,7 @@ export function createContentService(
       const rows = await storage.listContentEntryRows(orgId, type, {
         limit: request.limit,
         position,
+        ...(request.filter ? { filter: request.filter } : {}),
       });
       const built = pageFromRows(
         rows,

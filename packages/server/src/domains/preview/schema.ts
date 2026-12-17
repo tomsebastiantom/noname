@@ -44,6 +44,9 @@ export const previewComments = pgTable(
   (t) => [
     // "the thread for this page", newest-first within a changeset.
     index("preview_comments_org_page_idx").on(t.orgId, t.pageKey, t.createdAt),
+    // Thread keyset page: `(org_id, page_key, created_at, id)` — the id tie makes the ascending
+    // `createdAt, id` order total and matches the cursor the route emits.
+    index("preview_comments_org_page_created_id_idx").on(t.orgId, t.pageKey, t.createdAt, t.id),
     // "every comment in this changeset" — the trace's counts and the reviewer page.
     index("preview_comments_org_snapshot_idx").on(t.orgId, t.snapshotId, t.createdAt),
     // "comments anchored to this element" — resolving, and the editor's per-section badge.

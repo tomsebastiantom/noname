@@ -26,7 +26,10 @@ import {
   getContentType,
   listContentEntriesPage,
 } from "../../../documents/content-entries";
-import { type LayoutSummary, listLayoutSummaries } from "../../../documents/layout-entries";
+import {
+  type LayoutSummary,
+  listLayoutSummariesPage,
+} from "../../../documents/layout-entries";
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
@@ -51,6 +54,9 @@ type PageEntryLabels = {
   localePlaceholder: string;
   layoutRefLabel: string;
   layoutSelectPlaceholder: string;
+  layoutSearchLabel: string;
+  layoutSearchPlaceholder: string;
+  layoutNoMatchesLabel: string;
   layoutRefHint: string;
   layoutRequiredError: string;
   contentRefLabel: string;
@@ -104,6 +110,131 @@ type ContentOption = { value: string; label: string };
 
 type StatusFilter = "" | "draft" | "published" | "archived";
 
+type LayoutPickerQuery = { q?: string };
+
+/**
+ * Searchable, cursor-paged layout picker. The server page is the only transport; Next/Previous
+ * follow its factual `nextCursor` so a layout beyond the first page is still selectable. Values
+ * already in use (`extraValues`/`value`) stay options even when they are not on the current page.
+ */
+function LayoutPicker({
+  id,
+  value,
+  onChange,
+  labels,
+  extraValues = [],
+  placeholder,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  labels: PageEntryLabels;
+  extraValues?: readonly string[];
+  placeholder?: string;
+}) {
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
+  const query = useMemo<LayoutPickerQuery>(() => (q ? { q } : {}), [q]);
+  const fetchPage = useMemo<CursorPageFetcher<LayoutSummary, LayoutPickerQuery>>(
+    () =>
+      ({ query: pageQuery, cursor, limit, signal }) =>
+        listLayoutSummariesPage(
+          {
+            ...(pageQuery.q ? { q: pageQuery.q } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          },
+          { signal },
+        ),
+    [],
+  );
+  const { pager, state } = useCursorPager<LayoutSummary, LayoutPickerQuery>({
+    query,
+    limit: 25,
+    fetchPage,
+  });
+  const options = useMemo(() => {
+    const names = new Set(state.items.map((layout) => layout.templateName));
+    for (const extra of extraValues) if (extra) names.add(extra);
+    if (value) names.add(value);
+    return [...names].sort((left, right) => left.localeCompare(right));
+  }, [state.items, extraValues, value]);
+  const search = () => {
+    const next = draft.trim();
+    if (next === q) {
+      void pager.loadFirst();
+      return;
+    }
+    setQ(next);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex gap-2">
+        <Input
+          id={`${id}-search`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={labels.layoutSearchPlaceholder}
+          aria-label={labels.layoutSearchLabel}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              search();
+            }
+          }}
+        />
+        <Button type="button" variant="outline" onClick={search}>
+          {labels.applyFiltersLabel}
+        </Button>
+      </div>
+      <select
+        id={id}
+        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">{placeholder ?? labels.layoutSelectPlaceholder}</option>
+        {options.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      {state.previousCursors.length > 0 || state.nextCursor !== null ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={state.loading || state.previousCursors.length === 0}
+            onClick={() => void pager.previous()}
+          >
+            {labels.contentPreviousLabel}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={state.loading || state.nextCursor === null}
+            onClick={() => void pager.next()}
+          >
+            {labels.contentNextLabel}
+          </Button>
+        </div>
+      ) : null}
+      {state.loading ? (
+        <p className="text-xs text-muted-foreground">{labels.optionsLoadingLabel}</p>
+      ) : null}
+      {state.error ? (
+        <p className="text-xs text-muted-foreground">{labels.contentOptionsErrorLabel}</p>
+      ) : null}
+      {!state.loading && options.length === 0 && q ? (
+        <p className="text-xs text-muted-foreground">{labels.layoutNoMatchesLabel}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function formatUpdated(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
@@ -140,7 +271,6 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<StatusFilter>("");
   const [layoutRef, setLayoutRef] = useState("");
-  const [layouts, setLayouts] = useState<LayoutSummary[]>([]);
 
   const query = useMemo<RouteListQueryInput>(
     () => ({
@@ -170,12 +300,6 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
     limit: PAGE_SIZE,
     fetchPage,
   });
-
-  useEffect(() => {
-    void listLayoutSummaries()
-      .then((rows) => setLayouts(rows))
-      .catch(() => setLayouts([]));
-  }, []);
 
   const hasFilters = Boolean(q || status || layoutRef);
   const errorText = state.error !== null ? formatApiError(state.error) : null;
@@ -207,12 +331,11 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
   }
 
   // Every layout used by a visible row stays selectable even before/after options load.
-  const layoutFilterOptions = useMemo(() => {
-    const names = new Set(layouts.map((layout) => layout.templateName));
-    for (const row of state.items) names.add(row.data.layoutRef);
+  const visibleLayoutValues = useMemo(() => {
+    const names = new Set(state.items.map((row) => row.data.layoutRef));
     if (layoutRef) names.add(layoutRef);
-    return [...names].sort((left, right) => left.localeCompare(right));
-  }, [layouts, state.items, layoutRef]);
+    return [...names];
+  }, [state.items, layoutRef]);
 
   return (
     <section className="w-full space-y-4">
@@ -249,19 +372,14 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="routes-layout-filter">{labels.layoutFilterLabel}</Label>
-            <select
+            <LayoutPicker
               id="routes-layout-filter"
-              className="h-9 min-w-[160px] rounded-md border border-input bg-background px-3 text-sm"
               value={layoutDraft}
-              onChange={(event) => setLayoutDraft(event.target.value)}
-            >
-              <option value="">{labels.allLayoutsOptionLabel}</option>
-              {layoutFilterOptions.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              onChange={setLayoutDraft}
+              labels={labels}
+              extraValues={visibleLayoutValues}
+              placeholder={labels.allLayoutsOptionLabel}
+            />
           </div>
           <Button type="submit" variant="outline">
             {labels.applyFiltersLabel}
@@ -396,7 +514,6 @@ function RouteEditor({
   const [success, setSuccess] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const [layoutOptions, setLayoutOptions] = useState<LayoutSummary[]>([]);
   const [contentQueryDraft, setContentQueryDraft] = useState("");
   const [contentQuery, setContentQuery] = useState("");
   const [selectedContentOption, setSelectedContentOption] = useState<ContentOption | null>(null);
@@ -437,40 +554,9 @@ function RouteEditor({
     };
   }, [isNew, routeId]);
 
-  // Load the bounded layout option page once the target row is known (or immediately for a new
-  // route). The selector never follows cursors in a client loop.
+  // The target row keys the content picker (and its selection) for an existing route.
   const optionsKey = isNew ? "new" : (route?.id ?? "");
   const currentLayout = route?.data.layoutRef ?? null;
-  useEffect(() => {
-    if (!optionsKey) return;
-    let cancelled = false;
-    void listLayoutSummaries()
-      .then((rows) => {
-        if (cancelled) return;
-        let layouts = rows;
-        if (currentLayout && !layouts.some((layout) => layout.templateName === currentLayout)) {
-          layouts = [
-            ...layouts,
-            {
-              templateName: currentLayout,
-              segment: "",
-              status: "",
-              id: "",
-              hasContentRef: false,
-              contentRef: null,
-              updatedAt: "",
-            },
-          ];
-        }
-        setLayoutOptions(layouts);
-      })
-      .catch(() => {
-        if (!cancelled) setLayoutOptions([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [optionsKey, currentLayout]);
 
   const currentContentRef = route?.data.contentRef ?? null;
 
@@ -542,8 +628,7 @@ function RouteEditor({
     setContentQuery(next);
   }
 
-  const selectedLayoutLabel =
-    layoutOptions.find((layout) => layout.templateName === layoutRef)?.templateName || layoutRef;
+  const selectedLayoutLabel = layoutRef;
   const selectedContentLabel =
     contentOptions.find((option) => option.value === contentRef)?.label ||
     contentRef ||
@@ -706,21 +791,13 @@ function RouteEditor({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="layout-ref">{labels.layoutRefLabel}</Label>
-            <select
+            <LayoutPicker
               id="layout-ref"
-              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               value={layoutRef}
-              onChange={(event) => setLayoutRef(event.target.value)}
-              aria-invalid={layoutError ? true : undefined}
-              required
-            >
-              <option value="">{labels.layoutSelectPlaceholder}</option>
-              {layoutOptions.map((layout) => (
-                <option key={layout.templateName} value={layout.templateName}>
-                  {layout.templateName}
-                </option>
-              ))}
-            </select>
+              onChange={setLayoutRef}
+              labels={labels}
+              extraValues={currentLayout ? [currentLayout] : []}
+            />
             <p className="text-xs text-muted-foreground">{labels.layoutRefHint}</p>
             {layoutError ? <p className="text-xs text-destructive">{layoutError}</p> : null}
           </div>

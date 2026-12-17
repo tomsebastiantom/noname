@@ -66,6 +66,69 @@ describe("loadAuthSettings avatar policy", () => {
   });
 });
 
+describe("loadAuthProviderEntries exact lookup", () => {
+  it("asks for each built-in provider by dataField/dataValue instead of walking content pages", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const parsed = new URL(String(url), "http://noname.invalid");
+      if (parsed.pathname === "/api/auth/yogastore/config") {
+        return jsonResponse({ data: CONFIG });
+      }
+      if (parsed.pathname === "/api/documents/auth_provider") {
+        const provider = parsed.searchParams.get("dataValue") ?? "";
+        return jsonResponse({
+          data: {
+            items: [
+              {
+                id: `provider-${provider}`,
+                orgId: "org-1",
+                type: "auth_provider",
+                key: provider,
+                version: 1,
+                schemaVersion: 1,
+                segment: "default",
+                environment: "live",
+                snapshotId: null,
+                status: "draft",
+                revision: 1,
+                baseVersion: null,
+                collectionId: null,
+                data: { provider_key: provider, name: provider, enabled: true },
+                meta: {},
+                createdAt: "2026-12-16T00:00:00.000Z",
+                updatedAt: "2026-12-16T00:00:00.000Z",
+              },
+            ],
+            nextCursor: null,
+          },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const result = await loadAuthSettings();
+    expect(result.authProviders.map((entry) => entry.providerKey)).toEqual([
+      "google",
+      "github",
+      "apple",
+    ]);
+    const calls = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.startsWith("/api/documents/auth_provider"));
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      const parsed = new URL(call, "http://noname.invalid");
+      expect(parsed.searchParams.get("limit")).toBe("1");
+      expect(parsed.searchParams.get("dataField")).toBe("provider_key");
+      expect(parsed.searchParams.get("cursor")).toBeNull();
+    }
+    expect(calls.map((call) => new URL(call, "http://noname.invalid").searchParams.get("dataValue"))).toEqual([
+      "google",
+      "github",
+      "apple",
+    ]);
+  });
+});
+
 describe("saveAuthConfig avatar policy", () => {
   it("sends the chosen visibility with the rest of the auth switches", async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ data: CONFIG }));

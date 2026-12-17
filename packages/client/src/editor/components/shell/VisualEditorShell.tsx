@@ -265,6 +265,10 @@ export function EditorAgentPanelSlot() {
       labels={session.shellLabels}
       agents={agent.agents}
       loadingAgents={agent.loadingAgents}
+      hasNextAgentsPage={agent.hasNextAgentsPage}
+      hasPreviousAgentsPage={agent.hasPreviousAgentsPage}
+      onNextAgentsPage={agent.nextAgentsPage}
+      onPreviousAgentsPage={agent.previousAgentsPage}
       loadingThread={agent.loadingThread}
       agentId={agent.agentId}
       onAgentIdChange={agent.setAgentId}

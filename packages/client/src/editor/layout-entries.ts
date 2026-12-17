@@ -5,7 +5,7 @@ export {
   type LayoutSummary,
   layoutListPageUrl,
   layoutTemplateFromPath,
-  listLayoutSummaries,
+  listLayoutSummariesPage,
   listLayoutsPage,
   parseLayoutListPage,
   parseSpecJson,

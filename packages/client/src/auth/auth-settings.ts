@@ -42,33 +42,41 @@ function idpConfigured(
 }
 
 export async function loadAuthProviderEntries(): Promise<AuthProviderEntryState[]> {
-  // The provider rows are content documents read through the standard cursor page; collect the
-  // bounded provider set (the built-in providers are three) without any offset compatibility.
-  const rows: Awaited<ReturnType<typeof listEntriesPage>>["items"] = [];
+  // One exact lookup per built-in provider (a fixed set of three). The type itself can grow with
+  // custom providers, so the client no longer walks every page to find these rows.
   try {
-    let cursor: string | null = null;
-    do {
-      const page = await listEntriesPage("auth_provider", { limit: 200, cursor });
-      rows.push(...page.items);
-      cursor = page.nextCursor;
-    } while (cursor);
+    const rows = (
+      await Promise.all(
+        ALL_AUTH_PROVIDERS.map(async (provider) => {
+          const page = await listEntriesPage("auth_provider", {
+            // `provider_key` identifies one provider row (the built-in providers are three), so
+            // one exact match is the complete answer for this provider.
+            limit: 1,
+            dataField: "provider_key",
+            dataValue: provider,
+          });
+          return page.items;
+        }),
+      )
+    ).flat();
+    const entries: AuthProviderEntryState[] = [];
+    for (const row of rows) {
+      const providerKey = coerceScalarString(row.data?.provider_key).trim().toLowerCase();
+      if (!ALL_AUTH_PROVIDERS.includes(providerKey as AuthProvider)) continue;
+
+      entries.push({
+        providerKey: providerKey as AuthProvider,
+        name: coerceScalarString(row.data?.name, providerKey).trim(),
+        enabled: row.data?.enabled !== false,
+      });
+    }
+    return entries.sort(
+      (left, right) =>
+        ALL_AUTH_PROVIDERS.indexOf(left.providerKey) - ALL_AUTH_PROVIDERS.indexOf(right.providerKey),
+    );
   } catch {
     return [];
   }
-
-  const entries: AuthProviderEntryState[] = [];
-  for (const row of rows) {
-    const providerKey = coerceScalarString(row.data?.provider_key).trim().toLowerCase();
-    if (!ALL_AUTH_PROVIDERS.includes(providerKey as AuthProvider)) continue;
-
-    entries.push({
-      providerKey: providerKey as AuthProvider,
-      name: coerceScalarString(row.data?.name, providerKey).trim(),
-      enabled: row.data?.enabled !== false,
-    });
-  }
-
-  return entries;
 }
 
 export async function loadAuthSettings(): Promise<AuthSettingsState> {
