@@ -415,6 +415,37 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     return result;
   }
 
+  /**
+   * Reverse compatibility guard: a live route's surface must remain compatible when the panel it
+   * references changes capability. Forward route validation cannot catch a panel edit that happens
+   * after the route was published.
+   */
+  async function assertPanelCapabilityCompatibleWithLiveRoutes(
+    reads: PlatformAdminReads,
+    orgId: string,
+    panelId: string,
+    panel: AdminPanelData,
+  ): Promise<void> {
+    if (panel.renderMode !== "capability" || !panel.panelKey) return;
+    const liveRoutes = await liveRouteData(reads, orgId);
+    for (const [routeId, route] of liveRoutes) {
+      if (route.data.panelRef !== panelId) continue;
+      if (isAdminPanelCapabilityAllowedOnSurface(panel.panelKey, route.data.surface)) continue;
+      throw new DomainError(
+        `Admin panel capability '${panel.panelKey}' is incompatible with published admin route '${route.data.path}' on the '${route.data.surface}' surface.`,
+        "ADMIN_PANEL_CAPABILITY_INCOMPATIBLE",
+        409,
+        {
+          panelId,
+          routeId,
+          routePath: route.data.path,
+          panelKey: panel.panelKey,
+          routeSurface: route.data.surface,
+        },
+      );
+    }
+  }
+
   function isOperatorVisible(data: AdminRouteData, panelIds: ReadonlySet<string>): boolean {
     return (
       isPlatformVisible(data.surface) &&
@@ -641,6 +672,14 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       }
       const previous = storedPanelData(existing);
       await validatePanelReferences(tx, input.orgId, input.data, "draft");
+      if (existing.status === "published") {
+        await assertPanelCapabilityCompatibleWithLiveRoutes(
+          tx,
+          input.orgId,
+          input.id,
+          input.data,
+        );
+      }
       const saved = await tx.savePlatformAdminDraft({
         orgId: input.orgId,
         id: input.id,
@@ -848,6 +887,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         }
         const data = storedPanelData(existing);
         await validatePanelReferences(tx, orgId, data, "publish");
+        await assertPanelCapabilityCompatibleWithLiveRoutes(tx, orgId, id, data);
         const published = await tx.publishPlatformAdminDocument({
           orgId,
           id,

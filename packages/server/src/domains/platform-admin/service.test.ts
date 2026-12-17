@@ -489,6 +489,95 @@ describe("platform admin revision, publication and history", () => {
     expect(manifest.panels.find((item) => item.id === first.id)?.revision).toBe(second.revision);
   });
 
+  it("rejects saving a published panel draft to a capability incompatible with a live referring route", async () => {
+    const { service } = setup();
+    const spec = await publishedSpecPanel(service, "Spec panel");
+    await publishedRoute(service, spec.id, {
+      path: "/admin/tenant-live",
+      surface: "tenant",
+      requiredPermissions: [],
+    });
+
+    const incompatible = await errorOf(
+      service.savePanel({
+        orgId: ORG,
+        id: spec.id,
+        input: {
+          title: "Manager draft",
+          renderMode: "capability",
+          panelKey: "platform_admin_routes_manager",
+          expectedRevision: spec.revision,
+        },
+        actor: ACTOR,
+      }),
+    );
+    expect(incompatible.code).toBe("ADMIN_PANEL_CAPABILITY_INCOMPATIBLE");
+    expect(incompatible.httpStatus).toBe(409);
+    expect(incompatible.details).toMatchObject({
+      panelId: spec.id,
+      panelKey: "platform_admin_routes_manager",
+      routeSurface: "tenant",
+    });
+    const unchanged = await service.getPanel(ORG, spec.id);
+    expect(unchanged?.data.renderMode).toBe("spec");
+    expect(unchanged?.revision).toBe(spec.revision);
+  });
+
+  it("rejects republishing a panel whose capability becomes incompatible with a live tenant route", async () => {
+    const { service } = setup();
+    const spec = await publishedSpecPanel(service, "Spec panel");
+    const tenantDraft = await route(service, spec.id, {
+      path: "/admin/tenant-republish",
+      surface: "tenant",
+      requiredPermissions: [],
+    });
+    // No live route exists yet, so the draft capability change is allowed while the published
+    // snapshot stays spec and keeps the tenant route valid.
+    const managerDraft = await service.savePanel({
+      orgId: ORG,
+      id: spec.id,
+      input: {
+        title: "Manager draft",
+        renderMode: "capability",
+        panelKey: "platform_admin_routes_manager",
+        expectedRevision: spec.revision,
+      },
+      actor: ACTOR,
+    });
+    expect(managerDraft.status).toBe("published");
+    expect(managerDraft.publishedRevision).toBe(spec.revision);
+
+    const liveTenant = await service.publishRoute(
+      ORG,
+      tenantDraft.id,
+      tenantDraft.revision,
+      ACTOR,
+    );
+    expect(liveTenant.status).toBe("published");
+
+    const incompatible = await errorOf(
+      service.publishPanel(ORG, spec.id, managerDraft.revision, ACTOR),
+    );
+    expect(incompatible.code).toBe("ADMIN_PANEL_CAPABILITY_INCOMPATIBLE");
+    expect(incompatible.httpStatus).toBe(409);
+    expect(incompatible.details).toMatchObject({
+      panelId: spec.id,
+      routeId: tenantDraft.id,
+      routeSurface: "tenant",
+      panelKey: "platform_admin_routes_manager",
+    });
+    const unchanged = await service.getPanel(ORG, spec.id);
+    expect(unchanged?.publishedRevision).toBe(spec.revision);
+    const manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [],
+    });
+    expect(manifest.routes.find((item) => item.path === "/admin/tenant-republish")?.surface).toBe(
+      "tenant",
+    );
+  });
+
   it("blocks archiving a panel referenced by a live route", async () => {
     const { service } = setup();
     const p = await publishedPanel(service);
