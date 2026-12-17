@@ -289,4 +289,62 @@ describe("admin manifest loading", () => {
     resetAdminManifest();
     await expect(loadAdminManifest()).rejects.toMatchObject({ code: "forbidden" });
   });
+
+  function deferredResponse(): { promise: Promise<Response>; resolve: (value: Response) => void } {
+    let resolve: (value: Response) => void = () => undefined;
+    const promise = new Promise<Response>((settle) => {
+      resolve = settle;
+    });
+    return { promise, resolve };
+  }
+
+  it("a reset invalidates an in-flight request: its late ready/error state is ignored", async () => {
+    const oldRequest = deferredResponse();
+    const freshRequest = deferredResponse();
+    hoisted.fetchWithTimeout
+      .mockReturnValueOnce(oldRequest.promise)
+      .mockReturnValueOnce(freshRequest.promise);
+
+    const oldLoad = loadAdminManifest();
+    expect(getAdminManifestState().status).toBe("loading");
+    resetAdminManifest();
+    expect(getAdminManifestState()).toMatchObject({ status: "idle", manifest: null });
+    const freshLoad = loadAdminManifest();
+    expect(getAdminManifestState().status).toBe("loading");
+
+    oldRequest.resolve(jsonResponse(200, { data: manifest({ orgType: "platform" }) }));
+    await expect(oldLoad).rejects.toMatchObject({ code: "stale" });
+    // The old authority's ready state must not land in the new session's store.
+    expect(getAdminManifestState().status).toBe("loading");
+
+    freshRequest.resolve(jsonResponse(200, { data: manifest() }));
+    await expect(freshLoad).resolves.toMatchObject({ orgType: "tenant" });
+    expect(getAdminManifestState()).toMatchObject({
+      status: "ready",
+      manifest: { orgType: "tenant" },
+    });
+  });
+
+  it("overlapping fresh loads keep only the newest generation", async () => {
+    const older = deferredResponse();
+    const newer = deferredResponse();
+    hoisted.fetchWithTimeout
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+
+    const first = loadAdminManifest();
+    const second = loadAdminManifest({ fresh: true });
+
+    older.resolve(jsonResponse(200, { data: manifest({ orgType: "platform" }) }));
+    await expect(first).rejects.toMatchObject({ code: "stale" });
+    expect(getAdminManifestState().status).toBe("loading");
+    expect(getAdminManifestState().manifest).toBeNull();
+
+    newer.resolve(jsonResponse(200, { data: manifest() }));
+    await expect(second).resolves.toMatchObject({ orgType: "tenant" });
+    expect(getAdminManifestState()).toMatchObject({
+      status: "ready",
+      manifest: { orgType: "tenant" },
+    });
+  });
 });

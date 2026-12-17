@@ -1,10 +1,10 @@
 # impl-platform-admin-client — manifest-driven admin router/nav + registry seed
 
-**State:** implementation complete on branch; scoped tests/typechecks green; awaiting review/merge/live gates (coordinator)
+**State:** review P1 fixes complete on branch; scoped tests/typechecks green; awaiting re-review/merge/live gates (coordinator)
 **Branch / SHA:** lane/platform-admin-client @ `709c7ee357e95924f187363bf5730cf662f19cbc` (implementation + save-compat fix; this ledger update follows on top; earlier code commit `070364b4`, ledger `eb7fb3bc`)
 **Wave:** 2 — 2026-12-17 platform-admin
 **Owns:** client admin routing/nav/loader, layout-defaults admin catalogue removal, platform-admin seed data/runner, minimal manifest contract/service extensions, docs for this lane.
-**Updated:** 2026-12-17T20:45:00Z
+**Updated:** 2026-12-17T21:20:00Z
 
 ## Done
 
@@ -41,16 +41,28 @@
 - **Seed runner** `admin-registry-seed.ts` + CLI `packages/seeding/src/admin-registry-cli.ts`
   (`pnpm seed:admin-registry`, requires `DATABASE_URL` + `PLATFORM_ORG_ID`, no API needed): uses
   `createPlatformAdminService` with Postgres document storage; validates/registers vertical
-  permissions; matches by server-only `seedKey`; creates drafts via `createPanel`/`createRoute` or
-  `createSystemRoute` (system flag), saves changed canonical data, publishes snapshots through
-  `publishPanel`/`publishRoute`. Idempotent; refuses archived seed rows; system route archive/lock
-  protections enforced by service. Reset = fresh DB → migrate → seed. README documents apply/reset.
-  CLI allows the reserved manager capability key through only until the UI lane registers it.
-- **Contract/service additions (optional, server/seed facts):** route `requiredAnyPermissions`,
-  route `nav`, and server-only `seedKey` on panel/route data. Draft (create) schemas reject
-  `seedKey`; save schemas accept a returned DTO field but the service ignores it. Service preserves stored `nav`/`requiredAnyPermissions`/`seedKey` when a save
-  omits them; system lock checks include `requiredAnyPermissions`; manifest/anti-lockout filtering
-  honours the OR list. Seed runner test proves unchanged re-run creates no revisions or snapshots.
+  permissions; creates drafts via `createPanel`/`createRoute` or `createSystemRoute` (system flag)
+  and publishes snapshots through `publishPanel`/`publishRoute`. **Non-destructive:** each seed
+  record has a deterministic UUID (`adminSeedUuid(orgId, seedKey)`) and its seed key in the document
+  `key` column (unique per org/type); a run only creates missing records and leaves every existing
+  seed record (operator renames/moves/reorders/drafts/publication state) untouched. No list/paging
+  is used; the PK/unique key prevents concurrent duplicate inserts. Seed identity is no longer in
+  panel/route data, so DTOs/manifest/version payloads cannot leak it. Reset = fresh DB → migrate →
+  seed. README documents apply/reset. CLI allows the reserved manager capability key through only
+  until the UI lane registers it.
+- **Contract/service additions (optional):** route `requiredAnyPermissions`, route `nav`,
+  route `requiredExtension`. Route drafts/saves/data carry them; the service validates the
+  extension name, preserves stored optional facts when a manager save omits them, and includes
+  `requiredAnyPermissions`/`requiredExtension`/`nav` in the system-route lock. Manifest/anti-lockout
+  filtering honours the OR list; anti-lockout counts only nav-visible routes. Server seed deps now
+  take `extensionInstalls`; bootstrap passes the tenant extension-install service.
+- **Review fixes:** manifest store has a request-generation guard (reset/logout and overlapping
+  `fresh` loads make older completions stale and unable to emit ready/error; fresh loads do not join
+  an older request). Server manifest projects every spec panel through
+  `filterSpecForPermissions` (unauthorised components/actions removed, empty panels drop their
+  route). Routes with `requiredExtension` are omitted unless the caller org has that extension
+  installed. `nav` is locked on system routes. Loader clears cached panel/shell state on any
+  manifest/route error so a moved/deleted URL cannot leave a stale panel under the error banner.
 - **L31 coordination:** client `admin-panel-capabilities.ts` seam now matches L31's file/interface
   (`adminPanelCapabilitySpec(panel)` imported by `admin-manifest.ts`); this branch's copy returns
   null (no manager UI), L31's implementation should win during merge. Existing pages are all
@@ -77,7 +89,11 @@
 | Date | Decision | Options considered (incl. OSS precedent) | Chosen | Why | Rollback |
 |---|---|---|---|---|---|
 | 2026-12-17 | Manifest route schema needs explicit OR requirement and nav visibility. (Precedent: Django admin permission predicates, Directus modules, Medusa UI routes.) | Encode OR by one permission (drops legitimate roles: home has no common staff permission; access_manager lacks auth:manage); put detail routes in nav (changes UX); add optional fields. | Optional `requiredAnyPermissions` + `nav:false`, saved stickily. | Preserves current permission/nav semantics without heuristics; manager UI can omit them without destroying seed state. | Drop optional fields + seed overrides; not acceptable behaviour regression. |
-| 2026-12-17 | Seed idempotency | Match by title/path only (duplicate `Workflows` panel title; operator rename creates copies) vs deterministic id through storage vs optional server-only `seedKey`. | Optional server-only `seedKey`; create bodies reject it, save ignores any supplied value and preserves the stored key. | One canonical row per definition, survives title/path presentation edits. | Remove field; list-match by title/path. |
+| 2026-12-17 | Seed identity/idempotency | Match by title/path only (duplicate `Workflows` panel title; operator rename creates copies) vs seedKey in row data (leaks in DTO/manifest) vs deterministic document id + document key column. | Deterministic UUID from org+seed key and seed key in the internal document `key` column; seed runner looks records up by id. | Unique PK/key prevents concurrent duplicates; no list pagination; no seed identity in DTO/manifest/version data; existing rows are never overwritten. | Remove deterministic-id helper; fall back to existing list match (less robust). |
+| 2026-12-17 | Seed re-run semantics | Compare canonical definition and restore it (overwrites operator edits) vs only create missing rows. | Non-destructive: only create/publish missing seed records; existing rows untouched. | Manager renames/moves/reorders/drafts/publish state are operator data; seeding bootstrap must not clobber them. | Add an explicit reset command if canonical refresh is ever needed. |
+| 2026-12-17 | Manifest authority race | Clear handle only (late response still emits) vs generation token on every request. | Generation guard per request; stale completions reject `stale` without emitting; `fresh` starts a new generation. | Logout/login and role change can overlap; old authority's manifest must not overwrite the new session. | Remove generation checks (unsafe). |
+| 2026-12-17 | Nav visibility under lock | Count hidden system routes as navigation vs lock nav/system and count only nav-visible. | System routes lock `nav`; anti-lockout counts only `nav !== false` routes. | Hidden route does not render a nav item, so it cannot preserve operator navigation; manager route cannot be hidden. | Revert lock/count change. |
+| 2026-12-17 | Extension route visibility | Permission only (stale permission without install shows Orders) vs server manifest extension predicate. | Route-level `requiredExtension`; manifest checks injected extension-install provider, fail closed if absent. | Reintroduces the old requiresExtension gate at the server authority; tenant without commerce sees no Orders route/panel. | Remove field/provider check. |
 | 2026-12-17 | Admin panel delivery | Keep edge admin layouts (static catalogue) vs render published panel spec from manifest. | Client renders manifest panel (`spec` JSON or code capability seam). | RFC §7: manifest owns panel definitions, no static catalogue/no second resolver. | Restore edge admin resolution (violates cutover). |
 | 2026-12-17 | Seed execution | HTTP manager API (can't create `system` routes) vs direct service + shared Postgres storage. | Dedicated `pnpm seed:admin-registry` using registry service (system method, transactions, snapshots, audit). | System designation is server-only; seed must satisfy the same validations/protections. | Use API for non-system rows; not acceptable for reserved routes. |
 | 2026-12-17 | Seed nav sections | Keep four static section slots vs generic section grouping from `section`/`order`. | Manifest sections injected into shell; first section unlabeled (preserves old top nav), later headings; detail routes `nav:false`. | Operators can rename/reorder/add sections without code; no static labels/paths. | Restore static nav props (violates cutover). |
@@ -86,10 +102,10 @@
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| Focused final vitest (contracts, seed, client manifest/routes/loader/admin, server registry + edge) | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/seeding/src/profiles/platform/admin-registry-seed.test.ts packages/client/src/platform/admin-manifest.test.ts packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/admin/components/shell/AdminNav.test.tsx packages/client/src/admin/components/account/account-admin.test.tsx packages/client/src/admin/nav-rules.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/edge --testTimeout=180000` | 0 | **22 files, 222 tests passed** (final combined; after later seam test rerun manifest 14 passed) |
-| Seeding focus | `pnpm vitest run packages/seeding/src/profiles/platform/admin-registry-seed.test.ts --testTimeout=120000` | 0 | 4 tests passed (seed validation/publish/tenant-leak/idempotency/re-publish/system lock) |
+| Focused final vitest after review fixes | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/seeding/src/profiles/platform/admin-registry-seed.test.ts packages/client/src/platform/admin-manifest.test.ts packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/admin/components/shell/AdminNav.test.tsx packages/client/src/admin/components/account/account-admin.test.tsx packages/client/src/admin/nav-rules.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/edge --testTimeout=180000` | 0 | **22 files, 229 tests passed** |
+| Seeding focus | `pnpm vitest run packages/seeding/src/profiles/platform/admin-registry-seed.test.ts --testTimeout=120000` | 0 | **7 tests passed** — deterministic ids/no leak, extension gating, idempotency, non-destructive edits + nav lock, projection, >200 user records, concurrent seed |
 | Layout-defaults package | `pnpm vitest run packages/layout-defaults/src --testTimeout=120000` | 0 | 4 files, 13 tests passed (after ownership update) |
-| Server architecture guards | `pnpm vitest run packages/server/src/schema-lists.test.ts packages/server/src/mount-uniqueness.test.ts packages/server/src/module-state.test.ts packages/server/src/bootstrap-hygiene.test.ts packages/server/src/bootstrap-size.test.ts packages/server/src/contract-type-homes.test.ts packages/server/src/vocabulary-homes-guard.test.ts packages/server/src/duplicate-seams-guard.test.ts packages/server/src/route-layout-parity.test.ts packages/server/src/admin-single-store.test.ts packages/server/src/pure-helpers-guard.test.ts packages/server/src/test-imports-resolve.test.ts packages/server/src/platform/layer-direction.test.ts packages/server/src/client-boundary-guard.test.ts packages/server/src/kernel/layering-guard.test.ts packages/server/src/kernel/purity-guard.test.ts packages/server/src/layout-catalogue-boundary.test.ts --testTimeout=180000` | 0 | **17 files, 49 tests passed** |
+| Server guards + edge after review fixes | `pnpm vitest run` the 17 guard files + `packages/server/src/domains/edge --testTimeout=180000` | 0 | **25 files, 126 tests passed** |
 | Client guards (first run one guard fix needed) | `pnpm vitest run packages/client/src/path-literals.test.ts packages/client/src/no-hardcoded-copy.test.ts packages/client/src/boundary-casts.test.ts packages/client/src/catalog-vocabulary.test.ts packages/client/src/platform/surface-coverage.test.ts packages/client/src/platform/admin-spec-contract.test.ts packages/client/src/admin/no-permission-literals.test.ts --testTimeout=120000` | 0 after guard fix | 7 files, 18 tests passed (no-permission scanner now excludes `.test.tsx`; rerun final combined includes no-permission) |
 | Typecheck contracts | `pnpm --filter @noname/contracts typecheck` | 0 | clean |
 | Typecheck server | `pnpm --filter @noname/server typecheck` | 0 | clean |
@@ -100,12 +116,18 @@
 
 ## Evidence
 
-- Final combined vitest: 22 files, 222 tests passed, exit 0.
-- Seed runner test: 4 tests passed; first run created `ADMIN_PANEL_SEEDS.length` panels
-  (24, including manager capability record) and `ADMIN_ROUTE_SEEDS.length` routes (31), all
-  published with `publishedRevision === revision`; second run created/updated/published 0, same
-  revisions and one version snapshot for the manager route; draft edit then re-seed republished
-  canonical title; manager route archive/path change rejected `SYSTEM_ROUTE_LOCKED`.
+- Final combined vitest after review fixes: **22 files, 229 tests passed**, exit 0.
+- Seed runner tests: **7 passed**. First run created 24 panels / 31 routes with deterministic ids
+  and published them; row data/DTO/manifest contain no `seedKey`; seed key is only the internal
+  document `key`. Second run created/updated/published 0 with unchanged revisions/snapshots. A
+  draft title edit (and manager rename) survived re-seed; manager archive/path/nav change rejected
+  `SYSTEM_ROUTE_LOCKED`. >200 user-created panels did not affect seed matching; two concurrent
+  seed runs left exactly 24/31 unique rows. Tenant with stale `commerce:orders_view` but no
+  commerce install got no Orders; installing commerce exposed it.
+- Projection test: a manifest spec containing an action prop `createPlatformTenant` loses that
+  action for a read-only caller and keeps it for a caller with `releases:platform_write`; a real
+  platform panel route disappears for an empty-permission caller and returns with
+  `releases:platform_read`.
 - Manifest assertions: platform operator gets `/admin`, `/admin/platform`, `/admin/platform/admin-routes`;
   tenant admin gets no `surface:"platform"` route or manager panel; customer gets account but not home;
   tenant with `commerce:orders_view` gets `/admin/orders`.
@@ -113,26 +135,29 @@
   nav sections excluding `nav:false`, active nav via shared panel/prefix, tenant manifest has no
   platform route, empty/invalid/http/forbidden errors, unregistered capability error.
 - Boot test: telemetry start not awaited, session read happens, old edge path test plus new
-  manifest-path test renders panel with zero `/api/edge/schema` requests.
+  manifest-path test renders panel with zero `/api/edge/schema` requests; navigating to an
+  unmatched admin URL clears cached shell/panel/spec state and shows only the explicit error.
+- Manifest race tests: reset invalidates an in-flight request (late old ready state ignored);
+  overlapping `fresh` loads let only the newest generation emit ready.
 - `docs/2026-12-17/PLATFORM-ADMIN-CLIENT-CUTOVER.md` added; README has `pnpm seed:admin-registry` apply/reset.
 - No live URL/browser/stack/DB apply/full `pnpm verify`/build run in this lane (lane rules).
 
 ## Residuals
 
-- **Extension install gating:** the old edge `requiresExtension` flag for `admin_orders` is gone with
-  the static catalogue. Orders is still permission-gated (`commerce:orders_view`) and has no
-  platform metadata leak, but a tenant holding that permission without the extension installed would
-  receive the route. Follow-up: manifest install predicate. Old edge extension-panel gating test deleted.
-- **Spec component/action projection:** client renders manifest spec directly; route permissions
-  were seeded to match every panel's component requirement (workflows stricter), and domain APIs
-  remain write authority. The old server `filterSpecForPermissions` component/action stripping is
-  not reapplied to manifest specs. Follow-up: server-side manifest spec projection.
+- **Extension gating:** restored as server manifest authority; `admin_orders` requires both
+  `commerce:orders_view` and the `commerce` extension install (bootstrap passes the install
+  service). No residual.
+- **Spec projection:** server manifest now projects spec panels (components/actions). Components
+  whose write affordance is hardcoded inside code (not a spec action prop, e.g. PlatformTenantsAdmin)
+  still rely on their domain API guards; a future capability-level projection can tighten their
+  buttons. No spec-level regression.
 - **L31 capability file overlap:** both branches now have
   `packages/client/src/platform/admin-panel-capabilities.ts`. Our branch is a null-returning seam
   with L31's `adminPanelCapabilitySpec(panel)` signature; keep L31's implementation at merge.
   Seed manager route resolves route but shows explicit "capability not registered" until that lands.
 - **Seed CLI untested against real Postgres** (memory-store service tests only); DB apply/`seed:admin-registry`
-  run is coordinator-owned. Seed runner lists one page of 200 (current seed is 24 panels/31 routes).
+  run is coordinator-owned. Deterministic ids/keys are new; no production data backport is provided
+  (no earlier registry seed was applied per this lane's ledger).
 - **Operator `/session` still returns empty roles/permissions** (pre-existing boot residual); manifest
   filtering is server-side from the verified actor, not `/session`; platform nav now comes from the
   manifest, so this no longer blocks rendering. Live walk still owed.

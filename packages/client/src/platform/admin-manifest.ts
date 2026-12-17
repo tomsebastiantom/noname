@@ -17,7 +17,13 @@ import { adminPanelCapabilitySpec } from "./admin-panel-capabilities";
  * definitions. There is deliberately no static route/nav fallback: a missing, empty or invalid
  * manifest is an explicit error state, and an unmatched `/admin/...` path is "not available".
  */
-export type AdminManifestErrorCode = "unauthorized" | "forbidden" | "http" | "invalid" | "empty";
+export type AdminManifestErrorCode =
+  | "unauthorized"
+  | "forbidden"
+  | "http"
+  | "invalid"
+  | "empty"
+  | "stale";
 
 export class AdminManifestError extends Error {
   readonly code: AdminManifestErrorCode;
@@ -35,7 +41,8 @@ export type AdminManifestState =
   | { status: "error"; manifest: AdminManifest | null; error: AdminManifestError };
 
 let state: AdminManifestState = { status: "idle", manifest: null, error: null };
-let inflight: Promise<AdminManifest> | null = null;
+let generation = 0;
+let inflight: { generation: number; promise: Promise<AdminManifest> } | null = null;
 const listeners = new Set<() => void>();
 
 function emit(next: AdminManifestState): void {
@@ -58,6 +65,9 @@ export function useAdminManifest(): AdminManifestState {
 
 /** Login/logout or a role change: the cached manifest belongs to a different authority. */
 export function resetAdminManifest(): void {
+  // Bump the generation so a late completion from the previous authority can never emit ready or
+  // error state into the new session's manifest store.
+  generation += 1;
   inflight = null;
   emit({ status: "idle", manifest: null, error: null });
 }
@@ -75,9 +85,10 @@ function manifestErrorForStatus(status: number): AdminManifestError {
  */
 export async function loadAdminManifest(options: { fresh?: boolean } = {}): Promise<AdminManifest> {
   if (!options.fresh && state.manifest) return state.manifest;
-  if (!options.fresh && inflight) return inflight;
+  if (!options.fresh && inflight) return inflight.promise;
+  const requestGeneration = ++generation;
   emit({ status: "loading", manifest: state.manifest, error: null });
-  const request = (async () => {
+  const raw = (async (): Promise<AdminManifest> => {
     let res: Response;
     try {
       res = await fetchWithTimeout(
@@ -114,14 +125,28 @@ export async function loadAdminManifest(options: { fresh?: boolean } = {}): Prom
       );
     }
     return parsed.data;
-  })().then(
+  })();
+  const request = raw.then(
     (manifest) => {
-      if (inflight === request) inflight = null;
+      if (requestGeneration !== generation) {
+        throw new AdminManifestError(
+          "stale",
+          "This admin manifest response belongs to a session that has since changed.",
+        );
+      }
+      if (inflight?.generation === requestGeneration) inflight = null;
       emit({ status: "ready", manifest, error: null });
       return manifest;
     },
     (cause: unknown) => {
-      if (inflight === request) inflight = null;
+      if (requestGeneration !== generation) {
+        // Do not emit: a reset or a newer fresh request owns the store now.
+        throw new AdminManifestError(
+          "stale",
+          "This admin manifest response belongs to a session that has since changed.",
+        );
+      }
+      if (inflight?.generation === requestGeneration) inflight = null;
       const error =
         cause instanceof AdminManifestError
           ? cause
@@ -133,7 +158,7 @@ export async function loadAdminManifest(options: { fresh?: boolean } = {}): Prom
       throw error;
     },
   );
-  inflight = request;
+  inflight = { generation: requestGeneration, promise: request };
   return request;
 }
 

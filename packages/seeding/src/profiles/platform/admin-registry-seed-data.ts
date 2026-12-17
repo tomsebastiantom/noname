@@ -63,6 +63,7 @@ export type AdminRouteSeed = {
   surface: "tenant" | "platform" | "both";
   requiredPermissions: string[];
   requiredAnyPermissions?: string[];
+  requiredExtension?: string;
   nav: boolean;
   icon: null;
   system: boolean;
@@ -219,6 +220,7 @@ type RouteInput = {
   surface: "tenant" | "platform" | "both";
   permissions?: string[];
   permissionsFrom?: PermissionRule;
+  requiredExtension?: string;
   nav?: boolean;
   system?: boolean;
 };
@@ -239,6 +241,7 @@ function routeFrom(input: RouteInput): AdminRouteSeed {
     ...(fromRule.requiredAnyPermissions
       ? { requiredAnyPermissions: fromRule.requiredAnyPermissions }
       : {}),
+    ...(input.requiredExtension ? { requiredExtension: input.requiredExtension } : {}),
     nav: input.nav !== false,
     icon: null,
     system: input.system === true,
@@ -264,8 +267,8 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   routeFrom({ key: "workflows.editor", path: "/admin/workflows/:workflowId", panelKey: "admin_workflows_editor", title: "Workflows", section: "Navigation", order: 51, surface: "tenant", permissionsFrom: WORKFLOWS_ROUTE, nav: false }),
   routeFrom({ key: "layout", path: "/admin/layout", panelKey: "admin_layout", title: "Layouts", section: "Navigation", order: 60, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.layout }),
   routeFrom({ key: "layout.detail", path: "/admin/layout/:templateName", panelKey: "admin_layout", title: "Layouts", section: "Navigation", order: 61, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.layout, nav: false }),
-  routeFrom({ key: "orders", path: "/admin/orders", panelKey: "admin_orders", title: "Orders", section: "Navigation", order: 70, surface: "tenant", permissionsFrom: ordersExtension.panel.permission }),
-  routeFrom({ key: "orders.detail", path: "/admin/orders/:orderId", panelKey: "admin_orders", title: "Orders", section: "Navigation", order: 71, surface: "tenant", permissionsFrom: ordersExtension.panel.permission, nav: false }),
+  routeFrom({ key: "orders", path: "/admin/orders", panelKey: "admin_orders", title: "Orders", section: "Navigation", order: 70, surface: "tenant", permissionsFrom: ordersExtension.panel.permission, requiredExtension: "commerce" }),
+  routeFrom({ key: "orders.detail", path: "/admin/orders/:orderId", panelKey: "admin_orders", title: "Orders", section: "Navigation", order: 71, surface: "tenant", permissionsFrom: ordersExtension.panel.permission, requiredExtension: "commerce", nav: false }),
 
   routeFrom({ key: "auth", path: "/admin/settings/auth", panelKey: "admin_auth", title: "Auth settings", section: "Settings", order: 100, surface: "tenant", permissionsFrom: AUTH_ROUTE }),
   routeFrom({ key: "auth.login", path: "/admin/settings/login", panelKey: "admin_auth", title: "Auth settings", section: "Settings", order: 101, surface: "tenant", permissionsFrom: AUTH_ROUTE, nav: false }),

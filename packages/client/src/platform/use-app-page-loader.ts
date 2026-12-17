@@ -457,13 +457,36 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         return;
       } catch (err) {
         if (isStale()) return;
+        if (err instanceof AdminManifestError && err.code === "stale") {
+          // A reset or a newer manifest request owns the store; that request will settle the page.
+          return;
+        }
         if (err instanceof AdminManifestError && err.code === "unauthorized") {
+          clearAdminPanelCache();
+          adminShellCacheRef.current = null;
+          contentRef.current = null;
+          setAdminBaseShellProps(null);
+          setAdminPanelSpec(null);
+          setSpec(null);
+          setComposeMode("full");
+          setShellKey("");
           clearSession();
           invalidateSessionSnapshot();
           resetAdminManifest();
           redirectToLoginAfterUnauthorized();
           return;
         }
+        // No stale panel may stay mounted under the explicit error: a moved/deleted/missing route
+        // or an invalid manifest must render only the unavailable/error state.
+        clearAdminPanelCache();
+        adminShellCacheRef.current = null;
+        contentRef.current = null;
+        setAdminBaseShellProps(null);
+        setAdminPanelSpec(null);
+        setSpec(null);
+        setComposeMode("full");
+        setShellKey("");
+        setEditorShellSpec(null);
         setError(prefetchFailureMessage(err) ?? (err instanceof Error ? err.message : String(err)));
         setLoading(false);
         setNavigating(false);

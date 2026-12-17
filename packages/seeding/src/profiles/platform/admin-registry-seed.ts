@@ -1,9 +1,6 @@
+import { createHash } from "node:crypto";
 import type { WriteAudit } from "@noname/auth";
-import type {
-  AdminPanelDraft,
-  AdminRouteDraft,
-  AdminRouteDto,
-} from "@noname/contracts";
+import type { AdminPanelDraft, AdminRouteDraft } from "@noname/contracts";
 import type { PlatformAdminService } from "../../../../server/src/domains/platform-admin/index";
 import {
   ADMIN_PANEL_SEEDS,
@@ -23,19 +20,21 @@ export interface AdminRegistrySeedOptions {
 }
 
 const SEED_ACTOR: WriteAudit = { actorType: "service", actorId: "seed:admin-registry" };
-const PAGE_LIMIT = 200;
 
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .filter((key) => record[key] !== undefined)
-      .map((key) => `${JSON.stringify(key)}:${stable(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
+/**
+ * Deterministic document id for one seed key in one organization (UUID v5-compatible shape via
+ * SHA-1). The documents primary key then makes a concurrent second seed fail instead of inserting a
+ * duplicate; the row's `key` column also carries the seed key and is unique per org/type.
+ */
+export function adminSeedUuid(orgId: string, seedKey: string): string {
+  const bytes = createHash("sha1")
+    .update(`noname:admin-registry:${orgId}:${seedKey}`)
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = ((bytes[6] as number) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] as number) & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function panelDraft(seed: AdminPanelSeed): AdminPanelDraft {
@@ -59,59 +58,19 @@ function routeDraft(seed: AdminRouteSeed, panelRef: string): AdminRouteDraft {
     surface: seed.surface,
     requiredPermissions: seed.requiredPermissions,
     ...(seed.requiredAnyPermissions ? { requiredAnyPermissions: seed.requiredAnyPermissions } : {}),
+    ...(seed.requiredExtension ? { requiredExtension: seed.requiredExtension } : {}),
     nav: seed.nav,
   };
 }
 
-function expectedPanelData(seed: AdminPanelSeed): Record<string, unknown> {
-  const draft = panelDraft(seed);
-  return {
-    title: draft.title,
-    description: draft.description ?? null,
-    renderMode: draft.renderMode,
-    ...(draft.renderMode === "spec" ? { spec: draft.spec } : { panelKey: draft.panelKey }),
-    contentRefs: draft.contentRefs ?? [],
-    seedKey: seed.seedKey,
-  };
-}
-
-function expectedRouteData(seed: AdminRouteSeed, panelRef: string): Record<string, unknown> {
-  return {
-    path: seed.path,
-    panelRef,
-    title: seed.title,
-    section: seed.section,
-    order: seed.order,
-    icon: seed.icon,
-    surface: seed.surface,
-    requiredPermissions: seed.requiredPermissions,
-    ...(seed.requiredAnyPermissions ? { requiredAnyPermissions: seed.requiredAnyPermissions } : {}),
-    ...(seed.nav === false ? { nav: false } : {}),
-    system: seed.system,
-    seedKey: seed.seedKey,
-  };
-}
-
-async function listAllPanels(service: PlatformAdminService, orgId: string) {
-  return (
-    await service.listPanels(orgId, { status: null, q: null, surface: null }, { limit: PAGE_LIMIT, position: null })
-  ).items;
-}
-
-async function listAllRoutes(service: PlatformAdminService, orgId: string) {
-  return (
-    await service.listRoutes(orgId, { status: null, q: null, surface: null }, { limit: PAGE_LIMIT, position: null })
-  ).items;
-}
-
 /**
- * Apply the canonical admin registry to one platform organization.
+ * Apply the canonical admin registry to one platform organization **non-destructively**.
  *
  * Every write goes through the registry service's transaction/CAS/validation/publication path.
- * Records are identified by their server-only `seedKey`; re-running with unchanged data is a no-op
- * (no revision bump, no new snapshot). Presentation edits made through the manager survive until a
- * seed changes the canonical definition, and a system route's reserved fields stay locked by the
- * service exactly as for any other caller.
+ * Records are identified by a deterministic document id/key derived from their seed key, so a
+ * re-run (and even a concurrent run, via the primary/unique key) never duplicates a record. An
+ * existing seed record is left alone: operator edits, renames, moves, reorderings and publication
+ * state are never overwritten. Only missing seed records are created (drafts) and published.
  */
 export async function seedAdminRegistry(
   service: PlatformAdminService,
@@ -125,110 +84,58 @@ export async function seedAdminRegistry(
     routes: { created: 0, updated: 0, published: 0, unchanged: 0 },
   };
 
-  const existingPanels = await listAllPanels(service, orgId);
-  const panelsByKey = new Map(
-    existingPanels
-      .filter((panel) => typeof panel.data.seedKey === "string")
-      .map((panel) => [panel.data.seedKey as string, panel]),
-  );
   const panelIds = new Map<string, string>();
-
   for (const seed of ADMIN_PANEL_SEEDS) {
-    const existing = panelsByKey.get(seed.seedKey);
-    let current = existing;
-    let changed = false;
-    if (!current) {
-      current = await service.createPanel(orgId, panelDraft(seed), actor, { seedKey: seed.seedKey });
-      summary.panels.created += 1;
-      changed = true;
-      log(`panel ${seed.key}: created as draft`);
-    } else {
-      if (current.status === "archived") {
+    const id = adminSeedUuid(orgId, seed.seedKey);
+    panelIds.set(seed.key, id);
+    const existing = await service.getPanel(orgId, id);
+    if (existing) {
+      const key = await service.getPanelSeedKey(orgId, id);
+      if (key !== seed.seedKey) {
         throw new Error(
-          `admin registry seed: panel seed '${seed.seedKey}' is archived; restore or reset the registry before re-seeding`,
+          `admin registry seed: document '${id}' is not seed record '${seed.seedKey}' (key '${key ?? "null"}')`,
         );
       }
-      const expected = expectedPanelData(seed);
-      if (stable(current.data) !== stable(expected)) {
-        current = await service.savePanel({
-          orgId,
-          id: current.id,
-          actor,
-          input: { ...panelDraft(seed), expectedRevision: current.revision },
-        });
-        summary.panels.updated += 1;
-        changed = true;
-        log(`panel ${seed.key}: draft updated`);
-      }
-    }
-
-    if (changed || current.status !== "published" || current.publishedRevision !== current.revision) {
-      current = await service.publishPanel(orgId, current.id, current.revision, actor);
-      summary.panels.published += 1;
-      log(`panel ${seed.key}: published revision ${current.revision}`);
-    } else {
       summary.panels.unchanged += 1;
+      continue;
     }
-    panelIds.set(seed.key, current.id);
+    let current = await service.createPanel(orgId, panelDraft(seed), actor, {
+      key: seed.seedKey,
+      id,
+    });
+    summary.panels.created += 1;
+    log(`panel ${seed.key}: created as draft`);
+    current = await service.publishPanel(orgId, current.id, current.revision, actor);
+    summary.panels.published += 1;
+    log(`panel ${seed.key}: published revision ${current.revision}`);
   }
 
-  const existingRoutes = await listAllRoutes(service, orgId);
-  const routesByKey = new Map(
-    existingRoutes
-      .filter((route) => typeof route.data.seedKey === "string")
-      .map((route) => [route.data.seedKey as string, route]),
-  );
-
   for (const seed of ADMIN_ROUTE_SEEDS) {
+    const id = adminSeedUuid(orgId, seed.seedKey);
     const panelRef = panelIds.get(seed.panelKey);
     if (!panelRef) {
       throw new Error(`admin registry seed: route ${seed.key} references missing panel ${seed.panelKey}`);
     }
-    const existing = routesByKey.get(seed.seedKey);
-    let current: AdminRouteDto | undefined = existing;
-    let changed = false;
-    if (!current) {
-      const draft = routeDraft(seed, panelRef);
-      current = seed.system
-        ? await service.createSystemRoute(orgId, draft, actor, { seedKey: seed.seedKey })
-        : await service.createRoute(orgId, draft, actor, { seedKey: seed.seedKey });
-      summary.routes.created += 1;
-      changed = true;
-      log(`route ${seed.key} (${seed.path}): created as draft`);
-    } else {
-      if (current.status === "archived") {
+    const existing = await service.getRoute(orgId, id);
+    if (existing) {
+      const key = await service.getRouteSeedKey(orgId, id);
+      if (key !== seed.seedKey) {
         throw new Error(
-          `admin registry seed: route seed '${seed.seedKey}' is archived; restore or reset the registry before re-seeding`,
+          `admin registry seed: document '${id}' is not seed record '${seed.seedKey}' (key '${key ?? "null"}')`,
         );
       }
-      const expected = expectedRouteData(seed, panelRef);
-      if (stable(current.data) !== stable(expected)) {
-        current = await service.saveRoute({
-          orgId,
-          id: current.id,
-          actor,
-          input: {
-            ...routeDraft(seed, panelRef),
-            // Explicit values clear fields an operator may have added; the service keeps existing
-            // optional route facts only when the caller omitted them.
-            nav: seed.nav,
-            requiredAnyPermissions: seed.requiredAnyPermissions ?? [],
-            expectedRevision: current.revision,
-          },
-        });
-        summary.routes.updated += 1;
-        changed = true;
-        log(`route ${seed.key} (${seed.path}): draft updated`);
-      }
-    }
-
-    if (changed || current.status !== "published" || current.publishedRevision !== current.revision) {
-      current = await service.publishRoute(orgId, current.id, current.revision, actor);
-      summary.routes.published += 1;
-      log(`route ${seed.key} (${seed.path}): published revision ${current.revision}`);
-    } else {
       summary.routes.unchanged += 1;
+      continue;
     }
+    const draft = routeDraft(seed, panelRef);
+    let current = seed.system
+      ? await service.createSystemRoute(orgId, draft, actor, { key: seed.seedKey, id })
+      : await service.createRoute(orgId, draft, actor, { key: seed.seedKey, id });
+    summary.routes.created += 1;
+    log(`route ${seed.key} (${seed.path}): created as draft`);
+    current = await service.publishRoute(orgId, current.id, current.revision, actor);
+    summary.routes.published += 1;
+    log(`route ${seed.key} (${seed.path}): published revision ${current.revision}`);
   }
 
   return summary;

@@ -58,12 +58,6 @@ export const adminPanelDataSchema = z
     spec: adminPanelSpecSchema.optional(),
     panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
     contentRefs: z.array(z.string().uuid()).max(50),
-    /**
-     * Server/seed-only stable identity. HTTP create/save bodies never accept it (strict schemas
-     * below omit it) and the service preserves a stored value across saves; it is how a bootstrap
-     * or seed can update one definition without depending on its editable title. Never rendered.
-     */
-    seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.renderMode === "spec") {
@@ -145,8 +139,6 @@ export const adminPanelSaveSchema = z
     spec: adminPanelSpecSchema.optional(),
     panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
     contentRefs: z.array(z.string().uuid()).max(50).optional(),
-    /** Accepted so a client can return its DTO unchanged; the service ignores it and keeps the stored key. */
-    seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
     expectedRevision: z.number().int().positive(),
   })
   .superRefine((value, ctx) => {
@@ -274,8 +266,12 @@ export const adminRouteDataSchema = z.strictObject({
    */
   nav: z.boolean().optional(),
   system: z.boolean(),
-  /** Server/seed-only stable identity; see the panel field of the same name. */
-  seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
+  /**
+   * Extension that must be installed in the caller's org for this route to be visible. The server
+   * manifest is authoritative: a tenant holding a stale permission but without the extension never
+   * receives the route or its panel.
+   */
+  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
 });
 export type AdminRouteData = z.infer<typeof adminRouteDataSchema>;
 
@@ -291,6 +287,7 @@ export const adminRouteDraftSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
+  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
 });
 export type AdminRouteDraft = z.infer<typeof adminRouteDraftSchema>;
 
@@ -306,8 +303,7 @@ export const adminRouteSaveSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
-  /** Accepted so a client can return its DTO unchanged; the service ignores it and keeps the stored key. */
-  seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
+  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   expectedRevision: z.number().int().positive(),
 });
 export type AdminRouteSaveInput = z.infer<typeof adminRouteSaveSchema>;

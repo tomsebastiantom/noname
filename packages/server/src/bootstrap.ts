@@ -890,7 +890,7 @@ export async function createApp(): Promise<Hono> {
   });
   // Platform-controlled admin panels/routes: platform-only management API + the signed-in manifest.
   // The shared documents storage supplies the reserved admin_* rows, version history and op log.
-  mountPlatformAdminRoutes(app, { storage });
+  mountPlatformAdminRoutes(app, { storage, extensionInstalls });
 
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
   // One store and one audit sink for both transports: the MCP call and the HTTP call must use the

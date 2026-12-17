@@ -103,6 +103,9 @@ export interface PlatformAdminWriteTx extends PlatformAdminReads {
     type: PlatformAdminDocumentType;
     data: Record<string, unknown>;
     audit: PlatformAdminWriteAudit;
+    /** Deterministic document identity / key for a server seed record. */
+    id?: string;
+    key?: string;
   }): Promise<DocumentDTO>;
   /**
    * Compare-and-swap draft save. Returns null when the row is absent, archived or not at
@@ -168,6 +171,11 @@ export interface PlatformAdminServiceDeps {
   isKnownPanelKey?: (key: string) => boolean;
   /** Override kernel/vertical permission vocabulary (defaults to `@noname/auth`'s `isKnownPermission`). */
   isKnownPermission?: (key: string) => boolean;
+  /**
+   * Enabled extension names for an org. The manifest uses it for routes declaring
+   * `requiredExtension`; absent means "no extension installed" (fail closed).
+   */
+  extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> };
 }
 
 export interface PlatformAdminSavePanelInput {
@@ -185,11 +193,12 @@ export interface PlatformAdminSaveRouteInput {
 }
 
 /**
- * Server/seed-only metadata for create calls. `seedKey` is stored on the definition as its stable
- * bootstrap identity. It is deliberately absent from the HTTP draft/save schemas.
+ * Server/seed-only metadata for create calls. `key` is stored in the document key column (unique
+ * per org/type) and `id` makes the row identity deterministic. Neither is part of the public DTO.
  */
 export interface PlatformAdminSeedOptions {
-  seedKey?: string;
+  key?: string;
+  id?: string;
 }
 
 export interface PlatformAdminManifestInput {
@@ -216,6 +225,8 @@ export interface PlatformAdminService {
     page: PlatformAdminListPageParams,
   ): Promise<AdminPanelPageDto>;
   getPanel(orgId: string, id: string): Promise<AdminPanelDto | null>;
+  /** Server/seed-only: document key (seed identity) of a panel, or null when absent. */
+  getPanelSeedKey(orgId: string, id: string): Promise<string | null>;
   createPanel(
     orgId: string,
     input: AdminPanelDraft,
@@ -247,6 +258,8 @@ export interface PlatformAdminService {
     page: PlatformAdminListPageParams,
   ): Promise<AdminRoutePageDto>;
   getRoute(orgId: string, id: string): Promise<AdminRouteDto | null>;
+  /** Server/seed-only: document key (seed identity) of a route, or null when absent. */
+  getRouteSeedKey(orgId: string, id: string): Promise<string | null>;
   createRoute(
     orgId: string,
     input: AdminRouteDraft,

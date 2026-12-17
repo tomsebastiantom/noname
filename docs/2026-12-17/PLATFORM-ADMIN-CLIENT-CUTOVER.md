@@ -35,16 +35,31 @@
 - **Seed runner:** `pnpm seed:admin-registry` (`packages/seeding/src/admin-registry-cli.ts`) uses
   the same `createPlatformAdminService` as the HTTP manager (validation, transactions/CAS,
   drafts, publication snapshots, audit). It requires `DATABASE_URL` and `PLATFORM_ORG_ID`.
-  Re-running is idempotent: records are matched by the server-only `seedKey`, unchanged rows are
-  not saved/published again, changed canonical definitions are saved + published. Seed CLI lets
+  Re-running is **non-destructive**: every seed record has a deterministic document id/key from
+  its seed key, a run only creates missing records, and existing seed records (including operator
+  renames, moves, reorderings, drafts and publication state) are never overwritten or republished.
+  The document primary/unique key also prevents a concurrent run from inserting duplicates, and
+  no listing page limit is involved. Seed CLI lets
   the reserved manager capability key through before the UI lane registers it; the server registry
   is otherwise unchanged. Apply: run migrations, then `pnpm seed:admin-registry`. Reset: fresh
   database (`podman compose down -v` or equivalent), migrate, seed again. There is no old static
   route fallback; do not delete system routes (the service refuses to archive them).
 
-## Contract additions (server-only seeding facts)
+## Manifest authority, projection and contract additions
 
-`admin_route` gained optional, validated fields, and `admin_panel` gained an optional `seedKey`:
+The client manifest store is generation-guarded: reset/logout and overlapping `fresh` loads bump
+the generation, and an older request's ready/error completion is discarded. The loader clears
+cached panel/shell state on any manifest/route error so a moved or deleted URL cannot leave the
+previous panel mounted under the error.
+
+The server manifest now projects every `renderMode:"spec"` panel through the same
+`filterSpecForPermissions` component/action table the edge used: components the caller may not see
+are dropped, action props requiring an unheld permission are stripped, and a panel with no visible
+content drops its route. Capability panels stay code-owned. Routes may also declare
+`requiredExtension`; the manifest is authoritative and hides the route/panel unless the caller's
+org has that extension installed.
+
+`admin_route` gained optional, validated fields (all omitted from normal manifests when absent):
 
 - `requiredAnyPermissions: PermissionKey[]` — disjunctive requirement in addition to the AND list
   `requiredPermissions`. Needed because the old nav rules use OR (`any staff permission` for the
@@ -52,8 +67,12 @@
   dropped legitimate roles.
 - `nav: false` — resolvable by direct URL but not a generated sidebar entry (workflow editor,
   review/policy, aliases, detail patterns).
-- `seedKey` — server/seed-only stable identity. HTTP draft (create) bodies reject it; a save may
-  return its DTO unchanged but the service ignores the supplied value and keeps the stored key.
+- `requiredExtension` — extension that must be installed in the caller's org; checked in the
+  server manifest through the extension-install service (fail closed when absent).
+
+Seed identity is no longer part of panel/route `data`: the seed key lives in the document `key`
+column (unique per org/type) and the seed runner passes a deterministic document id. Neither is
+part of DTOs, manifest payloads or version data, so `seedKey` cannot leak to clients.
 
 The optional fields are omitted from normal manifests when absent. The manager UI can ignore
 them without losing seeded values; adding UI support is a follow-up, not a dual read/write mode.
@@ -63,13 +82,10 @@ them without losing seeded values; adding UI support is a follow-up, not a dual 
 Scoped tests/typechecks and exact counts are in `docs/progress/impl-platform-admin-client.md`.
 Known residuals after this cutover:
 
-- Extension install gating that used the edge's old `requiresExtension` layout flag no longer
-  applies to the seeded commerce Orders admin route. The route is still permission-gated
-  (`commerce:orders_view`) and no platform-metadata leak exists; wiring an install predicate into
-  the manifest is a server follow-up.
-- Component/action-level spec projection (the old `filterSpecForPermissions`) is not reapplied to
-  manifest specs on the client. Route-level required permissions were carried to cover every
-  seeded panel's components; domain APIs remain the write authority. A server-side manifest spec
-  projection can be added later without changing this router.
+- The seeded commerce Orders route now requires both `commerce:orders_view` and the `commerce`
+  extension install; without the install the server manifest omits the route and its panel.
+- Manifest spec projection is server-side; components whose write behavior is hardcoded inside a
+  code component (not a spec action prop) still rely on their domain API guards for write
+  enforcement. A future capability-level projection can tighten their affordances.
 - No live stack/browser/DB apply was run in this lane (coordinator owns migrations, `seed:admin-registry`
   on the real DB, full gates and live walk).

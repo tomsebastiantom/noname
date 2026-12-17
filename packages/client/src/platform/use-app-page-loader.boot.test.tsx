@@ -324,5 +324,16 @@ describe("useAppPageLoader platform-operator boot", () => {
     expect(latest?.adminPanelSpec).not.toBeNull();
     expect(latest?.loading).toBe(false);
     expect(latest?.error).toBeNull();
+
+    // A URL removed from the manifest must not leave the previously cached panel mounted under
+    // the error banner: the explicit unavailable state is the only content.
+    await renderProbe("/admin/unknown-after-move", "storefront", true);
+    await act(async () => {
+      await flush();
+    });
+    expect(latest?.error).toMatch(/not available/i);
+    expect(latest?.adminBaseShellProps).toBeNull();
+    expect(latest?.adminPanelSpec).toBeNull();
+    expect(latest?.spec).toBeNull();
   });
 });

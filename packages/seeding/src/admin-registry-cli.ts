@@ -17,8 +17,8 @@ import { PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY } from "./profiles/platform/adm
  * Requires DATABASE_URL and PLATFORM_ORG_ID. It talks to the shared documents storage directly
  * (no API process needed), through the same registry service the HTTP manager uses: validation,
  * transaction/CAS, drafts, immutable publication snapshots and the `document_ops` audit all run
- * exactly as they do for an operator. Re-running is idempotent; pass `--force` only to print
- * progress for unchanged rows (the writes are still no-ops).
+ * exactly as they do for an operator. Creation is deterministic; re-running is non-destructive and
+ * only adds missing seed records, preserving operator edits.
  */
 const databaseUrl = process.env.DATABASE_URL?.trim();
 const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();

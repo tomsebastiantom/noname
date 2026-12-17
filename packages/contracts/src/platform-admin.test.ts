@@ -4,7 +4,6 @@ import {
   adminPanelDataSchema,
   adminPanelDraftSchema,
   adminPanelDtoSchema,
-  adminPanelSaveSchema,
   adminRouteDataSchema,
   adminRouteDraftSchema,
   adminRouteDtoSchema,
@@ -202,32 +201,24 @@ describe("admin route contract", () => {
     expect(
       adminRouteDraftSchema.safeParse({ ...validRoute, requiredAnyPermissions: ["nope"] }).success,
     ).toBe(false);
-    // seedKey is stored/normalized state for the seed runner only. Create bodies reject it; a save
-    // may return its DTO unchanged (parse accepts it) but the service ignores it and keeps the stored key.
-    expect(adminRouteDataSchema.safeParse({ ...validStoredRoute, seedKey: "admin_route.home" }).success).toBe(
-      true,
-    );
-    expect(adminRouteDataSchema.safeParse({ ...validStoredRoute, seedKey: "Bad Key" }).success).toBe(false);
-    expect(adminRouteDraftSchema.safeParse({ ...validRoute, seedKey: "admin_route.home" }).success).toBe(
-      false,
-    );
+    // Route-level extension predicate: optional, validated, and round-trips through draft/save/data.
+    const extensionDraft = adminRouteDraftSchema.parse({
+      ...validRoute,
+      requiredExtension: "commerce",
+    });
+    expect(extensionDraft.requiredExtension).toBe("commerce");
     expect(
-      adminRouteSaveSchema.safeParse({ ...validRoute, expectedRevision: 1, seedKey: "admin_route.home" })
-        .success,
-    ).toBe(true);
-    expect(adminPanelDataSchema.safeParse({ ...validCapabilityPanel, seedKey: "admin_panel.home" }).success).toBe(
-      true,
-    );
-    expect(adminPanelDraftSchema.safeParse({ ...validCapabilityPanel, seedKey: "admin_panel.home" }).success).toBe(
-      false,
-    );
-    // A save accepts the DTO field (ignored by the service) so manager UI saves do not 400.
+      adminRouteDraftSchema.safeParse({ ...validRoute, requiredExtension: "Bad Extension" }).success,
+    ).toBe(false);
     expect(
-      adminPanelSaveSchema.safeParse({
-        ...validCapabilityPanel,
-        seedKey: "admin_panel.home",
+      adminRouteSaveSchema.safeParse({
+        ...validRoute,
+        requiredExtension: "commerce",
         expectedRevision: 1,
       }).success,
+    ).toBe(true);
+    expect(
+      adminRouteDataSchema.safeParse({ ...validStoredRoute, requiredExtension: "commerce" }).success,
     ).toBe(true);
   });
 });
