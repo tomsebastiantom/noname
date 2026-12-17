@@ -1,7 +1,9 @@
 # RFC — Platform-owned admin panels and routes
 
-**Status:** **Proposed for owner approval.** Design and investigation only; no product code,
-schema, route or data was changed for this RFC. Implementation waits for explicit approval.
+**Status:** **Approved by owner on 2026-12-17; implementation in progress.** The approval
+includes the separate platform-owned admin panel/route document family, platform-only
+permissions, tenant-content editing excluded from v1, manual Add tenant in platform admin,
+and manager UI for admin panels/routes.
 **Baseline:** `main @ 765f5fd7`, reviewed 2026-12-17 on the remote k3s-backed stack.
 **Related:** [Evaluation — content surfaces](../2026-12-16/EVALUATION-CONTENT-SURFACES.md),
 [RFC — API pagination](../2026-12-16/RFC-API-PAGINATION.md),
