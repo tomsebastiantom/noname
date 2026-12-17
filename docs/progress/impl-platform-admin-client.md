@@ -1,7 +1,7 @@
 # impl-platform-admin-client — manifest-driven admin router/nav + registry seed
 
-**State:** review P1 fixes + final delta pending-draft retry complete on branch; scoped tests/typechecks green; awaiting re-review/merge/live gates (coordinator)
-**Branch / SHA:** lane/platform-admin-client @ `b91765c5f07c87b5fb8d37fdf89c4c7dd2c3e2eb` (final delta pending-draft retry; previous code `f48cae1c`, `2ff389d1`, `d9785c27`, `709c7ee3`, `070364b4`; this ledger update follows on top)
+**State:** merged `main` (df331cb8, UI lane) into lane branch; conflicts resolved preserving both sides; focused tests/typechecks green; awaiting coordinator re-merge/live gates
+**Branch / SHA:** lane/platform-admin-client @ `87029dd055e6dd5c7e9469bd3b06dec684cdbfcb` (merge commit; prior code `b91765c5`, `f48cae1c`, `2ff389d1`, `d9785c27`, `709c7ee3`, `070364b4`; this ledger update follows on top)
 **Wave:** 2 — 2026-12-17 platform-admin
 **Owns:** client admin routing/nav/loader, layout-defaults admin catalogue removal, platform-admin seed data/runner, minimal manifest contract/service extensions, docs for this lane.
 **Updated:** 2026-12-17T21:20:00Z
@@ -71,12 +71,13 @@
   controls in `PlatformTenantsAdmin`/`SchedulesAdmin` read it and hide create/backfill/invite/
   release/purge/schedule controls without `releases:platform_write` (the old `/session` projection
   omits platform grants).
-- **L31 coordination:** client `admin-panel-capabilities.ts` seam now matches L31's file/interface
-  (`adminPanelCapabilitySpec(panel, access)` imported by `admin-manifest.ts`, with route surface +
-  effective granted permissions from the manifest); this branch's copy returns
-  null (no manager UI), L31's implementation should win during merge. Existing pages are all
-  spec-based, so no capability is needed for them. Seed data still references the reserved manager
-  capability key.
+- **Main merge (df331cb8, UI lane):** resolved the two expected conflicts:
+  `admin-panel-capabilities.ts` takes the UI lane's finalized shared registry/resolver
+  (`adminPanelCapabilitySpec(panel, access)`, contracts capability vocabulary, manager renderer
+  and surface/permission guards); `platform-admin/service.ts` keeps both our manifest projection /
+  requiredAny/nav/requiredExtension handling and the UI lane's capability surface compatibility
+  checks (draft save/publish/reverse live-route validation and manifest mismatch error). Existing
+  pages are all seeded as `spec`; only the manager capability is code-registered.
 - **Docs:** `docs/2026-12-17/PLATFORM-ADMIN-CLIENT-CUTOVER.md` records decisions, contract
   additions, seed apply/reset and residuals.
 
@@ -86,8 +87,7 @@
 
 ## Next
 
-1. Coordinator review/merge; resolve the expected same-path `admin-panel-capabilities.ts` overlap
-   by keeping L31's renderable-key registry (our seam call signature is compatible).
+1. Coordinator re-merge the resolved branch into `main` after df331cb8.
 2. Apply migrations + run `pnpm seed:admin-registry` against the real DB; live walk `/admin` and
    `/admin/platform` as operator (expect manifest nav) and tenant `/admin` (no Platform nav;
    `/admin/platform` generic unavailable). Confirm L31 manager capability registered.
@@ -111,6 +111,8 @@
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
+| Merged focused suite (main df331cb8 + lane) | `pnpm vitest run` contracts platform-admin, seeding admin-registry-seed, client admin-manifest/capabilities/AdminRoutesManager/platform-admin actions/routes/loader/AdminNav/account/nav/no-permission, server platform-admin + edge (`--testTimeout=180000`) | 0 | **25 files, 261 tests passed** |
+| Merged typechecks | contracts, seeding, server, client, auth, catalog, layout-defaults `pnpm --filter @noname/<pkg> typecheck` | 0 | all clean |
 | Focused final vitest after review fixes | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/seeding/src/profiles/platform/admin-registry-seed.test.ts packages/client/src/platform/admin-manifest.test.ts packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/admin/components/shell/AdminNav.test.tsx packages/client/src/admin/components/account/account-admin.test.tsx packages/client/src/admin/nav-rules.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/edge --testTimeout=180000` | 0 | **22 files, 230 tests passed** |
 | Seeding focus | `pnpm vitest run packages/seeding/src/profiles/platform/admin-registry-seed.test.ts --testTimeout=180000` | 0 | **8 tests passed** — adds pending-draft publication retry after interrupted panel/route publish; concurrent runs both fulfilled |
 | Layout-defaults package | `pnpm vitest run packages/layout-defaults/src --testTimeout=120000` | 0 | 4 files, 13 tests passed (after ownership update) |
@@ -164,9 +166,8 @@
   effective `permissions` and hide unless `releases:platform_write` is held; other code-owned
   components retain their existing affordance checks and all domain APIs remain the write authority.
 - **L31 capability file overlap:** both branches now have
-  `packages/client/src/platform/admin-panel-capabilities.ts`. Our branch is a null-returning seam
-  with L31's finalized `adminPanelCapabilitySpec(panel, access)` signature; keep L31's implementation at merge.
-  Seed manager route resolves route but shows explicit "capability not registered" until that lands.
+  `packages/client/src/platform/admin-panel-capabilities.ts`. Resolved in merge `87029dd0` by taking the
+  UI lane's finalized shared registry/resolver with `adminPanelCapabilitySpec(panel, access)`.
 - **Seed CLI untested against real Postgres** (memory-store service tests only); DB apply/`seed:admin-registry`
   run is coordinator-owned. Deterministic ids/keys are new; no production data backport is provided
   (no earlier registry seed was applied per this lane's ledger).
@@ -181,8 +182,7 @@
 
 ## Resume here
 
-> Start from `b91765c5f07c87b5fb8d37fdf89c4c7dd2c3e2eb` on `lane/platform-admin-client` (ledger update is the following commit; implementation commit `070364b4`). The UI lane's finalized `admin-panel-capabilities.ts` (same exported signature) should replace ours at merge; manifest now carries effective `permissions` for its access check.
+> Start from `87029dd055e6dd5c7e9469bd3b06dec684cdbfcb` on `lane/platform-admin-client` (merge of main df331cb8; ledger update is the following commit). `admin-panel-capabilities.ts` now holds the UI lane's finalized shared registry/resolver; `service.ts` preserves both capability surface validation and manifest spec projection/requiredExtension handling.
 > Read `docs/2026-12-17/PLATFORM-ADMIN-CLIENT-CUTOVER.md` and this file. Coordinator: run scoped tests
-> again after merge resolution, apply `pnpm --filter @noname/server db:migrate` with `DATABASE_URL`,
-> then `pnpm seed:admin-registry` with `DATABASE_URL`+`PLATFORM_ORG_ID`; merge L31's
-> `admin-panel-capabilities.ts`; live-walk platform `/admin` & `/admin/platform` and tenant `/admin`.
+> again, apply `pnpm --filter @noname/server db:migrate` with `DATABASE_URL`,
+> then `pnpm seed:admin-registry` with `DATABASE_URL`+`PLATFORM_ORG_ID`; live-walk platform `/admin` & `/admin/platform` and tenant `/admin`.
