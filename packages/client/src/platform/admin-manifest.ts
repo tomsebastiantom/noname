@@ -63,6 +63,18 @@ export function useAdminManifest(): AdminManifestState {
   return useSyncExternalStore(subscribeAdminManifest, getAdminManifestState, getAdminManifestState);
 }
 
+/**
+ * Effective permission check for code-owned write affordances that are hardcoded inside a
+ * component (not spec action props). `manifest.permissions` was computed from the verified server
+ * actor, so platform operators get their platform grants even when `/session` omits them.
+ */
+export function manifestAllowsPermission(
+  manifest: Pick<AdminManifest, "permissions"> | null | undefined,
+  permission: string,
+): boolean {
+  return manifest?.permissions?.includes(permission) ?? false;
+}
+
 /** Login/logout or a role change: the cached manifest belongs to a different authority. */
 export function resetAdminManifest(): void {
   // Bump the generation so a late completion from the previous authority can never emit ready or

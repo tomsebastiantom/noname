@@ -59,6 +59,11 @@ content drops its route. Capability panels stay code-owned. Routes may also decl
 `requiredExtension`; the manifest is authoritative and hides the route/panel unless the caller's
 org has that extension installed.
 
+The manifest also returns the caller's effective `permissions` (server-derived from the verified
+actor). Code-owned components use it for write affordances that are hardcoded rather than spec
+action props: `PlatformTenantsAdmin` and `SchedulesAdmin` hide write controls unless
+`releases:platform_write` is present. This does not grant anything and is not used for routing.
+
 `admin_route` gained optional, validated fields (all omitted from normal manifests when absent):
 
 - `requiredAnyPermissions: PermissionKey[]` — disjunctive requirement in addition to the AND list
@@ -84,8 +89,10 @@ Known residuals after this cutover:
 
 - The seeded commerce Orders route now requires both `commerce:orders_view` and the `commerce`
   extension install; without the install the server manifest omits the route and its panel.
-- Manifest spec projection is server-side; components whose write behavior is hardcoded inside a
-  code component (not a spec action prop) still rely on their domain API guards for write
-  enforcement. A future capability-level projection can tighten their affordances.
+- Manifest spec projection is server-side. For the platform console's code-owned write controls
+  (which are hardcoded in `PlatformTenantsAdmin`/`SchedulesAdmin`, not spec action props), the
+  manifest also returns the caller's effective permission set; those components hide create/
+  backfill/invite/release/purge/schedule controls unless `releases:platform_write` is present.
+  Domain APIs remain the final write authority.
 - No live stack/browser/DB apply was run in this lane (coordinator owns migrations, `seed:admin-registry`
   on the real DB, full gates and live walk).

@@ -1,9 +1,11 @@
 import { useActions, useStateValue } from "@json-render/react";
+import { PERMISSIONS } from "@noname/auth";
 import type { ScheduleViewDto } from "@noname/contracts";
 import { useState } from "react";
 import { SCHEDULE_ERROR_CODES, type ScheduleNotice } from "../../../core/actions/schedules";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
 
 /**
  * Schedules panel — scheduled work the platform can do, and when it does it.
@@ -74,6 +76,11 @@ function errorText(props: SchedulesAdminProps, error: string | null): string | n
 
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();
+  const adminManifest = useAdminManifest();
+  const canManagePlatform = manifestAllowsPermission(
+    adminManifest.manifest,
+    PERMISSIONS.RELEASES_PLATFORM_WRITE,
+  );
   const data = useStateValue(ADMIN_STATE.schedules.list) as {
     items?: ScheduleView[];
     nextCursor?: string | null;
@@ -108,6 +115,7 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canManagePlatform) return;
           if (!definition || !pattern) return;
           run("createSchedule", {
             definition,
@@ -118,46 +126,50 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
           setLabel("");
         }}
       >
-        <label className="text-sm">
-          <span className="block text-muted-foreground">{props.definitionLabel}</span>
-          <select
-            className="rounded border border-border px-2 py-1"
-            value={definition}
-            onChange={(event) => {
-              setDefinition(event.target.value);
-              const chosen = definitions.find((item) => item.name === event.target.value);
-              if (chosen && !pattern) setPattern(chosen.defaultPattern);
-            }}
-          >
-            <option value="">{props.definitionPlaceholder}</option>
-            {definitions.map((item) => (
-              <option key={item.name} value={item.name}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground">{props.cronLabel}</span>
-          <input
-            className="rounded border border-border px-2 py-1"
-            value={pattern}
-            onChange={(event) => setPattern(event.target.value)}
-            placeholder={props.cronPlaceholder}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground">{props.scheduleLabelLabel}</span>
-          <input
-            className="rounded border border-border px-2 py-1"
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            placeholder={props.scheduleLabelPlaceholder}
-          />
-        </label>
-        <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-          {props.createLabel}
-        </button>
+        {canManagePlatform ? (
+          <>
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{props.definitionLabel}</span>
+              <select
+                className="rounded border border-border px-2 py-1"
+                value={definition}
+                onChange={(event) => {
+                  setDefinition(event.target.value);
+                  const chosen = definitions.find((item) => item.name === event.target.value);
+                  if (chosen && !pattern) setPattern(chosen.defaultPattern);
+                }}
+              >
+                <option value="">{props.definitionPlaceholder}</option>
+                {definitions.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{props.cronLabel}</span>
+              <input
+                className="rounded border border-border px-2 py-1"
+                value={pattern}
+                onChange={(event) => setPattern(event.target.value)}
+                placeholder={props.cronPlaceholder}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{props.scheduleLabelLabel}</span>
+              <input
+                className="rounded border border-border px-2 py-1"
+                value={label}
+                onChange={(event) => setLabel(event.target.value)}
+                placeholder={props.scheduleLabelPlaceholder}
+              />
+            </label>
+            <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
+              {props.createLabel}
+            </button>
+          </>
+        ) : null}
         <button type="button" className="text-sm underline" onClick={() => run("loadSchedules")}>
           {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
@@ -218,16 +230,20 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                   ) : null}
                 </td>
                 <td className="py-1">
-                  <input
-                    className="w-28 rounded border border-border px-1 py-0.5 text-xs"
-                    defaultValue={schedule.pattern}
-                    onBlur={(event) => {
-                      const next = event.target.value.trim();
-                      if (next && next !== schedule.pattern) {
-                        run("setSchedulePattern", { id: schedule.id, pattern: next });
-                      }
-                    }}
-                  />
+                  {canManagePlatform ? (
+                    <input
+                      className="w-28 rounded border border-border px-1 py-0.5 text-xs"
+                      defaultValue={schedule.pattern}
+                      onBlur={(event) => {
+                        const next = event.target.value.trim();
+                        if (next && next !== schedule.pattern) {
+                          run("setSchedulePattern", { id: schedule.id, pattern: next });
+                        }
+                      }}
+                    />
+                  ) : (
+                    schedule.pattern
+                  )}
                 </td>
                 <td className="py-1 text-xs">
                   {schedule.paused ? props.pausedLabel : props.activeLabel}
@@ -239,43 +255,47 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                     : props.lastRunNeverLabel}
                 </td>
                 <td className="py-1">
-                  <button
-                    type="button"
-                    className="text-xs underline"
-                    onClick={() => run("runSchedule", { id: schedule.id })}
-                  >
-                    {props.runNowLabel}
-                  </button>
-                  <button
-                    type="button"
-                    className="ml-2 text-xs underline"
-                    onClick={() =>
-                      run("pauseSchedule", { id: schedule.id, paused: !schedule.paused })
-                    }
-                  >
-                    {schedule.paused ? props.resumeLabel : props.pauseLabel}
-                  </button>
-                  <button
-                    type="button"
-                    className="ml-2 text-xs underline"
-                    onClick={() =>
-                      run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })
-                    }
-                  >
-                    {schedule.dryRun ? props.goLiveLabel : props.dryRunLabel}
-                  </button>
-                  <button
-                    type="button"
-                    className="ml-2 text-xs underline"
-                    onClick={() =>
-                      run("deleteSchedule", {
-                        id: schedule.id,
-                        confirmMessage: props.deleteConfirmMessage,
-                      })
-                    }
-                  >
-                    {props.deleteLabel}
-                  </button>
+                  {canManagePlatform ? (
+                    <>
+                      <button
+                        type="button"
+                        className="text-xs underline"
+                        onClick={() => run("runSchedule", { id: schedule.id })}
+                      >
+                        {props.runNowLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="ml-2 text-xs underline"
+                        onClick={() =>
+                          run("pauseSchedule", { id: schedule.id, paused: !schedule.paused })
+                        }
+                      >
+                        {schedule.paused ? props.resumeLabel : props.pauseLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="ml-2 text-xs underline"
+                        onClick={() =>
+                          run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })
+                        }
+                      >
+                        {schedule.dryRun ? props.goLiveLabel : props.dryRunLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="ml-2 text-xs underline"
+                        onClick={() =>
+                          run("deleteSchedule", {
+                            id: schedule.id,
+                            confirmMessage: props.deleteConfirmMessage,
+                          })
+                        }
+                      >
+                        {props.deleteLabel}
+                      </button>
+                    </>
+                  ) : null}
                 </td>
               </tr>
             ))}

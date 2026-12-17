@@ -1234,6 +1234,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       return {
         generatedAt: new Date().toISOString(),
         orgType,
+        permissions: [...granted].sort(),
         routes,
         panels: panelList,
       };

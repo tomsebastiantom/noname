@@ -8,6 +8,7 @@ import {
   AdminRouteResolutionError,
   getAdminManifestState,
   loadAdminManifest,
+  manifestAllowsPermission,
   matchAdminPathPattern,
   resetAdminManifest,
   resolveAdminRoute,
@@ -245,6 +246,17 @@ describe("manifest panel rendering seam", () => {
       spec: undefined,
     };
     expect(() => adminPanelSpecForRender(capabilityPanel)).toThrow(/not registered|no.*capability|not registered in this client/i);
+  });
+});
+
+describe("manifest effective permissions for hardcoded affordances", () => {
+  it("allows a platform write control only when the server manifest carries the write grant", () => {
+    const readOnly = manifest({ permissions: ["releases:platform_read"] });
+    expect(manifestAllowsPermission(readOnly, "releases:platform_write")).toBe(false);
+    expect(manifestAllowsPermission(readOnly, "releases:platform_read")).toBe(true);
+    const writer = manifest({ permissions: ["releases:platform_read", "releases:platform_write"] });
+    expect(manifestAllowsPermission(writer, "releases:platform_write")).toBe(true);
+    expect(manifestAllowsPermission(null, "releases:platform_write")).toBe(false);
   });
 });
 

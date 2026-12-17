@@ -431,6 +431,13 @@ export type AdminManifestPanel = z.infer<typeof adminManifestPanelSchema>;
 export const adminManifestSchema = z.strictObject({
   generatedAt: z.string(),
   orgType: z.enum(["platform", "tenant"]),
+  /**
+   * The caller's effective permission set from the verified request context. The manifest already
+   * filtered routes/panels; this lets code-owned components hide write affordances that are
+   * hardcoded inside the component rather than declared as spec action props (the old operator
+   * `/session` projection does not carry platform grants). Optional for older servers/fixtures.
+   */
+  permissions: z.array(adminPermissionKeySchema).optional(),
   routes: z.array(adminManifestRouteSchema),
   panels: z.array(adminManifestPanelSchema),
 });

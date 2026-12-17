@@ -197,6 +197,9 @@ describe("admin registry seed", () => {
       permissions: permissionsForServiceRoles(["platform_operator"]),
     });
     expect(operator.orgType).toBe("platform");
+    expect(operator.permissions).toEqual(
+      expect.arrayContaining([PERMISSIONS.RELEASES_PLATFORM_READ, PERMISSIONS.RELEASES_PLATFORM_WRITE]),
+    );
     expect(operator.routes.some((route) => route.path === "/admin")).toBe(true);
     expect(operator.routes.some((route) => route.path === "/admin/platform")).toBe(true);
     expect(operator.routes.some((route) => route.path === "/admin/platform/admin-routes")).toBe(

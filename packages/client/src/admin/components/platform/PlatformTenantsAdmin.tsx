@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import { PERMISSIONS } from "@noname/auth";
 import { siteDomainLabels } from "@noname/layout-defaults";
 import { Fragment, useState } from "react";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../../../core/actions/platform";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
 
 /**
@@ -105,6 +107,11 @@ function purgeText(props: PlatformTenantsAdminProps, purge: PurgeSummary): strin
 
 export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTenantsAdminProps>>) {
   const { execute } = useActions();
+  const adminManifest = useAdminManifest();
+  const canManagePlatform = manifestAllowsPermission(
+    adminManifest.manifest,
+    PERMISSIONS.RELEASES_PLATFORM_WRITE,
+  );
   const tenants = useStateValue(ADMIN_STATE.platform.tenants) as TenantRow[] | null;
   const rows = (useStateValue(ADMIN_STATE.platform.rows) as Record<string, RowState> | null) ?? {};
   const loading = useStateValue(ADMIN_STATE.platform.loading) as boolean | null;
@@ -138,38 +145,43 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canManagePlatform) return;
           const trimmed = slug.trim().toLowerCase();
           if (trimmed) run("createPlatformTenant", { slug: trimmed });
         }}
       >
-        <label className="text-sm">
-          <span className="block text-muted-foreground">{props.newTenantSlugLabel}</span>
-          <input
-            className="rounded border border-border px-2 py-1"
-            value={slug}
-            onChange={(event) => setSlug(event.target.value)}
-            placeholder={props.newTenantSlugPlaceholder}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground">{props.releaseIdLabel}</span>
-          <input
-            className="rounded border border-border px-2 py-1"
-            value={releaseId}
-            onChange={(event) => setReleaseId(event.target.value)}
-            placeholder={props.releaseIdPlaceholder}
-          />
-        </label>
-        <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-          {props.createLabel}
-        </button>
-        <button
-          type="button"
-          className="text-sm underline"
-          onClick={() => run("backfillPlatformTenants")}
-        >
-          {props.backfillLabel}
-        </button>
+        {canManagePlatform ? (
+          <>
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{props.newTenantSlugLabel}</span>
+              <input
+                className="rounded border border-border px-2 py-1"
+                value={slug}
+                onChange={(event) => setSlug(event.target.value)}
+                placeholder={props.newTenantSlugPlaceholder}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="block text-muted-foreground">{props.releaseIdLabel}</span>
+              <input
+                className="rounded border border-border px-2 py-1"
+                value={releaseId}
+                onChange={(event) => setReleaseId(event.target.value)}
+                placeholder={props.releaseIdPlaceholder}
+              />
+            </label>
+            <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
+              {props.createLabel}
+            </button>
+            <button
+              type="button"
+              className="text-sm underline"
+              onClick={() => run("backfillPlatformTenants")}
+            >
+              {props.backfillLabel}
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
           className="text-sm underline"
@@ -220,7 +232,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                       </td>
                       <td className="py-1">
                         {state?.verdict ?? props.pendingValueLabel}
-                        {state?.verdict === "unverified" ? (
+                        {canManagePlatform && state?.verdict === "unverified" ? (
                           <button
                             type="button"
                             className="ml-2 text-xs underline"
@@ -234,22 +246,26 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                         ) : null}
                       </td>
                       <td className="py-1">
-                        <button
-                          type="button"
-                          className="text-xs underline"
-                          onClick={() =>
-                            run("promotePlatformTenant", { orgId: tenant.orgId, releaseId })
-                          }
-                        >
-                          {props.promoteLabel}
-                        </button>
-                        <button
-                          type="button"
-                          className="ml-2 text-xs underline"
-                          onClick={() => run("rollbackPlatformTenant", { orgId: tenant.orgId })}
-                        >
-                          {props.rollbackLabel}
-                        </button>
+                        {canManagePlatform ? (
+                          <>
+                            <button
+                              type="button"
+                              className="text-xs underline"
+                              onClick={() =>
+                                run("promotePlatformTenant", { orgId: tenant.orgId, releaseId })
+                              }
+                            >
+                              {props.promoteLabel}
+                            </button>
+                            <button
+                              type="button"
+                              className="ml-2 text-xs underline"
+                              onClick={() => run("rollbackPlatformTenant", { orgId: tenant.orgId })}
+                            >
+                              {props.rollbackLabel}
+                            </button>
+                          </>
+                        ) : null}
                         <button
                           type="button"
                           className="ml-2 text-xs underline"
@@ -257,37 +273,43 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                         >
                           {props.historyLabel}
                         </button>
-                        <button
-                          type="button"
-                          className="ml-2 text-xs underline"
-                          onClick={() =>
-                            setDomainOrgId(domainOrgId === tenant.orgId ? null : tenant.orgId)
-                          }
-                        >
-                          {props.domainLabel}
-                        </button>
-                        {tenant.status === "deleted" ? (
-                          <button
-                            type="button"
-                            className="ml-2 text-xs underline"
-                            onClick={() =>
-                              run("purgePlatformTenant", {
-                                orgId: tenant.orgId,
-                                confirmMessage: props.purgeConfirmMessage,
-                              })
-                            }
-                          >
-                            {props.purgeLabel}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="ml-2 text-xs underline"
-                            onClick={() => run("deletePlatformTenant", { orgId: tenant.orgId })}
-                          >
-                            {props.deleteLabel}
-                          </button>
-                        )}
+                        {canManagePlatform ? (
+                          <>
+                            <button
+                              type="button"
+                              className="ml-2 text-xs underline"
+                              onClick={() =>
+                                setDomainOrgId(domainOrgId === tenant.orgId ? null : tenant.orgId)
+                              }
+                            >
+                              {props.domainLabel}
+                            </button>
+                            {tenant.status === "deleted" ? (
+                              <button
+                                type="button"
+                                className="ml-2 text-xs underline"
+                                onClick={() =>
+                                  run("purgePlatformTenant", {
+                                    orgId: tenant.orgId,
+                                    confirmMessage: props.purgeConfirmMessage,
+                                  })
+                                }
+                              >
+                                {props.purgeLabel}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ml-2 text-xs underline"
+                                onClick={() =>
+                                  run("deletePlatformTenant", { orgId: tenant.orgId })
+                                }
+                              >
+                                {props.deleteLabel}
+                              </button>
+                            )}
+                          </>
+                        ) : null}
                         {displayPromoteResult ? (
                           <span className="ml-2 text-xs text-muted-foreground">
                             {displayPromoteResult}
@@ -295,30 +317,35 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                         ) : null}
                       </td>
                       <td className="py-1">
-                        <span className="flex gap-1">
-                          <input
-                            className="w-44 rounded border border-border px-1 py-0.5 text-xs"
-                            placeholder={props.inviteEmailPlaceholder}
-                            value={emails[tenant.orgId] ?? ""}
-                            onChange={(event) =>
-                              setEmails((prev) => ({ ...prev, [tenant.orgId]: event.target.value }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="text-xs underline"
-                            onClick={() => {
-                              const email = (emails[tenant.orgId] ?? "").trim();
-                              if (email)
-                                run("invitePlatformTenant", { orgId: tenant.orgId, email });
-                            }}
-                          >
-                            {props.inviteLabel}
-                          </button>
-                        </span>
+                        {canManagePlatform ? (
+                          <span className="flex gap-1">
+                            <input
+                              className="w-44 rounded border border-border px-1 py-0.5 text-xs"
+                              placeholder={props.inviteEmailPlaceholder}
+                              value={emails[tenant.orgId] ?? ""}
+                              onChange={(event) =>
+                                setEmails((prev) => ({
+                                  ...prev,
+                                  [tenant.orgId]: event.target.value,
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="text-xs underline"
+                              onClick={() => {
+                                const email = (emails[tenant.orgId] ?? "").trim();
+                                if (email)
+                                  run("invitePlatformTenant", { orgId: tenant.orgId, email });
+                              }}
+                            >
+                              {props.inviteLabel}
+                            </button>
+                          </span>
+                        ) : null}
                       </td>
                     </tr>
-                    {domainOrgId === tenant.orgId ? (
+                    {canManagePlatform && domainOrgId === tenant.orgId ? (
                       <tr className="border-t border-border">
                         <td colSpan={6} className="py-2">
                           <SiteDomainForm

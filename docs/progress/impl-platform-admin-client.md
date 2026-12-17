@@ -63,6 +63,10 @@
   route). Routes with `requiredExtension` are omitted unless the caller org has that extension
   installed. `nav` is locked on system routes. Loader clears cached panel/shell state on any
   manifest/route error so a moved/deleted URL cannot leave a stale panel under the error banner.
+  The manifest also returns the caller's effective `permissions`; code-owned platform write
+  controls in `PlatformTenantsAdmin`/`SchedulesAdmin` read it and hide create/backfill/invite/
+  release/purge/schedule controls without `releases:platform_write` (the old `/session` projection
+  omits platform grants).
 - **L31 coordination:** client `admin-panel-capabilities.ts` seam now matches L31's file/interface
   (`adminPanelCapabilitySpec(panel)` imported by `admin-manifest.ts`); this branch's copy returns
   null (no manager UI), L31's implementation should win during merge. Existing pages are all
@@ -102,7 +106,7 @@
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| Focused final vitest after review fixes | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/seeding/src/profiles/platform/admin-registry-seed.test.ts packages/client/src/platform/admin-manifest.test.ts packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/admin/components/shell/AdminNav.test.tsx packages/client/src/admin/components/account/account-admin.test.tsx packages/client/src/admin/nav-rules.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/edge --testTimeout=180000` | 0 | **22 files, 229 tests passed** |
+| Focused final vitest after review fixes | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/seeding/src/profiles/platform/admin-registry-seed.test.ts packages/client/src/platform/admin-manifest.test.ts packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/admin/components/shell/AdminNav.test.tsx packages/client/src/admin/components/account/account-admin.test.tsx packages/client/src/admin/nav-rules.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/edge --testTimeout=180000` | 0 | **22 files, 230 tests passed** |
 | Seeding focus | `pnpm vitest run packages/seeding/src/profiles/platform/admin-registry-seed.test.ts --testTimeout=120000` | 0 | **7 tests passed** — deterministic ids/no leak, extension gating, idempotency, non-destructive edits + nav lock, projection, >200 user records, concurrent seed |
 | Layout-defaults package | `pnpm vitest run packages/layout-defaults/src --testTimeout=120000` | 0 | 4 files, 13 tests passed (after ownership update) |
 | Server guards + edge after review fixes | `pnpm vitest run` the 17 guard files + `packages/server/src/domains/edge --testTimeout=180000` | 0 | **25 files, 126 tests passed** |
@@ -116,7 +120,7 @@
 
 ## Evidence
 
-- Final combined vitest after review fixes: **22 files, 229 tests passed**, exit 0.
+- Final combined vitest after review fixes: **22 files, 230 tests passed**, exit 0.
 - Seed runner tests: **7 passed**. First run created 24 panels / 31 routes with deterministic ids
   and published them; row data/DTO/manifest contain no `seedKey`; seed key is only the internal
   document `key`. Second run created/updated/published 0 with unchanged revisions/snapshots. A
@@ -147,10 +151,10 @@
 - **Extension gating:** restored as server manifest authority; `admin_orders` requires both
   `commerce:orders_view` and the `commerce` extension install (bootstrap passes the install
   service). No residual.
-- **Spec projection:** server manifest now projects spec panels (components/actions). Components
-  whose write affordance is hardcoded inside code (not a spec action prop, e.g. PlatformTenantsAdmin)
-  still rely on their domain API guards; a future capability-level projection can tighten their
-  buttons. No spec-level regression.
+- **Spec projection:** server manifest now projects spec panels (components/actions). The platform
+  console's hardcoded write controls (`PlatformTenantsAdmin`/`SchedulesAdmin`) read the manifest's
+  effective `permissions` and hide unless `releases:platform_write` is held; other code-owned
+  components retain their existing affordance checks and all domain APIs remain the write authority.
 - **L31 capability file overlap:** both branches now have
   `packages/client/src/platform/admin-panel-capabilities.ts`. Our branch is a null-returning seam
   with L31's `adminPanelCapabilitySpec(panel)` signature; keep L31's implementation at merge.
