@@ -1,5 +1,8 @@
 # Local stack — restart checklist
 
+> **Fallback only since 2026-12-17.** Dev infrastructure now lives on the Debian k3s host; the current runbook is
+> [REMOTE-K3S-INFRA.md](../2026-12-17/REMOTE-K3S-INFRA.md). Do not start Rancher Desktop by default.
+
 > **Status:** verified 2026-11-13 · Companion to [`LOCAL-RANCHER-ENV.md`](./LOCAL-RANCHER-ENV.md)
 > **Why this file exists:** the main doc has a non-UTF-8 character from an earlier edit, so this checklist is kept
 > separate until that file is rewritten.

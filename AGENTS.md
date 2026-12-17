@@ -21,6 +21,19 @@ binding: full autonomy, root-cause fixes, decisions recorded, review and live ve
 - Fan-out: `subagent_fork` when the child needs this conversation's reasoning, `subagent` when it needs a task
   and files. A spawn pays a cold first prompt; a fork reuses this one.
 
+## Infrastructure — remote first (owner instruction, 2026-12-17)
+
+- Dev infrastructure (Postgres, Redis, ClickHouse, Zitadel, Keto, Vault, S3, Nango, Jaeger) lives on the
+  Debian k3s host. The API, edge worker and client still run on this laptop. The checked-in scripts are
+  `pnpm infra ...`.
+- **Do not start Rancher Desktop or run `pnpm rancher up` by default.** Local Rancher is the fallback;
+  an agent may use it only when the owner explicitly chooses the fallback. If remote infra is
+  unreachable, wake the Debian host first.
+- Runbook, host layout, ports, re-bootstrap and fallback rules:
+  [docs/2026-12-17/REMOTE-K3S-INFRA.md](docs/2026-12-17/REMOTE-K3S-INFRA.md).
+- On the Debian host never disable VMD (Windows stops booting) and never touch `nvme0n1` (Windows) or
+  `sda1` (owner's DATA volume).
+
 ## Worktrees — reuse before creating (owner instruction, 2026-12-08)
 
 - **Reuse an existing merged-lane worktree instead of creating another folder.** A new worktree costs a full

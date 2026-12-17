@@ -1,6 +1,9 @@
 # Local environment — Rancher Desktop + host app (2026-11-11)
 
-> **Status:** **current local setup.** Replaces the WSL-k3s cluster described in
+> **Fallback only since 2026-12-17.** Dev infrastructure now lives on the Debian k3s host; the current runbook is
+> [REMOTE-K3S-INFRA.md](../2026-12-17/REMOTE-K3S-INFRA.md). Do not start Rancher Desktop by default.
+
+> **Status:** **fallback local setup (2026-12-17).** Replaces the WSL-k3s cluster described in
 > [`../2026-10-31/LOCAL-K3S-CLUSTER.md`](../2026-10-31/LOCAL-K3S-CLUSTER.md) and
 > [`../2026-10-31/K8S-RUNBOOK.md`](../2026-10-31/K8S-RUNBOOK.md) for this machine.
 > **Shape:** infra in Kubernetes (Rancher Desktop), app on the host (`pnpm dev`).

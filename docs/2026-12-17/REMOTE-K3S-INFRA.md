@@ -1,0 +1,233 @@
+# Remote dev infrastructure on Debian k3s — 2026-12-17
+
+**Status:** active. Applied to this lab's Debian k3s host; the demo seed has run against it.
+**Owner instruction (2026-12-17):** infrastructure lives on the other machine's Debian k3s cluster. The API,
+edge worker and client stay on the developer laptop for now. Local Rancher Desktop is a fallback only.
+
+This document is the runbook for that rule. The short version for an agent is in
+[`AGENTS.md`](../../AGENTS.md#infrastructure--remote-first-owner-instruction-2026-12-17).
+
+## What moved where
+
+| Runs on | Things |
+|---|---|
+| Debian k3s host `k8s` (`192.168.2.16`) | k3s, Postgres, Redis / cache Redis, ClickHouse, Zitadel, Keto, Vault, S3, Nango, Jaeger, the OTLP collector |
+| Developer laptop | API (`PORT=3300`), edge worker (`:8787`), client (`:5173`), the developer's coding work |
+| Local Rancher Desktop | **fallback only**; its scripts are kept, but no agent starts it by default |
+
+The API and client are still developed from the local tree. Only the infrastructure was moved; changing app
+code still only needs the normal host dev loop.
+
+## Host and storage
+
+- Host: Debian 12.15, hostname `k8s`, LAN IP `192.168.2.16`, SSH user `tom`.
+- k3s `v1.37.3+k3s1`, single-node server, API on `:6443` (LAN reachable, no tunnel).
+- Local kubeconfig: `~/.kube/noname-infra.yaml`, copied from `/etc/rancher/k3s/k3s.yaml` and with
+  `server:` rewritten to `https://192.168.2.16:6443`.
+- SSH key on this laptop: `~/.ssh/noname_infra_ed25519`; `sudo` for `tom` is passwordless (dev host only).
+- Disks (the machine has two):
+  - `sda` 931 GB: `sda1` NTFS **DATA** (owner data — never touch), `sda2` EFI `/boot/efi`, `sda3` ext4 `/`
+    (~487 GB), `sda4` swap (disabled).
+  - `nvme0n1` 238 GB: Windows SSD — **never touch**.
+- **Never disable VMD on the Debian host.** Windows is installed against the VMD controller; turning VMD
+  off produces `INACCESSIBLE_BOOT_DEVICE`. Linux sees the SATA HDD with VMD left as it is.
+
+### Boot and sleep
+
+- GRUB is installed at `/boot/grub/grub.cfg` and recognises both Debian and Windows.
+- The firmware's EFI variable store is full (`efivarfs` 128K, 127K used). `efibootmgr` cannot write a new
+  `BootOrder`; `BootOrder` remains `Windows Boot Manager` first, Debian second. At present the ASUS
+  **Esc/F8** boot menu is the way to choose `debian`. Changing the default order in the firmware UI is still
+  an open item.
+- Automatic sleep is disabled: the sleep targets are masked and logind ignores the lid switch and idle
+  action. The host must remain plugged in. If it is offline, wake it; do not move infra back to the laptop.
+
+## Services on the LAN
+
+| Service | Endpoint | Notes |
+|---|---|---|
+| PostgreSQL | `192.168.2.16:30432` | DB `app`, user `noname`; credentials are in the local overlay Secret |
+| Redis (queues) | `192.168.2.16:30379` | |
+| Redis (cache) | `192.168.2.16:30380` | |
+| ClickHouse | `192.168.2.16:30123` | HTTP; native `:30901` |
+| Zitadel | `http://192.168.2.16:30080` | issuer is this exact URL; NodePort added for the LAN |
+| Keto | `192.168.2.16:30466` / `:30467` | read / write |
+| Vault | `http://192.168.2.16:30200` | dev server |
+| S3 | `http://192.168.2.16:30900` | replay/asset storage |
+| Nango | `http://192.168.2.16:30003` | UI on `:30009` |
+| Jaeger | `http://192.168.2.16:30686` | OTLP `:30431` |
+| k3s API / SSH | `192.168.2.16:6443` / `:22` | no tunnel needed |
+
+The host has no firewall; direct LAN exposure was explicitly accepted by the owner. This is a development
+cluster, not a production boundary.
+
+## Local configuration
+
+The root `.env` is the source of truth for the laptop:
+
+- infra URLs use `192.168.2.16` and the ports above;
+- `ZITADEL_ISSUER=http://192.168.2.16:30080`;
+- `ZITADEL_DEMO_ADMIN_EMAIL=admin@zitadel.localhost`;
+- `PORT=3300`.
+
+`pnpm dev:stack` loads this file and forwards the Zitadel settings to the worker through `--var`
+arguments. `packages/workers/wrangler.toml` is no longer the place to change the local cluster's identity
+settings.
+
+The Zitadel first-instance admin follows the issuer's domain, so its generated username here is an IP-shaped email.
+The API's login validation rejects that as an email; `pnpm seed:demo:full` therefore ensures the stable
+`admin@zitadel.localhost` account exists (password from `ZITADEL_DEMO_ADMIN_PASSWORD`, default in
+`deploy/overlays/local/secrets.yaml`) and grants it the store-admin roles. The other seeded team users keep their
+documented `@zitadel.localhost` logins.
+
+## Day-to-day commands
+
+```powershell
+pnpm infra status            # endpoints, k3s node, any noname pod not Ready
+pnpm infra status --brief    # failure-only mode; used by dev.cmd
+pnpm dev:stack               # local API + edge + client against the configured infra
+pnpm seed:demo:full          # demo users, layouts, products, checkout workflows
+```
+
+`pnpm infra env <host>` rewrites the infra URLs in `.env` for another Debian k3s host. It does not rotate
+Zitadel client IDs or keys.
+
+`pnpm infra up` is the remote equivalent of `pnpm rancher up`:
+
+- applies `deploy/overlays/local` with `~/.kube/noname-infra.yaml`;
+- parks/removes the app Deployments and HPAs because the API/client/edge run on this laptop;
+- removes the host-image Jobs (`migrate`, `clickhouse-migrate`) and the `retention-check` CronJob;
+- patches Zitadel to NodePort `30080` and sets its external domain/port to the LAN host;
+- waits for Postgres and ClickHouse, then runs the Postgres and ClickHouse migrations.
+
+It does **not** initialize Zitadel identity or seed demo data; those are deliberate steps (below).
+
+The local overlay sets `RECORDS_DATABASE_STATEMENT_TIMEOUT_MS=0` on Nango. Nango's records migration
+exceeded the image default on this host and left the pod unready; disabling that timeout lets the migration
+complete. It can take several minutes on the first start and is not waited on by `pnpm infra up`; watch it with
+`pnpm infra status`. Staging/production keep their own statement timeout.
+
+## Rebuilding this from an empty Debian/k3s host
+
+These are the repeatable steps. They intentionally do not automate the OS install or the Windows disk.
+
+1. Install Debian 12 minimal on the spare host. Keep Windows on its own disk. Leave `VMD` enabled.
+2. Install k3s and the packages it needs:
+
+   ```bash
+   sudo apt update
+   sudo apt install -y curl ca-certificates iptables conntrack socat
+   curl -sfL https://get.k3s.io |
+     sudo env INSTALL_K3S_EXEC="server --tls-san 192.168.2.16 --node-ip 192.168.2.16" sh -
+   ```
+
+   On a different host use that host's IP in both flags.
+3. Copy `/etc/rancher/k3s/k3s.yaml` from the host to `~/.kube/noname-infra.yaml` on the laptop and replace
+   its `server:` with `https://<host>:6443`.
+4. Point the laptop at the host and converge the infra:
+
+   ```powershell
+   pnpm infra env 192.168.2.16
+   pnpm infra up
+   ```
+
+5. Initialize Zitadel once. Wait for `deploy/zitadel` to be Ready, then read the machine key from the
+   `zitadel-keys` PVC with a helper pod (the Zitadel image is distroless, so it has no shell to copy from):
+
+   ```bash
+   kubectl -n noname apply -f - <<'YAML'
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: zitadel-key-reader
+     namespace: noname
+   spec:
+     restartPolicy: Never
+     containers:
+       - name: reader
+         image: alpine:3.20
+         command: ["sh", "-c", "sleep 900"]
+         volumeMounts:
+           - name: keys
+             mountPath: /keys
+     volumes:
+       - name: keys
+         persistentVolumeClaim:
+           claimName: zitadel-keys
+   YAML
+   kubectl -n noname wait --for=condition=Ready pod/zitadel-key-reader
+   kubectl -n noname exec zitadel-key-reader -- cat /keys/noname-backend-sa.json \
+     > zitadel_keys/noname-remote-infra-sa.json
+   kubectl -n noname delete pod zitadel-key-reader
+   ```
+
+   Then run, from the repo root:
+
+   ```powershell
+   $env:ZITADEL_ISSUER = "http://192.168.2.16:30080"
+   $env:ZITADEL_MACHINE_KEY_PATH = "C:/Workspace/noname/zitadel_keys/noname-remote-infra-sa.json"
+   pnpm init:zitadel
+   ```
+
+   `init:zitadel` writes the new client/project IDs to `.env` and refreshes `login-client.pat`.
+6. Optional platform-only identities:
+
+   ```powershell
+   pnpm init:platform-accounts
+   ```
+
+   This creates the `noname-platform` organisation, its project, service accounts and the human
+   `operator@noname.localhost`. It may keep its Node process open after printing; if the remote identities
+   exist and the process sits idle, Ctrl+C and rerun the init only if something failed. The script uses the
+   PAT in `.env`; after a fresh `init:zitadel`, update `ZITADEL_ADMIN_PAT` from `zitadel_keys/login-client.pat`
+   first so it does not use a token from a previous instance.
+7. Seed the demo. It creates `admin@zitadel.localhost` if the issuer-domain first-instance admin has a different
+   (for example IP-shaped) email:
+
+   ```powershell
+   pnpm dev:stack       # in another terminal; API must be up
+   pnpm seed:demo:full
+   ```
+
+The Postgres schema is applied by `pnpm infra up`; ClickHouse's two migrations are applied there too.
+The demo seed requires the local API at `http://127.0.0.1:3300`.
+
+## Fallback (explicit only)
+
+The Rancher Desktop scripts and the local overlay remain in the repository. They are the local fallback, not
+the default.
+
+- **When the Debian host is unreachable, agents wake the Debian host and retry.** They do not start Rancher
+  Desktop, `rdctl`, or `pnpm rancher up`.
+- The local Rancher path is used only when the owner explicitly chooses the fallback. Then follow
+  [the Rancher environment note](../2026-11-11/LOCAL-RANCHER-ENV.md) and
+  [the restart checklist](../2026-11-11/RESTART-CHECKLIST.md); `pnpm rancher status` / `pnpm rancher up` and
+  `pnpm rancher forwards` still work for that fallback.
+- Switching the laptop to the fallback means rewriting `.env` with `pnpm rancher env` and re-running
+  `pnpm init:zitadel` against the local instance; `pnpm infra env` switches it back to the Debian host.
+
+## Known gaps
+
+- Firmware default boot order remains Windows first; use the ASUS boot menu for Debian. EFI NVRAM is full.
+- `192.168.2.16` is currently a DHCP address. Reserve it on the router (or make it static) before treating
+  the cluster as permanent; changing it requires updating `.env` and the Zitadel external domain/issuer, then
+  re-running `pnpm init:zitadel`. This is the main fragility in the current setup.
+- The infra API is plain HTTP on the LAN. The owner accepted this for the dev cluster.
+- `init:platform-accounts` can leave its Node process open after it has created identities.
+
+## Verification on 2026-12-17
+
+- `sudo k3s kubectl get nodes` → `k8s Ready control-plane v1.37.3+k3s1`.
+- Postgres migrations applied: 17 migrations, 79 tables in `public`.
+- ClickHouse: `0001_analytics_events`, `0002_safe_upgrades`, head `0002_safe_upgrades`.
+- `pnpm seed:demo:full` completed both platform and commerce seeds.
+- `pnpm infra status` → exit 0, all noname pods Ready (including Nango after its records migration).
+- `pnpm dev:stack` → API `:3300` health 200, edge `:8787` health 200, client `:5173`.
+- `POST /api/auth/yogastore/login` through the edge as `admin@zitadel.localhost` → 200 with an access token.
+- Platform identities for `noname-platform` were created against the remote Zitadel.
+
+## Related
+
+- [Scripts README](../../scripts/README.md)
+- [Local Rancher fallback environment](../2026-11-11/LOCAL-RANCHER-ENV.md)
+- [AI coding contract](../../AGENTS.md)

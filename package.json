@@ -31,6 +31,7 @@
     "init:zitadel": "tsx scripts/init/zitadel-oidc.ts",
     "init:platform-accounts": "tsx scripts/init/platform-accounts.ts",
     "rancher": "node scripts/rancher.mjs",
+    "infra": "node scripts/remote-infra.mjs",
     "init:nango:connect": "tsx scripts/init/nango-connect.ts",
     "init:nango": "tsx scripts/init/nango.ts",
     "docs:dev": "pnpm --dir apps/docs --ignore-workspace start",

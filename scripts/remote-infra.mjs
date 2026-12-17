@@ -1,0 +1,378 @@
+#!/usr/bin/env node
+/**
+ * Debian k3s infrastructure helper.
+ *
+ * The infrastructure (Postgres, Redis, ClickHouse, Zitadel, Keto, Vault, S3, Nango, Jaeger) lives on the LAN k3s
+ * host; the API, edge worker and client stay on the developer laptop. This script is the remote counterpart to
+ * `scripts/rancher.mjs` (which remains the local Rancher fallback):
+ *
+ *   node scripts/remote-infra.mjs status [--brief]
+ *   node scripts/remote-infra.mjs env <host>
+ *   node scripts/remote-infra.mjs up
+ *   node scripts/remote-infra.mjs migrate
+ *
+ * `env` rewrites the infra URLs in the root `.env`; `up` applies the local overlay to the remote cluster, parks the
+ * host-run app deployments and exposes Zitadel on the LAN as a NodePort. Identity bootstrap is deliberate (it mints
+ * IDs and invalidates tokens): see docs/2026-12-17/REMOTE-K3S-INFRA.md.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { request as httpRequestModule } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { config as loadEnv } from "dotenv";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ENV_FILE = join(ROOT, ".env");
+const IS_WIN = process.platform === "win32";
+const NS = "noname";
+const ZITADEL_NODE_PORT = 30080;
+
+loadEnv({ path: ENV_FILE });
+
+const KUBECONFIG =
+  process.env.REMOTE_INFRA_KUBECONFIG?.trim() || join(homedir(), ".kube", "noname-infra.yaml");
+
+/**
+ * Services are probed from the root `.env`, so `status` also works if the fallback Rancher env is configured.
+ * Nango is optional because it only backs the integrations surface; the rest are needed by the core dev loop.
+ */
+const services = [
+  { name: "postgres", key: "DATABASE_URL", type: "tcp", required: true },
+  { name: "redis", key: "REDIS_URL", type: "tcp", required: true },
+  { name: "cache redis", key: "CACHE_REDIS_URL", type: "tcp", required: true },
+  { name: "clickhouse", key: "CLICKHOUSE_URL", type: "http", path: "/ping", required: true },
+  {
+    name: "zitadel",
+    key: "ZITADEL_ISSUER",
+    type: "http",
+    path: "/.well-known/openid-configuration",
+    required: true,
+  },
+  { name: "keto read", key: "KETO_READ_URL", type: "http", path: "/", required: true },
+  { name: "keto write", key: "KETO_WRITE_URL", type: "http", path: "/", required: true },
+  { name: "vault", key: "VAULT_ADDR", type: "http", path: "/v1/sys/health", required: true },
+  { name: "s3", key: "R2_ENDPOINT", type: "http", path: "/", required: true },
+  { name: "nango", key: "NANGO_HOST", type: "http", path: "/health", required: false },
+  { name: "jaeger", key: "JAEGER_QUERY_URL", type: "http", path: "/", required: false },
+  { name: "otlp", key: "OTEL_EXPORTER_OTLP_ENDPOINT", type: "tcp", required: false },
+];
+
+function run(cmd, args, opts = {}) {
+  // pnpm is a .cmd shim on Windows; kubectl is an .exe. Invoke cmd.exe explicitly instead of shell:true.
+  const viaShell = IS_WIN && cmd === "pnpm";
+  const result = spawnSync(
+    viaShell ? (process.env.ComSpec ?? "cmd.exe") : cmd,
+    viaShell ? ["/d", "/s", "/c", ...["pnpm", ...args]] : args,
+    { cwd: ROOT, encoding: "utf8", ...opts },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `${cmd} ${args.join(" ")} failed: ${(
+        result.error?.message ||
+          result.stderr ||
+          result.stdout ||
+          `exit ${result.status ?? "unknown"}`
+      ).trim()}`,
+    );
+  }
+  return (result.stdout || "").trim();
+}
+
+function kubectl(args, opts = {}) {
+  if (!existsSync(KUBECONFIG)) {
+    throw new Error(
+      `remote kubeconfig not found at ${KUBECONFIG} — copy it from the k3s host (see docs/2026-12-17/REMOTE-K3S-INFRA.md)`,
+    );
+  }
+  return run("kubectl", ["--kubeconfig", KUBECONFIG, ...args], opts);
+}
+
+function parseHost(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+function configuredHost() {
+  const explicit = process.env.REMOTE_INFRA_HOST?.trim();
+  if (explicit) return explicit;
+  return (
+    parseHost(process.env.DATABASE_URL) ||
+    parseHost(process.env.ZITADEL_ISSUER) ||
+    parseHost(process.env.CLICKHOUSE_URL)
+  );
+}
+
+function upsertEnv(key, value) {
+  const content = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
+  const pattern = new RegExp(`^${key}=.*$`, "m");
+  const next = pattern.test(content)
+    ? content.replace(pattern, `${key}=${value}`)
+    : `${content.trimEnd()}\n${key}=${value}\n`;
+  writeFileSync(ENV_FILE, next);
+}
+
+function rewriteUrl(key, host, port, path) {
+  const current = process.env[key]?.trim();
+  if (!current) return;
+  const url = new URL(current);
+  url.hostname = host;
+  url.port = String(port);
+  if (path !== undefined) url.pathname = path;
+  upsertEnv(key, url.toString());
+}
+
+function parseArgs() {
+  const args = process.argv.slice(2);
+  const command = args[0] ?? "status";
+  const flags = new Set(args.filter((arg) => arg.startsWith("--")));
+  const positional = args.slice(1).filter((arg) => !arg.startsWith("--"));
+  return { command, flags, positional };
+}
+
+function probeTcp(url, timeoutMs = 1800) {
+  return new Promise((resolve) => {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      resolve({ up: false, detail: "invalid URL" });
+      return;
+    }
+    const socket = connect({ host: parsed.hostname, port: Number(parsed.port) || 5432 }, () => {
+      socket.destroy();
+      resolve({ up: true, detail: `tcp ${parsed.hostname}:${parsed.port}` });
+    });
+    socket.setTimeout(timeoutMs, () => {
+      socket.destroy();
+      resolve({ up: false, detail: "timeout" });
+    });
+    socket.on("error", (error) => resolve({ up: false, detail: error.code || error.message }));
+  });
+}
+
+function probeHttp(base, path, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    let parsed;
+    try {
+      parsed = new URL(path, base.endsWith("/") ? base : `${base}/`);
+    } catch {
+      resolve({ up: false, detail: "invalid URL" });
+      return;
+    }
+    const transport = parsed.protocol === "https:" ? httpsRequest : httpRequestModule;
+    const request = transport(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || 80,
+        path: parsed.pathname + parsed.search,
+        timeout: timeoutMs,
+      },
+      (response) => {
+        response.resume();
+        resolve({
+          up: (response.statusCode ?? 0) < 500,
+          detail: `HTTP ${response.statusCode ?? 0}`,
+        });
+      },
+    );
+    request.on("timeout", () => {
+      request.destroy();
+      resolve({ up: false, detail: "timeout" });
+    });
+    request.on("error", (error) => resolve({ up: false, detail: error.code || error.message }));
+    request.end();
+  });
+}
+
+async function checkServices() {
+  return Promise.all(
+    services.map(async (service) => {
+      const value = process.env[service.key]?.trim();
+      if (!value) return { ...service, up: false, detail: `${service.key} not set` };
+      const result =
+        service.type === "tcp"
+          ? await probeTcp(value)
+          : await probeHttp(value, service.path ?? "/");
+      return { ...service, ...result };
+    }),
+  );
+}
+
+function kubeSummary() {
+  if (!existsSync(KUBECONFIG)) return null;
+  try {
+    const nodes = kubectl(["get", "nodes", "--no-headers"]);
+    const pods = kubectl(["-n", NS, "get", "pods", "--no-headers"]);
+    const unready = pods
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .filter((line) => {
+        const columns = line.trim().split(/\s+/);
+        const status = columns[2];
+        if (status === "Completed" || status === "Succeeded") return false;
+        const [have, want] = (columns[1] ?? "0/0").split("/").map(Number);
+        return status !== "Running" || have !== want;
+      });
+    return { nodes, unready };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function status({ brief = false } = {}) {
+  const results = await checkServices();
+  const failed = results.filter((result) => !result.up && (!brief || result.required));
+  if (!brief) {
+    console.log(`infra host: ${configuredHost() ?? "(not configured)"}`);
+    for (const result of results) {
+      const state = result.up ? "reachable" : "DOWN";
+      console.log(`${result.name.padEnd(13)} ${state.padEnd(9)} ${result.detail} (${result.key})`);
+    }
+    const kube = kubeSummary();
+    if (kube) {
+      console.log("\nkubernetes:");
+      if (kube.error) console.log(kube.error);
+      else {
+        if (kube.nodes) console.log(kube.nodes);
+        if (kube.unready.length > 0) {
+          console.log("not-ready pods:");
+          for (const pod of kube.unready) console.log(pod);
+        } else if (kube.nodes) {
+          console.log("all noname pods Ready");
+        }
+      }
+    }
+  } else {
+    for (const result of failed) {
+      console.error(`infra: ${result.name} DOWN (${result.detail})`);
+    }
+  }
+  if (failed.length > 0) {
+    if (!brief) {
+      console.log(
+        "\ninfra is not fully reachable. If the Debian k3s host is the target, wake it and rerun `pnpm infra status`; do not start local Rancher by default.",
+      );
+    }
+    process.exitCode = 1;
+  }
+}
+
+function rewriteEnv(host) {
+  if (!/^[A-Za-z0-9.-]+$/.test(host)) {
+    throw new Error("host must be an IP address or hostname (without scheme or path)");
+  }
+  if (host === "localhost" || host === "127.0.0.1") {
+    throw new Error(
+      "use `pnpm rancher env` for local Rancher; this command targets the remote k3s host",
+    );
+  }
+  const urls = [
+    ["DATABASE_URL", 30432],
+    ["REDIS_URL", 30379],
+    ["CACHE_REDIS_URL", 30380],
+    ["CLICKHOUSE_URL", 30123],
+    ["KETO_READ_URL", 30466],
+    ["KETO_WRITE_URL", 30467],
+    ["VAULT_ADDR", 30200],
+    ["R2_ENDPOINT", 30900],
+    ["ASSET_PUBLIC_BASE_URL", 30900],
+    ["NANGO_HOST", 30003],
+    ["JAEGER_QUERY_URL", 30686],
+    ["JAEGER_UI_URL", 30686],
+    ["OTEL_EXPORTER_OTLP_ENDPOINT", 30431],
+  ];
+  for (const [key, port] of urls) rewriteUrl(key, host, port);
+  upsertEnv("ZITADEL_ISSUER", `http://${host}:${ZITADEL_NODE_PORT}`);
+  upsertEnv("REMOTE_INFRA_HOST", host);
+  // The seed creates this account when the issuer-domain first-instance admin (which may be an IP address on a LAN
+  // cluster and therefore fails the login route's email validation) differs.
+  upsertEnv("ZITADEL_DEMO_ADMIN_EMAIL", "admin@zitadel.localhost");
+  console.log(`.env now targets ${host}. Restart the local stack with pnpm dev:stack.`);
+}
+
+function scaleAppsToZero() {
+  kubectl(["-n", NS, "delete", "hpa", "--all", "--ignore-not-found"]);
+  kubectl(["-n", NS, "scale", "deploy", "api", "worker", "client", "browser", "--replicas=0"]);
+}
+
+async function up() {
+  const host = configuredHost();
+  if (!host || host === "localhost" || host === "127.0.0.1") {
+    throw new Error(
+      "remote infra host is not configured — run `pnpm infra env <host>` before `pnpm infra up`",
+    );
+  }
+  if (parseHost(process.env.DATABASE_URL) !== host) {
+    throw new Error(
+      `DATABASE_URL targets ${parseHost(process.env.DATABASE_URL) ?? "(none)"} but REMOTE_INFRA_HOST is ${host}; run \`pnpm infra env ${host}\` first`,
+    );
+  }
+
+  kubectl(["get", "nodes"]);
+  // Job pod templates are immutable; delete the one-shot Jobs before re-applying, like the Rancher helper.
+  scaleAppsToZero();
+  kubectl(["-n", NS, "delete", "job", "--all", "--ignore-not-found"]);
+  kubectl(["apply", "-k", "deploy/overlays/local"]);
+  scaleAppsToZero();
+  // These Jobs use host-only `localhost/noname-*` images. Schema work is run from this laptop below.
+  kubectl(["-n", NS, "delete", "job", "migrate", "clickhouse-migrate", "--ignore-not-found"]);
+  kubectl(["-n", NS, "delete", "cronjob", "retention-check", "--ignore-not-found"]);
+
+  // Zitadel must advertise the LAN host when the browser and API are on another laptop.
+  kubectl([
+    "-n",
+    NS,
+    "set",
+    "env",
+    "deployment/zitadel",
+    `ZITADEL_EXTERNALDOMAIN=${host}`,
+    `ZITADEL_EXTERNALPORT=${ZITADEL_NODE_PORT}`,
+  ]);
+  const patch = JSON.stringify({
+    spec: {
+      type: "NodePort",
+      ports: [{ name: "http", port: 8080, targetPort: "http", nodePort: ZITADEL_NODE_PORT }],
+    },
+  });
+  kubectl(["-n", NS, "patch", "svc", "zitadel", "--type=merge", "-p", patch]);
+
+  kubectl(["-n", NS, "rollout", "status", "deploy/postgres", "--timeout=180s"]);
+  kubectl(["-n", NS, "rollout", "status", "deploy/clickhouse", "--timeout=180s"]);
+  migrate();
+  // Zitadel must be ready before identity bootstrap; Nango's first records migration on this host took minutes, so it
+  // is left to continue and reported by `pnpm infra status` rather than blocking the whole convergence.
+  kubectl(["-n", NS, "rollout", "status", "deploy/zitadel", "--timeout=300s"]);
+  await status();
+}
+
+function migrate() {
+  run("pnpm", ["--filter", "@noname/server", "db:migrate"]);
+  run("pnpm", ["clickhouse:migrate"]);
+}
+
+const { command, flags, positional } = parseArgs();
+try {
+  if (command === "status") await status({ brief: flags.has("--brief") });
+  else if (command === "env") {
+    const host = positional[0] || process.env.REMOTE_INFRA_HOST?.trim();
+    if (!host) throw new Error("usage: pnpm infra env <host>");
+    rewriteEnv(host);
+  } else if (command === "up") await up();
+  else if (command === "migrate") migrate();
+  else {
+    console.error("usage: pnpm infra status [--brief] | env <host> | up | migrate");
+    process.exit(2);
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}

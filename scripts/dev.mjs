@@ -42,6 +42,26 @@ const READY = {
   api: `http://127.0.0.1:${API_PORT}/health`,
   edge: "http://127.0.0.1:8787/health",
 };
+// Identity is environment-specific: the cluster may be the Debian k3s host or the Rancher fallback. Keep the worker's
+// Zitadel settings on the same side of the wire as the API by forwarding them from the root `.env` instead of making
+// `pnpm init:zitadel` rewrite a tracked wrangler.toml for every cluster switch.
+const EDGE_ENV_VARS = [
+  "ZITADEL_ISSUER",
+  "ZITADEL_CLIENT_ID",
+  "ZITADEL_PROJECT_ID",
+  "ZITADEL_PLATFORM_PROJECT_ID",
+];
+const edgeArgs = [
+  "--filter",
+  "@noname/workers",
+  "dev",
+  "--var",
+  `API_ORIGIN:http://127.0.0.1:${API_PORT}`,
+];
+for (const name of EDGE_ENV_VARS) {
+  const value = process.env[name]?.trim();
+  if (value) edgeArgs.push("--var", `${name}:${value}`);
+}
 const COMMANDS = {
   // One process runs API + workers + scheduler locally; the gate defaults off, so the stack opts in here.
   api: {
@@ -49,13 +69,7 @@ const COMMANDS = {
     env: { PORT: String(API_PORT), RUN_WORKERS: "true" },
   },
   edge: {
-    args: [
-      "--filter",
-      "@noname/workers",
-      "dev",
-      "--var",
-      `API_ORIGIN:http://127.0.0.1:${API_PORT}`,
-    ],
+    args: edgeArgs,
     env: {},
   },
   client: {

@@ -162,6 +162,23 @@ patches:
       - { op: add, path: /spec/ports/0/nodePort, value: 30686 }
       - { op: add, path: /spec/ports/1/nodePort, value: 30431 }
 
+  # Nango's records migrations run several DDL steps that exceeded the image's default statement timeout on the
+  # slower local/remote host, leaving the records schema half-created and the pod unready. The records store has no
+  # statement timeout in local dev; staging/production keep their own bound.
+  - target: { kind: Deployment, name: nango }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: nango
+      spec:
+        template:
+          spec:
+            containers:
+              - name: nango
+                env:
+                  - { name: RECORDS_DATABASE_STATEMENT_TIMEOUT_MS, value: "0" }
+
   # ── no NetworkPolicy enforcement locally ─────────────────────────────────────────────────────────
   # Observed 2026-12-14 on Rancher Desktop's k3s v1.37.2+k3s1: NetworkPolicy IS enforced. The base
   # policies have no rule for the Windows host, which is neither a pod nor a namespace, so every

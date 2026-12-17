@@ -1,19 +1,32 @@
 ---
 name: noname-dev
 description: >-
-  Restart and verify the Noname local dev stack: check infra (Rancher Desktop; do not wipe
-  volumes by default), start API (:3100, never 3000), edge worker (:8787) and client (:5173),
-  seed demo, then verify in a real browser (MCP or direct Playwright).
+  Restart and verify the Noname dev stack against the Debian k3s infrastructure: API, edge
+  and client run locally; Rancher Desktop is fallback only. Check infra, start the stack,
+  seed demo, then verify in a real browser.
 whenToUse: >-
-  Before any noname change: reset infra (down -v / up -d),
-  restart server (:3000), edge (:8787), client (:5173),
-  seed demo, then open browser at yogastore.localhost:5173
-  and run smoke tests through mcp__browser__* tools.
+  Before any noname change: check the Debian k3s infra, restart the local API/edge/client stack,
+  seed demo if needed, then open yogastore.localhost:5173 and smoke-test it. Do not start local
+  Rancher Desktop unless the user explicitly asks for the fallback.
 ---
 
 # Noname Dev Skill — Restart + Verify
 
-## Step 0 — this aggregate (read first)
+## Remote k3s infra is the default (2026-12-17)
+
+Infrastructure lives on the **Debian k3s host** (`192.168.2.16`, SSH user `tom`, `sudo` passwordless).
+Only the API, edge worker and client run on this laptop. The root `.env` points at the remote host and
+`pnpm dev:stack` forwards its Zitadel settings to the worker.
+
+- Check first: `pnpm infra status` (or `pnpm infra status --brief`).
+- If it is down: wake the Debian host and retry. **Do not start Rancher Desktop or run
+  `pnpm rancher up` by default.** Local Rancher is the fallback and only the user can choose it.
+- Runbook, ports, host layout, re-bootstrap and fallback rules:
+  [docs/2026-12-17/REMOTE-K3S-INFRA.md](../../docs/2026-12-17/REMOTE-K3S-INFRA.md).
+- The seed ensures `admin@zitadel.localhost` exists even when Zitadel's first-instance admin follows the
+  LAN issuer domain. All seeded accounts keep their documented `@zitadel.localhost` logins.
+
+## Step 0 — local Rancher fallback (explicit request only)
 
 Infra here is **Rancher Desktop (moby)**, not a podman aggregate: ports are forwarded by `wslrelay` (Zitadel
 `:8080`, Postgres `:30432`, Redis `:6379` / `:30379`), and **neither `podman` nor `docker` is on PATH**

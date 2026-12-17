@@ -3,12 +3,34 @@
 Operational helpers. Root `package.json` scripts are the normal entry points; a file that is not wired there, in a
 deploy manifest, or in a current doc is a one-off and belongs in git history, not this folder.
 
+**Infra runs on the Debian k3s host**; the API, edge worker and client run on the developer laptop. Local Rancher
+Desktop is the fallback, not the default — an agent must not start it when the remote host is unreachable. The
+runbook is [docs/2026-12-17/REMOTE-K3S-INFRA.md](../docs/2026-12-17/REMOTE-K3S-INFRA.md).
+
+## Remote infra (preferred)
+
+| Command | What it does |
+|---|---|
+| `pnpm infra status [--brief]` | Probe the services configured in `.env`; with the kubeconfig present, print the k3s node and any noname pod that is not Ready |
+| `pnpm infra env <host>` | Point the root `.env` at the LAN k3s host (Postgres/Redis/ClickHouse/Zitadel/... URLs) |
+| `pnpm infra up` | Apply `deploy/overlays/local` through the remote kubeconfig, keep app workloads at 0, remove host-image Jobs, expose Zitadel as NodePort 30080 at `<host>`, wait for Postgres/ClickHouse and run both schema migrations |
+| `pnpm infra migrate` | Run the Postgres and ClickHouse schema migrations against the configured infra |
+
+`remote-infra.mjs` uses `REMOTE_INFRA_KUBECONFIG` or `~/.kube/noname-infra.yaml`. The local `.env` is the only
+source of the service URLs; `dev.mjs` forwards `ZITADEL_ISSUER`, `ZITADEL_CLIENT_ID`, `ZITADEL_PROJECT_ID` and
+`ZITADEL_PLATFORM_PROJECT_ID` from that file to the worker so switching clusters does not require editing
+`packages/workers/wrangler.toml`.
+
+If the Debian host cannot be reached, wake it and retry — do **not** start local Rancher Desktop by default. The
+owner controls the fallback decision; see [the runbook](../docs/2026-12-17/REMOTE-K3S-INFRA.md#fallback-explicit-only).
+
 ## Dev loop
 
 | Script | Command | What it does |
 |---|---|---|
 | `dev.mjs` | `pnpm dev:stack` | Free the app ports, start API (`PORT` from `.env`) → edge (`API_ORIGIN` follows) → client (`:5173`), wait for real readiness |
-| `rancher.mjs` | `pnpm rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward |
+| `remote-infra.mjs` | `pnpm infra status \| env \| up \| migrate` | Debian k3s infra: the preferred path |
+| `rancher.mjs` | `pnpm rancher up \| status \| env \| forwards \| autoscale` | Local Rancher Desktop fallback only: apply the local overlay, park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward |
 
 The local overlay deletes all NetworkPolicies: Rancher Desktop's k3s v1.37.2 enforces them, and its rules have no
 peer for the Windows host, so host→NodePort traffic is reset while they exist. Staging/prod keep the base policies.
@@ -41,15 +63,22 @@ peer for the Windows host, so host→NodePort traffic is reset while they exist.
 Every script in this folder has a live caller: `package.json`, `docker-compose.yml`,
 `deploy/base/jobs/identity.yaml`, `packages/client/package.json`'s dev script, a gate, or a test.
 
-## Local commands
+## Commands
 
 ```powershell
-pnpm rancher status        # infra reachability; exit 0 only when every port answers
-pnpm rancher up            # converge infra, then run Postgres migrations
+pnpm infra status          # check the configured remote (or fallback local) infra
+pnpm infra up              # converge the remote k3s infra, then run both migrations
 pnpm dev:stack             # API + edge + client, ready lines printed
-pnpm seed:demo             # demo store/users/layouts (needs API + ZITADEL)
+pnpm seed:demo:full        # demo store/users/layouts/commerce (needs API + ZITADEL)
 ```
 
-The API port is `PORT` in the root `.env` (default `3100`). On Windows check
+### Local Rancher fallback (only when explicitly chosen)
+
+```powershell
+pnpm rancher status
+pnpm rancher up
+```
+
+The API port is `PORT` in the root `.env` (default `3100`; currently configured as `3300` on this laptop). On Windows check
 `netsh int ipv4 show excludedportrange protocol=tcp` when a bind fails; set `PORT` outside the reserved blocks and
-`pnpm dev:stack` passes the same origin to the edge.
+`pnpm dev:stack` passes both the API origin and the ZITADEL settings to the edge.
