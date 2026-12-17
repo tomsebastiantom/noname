@@ -1,0 +1,30 @@
+{
+  "run": "2026-12-17-platform-admin",
+  "state": "complete",
+  "base": "a6932c87",
+  "finalCode": "e0c7b416",
+  "closedAt": "2026-12-17T17:56:56-05:00",
+  "approvedAt": "2026-12-17T12:52:26-05:00",
+  "objective": "Implement approved RFC for platform-owned admin panels and routes with secure permissions, tenant isolation, no hardcoded fallback, responsive manager UI and live verification.",
+  "coordinator": { "agent": "lead", "owns": ["shared stack", "heavy-work budget", "full gates", "final live walks", "merges"] },
+  "heavySlots": { "maxScoped": 2, "leases": [] },
+  "lanes": {
+    "platform-boot": { "status": "merged", "commit": "60b7cdc4", "scope": "human operator boot fix + session id attribution; reviewed and merged" },
+    "platform-admin-registry": { "status": "merged", "commit": "a6932c87", "scope": "platform-owned admin documents/permissions/manifest/API/migration; reviewed and merged" },
+    "platform-admin-client": { "status": "merged", "commit": "4256a8ba", "scope": "manifest-driven client routes/nav + seeded platform registry docs; dual-reviewed and merged", "worktree": "C:/Workspace/noname-lane-L30", "branch": "lane/platform-admin-client" },
+    "platform-admin-manager-ui": { "status": "merged", "commit": "df331cb8", "scope": "platform-only admin route/panel manager UI and capability registry; dual-reviewed and merged", "worktree": "C:/Workspace/noname-lane-L31", "branch": "lane/platform-admin-manager-ui" },
+    "platform-admin-gatefix": { "status": "merged", "commit": "1137a207", "scope": "reconcile full-suite test fixtures and architecture ratchets with new manifest/spec architecture" }
+  },
+  "pending": [],
+  "gates": {
+    "typecheck": "exit 0",
+    "build": "exit 0",
+    "fullTests": "964 passed, 22 skipped; 6508 tests passed, 77 skipped",
+    "migration": "0017 applied; 8 concurrent indexes built",
+    "seed": "24 panels / 31 routes created and published; rerun unchanged",
+    "postgresIntegration": "5/5 (combined focused 19/19)",
+    "liveBrowser": "14/14 on remote-k3s-backed stack"
+  },
+  "closure": "docs/2026-12-17/PLATFORM-ADMIN-CLOSURE.md",
+  "deferred": ["1M pagination benchmark per owner", "platform operator tenant-content access and later platform features in RFC section 11", "manager UI editing migration-only optional route fields"]
+}

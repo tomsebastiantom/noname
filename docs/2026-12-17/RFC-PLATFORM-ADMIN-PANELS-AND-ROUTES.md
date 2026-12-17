@@ -1,6 +1,7 @@
 # RFC — Platform-owned admin panels and routes
 
-**Status:** **Approved by owner on 2026-12-17; implementation in progress.** The approval
+**Status:** **Approved by owner on 2026-12-17; implemented and live-verified on the
+remote-k3s-backed stack. Closure evidence: [PLATFORM-ADMIN-CLOSURE.md](./PLATFORM-ADMIN-CLOSURE.md).** The approval
 includes the separate platform-owned admin panel/route document family, platform-only
 permissions, tenant-content editing excluded from v1, manual Add tenant in platform admin,
 and manager UI for admin panels/routes.
