@@ -366,6 +366,75 @@ describe("admin registry seed", () => {
     ).rejects.toMatchObject({ code: "SYSTEM_ROUTE_LOCKED" });
   });
 
+  it("retries publication of a draft seed record left by an earlier failed create/publish run", async () => {
+    const { service } = setup();
+    let failPanelPublish = true;
+    let failRoutePublish = true;
+    const flaky = {
+      ...service,
+      async publishPanel(
+        orgId: string,
+        id: string,
+        expectedRevision: number,
+        actor: WriteAudit,
+      ) {
+        if (failPanelPublish) {
+          failPanelPublish = false;
+          throw new Error("simulated panel publish failure");
+        }
+        return service.publishPanel(orgId, id, expectedRevision, actor);
+      },
+      async publishRoute(
+        orgId: string,
+        id: string,
+        expectedRevision: number,
+        actor: WriteAudit,
+      ) {
+        if (failRoutePublish) {
+          failRoutePublish = false;
+          throw new Error("simulated route publish failure");
+        }
+        return service.publishRoute(orgId, id, expectedRevision, actor);
+      },
+    };
+
+    await expect(seedAdminRegistry(flaky, ORG, { actor: ACTOR })).rejects.toThrow(
+      "simulated panel publish failure",
+    );
+    const afterPanelFailure = await allPanels(service);
+    expect(afterPanelFailure).toHaveLength(1);
+    expect(afterPanelFailure[0]?.status).toBe("draft");
+    expect(afterPanelFailure[0]?.publishedRevision).toBeNull();
+    expect(await allRoutes(service)).toHaveLength(0);
+
+    await expect(seedAdminRegistry(flaky, ORG, { actor: ACTOR })).rejects.toThrow(
+      "simulated route publish failure",
+    );
+    const panelsAfterRouteFailure = await allPanels(service);
+    expect(panelsAfterRouteFailure).toHaveLength(ADMIN_PANEL_SEEDS.length);
+    expect(panelsAfterRouteFailure.every((panel) => panel.status === "published")).toBe(true);
+    const routesAfterFailure = await allRoutes(service);
+    expect(routesAfterFailure).toHaveLength(1);
+    expect(routesAfterFailure[0]?.status).toBe("draft");
+    expect(routesAfterFailure[0]?.publishedRevision).toBeNull();
+
+    const final = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(final.panels).toEqual({
+      created: 0,
+      updated: 0,
+      published: 0,
+      unchanged: ADMIN_PANEL_SEEDS.length,
+    });
+    const finalPanels = await allPanels(service);
+    const finalRoutes = await allRoutes(service);
+    expect(finalPanels).toHaveLength(ADMIN_PANEL_SEEDS.length);
+    expect(finalRoutes).toHaveLength(ADMIN_ROUTE_SEEDS.length);
+    for (const row of [...finalPanels, ...finalRoutes]) {
+      expect(row.status).toBe("published");
+      expect(row.publishedRevision).toBe(row.revision);
+    }
+  });
+
   it("projects manifest panel specs for the caller's effective permissions", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });
@@ -499,7 +568,9 @@ describe("admin registry seed", () => {
       seedAdminRegistry(service, ORG, { actor: ACTOR }),
       seedAdminRegistry(service, ORG, { actor: ACTOR }),
     ]);
-    expect(results.some((result) => result.status === "fulfilled")).toBe(true);
+    // Both invocations should complete: a deterministic-id/key collision is re-read as the
+    // existing row, and a lost publication race is re-read as the published row.
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
     const panels = await allPanels(service);
     const routes = await allRoutes(service);
     expect(panels).toHaveLength(ADMIN_PANEL_SEEDS.length);

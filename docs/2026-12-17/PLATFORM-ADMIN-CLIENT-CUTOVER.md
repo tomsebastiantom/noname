@@ -38,10 +38,11 @@
   the same `createPlatformAdminService` as the HTTP manager (validation, transactions/CAS,
   drafts, publication snapshots, audit). It requires `DATABASE_URL` and `PLATFORM_ORG_ID`.
   Re-running is **non-destructive**: every seed record has a deterministic document id/key from
-  its seed key, a run only creates missing records, and existing seed records (including operator
-  renames, moves, reorderings, drafts and publication state) are never overwritten or republished.
-  The document primary/unique key also prevents a concurrent run from inserting duplicates, and
-  no listing page limit is involved. Seed CLI lets
+  its seed key; a run creates missing records, retries publication of a never-published draft left
+  by a failed create/publish pair, and leaves published seed records (including operator renames,
+  moves, reorderings, drafts and publication state) untouched. A concurrent deterministic-id
+  collision is re-read as the existing record, and a lost publication race is re-read as the
+  published row, so concurrent runs are idempotent. No listing page limit is involved. Seed CLI lets
   the reserved manager capability key through before the UI lane registers it; the server registry
   is otherwise unchanged. Apply: run migrations, then `pnpm seed:admin-registry`. Reset: fresh
   database (`podman compose down -v` or equivalent), migrate, seed again. There is no old static

@@ -1,6 +1,6 @@
 # impl-platform-admin-client — manifest-driven admin router/nav + registry seed
 
-**State:** review P1 fixes complete on branch; scoped tests/typechecks green; awaiting re-review/merge/live gates (coordinator)
+**State:** review P1 fixes + final delta pending-draft retry complete on branch; scoped tests/typechecks green; awaiting re-review/merge/live gates (coordinator)
 **Branch / SHA:** lane/platform-admin-client @ `f48cae1c10f15014a0996e02ae6eb531ddd8de5a` (review P1 fixes + affordance gating + UI seam alignment; previous code `2ff389d1`, `d9785c27`, `709c7ee3`, `070364b4`; this ledger update follows on top)
 **Wave:** 2 — 2026-12-17 platform-admin
 **Owns:** client admin routing/nav/loader, layout-defaults admin catalogue removal, platform-admin seed data/runner, minimal manifest contract/service extensions, docs for this lane.
@@ -44,9 +44,13 @@
   permissions; creates drafts via `createPanel`/`createRoute` or `createSystemRoute` (system flag)
   and publishes snapshots through `publishPanel`/`publishRoute`. **Non-destructive:** each seed
   record has a deterministic UUID (`adminSeedUuid(orgId, seedKey)`) and its seed key in the document
-  `key` column (unique per org/type); a run only creates missing records and leaves every existing
-  seed record (operator renames/moves/reorders/drafts/publication state) untouched. No list/paging
-  is used; the PK/unique key prevents concurrent duplicate inserts. Seed identity is no longer in
+  `key` column (unique per org/type); a run creates missing records, **retries publication of a
+  never-published draft** left when the separate create/publish transactions were interrupted, and
+  leaves existing published seed records (operator renames/moves/reorders/drafts/publication
+  state) untouched. No list/paging
+  is used; the PK/unique key prevents concurrent duplicate inserts. Create collisions are
+  re-read as the existing row and a lost publication race is re-read as the published row, so
+  concurrent runs both complete idempotently. Seed identity is no longer in
   panel/route data, so DTOs/manifest/version payloads cannot leak it. Reset = fresh DB → migrate →
   seed. README documents apply/reset. CLI allows the reserved manager capability key through only
   until the UI lane registers it.
@@ -95,7 +99,7 @@
 |---|---|---|---|---|---|
 | 2026-12-17 | Manifest route schema needs explicit OR requirement and nav visibility. (Precedent: Django admin permission predicates, Directus modules, Medusa UI routes.) | Encode OR by one permission (drops legitimate roles: home has no common staff permission; access_manager lacks auth:manage); put detail routes in nav (changes UX); add optional fields. | Optional `requiredAnyPermissions` + `nav:false`, saved stickily. | Preserves current permission/nav semantics without heuristics; manager UI can omit them without destroying seed state. | Drop optional fields + seed overrides; not acceptable behaviour regression. |
 | 2026-12-17 | Seed identity/idempotency | Match by title/path only (duplicate `Workflows` panel title; operator rename creates copies) vs seedKey in row data (leaks in DTO/manifest) vs deterministic document id + document key column. | Deterministic UUID from org+seed key and seed key in the internal document `key` column; seed runner looks records up by id. | Unique PK/key prevents concurrent duplicates; no list pagination; no seed identity in DTO/manifest/version data; existing rows are never overwritten. | Remove deterministic-id helper; fall back to existing list match (less robust). |
-| 2026-12-17 | Seed re-run semantics | Compare canonical definition and restore it (overwrites operator edits) vs only create missing rows. | Non-destructive: only create/publish missing seed records; existing rows untouched. | Manager renames/moves/reorders/drafts/publish state are operator data; seeding bootstrap must not clobber them. | Add an explicit reset command if canonical refresh is ever needed. |
+| 2026-12-17 | Seed re-run semantics | Compare canonical definition and restore it (overwrites operator edits) vs only create missing rows vs also retry never-published drafts. | Non-destructive: create missing records; publish a never-published seed draft left by an interrupted create/publish pair; leave published seed records untouched. | Manager renames/moves/reorders/drafts/publish state are operator data; a partial seed must be able to finish on rerun. | Add an explicit reset command if canonical refresh is ever needed. |
 | 2026-12-17 | Manifest authority race | Clear handle only (late response still emits) vs generation token on every request. | Generation guard per request; stale completions reject `stale` without emitting; `fresh` starts a new generation. | Logout/login and role change can overlap; old authority's manifest must not overwrite the new session. | Remove generation checks (unsafe). |
 | 2026-12-17 | Nav visibility under lock | Count hidden system routes as navigation vs lock nav/system and count only nav-visible. | System routes lock `nav`; anti-lockout counts only `nav !== false` routes. | Hidden route does not render a nav item, so it cannot preserve operator navigation; manager route cannot be hidden. | Revert lock/count change. |
 | 2026-12-17 | Extension route visibility | Permission only (stale permission without install shows Orders) vs server manifest extension predicate. | Route-level `requiredExtension`; manifest checks injected extension-install provider, fail closed if absent. | Reintroduces the old requiresExtension gate at the server authority; tenant without commerce sees no Orders route/panel. | Remove field/provider check. |
@@ -108,7 +112,7 @@
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
 | Focused final vitest after review fixes | `pnpm vitest run packages/contracts/src/platform-admin.test.ts packages/seeding/src/profiles/platform/admin-registry-seed.test.ts packages/client/src/platform/admin-manifest.test.ts packages/client/src/platform-routes.test.ts packages/client/src/layout-catalogue.test.ts packages/client/src/platform/use-app-page-loader.boot.test.tsx packages/client/src/platform/use-app-page-loader.test.ts packages/client/src/platform/use-app-page-loader.order.test.tsx packages/client/src/admin/components/shell/AdminNav.test.tsx packages/client/src/admin/components/account/account-admin.test.tsx packages/client/src/admin/nav-rules.test.ts packages/client/src/admin/no-permission-literals.test.ts packages/server/src/domains/platform-admin packages/server/src/domains/edge --testTimeout=180000` | 0 | **22 files, 230 tests passed** |
-| Seeding focus | `pnpm vitest run packages/seeding/src/profiles/platform/admin-registry-seed.test.ts --testTimeout=120000` | 0 | **7 tests passed** — deterministic ids/no leak, extension gating, idempotency, non-destructive edits + nav lock, projection, >200 user records, concurrent seed |
+| Seeding focus | `pnpm vitest run packages/seeding/src/profiles/platform/admin-registry-seed.test.ts --testTimeout=180000` | 0 | **8 tests passed** — adds pending-draft publication retry after interrupted panel/route publish; concurrent runs both fulfilled |
 | Layout-defaults package | `pnpm vitest run packages/layout-defaults/src --testTimeout=120000` | 0 | 4 files, 13 tests passed (after ownership update) |
 | Server guards + edge after review fixes | `pnpm vitest run` the 17 guard files + `packages/server/src/domains/edge --testTimeout=180000` | 0 | **25 files, 126 tests passed** |
 | Client guards (first run one guard fix needed) | `pnpm vitest run packages/client/src/path-literals.test.ts packages/client/src/no-hardcoded-copy.test.ts packages/client/src/boundary-casts.test.ts packages/client/src/catalog-vocabulary.test.ts packages/client/src/platform/surface-coverage.test.ts packages/client/src/platform/admin-spec-contract.test.ts packages/client/src/admin/no-permission-literals.test.ts --testTimeout=120000` | 0 after guard fix | 7 files, 18 tests passed (no-permission scanner now excludes `.test.tsx`; rerun final combined includes no-permission) |
@@ -122,13 +126,16 @@
 ## Evidence
 
 - Final combined vitest after review fixes: **22 files, 230 tests passed**, exit 0.
-- Seed runner tests: **7 passed**. First run created 24 panels / 31 routes with deterministic ids
+- Seed runner tests: **8 passed**. First run created 24 panels / 31 routes with deterministic ids
   and published them; row data/DTO/manifest contain no `seedKey`; seed key is only the internal
   document `key`. Second run created/updated/published 0 with unchanged revisions/snapshots. A
   draft title edit (and manager rename) survived re-seed; manager archive/path/nav change rejected
   `SYSTEM_ROUTE_LOCKED`. >200 user-created panels did not affect seed matching; two concurrent
   seed runs left exactly 24/31 unique rows. Tenant with stale `commerce:orders_view` but no
   commerce install got no Orders; installing commerce exposed it.
+- Delta regression: a simulated panel publish failure then route publish failure leaves 1 draft
+  panel, then all 24 panels published + 1 draft route; the next run publishes the pending draft
+  and creates the remainder to 24/31 published rows. Both concurrent seed invocations now fulfil.
 - Projection test: a manifest spec containing an action prop `createPlatformTenant` loses that
   action for a read-only caller and keeps it for a caller with `releases:platform_write`; a real
   platform panel route disappears for an empty-permission caller and returns with

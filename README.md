@@ -48,8 +48,9 @@ pnpm seed:admin-registry
 **Admin panels and routes are data, not code.** `pnpm seed:admin-registry` writes the canonical
 `admin_panel` / `admin_route` records into the platform org through the same registry service the
 manager API uses (validation, drafts, publication snapshots, audit). It is non-destructive and
-idempotent: deterministic document ids/keys mean a re-run only creates missing seed records and
-never overwrites operator edits. To reset, start from a fresh database
+idempotent: deterministic document ids/keys mean a re-run creates missing seed records, retries a
+never-published draft left by an interrupted run, and never overwrites operator edits. To reset,
+start from a fresh database
 (or `podman compose down -v`), run `pnpm --filter @noname/server db:migrate`, then
 `pnpm seed:admin-registry` again; there is no static admin route fallback. The reserved manager
 route (`/admin/platform/admin-routes`, system route) is part of this seed and cannot be archived.
