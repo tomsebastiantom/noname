@@ -1,14 +1,15 @@
 # Live browser E2E acceptance runbook
 
-**Implementation baseline:** `22c8de9e` (functional work complete and reviewed)
-**Status:** scenarios specified; final K8s/staging execution is deferred until the new
-infrastructure is available. This is the acceptance checklist for that environment.
+**Implementation baseline:** `a8df0f02` (latest live run, including UX feedback fixes)
+**Status:** **live acceptance pass completed 2026-12-17 on the remote k3s-backed stack.**
+The executed checks and observations are recorded at the end of this document. The
+detailed matrix below remains the reusable regression checklist.
 
 The earlier local browser walks covered the Content entries workspace, editor, publish
-dialog, Routes and Layouts. Automated coverage is the authority for the remaining
-contracts: full suite **950 files passed / 21 skipped; 6,392 tests passed / 72 skipped**,
-production build and workspace typecheck passed. The 1M benchmark was explicitly deferred
-by the owner and has **no result**.
+dialog, Routes and Layouts. Automated coverage for the remaining contracts: full suite
+**950 files passed / 21 skipped; 6,392 tests passed / 72 skipped**, production build and
+workspace typecheck passed on the reviewed implementation. The 1M benchmark was explicitly
+deferred by the owner and has **no result**.
 
 Do not mark an E2E scenario passed until it is observed in the deployed environment and
 the evidence (URL, account, observed result, optionally screenshot or request id) is
@@ -294,3 +295,42 @@ Copy a row for each result. Record only evidence actually observed.
   reconcile providers filter or enumerate authoritative records server-side per request;
   ClickHouse org-wide event ordering may sort until its projection/order migration is
   applied. These are documented for follow-up performance work.
+
+## Live execution record — 2026-12-17
+
+**Environment:** local API/edge/client from main `a8df0f02`, backed by the remote Debian k3s
+infrastructure (`ZITADEL_ISSUER=http://192.168.2.16:30080`); tenant
+`yogastore` (org `404294781938761764`). API health 200, edge health 200, tenant resolve
+returned the seeded tenant.
+
+**Browser:** the live DSH sidebar browser signed in as the seeded admin and observed the
+Content list and Routes workspace. The sidebar disconnected during the later interactive
+pass, so the strict acceptance assertions ran in real Chrome with Playwright. No console or
+page errors were recorded in the final run.
+
+**Result: 22/22 checks passed.**
+
+- Admin UI sign-in reached `/admin/content`; the page rendered one heading and no legacy
+  built-in Page type or Welcome page entry.
+- Content toolbar showed visible labels and consistent controls at 1440px and 700px, with
+  no horizontal overflow; named Search content and Search folders controls were present.
+- Searching `Blue Sneakers` through Search content applied `q` and left the matching row.
+- Content-types API returned `auth_provider`, `editor_prefs`, `notification_email`,
+  `product` and **no `page`**. Content list API returned 8 entries with `{items,nextCursor}`.
+- The Product editor opened with Save draft and Publish, `en-US` and `fr-FR` tabs, shared
+  fields and localized fields. The publish dialog listed per-locale state and all scope
+  options, and disabled publication where required fields were missing.
+- `/admin/routes` rendered the canonical Routes URL with Path, Locale, Layout, Content,
+  Status, Updated, New route, Previous and Next.
+- New route showed a locale dropdown with `en-US` and `fr-FR`, a searchable layout picker
+  (`Find layouts`) and helper text saying one route exists per path and locale.
+- Creating a duplicate `/` + `en-US` route returned HTTP 409 `CONFLICT`:
+  `A route already exists for / (en-US)`.
+- Creating `/__e2e-verify-1797525201632` for `fr-FR` returned 201; resolving it returned
+  `layoutRef: "home"` and `contentRef: null`.
+- Layouts showed the **New layout** button and template/segment explanation. Opening New
+  layout showed Template name and Segment help; creating `e2e_verify_*` navigated to its
+  editor. Temporary test layout/route records were removed afterward.
+
+Evidence directory: `.dsh/scratch/live-20261217/` (screenshots and
+`acceptance-report.json`). The benchmark remains deferred with no result.
