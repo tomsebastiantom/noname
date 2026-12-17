@@ -28,13 +28,6 @@ const ALLOWED = new Map<string, { reason: string; still: RegExp }>([
     "packages/layout-defaults/src/keys.ts",
     { reason: "the one declaration", still: /HOME_LAYOUT_KEY = "home"/ },
   ],
-  [
-    "packages/layout-defaults/src/labels.ts",
-    {
-      reason: 'admin nav id `{ id: "home", href: "/admin" }` is a navigation id, not a layout key',
-      still: /\{ id: "home", href: "\/admin" \}/,
-    },
-  ],
 ]);
 
 const SCANNED = [

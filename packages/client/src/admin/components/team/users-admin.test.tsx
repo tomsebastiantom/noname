@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminUsersSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,9 +51,7 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
 });
 
 function usersSpecProps(): Record<string, unknown> {
-  const layout = layoutEntry("admin_users");
-  if (!layout) throw new Error('the layout catalogue has no "admin_users" entry');
-  const spec = layout.spec as {
+  const spec = adminUsersSpec as {
     root: string;
     elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
   };

@@ -3,7 +3,7 @@ import type {
   WorkflowRunEventDto,
   WorkflowRunViewDto,
 } from "@noname/contracts/workflows";
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminWorkflowsSpec } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 import {
   definitionForRun,
@@ -22,7 +22,7 @@ import {
 import type { RunHistoryLabels } from "./workflows-admin-labels";
 
 const LABELS = (() => {
-  const spec = layoutEntry("admin_workflows")?.spec as
+  const spec = adminWorkflowsSpec as
     | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
     | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(

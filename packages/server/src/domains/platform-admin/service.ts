@@ -57,6 +57,7 @@ import {
   isRegisteredAdminPanelCapability,
 } from "./panel-capabilities";
 import { filterSpecForPermissions, type Spec as RenderSpec } from "../edge/filter-spec";
+import { noteSwallowed } from "../../platform/swallowed";
 import type {
   PlatformAdminListCursorPosition,
   PlatformAdminListFilter,
@@ -326,7 +327,8 @@ function hasVisibleContent(spec: Record<string, unknown>): boolean {
 function stringifyAnnotation(value: unknown): string {
   try {
     return JSON.stringify(value);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform-admin.stringify-annotation", cause);
     return "unserializable value";
   }
 }
@@ -1239,7 +1241,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           ? deps.extensionInstalls
               .enabledNames(input.callerOrgId)
               .then((names) => new Set(names))
-              .catch(() => new Set<string>())
+              .catch((cause: unknown) => {
+                noteSwallowed("platform-admin.manifest#extensions", cause);
+                return new Set<string>();
+              })
           : Promise.resolve(new Set<string>());
         return enabledExtensions;
       };

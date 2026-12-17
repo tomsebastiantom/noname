@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { ContentEntryDto } from "@noname/contracts";
-import { layoutEntry } from "@noname/layout-defaults";
+import { adminContentSpec } from "@noname/layout-defaults/specs";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +59,7 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
 import { ContentEntryEditor } from "./content-entry-editor";
 
 const LABELS = (() => {
-  const spec = layoutEntry("admin_content")?.spec as
+  const spec = adminContentSpec as
     | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
     | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(

@@ -191,7 +191,7 @@ describe("build-owned layouts are not org-owned", () => {
   const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
   const productRow = {
     ...documentRow("layout-1", "layout"),
-    key: "admin_forms",
+    key: "no_access",
     status: "published" as const,
     data: { spec },
   };
@@ -202,7 +202,7 @@ describe("build-owned layouts are not org-owned", () => {
     >[0];
     const service = createLayoutService(storage);
 
-    await expect(service.create(ORG, { templateName: "admin_forms", spec })).rejects.toBeInstanceOf(
+    await expect(service.create(ORG, { templateName: "no_access", spec })).rejects.toBeInstanceOf(
       ValidationError,
     );
     expect(storage.createDocument).not.toHaveBeenCalled();
@@ -236,7 +236,7 @@ describe("build-owned layouts are not org-owned", () => {
     >[0];
     const service = createLayoutService(storage);
 
-    await expect(service.addVariant(ORG, "admin_forms", "v2", {})).rejects.toBeInstanceOf(
+    await expect(service.addVariant(ORG, "no_access", "v2", {})).rejects.toBeInstanceOf(
       ValidationError,
     );
     expect(storage.createDocument).not.toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe("archive is the cleanup path for a leftover org row", () => {
     const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
     const leftover = {
       ...documentRow("layout-1", "layout"),
-      key: "admin_forms",
+      key: "no_access",
       status: "draft" as const,
       data: { spec },
     };
