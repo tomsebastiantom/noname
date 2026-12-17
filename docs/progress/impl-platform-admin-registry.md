@@ -1,7 +1,7 @@
 # impl-platform-admin-registry — platform-owned admin panels/routes backend
 
 **State:** review — review-fix round complete; coordinator owns full gates / merge / live walk
-**Branch / SHA:** lane/platform-admin-registry @ `1f987d3c2396e33943067cd1613c8812c6103336` (delta re-review fix; ledger commit follows)
+**Branch / SHA:** lane/platform-admin-registry @ `7b7ea66d1eeddcbf432213a2010e75e931041806` (typed migration-error fix; ledger commit follows)
 **Wave:** 1 — 2026-12-17 platform-admin
 **Owns:** `packages/contracts/src/platform-admin.ts` (+ contract tests/index), `packages/auth/src/permissions.ts` (+ test), `packages/server/src/domains/platform-admin/**`, storage adapter additions, migration 0017 + concurrent runner, platform route mounting, generic snapshot/ops guards.
 **Updated:** 2026-12-17T19:23:00Z
@@ -22,6 +22,7 @@
 - **Review P2 — DB-gated tests added.** `platform-admin.integration.test.ts` now has 5 real-Postgres tests: durable draft/live snapshot parity + history/locks, concurrent semantic-path drafts (exactly one wins), concurrent CAS saves (exactly one commits), concurrent anti-lockout archives (one route survives), and the exact-path surface-family unique indexes at the database boundary. They are skipped when `DATABASE_URL` is unset.
 - **Delta re-review P1 — concurrent-index retry safety.** `src/migrate.ts` now parses each concurrent index statement, reads `pg_index.indisvalid`, drops/rebuilds an INVALID index, re-reads validity after the build and fails unless the index is present and valid; only then is it counted complete. `IF NOT EXISTS` alone is no longer treated as completion (it would skip an INVALID index). The concurrent-index directory is required: a missing directory is a hard error, not a swallowed `readdir` failure. `migration-index-safety.test.ts` adds 6 runner tests (invalid drop/rebuild, still-invalid failure, valid-existing skip, completion counting, missing directory, unsupported statement).
 - **Delta re-review P1 — snapshot ordering.** `latestSnapshotRows` (Postgres) and the memory mirror now order by monotonic `document_versions.version` (admin revision) DESC, with `publishedAt` and row id only as deterministic tie-breakers. Equal/backward wall-clock timestamps can no longer select a stale publication. Service regression test sets an older publication to a later timestamp and asserts the higher revision wins; the DB-gated test also reverses publication timestamps against revision order.
+- **Error-taxonomy ratchet fix.** All four production throws in `src/migrate.ts` now use typed `StorageError` (code `STORAGE_ERROR`) instead of raw `Error`; no raw `throw new Error(` remains in migration production source.
 
 ## In flight
 
@@ -58,6 +59,8 @@
 | Auth typecheck | `pnpm --filter @noname/auth typecheck` | 0 | clean |
 | Contracts typecheck | `pnpm --filter @noname/contracts typecheck` | 0 | clean |
 | Server typecheck | `pnpm --filter @noname/server typecheck` | 0 | clean |
+| Error-taxonomy ratchet | `pnpm vitest run packages/server/src/platform/error-taxonomy.test.ts --testTimeout=120000` | 0 | 4 tests passed; raw-`throw new Error` count within ratchet. (Combined 3-file run hit the default 15s test timeout on this slow Windows scan; rerun alone with an adequate timeout passed.) |
+| Migration scope tests | `pnpm vitest run packages/server/src/migration-index-safety.test.ts packages/server/src/domains/platform-admin/service.test.ts` | 0 | 10 + 25 tests passed |
 | Drizzle check | `pnpm --filter @noname/server exec drizzle-kit check` | 0 | `Everything's fine` |
 | Drizzle generate consistency | `pnpm --filter @noname/server exec drizzle-kit generate --name=snapshot_consistency_check` | 0 | `No schema changes, nothing to migrate`; no new files |
 | Migration safety classifier | `pnpm migrations:classify packages/server/drizzle/0017_platform_admin_registry_indexes.sql packages/server/drizzle/concurrent/0017_platform_admin_registry_indexes.sql --block-unsafe` | 0 | 8 statements, 0 destructive, 0 unsafe — PROMOTABLE (all CONCURRENTLY) |
@@ -71,6 +74,7 @@
 - Typechecks: `@noname/auth`, `@noname/contracts`, `@noname/server` exit 0.
 - Migration: `drizzle-kit check` exit 0; generate reports no diff; classifier `--block-unsafe` exit 0 with 8 safe concurrent statements.
 - DB integration test: 1 file / 5 tests skipped without `DATABASE_URL` (no live DB run, no migration applied). Its first test now also reverses `published_at` against revision order; the unique and concurrency tests remain DB-gated.
+- Error-taxonomy ratchet: 4/4 tests passed when run alone with `--testTimeout=120000` after replacing the four raw `throw new Error` in `migrate.ts` with typed `StorageError`; server typecheck exit 0.
 - No live URL / browser / stack / full suite / build was run (lane rules); coordinator owns those gates.
 
 ## Residuals
@@ -83,4 +87,4 @@
 
 ## Resume here
 
-> Start from `lane/platform-admin-registry` at delta fix commit `1f987d3c2396e33943067cd1613c8812c6103336` (this ledger is the following commit). Read the approved RFC §3–§5 and `docs/2026-12-17/LANE-PLAN-PLATFORM-ADMIN.md`; inspect `packages/server/src/domains/platform-admin/service.ts`, `packages/server/src/domains/documents/adapters/platform-admin.ts`, and `packages/server/src/migrate.ts`. Coordinator next runs `pnpm verify`, applies migrations through `db:migrate` with `DATABASE_URL`, and runs `packages/server/src/domains/documents/adapters/platform-admin.integration.test.ts` against the real DB, then full gates/live walk. Focused rerun: `pnpm vitest run packages/server/src/domains/platform-admin packages/server/src/migration-index-safety.test.ts packages/contracts/src/platform-admin.test.ts`.
+> Start from `lane/platform-admin-registry` at typed-error fix commit `7b7ea66d1eeddcbf432213a2010e75e931041806` (this ledger is the following commit). Read the approved RFC §3–§5 and `docs/2026-12-17/LANE-PLAN-PLATFORM-ADMIN.md`; inspect `packages/server/src/domains/platform-admin/service.ts`, `packages/server/src/domains/documents/adapters/platform-admin.ts`, and `packages/server/src/migrate.ts`. Coordinator next runs `pnpm verify`, applies migrations through `db:migrate` with `DATABASE_URL`, and runs `packages/server/src/domains/documents/adapters/platform-admin.integration.test.ts` against the real DB, then full gates/live walk. Focused rerun: `pnpm vitest run packages/server/src/domains/platform-admin packages/server/src/migration-index-safety.test.ts packages/contracts/src/platform-admin.test.ts`.
