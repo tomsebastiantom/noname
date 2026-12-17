@@ -11,6 +11,7 @@
  *   node scripts/remote-infra.mjs up
  *   node scripts/remote-infra.mjs migrate
  *   node scripts/remote-infra.mjs sync-edge
+ *   node scripts/remote-infra.mjs nango-init
  *
  * `env` rewrites the infra URLs in the root `.env`; `up` applies the new remote overlay to the remote cluster, parks
  * the host-run app deployments and exposes Zitadel on the LAN as a NodePort. `sync-edge` copies the Zitadel settings
@@ -22,7 +23,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { request as httpRequestModule } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { connect } from "node:net";
-import { homedir } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "dotenv";
@@ -172,6 +173,47 @@ function syncEdgeVars() {
     return;
   }
   console.log("worker .dev.vars: Zitadel settings copied from .env");
+}
+
+function laptopAddressFor(host) {
+  const override = process.env.REMOTE_INFRA_LAPTOP_IP?.trim();
+  if (override) return override;
+  const addresses = Object.values(networkInterfaces())
+    .flat()
+    .filter((entry) => entry && entry.family === "IPv4" && !entry.internal);
+  const subnet = /^\d+\.\d+\.\d+\.\d+$/.test(host)
+    ? `${host.split(".").slice(0, 3).join(".")}.`
+    : null;
+  const match = subnet ? addresses.find((entry) => entry?.address.startsWith(subnet)) : undefined;
+  const fallback = addresses.find((entry) => entry?.address.startsWith("192.168."));
+  if (!match && !fallback) {
+    throw new Error(
+      "cannot determine this laptop's LAN IPv4 reachable from Nango — set REMOTE_INFRA_LAPTOP_IP",
+    );
+  }
+  return (match ?? fallback).address;
+}
+
+function nangoInit() {
+  const host = configuredHost();
+  if (!host || host === "localhost" || host === "127.0.0.1") {
+    throw new Error("remote infra host is not configured — run pnpm infra env <host> first");
+  }
+  const callbackHost = laptopAddressFor(host);
+  const apiPort = process.env.PORT?.trim() || "3100";
+  const callbackBase = `http://${callbackHost}:${apiPort}`;
+  const psqlExec = `kubectl --kubeconfig "${KUBECONFIG}" -n ${NS} exec deploy/postgres -- psql -U noname`;
+  console.log(`Nango provider webhook will be ${callbackBase}/api/integrations/nango/incoming`);
+  run("pnpm", ["init:nango"], {
+    env: {
+      ...process.env,
+      NANGO_PSQL_EXEC: psqlExec,
+      NANGO_WEBHOOK_BASE_URL: callbackBase,
+    },
+  });
+  console.log(
+    "Nango initialized. Restart pnpm dev:stack so the API loads the new NANGO_* env values.",
+  );
 }
 
 function probeTcp(url, timeoutMs = 1800) {
@@ -407,8 +449,11 @@ try {
   } else if (command === "up") await up();
   else if (command === "migrate") migrate();
   else if (command === "sync-edge") syncEdgeVars();
+  else if (command === "nango-init") nangoInit();
   else {
-    console.error("usage: pnpm infra status [--brief] | env <host> | up | migrate | sync-edge");
+    console.error(
+      "usage: pnpm infra status [--brief] | env <host> | up | migrate | sync-edge | nango-init",
+    );
     process.exit(2);
   }
 } catch (error) {

@@ -21,3 +21,8 @@ patches:
               - name: nango
                 env:
                   - { name: RECORDS_DATABASE_STATEMENT_TIMEOUT_MS, value: "0" }
+                  # The laptop browser and remote Nango must agree on public URLs; the base values are for the local
+                  # Rancher port-forwards. NANGO_SERVER_URL also builds Nango's OAuth callback and webhook-receive URLs.
+                  - { name: NANGO_SERVER_URL, value: "http://192.168.2.16:30003" }
+                  - { name: NANGO_PUBLIC_SERVER_URL, value: "http://192.168.2.16:30003" }
+                  - { name: NANGO_PUBLIC_CONNECT_URL, value: "http://192.168.2.16:30009" }

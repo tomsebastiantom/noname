@@ -110,6 +110,27 @@ exceeded the image default on this host and left the pod unready; disabling that
 complete. It can take several minutes on the first start and is not waited on by `pnpm infra up`; watch it with
 `pnpm infra status`. Staging/production keep their own statement timeout.
 
+### Nango
+
+The remote overlay also replaces Nango's Rancher-port-forward URLs with the LAN URLs:
+`NANGO_SERVER_URL=http://192.168.2.16:30003`, `NANGO_PUBLIC_SERVER_URL=http://192.168.2.16:30003`, and
+`NANGO_PUBLIC_CONNECT_URL=http://192.168.2.16:30009`. `NANGO_SERVER_URL` is what Nango uses to build its OAuth
+callback and webhook-receive URLs, so leaving the base `http://nango:3003` would break browser-based integration
+authorization.
+
+The existing `pnpm init:nango` script is not changed. A new `pnpm infra nango-init` command runs it against the
+remote cluster: it finds the laptop's LAN address in the same `/24` (override with `REMOTE_INFRA_LAPTOP_IP`), sets
+`NANGO_WEBHOOK_BASE_URL=http://<laptop-ip>:3300`, and passes a remote-kubeconfig `NANGO_PSQL_EXEC`. It creates or
+reuses the Nango admin, verifies the dev email directly in the remote Nango DB, adopts the Nango environment secret
+into the local `.env`, registers the signed provider callback, and ensures the Stripe provider integration. The
+laptop API listens on all interfaces (`:3300`) and the Debian host could reach its `/health` at
+`http://192.168.2.15:3300` during verification.
+
+After `pnpm infra nango-init`, restart `pnpm dev:stack` so the API picks up the new `NANGO_*` values. If
+`CREDENTIAL_API_KEY` is set, run `pnpm init:nango:connect` too; that stores the provider key only in the remote
+Nango vault and registers `yogastore-stripe-test` in tenant settings. Rerun `nango-init` if the laptop's LAN IP
+changes; if the k3s host changes, update the three URLs in `deploy/remote/kustomization.yaml`.
+
 ## Rebuilding this from an empty Debian/k3s host
 
 These are the repeatable steps. They intentionally do not automate the OS install or the Windows disk.
@@ -199,6 +220,9 @@ These are the repeatable steps. They intentionally do not automate the OS instal
    pnpm seed:demo:full
    ```
 
+   Nango bootstrap for a rebuilt cluster is separate: `pnpm infra nango-init`, then
+   `pnpm init:nango:connect` if `CREDENTIAL_API_KEY` is set, then restart `pnpm dev:stack`.
+
 The Postgres schema is applied by `pnpm infra up`; ClickHouse's two migrations are applied there too.
 The demo seed requires the local API at `http://127.0.0.1:3300`.
 
@@ -232,6 +256,9 @@ the default.
 - ClickHouse: `0001_analytics_events`, `0002_safe_upgrades`, head `0002_safe_upgrades`.
 - `pnpm seed:demo:full` completed both platform and commerce seeds.
 - `pnpm infra status` → exit 0, all noname pods Ready (including Nango after its records migration).
+- Nango `/health` → `200 {"result":"ok"}`; `nango_records` has 19 migrations, 520 tables and the migration lock is
+  free. Nango admin `admin@noname.localhost` is verified; the Stripe integration exists and connection
+  `yogastore-stripe-test` is registered in tenant settings.
 - `pnpm dev:stack` → API `:3300` health 200, edge `:8787` health 200, client `:5173`.
 - `POST /api/auth/yogastore/login` through the edge as `admin@zitadel.localhost` → 200 with an access token.
 - Platform identities for `noname-platform` were created against the remote Zitadel.
