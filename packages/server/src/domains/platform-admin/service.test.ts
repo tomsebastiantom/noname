@@ -29,11 +29,28 @@ async function panel(service: PlatformAdminService, title = "Admin home", overri
     {
       title,
       renderMode: "capability",
-      panelKey: "admin_home",
+      panelKey: "platform_admin_routes_manager",
       ...overrides,
     },
     ACTOR,
   );
+}
+
+async function specPanel(service: PlatformAdminService, title = "Spec panel") {
+  return service.createPanel(
+    ORG,
+    {
+      title,
+      renderMode: "spec",
+      spec: { root: "main", elements: { main: { type: "StackBase" } } },
+    },
+    ACTOR,
+  );
+}
+
+async function publishedSpecPanel(service: PlatformAdminService, title = "Spec panel") {
+  const created = await specPanel(service, title);
+  return service.publishPanel(ORG, created.id, created.revision, ACTOR);
 }
 
 async function route(
@@ -130,6 +147,46 @@ describe("platform admin model validation", () => {
     expect(badSpec.details?.field).toBe("spec");
   });
 
+  it("rejects platform-only capabilities on tenant/both routes and ignores unregistered service overrides", async () => {
+    const memory = createMemoryPlatformAdminStore();
+    const injected = createPlatformAdminService({
+      store: memory.store,
+      cursorCodec,
+      isKnownPanelKey: () => true,
+    });
+    const injectedPanel = await errorOf(
+      injected.createPanel(
+        ORG,
+        { title: "Bad", renderMode: "capability", panelKey: "admin_home" },
+        ACTOR,
+      ),
+    );
+    expect(injectedPanel).toBeInstanceOf(ValidationError);
+    expect(injectedPanel.details?.field).toBe("panelKey");
+
+    const { service } = setup();
+    const capabilityPanel = await publishedPanel(service);
+    for (const surface of ["tenant", "both"] as const) {
+      const incompatible = await errorOf(
+        route(service, capabilityPanel.id, {
+          path: `/admin/${surface}-capability`,
+          surface,
+          requiredPermissions: [],
+        }),
+      );
+      expect(incompatible).toBeInstanceOf(ValidationError);
+      expect(incompatible.details?.field).toBe("surface");
+    }
+
+    const spec = await specPanel(service);
+    const tenantRoute = await route(service, spec.id, {
+      path: "/admin/spec-tenant",
+      surface: "tenant",
+      requiredPermissions: [],
+    });
+    expect(tenantRoute.data.surface).toBe("tenant");
+  });
+
   it("rejects unknown permission names and unknown panel references", async () => {
     const { service } = setup();
     const p = await panel(service);
@@ -169,7 +226,7 @@ describe("platform admin model validation", () => {
 
   it("rejects duplicate paths per surface family and allows a disjoint family", async () => {
     const { service } = setup();
-    const p = await panel(service);
+    const p = await specPanel(service);
     await route(service, p.id, { path: "/admin/family", surface: "platform" });
 
     const platformDup = await errorOf(
@@ -192,7 +249,7 @@ describe("platform admin model validation", () => {
 
   it("rejects semantic path collisions: parameter names and static-vs-parameter", async () => {
     const { service } = setup();
-    const p = await panel(service);
+    const p = await specPanel(service);
     await route(service, p.id, { path: "/admin/workflows/:workflowId", surface: "platform" });
 
     for (const path of ["/admin/workflows/:id", "/admin/workflows/new"]) {
@@ -269,7 +326,7 @@ describe("platform admin revision, publication and history", () => {
         input: {
           title: "Renamed",
           renderMode: "capability",
-          panelKey: "admin_home",
+          panelKey: "platform_admin_routes_manager",
           expectedRevision: 2,
         },
         actor: ACTOR,
@@ -284,7 +341,7 @@ describe("platform admin revision, publication and history", () => {
       input: {
         title: "Renamed",
         renderMode: "capability",
-        panelKey: "admin_home",
+        panelKey: "platform_admin_routes_manager",
         expectedRevision: 1,
       },
       actor: ACTOR,
@@ -373,7 +430,7 @@ describe("platform admin revision, publication and history", () => {
       input: {
         title: "Draft panel edit",
         renderMode: "capability",
-        panelKey: "admin_home",
+        panelKey: "platform_admin_routes_manager",
         expectedRevision: p.revision,
       },
       actor: ACTOR,
@@ -405,7 +462,7 @@ describe("platform admin revision, publication and history", () => {
       input: {
         title: "Second title",
         renderMode: "capability",
-        panelKey: "admin_home",
+        panelKey: "platform_admin_routes_manager",
         expectedRevision: first.revision,
       },
       actor: ACTOR,
@@ -621,7 +678,7 @@ describe("platform admin locks and operator-visible counting", () => {
       ],
     });
 
-    // Archiving home would leave only the operator-invisible fake manager → the last platform
+    // Archiving home would leave only the operator-invisible fake manager â†’ the last platform
     // route lock must still fire (a naive "any route" counter would wrongly let this through).
     const archiveHome = await errorOf(service.archiveRoute(ORG, home.id, home.revision, ACTOR));
     expect(archiveHome.code).toBe("LAST_PLATFORM_ROUTE");
@@ -688,7 +745,8 @@ describe("platform admin locks and operator-visible counting", () => {
     const archivedDraft = await service.archiveRoute(ORG, draft.id, draft.revision, ACTOR);
     expect(archivedDraft.status).toBe("archived");
 
-    const tenantOnly = await publishedRoute(service, p.id, {
+    const tenantPanel = await publishedSpecPanel(service, "Tenant spec panel");
+    const tenantOnly = await publishedRoute(service, tenantPanel.id, {
       path: "/admin/tenant-home",
       title: "Tenant home",
       surface: "tenant",
@@ -770,7 +828,7 @@ describe("platform admin concurrent mutations (in-memory lock)", () => {
         input: {
           title,
           renderMode: "capability",
-          panelKey: "admin_home",
+          panelKey: "platform_admin_routes_manager",
           expectedRevision: p.revision,
         },
         actor: ACTOR,
@@ -790,7 +848,7 @@ describe("platform admin concurrent mutations (in-memory lock)", () => {
 describe("admin manifest projection", () => {
   it("filters by caller org type and effective permissions; a tenant never receives platform metadata", async () => {
     const { service } = setup();
-    const p = await publishedPanel(service);
+    const p = await publishedSpecPanel(service, "Manifest spec panel");
     const platformRoute = await publishedRoute(service, p.id, {
       path: "/admin/platform",
       title: "Platform",

@@ -93,6 +93,8 @@ export const platformAdminManagerLabelsSchema = z.object({
   panelRefPlaceholder: z.string(),
   panelRefHint: z.string(),
   surfaceLabel: z.string(),
+  capabilitySurfaceHint: z.string(),
+  capabilityPermissionHint: z.string(),
   sectionLabel: z.string(),
   sectionPlaceholder: z.string(),
   orderLabel: z.string(),

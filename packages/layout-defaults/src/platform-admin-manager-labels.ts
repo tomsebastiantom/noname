@@ -95,6 +95,8 @@ export const platformAdminManagerLabels = {
   panelRefPlaceholder: "Choose or enter an admin panel id",
   panelRefHint: "The panel must exist and must not be archived.",
   surfaceLabel: "Surface",
+  capabilitySurfaceHint: "The selected panel capability only supports: {surfaces}.",
+  capabilityPermissionHint: "This panel capability requires: {permissions}.",
   sectionLabel: "Section",
   sectionPlaceholder: "Settings",
   orderLabel: "Order",

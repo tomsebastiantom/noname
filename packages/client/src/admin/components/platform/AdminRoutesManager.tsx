@@ -20,7 +20,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
+  ADMIN_PANEL_CAPABILITIES,
   ADMIN_PANEL_CAPABILITY_KEYS,
   isRegisteredAdminPanelCapability,
 } from "../../../platform/admin-panel-capabilities";
@@ -30,6 +32,7 @@ import {
   type PlatformAdminError,
   type PlatformAdminListState,
   type PlatformAdminNotice,
+  type PlatformAdminPanelReferenceState,
   type PlatformAdminPanelQuery,
   type PlatformAdminRouteQuery,
   type PlatformAdminSelection,
@@ -74,6 +77,7 @@ const dangerButtonClass =
   "rounded border border-destructive px-3 py-1 text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const badgeClass =
   "inline-flex items-center rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground";
+const ROUTE_SURFACES: readonly AdminRouteSurface[] = ["platform", "tenant", "both"];
 
 function filled(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
@@ -302,6 +306,121 @@ function RevisionText({
           : filled(props.liveRevisionTemplate, { publishedRevision })}
       </div>
     </div>
+  );
+}
+
+/**
+ * Modal destructive-confirmation dialog.
+ *
+ * Rendered through a portal into `document.body`; every other body child is made inert and
+ * aria-hidden while open. Focus moves to Cancel (the least destructive action), Tab is trapped,
+ * Escape cancels, and focus returns to the Archive trigger on close.
+ */
+function ArchiveConfirmDialog({
+  props,
+  title,
+  onConfirm,
+  onCancel,
+  triggerRef,
+}: Readonly<{
+  props: AdminRoutesManagerProps;
+  title: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  triggerRef: { current: HTMLButtonElement | null };
+}>) {
+  const labelId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = triggerRef.current;
+    const background = [...document.body.children].filter(
+      (child): child is HTMLElement =>
+        child !== dialog && child instanceof HTMLElement,
+    );
+    const restore = background.map((element) => ({
+      element,
+      inert: element.hasAttribute("inert"),
+      ariaHidden: element.getAttribute("aria-hidden"),
+    }));
+    for (const { element } of restore) {
+      element.setAttribute("inert", "");
+      element.setAttribute("aria-hidden", "true");
+    }
+    cancelRef.current?.focus();
+    return () => {
+      for (const { element, inert, ariaHidden } of restore) {
+        if (inert) element.setAttribute("inert", "");
+        else element.removeAttribute("inert");
+        if (ariaHidden === null) element.removeAttribute("aria-hidden");
+        else element.setAttribute("aria-hidden", ariaHidden);
+      }
+      if (trigger?.isConnected) trigger.focus();
+    };
+  }, [triggerRef]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const focusable = [...dialog.querySelectorAll<HTMLElement>("button")].filter(
+      (button) => !button.hasAttribute("disabled"),
+    );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (!dialog.contains(document.activeElement)) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={dialogRef}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={labelId}
+      onKeyDown={onKeyDown}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    >
+      <div className="w-full max-w-md space-y-3 rounded border border-border bg-background p-4 text-sm text-foreground shadow-lg">
+        <p id={labelId}>{filled(props.archiveConfirmTemplate, { title })}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            ref={cancelRef}
+            type="button"
+            className={buttonClass}
+            onClick={onCancel}
+          >
+            {props.cancelLabel}
+          </button>
+          <button type="button" className={dangerButtonClass} onClick={onConfirm}>
+            {props.confirmArchiveLabel}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -874,7 +993,12 @@ function RouteForm({
   panels: readonly AdminPanelDto[];
 }>) {
   const { execute } = useActions();
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
   const busy = Boolean(useStateValue(ADMIN_STATE.platformAdmin.busy));
+  const panelReference = useStateValue(ADMIN_STATE.platformAdmin.panelReference) as
+    | PlatformAdminPanelReferenceState
+    | undefined;
   const ids = useId();
   const initial = item?.data;
   const [title, setTitle] = useState(initial?.title ?? "");
@@ -889,6 +1013,43 @@ function RouteForm({
   );
   const [issues, setIssues] = useState<LocalIssue[]>([]);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
+  const archiveButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const panelRefId = panelRef.trim();
+  const listedPanel = panels.find((panel) => panel.id === panelRefId);
+  const referencedPanel =
+    listedPanel ?? (panelReference?.id === panelRefId ? panelReference.panel : null);
+  const capability =
+    referencedPanel &&
+    referencedPanel.data.renderMode === "capability" &&
+    referencedPanel.data.panelKey &&
+    isRegisteredAdminPanelCapability(referencedPanel.data.panelKey)
+      ? ADMIN_PANEL_CAPABILITIES[referencedPanel.data.panelKey]
+      : null;
+  const allowedSurfaces = capability
+    ? (capability.surfaces as readonly AdminRouteSurface[])
+    : null;
+  const needsPanelLookup =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(panelRefId) &&
+    listedPanel === undefined &&
+    panelReference?.id !== panelRefId;
+
+  useEffect(() => {
+    if (!needsPanelLookup) return;
+    void executeRef.current({
+      action: "loadPlatformAdminPanelReference",
+      params: { id: panelRefId },
+    });
+  }, [needsPanelLookup, panelRefId]);
+  useEffect(() => {
+    if (
+      allowedSurfaces &&
+      allowedSurfaces.length > 0 &&
+      !allowedSurfaces.includes(surface)
+    ) {
+      setSurface(allowedSurfaces[0] ?? surface);
+    }
+  }, [allowedSurfaces, surface]);
 
   const fields: RouteFormFields = {
     path: path.trim(),
@@ -1016,7 +1177,19 @@ function RouteForm({
           </datalist>
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field id={`${ids}-surface`} label={props.surfaceLabel}>
+          <Field
+            id={`${ids}-surface`}
+            label={props.surfaceLabel}
+            hint={
+              allowedSurfaces
+                ? filled(props.capabilitySurfaceHint, {
+                    surfaces: allowedSurfaces
+                      .map((allowedSurface) => surfaceLabel(props, allowedSurface))
+                      .join(", "),
+                  })
+                : null
+            }
+          >
             <select
               id={`${ids}-surface`}
               className={inputClass}
@@ -1024,10 +1197,15 @@ function RouteForm({
               onChange={(event) => setSurface(event.target.value as AdminRouteSurface)}
               disabled={isSystem || isArchived || busy}
               aria-invalid={hasIssue("surface") || undefined}
+              aria-describedby={allowedSurfaces ? `${ids}-surface-hint` : undefined}
             >
-              <option value="platform">{props.surfacePlatformLabel}</option>
-              <option value="tenant">{props.surfaceTenantLabel}</option>
-              <option value="both">{props.surfaceBothLabel}</option>
+              {ROUTE_SURFACES.filter(
+                (option) => !allowedSurfaces || allowedSurfaces.includes(option),
+              ).map((option) => (
+                <option key={option} value={option}>
+                  {surfaceLabel(props, option)}
+                </option>
+              ))}
             </select>
           </Field>
           <Field id={`${ids}-section`} label={props.sectionLabel}>
@@ -1067,7 +1245,13 @@ function RouteForm({
         <Field
           id={`${ids}-permissions`}
           label={props.permissionsLabel}
-          hint={props.permissionsHint}
+          hint={
+            capability
+              ? `${props.permissionsHint} ${filled(props.capabilityPermissionHint, {
+                  permissions: capability.requiredPermissions.join(", "),
+                })}`
+              : props.permissionsHint
+          }
         >
           <textarea
             id={`${ids}-permissions`}
@@ -1121,6 +1305,7 @@ function RouteForm({
           {busy ? props.publishingLabel : props.publishLabel}
         </button>
         <button
+          ref={archiveButtonRef}
           type="button"
           className={dangerButtonClass}
           disabled={!canArchive}
@@ -1130,27 +1315,13 @@ function RouteForm({
         </button>
       </div>
       {confirmingArchive && item ? (
-        <div
-          role="alertdialog"
-          aria-labelledby={`${ids}-archive-confirm-label`}
-          className="space-y-2 rounded border border-destructive/50 bg-destructive/5 p-3 text-sm"
-        >
-          <p id={`${ids}-archive-confirm-label`}>
-            {filled(props.archiveConfirmTemplate, { title: item.data.title })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={dangerButtonClass} onClick={archive}>
-              {props.confirmArchiveLabel}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setConfirmingArchive(false)}
-            >
-              {props.cancelLabel}
-            </button>
-          </div>
-        </div>
+        <ArchiveConfirmDialog
+          props={props}
+          title={item.data.title}
+          onConfirm={archive}
+          onCancel={() => setConfirmingArchive(false)}
+          triggerRef={archiveButtonRef}
+        />
       ) : null}
     </form>
   );
@@ -1228,6 +1399,7 @@ function PanelForm({
   );
   const [issues, setIssues] = useState<LocalIssue[]>([]);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
+  const archiveButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const capabilityOptions: string[] = [...ADMIN_PANEL_CAPABILITY_KEYS];
   if (initial?.panelKey && !capabilityOptions.includes(initial.panelKey)) {
@@ -1447,6 +1619,7 @@ function PanelForm({
           {busy ? props.publishingLabel : props.publishLabel}
         </button>
         <button
+          ref={archiveButtonRef}
           type="button"
           className={dangerButtonClass}
           disabled={!canArchive}
@@ -1456,27 +1629,13 @@ function PanelForm({
         </button>
       </div>
       {confirmingArchive && item ? (
-        <div
-          role="alertdialog"
-          aria-labelledby={`${ids}-archive-confirm-label`}
-          className="space-y-2 rounded border border-destructive/50 bg-destructive/5 p-3 text-sm"
-        >
-          <p id={`${ids}-archive-confirm-label`}>
-            {filled(props.archiveConfirmTemplate, { title: item.data.title })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={dangerButtonClass} onClick={archive}>
-              {props.confirmArchiveLabel}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setConfirmingArchive(false)}
-            >
-              {props.cancelLabel}
-            </button>
-          </div>
-        </div>
+        <ArchiveConfirmDialog
+          props={props}
+          title={item.data.title}
+          onConfirm={archive}
+          onCancel={() => setConfirmingArchive(false)}
+          triggerRef={archiveButtonRef}
+        />
       ) : null}
     </form>
   );
@@ -1492,6 +1651,8 @@ function VersionsPanel({
   selection,
 }: Readonly<{ props: AdminRoutesManagerProps; selection: PlatformAdminSelection }>) {
   const { execute } = useActions();
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
   const versions = useStateValue(
     ADMIN_STATE.platformAdmin.versions,
   ) as PlatformAdminVersionsState | undefined;
@@ -1506,6 +1667,16 @@ function VersionsPanel({
   const load = () =>
     run("loadPlatformAdminVersions", { kind: selection.kind, id: selection.item.id });
 
+  // Opening the panel loads page one; a publish while it is open changes the document's
+  // revision, which refreshes the history without closing the panel.
+  useEffect(() => {
+    if (!open) return;
+    void executeRef.current({
+      action: "loadPlatformAdminVersions",
+      params: { kind: selection.kind, id: selection.item.id },
+    });
+  }, [open, selection.kind, selection.item.id, selection.item.revision]);
+
   return (
     <section className="space-y-2 border-t border-border pt-4">
       <div className="flex flex-wrap gap-2">
@@ -1516,7 +1687,6 @@ function VersionsPanel({
           onClick={() => {
             const next = !open;
             setOpen(next);
-            if (next) load();
           }}
         >
           {open ? props.hideVersionsLabel : props.versionsButtonLabel}
@@ -1796,14 +1966,22 @@ export function AdminRoutesManager({
               </div>
               {formKind === "route" ? (
                 <RouteForm
-                  key={routeItem ? `route:${routeItem.id}` : "new:route"}
+                  key={
+                    routeItem
+                      ? `route:${routeItem.id}:revision:${routeItem.revision}`
+                      : "new:route"
+                  }
                   props={props}
                   item={routeItem}
                   panels={panels?.items ?? []}
                 />
               ) : (
                 <PanelForm
-                  key={panelItem ? `panel:${panelItem.id}` : "new:panel"}
+                  key={
+                    panelItem
+                      ? `panel:${panelItem.id}:revision:${panelItem.revision}`
+                      : "new:panel"
+                  }
                   props={props}
                   item={panelItem}
                 />

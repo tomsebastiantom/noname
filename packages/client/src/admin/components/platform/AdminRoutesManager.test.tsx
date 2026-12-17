@@ -93,7 +93,7 @@ function capabilityPanel(): AdminPanelDto {
     title: "Routes panel",
     description: null,
     renderMode: "capability",
-    panelKey: "admin_routes",
+    panelKey: "platform_admin_routes_manager",
     contentRefs: [],
   });
 }
@@ -181,6 +181,18 @@ async function setControl(
 async function click(button: HTMLElement): Promise<void> {
   await act(async () => {
     button.click();
+  });
+}
+
+async function keydown(
+  target: EventTarget,
+  key: string,
+  init: KeyboardEventInit = {},
+): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+    );
   });
 }
 
@@ -392,9 +404,9 @@ describe("AdminRoutesManager route editor", () => {
     });
 
     await click(buttonByText(platformAdminManagerLabels.archiveLabel, scope));
-    expect(scope.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
     expect(dispatchesOf("archivePlatformAdminRoute")).toHaveLength(0);
-    await click(buttonByText(platformAdminManagerLabels.confirmArchiveLabel, scope));
+    await click(buttonByText(platformAdminManagerLabels.confirmArchiveLabel, document.body));
     expect(dispatchesOf("archivePlatformAdminRoute").at(-1)?.params).toEqual({
       id: ROUTE_ID,
       expectedRevision: 2,
@@ -478,7 +490,7 @@ describe("AdminRoutesManager panel editor", () => {
       expectedRevision: 2,
     });
     await click(buttonByText(platformAdminManagerLabels.archiveLabel, scope));
-    await click(buttonByText(platformAdminManagerLabels.confirmArchiveLabel, scope));
+    await click(buttonByText(platformAdminManagerLabels.confirmArchiveLabel, document.body));
     expect(dispatchesOf("archivePlatformAdminPanel").at(-1)?.params).toEqual({
       id: PANEL_ID,
       expectedRevision: 2,
@@ -552,5 +564,113 @@ describe("AdminRoutesManager panel editor", () => {
       contentRefs: [],
     });
     expect(created).not.toHaveProperty("spec");
+  });
+});
+
+describe("AdminRoutesManager review regressions", () => {
+  it("remounts the form from server values when the same item's revision changes", async () => {
+    setState(STATE.selection, {
+      kind: "route",
+      item: routeDto({ title: "Original title" }, { revision: 1 }),
+    });
+    await render();
+    let scope = editor();
+    const title = controlByLabel(platformAdminManagerLabels.titleLabel, scope) as HTMLInputElement;
+    await setControl(title, "Local stale edit");
+    expect(title.value).toBe("Local stale edit");
+
+    setState(STATE.selection, {
+      kind: "route",
+      item: routeDto({ title: "Server fresh title" }, { revision: 2 }),
+    });
+    await render();
+    scope = editor();
+    expect(
+      (controlByLabel(platformAdminManagerLabels.titleLabel, scope) as HTMLInputElement).value,
+    ).toBe("Server fresh title");
+    await click(buttonByText(platformAdminManagerLabels.saveDraftLabel, scope));
+    expect(dispatchesOf("savePlatformAdminRoute").at(-1)?.params).toMatchObject({
+      id: ROUTE_ID,
+      expectedRevision: 2,
+      title: "Server fresh title",
+    });
+  });
+
+  it("offers only capability-compatible surfaces and corrects an incompatible surface", async () => {
+    setState(STATE.panels, listState([capabilityPanel()]));
+    setState(STATE.selection, {
+      kind: "route",
+      item: routeDto({ surface: "tenant", panelRef: PANEL_ID }),
+    });
+    await render();
+    const scope = editor();
+    const surface = controlByLabel(
+      platformAdminManagerLabels.surfaceLabel,
+      scope,
+    ) as HTMLSelectElement;
+    expect([...surface.options].map((option) => option.value)).toEqual(["platform"]);
+    expect(surface.value).toBe("platform");
+    expect(scope.textContent).toContain(
+      "The selected panel capability only supports: Platform.",
+    );
+    expect(scope.textContent).toContain("platform:admin_routes_manage");
+  });
+
+  it("moves focus into the archive dialog, traps Tab, makes the background inert, and restores focus on Escape", async () => {
+    setState(STATE.selection, {
+      kind: "route",
+      item: routeDto({}, { status: "published", revision: 2, publishedRevision: 1 }),
+    });
+    await render();
+    const scope = editor();
+    const archiveButton = buttonByText(platformAdminManagerLabels.archiveLabel, scope);
+    archiveButton.focus();
+    await click(archiveButton);
+
+    const dialog = document.querySelector('[role="alertdialog"]');
+    expect(dialog).not.toBeNull();
+    expect(container.hasAttribute("inert")).toBe(true);
+    expect(container.getAttribute("aria-hidden")).toBe("true");
+    const cancel = buttonByText(platformAdminManagerLabels.cancelLabel, document.body);
+    const confirm = buttonByText(platformAdminManagerLabels.confirmArchiveLabel, document.body);
+    expect(document.activeElement).toBe(cancel);
+
+    confirm.focus();
+    await keydown(confirm, "Tab");
+    expect(document.activeElement).toBe(cancel);
+    await keydown(cancel, "Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(confirm);
+
+    await keydown(confirm, "Escape");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(container.hasAttribute("inert")).toBe(false);
+    expect(container.getAttribute("aria-hidden")).toBeNull();
+    expect(document.activeElement).toBe(archiveButton);
+    expect(dispatchesOf("archivePlatformAdminRoute")).toHaveLength(0);
+  });
+
+  it("refreshes an open versions panel when a publish changes the selected item's revision", async () => {
+    setState(STATE.selection, {
+      kind: "route",
+      item: routeDto({}, { status: "published", revision: 1, publishedRevision: 1 }),
+    });
+    await render();
+    const scope = editor();
+    await click(buttonByText(platformAdminManagerLabels.versionsButtonLabel, scope));
+    expect(dispatchesOf("loadPlatformAdminVersions")).toHaveLength(1);
+    expect(dispatchesOf("loadPlatformAdminVersions")[0]?.params).toEqual({
+      kind: "route",
+      id: ROUTE_ID,
+    });
+
+    setState(STATE.selection, {
+      kind: "route",
+      item: routeDto(
+        { title: "Published edit" },
+        { status: "published", revision: 2, publishedRevision: 2 },
+      ),
+    });
+    await render();
+    expect(dispatchesOf("loadPlatformAdminVersions")).toHaveLength(2);
   });
 });

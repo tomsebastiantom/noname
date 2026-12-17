@@ -1,4 +1,4 @@
-﻿import {
+import {
   type AdminDocumentVersionDto,
   type AdminPanelDto,
   type AdminRouteDto,
@@ -70,6 +70,13 @@ export type PlatformAdminVersionsState = {
   pageCursors: Array<string | null>;
   loading: boolean;
   refreshing: boolean;
+  error: PlatformAdminError | null;
+} | null;
+
+export type PlatformAdminPanelReferenceState = {
+  id: string;
+  panel: AdminPanelDto | null;
+  loading: boolean;
   error: PlatformAdminError | null;
 } | null;
 
@@ -224,22 +231,16 @@ function currentPanelQuery(): PlatformAdminPanelQuery {
   return panelsPager.current?.getState().query ?? {};
 }
 
-async function refreshRoutes(
-  setState: CatalogSetState,
-  mode: "first" | "current",
-): Promise<void> {
+async function refreshRoutes(setState: CatalogSetState): Promise<void> {
   const pager = routesPager.attach(setState, currentRouteQuery());
-  if (mode === "first") await pager.loadFirst();
-  else await pager.reload();
+  // List order is updatedAt DESC: a save/publish/archive moves the row, so an old page cursor
+  // could skip or duplicate records. Every mutation returns to the first page of the same query.
+  await pager.loadFirst();
 }
 
-async function refreshPanels(
-  setState: CatalogSetState,
-  mode: "first" | "current",
-): Promise<void> {
+async function refreshPanels(setState: CatalogSetState): Promise<void> {
   const pager = panelsPager.attach(setState, currentPanelQuery());
-  if (mode === "first") await pager.loadFirst();
-  else await pager.reload();
+  await pager.loadFirst();
 }
 
 async function runMutation(
@@ -320,6 +321,42 @@ export const platformAdminActions = {
     else await pager.reload();
   }) satisfies CatalogActionHandler,
 
+  loadPlatformAdminPanelReference: (async (
+    params: unknown,
+    setState: CatalogSetState,
+  ) => {
+    const parsed = z.object({ id: z.string().uuid() }).safeParse(params);
+    if (!parsed.success) {
+      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      return;
+    }
+    setState(STATE.panelReference, {
+      id: parsed.data.id,
+      panel: null,
+      loading: true,
+      error: null,
+    } satisfies PlatformAdminPanelReferenceState);
+    try {
+      const panel = await apiFetchDataParsed(
+        platformPath(platformAdminRouteTable.getPanel, { id: parsed.data.id }),
+        platformAdminRouteTable.getPanel.response,
+      );
+      setState(STATE.panelReference, {
+        id: parsed.data.id,
+        panel,
+        loading: false,
+        error: null,
+      } satisfies PlatformAdminPanelReferenceState);
+    } catch (error) {
+      setState(STATE.panelReference, {
+        id: parsed.data.id,
+        panel: null,
+        loading: false,
+        error: platformAdminError(error, PLATFORM_ADMIN_ERROR_CODES.panelsLoad),
+      } satisfies PlatformAdminPanelReferenceState);
+    }
+  }) satisfies CatalogActionHandler,
+
   nextPlatformAdminPanelsPage: (async (_params: unknown, setState: CatalogSetState) => {
     await nextPagerPage(panelsPager, setState);
   }) satisfies CatalogActionHandler,
@@ -345,7 +382,7 @@ export const platformAdminActions = {
         kind: "created",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshRoutes(setState, "first");
+      await refreshRoutes(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -372,7 +409,7 @@ export const platformAdminActions = {
         kind: "saved",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshRoutes(setState, "current");
+      await refreshRoutes(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -399,7 +436,7 @@ export const platformAdminActions = {
         kind: "published",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshRoutes(setState, "current");
+      await refreshRoutes(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -426,7 +463,7 @@ export const platformAdminActions = {
         kind: "archived",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshRoutes(setState, "current");
+      await refreshRoutes(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -457,7 +494,7 @@ export const platformAdminActions = {
         kind: "created",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshPanels(setState, "first");
+      await refreshPanels(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -494,7 +531,7 @@ export const platformAdminActions = {
         kind: "saved",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshPanels(setState, "current");
+      await refreshPanels(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -521,7 +558,7 @@ export const platformAdminActions = {
         kind: "published",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshPanels(setState, "current");
+      await refreshPanels(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -548,7 +585,7 @@ export const platformAdminActions = {
         kind: "archived",
         title: item.data.title,
       } satisfies PlatformAdminNotice);
-      await refreshPanels(setState, "current");
+      await refreshPanels(setState);
     });
   }) satisfies CatalogActionHandler,
 
@@ -561,7 +598,8 @@ export const platformAdminActions = {
       return;
     }
     const pager = versionsPager.attach(setState, parsed.data);
-    await applyPagerQuery(pager, parsed.data, "reload");
+    // A publish prepends a snapshot; always return to the first page so it is visible.
+    await applyPagerQuery(pager, parsed.data, "restart");
   }) satisfies CatalogActionHandler,
 
   nextPlatformAdminVersionsPage: (async (_params: unknown, setState: CatalogSetState) => {

@@ -1079,6 +1079,10 @@ export const adminActionSchemas = {
     params: adminPanelListQuerySchema.omit({ limit: true, cursor: true }).optional(),
     description: "Load the platform admin panel list from the first page (or reload without params)",
   },
+  loadPlatformAdminPanelReference: {
+    params: z.object({ id: z.string().uuid() }),
+    description: "Load one admin panel for route surface/capability compatibility in the editor",
+  },
   nextPlatformAdminPanelsPage: {
     description: "Load the next platform admin panel list page",
   },

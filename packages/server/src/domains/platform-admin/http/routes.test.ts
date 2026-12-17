@@ -62,7 +62,7 @@ const ACTOR = { actorType: "human" as const, actorId: OPERATOR };
 async function seedPublishedDefinition(service: ReturnType<typeof createPlatformAdminService>) {
   const panel = await service.createPanel(
     PLATFORM_ORG,
-    { title: "Home panel", renderMode: "capability", panelKey: "admin_home" },
+    { title: "Home panel", renderMode: "capability", panelKey: "platform_admin_routes_manager" },
     ACTOR,
   );
   const publishedPanel = await service.publishPanel(
@@ -72,6 +72,19 @@ async function seedPublishedDefinition(service: ReturnType<typeof createPlatform
     ACTOR,
   );
   return publishedPanel;
+}
+
+async function seedPublishedSpecPanel(service: ReturnType<typeof createPlatformAdminService>) {
+  const panel = await service.createPanel(
+    PLATFORM_ORG,
+    {
+      title: "Spec panel",
+      renderMode: "spec",
+      spec: { root: "main", elements: { main: { type: "StackBase" } } },
+    },
+    ACTOR,
+  );
+  return service.publishPanel(PLATFORM_ORG, panel.id, panel.revision, ACTOR);
 }
 
 beforeEach(() => {
@@ -160,7 +173,7 @@ describe("platform admin API flow", () => {
       json("POST", {
         title: "Home panel",
         renderMode: "capability",
-        panelKey: "admin_home",
+        panelKey: "platform_admin_routes_manager",
       }),
     );
     expect(createdPanel.status).toBe(201);
@@ -175,7 +188,7 @@ describe("platform admin API flow", () => {
       json("PUT", {
         title: "Home panel edited",
         renderMode: "capability",
-        panelKey: "admin_home",
+        panelKey: "platform_admin_routes_manager",
         expectedRevision: 1,
       }),
     );
@@ -265,7 +278,7 @@ describe("platform admin API flow", () => {
         json("POST", {
           title: `Panel ${index}`,
           renderMode: "capability",
-          panelKey: "admin_home",
+          panelKey: "platform_admin_routes_manager",
         }),
       );
       expect(response.status).toBe(201);
@@ -296,7 +309,7 @@ describe("platform admin API flow", () => {
 describe("signed-in admin manifest", () => {
   it("returns only tenant-surface metadata to a tenant caller and platform-surface to a platform caller", async () => {
     const tenantApp = testApp(TENANT_ORG);
-    const tenantPanel = await seedPublishedDefinition(tenantApp.service);
+    const tenantPanel = await seedPublishedSpecPanel(tenantApp.service);
     const hiddenPlatform = await tenantApp.service.createRoute(
       PLATFORM_ORG,
       {
@@ -357,7 +370,7 @@ describe("signed-in admin manifest", () => {
     expect(tenantManifest.data.routes.every((item) => item.surface !== "platform")).toBe(true);
 
     const { root, service } = testApp(PLATFORM_ORG);
-    const panel = await seedPublishedDefinition(service);
+    const panel = await seedPublishedSpecPanel(service);
     const platformRoute = await service.createRoute(
       PLATFORM_ORG,
       {

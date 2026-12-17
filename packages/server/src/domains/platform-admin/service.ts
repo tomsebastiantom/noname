@@ -50,7 +50,10 @@ import {
   assertTimestampIdCursorPosition,
   type TimestampIdCursorPosition,
 } from "../documents/pagination";
-import { isRegisteredAdminPanelCapability } from "./panel-capabilities";
+import {
+  isAdminPanelCapabilityAllowedOnSurface,
+  isRegisteredAdminPanelCapability,
+} from "./panel-capabilities";
 import type {
   PlatformAdminListCursorPosition,
   PlatformAdminListFilter,
@@ -262,6 +265,20 @@ function isPlatformVisible(surface: AdminRouteSurface): boolean {
   return surface !== "tenant";
 }
 
+/** Capability metadata owns the surface compatibility rule; no second list lives in the service. */
+function assertCapabilityCompatibleWithRouteSurface(
+  panel: AdminPanelData,
+  surface: AdminRouteSurface,
+): void {
+  if (panel.renderMode !== "capability" || !panel.panelKey) return;
+  if (!isAdminPanelCapabilityAllowedOnSurface(panel.panelKey, surface)) {
+    throw new ValidationError(
+      "surface",
+      `admin panel capability '${panel.panelKey}' is not available on the '${surface}' surface`,
+    );
+  }
+}
+
 function stringifyAnnotation(value: unknown): string {
   try {
     return JSON.stringify(value);
@@ -314,7 +331,8 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     if (!processCodec) processCodec = cursorCodecFromEnv();
     return processCodec;
   };
-  const isKnownPanelKey = deps.isKnownPanelKey ?? isRegisteredAdminPanelCapability;
+  // A deployment override may narrow the shared registry, never widen it: both checks must pass.
+  const isKnownPanelKey = deps.isKnownPanelKey;
   const isKnownPermissionKey = deps.isKnownPermission ?? isKnownPermission;
   const operatorPermissions = new Set<string>(permissionsForServiceRoles(["platform_operator"]));
 
@@ -461,7 +479,11 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         throw new ValidationError("spec", validation.issues.join("; "));
       }
       assertSpecLimits(data.spec);
-    } else if (!data.panelKey || !isKnownPanelKey(data.panelKey)) {
+    } else if (
+      !data.panelKey ||
+      !isRegisteredAdminPanelCapability(data.panelKey) ||
+      (isKnownPanelKey !== undefined && !isKnownPanelKey(data.panelKey))
+    ) {
       throw new ValidationError(
         "panelKey",
         `'${data.panelKey ?? ""}' is not a registered admin panel capability`,
@@ -516,6 +538,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         `panel '${data.panelRef}' does not exist as an admin panel`,
       );
     }
+    assertCapabilityCompatibleWithRouteSurface(storedPanelData(panel), data.surface);
     // Draft-path reservation against every open route draft. Semantic overlap (parameter names,
     // static-vs-parameter) is rejected here; publish re-checks against the live snapshots.
     const openRoutes = await reads.listOpenPlatformAdminRoutes(orgId);
@@ -576,6 +599,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         documentId: data.panelRef,
       });
     }
+    assertCapabilityCompatibleWithRouteSurface(
+      snapshotPanelData(panelSnapshot),
+      data.surface,
+    );
     const liveRoutes = await liveRouteData(tx, orgId);
     for (const [otherId, other] of liveRoutes) {
       if (otherId === routeId) continue;
@@ -1079,6 +1106,18 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           throw registryInvalid("published_admin_route_dangling_panel", {
             documentId: id,
             panelRef: data.panelRef,
+          });
+        }
+        if (
+          panel.data.renderMode === "capability" &&
+          panel.data.panelKey &&
+          !isAdminPanelCapabilityAllowedOnSurface(panel.data.panelKey, data.surface)
+        ) {
+          throw registryInvalid("admin_capability_surface_mismatch", {
+            documentId: id,
+            panelRef: data.panelRef,
+            panelKey: panel.data.panelKey,
+            surface: data.surface,
           });
         }
         routes.push({ id, revision: route.revision, ...data });

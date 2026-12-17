@@ -66,7 +66,7 @@ const panelData = (overrides: Partial<AdminPanelData> = {}): AdminPanelData => (
   title: "Routes panel",
   description: null,
   renderMode: "capability",
-  panelKey: "admin_routes",
+  panelKey: "platform_admin_routes_manager",
   contentRefs: [],
   ...overrides,
 });
@@ -344,6 +344,30 @@ describe("platform admin route mutations", () => {
     });
     expect(state[STATE.busy]).toBe(false);
   });
+
+  it("returns to the first page after a mutation instead of reusing an old updatedAt cursor", async () => {
+    const saved = routeDto({ revision: 2, data: { title: "Saved on page one" } });
+    mocks.apiFetchDataParsed
+      .mockResolvedValueOnce(page([routeDto({ revision: 1 })], "cursor-2"))
+      .mockResolvedValueOnce(page([routeDto({ id: ROUTE_ID_2, revision: 1 })], null))
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce(page([saved], null));
+    const { state, setState } = harness();
+
+    await platformAdminActions.loadPlatformAdminRoutes({}, setState);
+    await platformAdminActions.nextPlatformAdminRoutesPage({}, setState);
+    expect(routeList(state).pageCursors).toEqual([null, "cursor-2"]);
+
+    await platformAdminActions.savePlatformAdminRoute(
+      { id: ROUTE_ID, ...routeDraft(), expectedRevision: 1 },
+      setState,
+    );
+    expect(callUrl(3).pathname).toBe("/api/platform/admin/routes");
+    expect(callUrl(3).searchParams.has("cursor")).toBe(false);
+    const list = routeList(state);
+    expect(list.pageCursors).toEqual([null]);
+    expect(list.items[0]?.revision).toBe(2);
+  });
 });
 
 describe("platform admin panel mutations", () => {
@@ -436,6 +460,27 @@ describe("platform admin panel mutations", () => {
     expect((state[STATE.selection] as PlatformAdminSelection).item.status).toBe("archived");
     expect((state[STATE.notice] as PlatformAdminNotice).kind).toBe("archived");
   });
+
+  it("loads a referenced panel detail for the route editor's surface compatibility check", async () => {
+    const referenced = panelDto({
+      data: {
+        title: "Platform routes",
+        renderMode: "capability",
+        panelKey: "platform_admin_routes_manager",
+      },
+    });
+    mocks.apiFetchDataParsed.mockResolvedValueOnce(referenced);
+    const { state, setState } = harness();
+
+    await platformAdminActions.loadPlatformAdminPanelReference({ id: PANEL_ID }, setState);
+    expect(callUrl(0).pathname).toBe(`/api/platform/admin/panels/${PANEL_ID}`);
+    expect(state[STATE.panelReference]).toMatchObject({
+      id: PANEL_ID,
+      panel: { id: PANEL_ID, data: { panelKey: "platform_admin_routes_manager" } },
+      loading: false,
+      error: null,
+    });
+  });
 });
 
 describe("platform admin version history", () => {
@@ -457,6 +502,7 @@ describe("platform admin version history", () => {
           "v-2",
         ),
       )
+      .mockResolvedValueOnce(page([], null))
       .mockResolvedValueOnce(page([], null));
     const { state, setState } = harness();
 
@@ -477,5 +523,15 @@ describe("platform admin version history", () => {
     expect(versions.id).toBe(ROUTE_ID);
     expect(versions.pageCursors).toEqual([null, "v-2"]);
     expect(versions.items).toEqual([]);
+
+    // Reopening/refreshing history resets to page one after a publish prepends a snapshot.
+    await platformAdminActions.loadPlatformAdminVersions(
+      { kind: "route", id: ROUTE_ID },
+      setState,
+    );
+    expect(callUrl(2).searchParams.has("cursor")).toBe(false);
+    expect(
+      (state[STATE.versions] as { pageCursors: Array<string | null> }).pageCursors,
+    ).toEqual([null]);
   });
 });

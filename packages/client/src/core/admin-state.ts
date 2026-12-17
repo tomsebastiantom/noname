@@ -91,6 +91,8 @@ export const ADMIN_STATE = {
     panels: "/admin/platformAdmin/panels",
     /** Cursor page snapshot for the published versions of the selected document. */
     versions: "/admin/platformAdmin/versions",
+    /** On-demand panel detail for the route editor's capability/surface compatibility check. */
+    panelReference: "/admin/platformAdmin/panelReference",
     /** The route or panel DTO being edited, or null when the editor is closed. */
     selection: "/admin/platformAdmin/selection",
     /** Structured notice for the last successful mutation. */

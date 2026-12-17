@@ -354,6 +354,7 @@ export {
 export * from "./pagination";
 export * from "./platform";
 export * from "./platform-admin";
+export * from "./platform-admin-capabilities";
 export * from "./platform-credentials";
 export * from "./provider-events";
 export {
