@@ -17,6 +17,11 @@ platform-owned configuration, managed by the platform operator like tenant manag
   pagination, validation and audit expectations as other managed records.
 - Keep platform ownership and platform-only write access. Tenant admins must never edit admin
   panels, admin routes, or the tenant-wide capabilities behind them.
+- **Manual tenant creation is in scope for the platform admin v1:** the operator console
+  exposes an Add tenant path (existing `POST /api/platform/tenants` contract/action) for
+  assisted or exceptional onboarding, alongside the public tenant self-service `/signup`
+  flow. Both produce the same provisioning records. Tenant admins never see the tenant
+  directory or Add tenant control; they exist only in the platform surface.
 - No dual read/write mode, no old route fallback, no compatibility aliases. This is a
   pre-release direct replacement.
 - The only code that stays outside the data model is the small set of infrastructure needed
